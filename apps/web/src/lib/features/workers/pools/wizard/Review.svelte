@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { automationForSave, dockerDraftLabel, fullRun, infrastructureFor } from "@canopy/domain/pool-editor";
+  import {
+    connectionMissing,
+    automationForSave,
+    dockerDraftLabel,
+    fullRun,
+    infrastructureFor,
+  } from "@canopy/domain/pool-editor";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -14,6 +20,7 @@
     bots,
     workers,
     removingCredentials,
+    tailscale,
     removeBoatMachine,
     class: className,
   }: {
@@ -22,6 +29,7 @@
     bots: ui.PoolBot[];
     workers: ui.PoolDockerWorker[];
     removingCredentials: boolean;
+    tailscale: boolean;
     removeBoatMachine: boolean;
     class?: ClassValue;
   } = $props();
@@ -68,8 +76,8 @@
         <dt>Session token</dt>
         <dd>Remove on save</dd>
       {/if}
-      <dt>Gateway</dt>
-      <dd class="select-text">{config.gatewayUrl}</dd>
+      <dt>{tailscale ? "Gateway over Tailscale" : "Gateway"}</dt>
+      <dd class="select-text">{config.gatewayUrl || "Set up later"}</dd>
       {#if config.fingerprint.trim()}<dt>Gateway fingerprint</dt>
         <dd class="select-text">{config.fingerprint}</dd>{/if}
       <dt>Projects</dt>
@@ -115,7 +123,11 @@
       </p>
     {/if}
     {#if automaticBoat(pool)}<BoatPreparation />{/if}
-    {#if !policy.enabled}
+    {#if connectionMissing(config)}
+      <p class="text-muted">
+        The pool stays disabled. Choose “Edit pool” to finish the connection before testing or enabling it.
+      </p>
+    {:else if !policy.enabled}
       <p class="text-muted">
         The pool stays disabled. “Test worker” can incur charges. Use “Edit policy” to enable the pool.
       </p>

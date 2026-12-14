@@ -1,5 +1,6 @@
-import { DOCKER_POOL_CAPABILITY } from "@canopy/domain/release/protocol";
+import { DOCKER_POOL_CAPABILITY, DOCKER_POOL_TAILSCALE_CAPABILITY } from "@canopy/domain/release/protocol";
 import {
+  DockerNetworkError,
   dockerProbeMessage,
   dockerProbeSuccess,
   type dockerDriver,
@@ -8,7 +9,8 @@ import {
 import { coreWorkerQuery } from "../../core/core-mentions.ts";
 import { InvalidError, WorkerQueryError } from "../../errors.ts";
 import { validateDockerHost } from "../docker-host.ts";
-import type { ManagedAccess } from "../driver.ts";
+import type { ManagedAccess, PoolNetwork } from "../driver.ts";
+import { PoolNetworkError } from "../network-error.ts";
 import type { PoolStore } from "../store.ts";
 
 type Driver = ReturnType<typeof dockerDriver>;
@@ -30,13 +32,20 @@ export function workerDocker(
   expectedEngine: string,
   signal?: AbortSignal,
 ): Driver {
-  const { image, cpus, memoryMb, ttlMinutes, gatewayUrl, fingerprint } = spec;
+  const { image, cpus, memoryMb, ttlMinutes, tailscale = false } = spec;
   const id = access.settings["workerId"]!;
+  const requiredCapability = tailscale ? DOCKER_POOL_TAILSCALE_CAPABILITY : DOCKER_POOL_CAPABILITY;
 
-  async function send(action: keyof Driver, resource = "", token = "") {
+  async function send(action: keyof Driver, resource = "", token = "", network?: PoolNetwork) {
     await validateDockerHost(store, access, true);
 
-    const timeout = deadlines[action] ?? 150000;
+    if (tailscale && !store.core.link.connections.get(id)?.hello.capabilities.includes(requiredCapability))
+      throw new PoolNetworkError(
+        "This Docker host worker doesn’t support Tailscale pools. Update the worker and retry.",
+      );
+
+    const timeout = (deadlines[action] ?? 150000) + (network ? 60_000 : 0);
+    const { gatewayUrl, fingerprint } = network ?? spec;
 
     try {
       const result = await coreWorkerQuery(
@@ -55,24 +64,29 @@ export function workerDocker(
             resource,
             token,
             expectedEngine,
+            tailscale,
+            tailscaleKey: network?.key ?? "",
           },
         },
         timeout,
-        { requiredCapability: DOCKER_POOL_CAPABILITY, signal },
+        { requiredCapability, signal },
       );
 
       if (!result.dockerPool) throw invalid();
 
       return result.dockerPool.value;
     } catch (error) {
+      if (error instanceof WorkerQueryError && error.code === "DOCKER_POOL_NETWORK_FAILED")
+        throw new DockerNetworkError();
+
       if (error instanceof WorkerQueryError && error.code === "DOCKER_POOL_PROBE_FAILED")
         throw new InvalidError(dockerProbeMessage(error.message));
       throw invalid();
     }
   }
 
-  async function execute(action: keyof Driver, resource: string, token = "") {
-    if ((await send(action, resource, token)) !== "") throw invalid();
+  async function execute(action: keyof Driver, resource: string, token = "", network?: PoolNetwork) {
+    if ((await send(action, resource, token, network)) !== "") throw invalid();
   }
 
   return {
@@ -83,9 +97,9 @@ export function workerDocker(
     },
     identity: () => send("identity"),
     create: (id) => send("create", id),
-    enroll: (resource, token) => execute("enroll", resource, token),
+    enroll: (resource, token, network) => execute("enroll", resource, token, network),
     setup: (resource) => execute("setup", resource),
-    start: (resource) => execute("start", resource),
+    start: (resource, network) => execute("start", resource, "", network),
     stop: (resource) => execute("stop", resource),
     destroy: (resource) => execute("destroy", resource),
     async inspect(resource) {

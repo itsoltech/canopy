@@ -42,6 +42,7 @@ import "canopy/ui/v1/automations.proto";
 service GatewayService {
   rpc PoolGit(PoolGitRequest) returns (PoolGitSettings);
   rpc GetPoolConfiguration(PoolReference) returns (PoolConfiguration);
+  rpc SavePoolTailscale(PoolTailscaleRequest) returns (WorkerPoolsSnapshot);
   rpc SavePoolConfiguration(PoolConfiguration) returns (WorkerPoolsSnapshot);
   rpc CheckPoolConfiguration(PoolConfiguration) returns (PoolCheckResult);
   rpc DeletePoolConfiguration(PoolReference) returns (WorkerPoolsSnapshot);

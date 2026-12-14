@@ -8,6 +8,8 @@ import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { SqlClient } from "effect/sql";
 import { ensureDevUser, gatewayRuntime } from "../../apps/gateway/src/runtime.ts";
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { WorkerPools } from "../../apps/gateway/src/worker-pools/manager.ts";
 import { startGatewayRpc } from "./support/gateway-rpc.ts";
 import { startScriptedSqliteTestGateway, startSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -31,7 +33,7 @@ const policy = {
   lifecycle: "suspend",
 };
 
-async function draft(api: Gateway["api"], apiKey: string) {
+async function addProfile(api: Gateway["api"]) {
   const { proxy } = await api.saveProxy({
     name: "Pool endpoint",
     kind: "openai",
@@ -47,6 +49,10 @@ async function draft(api: Gateway["api"], apiKey: string) {
     kind: ProviderProfileKind.CLIPROXYAPI,
     proxyId: proxy!.id,
   });
+}
+
+async function draft(api: Gateway["api"], apiKey: string) {
+  await addProfile(api);
 
   return create(ui.PoolConfigurationSchema, {
     pool: {
@@ -117,6 +123,93 @@ async function checkSavedKey(api: Gateway["api"], config: ui.PoolConfiguration, 
     provider.mockRestore();
   }
 }
+
+test("pool defaults skip loopback and pin only addresses advertised by the TLS listener", async () => {
+  const key = randomBytes(32);
+  const gw = await startSqliteTestGateway(join(tempDir("pool-route-"), "gateway.sqlite"), key);
+  const { api } = gw;
+
+  const network = new NetworkAccess({
+    store: new ComputerStore(gw.runtime, gw.userId, key),
+    host: "127.0.0.1",
+    detect: () => [{ host: "192.0.2.20", kind: "lan", interfaceName: "fixture" }],
+  });
+
+  gw.core.network = network;
+
+  async function override(workerGatewayUrl: string) {
+    const settings = await api.getSettings({});
+    await api.updateUserSettings({ expectedVersion: settings.user!.version, workerGatewayUrl });
+
+    return (await api.listWorkerPools({})).connectionDefaults;
+  }
+
+  try {
+    await network.start();
+    await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
+    expect(network.fingerprint).toMatch(/^[a-f0-9]{64}$/i);
+    const gatewayUrl = `https://192.0.2.20:${network.port}`;
+    expect(await override("https://127.0.0.1:7443")).toMatchObject({ gatewayUrl, fingerprint: network.fingerprint });
+    const external = "https://workers.example.test:7443";
+    expect(await override(external)).toMatchObject({ gatewayUrl: external, fingerprint: "" });
+  } finally {
+    await network.close();
+    await gw.close();
+  }
+}, 15000);
+
+test("a disabled pool can wait for model access and a worker route without authorizing a test or launch", async () => {
+  const gw = await startSqliteTestGateway(join(tempDir("pool-connection-"), "gateway.sqlite"), randomBytes(32));
+  const { api } = gw;
+
+  try {
+    const snapshot = await api.listWorkerPools({});
+    expect(snapshot.profiles).toHaveLength(0);
+    expect(snapshot.connectionDefaults?.gatewayUrl).toBe("");
+
+    const saved = await api.savePoolConfiguration({
+      pool: { id: poolId, name: "Build", driver: "docker", image, cpus: 2, memoryMb: 4096, ttlMinutes: 60, policy },
+      infrastructure: "docker",
+    });
+
+    const pool = saved.pools[0]!;
+    expect(pool).toMatchObject({ connectionIncomplete: true, profileId: "", policy: { enabled: false } });
+    const current = await api.getPoolConfiguration({ poolId, revision: pool.revision });
+    expect(current.gatewayUrl).toBe("");
+    const trial = { poolId, revision: pool.revision, confirmed: true, clientRequestId: Bun.randomUUIDv7() };
+    expect(await failure(api.testPoolWorker(trial))).toContain("gateway address is missing");
+    expect(await failure(api.saveWorkerPoolPolicy({ ...pool.policy!, enabled: true }))).toContain(
+      "gateway address is missing",
+    );
+
+    current.gatewayUrl = "https://workers.example.test:7443";
+    const updated = (await api.savePoolConfiguration(current)).pools[0]!;
+    expect(await failure(api.testPoolWorker({ ...trial, revision: updated.revision }))).toContain(
+      "agent profile is missing",
+    );
+    expect(await failure(api.saveWorkerPoolPolicy({ ...updated.policy!, enabled: true }))).toContain(
+      "agent profile is missing",
+    );
+    const edit = await api.getPoolConfiguration({ poolId, revision: updated.revision });
+    edit.pool!.policy!.enabled = true;
+    expect(await failure(api.savePoolConfiguration(edit))).toContain("agent profile is missing");
+    edit.pool!.provider = "codex";
+    edit.pool!.profileId = "agent";
+    edit.pool!.policy!.enabled = false;
+    expect(await failure(api.savePoolConfiguration(edit))).toContain("shared API endpoint");
+    await addProfile(api);
+    edit.pool!.policy!.enabled = true;
+    const ready = await api.savePoolConfiguration(edit);
+    expect(ready.pools[0]).toMatchObject({
+      connectionIncomplete: false,
+      profileId: "agent",
+      policy: { enabled: true },
+    });
+    expect(ready.leases).toHaveLength(0);
+  } finally {
+    await gw.close();
+  }
+}, 15000);
 
 test("the owner can reopen a pool, check its snapshot and rotate its write-only key without allocating a worker", async () => {
   const file = join(tempDir("pool-config-"), "gateway.sqlite");
@@ -196,6 +289,7 @@ test("a second owner cannot list, read or delete a pool even with its current re
   const master = randomBytes(32);
   const gw = await startSqliteTestGateway(file, master);
   let revision: string;
+  let networkRevision: string;
 
   try {
     const bot = Bun.randomUUIDv7();
@@ -214,6 +308,29 @@ test("a second owner cannot list, read or delete a pool even with its current re
       botIds: [bot],
     });
     const saved = await gw.api.savePoolConfiguration(input);
+    const clientSecret = "tskey-client-fixture-" + randomBytes(32).toString("hex");
+    const oauth = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ access_token: "fixture" }));
+
+    try {
+      const setup = await gw.api.savePoolTailscale({ clientSecret });
+      redacted(setup, clientSecret);
+      networkRevision = setup.connectionDefaults!.tailscaleRevision;
+      expect(networkRevision).toBeTruthy();
+
+      const [row] = await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) =>
+            sql<{
+              credentials: Uint8Array;
+            }>`SELECT credentials FROM worker_pool_network WHERE owner_user_id=${gw.userId}`,
+        ),
+      );
+
+      expect(Buffer.from(row!.credentials).includes(clientSecret)).toBe(false);
+    } finally {
+      oauth.mockRestore();
+    }
+
     expect(saved.automationBots).toMatchObject([{ id: bot, name: "Private builder" }]);
     revision = saved.pools[0]!.revision;
   } finally {
@@ -231,6 +348,8 @@ test("a second owner cannot list, read or delete a pool even with its current re
       expect(snapshot.pools).toHaveLength(0);
       expect(snapshot.profiles).toHaveLength(0);
       expect(snapshot.automationBots).toHaveLength(0);
+      expect(snapshot.connectionDefaults?.tailscaleRevision).toBe("");
+      await rejected(rpc.api.savePoolTailscale({ revision: networkRevision, remove: true }));
       await rejected(rpc.api.getPoolConfiguration({ poolId, revision }));
       await rejected(rpc.api.deletePoolConfiguration({ poolId, revision }));
     } finally {

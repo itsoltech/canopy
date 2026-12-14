@@ -200,7 +200,7 @@
 {/snippet}
 
 {#snippet pools()}
-  {#key capabilities?.clientPreferencesScope}<WorkerPools />{/key}
+  {#key capabilities?.clientPreferencesScope}<WorkerPools {network} />{/key}
 {/snippet}
 
 {#snippet connections()}

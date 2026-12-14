@@ -2,7 +2,7 @@ import { Option, Schema } from "effect";
 import { execFile, type ChildProcess } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { InvalidError } from "../../errors.ts";
-import type { ManagedAccess, PoolDriver, PoolTemplate } from "../driver.ts";
+import type { ManagedAccess, PoolDriver, PoolNetwork, PoolTemplate } from "../driver.ts";
 import { poolJobId } from "./enrollment.ts";
 
 const decodeStatus = Schema.decodeUnknownOption(
@@ -10,9 +10,10 @@ const decodeStatus = Schema.decodeUnknownOption(
   { onExcessProperty: "error" },
 );
 
-type Request =
+type Request = { tailscale?: PoolNetwork | undefined } & (
   | { action: "enroll"; resource: string; token: string }
-  | { action: "probe" | "create" | "inspect" | "start" | "stop" | "destroy"; resource: string };
+  | { action: "probe" | "create" | "inspect" | "start" | "stop" | "destroy"; resource: string }
+);
 
 function timeoutMs(action: Request["action"]) {
   if (action === "probe") return 30_000;
@@ -27,8 +28,12 @@ function runAdapter(template: PoolTemplate, request: Request, managed?: ManagedA
   const resource = poolJobId(request.resource);
   const { action } = request;
 
+  if (Boolean(request.tailscale) !== Boolean(template.tailscale && (action === "enroll" || action === "start")))
+    throw new InvalidError("The adapter needs the selected worker connection. Reopen the pool.");
+
   const input = {
-    version: 1,
+    version: template.tailscale ? 2 : 1,
+    ...(request.tailscale && { tailscale: request.tailscale }),
     action,
     resource,
     poolId: id,
@@ -38,7 +43,11 @@ function runAdapter(template: PoolTemplate, request: Request, managed?: ManagedA
     memoryMb,
     ttlMinutes,
     managed,
-    ...(action === "enroll" && { gatewayUrl, fingerprint, token: request.token }),
+    ...(action === "enroll" && {
+      gatewayUrl: template.tailscale ? "https://127.0.0.1:9443" : gatewayUrl,
+      fingerprint,
+      token: request.token,
+    }),
   };
 
   const result = Promise.withResolvers<string>();
@@ -110,11 +119,11 @@ export function externalDriver(template: PoolTemplate, managed?: ManagedAccess):
 
       return status.state;
     },
-    async enroll(resource, token) {
-      await invoke({ action: "enroll", resource, token });
+    async enroll(resource, token, tailscale) {
+      await invoke({ action: "enroll", resource, token, tailscale });
     },
-    async start(resource) {
-      await invoke({ action: "start", resource });
+    async start(resource, tailscale) {
+      await invoke({ action: "start", resource, tailscale });
     },
     async stop(resource) {
       await invoke({ action: "stop", resource });

@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Status (2026-12-14, kod źródłowy). Dla [workerów z pul korzystających z Tailscale](worker-pools.md#tailscale-dla-pul) rejestracja z opcją `enroll --fixed-route` zapisuje `fixed_route: true` w prywatnej konfiguracji workera. Worker pomija `network_route_migration` i zachowuje połączenie TLS przez lokalny port przekazujący ruch do gatewaya również po restarcie. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-13, kod źródłowy). [Pule workerów na żądanie](worker-pools.md) korzystają z jednorazowej rejestracji i [wydzielonej konfiguracji profilu](worker-pool-isolation.md). Stały worker właściciela może pełnić rolę [hosta Dockera](worker-pool-drivers.md#docker). Przed jego archiwizacją zakończ wszystkie przydziały na tym hoście. Gateway obsługuje pule z kreatora i szablony operatora. Próbny worker sprawdza profil bez kopiowania projektu. [Klonowanie przez SSH](worker-pools.md#clone-via-ssh) wymaga obrazu z obsługą `pool_clone_finish` i korzysta z osobnego klucza projektu.
 
 Status (2026-12-12, kod źródłowy). Odczyt fragmentów filmów i dźwięku wymaga programów `ffmpeg` i `ffprobe` w `PATH` procesu workera. Dotyczy też lokalnego workera Desktop. Po instalacji pakietu FFmpeg uruchom ponownie workera lub Desktop, jeśli zmieniła się ścieżka. Bez tych programów nadal działają obrazy i bezpośrednie przekazywanie małych nagrań do zgodnych modeli. [Narzędzia i limity](agent-bus.md#odczyt-nagrań)

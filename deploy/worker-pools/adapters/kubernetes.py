@@ -17,6 +17,7 @@ KUBECONFIG = "/etc/canopy/worker-pool.kubeconfig"
 NAMESPACE = "canopy-workers"
 WORKER = "/usr/local/bin/canopy-worker"
 CONFIG = "/home/canopy/.config/canopy/worker.json"
+NETWORK_READY = "/run/canopy/network.ready"
 SECURITY = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
 VOLUME = {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "20Gi"}}}
 
@@ -120,7 +121,7 @@ class Allocation:
         if self.get(kind):
             self.kubectl("delete", kind, self.name, "--ignore-not-found", "--wait", "--timeout=60s", timeout=70)
 
-    def state(self):
+    def state(self, *, verify_worker=False):
         volume = self.get("pvc")
         pod = self.get("pod")
         if not volume:
@@ -137,6 +138,13 @@ class Allocation:
         if phase in ("Succeeded", "Failed"):
             return "stopped"
         if phase == "Running":
+            if verify_worker:
+                spec = pod["spec"]
+                worker = next(container for container in spec["containers"] if container["name"] == "worker")
+                uid = worker.get("securityContext", {}).get("runAsUser", spec["securityContext"]["runAsUser"])
+                expected = self.pod_spec()["containers"][0]
+                if uid != 10001 or worker["image"] != expected["image"] or worker["command"] != expected["command"]:
+                    raise ValueError("Unexpected worker container")
             return "running"
         return "pending"
 
@@ -147,7 +155,18 @@ class Allocation:
         limits = {"cpu": str(self.request["cpus"]), "memory": f'{self.request["memoryMb"]}Mi'}
         container = {"image": image, "securityContext": SECURITY, "resources": {"limits": limits}}
         # Enrollment creates an empty config before RPC. Only its successful exit sets the marker.
-        boot = f'while ! test -f {CONFIG}.ready; do sleep 1; done; exec {WORKER} run --config {CONFIG}'
+        boot = f'while ! test -f {CONFIG}.ready; do sleep 1; done; '
+        volumes = [{"name": "state", "persistentVolumeClaim": {"claimName": self.name}}]
+        mounts = [
+            {"name": "state", "subPath": "home", "mountPath": "/home/canopy"},
+            {"name": "state", "subPath": "workspace", "mountPath": "/workspace"},
+        ]
+        if self.request["version"] == 2:
+            # Enrollment persists on the PVC. Network readiness belongs only to this Pod.
+            volumes.append({"name": "network", "emptyDir": {"medium": "Memory"}})
+            mounts.append({"name": "network", "mountPath": "/run/canopy"})
+            boot += f'while ! test -f {NETWORK_READY}; do sleep 1; done; '
+        boot += f'exec {WORKER} run --config {CONFIG}'
         return {
             "automountServiceAccountToken": False,
             "enableServiceLinks": False,
@@ -157,7 +176,7 @@ class Allocation:
                 "runAsNonRoot": True, "runAsUser": 10001, "runAsGroup": 10001,
                 "fsGroup": 10001, "seccompProfile": {"type": "RuntimeDefault"},
             },
-            "volumes": [{"name": "state", "persistentVolumeClaim": {"claimName": self.name}}],
+            "volumes": volumes,
             "initContainers": [{
                 **container,
                 "name": "prepare",
@@ -170,10 +189,7 @@ class Allocation:
                 "workingDir": "/workspace",
                 "env": [{"name": "HOME", "value": "/home/canopy"}],
                 "command": ["/bin/sh", "-ec", boot],
-                "volumeMounts": [
-                    {"name": "state", "subPath": "home", "mountPath": "/home/canopy"},
-                    {"name": "state", "subPath": "workspace", "mountPath": "/workspace"},
-                ],
+                "volumeMounts": mounts,
             }],
         }
 
@@ -189,15 +205,32 @@ class Allocation:
         if state in ("missing", "stopped"):
             self.create("Pod", spec)
         self.kubectl("wait", "pod", self.name, "--for=condition=Ready", "--timeout=90s", timeout=100)
-        if self.state() != "running":
+        if "tailscale" in self.request:
+            self.connect(resume=True)
+        elif self.state() != "running":
             raise ValueError("Worker unavailable")
 
+    def connect(self, *, resume):
+        if self.state(verify_worker=True) != "running":
+            raise ValueError("Worker unavailable")
+        check = f'test -f {CONFIG}.ready && test -s {CONFIG} && ' if resume else ""
+        self.kubectl(
+            "exec", "-i", self.name, "-c", "worker", "--", "/bin/sh", "-ec",
+            f'{check}{WORKER} pool-network && touch {NETWORK_READY}',
+            data=json.dumps(self.request["tailscale"]) + "\n", timeout=65,
+        )
+
     def enroll(self):
-        if self.state() != "running":
+        fixed = "tailscale" in self.request
+        if fixed:
+            self.connect(resume=False)
+        if self.state(verify_worker=fixed) != "running":
             raise ValueError("Worker unavailable")
         args = [WORKER, "enroll", "--gateway", self.request["gatewayUrl"], "--config", CONFIG]
         if self.request["fingerprint"]:
             args += ["--fingerprint", self.request["fingerprint"]]
+        if fixed:
+            args.append("--fixed-route")
         self.kubectl(
             "exec", "-i", self.name, "-c", "worker", "--", "/bin/sh", "-ec",
             f'"$@" && touch {CONFIG}.ready', "enroll", *args,
@@ -223,7 +256,12 @@ def run(job, action):
 
 
 def main(request):
-    if request["version"] != 1:
+    if request["version"] == 2:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        from pool_network import validate
+
+        validate(request)
+    elif request["version"] != 1 or "tailscale" in request:
         raise ValueError("Unsupported protocol")
     with cluster(request) as (namespace, client):
         run(Allocation(request, namespace, client), request["action"])

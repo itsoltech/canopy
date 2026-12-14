@@ -1,5 +1,13 @@
 import type { ui } from "@canopy/contracts";
-import { newAutomation, profileLabel, suggestId } from "@canopy/domain/pool-editor";
+import {
+  deferredConnectionHint,
+  connectionMissing,
+  newAutomation,
+  profileLabel,
+  suggestId,
+} from "@canopy/domain/pool-editor";
+import type { PoolCatalog } from "../pools";
+import { GatewayFields } from "./GatewayFields";
 import { Field, Notice } from "../../../ui/components";
 import { SettingAccess } from "../../settings/SettingAccess";
 import { SettingChoice, SettingsGroup, SettingsRow, SettingToggle } from "../../settings/SettingsGroup";
@@ -104,16 +112,21 @@ export function AccessFields({
 
 export function ConnectionFields({
   config,
-  profiles,
+  catalog,
+  snapshot,
   update,
 }: {
   config: ui.PoolConfiguration;
-  profiles: ui.PoolProfile[];
+  catalog: PoolCatalog;
+  snapshot: ui.WorkerPoolsSnapshot;
   update: Update;
 }) {
   const pool = config.pool;
 
   if (!pool) return null;
+
+  const { profiles, connectionDefaults } = snapshot;
+  const canDefer = !!connectionDefaults && !pool.policy?.enabled;
 
   const options = profiles.map((profile) => ({
     label: profileLabel(profile),
@@ -121,60 +134,30 @@ export function ConnectionFields({
     wrapLabel: true,
   }));
 
+  if (canDefer) options.push({ label: "Set up later", value: "", wrapLabel: true });
+
   return (
     <>
       <SettingsGroup>
-        <SettingChoice
-          compact
-          title="Agent profile"
-          value={pool.profileId ? pool.provider + "/" + pool.profileId : "Choose a profile"}
-          options={options}
-          disabled={!profiles.length}
-          onChange={(value) =>
-            update(({ pool: p }) => {
-              const profile = profiles.find((item) => item.provider + "/" + item.profileId === value);
+        {(profiles.length > 0 || !!pool.profileId) && (
+          <SettingChoice
+            compact
+            title="Agent profile"
+            value={pool.profileId ? pool.provider + "/" + pool.profileId : canDefer ? "" : "Choose a profile"}
+            options={options}
+            onChange={(value) =>
+              update(({ pool: p }) => {
+                const profile = profiles.find((item) => item.provider + "/" + item.profileId === value);
 
-              if (p && profile) {
-                p.provider = profile.provider;
-                p.profileId = profile.profileId;
-              }
-            })
-          }
-        />
-        <SettingsRow title="Gateway address" description="Use the HTTPS address and port the worker can reach.">
-          <Field
-            label="Gateway address"
-            hideLabel
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="https://gateway.example.com:8443"
-            value={config.gatewayUrl}
-            onChangeText={(value) =>
-              update((draft) => {
-                draft.gatewayUrl = value;
+                if (p) {
+                  p.provider = profile?.provider ?? "";
+                  p.profileId = profile?.profileId ?? "";
+                }
               })
             }
           />
-        </SettingsRow>
-        <SettingsRow
-          title="Certificate fingerprint"
-          description="For a private certificate, verify its SHA-256 fingerprint with the gateway operator."
-        >
-          <Field
-            label="Certificate fingerprint"
-            hideLabel
-            placeholder="Optional"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={config.fingerprint}
-            onChangeText={(value) =>
-              update((draft) => {
-                draft.fingerprint = value;
-              })
-            }
-          />
-        </SettingsRow>
+        )}
+        <GatewayFields config={config} catalog={catalog} snapshot={snapshot} update={update} />
         <PoolNumber
           title="Runtime limit (minutes)"
           description="Choose 5 to 1,440 minutes. The worker stops even if a task is running."
@@ -191,8 +174,11 @@ export function ConnectionFields({
           The worker receives this profile’s endpoint key and secrets. Choose a profile with a limited budget.
         </Notice>
       ) : (
-        <Notice error>Add a Claude or Codex profile with a shared API endpoint, then reopen the pool.</Notice>
+        <Notice>
+          Workers need a shared API key for Codex or Claude. Add an agent profile in Canopy on your computer.
+        </Notice>
       )}
+      {canDefer && connectionMissing(config) && <Notice>{deferredConnectionHint(config)}</Notice>}
     </>
   );
 }

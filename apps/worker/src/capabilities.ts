@@ -28,6 +28,7 @@ import {
   CODEX_VOICE_CAPABILITY,
   DISCORD_VOICE_CAPABILITY,
   DOCKER_POOL_CAPABILITY,
+  DOCKER_POOL_TAILSCALE_CAPABILITY,
   CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
   PROVIDER_SETTINGS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
@@ -55,8 +56,21 @@ export const supportsSkillInstaller = (): boolean =>
   (process.platform === "linux" || process.platform === "darwin") &&
   (process.arch === "x64" || process.arch === "arm64");
 
-/** What this worker announces in Hello; the gateway sends a command only to workers that announce it. */
-export function workerCapabilities(options: { localWorker: boolean; fullAccess: boolean }): string[] {
+const diagnosticsCapabilities = [
+  "diagnostics_logs_v1",
+  "diagnostics_trace_v1",
+  "diagnostics_v1",
+  "worker_diagnostics_v1",
+];
+
+interface WorkerCapabilitiesOptions {
+  localWorker: boolean;
+  fixedRoute?: boolean;
+  fullAccess: boolean;
+}
+
+/** What this worker announces in Hello. The gateway sends commands only to workers that announce them. */
+export function workerCapabilities(options: WorkerCapabilitiesOptions): string[] {
   return [
     // running_turns: the list below is complete, the gateway ends its other running turns of this worker.
     // probe_providers, codex_device_login: provider instances are checked again and sign in from the app;
@@ -65,10 +79,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     // cli_install: provider CLIs are reported (CliToolsReport) and installed on demand (InstallCli).
     // worktrees: git refs and worktrees of workspaces (docs/worktrees.md), under worktrees_root by default.
     // project_sources: new project directories (git init) and clones (InitRepository, CloneRepository).
-    "diagnostics_logs_v1",
-    "diagnostics_trace_v1",
-    "diagnostics_v1",
-    "worker_diagnostics_v1",
+    ...diagnosticsCapabilities,
     "shell_input_v1",
     "memory_habits_v1",
     "provider_account_status",
@@ -130,7 +141,9 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     "agent_preview_v1",
     AGENT_PREVIEW_FOLLOW_CAPABILITY,
     // desktop_bundled: the desktop app's own local-mode worker, updated with the app (docs/updates.md).
-    ...(options.localWorker ? ["desktop_bundled"] : ["network_route_migration"]),
+    ...(options.localWorker ? ["desktop_bundled"] : []),
+    // A managed pool relay already restricts this worker to a single pinned TLS route.
+    ...(!options.localWorker && !options.fixedRoute ? ["network_route_migration"] : []),
     "agent_environment_v1",
     "agent_skills_v1",
     AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
@@ -184,6 +197,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     WORKSPACE_COPY_CAPABILITY,
     // The host speaks the pool protocol. Probe checks the engine and local image separately.
     DOCKER_POOL_CAPABILITY,
+    DOCKER_POOL_TAILSCALE_CAPABILITY,
     // thread_transfer_v1: export a thread's session and working tree changes, or adopt them (docs/thread-transfers.md).
     THREAD_TRANSFER_CAPABILITY,
     // cli_import_v1: Settings → Import reads the device's CLI homes on request (docs/import.md).

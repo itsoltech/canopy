@@ -1,10 +1,12 @@
 import type { ui } from "@canopy/contracts";
 import {
+  connectionMissing,
   dockerDraftLabel,
   dockerFields,
   dockerHostLabel,
   fullRun,
   infrastructureFor,
+  poolUsesTailscale,
 } from "@canopy/domain/pool-editor";
 import { ProjectScope } from "./PoolProjects";
 import { Alert, Notice } from "../../../ui/components";
@@ -30,6 +32,7 @@ export function Review({
   const { policy } = pool;
   const entry = infrastructureFor(config.infrastructure);
   const docker = pool.driver === "docker";
+  const connection = poolUsesTailscale(config, snapshot) ? "Tailscale" : "Direct";
   const fields = docker ? dockerFields(config) : entry;
 
   const host = policyOnly
@@ -89,7 +92,13 @@ export function Review({
               />
             );
           })}
-          <SettingsRow title="Gateway" description={config.gatewayUrl} />
+          {snapshot.adapters.includes("pool-tailscale") && (
+            <SettingsRow
+              title="Connection"
+              description={config.connectionMode === "auto" ? "Automatic · " + connection : connection}
+            />
+          )}
+          <SettingsRow title="Gateway" description={config.gatewayUrl || "Set up later"} />
           {!!config.fingerprint && <SettingsRow title="Certificate fingerprint" description={config.fingerprint} />}
           {pool.runSetup && (
             <SettingsRow
@@ -122,10 +131,18 @@ function saveEffect(policy: ui.WorkerPoolPolicy, target: EditorTarget) {
     : "The pool stays disabled. Enable it to start or resume workers.";
 }
 
-export function SaveNotice({ pool, target }: { pool: ui.WorkerPool; target: EditorTarget }) {
+export function SaveNotice({ config, target }: { config: ui.PoolConfiguration; target: EditorTarget }) {
+  const { pool } = config;
+
+  if (!pool?.policy) return null;
   const { policy } = pool;
 
-  if (!policy) return null;
+  if (target.kind === "policy" ? pool.connectionIncomplete : connectionMissing(config))
+    return (
+      <Notice>
+        The pool stays disabled. Choose “Edit pool” to finish the connection before testing or enabling it.
+      </Notice>
+    );
 
   const effect = saveEffect(policy, target);
 

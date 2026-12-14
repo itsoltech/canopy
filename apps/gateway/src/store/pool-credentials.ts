@@ -13,7 +13,32 @@ export function poolCredentialsStore(sql: SqlClient.SqlClient, root: Buffer) {
       .digest();
   }
 
+  function networkKey(owner: string, revision: string) {
+    return createHmac("sha256", root)
+      .update(JSON.stringify(["canopy/pool-network/v1", owner.toLowerCase(), revision]))
+      .digest();
+  }
+
   return {
+    writePoolNetwork(owner: string, revision: string, secret: string) {
+      const sealed = encryptSecret(networkKey(owner, revision), secret);
+
+      return sql`INSERT INTO worker_pool_network(owner_user_id, revision, credentials)
+        VALUES (${owner}, ${revision}, ${sealed})
+        ON CONFLICT(owner_user_id) DO UPDATE SET revision=excluded.revision, credentials=excluded.credentials`;
+    },
+
+    readPoolNetwork(owner: string) {
+      return Effect.gen(function* () {
+        const [row] = yield* sql<{ revision: string; credentials: Uint8Array }>`
+          SELECT revision, credentials FROM worker_pool_network WHERE owner_user_id=${owner}`;
+
+        if (!row) return;
+
+        return decryptSecret(networkKey(owner, row.revision), row.credentials);
+      });
+    },
+
     writePoolConfiguration(
       owner: string,
       pool: string,

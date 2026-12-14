@@ -20,7 +20,15 @@ export function PolicyFields({ pool, bots, update, editing }: PolicyEditorProps)
     <>
       <SettingsGroup title="Capacity">
         {editing && (
-          <SettingToggle title="Enable pool" value={policy.enabled} onChange={(enabled) => change({ enabled })} />
+          <SettingToggle
+            disabled={pool.connectionIncomplete}
+            description={
+              pool.connectionIncomplete ? "Choose “Edit pool” to finish the worker connection first." : undefined
+            }
+            title="Enable pool"
+            value={policy.enabled}
+            onChange={(enabled) => change({ enabled })}
+          />
         )}
         <PoolNumber
           title="Maximum running workers"

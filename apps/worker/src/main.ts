@@ -64,12 +64,13 @@ try {
       config: { type: "string" },
       "data-dir": { type: "string" },
       force: { type: "boolean" },
+      "fixed-route": { type: "boolean" },
       help: { type: "boolean" },
     },
   }).values;
 } catch {
   console.error(
-    "Usage: canopy-worker enroll --gateway URL [--fingerprint SHA256] [--config PATH] [--data-dir DIR] [--force]\n       canopy-worker [--config PATH]\n       canopy-worker service [--config PATH]",
+    "Usage: canopy-worker enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\n       canopy-worker [--config PATH]\n       canopy-worker service [--config PATH]",
   );
   process.exit(64);
 }
@@ -81,7 +82,7 @@ const self = workerCommand().length === 1 ? process.execPath : "bun apps/worker/
 
 if (cli.help) {
   console.info(
-    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nVersion: ${self} --version`,
+    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nVersion: ${self} --version`,
   );
   process.exit(0);
 }
@@ -100,6 +101,7 @@ if (command === "enroll") {
         ...(cli.fingerprint && { fingerprint: cli.fingerprint }),
         ...(cli["data-dir"] && { dataDir: cli["data-dir"] }),
         ...(cli.force && { force: true }),
+        ...(cli["fixed-route"] && { fixedRoute: true }),
       },
       self,
     ),
@@ -379,7 +381,11 @@ while (!stopping.signal.aborted) {
         host: { hostname: hostname(), os: process.platform, arch: process.arch, workerVersion: WORKER_VERSION },
         state: host.updateDraining ? WorkerState.DRAINING : WorkerState.ACTIVE,
         capabilities: [
-          ...workerCapabilities({ localWorker, fullAccess: local.full_access !== false }),
+          ...workerCapabilities({
+            localWorker,
+            fixedRoute: !!local.fixed_route,
+            fullAccess: local.full_access !== false,
+          }),
           ...(coldStart ? [WORKER_COLD_START] : []),
         ],
         worktreesRoot: host.worktreesRoot,

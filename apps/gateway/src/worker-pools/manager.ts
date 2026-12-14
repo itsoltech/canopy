@@ -1,5 +1,7 @@
 import { boatAutoImage } from "@canopy/domain/pool-editor";
 import { automaticBoatDriver } from "./drivers/boat-auto.ts";
+import { checkPoolNetwork, savePoolTailscale } from "./connection.ts";
+import { PoolNetworkError } from "./network-error.ts";
 import { BoatSetupError } from "./drivers/boat-base.ts";
 import { dockerAvailable, validateDockerHost } from "./docker-host.ts";
 import { create } from "@bufbuild/protobuf";
@@ -109,6 +111,12 @@ export class WorkerPools {
     return this.list();
   }
 
+  async saveTailscale(input: ui.PoolTailscaleRequest, signal?: AbortSignal) {
+    await savePoolTailscale(this.store, input, signal);
+
+    return this.list();
+  }
+
   async configure(input: ui.PoolConfiguration) {
     await this.catalog.save(input);
     this.kick();
@@ -127,6 +135,8 @@ export class WorkerPools {
     const driver = this.provision(template, access);
 
     if (!driver.probe) throw new InvalidError("Connection checks aren’t available for this pool.");
+
+    await checkPoolNetwork(this.store, template);
 
     return create(ui.PoolCheckResultSchema, { message: await driver.probe() });
   }
@@ -408,7 +418,12 @@ export class WorkerPools {
       else this.due.delete(row.id);
     } catch (cause) {
       if (signal.aborted) return;
-      await runtime.failed(row, cause instanceof GitReadError || cause instanceof BoatSetupError ? cause : undefined);
+      await runtime.failed(
+        row,
+        cause instanceof GitReadError || cause instanceof BoatSetupError || cause instanceof PoolNetworkError
+          ? cause
+          : undefined,
+      );
       this.due.set(row.id, this.store.now() + (["deleting", "stopping", "stopped"].includes(row.state) ? 30000 : 2000));
     }
   }

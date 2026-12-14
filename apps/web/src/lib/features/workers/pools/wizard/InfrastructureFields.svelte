@@ -57,7 +57,7 @@
 
   function choose(id: string) {
     if (config.revision || config.infrastructure === id) return;
-    selectInfrastructure(config, id);
+    selectInfrastructure(config, id, snapshot.connectionDefaults);
 
     if (id === "boat" && supportsBoatSetup && pool) pool.image = boatAutoImage;
     touched = {};

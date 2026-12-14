@@ -26,6 +26,7 @@ import {
   createSqliteSchemaV28,
   createSqliteSchemaV29,
   createSqliteSchemaV30,
+  createSqliteSchemaV31,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
   sqliteV22,
@@ -677,6 +678,46 @@ test("v26 Boat pools retain their saved snapshot without acquiring a managed for
     db.query("SELECT revision,config FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
   ).toEqual([[revision, config]]);
   expect(db.query("SELECT job_id FROM worker_pool_boat_bases").values()).toEqual([]);
+});
+
+test.each([
+  { schema: "fresh", create: createSqliteSchema },
+  { schema: "v31", create: createSqliteSchemaV31 },
+])("$schema keeps one pool network credential envelope per owner across restart", async ({ create }) => {
+  const path = join(directory("canopy-pool-network-"), "gateway.sqlite");
+  const owner = randomUUID();
+  const other = randomUUID();
+  const revision = randomUUID();
+  const credentials = Uint8Array.of(0xff, 0, 1);
+  {
+    using db = new Database(path, { create: true });
+    create(db);
+    db.query(`INSERT INTO users(id,email,display_name,role)
+      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
+    db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
+      VALUES(?,'build',?,'{}',X'12')`).run(owner, randomUUID());
+    await upgradeSqliteFile(db);
+    expect(db.query("SELECT owner_user_id FROM worker_pool_network").values()).toEqual([]);
+
+    const save = db.query("INSERT INTO worker_pool_network(owner_user_id,revision,credentials) VALUES(?,?,?)");
+    save.run(owner, revision, credentials);
+    expect(() => save.run(owner.toUpperCase(), randomUUID(), credentials)).toThrow(
+      "UNIQUE constraint failed: worker_pool_network.owner_user_id",
+    );
+    expect(() => save.run(other, randomUUID(), "text")).toThrow("BLOB column worker_pool_network.credentials");
+    save.run(other, randomUUID(), Uint8Array.of(2));
+  }
+
+  using db = new Database(path);
+  db.exec("PRAGMA foreign_keys=ON");
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  db.query("DELETE FROM users WHERE id=?").run(other);
+  expect(db.query("SELECT owner_user_id,revision,credentials FROM worker_pool_network").values()).toEqual([
+    [owner, revision, credentials],
+  ]);
+  expect(
+    db.query("SELECT hex(credentials) FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
+  ).toEqual([["12"]]);
 });
 
 test.each([

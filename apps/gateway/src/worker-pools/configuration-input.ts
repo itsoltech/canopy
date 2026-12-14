@@ -6,7 +6,7 @@ import { InvalidError } from "../errors.ts";
 import { infrastructures } from "./configuration-fields.ts";
 import { dockerInput } from "./docker-input.ts";
 import type { ManagedAccess } from "./driver.ts";
-import { decodeTemplate, resolveTemplate } from "./templates.ts";
+import { decodeManagedTemplate, resolveTemplate } from "./templates.ts";
 
 function adapterPath(filename: string) {
   const directory = process.env["CANOPY_POOL_ADAPTER_DIR"] ?? "/usr/local/libexec/canopy";
@@ -89,7 +89,7 @@ export function configurationInput(input: ui.PoolConfiguration, stored?: Managed
 
   // Select only template inputs. The operator controls the executable, even when reading from storage.
   const decoded = Option.getOrUndefined(
-    decodeTemplate({
+    decodeManagedTemplate({
       id: pool.id,
       name: pool.name,
       driver: pool.driver,
@@ -114,14 +114,17 @@ export function configurationInput(input: ui.PoolConfiguration, stored?: Managed
     throw new InvalidError("The worker pool configuration is invalid. Check the pool details, connection and limits.");
   const template = resolveTemplate(decoded, "This pool", true);
 
+  if (input.connectionMode === "tailscale") template.tailscale = true;
+
   if (infrastructure === "docker") return { template, access: dockerInput(input, stored) };
 
-  if (fields.adapter) adapterOrigin(template.gatewayUrl);
+  if (fields.adapter && template.gatewayUrl) adapterOrigin(template.gatewayUrl);
 
   if (fields.adapter && (!fields.image?.test(template.image) || Boolean(template.size) !== Boolean(fields.needsSize)))
     throw new InvalidError("The image or size doesn’t match the infrastructure. Check the image and size.");
 
   const settings = { ...input.settings };
+  const credentials = { ...stored?.credentials, ...input.credentials };
 
   if (Object.keys(settings).some((key) => !Object.hasOwn(fields.settings, key)))
     throw new InvalidError("The pool contains an unsupported setting. Check the infrastructure settings.");
@@ -134,8 +137,6 @@ export function configurationInput(input: ui.PoolConfiguration, stored?: Managed
   }
 
   if (settings["server"]) settings["server"] = adapterOrigin(settings["server"]);
-
-  const credentials = { ...stored?.credentials, ...input.credentials };
 
   if (Object.keys(credentials).some((key) => !Object.hasOwn(fields.credentials, key)))
     throw new InvalidError("The pool contains an unsupported credential. Check the infrastructure credentials.");

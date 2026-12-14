@@ -1,3 +1,4 @@
+import { applyPoolRoute } from "./tailscale.ts";
 import { dockerFields } from "./docker.ts";
 import { parseUrl } from "./url.ts";
 import type { ui } from "@canopy/contracts";
@@ -28,7 +29,7 @@ export function selectBoatSize(pool: ui.WorkerPool, size: string) {
   pool.hourlyUsd = preset.hourlyUsd;
 }
 
-export function selectInfrastructure(config: ui.PoolConfiguration, id: string) {
+export function selectInfrastructure(config: ui.PoolConfiguration, id: string, defaults?: ui.PoolConnectionDefaults) {
   const { pool } = config;
   const entry = infrastructureFor(id);
 
@@ -55,6 +56,8 @@ export function selectInfrastructure(config: ui.PoolConfiguration, id: string) {
   pool.runSetup = false;
 
   if (id === "boat") selectBoatSize(pool, "default");
+
+  if (config.connectionMode === "auto") applyPoolRoute(config, defaults);
 }
 
 function privateNetwork(value: string) {

@@ -7,6 +7,7 @@ import { InvalidError } from "../../errors.ts";
 import type { PoolTemplate } from "../driver.ts";
 import { isSandboxId, result, type boatApi } from "./boat-api.ts";
 import { boatWorkerRelease } from "./boat-bootstrap-release.ts";
+import { installBoatTailscale } from "./boat-tailscale.ts";
 
 type Worker = Awaited<ReturnType<typeof boatWorkerRelease>>;
 
@@ -14,7 +15,7 @@ const path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 // Boat ships system-wide coding agents. If this account cannot use the selected CLI,
 // install that provider's official npm package without running its scripts as root.
-function installer(cli: "codex" | "claude", worker: Worker) {
+function installer(cli: "codex" | "claude", worker: Worker, tailscale = false) {
   const pkg = cli === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
 
   return `{
@@ -62,6 +63,7 @@ cat > "$tmp/unit" <<'CANOPY_UNIT'
 ${service.trim().replaceAll("\r\n", "\n")}
 CANOPY_UNIT
 install -m 0644 "$tmp/unit" /etc/systemd/system/canopy-worker.service
+${tailscale ? installBoatTailscale : ""}
 systemctl daemon-reload
 systemctl disable --now canopy-worker.service
 test "$(systemctl is-enabled canopy-worker.service)" = disabled
@@ -101,7 +103,7 @@ export async function bootstrapBoat(
     body: {
       user: "root",
       command: `/usr/bin/env -i HOME=/root PATH=${path} DEBIAN_FRONTEND=noninteractive /bin/sh -eu -s >/dev/null 2>&1`,
-      stdin: installer(provider, release),
+      stdin: installer(provider, release, template.tailscale),
       timeoutSeconds: 240,
     },
     timeoutMs: 260_000,

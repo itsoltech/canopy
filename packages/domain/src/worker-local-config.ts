@@ -32,6 +32,8 @@ export const LocalConfig = Schema.Struct({
   ca_file: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   gateway_certificate: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   gateway_fingerprint: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  /** A private pool relay must remain the only route across reconnects. */
+  fixed_route: Schema.optionalKey(Schema.Boolean),
   /** Original authenticated server endpoint, retained across migration and restarts. */
   gateway_fallback: Schema.optionalKey(GatewayEndpoint),
   /** Exact HTTP origin whose transport the worker operator secures, e.g. with a private tunnel. */

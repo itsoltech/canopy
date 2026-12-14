@@ -1,5 +1,5 @@
 import { InvalidError } from "../../errors.ts";
-import type { PoolDriver, PoolTemplate } from "../driver.ts";
+import type { PoolDriver, PoolNetwork, PoolTemplate } from "../driver.ts";
 import {
   action,
   boatApi,
@@ -213,7 +213,37 @@ async function remove(request: Request, id: string) {
   throw new Error("Boat did not confirm deletion. Check the deletion operation in Boat.");
 }
 
-export function boatDriver(template: PoolTemplate, apiKey: string, request = boatApi(apiKey)): PoolDriver {
+export function boatDriver(
+  template: PoolTemplate,
+  apiKey: string,
+  request = boatApi(apiKey),
+  connect?: (resource: string, resume: boolean) => Promise<void>,
+): PoolDriver {
+  async function prepareNetwork(resource: string, id: string, resume: boolean, network?: PoolNetwork) {
+    if (connect) return connect(resource, resume);
+
+    if (!template.tailscale) return;
+    const machine = await find(request, resource);
+
+    if (
+      !network ||
+      !machine ||
+      machine.id !== id ||
+      machine.access !== "owner" ||
+      (machine.visibility !== "private" && machine.visibility !== null) ||
+      machine.holdsCreatorLogins !== false ||
+      machine.monitoring === true
+    )
+      throw new InvalidError("Boat couldn’t confirm the private snapshot. Check the worker connection.");
+    await command(
+      request,
+      id,
+      "systemd-run --quiet --scope runuser -u canopy -- /usr/local/bin/canopy-worker pool-network >/dev/null 2>&1",
+      JSON.stringify(network),
+      65,
+    );
+  }
+
   return {
     async probe() {
       if (!apiKey) throw new InvalidError("The Boat API key is missing. Enter a Boat API key.");
@@ -229,18 +259,22 @@ export function boatDriver(template: PoolTemplate, apiKey: string, request = boa
     async inspect(resource) {
       return state(await find(request, resource));
     },
-    async enroll(resource, token) {
-      const args = enrollmentArgs(template)
+    async enroll(resource, token, network) {
+      const route = template.tailscale ? { ...template, gatewayUrl: "https://127.0.0.1:9443" } : template;
+
+      const args = [...enrollmentArgs(route), ...(template.tailscale ? ["--fixed-route"] : [])]
         .map((arg) => `'${arg.replaceAll("'", "'\\''")}'`)
         .join(" ");
 
       const id = await ready(request, template, resource, false);
 
+      await prepareNetwork(resource, id, false, network);
+
       const script = [
         "systemctl cat canopy-worker.service >/dev/null",
         "runuser -u canopy -- test -w /workspace",
         `runuser -u canopy -- ${args} >/dev/null 2>&1`,
-        "systemctl enable --now canopy-worker.service",
+        template.tailscale ? "systemctl start canopy-worker.service" : "systemctl enable --now canopy-worker.service",
         "systemctl is-active --quiet canopy-worker.service",
       ].join(" && ");
 
@@ -258,9 +292,10 @@ export function boatDriver(template: PoolTemplate, apiKey: string, request = boa
         180,
       );
     },
-    async start(resource) {
+    async start(resource, network) {
       const id = await ready(request, template, resource, true);
 
+      await prepareNetwork(resource, id, true, network);
       // Warm resumes may preserve the process. Starting an active unit is idempotent.
       await command(
         request,

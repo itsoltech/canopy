@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/worker_pools.proto.
  */
 export const file_canopy_ui_v1_worker_pools: GenFile = /*@__PURE__*/
-  fileDesc("Ch9jYW5vcHkvdWkvdjEvd29ya2VyX3Bvb2xzLnByb3RvEgxjYW5vcHkudWkudjEirwMKCldvcmtlclBvb2wSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZkcml2ZXIYAyABKAkSDQoFaW1hZ2UYBCABKAkSDAoEY3B1cxgFIAEoDRIRCgltZW1vcnlfbWIYBiABKA0SDAoEc2l6ZRgHIAEoCRITCgt0dGxfbWludXRlcxgIIAEoDRIQCghwcm92aWRlchgJIAEoCRISCgpwcm9maWxlX2lkGAogASgJEhIKCmhvdXJseV91c2QYCyABKAESEwoLcHJvamVjdF9pZHMYDCADKAkSLgoGcG9saWN5GA0gASgLMh4uY2Fub3B5LnVpLnYxLldvcmtlclBvb2xQb2xpY3kSEQoJc3BlbnRfdXNkGA4gASgBEhEKCXJ1bl9zZXR1cBgPIAEoCBIYChBhbGxvd19hdXRvbWF0aW9uGBAgASgIEg8KB21hbmFnZWQYESABKAgSFgoOaW5mcmFzdHJ1Y3R1cmUYEiABKAkSEAoIcmV2aXNpb24YEyABKAkSEwoLZG9ja2VyX2hvc3QYFCABKAkSFQoNZG9ja2VyX3RhcmdldBgVIAEoCSL2AQoQV29ya2VyUG9vbFBvbGljeRIPCgdwb29sX2lkGAEgASgJEhMKC21heF9ydW5uaW5nGAIgASgNEhEKCW1pbl9yZWFkeRgDIAEoDRIUCgxpZGxlX21pbnV0ZXMYBCABKA0SFgoOcmV0ZW50aW9uX2RheXMYBSABKA0SEwoLbW9udGhseV91c2QYBiABKAESDwoHZW5hYmxlZBgHIAEoCBIRCglsaWZlY3ljbGUYCCABKAkSEAoIcmV2aXNpb24YCSABKAkSMAoKYXV0b21hdGlvbhgKIAEoCzIcLmNhbm9weS51aS52MS5Qb29sQXV0b21hdGlvbiKpAQoOUG9vbEF1dG9tYXRpb24SDgoGc291cmNlGAEgASgJEhQKDGJvdF9hcHByb3ZhbBgCIAEoCRIQCghhbGxfYm90cxgDIAEoCBIPCgdib3RfaWRzGAQgAygJEhQKDGFsbG93X2FnZW50cxgFIAEoCBIQCghicmFuY2hlcxgGIAMoCRIUCgxtYXhfdGFza191c2QYByABKAESEAoIZ3JhbnRfaWQYCCABKAkiIwoHUG9vbEJvdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIpoDCg9Xb3JrZXJQb29sTGVhc2USCgoCaWQYASABKAkSDwoHcG9vbF9pZBgCIAEoCRISCgpwcm9qZWN0X2lkGAMgASgJEhsKE3NvdXJjZV93b3Jrc3BhY2VfaWQYBCABKAkSEQoJd29ya2VyX2lkGAUgASgJEhQKDHdvcmtzcGFjZV9pZBgGIAEoCRINCgVzdGF0ZRgHIAEoCRINCgVlcnJvchgIIAEoCRIQCghyZXZpc2lvbhgJIAEoCRIXCg9pbmNsdWRlX2NoYW5nZXMYCiABKAgSEgoKY3JlYXRlZF9tcxgLIAEoAxISCgp1cGRhdGVkX21zGAwgASgDEhAKCGNvc3RfdXNkGA0gASgBEhIKCmV4cGlyZXNfbXMYDiABKAMSDQoFdHJpYWwYDyABKAgSEAoIZ2l0X2hlYWQYECABKAkSFwoPYXV0b21hdGlvbl9raW5kGBEgASgJEhUKDWF1dG9tYXRpb25faWQYEiABKAkSEgoKZ2l0X2JyYW5jaBgTIAEoCRIUCgxtYXhfdGFza191c2QYFCABKAEi9QIKE1dvcmtlclBvb2xzU25hcHNob3QSJwoFcG9vbHMYASADKAsyGC5jYW5vcHkudWkudjEuV29ya2VyUG9vbBItCgZsZWFzZXMYAiADKAsyHS5jYW5vcHkudWkudjEuV29ya2VyUG9vbExlYXNlEisKCHByb2ZpbGVzGAMgAygLMhkuY2Fub3B5LnVpLnYxLlBvb2xQcm9maWxlEhAKCGFkYXB0ZXJzGAQgAygJEhwKFGF1dG9tYXRpb25fc3VwcG9ydGVkGAUgASgIEi4KD2F1dG9tYXRpb25fYm90cxgGIAMoCzIVLmNhbm9weS51aS52MS5Qb29sQm90Eh4KFmRvY2tlcl9ob3N0c19zdXBwb3J0ZWQYByABKAgSNgoOZG9ja2VyX3dvcmtlcnMYCCADKAsyHi5jYW5vcHkudWkudjEuUG9vbERvY2tlcldvcmtlchIhChlkb2NrZXJfcmVtb3RlX3VuYXZhaWxhYmxlGAkgASgIIjwKEFBvb2xEb2NrZXJXb3JrZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgiUwobUHJldmlld1Bvb2xXb3Jrc3BhY2VSZXF1ZXN0EhsKE3NvdXJjZV93b3Jrc3BhY2VfaWQYASABKAkSFwoPaW5jbHVkZV9jaGFuZ2VzGAIgASgIIogBChRQb29sV29ya3NwYWNlUHJldmlldxIQCghyZXZpc2lvbhgBIAEoCRIOCgZicmFuY2gYAiABKAkSFQoNY2hhbmdlZF9maWxlcxgDIAEoDRIXCg91bnRyYWNrZWRfZmlsZXMYBCABKA0SEAoIZXhjbHVkZWQYBSADKAkSDAoEaGVhZBgGIAEoCSLLAQoYUmVxdWVzdFBvb2xXb3JrZXJSZXF1ZXN0Eg8KB3Bvb2xfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIbChNzb3VyY2Vfd29ya3NwYWNlX2lkGAMgASgJEhcKD2luY2x1ZGVfY2hhbmdlcxgEIAEoCBIQCghyZXZpc2lvbhgFIAEoCRIZChFjbGllbnRfcmVxdWVzdF9pZBgGIAEoCRIVCg1wb29sX3JldmlzaW9uGAcgASgJEhAKCGdpdF9oZWFkGAggASgJIjUKF01hbmFnZVBvb2xXb3JrZXJSZXF1ZXN0EgoKAmlkGAEgASgJEg4KBmFjdGlvbhgCIAEoCSJCCgtQb29sUHJvZmlsZRIQCghwcm92aWRlchgBIAEoCRISCgpwcm9maWxlX2lkGAIgASgJEg0KBWxhYmVsGAMgASgJIjIKDVBvb2xSZWZlcmVuY2USDwoHcG9vbF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCSKYAwoRUG9vbENvbmZpZ3VyYXRpb24SJgoEcG9vbBgBIAEoCzIYLmNhbm9weS51aS52MS5Xb3JrZXJQb29sEhYKDmluZnJhc3RydWN0dXJlGAIgASgJEhMKC2dhdGV3YXlfdXJsGAMgASgJEhMKC2ZpbmdlcnByaW50GAQgASgJEj8KCHNldHRpbmdzGAUgAygLMi0uY2Fub3B5LnVpLnYxLlBvb2xDb25maWd1cmF0aW9uLlNldHRpbmdzRW50cnkSRQoLY3JlZGVudGlhbHMYBiADKAsyMC5jYW5vcHkudWkudjEuUG9vbENvbmZpZ3VyYXRpb24uQ3JlZGVudGlhbHNFbnRyeRIaChJzdG9yZWRfY3JlZGVudGlhbHMYByADKAkSEAoIcmV2aXNpb24YCCABKAkaLwoNU2V0dGluZ3NFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjIKEENyZWRlbnRpYWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIiCg9Qb29sQ2hlY2tSZXN1bHQSDwoHbWVzc2FnZRgBIAEoCSJoChVUZXN0UG9vbFdvcmtlclJlcXVlc3QSDwoHcG9vbF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCRIZChFjbGllbnRfcmVxdWVzdF9pZBgDIAEoCRIRCgljb25maXJtZWQYBCABKAgieAoOUG9vbEdpdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZhY3Rpb24YAiABKAkSEAoIcmV2aXNpb24YAyABKAkSCwoDdXJsGAQgASgJEg4KBmJyYW5jaBgFIAEoCRITCgtmaW5nZXJwcmludBgGIAEoCSKmAQoPUG9vbEdpdFNldHRpbmdzEhIKCnByb2plY3RfaWQYASABKAkSEgoKcHVibGljX2tleRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoCRILCgN1cmwYBCABKAkSDgoGYnJhbmNoGAUgASgJEhMKC2ZpbmdlcnByaW50GAYgASgJEgwKBGhlYWQYByABKAkSGQoRY2hlY2tvdXRfcmV2aXNpb24YCCABKAliBnByb3RvMw");
+  fileDesc("Ch9jYW5vcHkvdWkvdjEvd29ya2VyX3Bvb2xzLnByb3RvEgxjYW5vcHkudWkudjEizgMKCldvcmtlclBvb2wSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZkcml2ZXIYAyABKAkSDQoFaW1hZ2UYBCABKAkSDAoEY3B1cxgFIAEoDRIRCgltZW1vcnlfbWIYBiABKA0SDAoEc2l6ZRgHIAEoCRITCgt0dGxfbWludXRlcxgIIAEoDRIQCghwcm92aWRlchgJIAEoCRISCgpwcm9maWxlX2lkGAogASgJEhIKCmhvdXJseV91c2QYCyABKAESEwoLcHJvamVjdF9pZHMYDCADKAkSLgoGcG9saWN5GA0gASgLMh4uY2Fub3B5LnVpLnYxLldvcmtlclBvb2xQb2xpY3kSEQoJc3BlbnRfdXNkGA4gASgBEhEKCXJ1bl9zZXR1cBgPIAEoCBIYChBhbGxvd19hdXRvbWF0aW9uGBAgASgIEg8KB21hbmFnZWQYESABKAgSFgoOaW5mcmFzdHJ1Y3R1cmUYEiABKAkSEAoIcmV2aXNpb24YEyABKAkSEwoLZG9ja2VyX2hvc3QYFCABKAkSFQoNZG9ja2VyX3RhcmdldBgVIAEoCRIdChVjb25uZWN0aW9uX2luY29tcGxldGUYFiABKAgi9gEKEFdvcmtlclBvb2xQb2xpY3kSDwoHcG9vbF9pZBgBIAEoCRITCgttYXhfcnVubmluZxgCIAEoDRIRCgltaW5fcmVhZHkYAyABKA0SFAoMaWRsZV9taW51dGVzGAQgASgNEhYKDnJldGVudGlvbl9kYXlzGAUgASgNEhMKC21vbnRobHlfdXNkGAYgASgBEg8KB2VuYWJsZWQYByABKAgSEQoJbGlmZWN5Y2xlGAggASgJEhAKCHJldmlzaW9uGAkgASgJEjAKCmF1dG9tYXRpb24YCiABKAsyHC5jYW5vcHkudWkudjEuUG9vbEF1dG9tYXRpb24iqQEKDlBvb2xBdXRvbWF0aW9uEg4KBnNvdXJjZRgBIAEoCRIUCgxib3RfYXBwcm92YWwYAiABKAkSEAoIYWxsX2JvdHMYAyABKAgSDwoHYm90X2lkcxgEIAMoCRIUCgxhbGxvd19hZ2VudHMYBSABKAgSEAoIYnJhbmNoZXMYBiADKAkSFAoMbWF4X3Rhc2tfdXNkGAcgASgBEhAKCGdyYW50X2lkGAggASgJIiMKB1Bvb2xCb3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCSKaAwoPV29ya2VyUG9vbExlYXNlEgoKAmlkGAEgASgJEg8KB3Bvb2xfaWQYAiABKAkSEgoKcHJvamVjdF9pZBgDIAEoCRIbChNzb3VyY2Vfd29ya3NwYWNlX2lkGAQgASgJEhEKCXdvcmtlcl9pZBgFIAEoCRIUCgx3b3Jrc3BhY2VfaWQYBiABKAkSDQoFc3RhdGUYByABKAkSDQoFZXJyb3IYCCABKAkSEAoIcmV2aXNpb24YCSABKAkSFwoPaW5jbHVkZV9jaGFuZ2VzGAogASgIEhIKCmNyZWF0ZWRfbXMYCyABKAMSEgoKdXBkYXRlZF9tcxgMIAEoAxIQCghjb3N0X3VzZBgNIAEoARISCgpleHBpcmVzX21zGA4gASgDEg0KBXRyaWFsGA8gASgIEhAKCGdpdF9oZWFkGBAgASgJEhcKD2F1dG9tYXRpb25fa2luZBgRIAEoCRIVCg1hdXRvbWF0aW9uX2lkGBIgASgJEhIKCmdpdF9icmFuY2gYEyABKAkSFAoMbWF4X3Rhc2tfdXNkGBQgASgBIrgDChNXb3JrZXJQb29sc1NuYXBzaG90EicKBXBvb2xzGAEgAygLMhguY2Fub3B5LnVpLnYxLldvcmtlclBvb2wSLQoGbGVhc2VzGAIgAygLMh0uY2Fub3B5LnVpLnYxLldvcmtlclBvb2xMZWFzZRIrCghwcm9maWxlcxgDIAMoCzIZLmNhbm9weS51aS52MS5Qb29sUHJvZmlsZRIQCghhZGFwdGVycxgEIAMoCRIcChRhdXRvbWF0aW9uX3N1cHBvcnRlZBgFIAEoCBIuCg9hdXRvbWF0aW9uX2JvdHMYBiADKAsyFS5jYW5vcHkudWkudjEuUG9vbEJvdBIeChZkb2NrZXJfaG9zdHNfc3VwcG9ydGVkGAcgASgIEjYKDmRvY2tlcl93b3JrZXJzGAggAygLMh4uY2Fub3B5LnVpLnYxLlBvb2xEb2NrZXJXb3JrZXISIQoZZG9ja2VyX3JlbW90ZV91bmF2YWlsYWJsZRgJIAEoCBJBChNjb25uZWN0aW9uX2RlZmF1bHRzGAogASgLMiQuY2Fub3B5LnVpLnYxLlBvb2xDb25uZWN0aW9uRGVmYXVsdHMixAEKFlBvb2xDb25uZWN0aW9uRGVmYXVsdHMSEwoLZ2F0ZXdheV91cmwYASABKAkSEwoLZmluZ2VycHJpbnQYAiABKAkSFQoNdGFpbHNjYWxlX3VybBgDIAEoCRIdChV0YWlsc2NhbGVfZmluZ2VycHJpbnQYBCABKAkSGgoSdGFpbHNjYWxlX3JldmlzaW9uGAUgASgJEhIKCmRvY2tlcl91cmwYBiABKAkSGgoSZG9ja2VyX2ZpbmdlcnByaW50GAcgASgJIk8KFFBvb2xUYWlsc2NhbGVSZXF1ZXN0EhAKCHJldmlzaW9uGAEgASgJEhUKDWNsaWVudF9zZWNyZXQYAiABKAkSDgoGcmVtb3ZlGAMgASgIIjwKEFBvb2xEb2NrZXJXb3JrZXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgiUwobUHJldmlld1Bvb2xXb3Jrc3BhY2VSZXF1ZXN0EhsKE3NvdXJjZV93b3Jrc3BhY2VfaWQYASABKAkSFwoPaW5jbHVkZV9jaGFuZ2VzGAIgASgIIogBChRQb29sV29ya3NwYWNlUHJldmlldxIQCghyZXZpc2lvbhgBIAEoCRIOCgZicmFuY2gYAiABKAkSFQoNY2hhbmdlZF9maWxlcxgDIAEoDRIXCg91bnRyYWNrZWRfZmlsZXMYBCABKA0SEAoIZXhjbHVkZWQYBSADKAkSDAoEaGVhZBgGIAEoCSLLAQoYUmVxdWVzdFBvb2xXb3JrZXJSZXF1ZXN0Eg8KB3Bvb2xfaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIbChNzb3VyY2Vfd29ya3NwYWNlX2lkGAMgASgJEhcKD2luY2x1ZGVfY2hhbmdlcxgEIAEoCBIQCghyZXZpc2lvbhgFIAEoCRIZChFjbGllbnRfcmVxdWVzdF9pZBgGIAEoCRIVCg1wb29sX3JldmlzaW9uGAcgASgJEhAKCGdpdF9oZWFkGAggASgJIjUKF01hbmFnZVBvb2xXb3JrZXJSZXF1ZXN0EgoKAmlkGAEgASgJEg4KBmFjdGlvbhgCIAEoCSJCCgtQb29sUHJvZmlsZRIQCghwcm92aWRlchgBIAEoCRISCgpwcm9maWxlX2lkGAIgASgJEg0KBWxhYmVsGAMgASgJIjIKDVBvb2xSZWZlcmVuY2USDwoHcG9vbF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCSKxAwoRUG9vbENvbmZpZ3VyYXRpb24SJgoEcG9vbBgBIAEoCzIYLmNhbm9weS51aS52MS5Xb3JrZXJQb29sEhYKDmluZnJhc3RydWN0dXJlGAIgASgJEhMKC2dhdGV3YXlfdXJsGAMgASgJEhMKC2ZpbmdlcnByaW50GAQgASgJEj8KCHNldHRpbmdzGAUgAygLMi0uY2Fub3B5LnVpLnYxLlBvb2xDb25maWd1cmF0aW9uLlNldHRpbmdzRW50cnkSRQoLY3JlZGVudGlhbHMYBiADKAsyMC5jYW5vcHkudWkudjEuUG9vbENvbmZpZ3VyYXRpb24uQ3JlZGVudGlhbHNFbnRyeRIaChJzdG9yZWRfY3JlZGVudGlhbHMYByADKAkSEAoIcmV2aXNpb24YCCABKAkSFwoPY29ubmVjdGlvbl9tb2RlGAkgASgJGi8KDVNldHRpbmdzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARoyChBDcmVkZW50aWFsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIgoPUG9vbENoZWNrUmVzdWx0Eg8KB21lc3NhZ2UYASABKAkiaAoVVGVzdFBvb2xXb3JrZXJSZXF1ZXN0Eg8KB3Bvb2xfaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAkSGQoRY2xpZW50X3JlcXVlc3RfaWQYAyABKAkSEQoJY29uZmlybWVkGAQgASgIIngKDlBvb2xHaXRSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSDgoGYWN0aW9uGAIgASgJEhAKCHJldmlzaW9uGAMgASgJEgsKA3VybBgEIAEoCRIOCgZicmFuY2gYBSABKAkSEwoLZmluZ2VycHJpbnQYBiABKAkipgEKD1Bvb2xHaXRTZXR0aW5ncxISCgpwcm9qZWN0X2lkGAEgASgJEhIKCnB1YmxpY19rZXkYAiABKAkSEAoIcmV2aXNpb24YAyABKAkSCwoDdXJsGAQgASgJEg4KBmJyYW5jaBgFIAEoCRITCgtmaW5nZXJwcmludBgGIAEoCRIMCgRoZWFkGAcgASgJEhkKEWNoZWNrb3V0X3JldmlzaW9uGAggASgJYgZwcm90bzM");
 
 /**
  * @generated from message canopy.ui.v1.WorkerPool
@@ -122,6 +122,13 @@ export type WorkerPool = Message<"canopy.ui.v1.WorkerPool"> & {
    * @generated from field: string docker_target = 21;
    */
   dockerTarget: string;
+
+  /**
+   * Derived by the gateway. Complete the connection before enabling or testing.
+   *
+   * @generated from field: bool connection_incomplete = 22;
+   */
+  connectionIncomplete: boolean;
 };
 
 /**
@@ -438,6 +445,13 @@ export type WorkerPoolsSnapshot = Message<"canopy.ui.v1.WorkerPoolsSnapshot"> & 
    * @generated from field: bool docker_remote_unavailable = 9;
    */
   dockerRemoteUnavailable: boolean;
+
+  /**
+   * Presence also signals support for saving disabled pools with an incomplete connection.
+   *
+   * @generated from field: canopy.ui.v1.PoolConnectionDefaults connection_defaults = 10;
+   */
+  connectionDefaults?: PoolConnectionDefaults | undefined;
 };
 
 /**
@@ -446,6 +460,86 @@ export type WorkerPoolsSnapshot = Message<"canopy.ui.v1.WorkerPoolsSnapshot"> & 
  */
 export const WorkerPoolsSnapshotSchema: GenMessage<WorkerPoolsSnapshot> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_worker_pools, 5);
+
+/**
+ * @generated from message canopy.ui.v1.PoolConnectionDefaults
+ */
+export type PoolConnectionDefaults = Message<"canopy.ui.v1.PoolConnectionDefaults"> & {
+  /**
+   * @generated from field: string gateway_url = 1;
+   */
+  gatewayUrl: string;
+
+  /**
+   * @generated from field: string fingerprint = 2;
+   */
+  fingerprint: string;
+
+  /**
+   * Only the active Network access listener can supply the Tailscale route.
+   *
+   * @generated from field: string tailscale_url = 3;
+   */
+  tailscaleUrl: string;
+
+  /**
+   * @generated from field: string tailscale_fingerprint = 4;
+   */
+  tailscaleFingerprint: string;
+
+  /**
+   * Empty until the owner configures the shared OAuth client.
+   *
+   * @generated from field: string tailscale_revision = 5;
+   */
+  tailscaleRevision: string;
+
+  /**
+   * @generated from field: string docker_url = 6;
+   */
+  dockerUrl: string;
+
+  /**
+   * @generated from field: string docker_fingerprint = 7;
+   */
+  dockerFingerprint: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.PoolConnectionDefaults.
+ * Use `create(PoolConnectionDefaultsSchema)` to create a new message.
+ */
+export const PoolConnectionDefaultsSchema: GenMessage<PoolConnectionDefaults> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_worker_pools, 6);
+
+/**
+ * @generated from message canopy.ui.v1.PoolTailscaleRequest
+ */
+export type PoolTailscaleRequest = Message<"canopy.ui.v1.PoolTailscaleRequest"> & {
+  /**
+   * @generated from field: string revision = 1;
+   */
+  revision: string;
+
+  /**
+   * Write-only. Never sent to a worker, adapter or provider.
+   *
+   * @generated from field: string client_secret = 2;
+   */
+  clientSecret: string;
+
+  /**
+   * @generated from field: bool remove = 3;
+   */
+  remove: boolean;
+};
+
+/**
+ * Describes the message canopy.ui.v1.PoolTailscaleRequest.
+ * Use `create(PoolTailscaleRequestSchema)` to create a new message.
+ */
+export const PoolTailscaleRequestSchema: GenMessage<PoolTailscaleRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_worker_pools, 7);
 
 /**
  * @generated from message canopy.ui.v1.PoolDockerWorker
@@ -472,7 +566,7 @@ export type PoolDockerWorker = Message<"canopy.ui.v1.PoolDockerWorker"> & {
  * Use `create(PoolDockerWorkerSchema)` to create a new message.
  */
 export const PoolDockerWorkerSchema: GenMessage<PoolDockerWorker> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 6);
+  messageDesc(file_canopy_ui_v1_worker_pools, 8);
 
 /**
  * @generated from message canopy.ui.v1.PreviewPoolWorkspaceRequest
@@ -494,7 +588,7 @@ export type PreviewPoolWorkspaceRequest = Message<"canopy.ui.v1.PreviewPoolWorks
  * Use `create(PreviewPoolWorkspaceRequestSchema)` to create a new message.
  */
 export const PreviewPoolWorkspaceRequestSchema: GenMessage<PreviewPoolWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 7);
+  messageDesc(file_canopy_ui_v1_worker_pools, 9);
 
 /**
  * @generated from message canopy.ui.v1.PoolWorkspacePreview
@@ -536,7 +630,7 @@ export type PoolWorkspacePreview = Message<"canopy.ui.v1.PoolWorkspacePreview"> 
  * Use `create(PoolWorkspacePreviewSchema)` to create a new message.
  */
 export const PoolWorkspacePreviewSchema: GenMessage<PoolWorkspacePreview> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 8);
+  messageDesc(file_canopy_ui_v1_worker_pools, 10);
 
 /**
  * @generated from message canopy.ui.v1.RequestPoolWorkerRequest
@@ -592,7 +686,7 @@ export type RequestPoolWorkerRequest = Message<"canopy.ui.v1.RequestPoolWorkerRe
  * Use `create(RequestPoolWorkerRequestSchema)` to create a new message.
  */
 export const RequestPoolWorkerRequestSchema: GenMessage<RequestPoolWorkerRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 9);
+  messageDesc(file_canopy_ui_v1_worker_pools, 11);
 
 /**
  * @generated from message canopy.ui.v1.ManagePoolWorkerRequest
@@ -616,7 +710,7 @@ export type ManagePoolWorkerRequest = Message<"canopy.ui.v1.ManagePoolWorkerRequ
  * Use `create(ManagePoolWorkerRequestSchema)` to create a new message.
  */
 export const ManagePoolWorkerRequestSchema: GenMessage<ManagePoolWorkerRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 10);
+  messageDesc(file_canopy_ui_v1_worker_pools, 12);
 
 /**
  * @generated from message canopy.ui.v1.PoolProfile
@@ -643,7 +737,7 @@ export type PoolProfile = Message<"canopy.ui.v1.PoolProfile"> & {
  * Use `create(PoolProfileSchema)` to create a new message.
  */
 export const PoolProfileSchema: GenMessage<PoolProfile> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 11);
+  messageDesc(file_canopy_ui_v1_worker_pools, 13);
 
 /**
  * @generated from message canopy.ui.v1.PoolReference
@@ -665,7 +759,7 @@ export type PoolReference = Message<"canopy.ui.v1.PoolReference"> & {
  * Use `create(PoolReferenceSchema)` to create a new message.
  */
 export const PoolReferenceSchema: GenMessage<PoolReference> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 12);
+  messageDesc(file_canopy_ui_v1_worker_pools, 14);
 
 /**
  * @generated from message canopy.ui.v1.PoolConfiguration
@@ -714,6 +808,13 @@ export type PoolConfiguration = Message<"canopy.ui.v1.PoolConfiguration"> & {
    * @generated from field: string revision = 8;
    */
   revision: string;
+
+  /**
+   * Empty for existing manual connections. Automatic is resolved when saved.
+   *
+   * @generated from field: string connection_mode = 9;
+   */
+  connectionMode: string;
 };
 
 /**
@@ -721,7 +822,7 @@ export type PoolConfiguration = Message<"canopy.ui.v1.PoolConfiguration"> & {
  * Use `create(PoolConfigurationSchema)` to create a new message.
  */
 export const PoolConfigurationSchema: GenMessage<PoolConfiguration> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 13);
+  messageDesc(file_canopy_ui_v1_worker_pools, 15);
 
 /**
  * @generated from message canopy.ui.v1.PoolCheckResult
@@ -738,7 +839,7 @@ export type PoolCheckResult = Message<"canopy.ui.v1.PoolCheckResult"> & {
  * Use `create(PoolCheckResultSchema)` to create a new message.
  */
 export const PoolCheckResultSchema: GenMessage<PoolCheckResult> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 14);
+  messageDesc(file_canopy_ui_v1_worker_pools, 16);
 
 /**
  * @generated from message canopy.ui.v1.TestPoolWorkerRequest
@@ -770,7 +871,7 @@ export type TestPoolWorkerRequest = Message<"canopy.ui.v1.TestPoolWorkerRequest"
  * Use `create(TestPoolWorkerRequestSchema)` to create a new message.
  */
 export const TestPoolWorkerRequestSchema: GenMessage<TestPoolWorkerRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 15);
+  messageDesc(file_canopy_ui_v1_worker_pools, 17);
 
 /**
  * @generated from message canopy.ui.v1.PoolGitRequest
@@ -814,7 +915,7 @@ export type PoolGitRequest = Message<"canopy.ui.v1.PoolGitRequest"> & {
  * Use `create(PoolGitRequestSchema)` to create a new message.
  */
 export const PoolGitRequestSchema: GenMessage<PoolGitRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 16);
+  messageDesc(file_canopy_ui_v1_worker_pools, 18);
 
 /**
  * @generated from message canopy.ui.v1.PoolGitSettings
@@ -868,5 +969,5 @@ export type PoolGitSettings = Message<"canopy.ui.v1.PoolGitSettings"> & {
  * Use `create(PoolGitSettingsSchema)` to create a new message.
  */
 export const PoolGitSettingsSchema: GenMessage<PoolGitSettings> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_worker_pools, 17);
+  messageDesc(file_canopy_ui_v1_worker_pools, 19);
 

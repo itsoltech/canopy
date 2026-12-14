@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 # Operator allowlist. Reserve VMIDs 100000000 through 199999999 on this cluster.
 TEMPLATE = "9000"
@@ -30,7 +31,14 @@ def qm(*args, data="", timeout=15):
 
 class Allocation:
     def __init__(self, request):
-        if request["version"] != 1 or request["poolId"] != POOL or request["image"] != TEMPLATE:
+        if request["version"] == 2:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from pool_network import validate
+
+            validate(request, managed=False)
+        elif request["version"] != 1 or "tailscale" in request:
+            raise ValueError("Unsupported protocol")
+        if request["poolId"] != POOL or request["image"] != TEMPLATE:
             raise ValueError("Unexpected template")
         self.request = request
         job = str(uuid.UUID(request["resource"]))
@@ -55,14 +63,21 @@ class Allocation:
             return "pending"
         return row[2] if row[2] in ("running", "stopped") else "pending"
 
-    def guest(self, *args, data=""):
+    def guest(self, *args, data="", timeout=40):
         flags = ["--pass-stdin", "1"] if data else []
         result = json.loads(qm(
-            "guest", "exec", self.vmid, "--synchronous", "1", "--timeout", "40", *flags,
-            "--", *args, data=data, timeout=50,
+            "guest", "exec", self.vmid, "--synchronous", "1", "--timeout", str(timeout), *flags,
+            "--", *args, data=data, timeout=timeout + 10,
         ))
         if not result.get("exited") or result.get("exitcode") != 0:
             raise ValueError("Guest command failed")
+
+    def connect(self):
+        from pool_network import VM_NETWORK
+
+        if self.state() != "running":
+            raise ValueError("VM unavailable")
+        self.guest(*VM_NETWORK, data=json.dumps(self.request["tailscale"]) + "\n", timeout=65)
 
     def check_template(self):
         config = qm("config", TEMPLATE).splitlines()
@@ -103,15 +118,24 @@ class Allocation:
             'systemd-run --unit=canopy-pool-timeout --on-active="$1" /usr/bin/systemctl poweroff',
             "deadline", f'{self.request["ttlMinutes"]}min',
         )
+        if not provision and "tailscale" in self.request:
+            self.connect()
+            self.guest("/usr/bin/systemctl", "start", "canopy-worker.service")
 
     def enroll(self):
-        if self.state() != "running":
-            raise ValueError("VM unavailable")
         args = [WORKER, "enroll", "--gateway", self.request["gatewayUrl"], "--config", CONFIG]
         if self.request["fingerprint"]:
             args += ["--fingerprint", self.request["fingerprint"]]
+        if "tailscale" in self.request:
+            self.connect()
+            args.append("--fixed-route")
+        if self.state() != "running":
+            raise ValueError("VM unavailable")
         self.guest("/usr/sbin/runuser", "-u", "canopy", "--", *args, data=self.request["token"] + "\n")
-        self.guest("/usr/bin/systemctl", "enable", "--now", "canopy-worker.service")
+        if "tailscale" in self.request:
+            self.guest("/usr/bin/systemctl", "start", "canopy-worker.service")
+        else:
+            self.guest("/usr/bin/systemctl", "enable", "--now", "canopy-worker.service")
 
     def stop(self, destroy):
         state = self.state()

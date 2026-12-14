@@ -68,6 +68,7 @@ function view(machine: Machine) {
 export class Boat {
   key = randomBytes(24).toString("hex");
   revokedKey?: string;
+  network?: (request: Request) => Promise<Response | undefined>;
   readonly machines = new Map<string, Machine>();
   readonly bases: string[] = [];
   readonly forks: { source: string; id: string; job: string; ttlSeconds: number }[] = [];
@@ -107,7 +108,9 @@ export class Boat {
     globalThis.fetch = Object.assign(
       async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
         try {
-          return await this.respond(new Request(input, init), gw);
+          const request = new Request(input, init);
+
+          return (await this.network?.(request.clone())) ?? (await this.respond(request, gw));
         } catch {
           return this.reject("Invalid Boat body or enrollment");
         }

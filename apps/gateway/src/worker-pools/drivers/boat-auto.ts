@@ -1,12 +1,14 @@
 import { InvalidError } from "../../errors.ts";
 import { grantActive, taskChanged } from "../automation.ts";
+import { requirePoolConnection } from "../connection.ts";
 import type { PoolDriver, PoolTemplate } from "../driver.ts";
 import { templateHash, type PoolStore } from "../store.ts";
 import { action, BoatError, info, isSandboxId } from "./boat-api.ts";
 import { BoatBase, BoatSetupError, privateMachine, withBaseLock } from "./boat-base.ts";
 import { bootstrapBoat, checkBoatBootstrap } from "./boat-bootstrap.ts";
 import { checkBoatLimits } from "./boat-limits.ts";
-import { find, jobLabel, launchOptions, ready } from "./boat.ts";
+import { connectBoat } from "./boat-tailscale.ts";
+import { boatDriver, find, jobLabel, launchOptions, ready } from "./boat.ts";
 import { poolJobId } from "./enrollment.ts";
 
 type Bootstrap = { check: typeof checkBoatBootstrap; install: typeof bootstrapBoat };
@@ -114,7 +116,9 @@ async function prepare(base: BoatBase, id: string, bootstrap: Bootstrap, signal?
 }
 
 async function fork(base: BoatBase, id: string, reservation: string) {
-  const { request, template } = base;
+  const { request, template, store } = base;
+
+  if (template.tailscale) requirePoolConnection(store, template);
   const [, job, source, ttl] = reservation.split(":");
   let ttlSeconds = Number(ttl);
 
@@ -191,13 +195,20 @@ export function automaticBoatDriver(
   signal?: AbortSignal,
 ): PoolDriver {
   const base = new BoatBase(store, template, key, signal);
-  const { driver, request } = base;
+  const { request } = base;
+
+  const driver = template.tailscale
+    ? boatDriver(template, key, request, (resource, resume) =>
+        checked(() => connectBoat(base, resource, resume, signal)),
+      )
+    : base.driver;
 
   return {
     ...driver,
     withSignal: (next) => automaticBoatDriver(store, template, key, bootstrap, next),
     async probe() {
       const message = await checkBoatLimits(request, template, 2);
+
       await bootstrap.check();
 
       return message;
@@ -209,6 +220,9 @@ export function automaticBoatDriver(
         withBaseLock(store, template.id, () =>
           checked(async () => {
             signal?.throwIfAborted();
+
+            if (template.tailscale) requirePoolConnection(store, template);
+
             const source = await prepare(base, poolJobId(id), bootstrap, signal);
             const seconds = await remaining(base, id);
 
@@ -227,6 +241,8 @@ export function automaticBoatDriver(
       });
     },
     async start(resource) {
+      if (template.tailscale) requirePoolConnection(store, template);
+
       if ((await driver.inspect(resource)) === "stopped") await checkBoatLimits(request, template, 1);
       await driver.start(resource);
     },

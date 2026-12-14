@@ -52,9 +52,18 @@ const decodeList = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.Unknown).check(Schema.isMaxLength(64))),
 );
 
-export const decodeTemplate = Schema.decodeUnknownOption(template, { onExcessProperty: "error" });
+// Managed pools may defer either part of the connection. Operator templates must be complete.
+const managedTemplate = Schema.Struct({
+  ...template.fields,
+  gatewayUrl: Schema.Union([httpsOrigin, Schema.Literal("")]),
+  provider: Schema.Union([template.fields.provider, Schema.Literal("")]),
+  profileId: Schema.Union([template.fields.profileId, Schema.Literal("")]),
+}).check(Schema.makeFilter((t) => !!t.provider === !!t.profileId && (!!t.gatewayUrl || !t.fingerprint)));
 
-export function resolveTemplate(input: typeof template.Type, prefix: string, managed = false): PoolTemplate {
+export const decodeManagedTemplate = Schema.decodeUnknownOption(managedTemplate, { onExcessProperty: "error" });
+const decodeTemplate = Schema.decodeUnknownOption(template, { onExcessProperty: "error" });
+
+export function resolveTemplate(input: typeof managedTemplate.Type, prefix: string, managed = false): PoolTemplate {
   const { driver, image = "", command = "", size = "" } = input;
   const boat = driver === "boat" ? boatSizes.get(size) : undefined;
 
@@ -86,7 +95,7 @@ export function resolveTemplate(input: typeof template.Type, prefix: string, man
     provider: input.provider,
     profileId: input.profileId,
     name: input.name.trim(),
-    gatewayUrl: new URL(input.gatewayUrl).origin,
+    gatewayUrl: input.gatewayUrl && new URL(input.gatewayUrl).origin,
     fingerprint: (input.fingerprint ?? "").replaceAll(/[: -]/g, "").toLowerCase(),
     projectIds: [...new Set(input.projectIds?.map((id) => id.toLowerCase()))].sort(),
     command,

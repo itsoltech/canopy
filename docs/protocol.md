@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). Stały worker z `docker_pool_tailscale_v1` obsługuje [Tailscale dla pul Docker](worker-pools.md#tailscale-dla-pul). Przejściowe zapytanie `DockerPoolOperation` zawiera tryb `tailscale` i tylko dla `enroll` lub `start` jednorazowy `tailscale_key`. Gateway sprawdza tę deklarację przed wysłaniem zapytania. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
 Status (2026-12-14, kod źródłowy). [Sesja głosowa wątku Codexa](#połączenia-głosowe-codexa)
 przenosi pytania i wypowiedzi użytkownika przez rozszerzone ramki sygnalizacyjne.
 Transkrypcja w historii wątku pozwala automatycznie nadać tytuł i nazwę gałęzi.

@@ -20,11 +20,11 @@ export type EditorTarget =
 
 export type Update = (change: (draft: ui.PoolConfiguration) => void) => void;
 
-export function initialDraft(target: EditorTarget) {
+export function initialDraft(target: EditorTarget, snapshot: ui.WorkerPoolsSnapshot) {
   if (target.kind === "edit") return undefined;
 
   if (target.kind === "policy") return create(ui.PoolConfigurationSchema, { pool: target.pool });
-  const config = newConfiguration();
+  const config = newConfiguration(snapshot);
 
   if (config.pool && target.projectId) config.pool.projectIds = [target.projectId];
 
@@ -109,7 +109,7 @@ export function stepProblem(
 
       return infrastructureError(config);
     case "Worker connection":
-      return connectionError(config, snapshot.profiles);
+      return connectionError(config, snapshot);
     case "Pool policy":
       return Object.values(policyErrors(pool.policy)).some(Boolean) ? "Check the pool limits." : "";
     case "Automation":

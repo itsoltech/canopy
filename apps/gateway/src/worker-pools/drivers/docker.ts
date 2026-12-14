@@ -1,15 +1,27 @@
-import { dockerDriver as engineDriver, DockerProbeError, poolJobId } from "@canopy/process-governor/docker-pool";
+import {
+  dockerDriver as engineDriver,
+  DockerNetworkError,
+  DockerProbeError,
+  poolJobId,
+  validDockerNetwork,
+} from "@canopy/process-governor/docker-pool";
 import { InvalidError } from "../../errors.ts";
 import { requireRemoteDocker } from "../docker-host.ts";
-import type { ManagedAccess, PoolDriver, PoolTemplate } from "../driver.ts";
+import type { ManagedAccess, PoolDriver, PoolNetwork, PoolTemplate } from "../driver.ts";
+import { PoolNetworkError } from "../network-error.ts";
 import type { PoolStore } from "../store.ts";
 import { remoteDockerRun } from "./docker-remote.ts";
 import { workerDocker } from "./docker-worker.ts";
 
 function route(store: PoolStore, t: PoolTemplate, access?: ManagedAccess, signal?: AbortSignal) {
   switch (access?.settings["dockerHost"] ?? "gateway") {
-    case "gateway":
-      return (engine: string) => engineDriver(t, undefined, engine, signal);
+    case "gateway": {
+      const addHostGateway =
+        process.platform === "linux" && !t.tailscale && URL.parse(t.gatewayUrl)?.hostname === "host.docker.internal";
+
+      return (engine: string) => engineDriver({ ...t, addHostGateway }, undefined, engine, signal);
+    }
+
     case "worker":
       return (engine: string) => workerDocker(store, access!, t, engine, signal);
     case "ssh":
@@ -51,6 +63,22 @@ export function dockerDriver(
     return { driver: open(match[2]!), name: "canopy-pool-" + poolJobId(match[3]!) };
   }
 
+  async function connect(resource: string, network?: PoolNetwork, token?: string) {
+    // Neither a pending reservation nor a legacy unpinned name can receive a join key.
+    if (network ? !t.tailscale || !validDockerNetwork(network) || !resource.startsWith("docker:") : t.tailscale)
+      throw new PoolNetworkError("Canopy couldn’t verify the Docker worker. Check the pool’s Tailscale connection.");
+
+    const { driver, name } = target(resource);
+
+    try {
+      if (token === undefined) await driver.start(name, network);
+      else await driver.enroll(name, token, network);
+    } catch (error) {
+      if (error instanceof DockerNetworkError) throw new PoolNetworkError(error.message);
+      throw error;
+    }
+  }
+
   return {
     withSignal: (signal) => dockerDriver(store, t, access, signal),
     async probe() {
@@ -84,21 +112,13 @@ export function dockerDriver(
 
       return "docker:" + engine + ":" + id;
     },
-    enroll(resource, token) {
-      const { driver, name } = target(resource);
-
-      return driver.enroll(name, token);
-    },
+    enroll: (resource, token, network) => connect(resource, network, token),
     setup(resource) {
       const { driver, name } = target(resource);
 
       return driver.setup(name);
     },
-    start(resource) {
-      const { driver, name } = target(resource);
-
-      return driver.start(name);
-    },
+    start: (resource, network) => connect(resource, network),
     stop(resource) {
       const { driver, name } = target(resource);
 

@@ -141,7 +141,14 @@ export function poolSummary(pool: ui.WorkerPool) {
   const memory = pool.memoryMb % 1024 ? `${pool.memoryMb.toLocaleString()} MiB` : `${pool.memoryMb / 1024} GiB`;
   const provider = pool.provider === "codex" ? "Codex" : pool.provider === "claude" ? "Claude" : pool.provider;
 
-  return [driver, pool.size, `${pool.cpus} CPU`, memory, `${provider} · ${pool.profileId}`, hourlyEstimate(pool)]
+  return [
+    driver,
+    pool.size,
+    `${pool.cpus} CPU`,
+    memory,
+    pool.profileId ? `${provider} · ${pool.profileId}` : "No agent profile",
+    hourlyEstimate(pool),
+  ]
     .filter(Boolean)
     .join(" · ");
 }

@@ -1,6 +1,9 @@
+import { boatAutoImage } from "@canopy/domain/pool-editor";
+import { checkPoolNetwork, poolNetwork } from "./connection.ts";
 import { SqlClient } from "effect/sql";
 import { Provider, type ui } from "@canopy/contracts";
 import { InvalidError } from "../errors.ts";
+import type { PoolNetworkError } from "./network-error.ts";
 import type { BoatSetupError } from "./drivers/boat-base.ts";
 import type { GitReadError } from "./git-wire.ts";
 import type { GatewayCore } from "../core/core.ts";
@@ -29,6 +32,13 @@ export class PoolLifecycle {
     readonly hostOnline = true,
   ) {}
 
+  private async network(signal: AbortSignal) {
+    // Boat's prepared systemd service can verify a preserved relay before issuing a key.
+    if (!this.t.tailscale || (this.t.driver === "boat" && this.t.image === boatAutoImage)) return;
+
+    return poolNetwork(this.store, this.t, signal);
+  }
+
   async step(row: Lease, signal: AbortSignal) {
     signal.throwIfAborted();
     const { store, t, driver } = this;
@@ -44,6 +54,11 @@ export class PoolLifecycle {
         if (expired || (!policy.enabled && !row.trial_request_id))
           return store.move(row, "deleting", { error: interrupted });
         const { reservation } = driver;
+
+        if (!row.resource || row.resource === reservation?.initial) {
+          await checkPoolNetwork(store, t, signal);
+          signal.throwIfAborted();
+        }
 
         if (reservation && (!row.resource || row.resource === reservation.initial)) {
           const pending = await reservation.reserve(row.id);
@@ -74,7 +89,7 @@ export class PoolLifecycle {
         });
 
         signal.throwIfAborted();
-        await driver.enroll(resource, token);
+        await driver.enroll(resource, token, await this.network(signal));
 
         return;
       }
@@ -119,7 +134,7 @@ export class PoolLifecycle {
       case "stopped":
         return this.stopped(row, policy, expired);
       case "starting":
-        await driver.start(row.resource);
+        await driver.start(row.resource, await this.network(signal));
         await this.readyWorker(row, signal);
         signal.throwIfAborted();
 
@@ -327,7 +342,7 @@ export class PoolLifecycle {
     );
   }
 
-  async failed(previous: Lease, failure?: GitReadError | BoatSetupError) {
+  async failed(previous: Lease, failure?: GitReadError | BoatSetupError | PoolNetworkError) {
     const row = await this.store.get(previous.id);
 
     // Only the two provisioning steps below can advance before a fallible side effect.
@@ -355,7 +370,7 @@ export class PoolLifecycle {
         return this.store.move(row, "stopping", { error: unreturned });
       case "starting":
         return this.store.move(row, "stopping", {
-          error: "Couldn’t reconnect. Check the worker and try resuming again.",
+          error: failure?.message ?? "Couldn’t reconnect. Check the worker and try resuming again.",
         });
       case "stopping":
         return this.store.move(row, row.state, {

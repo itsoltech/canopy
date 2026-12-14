@@ -43,9 +43,11 @@ export const credentialText = (value: string) =>
 const ssh = { identity: credentialText, knownHosts: credentialText };
 const cloud = "cloud-adapter";
 
+const boatCredentials = { apiKey: (value: string) => token(value) && !value.startsWith("tskey-") };
+
 export const infrastructures: ReadonlyMap<string, Infrastructure> = new Map<string, Infrastructure>([
   ["docker", { settings: {}, credentials: {} }],
-  ["boat", { settings: {}, credentials: { apiKey: token } }],
+  ["boat", { settings: {}, credentials: boatCredentials }],
   [
     "ec2",
     {
