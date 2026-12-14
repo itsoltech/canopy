@@ -1,5 +1,10 @@
 # Aktualizacje Canopy
 
+Status (2026-12-14, kod źródłowy). Przy aktualizacji serwera i lokalnego gatewaya Desktopu
+z bazy SQLite sprzed wersji schematu 22 [migracja kolumn kompresji](migracja-sqlite.md)
+pomija pełne skany zdarzeń i danych replikacji. Kompresja historii nadal działa partiami
+po starcie. Limit 90 sekund na potwierdzenie gotowości binarki pozostaje bez zmian.
+
 Status (2026-12-14, kod źródłowy). W webie, Desktopie i na telefonie licznik aktualizacji CLI
 oraz **Update all CLIs** obejmują [Agent Browser, Agent Desktop i Agent Device](automation-tools.md#aktualizacje-narzędzi)
 zainstalowane przez Canopy. Automatyczna aktualizacja samego Canopy pozostawia te narzędzia bez zmian.

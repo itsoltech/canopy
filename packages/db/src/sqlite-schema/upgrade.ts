@@ -21,6 +21,7 @@ import {
   sqliteV20,
   sqliteV21,
   sqliteV22,
+  storageTableDefinitions,
   sqliteV23,
   sqliteV24,
   sqliteV25,
@@ -35,12 +36,45 @@ import {
 import backfillV2 from "./v2-backfill.sql" with { type: "text" };
 import backfillV7 from "./v7-activity-backfill.sql" with { type: "text" };
 import backfillV9 from "./v9-advisor-usage-backfill.sql" with { type: "text" };
+import storageObjects from "./v22-storage.sql" with { type: "text" };
+import { prepareReadExtension } from "../sqlite-client/worker/resources.ts";
 
 export { sqliteArchiveVersion };
+
+export async function upgradeSqliteFile(db: Database) {
+  const storage = db.query("SELECT 1 FROM pragma_user_version WHERE user_version < 22").get();
+  const library = storage ? await prepareReadExtension(AbortSignal.timeout(60_000)) : undefined;
+
+  migrateSchema(db, library);
+}
+
+// ALTER ADD runs quick_check for each STRICT column, including every historical JSON payload.
+// These five trailing fields are nullable with no default. SQLite reads them as NULL in old records.
+// Use the exact ALTER result, then reparse and validate the full schema before committing.
+function addStorageColumns(db: Database, library: string) {
+  db.exec("CREATE TEMP TABLE canopy_v22(name TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL) STRICT");
+  const insert = db.query("INSERT INTO temp.canopy_v22 VALUES(?,?,?)");
+
+  for (const { name, source, target } of storageTableDefinitions()) insert.run(name, source, target);
+
+  const cookie = () =>
+    db.query<{ schema_version: number }, []>("PRAGMA main.schema_version").safeIntegers(false).get()!.schema_version;
+
+  const previous = cookie();
+  db.loadExtension(library, "sqlite3_canopy_v22_init");
+  db.exec("DROP TABLE temp.canopy_v22");
+  db.exec(storageObjects);
+
+  if (cookie() === previous) throw new Error("SQLite storage migration did not invalidate the schema cache");
+}
 
 /** Upgrade an offline authoritative database or a private restore image. SQLite rolls DDL, data,
  * journal changes, and the final version header back together after failure or process death. */
 export function upgradeSqliteSchema(db: Database) {
+  migrateSchema(db);
+}
+
+function migrateSchema(db: Database, library?: string) {
   db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
   db.transaction(() => {
     const version = sqliteArchiveVersion(db);
@@ -108,7 +142,10 @@ export function upgradeSqliteSchema(db: Database) {
 
     if (version < 21) db.exec(sqliteV21);
 
-    if (version < 22) db.exec(sqliteV22);
+    if (version < 22) {
+      if (library) addStorageColumns(db, library);
+      else db.exec(sqliteV22);
+    }
 
     if (version < 23) db.exec(sqliteV23);
 

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { linkSync, rmSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { readSqliteSnapshot } from "./inspection.ts";
-import { sqliteArchiveVersion, upgradeSqliteSchema } from "../sqlite-schema/upgrade.ts";
+import { sqliteArchiveVersion, upgradeSqliteFile } from "../sqlite-schema/upgrade.ts";
 import { assertSqliteSchema, createSqliteSchema, SQLITE_SCHEMA_VERSION } from "../sqlite-schema/index.ts";
 import { importPostgresToSqlite, isImportedSqlite } from "../sqlite-import/index.ts";
 import {
@@ -126,12 +126,12 @@ export function sqliteStatus(path: string, installationId?: string): "ready" | "
   return installation.version === SQLITE_SCHEMA_VERSION ? "ready" : "upgrade";
 }
 
-function upgradeTarget(path: string) {
+async function upgradeTarget(path: string) {
   using lease = trySqliteFileLease(path + ".lifecycle");
 
   if (!lease) throw new Error("Stop the serving gateway before upgrading its SQLite database.");
   using db = new Database(path, { readwrite: true });
-  upgradeSqliteSchema(db);
+  await upgradeSqliteFile(db);
 }
 
 function migratedInstallation(path: string, authority: Database, expectedId?: string) {
@@ -248,7 +248,7 @@ export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
     if (!record) throw new Error("The database bootstrap record is missing.");
     const valid = checkTarget(path, record);
 
-    if (valid && valid !== SQLITE_SCHEMA_VERSION) upgradeTarget(path);
+    if (valid && valid !== SQLITE_SCHEMA_VERSION) await upgradeTarget(path);
 
     if (record.ready) return;
 
@@ -266,7 +266,7 @@ export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
         if (!isImportedSqlite(path, record.id)) throw new Error("The PostgreSQL import receipt could not be verified.");
         using db = new Database(path, { readwrite: true });
 
-        if (sqliteArchiveVersion(db) !== SQLITE_SCHEMA_VERSION) upgradeTarget(path);
+        if (sqliteArchiveVersion(db) !== SQLITE_SCHEMA_VERSION) await upgradeTarget(path);
         db.transaction(() => installIdentity(db, record.id)).immediate();
       }
     }
