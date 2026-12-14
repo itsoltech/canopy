@@ -178,6 +178,7 @@ const internal = new Set([
   "thread_storage_compaction",
   "worker_pool_configurations",
   "worker_pool_boat_bases",
+  "worker_pool_git",
   "worker_pool_policies",
   "worker_pool_leases",
   "worker_pool_intervals",

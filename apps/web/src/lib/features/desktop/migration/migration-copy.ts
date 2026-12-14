@@ -32,6 +32,7 @@ const kindNames = new Map(
     thread_secrets: "Thread secrets",
     user_settings: "User settings",
     worker: "Worker",
+    worker_pool: "Worker pool",
     workers: "Workers",
     worker_config_secrets: "Worker secrets",
   }),
@@ -48,6 +49,9 @@ const blockerText = new Map(
     leased: "A scheduled run is still active.",
     unfinished_move: "Finish or cancel this computer move before running a new trial.",
     commands_pending: "Wait for this worker to finish its pending commands.",
+    pool_in_use:
+      "This pool still has workers or requests. Set standby to 0. Cancel requests and return work before removing workers.",
+    boat_base: "Boat still stores a base for this pool. Delete the pool on this computer to remove the base.",
     ambiguous_configuration_identity:
       "More than one server item matches this item. Ask the server administrator to check the matches.",
     target_row_identity_collision:
