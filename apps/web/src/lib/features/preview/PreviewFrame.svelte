@@ -10,12 +10,14 @@
 
   let {
     frame,
+    cursorScale = 0.6,
     canvas = $bindable(),
     onpaint,
     onframeerror,
     ...attributes
   }: HTMLCanvasAttributes & {
     frame?: AgentPreviewEvent;
+    cursorScale?: number;
     canvas?: HTMLCanvasElement;
     onpaint: (frame: AgentPreviewEvent) => void;
     onframeerror: (frame: AgentPreviewEvent) => void;
@@ -82,8 +84,8 @@
   <div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden" style:color={agentCursor.fill}>
     <div
       bind:this={marker}
-      class="cursor-position absolute inset-0"
-      style:transform={`translate(${cursor.x * 100}%, ${cursor.y * 100}%)`}
+      class="cursor-position absolute inset-0 origin-top-left"
+      style:transform={`translate(${cursor.x * 100}%, ${cursor.y * 100}%) scale(${cursorScale})`}
     >
       {#if pulse === cursor.actionId}
         <span class="click-ring"></span>
