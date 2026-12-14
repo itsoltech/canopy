@@ -88,6 +88,10 @@ def ssh(job: Job, vm: Machine, action, request):
     message = {"action": action, "resource": job.resource, "ttlMinutes": request["ttlMinutes"]}
     if action == "enroll":
         message.update({key: request[key] for key in ("gatewayUrl", "fingerprint", "token")})
+    if request["version"] == 2:
+        message.update(version=2, action="network-" + action)
+        if action in ("start", "enroll"):
+            message["tailscale"] = request["tailscale"]
     with ssh_files(job) as (key, hosts):
         run_ssh(address, alias, key, hosts, message)
 
@@ -119,7 +123,7 @@ def run_ssh(address, alias, key, hosts, message):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=True,
-        timeout=60 if message["action"] == "enroll" else 12,
+        timeout={"enroll": 60, "network-enroll": 125, "network-start": 80}.get(message["action"], 12),
     )
 
 
@@ -210,9 +214,11 @@ class Allocation:
                 try:
                     self.guest(vm, action)
                     return
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
                     # The SSH host certificate and guest services may not be ready yet.
-                    pass
+                    # Do not replay a join key after a timeout or a guest-side failure.
+                    if "tailscale" in self.request and getattr(error, "returncode", None) != 255:
+                        raise
             elif vm.state == "stopped" and action == "start" and not sent:
                 self.api.change("start", vm.id)
                 sent = True
@@ -297,7 +303,13 @@ def pool_directory(job, probe):
 
 
 def main(request, output=None):
-    require(request["version"] == 1 and str(uuid.UUID(request["resource"])) == request["resource"])
+    if request["version"] == 2:
+        from pool_network import validate
+
+        validate(request)
+    else:
+        require(request["version"] == 1 and "tailscale" not in request)
+    require(str(uuid.UUID(request["resource"])) == request["resource"])
     pool = request["poolId"]
     require(len(pool) <= 63 and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", pool))
     job = Job.from_request(request, CONFIG / pool)

@@ -14,7 +14,7 @@ from e2b import (
 )
 from httpx import TransportError
 
-from cloud_sandbox import HOME, START, enrollment
+from cloud_sandbox import HOME, START, commands
 from cloud_vm import Job, Machine, Rejected, require
 
 
@@ -99,7 +99,7 @@ class E2B:
 
     def guest(self, identity, action, request):
         self.verify(identity)
-        if action != "enroll":
+        if action != "enroll" and "tailscale" not in request:
             return
         # Connecting to a running sandbox with a larger timeout would extend a warm allocation.
         box = Sandbox.connect(identity, timeout=1, **self.options)
@@ -112,11 +112,12 @@ class E2B:
             "retain_output": False,
             "shell": ["/bin/sh", "-c"],
         }
-        args, data = enrollment(request)
-        command = box.commands.run(
-            "exec " + shlex.join(args) + " >/dev/null 2>&1", stdin=True, timeout=50, **options
-        )
-        command.send_stdin(data)
-        require(command.wait().exit_code == 0)
-        worker = box.commands.run("exec " + shlex.join(START) + " >/dev/null 2>&1", timeout=0, **options)
-        worker.disconnect()
+        for args, data, timeout in commands(request):
+            command = box.commands.run(
+                "exec " + shlex.join(args) + " >/dev/null 2>&1", stdin=True, timeout=timeout + 5, **options
+            )
+            command.send_stdin(data)
+            require(command.wait().exit_code == 0)
+        if action == "enroll":
+            worker = box.commands.run("exec " + shlex.join(START) + " >/dev/null 2>&1", timeout=0, **options)
+            worker.disconnect()

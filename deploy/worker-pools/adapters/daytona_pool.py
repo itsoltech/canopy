@@ -12,7 +12,7 @@ from daytona import (
 )
 from daytona.v2 import Resources
 
-from cloud_sandbox import HOME, START, enrollment
+from cloud_sandbox import HOME, START, commands
 from cloud_vm import Job, Machine, Rejected, require
 
 
@@ -117,14 +117,15 @@ class DaytonaPool:
 
     def guest(self, identity, action, request):
         self.verify(identity)
-        if action != "enroll":
+        if action != "enroll" and "tailscale" not in request:
             return
         require(not self.box.get_secrets().secrets)
         process = self.box.process
         options = {"cwd": "/workspace", "user": "canopy", "env": {"HOME": HOME}, "keep_logs": "none"}
-        args, data = enrollment(request)
-        command = process.start(argv=args, stdin="open", execution_timeout=45, **options)
-        command.write_stdin(data)
-        result = command.wait(timeout=50)
-        require(result.reason == "exited" and result.exit_code == 0)
-        process.start(argv=START, **options)
+        for args, data, timeout in commands(request):
+            command = process.start(argv=args, stdin="open", execution_timeout=timeout, **options)
+            command.write_stdin(data)
+            result = command.wait(timeout=timeout + 5)
+            require(result.reason == "exited" and result.exit_code == 0)
+        if action == "enroll":
+            process.start(argv=START, **options)

@@ -214,6 +214,37 @@ describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure r
     }
   }, 60_000);
 
+  test("a pool worker keeps its pinned relay after enrollment and does not request route migration", async () => {
+    await enabled(true);
+    const configPath = join(directory, "relay.json");
+    const invitation = await gw.api.createWorkerEnrollment({ name: "pool-relay" });
+
+    const local = await enrollWorker({
+      gateway: network.origins()[0]!,
+      fingerprint: network.fingerprint,
+      fixedRoute: true,
+      token: invitation.token,
+      configPath,
+      dataDir: join(directory, "relay"),
+    });
+
+    const worker = startWorker(configPath);
+
+    try {
+      const connection = await eventually(
+        () => Promise.resolve(gw.core.link.connections.get(local.worker_id)),
+        (value) => !!value?.isOpen,
+        15_000,
+      );
+
+      expect(connection?.isOpen).toBe(true);
+      expect(connection!.hello.capabilities).not.toContain("network_route_migration");
+      expect(connection!.hello.capabilities).toContain("docker_pool_tailscale_v1");
+    } finally {
+      await worker.stop();
+    }
+  }, 25_000);
+
   test("failed pin and unreachable routes keep the authenticated old link and report a visible reason", async () => {
     await enabled(true);
     const { local, configPath } = await enrolled("failed-route");

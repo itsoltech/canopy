@@ -15,6 +15,7 @@ export function poolHandlers(
   UiHandlers,
   | "poolGit"
   | "getPoolConfiguration"
+  | "savePoolTailscale"
   | "savePoolConfiguration"
   | "deletePoolConfiguration"
   | "checkPoolConfiguration"
@@ -47,6 +48,8 @@ export function poolHandlers(
   return {
     poolGit: (request, context) => owner(context, () => projectGit(core.workerPools.store, request, context.signal)),
     getPoolConfiguration: (request, context) => owner(context, () => core.workerPools.catalog.get(request)),
+    savePoolTailscale: (request, context) =>
+      owner(context, () => core.workerPools.saveTailscale(request, context.signal)),
     savePoolConfiguration: (request, context) => owner(context, () => core.workerPools.configure(request)),
     checkPoolConfiguration: (request, context) => owner(context, () => core.workerPools.check(request)),
     deletePoolConfiguration: (request, context) => owner(context, () => core.workerPools.remove(request)),

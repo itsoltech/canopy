@@ -9,6 +9,7 @@
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
   import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
   import LeaseRow from "./LeaseRow.svelte";
+  import PoolTailscale from "./PoolTailscale.svelte";
   import PoolActions from "./PoolActions.svelte";
   import PoolWizard from "./wizard/PoolWizard.svelte";
   import { supportsConfiguration } from "./configuration.ts";
@@ -20,7 +21,9 @@
   import { supportsPools } from "./pools.ts";
   import { poolSnapshot } from "./snapshot.svelte.ts";
 
-  let { class: className }: { class?: ClassValue } = $props();
+  import type { NetworkAccessState } from "#lib/features/network/network-access.svelte.ts";
+
+  let { network, class: className }: { network: NetworkAccessState; class?: ClassValue } = $props();
   const capabilities = useGatewayCapabilities();
   const supported = $derived(supportsPools(capabilities?.methods));
   const configurable = $derived(supportsConfiguration(capabilities?.methods));
@@ -106,6 +109,12 @@
       {#snippet actions()}
         <div class="flex max-w-[calc(100cqw-0.5rem)] flex-wrap items-center gap-2">
           <ProjectGitButton />
+          {#if configurable && snapshot.adapters.includes("pool-tailscale")}
+            <PoolTailscale
+              revision={snapshot.connectionDefaults?.tailscaleRevision ?? ""}
+              onsaved={(next) => pools.reload(next)}
+            />
+          {/if}
           {#if configurable}
             <Button icon="plus" variant="primary" onclick={() => (wizard = {})}>Add worker pool</Button>
           {:else}
@@ -228,6 +237,8 @@
 
 {#if wizard && snapshot}
   <PoolWizard
+    {network}
+    onrefresh={() => pools.reload()}
     initial={wizard.initial}
     locked={!!wizard.initial && active.has(wizard.initial.id)}
     {snapshot}

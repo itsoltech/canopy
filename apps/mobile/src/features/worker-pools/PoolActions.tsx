@@ -71,7 +71,7 @@ export function PoolActions({ pool, catalog, edit, viewWorkers }: Props) {
   if (pool.managed && catalog.canTest)
     actions.push({
       label: "Test worker",
-      disabled: !!running,
+      disabled: !!running || pool.connectionIncomplete,
       onPress: () =>
         confirm({
           title: "Test worker?",
@@ -120,6 +120,7 @@ export function PoolActions({ pool, catalog, edit, viewWorkers }: Props) {
           )
         }
       />
+      {pool.connectionIncomplete && <Notice>Choose “Edit pool” to finish the worker connection.</Notice>}
       {pool.managed && locked && (
         <Notice>
           {pool.policy?.enabled && pool.policy.minReady > 0

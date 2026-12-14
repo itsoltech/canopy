@@ -1,6 +1,6 @@
 # Izolacja konfiguracji workera z puli
 
-**Status (2026-12-13).** W kodzie źródłowym gateway z SQLite rozdziela poświadczenia infrastruktury i konfigurację agenta także podczas testu workera. Prywatny klucz SSH projektu pozostaje na gatewayu. Właściciel może ograniczyć [automatyczny dostęp do puli](worker-pools.md#delegowanie-pracy) do wybranych botów, projektów i gałęzi. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+**Status (2026-12-14).** Właściciel może współdzielić klienta OAuth Tailscale między pulami. W kodzie źródłowym gateway z SQLite rozdziela poświadczenia infrastruktury i konfigurację agenta także podczas testu workera. Prywatny klucz SSH projektu pozostaje na gatewayu. Właściciel może ograniczyć [automatyczny dostęp do puli](worker-pools.md#delegowanie-pracy) do wybranych botów, projektów i gałęzi. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
 ## Klucz SSH projektu
 
@@ -13,6 +13,12 @@ Gateway sprawdza przypięty odcisk hosta przed uwierzytelnieniem i wywołuje wy�
 Gateway szyfruje poświadczenia infrastruktury w SQLite przy użyciu AES-256-GCM. Klucz wyprowadza z klucza instalacji, identyfikatora właściciela, identyfikatora puli i publicznej konfiguracji. Opisy, adresy i nazwy obrazów są jawne. Wpisuj sekrety tylko do przeznaczonych dla nich pól. Odczyt konfiguracji zwraca nazwy zapisanych pól poświadczeń. Do obsługi infrastruktury gateway używa wbudowanego sterownika lub przekazuje dane przez standardowe wejście zaufanego, zainstalowanego przez operatora adaptera.
 
 Worker nie dostaje poświadczeń infrastruktury w konfiguracji agenta. Także podczas **Test worker** otrzymuje jednak klucz i sekrety wybranego profilu. Dopuszczaj wyłącznie zaufane obrazy. Test przechodzi z rejestracji do usuwania bez otwierania dostępu do projektu ani przyjmowania tur.
+
+### Tailscale
+
+Gateway szyfruje [wspólny sekret OAuth](worker-pools.md#tailscale-dla-pul) oddzielnym kluczem wyprowadzonym z klucza instalacji, identyfikatora właściciela i rewizji ustawień. Wysyła go wyłącznie do API Tailscale. Klient Canopy dostaje rewizję, a środowisko wykonawcze jednorazowy klucz dołączenia urządzenia. Przy zdalnym Dockerze na stałym workerze host otrzymuje go przez przejściowe zapytanie uwierzytelnionego WorkerLink. Gateway nie zapisuje go w kolejce poleceń.
+
+Klucz dołączenia może przejść przez API dostawcy i zaufany adapter. Nie rejestruj stdin ani treści żądań. Przy trybie użytkownika procesy działające na tym samym koncie mogą mieć dostęp do gniazda Tailscale. Ogranicz uprawnienia tagu po stronie Tailscale do właściwego portu gatewaya. Wyczyszczenie konfiguracji w Canopy nie unieważnia wydanych kluczy ani istniejących sesji w Tailscale.
 
 ## Rejestracja i czas dostępu
 

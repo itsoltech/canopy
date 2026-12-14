@@ -35,6 +35,7 @@ export const poolPolicies = {
   poolGit: localOnly,
   getPoolConfiguration: localOnly,
   savePoolConfiguration: localOnly,
+  savePoolTailscale: localOnly,
   checkPoolConfiguration: localOnly,
   deletePoolConfiguration: localOnly,
   testPoolWorker: localOnly,

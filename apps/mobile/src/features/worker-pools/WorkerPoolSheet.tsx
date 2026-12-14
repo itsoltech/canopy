@@ -5,6 +5,7 @@ import { SettingsGroup, SettingsGroupHeader, SettingsRow } from "../settings/Set
 import { PoolLeaseRow } from "./PoolLeaseRow";
 import { useSession } from "../../state/session";
 import { ProjectGitAccess } from "./editor/PoolProjects";
+import { PoolTailscale } from "./PoolTailscale";
 import { PoolEditor } from "./editor/PoolEditor";
 import type { EditorTarget } from "./editor/steps";
 import { PoolActions } from "./PoolActions";
@@ -237,6 +238,7 @@ function PoolPolicies({
         )
       }
     >
+      {catalog.canConfigure && <PoolTailscale catalog={catalog} />}
       {!catalog.pools.length && (
         <SettingsRow
           title={project ? "No pools for this project" : "No worker pools"}

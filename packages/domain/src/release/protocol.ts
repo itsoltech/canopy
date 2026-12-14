@@ -197,3 +197,4 @@ export const DISCORD_VOICE_CAPABILITY = "discord_voice_v1";
 export const WORKER_COLD_START = "worker_cold_start_v1";
 
 export const DOCKER_POOL_CAPABILITY = "docker_pool_host_v1";
+export const DOCKER_POOL_TAILSCALE_CAPABILITY = "docker_pool_tailscale_v1";

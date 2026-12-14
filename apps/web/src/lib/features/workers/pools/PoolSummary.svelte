@@ -48,6 +48,9 @@
         </Badge>
         {#if operator}<Badge compact>Operator template</Badge>{/if}
       </div>
+      {#if pool.connectionIncomplete}
+        <p class="text-sm/5 text-muted">Choose “Edit pool” to finish the worker connection.</p>
+      {/if}
       {#if host}
         <DockerHostSummary label={host} />
       {:else}

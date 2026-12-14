@@ -1,5 +1,6 @@
 import { execFile, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
+import { isIPv4 } from "node:net";
 
 export type DockerRun = (args: string[], input?: string, timeoutMs?: number) => Promise<string>;
 
@@ -10,6 +11,32 @@ export interface DockerSpec {
   ttlMinutes: number;
   gatewayUrl: string;
   fingerprint: string;
+  tailscale?: boolean;
+  addHostGateway?: boolean;
+}
+
+export type DockerNetwork = Pick<DockerSpec, "gatewayUrl" | "fingerprint"> & { key: string };
+
+export class DockerNetworkError extends Error {
+  constructor() {
+    super("The Docker worker couldn’t connect over Tailscale. Check the pool image and access to the gateway port.");
+  }
+}
+
+export function validDockerNetwork({ key, gatewayUrl, fingerprint }: DockerNetwork) {
+  const url = URL.parse(gatewayUrl);
+
+  if (!url || url.port === "0" || gatewayUrl !== `https://${url.hostname}:${url.port || "443"}`) return false;
+
+  // The gateway selects a literal address on its own tailnet interface.
+  const subnet = Number(url.hostname.split(".")[1]);
+  const ipv4 = isIPv4(url.hostname) && url.hostname.startsWith("100.") && subnet >= 64 && subnet <= 127;
+
+  return (
+    (ipv4 || url.hostname.startsWith("[fd7a:115c:a1e0:")) &&
+    /^[a-f\d]{64}$/.test(fingerprint) &&
+    /^tskey-auth-[a-zA-Z0-9_-]{1,2048}$/.test(key)
+  );
 }
 
 const probeMessages = {
@@ -204,6 +231,7 @@ exec timeout -k 10 "$remaining" ${worker} run --config ${workerConfig}`;
     "10001:10001",
     "--env",
     "HOME=/home/canopy",
+    ...(template.addHostGateway ? ["--add-host", "host.docker.internal:host-gateway"] : []),
     "--workdir",
     "/workspace",
     "--cpus",
@@ -235,6 +263,18 @@ async function startContainer(docker: DockerRun, resource: string) {
   return container;
 }
 
+async function prepareNetwork(docker: DockerRun, id: string, { key, gatewayUrl, fingerprint }: DockerNetwork) {
+  try {
+    await docker(
+      ["exec", "-i", "--user", "10001:10001", id, worker, "pool-network"],
+      JSON.stringify({ key, gatewayUrl, fingerprint }) + "\n",
+      60_000,
+    );
+  } catch {
+    throw new DockerNetworkError();
+  }
+}
+
 // Do not treat a different daemon as evidence that a container disappeared.
 export function dockerDriver(template: DockerSpec, run?: DockerRun, expectedEngine = "", signal?: AbortSignal) {
   const docker = run ?? localDocker(signal);
@@ -249,6 +289,18 @@ export function dockerDriver(template: DockerSpec, run?: DockerRun, expectedEngi
 
   async function checkEngine() {
     if (expectedEngine && (await identity()) !== expectedEngine) throw new DockerProbeError(probeMessages.changed);
+  }
+
+  async function connect(resource: string, network?: DockerNetwork) {
+    if (network ? !template.tailscale || !expectedEngine || !validDockerNetwork(network) : template.tailscale)
+      throw new DockerNetworkError();
+
+    await checkEngine();
+    const container = await startContainer(docker, resource);
+
+    if (network) await prepareNetwork(docker, container.id, network);
+
+    return container;
   }
 
   return {
@@ -303,10 +355,15 @@ export function dockerDriver(template: DockerSpec, run?: DockerRun, expectedEngi
 
       return name;
     },
-    async enroll(resource: string, token: string) {
-      await checkEngine();
-      const args = enrollmentArgs(template);
-      const { id, job } = await startContainer(docker, resource);
+    async enroll(resource: string, token: string, network?: DockerNetwork) {
+      const args = network
+        ? [
+            ...enrollmentArgs({ gatewayUrl: "https://127.0.0.1:9443", fingerprint: network.fingerprint }),
+            "--fixed-route",
+          ]
+        : enrollmentArgs(template);
+
+      const { id, job } = await connect(resource, network);
       const script = `test -w /workspace && "$@" && touch ${workerConfig}.${job}.ready`;
 
       await docker(["exec", "-i", id, "/bin/sh", "-ec", script, "enroll", ...args], token + "\n");
@@ -330,9 +387,8 @@ export function dockerDriver(template: DockerSpec, run?: DockerRun, expectedEngi
         190_000,
       );
     },
-    async start(resource: string) {
-      await checkEngine();
-      await startContainer(docker, resource);
+    async start(resource: string, network?: DockerNetwork) {
+      await connect(resource, network);
     },
     async stop(resource: string) {
       await checkEngine();

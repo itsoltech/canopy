@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Keyboard, ScrollView, View } from "react-native";
 import type { ui } from "@canopy/contracts";
-import { submission } from "@canopy/domain/pool-editor";
+import { connectionMissing, setConnectionMode, submission, withConnectionDefaults } from "@canopy/domain/pool-editor";
 import { useSession } from "../../../state/session";
 import { Button, Notice, Sheet } from "../../../ui/components";
 import { useSettingsAction, workersFollowStream } from "../../settings/resource";
@@ -32,9 +32,10 @@ interface Props {
 
 const titles = { add: "Add worker pool", edit: "Edit pool", policy: "Edit policy" };
 
-function useDraft({ target, catalog }: Props) {
+function useDraft({ target, catalog, snapshot }: Props) {
   const { client } = useSession();
-  const [config, setConfig] = useState(() => initialDraft(target));
+  const [defaults] = useState(snapshot);
+  const [config, setConfig] = useState(() => initialDraft(target, defaults));
   const [original, setOriginal] = useState<ui.PoolConfiguration>();
   const [all, setAll] = useState(false);
   const [error, setError] = useState("");
@@ -66,19 +67,26 @@ function useDraft({ target, catalog }: Props) {
         setAll(!result.pool.projectIds.length);
         const initial = { ...result, credentials: {} };
         setOriginal(initial);
-        setConfig(initial);
+        setConfig(editDraft(initial, (draft) => withConnectionDefaults(draft, defaults)));
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(poolFailure(cause));
       });
 
     return () => controller.abort();
-  }, [client, target, catalog.live, config, error]);
+  }, [client, target, catalog.live, config, error, defaults]);
 
   const update: Update = (change) => setConfig((current) => current && editDraft(current, change));
 
+  // The host and the shared Tailscale settings can change while the wizard is open.
+  // Resolve the same address for the connection step, review, checks and submission.
+  const resolved = config && { ...config };
+
+  if (resolved && (resolved.connectionMode === "auto" || resolved.connectionMode === "tailscale"))
+    setConnectionMode(resolved, resolved.connectionMode, snapshot);
+
   return {
-    config,
+    config: resolved,
     original,
     update,
     all: target.kind === "policy" ? !config?.pool?.projectIds.length : all,
@@ -156,7 +164,7 @@ function Page({ step, props }: { step: string; props: WizardProps }) {
     case "Infrastructure":
       return <InfrastructureFields config={config} snapshot={snapshot} original={props.original} update={update} />;
     case "Worker connection":
-      return <ConnectionFields config={config} profiles={snapshot.profiles} update={update} />;
+      return <ConnectionFields config={config} catalog={props.catalog} snapshot={snapshot} update={update} />;
     case "Pool policy":
       return <PolicyFields {...fields} />;
     case "Automation":
@@ -173,17 +181,24 @@ function Page({ step, props }: { step: string; props: WizardProps }) {
   }
 }
 
-function useSavePool({ target, catalog, close }: Props, { config, all }: Draft) {
+function useSavePool({ target, catalog, snapshot, close }: Props, { config, all }: Draft) {
+  // A refresh can change an automatic route or replace the shared OAuth client during a check.
+  const route = JSON.stringify([
+    config?.gatewayUrl,
+    config?.fingerprint,
+    snapshot.connectionDefaults?.tailscaleRevision,
+  ]);
+
   const [error, setError] = useState("");
-  const [checked, setChecked] = useState("");
+  const [checked, setChecked] = useState<{ route: string; message: string }>();
   const [checking, setChecking] = useState(false);
   const action = useSettingsAction(workersFollowStream);
 
   async function submit(check: boolean) {
     if (!config || action.busy || !catalog.live || catalog.snapshot.error) return;
-    const body = submission(config, all);
+    const body = submission(config, all, snapshot);
     setError("");
-    setChecked("");
+    setChecked(undefined);
     setChecking(check);
 
     const failed = (cause: unknown) => {
@@ -195,7 +210,7 @@ function useSavePool({ target, catalog, close }: Props, { config, all }: Draft) 
     if (check) {
       const result = await action.run((api) => api.checkPoolConfiguration(body, { timeoutMs: 40_000 }), "", failed);
 
-      if (result) setChecked(result.message || "Connection checked.");
+      if (result) setChecked({ route, message: result.message || "Connection checked." });
     } else {
       const result = await action.run(
         (api) =>
@@ -215,13 +230,13 @@ function useSavePool({ target, catalog, close }: Props, { config, all }: Draft) 
 
   return {
     busy: action.busy,
-    checked,
+    checked: checked?.route === route ? checked.message : "",
     checking,
     error,
     submit,
     clear: () => {
       setError("");
-      setChecked("");
+      setChecked(undefined);
     },
   };
 }
@@ -278,7 +293,7 @@ export function PoolEditor(props: Props) {
       {catalog.snapshot.error && <Button title="Refresh pools" onPress={catalog.refresh} />}
       {(attempted || review) && issue && <Notice error>{issue}</Notice>}
       {error && <Notice error>{error}</Notice>}
-      {review && config.pool && <SaveNotice pool={config.pool} target={target} />}
+      {review && config.pool && <SaveNotice config={config} target={target} />}
       <View
         style={{
           flexDirection: "row",
@@ -327,7 +342,7 @@ export function PoolEditor(props: Props) {
           description={`Step ${index + 1} of ${steps.length}${target.kind === "add" ? "" : " · " + target.pool.name}`}
         />
         <Page step={step} props={{ ...props, ...draft, config }} />
-        {review && target.kind !== "policy" && (
+        {review && target.kind !== "policy" && !connectionMissing(config) && (
           <>
             <Notice>
               {checked ||

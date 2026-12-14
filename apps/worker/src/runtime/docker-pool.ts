@@ -1,5 +1,12 @@
 import type { DockerPoolOperation } from "@canopy/contracts";
-import { dockerDriver, DockerProbeError, poolJobId, type DockerSpec } from "@canopy/process-governor/docker-pool";
+import {
+  dockerDriver,
+  DockerNetworkError,
+  DockerProbeError,
+  poolJobId,
+  validDockerNetwork,
+  type DockerSpec,
+} from "@canopy/process-governor/docker-pool";
 import { Schema } from "effect";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import type { HostState } from "./host-state.ts";
@@ -21,6 +28,11 @@ const isSpec = Schema.is(
     cpus: integer(1, 256),
     memoryMb: integer(256, 1_048_576),
     ttlMinutes: integer(5, 1440),
+  }),
+);
+
+const isConnection = Schema.is(
+  Schema.Struct({
     gatewayUrl: Schema.String.check(
       Schema.isMaxLength(2048),
       Schema.makeFilter((value) => {
@@ -61,16 +73,22 @@ export async function dockerPoolCommand(
   if (!link || link !== state.link || state.shuttingDown || state.closing)
     throw new CommandError("DOCKER_POOL_DISCONNECTED", "Reconnect the Docker host and try again.", false);
 
-  const { action, resource, token, expectedEngine, image, cpus, memoryMb, ttlMinutes, gatewayUrl, fingerprint } =
-    operation;
+  const { action, resource, token, expectedEngine, tailscale, tailscaleKey } = operation;
+  const { image, cpus, memoryMb, ttlMinutes, gatewayUrl, fingerprint } = operation;
 
-  const spec: DockerSpec = { image, cpus, memoryMb, ttlMinutes, gatewayUrl, fingerprint };
+  const spec: DockerSpec = { image, cpus, memoryMb, ttlMinutes, gatewayUrl, fingerprint, tailscale };
+
+  const network =
+    tailscale && (action === "enroll" || action === "start")
+      ? { key: tailscaleKey, gatewayUrl, fingerprint }
+      : undefined;
 
   if (
     !isAction(action) ||
     !isSpec(spec) ||
     !validResource(operation) ||
     (expectedEngine && !/^[a-f\d]{64}$/.test(expectedEngine)) ||
+    (network ? !expectedEngine || !validDockerNetwork(network) : tailscaleKey !== "" || !isConnection(spec)) ||
     (action === "enroll" ? !/^canopy_enroll_[A-Za-z0-9_-]{43}$/.test(token) : token !== "")
   )
     throw new CommandError("DOCKER_POOL_INVALID", "Check the Docker pool settings and operation.", false);
@@ -90,10 +108,12 @@ export async function dockerPoolCommand(
         value = await driver[action](resource);
         break;
       case "enroll":
-        await driver.enroll(resource, token);
+        await driver.enroll(resource, token, network);
+        break;
+      case "start":
+        await driver.start(resource, network);
         break;
       case "setup":
-      case "start":
       case "stop":
       case "destroy":
         await driver[action](resource);
@@ -102,7 +122,9 @@ export async function dockerPoolCommand(
 
     return { dockerPool: { value } };
   } catch (error) {
-    // DockerProbeError contains only fixed messages. Never relay process errors or container output.
+    // Only relay fixed messages. Never forward process errors or container output.
+    if (error instanceof DockerNetworkError) throw new CommandError("DOCKER_POOL_NETWORK_FAILED", error.message, false);
+
     if (error instanceof DockerProbeError) throw new CommandError("DOCKER_POOL_PROBE_FAILED", error.message, false);
 
     throw new CommandError("DOCKER_POOL_FAILED", "Check Docker access, the engine and the local pool image.", false);

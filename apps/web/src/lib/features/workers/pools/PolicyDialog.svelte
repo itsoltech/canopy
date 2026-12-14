@@ -88,10 +88,14 @@
   <!-- Keep the nested SSH dialog independent. Enter in a repository field must never save the pool policy. -->
   <fieldset disabled={saving} class="grid min-w-0 gap-4">
     <DockerHostSummary label={dockerHostLabel(pool, snapshot.dockerWorkers)} />
-    <div class="flex items-center justify-between gap-3 text-base/6 font-medium sm:text-sm/6">
-      Enable pool
-      <Switch name="enabled" label="Enable pool" bind:checked={draft.enabled} />
-    </div>
+    {#if pool.connectionIncomplete}
+      <p class="text-sm/5 text-muted">Choose “Edit pool” to finish the worker connection before enabling this pool.</p>
+    {:else}
+      <div class="flex items-center justify-between gap-3 text-base/6 font-medium sm:text-sm/6">
+        Enable pool
+        <Switch name="enabled" label="Enable pool" bind:checked={draft.enabled} />
+      </div>
+    {/if}
     {#if supported && pool.allowAutomation}
       <SegmentedChoice
         label="Pool policy"

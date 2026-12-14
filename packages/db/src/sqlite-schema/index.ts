@@ -42,6 +42,7 @@ import sqliteV28 from "./v28-automations.sql" with { type: "text" };
 import sqliteV29 from "./v29-automation-threads.sql" with { type: "text" };
 import sqliteV30 from "./v30-automation-scenarios.sql" with { type: "text" };
 import sqliteV31 from "./v31-discord-owners.sql" with { type: "text" };
+import sqliteV32 from "./v32-pool-network.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -84,13 +85,14 @@ export {
   sqliteV29,
   sqliteV30,
   sqliteV31,
+  sqliteV32,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 31;
+export const SQLITE_SCHEMA_VERSION = 32;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -135,8 +137,9 @@ const v27 = { ...v26, version: 27, derived: v26.derived + "\n" + sqliteV27 };
 const v28 = { ...v27, version: 28, derived: v27.derived + "\n" + sqliteV28 };
 const v29 = { ...v28, version: 29, derived: v28.derived + "\n" + sqliteV29 };
 const v30 = { ...v29, version: 30, derived: v29.derived + "\n" + sqliteV30 };
+const v31 = { ...v30, version: 31, derived: v30.derived + "\n" + sqliteV31 };
 
-const current = { ...v30, version: SQLITE_SCHEMA_VERSION, derived: v30.derived + "\n" + sqliteV31 };
+const current = { ...v31, version: SQLITE_SCHEMA_VERSION, derived: v31.derived + "\n" + sqliteV32 };
 
 const schemas = [
   v1,
@@ -169,6 +172,7 @@ const schemas = [
   v28,
   v29,
   v30,
+  v31,
   current,
 ];
 
@@ -444,6 +448,10 @@ export function createSqliteSchemaV29(db: Database) {
 
 export function createSqliteSchemaV30(db: Database) {
   createSchema(db, v30);
+}
+
+export function createSqliteSchemaV31(db: Database) {
+  createSchema(db, v31);
 }
 
 export function createSqliteSchemaV12(db: Database) {

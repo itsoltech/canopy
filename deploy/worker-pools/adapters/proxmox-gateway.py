@@ -38,10 +38,16 @@ def destination(settings):
 
 
 def main(request):
+    if request["version"] == 2:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        from pool_network import validate
+
+        validate(request)
+    elif request["version"] != 1 or "tailscale" in request:
+        raise ValueError("Unsupported protocol")
     managed = request["managed"]
     if (
-        request["version"] != 1
-        or managed.keys() != {"infrastructure", "settings", "credentials"}
+        managed.keys() != {"infrastructure", "settings", "credentials"}
         or managed["infrastructure"] != "proxmox"
         or managed["settings"].keys() != {"host", "user", "port"}
         or managed["credentials"].keys() != {"identity", "knownHosts"}
@@ -56,9 +62,11 @@ def main(request):
     fields = ("version", "action", "poolId", "resource", "image", "size", "cpus", "memoryMb", "ttlMinutes")
     if action == "enroll":
         fields += ("gatewayUrl", "fingerprint", "token")
+    if "tailscale" in request:
+        fields += ("tailscale",)
     message = {field: request[field] for field in fields}
     with ssh_file(credentials["identity"]) as identity, ssh_file(credentials["knownHosts"]) as hosts:
-        subprocess.run(
+        result = subprocess.run(
             [
                 "/usr/bin/ssh", "-F", "/dev/null", "-T", f"-oIdentityFile={identity}",
                 "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oIdentityAgent=none",
@@ -70,10 +78,13 @@ def main(request):
             ],
             env={"LANG": "C.UTF-8", "PATH": "/usr/local/bin:/usr/bin:/bin"},
             input=json.dumps(message).encode() + b"\n",
+            stdout=subprocess.PIPE if "tailscale" in request else None,
             stderr=subprocess.DEVNULL,
             timeout={"probe": 28, "inspect": 14}.get(action, 178),
             check=True,
         )
+        if result.stdout:
+            raise ValueError("Unexpected output from Proxmox")
 
 
 if __name__ == "__main__":

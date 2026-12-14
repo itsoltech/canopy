@@ -84,11 +84,14 @@
       <IconButton icon="ellipsis-horizontal" size="sm" {label} {...props} />
     {/snippet}
     {#if pool.policy}
-      <MenuItem onselect={onpolicy} description={!pool.policy.enabled ? "Enable the pool or change limits" : undefined}
-        >Edit policy</MenuItem
+      <MenuItem
+        onselect={onpolicy}
+        description={!pool.policy.enabled && !pool.connectionIncomplete
+          ? "Enable the pool or change limits"
+          : undefined}>Edit policy</MenuItem
       >
     {/if}
-    <MenuItem disabled={testing} onselect={() => show(true)}>Test worker</MenuItem>
+    <MenuItem disabled={testing || pool.connectionIncomplete} onselect={() => show(true)}>Test worker</MenuItem>
     <MenuItem danger disabled={locked} onselect={() => show(false)}>Delete pool</MenuItem>
   </DropdownMenu>
 </div>

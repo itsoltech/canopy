@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-14, kod źródłowy). Katalog diagnostyki mieści 720 deskryptorów, w tym zapis ustawień Tailscale dla pul. Budżet pamięci kolektora pozostaje bez zmian.
+
 Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę puli odczytu SQLite, pisarza oraz wątku kosztownych odczytów. Zlicza odczyty przerwane po przekroczeniu budżetu czasu.
 
 Status (2026-12-03, kod źródłowy). **Ask an agent to investigate** tworzy wątek w checkoucie workspace. [Prywatność, raport i działania](#8-prywatność-raport-i-działania)
@@ -11,7 +13,7 @@ trwałe agregaty, findings, raport, zbieranie logów i czasowy tracing.
 W wariancie SQLite zapis minut, agregatów godzinowych i znaczników postępu korzysta z jednej transakcji. Reset czyta historię stronami po osiem rekordów i zapisuje zdarzenie audytu w tej samej transakcji co zmiana liczników.
 Kolektor chroni pomiary procesu, kolejek i czasu do ACK pod obciążeniem. Raport podaje przyczyny strat w wybranym oknie i pomija statystyki bez pomiaru.
 Aktualizacja (2026-11-28). Sprawdzenie, czy kolejka może wznowić pracę po zgłoszeniu gotowości wątku, trafia do rodziny zapytań `queue.read`.
-Aktualizacja (2026-11-29). Katalog o pojemności 704 deskryptorów obejmuje również komendy WorkerLink do obsługi współdzielonego urządzenia i przesyłania plików aplikacji. Diagnostyka mierzy wykonanie tych komend bez utrwalania ich argumentów.
+Aktualizacja (2026-11-29). Katalog diagnostyki obejmuje również komendy WorkerLink do obsługi współdzielonego urządzenia i przesyłania plików aplikacji. Diagnostyka mierzy wykonanie tych komend bez utrwalania ich argumentów.
 W przeglądarce, w aplikacji desktopowej i na telefonie **Settings → Diagnostics**
 w grupie **System** pokazuje lokalny komputer oraz znane połączone komputery, ich gatewaye, workery i łącza.
 Telefon korzysta ze sparowanego gatewaya. Brak dostępu, starsza wersja i offline
@@ -104,7 +106,7 @@ VmHWM wynosi **≤10 MiB** względem wyłączonego kolektora. Rezerwacje live s�
 do 6 MiB dla metod i 2 MiB dla łączy, historyczny widok DB do 1 MiB.
 Histogramy zarówno w RAM, jak i na dysku zawierają tylko niezerowe pary indeks/licznik;
 na dysku indeksy i liczniki są pakowanymi varintami. Zerowe kubełki nie mają alokacji.
-Gateway dopuszcza do 704 deskryptorów i 16 łączy worker/komputer; cache overview
+Gateway dopuszcza do 720 deskryptorów i 16 łączy worker/komputer; cache overview
 do 32 partnerów. Nadmiarowe serie łączy są pomijane z jawnym licznikiem strat,
 bez nieograniczonego rejestru identyfikatorów. Przykład: 24 metody × 60 minut ×
 4 niezerowe kubełki to 5760 par, zamiast 187 200 kubełków jednego pełnego histogramu;

@@ -11,3 +11,5 @@ export * from "./catalog.ts";
 export { cost } from "./price.ts";
 
 export * from "./docker.ts";
+
+export * from "./tailscale.ts";

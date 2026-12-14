@@ -122,6 +122,10 @@ export class NetworkAccess {
     return this.#listener?.host;
   }
 
+  get unrestricted() {
+    return allowsAllNetworks(this.#settings.allowedNetworks);
+  }
+
   get allowsLan() {
     return this.#settings.allowedNetworks.includes("lan");
   }
@@ -145,7 +149,7 @@ export class NetworkAccess {
     const port = this.#listener?.port;
 
     if (!port) return [];
-    const restricted = !allowsAllNetworks(this.#settings.allowedNetworks);
+    const restricted = !this.unrestricted;
 
     const detected = preferTailnet(
       this.options.host && !this.options.detect

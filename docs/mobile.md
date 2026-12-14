@@ -15,8 +15,11 @@ Z telefonu można włączyć [pracę przy blokadzie](automation-tools.md#locked-
 dla wybranego Maca i śledzić jej status w wątku.
 
 Status gałęzi rozwojowej (2026-12-14). Na sparowanym telefonie właściciel
-może [tworzyć i edytować pule](#zarządzanie-pulami-na-telefonie), konfigurować
-dostawców, automatyczne przygotowanie Boat, host Dockera, limity, dostęp botów i agentów oraz połączenie SSH projektu.
+może [tworzyć i edytować pule](#zarządzanie-pulami-na-telefonie) oraz skonfigurować
+Tailscale raz dla wszystkich swoich pul, niezależnie od dostawcy. Kreator pozwala
+wybrać sposób połączenia workera i zapisać wyłączoną pulę przed uzupełnieniem danych.
+Właściciel może też skonfigurować automatyczne przygotowanie Boat, host Dockera,
+limity, dostęp botów i agentów oraz połączenie SSH projektu.
 Przy [przydziale workera](#workery-z-puli) domyślną opcją jest kopia workspace’u.
 Kopia i klonowanie wymagają zgody na przekazanie projektu wybranej puli.
 Zmiana rewizji puli z kreatora wymaga nowego podglądu. Przy zadaniach botów
@@ -1036,9 +1039,37 @@ Usunięcie workera kasuje jego pliki. Zapisz wyniki przed usunięciem.
 Wybierz **Add worker pool**. Z widoku projektu kreator wstępnie wybiera
 ten projekt. Dostęp do wszystkich projektów obejmuje też przyszłe projekty.
 Wybierz [środowisko i przygotowany obraz](worker-pools.md#dodanie-puli-w-canopy),
-podaj profil agenta, osiągalny adres gatewaya, limit czasu i politykę.
+sprawdź [połączenie workera](worker-pools.md#połączenie-workera), limit czasu i politykę.
+Przy tworzeniu puli kreator wybiera jedyny zgodny profil, jeśli taki istnieje.
+Gdy brakuje profilu lub adresu, zapisz wyłączoną pulę i uzupełnij dane
+w **Edit pool** przed testem lub włączeniem.
 Docker i Boat mają wbudowane sterowniki. Dla EC2, Hetzner Cloud, Daytona,
 E2B, Kubernetes i Proxmox operator musi najpierw zainstalować adapter na gatewayu.
+
+W kroku **Worker connection → Connection** wybierz sposób połączenia z gatewayem.
+
+- **Automatic** to domyślny wybór dla nowej puli. Lokalny Docker preferuje
+  bezpośrednią trasę do hosta. Gdy jej brakuje oraz dla zdalnych środowisk Canopy
+  wybiera Tailscale, jeśli właściciel zapisał klienta OAuth. Bez klienta OAuth
+  Canopy wybiera połączenie bezpośrednie.
+  **Review** pokazuje wybraną trasę. Gateway ustala ją przy zapisie puli.
+- **Tailscale** dołącza workera do sieci na czas pracy i dobiera adres oraz odcisk
+  certyfikatu gatewaya. Umieść `tailscale` i `tailscaled` w obrazie lub migawce
+  razem z workerem Canopy i CLI agenta. W Boat **Automatic** Canopy instaluje je samodzielnie.
+- **Direct** pozwala wpisać adres HTTPS i odcisk certyfikatu bez konfigurowania
+  Tailscale. Zmiana adresu resetuje odcisk. Starsze pule z ręcznym adresem zachowują
+  ten tryb. Na starszym gatewayu kreator pokazuje tylko pola połączenia bezpośredniego.
+
+Połącz gateway z Tailscale i zezwól na tę sieć w **Settings → Network access**.
+W **Manage pools** lub w kroku **Worker connection** wybierz **Set up Tailscale**.
+Dotknij **Open Tailscale admin console** i utwórz klienta OAuth z prawem
+zapisu `auth_keys` dla `tag:canopy-worker`. Ogranicz dostęp tagu
+do portu gatewaya. Wklej sekret klienta i wybierz **Check and save**.
+Gateway sprawdza dostęp OAuth i zapisuje sekret w postaci zaszyfrowanej.
+Telefon otrzymuje tylko rewizję ustawienia. Zapis obowiązuje także po anulowaniu
+kreatora. W **Manage Tailscale** możesz zastąpić sekret albo potwierdzić jego
+usunięcie. Najpierw przestaw pule korzystające z Tailscale na **Direct**,
+inaczej gateway odmówi usunięcia sekretu.
 
 Po wybraniu Boat w **Machine setup** wybierz **Automatic** lub **Saved snapshot**.
 W trybie automatycznym [Canopy przygotowuje wzorzec](worker-pool-drivers.md#boat)

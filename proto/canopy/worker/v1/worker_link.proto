@@ -2883,6 +2883,9 @@ message DockerPoolOperation {
   // A single-use invitation. Only set for enroll.
   string token = 9;
   string expected_engine = 10;
+  // Single-use, memory-only. Accepted only for enroll or start.
+  string tailscale_key = 11;
+  bool tailscale = 12;
 }
 
 message DockerPoolResult {

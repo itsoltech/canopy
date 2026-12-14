@@ -1,23 +1,36 @@
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
+import { PoolTailnet } from "./support/pool-tailnet.ts";
 import { expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { isMessage } from "@bufbuild/protobuf";
-import { DockerPoolOperationSchema, Provider, ProviderProfileKind, WorkerEnrollmentService } from "@canopy/contracts";
-import { DOCKER_POOL_CAPABILITY } from "@canopy/domain/release/protocol";
+import { create, isMessage } from "@bufbuild/protobuf";
+import {
+  ui,
+  DockerPoolOperationSchema,
+  Provider,
+  ProviderProfileKind,
+  WorkerEnrollmentService,
+} from "@canopy/contracts";
+import { DOCKER_POOL_TAILSCALE_CAPABILITY, DOCKER_POOL_CAPABILITY } from "@canopy/domain/release/protocol";
 import { tempDir } from "@canopy/testing";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { SqlClient } from "effect/sql";
 import { WorkerPools } from "../../apps/gateway/src/worker-pools/manager.ts";
 import type { ScriptedTestGateway } from "./support/gateway.ts";
-import { openScriptedSqliteTestGateway, startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import {
+  openScriptedSqliteTestGateway,
+  startScriptedSqliteTestGateway,
+  startSqliteTestGateway,
+} from "./support/gateway-sqlite.ts";
 import { eventually, type ScriptedWorker } from "./support/scripted-worker.ts";
 
 const capable = { hello: { capabilities: [DOCKER_POOL_CAPABILITY] } };
 const engine = createHash("sha256").update("original-engine").digest("hex");
 const poolId = "build";
 
-async function configure({ api }: ScriptedTestGateway, workerId: string, enabled = false) {
+async function configure({ api }: ScriptedTestGateway, workerId: string, enabled = false, connectionMode = "direct") {
   const { proxy } = await api.saveProxy({
     name: "Pool endpoint",
     kind: "openai",
@@ -36,6 +49,7 @@ async function configure({ api }: ScriptedTestGateway, workerId: string, enabled
 
   const saved = await api.savePoolConfiguration({
     infrastructure: "docker",
+    connectionMode,
     settings: { dockerHost: "worker", workerId },
     gatewayUrl: "https://gateway.example.test",
     pool: {
@@ -77,17 +91,70 @@ function operations(worker: ScriptedWorker) {
 }
 
 test("a Docker trial pins the engine before create and sends the invitation and cleanup only to the selected host", async () => {
-  const gw = await startScriptedSqliteTestGateway({ worker: capable });
+  const file = join(tempDir("pool-net-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  const first = await startSqliteTestGateway(file, key);
+  const tailnet = new PoolTailnet();
+  const restore = tailnet.intercept();
+
+  try {
+    await first.api.savePoolTailscale({ clientSecret: tailnet.secret });
+  } finally {
+    restore();
+    await first.close();
+  }
+
+  const gw = await openScriptedSqliteTestGateway(file, key, { worker: capable });
   const client = createClient(WorkerEnrollmentService, createGrpcTransport({ baseUrl: gw.grpcUrl }));
   const pools = gw.core.workerPools;
 
+  const listener = new NetworkAccess({
+    store: new ComputerStore(gw.runtime, gw.userId, key),
+    host: "127.0.0.1",
+    detect: () => [
+      { host: "192.0.2.10", kind: "lan", interfaceName: "fixture" },
+      { host: "100.64.1.2", kind: "tailscale", interfaceName: "tailscale0" },
+    ],
+  });
+
+  gw.core.network = listener;
+  const reset = tailnet.intercept();
+
   try {
+    await listener.start();
+    await listener.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
     const selected = await gw.addWorker("Docker host");
-    const host = await gw.connect(selected.workerId, selected.credential, "linux", capable);
-    const { id } = await trial(gw, selected.workerId);
+
+    const host = await gw.connect(selected.workerId, selected.credential, "linux", {
+      hello: { capabilities: [DOCKER_POOL_CAPABILITY, DOCKER_POOL_TAILSCALE_CAPABILITY] },
+    });
+
+    const revision = await configure(gw, selected.workerId, false, "auto");
+    const remote = await gw.api.getPoolConfiguration({ poolId, revision });
+    expect(remote.connectionMode).toBe("tailscale");
+    expect(remote.gatewayUrl).toBe("https://100.64.1.2:" + listener.port);
+
+    const local = await pools.catalog.validate({
+      ...remote,
+      settings: { dockerHost: "gateway" },
+      connectionMode: "auto",
+    });
+
+    expect(local.template.tailscale).toBeUndefined();
+    expect(local.template.gatewayUrl).toBe("https://192.0.2.10:" + listener.port);
+    expect(local.template.fingerprint).toBe(listener.fingerprint);
+
+    const { id } = await gw.api.testPoolWorker({
+      poolId,
+      revision,
+      clientRequestId: Bun.randomUUIDv7(),
+      confirmed: true,
+    });
+
     const container = "canopy-pool-" + id;
     let reservation = "";
     let persisted: boolean | undefined;
+    let privateJoin = false;
     let enrolled: ScriptedWorker | undefined;
     let enrolledId = "";
 
@@ -108,6 +175,11 @@ test("a Docker trial pins the engine before create and sends the invitation and 
         );
 
         persisted = rows.length > 0;
+        privateJoin =
+          op.tailscale &&
+          tailnet.accepts(op.tailscaleKey) &&
+          op.gatewayUrl === remote.gatewayUrl &&
+          op.fingerprint === listener.fingerprint;
 
         const { workerId, workerCredential } = await client.enroll({
           enrollmentToken: op.token,
@@ -138,6 +210,12 @@ test("a Docker trial pins the engine before create and sends the invitation and 
       ["destroy", container, engine, false],
     ]);
     expect(persisted).toBe(false);
+    expect(privateJoin).toBe(true);
+    expect(tailnet.issued).toBe(1);
+    expect(JSON.stringify(host.commands).includes(tailnet.secret)).toBe(false);
+    expect(
+      host.commands.some((c) => c.case === "dockerPool" && c.value.action !== "enroll" && !!c.value.tailscaleKey),
+    ).toBe(false);
     expect(operations(gw.worker)).toEqual([]);
     expect(enrolled && operations(enrolled)).toEqual([]);
     expect(final).toMatchObject({
@@ -149,6 +227,8 @@ test("a Docker trial pins the engine before create and sends the invitation and 
     expect(await pools.store.archived(enrolledId)).toBe(true);
     expect(await pools.store.archived(selected.workerId)).toBe(false);
   } finally {
+    reset();
+    await listener.close();
     await gw.close();
   }
 }, 15000);

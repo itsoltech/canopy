@@ -1,3 +1,4 @@
+import { resolveConnection, workerConnection } from "./connection.ts";
 import { BoatBase, withBaseLock } from "./drivers/boat-base.ts";
 import { boatAutoImage, dockerEndpoint } from "@canopy/domain/pool-editor";
 import { dockerWorkers, validateDockerHost } from "./docker-host.ts";
@@ -56,6 +57,7 @@ function publicConfig(row: RecordRow) {
     pool.dockerTarget = dockerEndpoint(config.settings);
   }
 
+  pool.connectionIncomplete = !pool.profileId || !config.gatewayUrl;
   pool.revision = row.revision;
   pool.policy = fromJsonString(ui.WorkerPoolPolicySchema, row.policy);
   pool.policy.revision = row.revision;
@@ -179,7 +181,7 @@ export class PoolCatalog {
   async list() {
     const { store } = this;
 
-    const [active, recent, costs, rows, choices, bots, hosts] = await Promise.all([
+    const [active, recent, costs, rows, choices, bots, hosts, connectionDefaults] = await Promise.all([
       store.active(),
       store.recent(),
       store.costs(),
@@ -187,6 +189,7 @@ export class PoolCatalog {
       profiles(store),
       automationBots(store),
       dockerWorkers(store),
+      workerConnection(store),
     ]);
 
     const totals = new Map(costs.map((row) => [row.id, Number(row.total)]));
@@ -220,12 +223,13 @@ export class PoolCatalog {
       pools,
       leases,
       profiles: choices,
+      connectionDefaults,
       automationBots: [...bots],
       automationSupported: true,
       dockerHostsSupported: true,
       dockerWorkers: hosts,
       dockerRemoteUnavailable: process.platform === "win32",
-      adapters: [...availableAdapters(), "boat-fork"],
+      adapters: [...availableAdapters(), "boat-fork", "pool-tailscale"],
     });
   }
 
@@ -236,14 +240,20 @@ export class PoolCatalog {
       );
   }
 
-  async validate(input: ui.PoolConfiguration) {
+  async validate(input: ui.PoolConfiguration, saving = false) {
     const { store } = this;
     const id = input.pool?.id ?? "";
-    const stored = input.revision ? await this.access(await this.existing(id, input.revision)) : undefined;
+    const prior = input.revision ? await this.existing(id, input.revision) : undefined;
+
+    if (prior && !input.connectionMode && publicConfig(prior).config.connectionMode === "tailscale")
+      throw new InvalidError("Update Canopy before changing a pool that uses Tailscale.");
+    const stored = prior ? await this.access(prior) : undefined;
 
     if (stored && stored.infrastructure !== input.infrastructure)
       throw new InvalidError("Create a new pool to change the infrastructure.");
-    const { template, access } = configurationInput(input, stored);
+
+    const resolved = await resolveConnection(store, input);
+    const { template, access } = configurationInput(resolved, stored);
 
     if (!stored && (this.files.some((t) => t.id === id) || (await this.rows(id)).length))
       throw new InvalidError("This pool ID is already in use. Choose another ID.");
@@ -264,7 +274,7 @@ export class PoolCatalog {
         throw new InvalidError("Choose active projects on this gateway.");
     }
 
-    await checkProfile(store, template);
+    await checkProfile(store, template, saving && !input.pool?.policy?.enabled);
 
     return { template, access };
   }
@@ -303,7 +313,7 @@ export class PoolCatalog {
   }
 
   private async replacement(input: ui.PoolConfiguration) {
-    const { template, access } = await this.validate(input);
+    const { template, access } = await this.validate(input, true);
     const policy = input.pool?.policy;
 
     if (!policy) throw new InvalidError("Choose limits for the pool.");
@@ -340,6 +350,7 @@ export class PoolCatalog {
         infrastructure: access.infrastructure,
         settings: access.settings,
         storedCredentials: Object.keys(access.credentials).sort(),
+        connectionMode: template.tailscale ? "tailscale" : input.connectionMode ? "direct" : "",
         gatewayUrl: template.gatewayUrl,
         fingerprint: template.fingerprint,
       });

@@ -1,6 +1,6 @@
 # Workery na żądanie
 
-**Stan na 2026-12-14.** Nowe pule Boat w kreatorze domyślnie przygotowują prywatny wzorzec do klonowania. W kodzie źródłowym Canopy z SQLite właściciel może skonfigurować pulę w kreatorze na komputerze lub telefonie, wybrać [hosta Dockera](worker-pool-drivers.md#docker), a przy przydziale workera wybrać migawkę workspace’u lub klon z serwera Git przez SSH. Lista pul pokazuje zajęte miejsca, rezerwę, hosta i szacowane koszty. W ustawieniach można skonfigurować SSH projektu przed pierwszym przydziałem. Boty i agenci mogą [uruchamiać zadania w puli](#delegowanie-pracy) na zasadach wybranych przez właściciela. Dostępność w nightly, beta i stable sprawdź w [wydaniach](release.md).
+**Stan na 2026-12-14.** Kreator podpowiada adres gatewaya i pozwala zapisać wyłączoną pulę przed skonfigurowaniem połączenia workera. Dla wszystkich ośmiu środowisk z kreatora Canopy dobiera trasę i korzysta z jednej [konfiguracji Tailscale właściciela](#tailscale-dla-pul). Nowe pule Boat w kreatorze domyślnie przygotowują prywatny wzorzec do klonowania. W kodzie źródłowym Canopy z SQLite właściciel może skonfigurować pulę w kreatorze na komputerze lub telefonie, wybrać [hosta Dockera](worker-pool-drivers.md#docker), a przy przydziale workera wybrać migawkę workspace’u lub klon z serwera Git przez SSH. Lista pul pokazuje zajęte miejsca, rezerwę, hosta i szacowane koszty. W ustawieniach można skonfigurować SSH projektu przed pierwszym przydziałem. Boty i agenci mogą [uruchamiać zadania w puli](#delegowanie-pracy) na zasadach wybranych przez właściciela. Dostępność w nightly, beta i stable sprawdź w [wydaniach](release.md).
 
 Pula określa, gdzie Canopy może uruchomić workera, ile środowisk może działać naraz i co zrobić z wynikami po pracy. Worker do pracy dostaje czyste środowisko, własną tożsamość i katalog jednego projektu. Można w nim prowadzić kilka wątków. Po zakończeniu przydziału maszyna nie wraca do rezerwy.
 
@@ -8,14 +8,14 @@ Pula określa, gdzie Canopy może uruchomić workera, ile środowisk może dzia�
 
 Właściciel gatewaya otwiera w webie lub Desktopie **Settings → Workers → Worker pools → Add worker pool**. Kreator zapisuje ustawienia bez pliku JSON i restartu gatewaya. Na [sparowanym telefonie](mobile.md#zarządzanie-pulami-na-telefonie) otwórz **Settings → Workers → Manage pools → Add worker pool**. Możesz też zacząć w szczegółach projektu, w sekcji **Workspaces → Manage pools**.
 
-Przygotuj czysty obraz z workerem Canopy, Git i CLI wybranego agenta. W Canopy utwórz osobny profil Claude lub Codexa ze współdzielonym punktem końcowym API i kluczem o ograniczonym budżecie. Worker musi móc połączyć się z adresem gRPC gatewaya przez HTTPS. Własny certyfikat wymaga niezależnie sprawdzonego odcisku SHA-256.
+Przygotuj czysty obraz z workerem Canopy, Git i CLI wybranego agenta. W trybie Boat **Automatic** obraz przygotuje Canopy. Do uruchomienia workera potrzebujesz profilu Claude lub Codexa ze współdzielonym kluczem API oraz adresu HTTPS gatewaya osiągalnego z maszyny. Możesz je uzupełnić po zapisaniu puli.
 
 1. **Pool access**. Nazwij pulę i sprawdź jej identyfikator. Wybierz na początek jeden projekt testowy. Zgoda na wszystkie projekty obejmuje też przyszłe projekty właściciela. Automatyzacja jest domyślnie wyłączona.
 2. **Infrastructure**. Wybierz środowisko i podaj parametry obrazu, zasoby, stawkę i wymagane poświadczenia. Zmiana środowiska w trakcie tworzenia czyści poprzednie pola dostawcy. Po wybraniu Dockera wskaż w **Docker host** gateway, stałego workera albo zdalny silnik przez SSH lub TLS. W Boat wybierz **Automatic** lub **Saved snapshot**. Dla Dockera i Boat z zapisaną migawką można włączyć skrypt przygotowujący zależności po skopiowaniu projektu.
-3. **Worker connection**. Wybierz profil agenta, wpisz osiągalny z maszyny adres gatewaya z portem i ustaw maksymalny czas pracy od 5 minut do 24 godzin. Adres nie może zawierać ścieżki ani danych logowania.
+3. **Worker connection**. Sprawdź profil agenta i adres gatewaya. Ustaw maksymalny czas pracy od 5 minut do 24 godzin. [Jak działa połączenie](#połączenie-workera)
 4. **Pool policy**. Ustaw liczbę miejsc, rezerwę, zachowanie po bezczynności, retencję i budżet. Na początek zostaw jedno miejsce i zero maszyn w rezerwie.
 5. **Automation** pojawia się po zaznaczeniu **Allow automation** w pierwszym kroku. Wybierz [uprawnienia, źródło kodu i koszt zadania](#delegowanie-pracy).
-6. **Review**. Sprawdź zakres dostępu i szacowany koszt. Wybierz **Check connection**, a następnie **Add worker pool**. Nowa pula pozostaje wyłączona.
+6. **Review**. Sprawdź zakres dostępu i szacowany koszt. Jeśli połączenie jest kompletne, możesz je sprawdzić przez **Check connection**. Wybierz **Add worker pool**. Nowa pula pozostaje wyłączona.
 
 | Środowisko | Co przygotować |
 |---|---|
@@ -29,6 +29,34 @@ Przygotuj czysty obraz z workerem Canopy, Git i CLI wybranego agenta. W Canopy u
 | [E2B](worker-pool-cloud.md) | Szablon, identyfikator kompilacji, klucz API i adapter |
 
 Docker i Boat mają wbudowane sterowniki. Dla pozostałych środowisk operator instaluje zaufane adaptery i zależności na gatewayu. Domyślna ścieżka to `/usr/local/libexec/canopy`. Można ją ustawić przez `CANOPY_POOL_ADAPTER_DIR`. Zachowaj tę samą ścieżkę podczas obsługi istniejących pul. Kreator sprawdza obecność pliku wykonywalnego. Nie instaluje programów ani nie buduje obrazów.
+
+### Połączenie workera
+
+**Agent profile** określa, jak agent łączy się z modelem. Worker z puli nie ma dostępu do logowania CLI z Twojego komputera. Dostaje [klucz API i sekrety wybranego profilu](worker-pool-isolation.md#co-trafia-na-maszynę). Warto użyć osobnego klucza z limitem wydatków. Jeśli pasuje tylko jeden profil, kreator wybiera go wstępnie dla nowej puli. Przy kilku profilach wybierz jeden lub odłóż decyzję przez **Set up later**.
+
+W webie i Desktopie **Add agent profile** pozwala dodać profil bez opuszczania kreatora. Wybierz Codex lub Claude oraz zgodne proxy z kluczem API. Jeśli go brakuje, wybierz **Add proxy**. Canopy zapisuje nowy profil w Providers bez przypisywania go do stałych workerów. Profil i proxy pozostaną zapisane również po anulowaniu kreatora.
+
+**Automatic** dobiera połączenie przy zapisie nowej puli. Dla Dockera na gatewayu preferuje adres LAN lub, przy dostępie ze wszystkich sieci, adres hosta kontenera. Gdy nie ma takiej trasy oraz dla pozostałych środowisk wybiera skonfigurowany Tailscale. Bez wspólnej konfiguracji **Automatic** wybiera połączenie bezpośrednie. W **Worker connection** możesz też jawnie wskazać **Direct** lub **Tailscale**. Pula zapamiętuje wybrany rodzaj połączenia. Dodanie wspólnej konfiguracji nie przełącza istniejących pul.
+
+**Direct** pokazuje adres HTTPS z ustawień połączenia workerów lub pierwszy odpowiedni adres z [Network access](network-access.md). Dla adresów ogłaszanych przez gateway kreator pobiera również odcisk certyfikatu. Jeśli brakuje adresu, w webie i Desktopie możesz włączyć dostęp sieciowy przyciskiem **Turn on network access**. Ta zmiana dotyczy całego gatewaya.
+
+Przy bezpośrednim połączeniu sprawdź, czy środowisko ma trasę do wybranego adresu. Przykładowo maszyna w Boat może nie mieć dostępu do Twojej sieci lokalnej. W **Set address and certificate manually** możesz podać inny adres HTTPS z portem gRPC, bez ścieżki i danych logowania. Zmiana adresu resetuje odcisk. Przy własnym certyfikacie sprawdź odcisk SHA-256 niezależnie. Pula zapamiętuje zapisane połączenie. Po zmianie adresu lub certyfikatu wybierz **Edit pool** i sprawdź ustawienia.
+
+Wyłączoną pulę możesz zapisać bez profilu lub adresu. Wybierz **Edit pool**, aby uzupełnić brakujące dane przed sprawdzeniem połączenia, testem lub włączeniem puli. Przy edycji Canopy zachowuje odłożony wybór profilu. [Szablony operatora](worker-pool-templates.md) wymagają kompletnych danych.
+
+### Tailscale dla pul
+
+Właściciel konfiguruje dostęp raz na gatewayu. Obejmuje on Docker na każdym obsługiwanym hoście, oba tryby Boat, AWS EC2, Hetzner Cloud, Kubernetes, Proxmox, Daytona i E2B. Szablony operatora z pliku zachowują własne połączenie bezpośrednie.
+
+1. Zaloguj komputer gatewaya do Tailscale. Włącz [Network access](network-access.md) i dopuść Tailscale. Gateway musi widzieć własny adres IP Tailscale i mieć dostęp HTTPS do `api.tailscale.com`. Zanotuj port gRPC dla reguł dostępu.
+2. W [regułach dostępu](https://tailscale.com/docs/features/access-control) utwórz `tag:canopy-worker`. Ogranicz jego ruch do portu TCP gatewaya. Sprawdź też ogólne reguły zezwalające na cały ruch. Procesy użytkownika workera i operator środowiska mogą mieć dostęp do jego lokalnego gniazda lub pamięci.
+3. W [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) utwórz [klienta OAuth](https://tailscale.com/docs/features/oauth-clients) z prawem zapisu `auth_keys` tylko dla tego tagu. W **Worker pools → Set up Tailscale** lub w kroku **Worker connection** wklej sekret. Gateway sprawdza autoryzację i zapisuje sekret w postaci zaszyfrowanej, osobno od danych pul. Zapis obowiązuje również po anulowaniu kreatora.
+4. Sprawdź adres w kreatorze. Canopy pobiera IP i odcisk TLS z aktywnego nasłuchu gatewaya. **Check connection** sprawdza autoryzację bez dodawania urządzenia. **Test worker** uruchamia maszynę i może kosztować.
+5. Przy wymianie sekretu otwórz **Manage Tailscale**. Kolejne uruchomienia korzystają z nowego sekretu. Usunięcie go wymaga uprzedniego przełączenia lub usunięcia wszystkich korzystających z niego pul, również wyłączonych. Nieużywanego klienta unieważnij też w Tailscale.
+
+[Boat Automatic](worker-pool-boat-bootstrap.md#tailscale) instaluje narzędzia samodzielnie. Dla [Dockera i zapisanej migawki Boat](worker-pool-drivers.md) przygotuj zgodny obraz. Dla pozostałych dostawców zaktualizuj również [adaptery](worker-pool-templates.md#tailscale). Tailscale zapewnia połączenie workera z gatewayem od chwili rejestracji. Zarządzanie maszyną wymaga osobnego dostępu do dostawcy. Dla [EC2 i Hetznera](worker-pool-cloud.md) potrzebna jest prywatna trasa SSH, np. przez router podsieci.
+
+Gateway przekazuje do zaufanego środowiska jednorazowy klucz ważny przez pięć minut. Worker dołącza jako tymczasowe urządzenie z automatycznym zatwierdzeniem. Przed rejestracją sprawdza odcisk certyfikatu gatewaya. Przy wznowieniu Canopy odtwarza trasę z zachowaniem tożsamości workera. Niedostępny Tailscale blokuje uruchomienie. Po zmianie certyfikatu ponownie zapisz pulę.
 
 ### Sprawdzenie i włączenie
 

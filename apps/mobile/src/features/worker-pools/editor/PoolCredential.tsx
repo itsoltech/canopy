@@ -8,16 +8,18 @@ import { SettingsRow, SettingToggle } from "../../settings/SettingsGroup";
 interface Props {
   field: Credential;
   stored: boolean;
+  disabled?: boolean;
   value?: string;
   onChange: (value: string | undefined) => void;
 }
 
-export function PoolCredential({ field, stored, value, onChange }: Props) {
+export function PoolCredential(props: Props) {
+  const { field, stored, value, onChange, disabled } = props;
   const optional = field.key === "sessionToken";
   const removing = optional && stored && value === "";
   const title = optional ? `${field.label} (optional)` : field.label;
 
-  if (field.multiline) return <FileCredential field={field} stored={stored} value={value} onChange={onChange} />;
+  if (field.multiline) return <FileCredential {...props} />;
 
   return (
     <>
@@ -28,7 +30,7 @@ export function PoolCredential({ field, stored, value, onChange }: Props) {
               label={title}
               hideLabel
               value={value ?? ""}
-              editable={!removing}
+              editable={!removing && !disabled}
               placeholder={removing ? "Remove on save" : stored ? "Saved" : undefined}
               secureTextEntry
               autoComplete="off"
@@ -44,7 +46,7 @@ export function PoolCredential({ field, stored, value, onChange }: Props) {
           <IconButton
             icon="x-mark"
             label={`Clear new value for ${field.label}`}
-            disabled={!value}
+            disabled={!value || disabled}
             onPress={() => onChange(undefined)}
           />
         </View>
@@ -52,6 +54,7 @@ export function PoolCredential({ field, stored, value, onChange }: Props) {
       {optional && stored && (
         <SettingToggle
           title="Remove saved session token"
+          disabled={disabled}
           value={removing}
           onChange={(checked) => onChange(checked ? "" : undefined)}
         />
@@ -61,7 +64,7 @@ export function PoolCredential({ field, stored, value, onChange }: Props) {
 }
 
 // A secure native text input drops line breaks. Keep file contents out of the input entirely.
-function FileCredential({ field, stored, value, onChange }: Props) {
+function FileCredential({ field, stored, value, onChange, disabled }: Props) {
   const [pasting, setPasting] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -104,6 +107,7 @@ function FileCredential({ field, stored, value, onChange }: Props) {
         value ? (
           <Button
             size="sm"
+            disabled={disabled}
             title="Clear value"
             label={`Clear value for ${field.label}`}
             onPress={() => onChange(undefined)}
@@ -111,6 +115,7 @@ function FileCredential({ field, stored, value, onChange }: Props) {
         ) : (
           <Button
             size="sm"
+            disabled={disabled}
             title="Paste value"
             label={`Paste value for ${field.label}`}
             busy={pasting}

@@ -1,5 +1,6 @@
 import { SqlClient } from "effect/sql";
 import type { ui } from "@canopy/contracts";
+import { requirePoolConnection } from "./connection.ts";
 import { InvalidError } from "../errors.ts";
 import { poolWorkerConfig } from "../store/worker-pool-config.ts";
 import { activeActor, exceeds, grantActive, maximumRun, permitsActor, taskChanged } from "./automation.ts";
@@ -12,7 +13,16 @@ export function inScope(t: PoolTemplate, project: string) {
   return !t.projectIds.length || t.projectIds.includes(project);
 }
 
-export async function checkProfile(store: PoolStore, t: PoolTemplate) {
+export async function checkProfile(store: PoolStore, t: PoolTemplate, allowIncomplete = false) {
+  if (!allowIncomplete && t.tailscale) requirePoolConnection(store, t);
+
+  if (!allowIncomplete && !t.gatewayUrl)
+    throw new InvalidError("The gateway address is missing. Choose “Edit pool” to set up the worker connection.");
+
+  if (allowIncomplete && !t.profileId) return;
+
+  if (!t.profileId) throw new InvalidError("The agent profile is missing. Choose “Edit pool” to set up model access.");
+
   const grant = await store.actions.run(
     SqlClient.SqlClient.use((sql) => poolWorkerConfig(sql, store.owner, t.provider + "/" + t.profileId)),
   );

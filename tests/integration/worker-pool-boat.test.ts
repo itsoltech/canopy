@@ -1,3 +1,6 @@
+import { PoolTailnet } from "./support/pool-tailnet.ts";
+import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
+import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -428,3 +431,141 @@ test("two simultaneous Boat requests share one clean base and enroll separate co
     expect(results[0].worker_id).not.toBe(results[1].worker_id);
   });
 }, 15000);
+
+function poolNetwork(gw: ScriptedTestGateway, boat: Boat) {
+  const network = new NetworkAccess({
+    store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey),
+    host: "127.0.0.1",
+    detect: () => [
+      { host: "192.0.2.10", kind: "lan", interfaceName: "fixture" },
+      { host: "100.64.1.2", kind: "tailscale", interfaceName: "tailscale0" },
+    ],
+  });
+
+  gw.core.network = network;
+  const tailnet = new PoolTailnet(network);
+  boat.network = (request) => tailnet.respond(request);
+
+  return { network, tailnet };
+}
+
+test("a saved Boat snapshot receives a one-time network key separately before its invitation", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+  await withBoat(gw, new Boat(), async ({ api, boat, trial }) => {
+    const { network, tailnet } = poolNetwork(gw, boat);
+
+    try {
+      await network.start();
+      await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
+      await api.savePoolTailscale({ clientSecret: tailnet.secret });
+      const input = await draft(gw, boat.key);
+      input.connectionMode = "auto";
+      input.pool!.image = "saved-build";
+      const saved = await api.savePoolConfiguration(input);
+      await trial(saved.pools[0]!.revision);
+      expect(boat.fromSnapshot).toHaveLength(1);
+      expect(tailnet.joined).toEqual(boat.fromSnapshot);
+      expect(boat.enrolled).toEqual(boat.fromSnapshot);
+      expect(tailnet.issued).toBe(1);
+    } finally {
+      await network.close();
+    }
+  });
+}, 15000);
+
+test("Boat joins only private forks with one-use Tailscale keys and restores the pinned route on resume", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+  await withBoat(gw, new Boat(), async ({ api, boat, pools, clock, finish, trial }) => {
+    const { network, tailnet } = poolNetwork(gw, boat);
+
+    try {
+      await network.start();
+      const input = await draft(gw, boat.key);
+      input.connectionMode = "tailscale";
+      expect(await failure(api.savePoolConfiguration(input))).toContain("isn’t configured");
+      const setup = await api.savePoolTailscale({ clientSecret: tailnet.secret });
+      expect(JSON.stringify(setup).includes(tailnet.secret)).toBe(false);
+      const firstRevision = setup.connectionDefaults!.tailscaleRevision;
+      expect(firstRevision).toBeTruthy();
+      const rotated = await api.savePoolTailscale({ clientSecret: tailnet.secret, revision: firstRevision });
+      const shared = rotated.connectionDefaults!.tailscaleRevision;
+      expect(shared).not.toBe(firstRevision);
+      expect(await failure(api.savePoolTailscale({ remove: true, revision: firstRevision }))).toContain(
+        "settings changed",
+      );
+      input.connectionMode = "auto";
+      expect(await failure(pools.check(input))).toContain("No Tailscale address");
+      await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
+      const snapshot = await api.listWorkerPools({});
+      const gatewayUrl = "https://100.64.1.2:" + network.port;
+      expect(snapshot.connectionDefaults?.tailscaleUrl).toBe(gatewayUrl);
+      expect(snapshot.connectionDefaults?.gatewayUrl).not.toBe(gatewayUrl);
+      const saved = await api.savePoolConfiguration(input);
+      const revision = saved.pools[0]!.revision;
+      const edit = await api.getPoolConfiguration({ poolId, revision });
+      expect(JSON.stringify([saved, edit]).includes(tailnet.secret)).toBe(false);
+      expect(edit.storedCredentials).toEqual(["apiKey"]);
+      expect(edit.connectionMode).toBe("tailscale");
+      expect(await failure(api.savePoolConfiguration({ ...edit, connectionMode: "" }))).toContain("Update Canopy");
+      expect(await failure(api.savePoolTailscale({ remove: true, revision: shared }))).toContain("still use Tailscale");
+      expect(edit.gatewayUrl).toBe(gatewayUrl);
+      expect(edit.fingerprint).toBe(network.fingerprint);
+      tailnet.reject = true;
+      const message = await failure(pools.check(edit));
+      expect(message.includes(tailnet.secret)).toBe(false);
+      expect(message).toContain("auth_keys");
+      tailnet.reject = false;
+      await pools.check(edit);
+      expect(tailnet.issued).toBe(0);
+      expect(boat.bases).toHaveLength(0);
+
+      tailnet.denyJoin = true;
+      const failed = await trial(revision, "failed");
+      expect((await pools.store.get(failed)).error).toContain("Tailscale");
+      expect(boat.enrolled).toHaveLength(0);
+      expect(boat.deleted).toEqual([boat.forks[0]!.id]);
+      tailnet.denyJoin = false;
+      clock.now += 181_000;
+
+      const lease = await pools.test(
+        create(ui.TestPoolWorkerRequestSchema, {
+          poolId,
+          revision,
+          clientRequestId: Bun.randomUUIDv7(),
+          confirmed: true,
+        }),
+      );
+
+      await pools.tick();
+
+      const row = await eventually(
+        () => pools.store.get(lease.id),
+        () => boat.enrolled.length === 1,
+      );
+
+      const id = boat.forks[1]!.id;
+      expect(tailnet.joined).toEqual([id]);
+      expect(boat.enrolled).toEqual([id]);
+      const { template, access } = await pools.catalog.resolve(poolId);
+      const driver = automaticBoatDriver(pools.store, template, access!.credentials["apiKey"]!);
+      await driver.start(row.resource);
+      expect(tailnet.issued).toBe(2);
+      tailnet.reachable = false;
+      await driver.start(row.resource);
+      expect(tailnet.joined).toEqual([id, id]);
+      expect(tailnet.issued).toBe(3);
+      await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }));
+      await finish(lease.id, "deleted");
+      edit.connectionMode = "direct";
+      edit.gatewayUrl = input.gatewayUrl;
+      edit.fingerprint = "";
+      const updated = await api.savePoolConfiguration(edit);
+      const direct = await api.getPoolConfiguration({ poolId, revision: updated.pools[0]!.revision });
+      expect(direct.storedCredentials).toEqual(["apiKey"]);
+      const cleared = await api.savePoolTailscale({ remove: true, revision: shared });
+      expect(cleared.connectionDefaults?.tailscaleRevision).toBe("");
+    } finally {
+      await network.close();
+    }
+  });
+}, 25000);

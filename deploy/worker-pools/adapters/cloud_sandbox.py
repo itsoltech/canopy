@@ -1,5 +1,6 @@
 """Non-interactive worker commands shared by managed sandbox providers."""
 
+import json
 import re
 
 from cloud_vm import require
@@ -20,4 +21,15 @@ def enrollment(request):
     args = [WORKER, "enroll", "--config", CONFIG, "--gateway", origin]
     if pin:
         args += ["--fingerprint", pin]
+    if "tailscale" in request:
+        args.append("--fixed-route")
     return args, token + "\n"
+
+
+def commands(request):
+    """Keep the one-time join key separate from the enrollment token on both SDKs."""
+    if "tailscale" in request:
+        yield [WORKER, "pool-network"], json.dumps(request["tailscale"]) + "\n", 65
+    if request["action"] == "enroll":
+        args, data = enrollment(request)
+        yield args, data, 45

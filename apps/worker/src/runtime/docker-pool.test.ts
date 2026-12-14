@@ -15,6 +15,13 @@ const resource = `canopy-pool-${job}`;
 const engine = crypto.randomUUID();
 const token = "canopy_enroll_" + "x".repeat(43);
 
+const network = {
+  tailscale: true,
+  tailscaleKey: "tskey-auth-" + crypto.randomUUID(),
+  gatewayUrl: "https://100.64.1.2:7443",
+  fingerprint: "f".repeat(64),
+};
+
 const spec = {
   gatewayUrl: "https://gateway.example.test",
   image: "canopy-worker:test",
@@ -112,6 +119,14 @@ test("a Docker pool host rejects malformed requests and a stale link before invo
       { action: "create", resource },
       { action: "probe" },
       { action: "enroll", token: token + "\n" },
+      { ...network, action: "inspect" },
+      { ...network, tailscale: false },
+      { ...network, tailscaleKey: "" },
+      { ...network, tailscaleKey: "tskey-client-invalid" },
+      { ...network, expectedEngine: "" },
+      { ...network, gatewayUrl: "https://100.128.1.2:7443" },
+      { ...network, fingerprint: "" },
+      { ...network, action: "enroll", token, tailscaleKey: "" },
     ])
       expect(await f.host.handleCommand(command({ action: "start", resource, ...invalid }))).toMatchObject({
         ok: false,
@@ -140,7 +155,7 @@ test("Docker enrollment stays off the journal, hides process output and does not
 
     if (args[0] !== "exec") throw new Error("Unexpected operation");
 
-    stdinOnly = input === token + "\n" && !args.join(" ").includes(token);
+    stdinOnly = input === token + "\n" && !args.join(" ").includes(token) && !args.includes("--fixed-route");
     entered.resolve();
     await release.promise;
     throw new Error("private process output");
@@ -172,6 +187,92 @@ test("Docker enrollment stays off the journal, hides process output and does not
   } finally {
     release.resolve();
     await pending;
+    await f.close();
+  }
+});
+
+test("Docker pins both Tailscale and enrollment to the original container even if the name is reused", async () => {
+  const id = "a".repeat(64);
+  let current = id;
+  const steps: string[] = [];
+  const { gatewayUrl, fingerprint, tailscaleKey: key } = network;
+
+  const f = await fixture(async (args, input, timeout) => {
+    if (args.join(" ").includes(key) || args.join(" ").includes(token)) throw new Error();
+
+    if (args[0] === "info") return engine;
+
+    if (args[0] === "ps") return `${current} ${resource} exited ${job}`;
+
+    if (args[0] === "start" && args[1] === id) {
+      current = "b".repeat(64);
+      steps.push("start");
+    } else if (args[0] === "exec" && args.includes(id) && args.includes("-i")) {
+      if (args.at(-1) === "pool-network") {
+        if (
+          args.at(-2) !== "/usr/local/bin/canopy-worker" ||
+          args[args.indexOf("--user") + 1] !== "10001:10001" ||
+          args.includes("--fixed-route") ||
+          timeout !== 60_000 ||
+          input !== JSON.stringify({ key, gatewayUrl, fingerprint }) + "\n"
+        )
+          throw new Error();
+        steps.push("network");
+      } else if (
+        input === token + "\n" &&
+        args.includes("--fixed-route") &&
+        args[args.indexOf("--gateway") + 1] === "https://127.0.0.1:9443" &&
+        args[args.indexOf("--fingerprint") + 1] === fingerprint
+      )
+        steps.push("enroll");
+    }
+
+    return "";
+  });
+
+  try {
+    const invite = command({ ...network, action: "enroll", resource, token });
+    expect(await f.host.handleCommand(invite)).toMatchObject({ ok: true, dockerPool: { value: "" } });
+    expect(steps).toEqual(["start", "network", "enroll"]);
+    expect(await f.runtime.runPromise(Journal.use((j) => j.commandResult(invite.commandId)))).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+});
+
+test("Docker verifies the relay on warm resume and withholds enrollment when the relay fails", async () => {
+  const id = "a".repeat(64);
+  const calls: string[] = [];
+  let owner = Bun.randomUUIDv7();
+
+  const f = await fixture(async (args, input) => {
+    if (args[0] === "info") return engine;
+
+    if (args[0] === "ps") return `${id} ${resource} running ${owner}`;
+
+    if (args.at(-1) === "pool-network" && input?.includes(network.tailscaleKey)) {
+      calls.push("network");
+      throw new Error(input);
+    }
+
+    calls.push("unexpected");
+
+    return "";
+  });
+
+  try {
+    const start = command({ ...network, action: "start", resource });
+    expect(await f.host.handleCommand(start)).toMatchObject({ ok: false, errorCode: "DOCKER_POOL_FAILED" });
+    expect(calls).toEqual([]);
+    owner = job;
+    const resume = await f.host.handleCommand(command({ ...network, action: "start", resource }));
+    expect(resume).toMatchObject({ ok: false, errorCode: "DOCKER_POOL_NETWORK_FAILED" });
+    expect(resume?.errorMessage).not.toContain(network.tailscaleKey);
+    expect(calls).toEqual(["network"]);
+    const invite = command({ ...network, action: "enroll", resource, token });
+    expect(await f.host.handleCommand(invite)).toMatchObject({ ok: false, errorCode: "DOCKER_POOL_NETWORK_FAILED" });
+    expect(calls).toEqual(["network", "network"]);
+  } finally {
     await f.close();
   }
 });

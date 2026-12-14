@@ -67,7 +67,7 @@ function InfrastructureChoice({ config, snapshot, update }: Props) {
           onSelect={(id) =>
             update((draft) => {
               if (draft.infrastructure === id || draft.revision) return;
-              selectInfrastructure(draft, id);
+              selectInfrastructure(draft, id, snapshot.connectionDefaults);
 
               if (id === "boat" && draft.pool && snapshot.adapters.includes("boat-fork"))
                 draft.pool.image = boatAutoImage;

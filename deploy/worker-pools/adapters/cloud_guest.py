@@ -17,7 +17,7 @@ SERVICE = "canopy-worker.service"
 TIMER = "canopy-pool-timeout"
 
 
-def run(*command, data="", check=True):
+def run(*command, data="", check=True, timeout=40):
     return subprocess.run(
         command,
         input=data.encode(),
@@ -25,7 +25,7 @@ def run(*command, data="", check=True):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=check,
-        timeout=40,
+        timeout=timeout,
     ).returncode
 
 
@@ -46,6 +46,12 @@ def deadline(minutes):
         )
 
 
+def connect(message):
+    from pool_network import VM_NETWORK
+
+    run(*VM_NETWORK, data=json.dumps(message["tailscale"]) + "\n", timeout=65)
+
+
 def enroll(message):
     token = message["token"]
     origin = message["gatewayUrl"]
@@ -59,8 +65,14 @@ def enroll(message):
     require(not Path(CONFIG).exists())
     # A failed or interrupted enrollment is never replayed, even after reboot.
     (STATE / "attempted").touch(exist_ok=False)
+    if "tailscale" in message:
+        connect(message)
+        args.append("--fixed-route")
     run("/usr/sbin/runuser", "-u", "canopy", "--", *args, data=token + "\n")
-    run("/usr/bin/systemctl", "enable", "--now", SERVICE)
+    if "tailscale" in message:
+        run("/usr/bin/systemctl", "start", SERVICE)
+    else:
+        run("/usr/bin/systemctl", "enable", "--now", SERVICE)
     (STATE / "enrolled").touch(exist_ok=False)
 
 
@@ -71,6 +83,15 @@ def handle(message):
     require(str(uuid.UUID(resource)) == resource and type(minutes) is int and 5 <= minutes <= 1440)
     owner = STATE / "owner"
     identity = f"{resource} {minutes}"
+    if "version" in message:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from pool_network import validate
+
+        validate(message, guest=True)
+        action = action.removeprefix("network-")
+        identity += " v2"
+    else:
+        require("tailscale" not in message)
     if action == "create":
         require(not (STATE / "attempted").exists() and not Path(CONFIG).exists())
         if not owner.exists():
@@ -82,6 +103,8 @@ def handle(message):
     elif action == "start":
         require((STATE / "enrolled").exists() and Path(CONFIG).is_file())
         deadline(minutes)
+        if "tailscale" in message:
+            connect(message)
         run("/usr/bin/systemctl", "start", SERVICE)
     elif action == "create":
         deadline(minutes)

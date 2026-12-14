@@ -74,3 +74,9 @@ export function configurationError(cause: unknown, fallback: string) {
       return fallback;
   }
 }
+
+export async function savePoolTailscale(revision: string, clientSecret: string, remove: boolean) {
+  const body = { revision, clientSecret, remove };
+
+  return decode(ui.WorkerPoolsSnapshotSchema, await requestJson("PUT", path + "/tailscale", body, 25_000));
+}

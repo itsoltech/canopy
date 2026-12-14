@@ -4,6 +4,10 @@
     newAutomation,
     policyErrors,
     connectionError,
+    connectionMissing,
+    withConnectionDefaults,
+    applyPoolRoute,
+    poolUsesTailscale,
     dockerFields,
     dockerHostError,
     dockerHostMode,
@@ -25,7 +29,8 @@
   import PoolSaveWarning from "../PoolSaveWarning.svelte";
   import PoolError from "../PoolError.svelte";
   import { checkConfiguration, configurationError, getConfiguration, saveConfiguration } from "../configuration.ts";
-  import { automaticBoat } from "../pools.ts";
+  import type { NetworkAccessState } from "#lib/features/network/network-access.svelte.ts";
+  import { automaticBoat, listPools } from "../pools.ts";
   import ConnectionFields from "./ConnectionFields.svelte";
   import InfrastructureFields from "./InfrastructureFields.svelte";
   import PoolAccess from "./PoolAccess.svelte";
@@ -33,12 +38,16 @@
 
   let {
     initial,
+    network,
+    onrefresh,
     locked,
     snapshot,
     onsaved,
     onexited,
     class: className,
   }: {
+    network: NetworkAccessState;
+    onrefresh: () => void;
     locked: boolean;
     initial?: ui.WorkerPool | undefined;
     snapshot: ui.WorkerPoolsSnapshot;
@@ -49,7 +58,11 @@
 
   const warningId = $props.id();
   let open = $state(true);
-  let config = $state<ui.PoolConfiguration | undefined>(untrack(() => (initial ? undefined : newConfiguration())));
+
+  let config = $state<ui.PoolConfiguration | undefined>(
+    untrack(() => (initial ? undefined : newConfiguration(snapshot))),
+  );
+
   let original = $state.raw<ui.PoolConfiguration>();
   let allProjects = $state(false);
   let reload = $state(0);
@@ -97,7 +110,8 @@
 
   const step = $derived(steps[index]);
   const review = $derived(step === "Review");
-  const busy = $derived(saving || checking);
+  let enabling = $state(false);
+  const busy = $derived(saving || checking || enabling);
 
   const stale = $derived(
     initial && !snapshot.pools.some((pool) => pool.id === initial?.id && pool.revision === initial?.revision),
@@ -113,7 +127,7 @@
       .then((value) => {
         if (load.signal.aborted) return;
         original = value;
-        config = clone(ui.PoolConfigurationSchema, value);
+        config = withConnectionDefaults(clone(ui.PoolConfigurationSchema, value), snapshot);
         allProjects = value.pool?.projectIds.length === 0;
       })
       .catch((cause) => {
@@ -122,6 +136,11 @@
       });
 
     return () => load.abort();
+  });
+
+  $effect(() => {
+    if (!config || !["auto", "tailscale"].includes(config.connectionMode)) return;
+    applyPoolRoute(config, snapshot.connectionDefaults);
   });
 
   const problem = $derived.by(() => {
@@ -166,7 +185,7 @@
     }
 
     if (step === "Worker connection" || review) {
-      const issue = connectionError(config, snapshot.profiles);
+      const issue = connectionError(config, snapshot);
 
       if (issue) return issue;
     }
@@ -178,6 +197,30 @@
 
     return "";
   });
+
+  async function enableNetwork() {
+    if (!config || busy) return;
+    enabling = true;
+    error = "";
+
+    try {
+      if (network.status.state === "off") await network.update("set_enabled", { enabled: true });
+      else await network.update("refresh_tailscale");
+      const next = await listPools(controller.signal);
+      applyPoolRoute(config, next.connectionDefaults);
+
+      if (!config.gatewayUrl)
+        error = poolUsesTailscale(config, next)
+          ? "No Tailscale address found. Check Tailscale on the gateway and try again."
+          : "No HTTPS address found. Check Network access or choose Direct to enter an address.";
+
+      onsaved(next);
+    } catch {
+      error = "Couldn’t load the gateway address. Check Network access and try again.";
+    } finally {
+      enabling = false;
+    }
+  }
 
   async function move(delta: number) {
     if (busy) return;
@@ -212,7 +255,7 @@
     error = "";
 
     try {
-      const body = submission(config, allProjects);
+      const body = submission(config, allProjects, snapshot);
 
       if (check) {
         checkResult = (await checkConfiguration(body, controller.signal)).message;
@@ -253,12 +296,6 @@
       {#key index}
         <div in:swap>
           {#if step === "Pool access"}
-            {#if !snapshot.profiles.length}
-              <p role="status" class="mb-4 text-muted">
-                No shared agent profiles yet. Set up a shared API endpoint for Codex or Claude in Settings → Providers
-                before saving.
-              </p>
-            {/if}
             <PoolAccess
               bind:pool={config.pool}
               bind:allProjects
@@ -268,7 +305,14 @@
           {:else if step === "Infrastructure"}
             <InfrastructureFields bind:config {original} {storedCredentials} {snapshot} />
           {:else if step === "Worker connection"}
-            <ConnectionFields bind:config profiles={snapshot.profiles} />
+            <ConnectionFields
+              {onsaved}
+              bind:config
+              {snapshot}
+              {network}
+              {onrefresh}
+              onenable={() => void enableNetwork()}
+            />
           {:else if step === "Pool policy"}
             <PolicyFields bind:draft={config.pool.policy} hourlyUsd={config.pool.hourlyUsd} />
           {:else if step === "Automation"}
@@ -280,6 +324,7 @@
             />
           {:else}
             <Review
+              tailscale={poolUsesTailscale(config, snapshot)}
               {config}
               {allProjects}
               {removingCredentials}
@@ -287,17 +332,19 @@
               bots={snapshot.automationBots}
               workers={snapshot.dockerWorkers}
             />
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={saving || !!problem} loading={checking} onclick={() => void submit(true)}
-                >Check connection</Button
-              >
-              <p role="status" class="text-sm/5 text-muted">
-                {checkResult ||
-                  (automaticBoat(config.pool)
-                    ? "Checks Boat limits and the worker release without starting a machine."
-                    : "Checks access without starting a worker.")}
-              </p>
-            </div>
+            {#if !connectionMissing(config)}
+              <div class="mt-4 flex flex-wrap items-center gap-2">
+                <Button size="sm" disabled={saving || !!problem} loading={checking} onclick={() => void submit(true)}
+                  >Check connection</Button
+                >
+                <p role="status" class="text-sm/5 text-muted">
+                  {checkResult ||
+                    (automaticBoat(config.pool)
+                      ? "Checks Boat limits and the worker release without starting a machine."
+                      : "Checks access without starting a worker.")}
+                </p>
+              </div>
+            {/if}
           {/if}
         </div>
       {/key}
@@ -334,7 +381,7 @@
             onclick={() => void submit(false)}>{initial ? "Save changes" : "Add worker pool"}</Button
           >
         {:else}
-          <Button variant="primary" disabled={!!stale || locked} onclick={() => void move(1)}>Continue</Button>
+          <Button variant="primary" disabled={busy || !!stale || locked} onclick={() => void move(1)}>Continue</Button>
         {/if}
       </div>
     {/if}

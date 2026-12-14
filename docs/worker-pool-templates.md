@@ -1,6 +1,6 @@
 # Szablony pul workerów i adaptery operatora
 
-**Stan na 2026-12-13.** Kod źródłowy obsługuje pule Kubernetes i Proxmox dodawane w Canopy oraz szablony operatora z pliku. Szczegółowe zasady automatyzacji ustala właściciel puli w Canopy. Adaptery dla Linuksa sprawdzono na symulowanych odpowiedziach. Przed przekazaniem projektu sprawdź je we własnym środowisku testowym. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+**Stan na 2026-12-14.** W kodzie źródłowym pule Kubernetes i Proxmox dodawane w Canopy obsługują połączenie bezpośrednie i [Tailscale](#tailscale). Szablony operatora z pliku nadal korzystają z połączenia bezpośredniego. Szczegółowe zasady automatyzacji ustala właściciel puli w Canopy. Adaptery dla Linuksa sprawdzono na symulowanych odpowiedziach. Przed przekazaniem projektu sprawdź je we własnym środowisku testowym. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
 ## Włączenie puli
 
@@ -17,6 +17,16 @@ Przygotuj czysty obraz z Git, binarką Canopy i CLI wybranego agenta. Utwórz os
 3. Przy edycji zachowaj identyfikator puli i rodzaj infrastruktury. Canopy zwraca jedynie nazwy zapisanych poświadczeń. W API pominięcie klucza zachowuje wartość, a pusty napis usuwa opcjonalne poświadczenie. Wymaganych pól nie można wyczyścić. Przy zmianie serwera Kubernetes lub certyfikatu CA wpisz ponownie token. Przy zmianie hosta, portu, użytkownika lub kluczy hosta SSH wpisz ponownie klucz prywatny.
 
 W tym trybie nie trzeba ustawiać `CANOPY_WORKER_POOLS` ani tworzyć plików poświadczeń na gatewayu. Właściciel wybiera infrastrukturę z listy. Ścieżki programów i polecenia pozostają pod kontrolą operatora.
+
+### Tailscale
+
+Po skonfigurowaniu [Tailscale dla pul](worker-pools.md#tailscale-dla-pul) na gatewayu wybierz to połączenie w kreatorze. Ogranicz dostęp urządzeń z tagiem `tag:canopy-worker` do portu gRPC gatewaya. Pozostaw działający kanał do zarządzania infrastrukturą. Adapter musi dotrzeć do API Kubernetes, węzła Proxmox albo [dostawcy chmurowego](worker-pool-cloud.md) przed pierwszym połączeniem workera.
+
+1. Zainstaluj aktualne adaptery wraz z [pool_network.py](../deploy/worker-pools/adapters/pool_network.py) w tym samym katalogu. Dla Proxmox zaktualizuj oba końce SSH i umieść moduł także obok `proxmox.py` na węźle. Starszy adapter lub skrypt na węźle odrzuci już `probe` w wersji 2.
+2. W czystym obrazie Linuksa z glibc umieść w `/usr/local/bin` programy `canopy-worker` z obsługą `pool-network` i `enroll --fixed-route`, `tailscale` i `tailscaled`. Nie uruchamiaj systemowej usługi Tailscale. Użytkownik `canopy` musi mieć zapis do `/tmp`, dostęp do sieci Tailscale i możliwość pozostawienia procesu w tle. Zostaw wolny port `127.0.0.1:9443`.
+3. Przed przekazaniem projektu sprawdź rejestrację, zatrzymanie i ponowne połączenie po wznowieniu. Samo `probe` nie uruchamia obrazu. Po zmianie obrazu lub trybu łączności używaj nowych przydziałów.
+
+Przed rejestracją i przy wznowieniu adapter uruchamia jako `canopy` polecenie `/usr/local/bin/canopy-worker pool-network`. Proces sprawdza istniejące połączenie lub uruchamia prywatny `tailscaled` w trybie użytkownika ze stanem w pamięci. Lokalny port przekazuje ruch wyłącznie do wskazanego adresu i portu gatewaya. Błąd weryfikacji certyfikatu przerywa operację. Nie potrzeba urządzenia TUN ani uprawnień administratora sieci. Wyłącz nagrywanie stdin także w usługach pośredniczących.
 
 ### Katalog operatora z pliku
 
@@ -92,9 +102,13 @@ Zostaw potrzebne wpisy i zastąp przykładowe wartości, w tym skrót obrazu, UU
 
 Gateway uruchamia osobny proces dla każdej operacji bez powłoki i bez argumentów. Katalog roboczy to `/`, środowisko zawiera `PATH=/usr/local/bin:/usr/bin:/bin` i `LANG=C.UTF-8`. Dla katalogu plikowego umieść ustawienia dostępu do infrastruktury w osobnych plikach z prawami `0600`, dostępnych tylko dla adaptera. Przekazuj token rejestracji przez stdin aż do [polecenia enroll](worker-config.md#cli-i-usługa-użytkownika-źródła--development). Wyłącz śledzenie poleceń, nagrywanie wejścia i logowanie treści żądań.
 
-Na stdin trafia jeden obiekt JSON zakończony znakiem nowej linii, potem EOF. Pola wspólne to `version` (liczba `1`), `action`, `poolId`, `resource` (UUID przydziału infrastruktury), `image`, `size`, `cpus`, `memoryMb` i `ttlMinutes`. Pominięte `image` i `size` są pustymi napisami. UUID pozostaje stały przy ponowieniach i przekazaniu maszyny z rezerwy do zadania. Może się różnić od identyfikatora żądania użytkownika.
+Na stdin trafia jeden obiekt JSON zakończony znakiem nowej linii, potem EOF. Pola wspólne to `version` (liczba `1` dla połączenia bezpośredniego, `2` dla każdej operacji puli z Tailscale), `action`, `poolId`, `resource` (UUID przydziału infrastruktury), `image`, `size`, `cpus`, `memoryMb` i `ttlMinutes`. Pominięte `image` i `size` są pustymi napisami. UUID pozostaje stały przy ponowieniach i przekazaniu maszyny z rezerwy do zadania. Może się różnić od identyfikatora żądania użytkownika.
 
 Dla puli z kreatora każda operacja otrzymuje dodatkowo obiekt `managed` z nazwą infrastruktury w `infrastructure` oraz mapami napisów `settings` i `credentials`. Adaptery Kubernetes i Proxmox przekazują poświadczenia do lokalnego klienta przez anonimowe pliki w pamięci. Przekazywanie konfiguracji klastra lub SSH wprost od użytkownika pozwoliłoby uruchomić obcy kod, dlatego adaptery budują własną konfigurację z ustalonych pól.
+
+W wersji 2 wyłącznie `enroll` i `start` wymagają dodatkowego pola głównego `tailscale`. Obiekt zawiera jednorazowy `key`, `gatewayUrl` z HTTPS, adresem IP Tailscale i portem oraz `fingerprint` certyfikatu gatewaya (SHA-256 zapisany jako 64 znaki szesnastkowe z małymi literami). Sekret OAuth pozostaje na gatewayu. Po sprawdzeniu własności zasobu przekaż sam obiekt przez stdin jako jeden wiersz JSON do `pool-network`. Nie zapisuj klucza ani nie podawaj go w argumentach lub środowisku procesu.
+
+Zaczekaj na kod wyjścia 0. Tylko przy `enroll` wywołaj następnie `canopy-worker enroll --fixed-route` z osobnym zaproszeniem przez stdin. Pole główne `gatewayUrl` wskazuje wtedy `https://127.0.0.1:9443`, a oba odciski muszą być identyczne. Worker zachowuje tę trasę po wznowieniu.
 
 | `action` | Obowiązki adaptera |
 |---|---|
@@ -119,6 +133,7 @@ Sukces oznacza kod 0 i puste stdout poza `inspect`. Limit każdego strumienia wy
 
 - Przyznaj dostęp do odczytu, tworzenia i usuwania Podów i PVC, obserwowania Podów oraz do `pods/exec` w tej przestrzeni. Przygotuj domyślną klasę pamięci z obsługą `ReadWriteOnce`, `fsGroup` i usuwaniem wolumenu po usunięciu PVC. Zabezpiecz ruch sieciowy, w tym dostęp do metadanych węzłów. Zastosuj limity zasobów i zasadę Pod Security Restricted.
 - Przypnij obraz przez `@sha256`. Umieść CLI poza katalogiem domowym. Kontener działa z UID i GID 10001, bez tokenu konta serwisowego, i wymaga `/bin/sh` oraz `/usr/local/bin/canopy-worker`. Rejestracja używa `kubectl exec -i`. Pod czeka na znacznik udanej rejestracji, a potem uruchamia workera.
+- Dla Tailscale przypisz UID i GID 10001 użytkownikowi `canopy`. Adapter sprawdza obraz, polecenie i UID przed przekazaniem klucza przez `kubectl exec -i`. Każdy nowy Pod czeka też na potwierdzenie połączenia w `emptyDir` w pamięci. Znacznik rejestracji na PVC nie wystarcza do uruchomienia workera. Pod ma `restartPolicy: Never`. Po zakończeniu Podu wznowienie tworzy nowy Pod i ponownie przygotowuje połączenie.
 - Pod i PVC mają nazwę `canopy-<UUID>` i etykiety `canopy.dev/job` oraz `canopy.dev/pool`. Limit `activeDeadlineSeconds` kończy Pod niezależnie od gatewaya. Zatrzymanie usuwa Pod, zachowując katalog domowy i projekt na PVC o rozmiarze 20 GiB. Wznowienie montuje ten sam wolumen. Usunięcie zwalnia również PVC. Sprawdź zasady retencji dysków i kopii zapasowych u dostawcy.
 
 ### Proxmox
@@ -133,6 +148,7 @@ Sukces oznacza kod 0 i puste stdout poza `inspect`. Limit każdego strumienia wy
 
 - Ustaw w skrypcie na węźle `POOL` zgodne z identyfikatorem puli i `TEMPLATE` zgodne z liczbowym ID szablonu w polu `image`. Przygotuj szablon Linux z działającym QEMU Guest Agent, systemd, użytkownikiem `canopy`, zapisywalnym `/workspace` i wyłączoną [usługą workera](../deploy/worker-pools/canopy-worker.service). Usuń identyfikatory i poświadczenia maszyny źródłowej.
 - Zarezerwuj w całym klastrze zakres VMID 100000000–199999999. Adapter wyznacza numer z UUID, sprawdza nazwę `canopy-<UUID>` i odmawia pracy przy kolizji lub blokadzie. Nie migruj tych VM między węzłami i nie zmieniaj ich nazw. Utrata widoczności na węźle może wyglądać jak usunięcie VM.
-- Adapter tworzy pełny klon i oczekuje na agenta gościa. Używa `qm guest exec --pass-stdin` do rejestracji jako `canopy`. Po sukcesie włącza usługę. Dodatkowy timer systemd wyłącza gościa po upływie limitu pracy. Timer działa wewnątrz VM, więc operator powinien osobno kontrolować limity na hoście. Adapter czeka na zamknięcie systemu i nie wymusza odcięcia zasilania.
+- Adapter tworzy pełny klon i oczekuje na agenta gościa. Używa `qm guest exec --pass-stdin` do rejestracji jako `canopy`. Przy połączeniu bezpośrednim włącza automatyczny start usługi. Przy Tailscale gość wymaga także `/usr/bin/systemd-run` i `/usr/bin/setpriv`. Adapter uruchamia połączenie w osobnej grupie procesów systemd, a usługę workera uruchamia dopiero po jego potwierdzeniu, również po wznowieniu.
+- Dodatkowy timer systemd wyłącza gościa po upływie limitu pracy. Timer działa wewnątrz VM, więc operator powinien osobno kontrolować limity na hoście. Adapter czeka na zamknięcie systemu i nie wymusza odcięcia zasilania.
 
 Przed użyciem z danymi projektu sprawdź na pustym środowisku pełny cykl, w tym zachowanie pliku po wznowieniu i usunięcie dysku po `destroy`. Zweryfikuj też sprzątanie po utracie odpowiedzi podczas tworzenia. Jeśli dostawca nadal wykonuje operację po upływie limitu, sprawdź jej wynik przed ręczną interwencją.

@@ -24,6 +24,8 @@ message WorkerPool {
   // gateway (also legacy empty), worker, ssh or tls. Target is a worker ID or public endpoint.
   string docker_host = 20;
   string docker_target = 21;
+  // Derived by the gateway. Complete the connection before enabling or testing.
+  bool connection_incomplete = 22;
 }
 message WorkerPoolPolicy {
   string pool_id = 1;
@@ -89,6 +91,25 @@ message WorkerPoolsSnapshot {
   bool docker_hosts_supported = 7;
   repeated PoolDockerWorker docker_workers = 8;
   bool docker_remote_unavailable = 9;
+  // Presence also signals support for saving disabled pools with an incomplete connection.
+  PoolConnectionDefaults connection_defaults = 10;
+}
+message PoolConnectionDefaults {
+  string gateway_url = 1;
+  string fingerprint = 2;
+  // Only the active Network access listener can supply the Tailscale route.
+  string tailscale_url = 3;
+  string tailscale_fingerprint = 4;
+  // Empty until the owner configures the shared OAuth client.
+  string tailscale_revision = 5;
+  string docker_url = 6;
+  string docker_fingerprint = 7;
+}
+message PoolTailscaleRequest {
+  string revision = 1;
+  // Write-only. Never sent to a worker, adapter or provider.
+  string client_secret = 2;
+  bool remove = 3;
 }
 message PoolDockerWorker {
   string id = 1;
@@ -145,6 +166,8 @@ message PoolConfiguration {
   repeated string stored_credentials = 7;
   // Empty only on create. Updates require the last observed revision.
   string revision = 8;
+  // Empty for existing manual connections. Automatic is resolved when saved.
+  string connection_mode = 9;
 }
 message PoolCheckResult {
   string message = 1;
