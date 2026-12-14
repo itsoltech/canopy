@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
+  assertStorageColumnLayout,
   createSqliteSchema,
   createSqliteSchemaV1,
   createSqliteSchemaV5,
@@ -23,6 +24,7 @@ import {
   createSqliteSchemaV26,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
+  sqliteV22,
 } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
@@ -519,6 +521,32 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toHaveLength(1);
   db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
   expect(rows()).toEqual([]);
+});
+
+test("v22 accepts only SQLite's exact column additions for both LF and CRLF bundles", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV21(db);
+  const definition = db.query<{ sql: string }, [string]>("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?");
+  const tables = ["thread_events", "thread_replication_content", "thread_replication_journal"];
+  const before = tables.map((name) => ({ name, sql: definition.get(name)!.sql }));
+  db.exec(sqliteV22);
+
+  for (const { name, sql } of before) {
+    const after = definition.get(name)!.sql;
+
+    for (const eol of ["\n", "\r\n"]) {
+      const source = sql.replaceAll(/\r?\n/g, eol);
+      const target = after.replaceAll(/\r?\n/g, eol);
+      assertStorageColumnLayout(name, source, target);
+      expect(() => assertStorageColumnLayout(name, source, source)).toThrow("Unexpected SQLite storage column layout");
+      const changed = target.replace("CHECK (", "CHECK (0 AND ");
+      expect(() => assertStorageColumnLayout(name, source, changed)).toThrow("Unexpected SQLite storage column layout");
+      const otherEnding = target.replace(eol, eol === "\n" ? "\r\n" : "\n");
+      expect(() => assertStorageColumnLayout(name, source, otherEnding)).toThrow(
+        "Unexpected SQLite storage column layout",
+      );
+    }
+  }
 });
 
 test("a failed v22 queue backfill rolls back the storage columns and retries after reopening", async () => {

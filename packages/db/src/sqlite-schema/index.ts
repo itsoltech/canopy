@@ -235,6 +235,15 @@ function expectedSchema(schema: Schema, complete: boolean) {
   return manifest;
 }
 
+export function assertStorageColumnLayout(name: string, source: string, target: string) {
+  const columns =
+    name === "thread_events" ? "raw_storage BLOB, raw_bytes INTEGER, raw_images TEXT" : "original_bytes INTEGER";
+
+  // SQLite preserves the bundled SQL's line endings. Keep the matched separator byte for byte.
+  if (source === target || source.replace(/,\r?\n  CONSTRAINT/, ", " + columns + "$&") !== target)
+    throw new Error("Unexpected SQLite storage column layout");
+}
+
 /** Both definitions come from executing the original migrations on empty SQLite databases. */
 export function storageTableDefinitions() {
   const before = expectedSchema(v21, true);
@@ -246,11 +255,7 @@ export function storageTableDefinitions() {
 
     if (!source || !target) throw new Error("Missing SQLite storage table definition");
 
-    const columns =
-      name === "thread_events" ? "raw_storage BLOB, raw_bytes INTEGER, raw_images TEXT" : "original_bytes INTEGER";
-
-    if (source.replace(",\n  CONSTRAINT", ", " + columns + ",\n  CONSTRAINT") !== target)
-      throw new Error("Unexpected SQLite storage column layout");
+    assertStorageColumnLayout(name, source, target);
 
     return { name, source, target };
   });
