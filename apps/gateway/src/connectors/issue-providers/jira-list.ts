@@ -3,7 +3,7 @@ import { isJsonArray, objectOf, str, type JsonValue } from "@canopy/domain/json"
 import { McpFailure } from "../../bots/mcp-errors.ts";
 import { diagnostic } from "../../module-lists/diagnostics.ts";
 import { IssueFilterUnsupported, type IssueReader } from "../issue-read-transport.ts";
-import { issue, projectKey } from "./common.ts";
+import { issue, issueLabel, projectKey } from "./common.ts";
 import { jiraBody, jiraSites, unwrapped } from "./jira.ts";
 import {
   authorFilter,
@@ -25,7 +25,7 @@ const siteLimit = 12;
 
 /** Sites parsed from the resource list; enough to count omitted sites exactly below this bound. */
 const siteScan = 256;
-const fields = ["summary", "description", "updated", "assignee", "creator", "status"];
+const fields = ["summary", "description", "created", "updated", "assignee", "creator", "status", "priority"];
 const accountId = /^[a-z\d:_-]{1,128}$/i;
 
 export const jiraSupportedFilters = [
@@ -110,6 +110,8 @@ function rowOf(value: JsonValue, cloudId: string, origin: URL, viewerIsAuthor: b
     hit && {
       ...hit,
       canonicalKey: `jira:${cloudId.toLowerCase()}:${id}`,
+      priority: issueLabel(str(objectOf(data["priority"])["name"]) || str(data["priority"])),
+      created: str(data["created"]),
       updated: str(data["updated"]),
       state:
         category === "done"

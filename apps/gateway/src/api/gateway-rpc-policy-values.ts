@@ -44,3 +44,26 @@ export const poolPolicies = {
   requestPoolWorker: localOnly,
   managePoolWorker: localOnly,
 };
+
+export const automationPolicies = {
+  listAutomations: localOnly,
+  saveAutomation: localOnly,
+  deleteAutomation: localOnly,
+  runAutomation: localOnly,
+  listAutomationScenarios: localOnly,
+  saveAutomationScenarios: localOnly,
+  listAutomationSamples: localOnly,
+};
+
+export const importPolicies = {
+  scanImport: localOnly,
+  listImportCandidates: localOnly,
+  startImport: localOnly,
+  listImportRuns: localOnly,
+  getImportRun: localOnly,
+  cancelImportRun: localOnly,
+  resumeImportRun: localOnly,
+  undoImportRun: localOnly,
+  continueImportedThread: localOnly,
+  listImportLibrary: localOnly,
+};

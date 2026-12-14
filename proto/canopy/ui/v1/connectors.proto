@@ -177,6 +177,8 @@ message IssueListItem {
   string repository_key = 17;
   optional bool viewer_is_author = 18;
   IssueThreadHistory thread_history = 19;
+  google.protobuf.Timestamp created_at = 20; // absent if the provider omits it
+  string priority = 21; // provider priority label, empty if unavailable
 }
 
 message IssueThreadHistory {

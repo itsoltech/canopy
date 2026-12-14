@@ -25,13 +25,22 @@ const sections = {
 };
 
 /**
- * Methods a page needs on its own path only, confirmed by a negotiation: the project pull request list and the issue
- * list. Pages below it (`/pull-requests/[id]`) keep the requirements of `sections`, so their links work on older
- * gateways.
+ * Methods a page checks on its own path after negotiation. The page can keep navigation available when the gateway
+ * lacks a feature. Detail pages (`/pull-requests/[id]`) keep the requirements of `sections`.
  */
 const exactSections = new Map<string, readonly string[]>([
   ["/pull-requests", ["ListProjectPullRequests", "ResolveProjectPullRequest"]],
   ["/issues", ["ListIssues"]],
+  [
+    "/automations",
+    [
+      ...settingsSectionMethods["/settings/schedules"],
+      "ListAutomations",
+      "SaveAutomation",
+      "DeleteAutomation",
+      "RunAutomation",
+    ],
+  ],
 ]);
 
 /** Methods a page needs: its own path's, else those of the longest path above it (`/connectors/github` over `/connectors`). */

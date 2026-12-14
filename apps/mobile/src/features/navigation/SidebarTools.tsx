@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { useAppearance } from "../../state/appearance";
 import { IconButton } from "../../ui/components";
@@ -8,7 +9,7 @@ import { ProjectSearchSheet } from "../threads/ProjectSearchSheet";
 import { TodaySheet } from "../today/TodaySheet";
 import { IssuesSheet, PullRequestsSheet } from "../trackers/TrackerSheets";
 
-type Tool = "today" | "decisions" | "messages" | "issues" | "pulls";
+type Tool = "automations" | "today" | "decisions" | "messages" | "issues" | "pulls";
 
 export function SidebarTools({ query }: { query: string }) {
   const { modules } = useAppearance();
@@ -26,6 +27,7 @@ export function SidebarTools({ query }: { query: string }) {
   if (threads) {
     sections.push({
       options: [
+        { value: "automations", label: "Open automations", icon: "bolt" },
         { value: "today", label: "Open today’s plan", icon: "calendar-days" },
         { value: "messages", label: "Search project messages", icon: "magnifying-glass", wrapLabel: true },
       ],
@@ -52,7 +54,8 @@ export function SidebarTools({ query }: { query: string }) {
         }}
         onClose={() => setVisible(false)}
         onDismiss={() => {
-          setTool(pending.current);
+          if (pending.current === "automations") router.navigate("/automations");
+          else setTool(pending.current);
           pending.current = undefined;
         }}
       />

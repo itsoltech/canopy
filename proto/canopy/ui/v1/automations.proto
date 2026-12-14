@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package canopy.ui.v1;
+
+message Automation {
+  string id = 1;
+  uint32 revision = 2;
+  string name = 3;
+  bool enabled = 4;
+  string graph_json = 5;
+  string status = 6; // Last polling result or error.
+  string next_run_at = 7; // ISO 8601, empty if no run is scheduled.
+  repeated AutomationRun runs = 8;
+}
+
+message AutomationRun {
+  string id = 1;
+  string started_at = 2; // ISO 8601.
+  string event = 3;
+  string status = 4;
+  string detail = 5;
+  repeated string thread_ids = 6;
+}
+
+message ListAutomationsRequest {}
+
+message ListAutomationsResponse {
+  repeated Automation automations = 1;
+}
+
+message SaveAutomationRequest {
+  string id = 1;
+  uint32 revision = 2;
+  string name = 3;
+  bool enabled = 4;
+  string graph_json = 5;
+}
+
+message DeleteAutomationRequest {
+  string id = 1;
+  uint32 revision = 2;
+}
+
+message RunAutomationRequest {
+  string id = 1;
+  uint32 revision = 2;
+}
+
+message AutomationScenario {
+  string name = 1;
+  string event_json = 2;
+  string expected_path = 3;
+}
+
+message AutomationScenarios {
+  uint32 revision = 1; // Independent of the workflow revision.
+  repeated AutomationScenario scenarios = 2;
+}
+
+message ListAutomationScenariosRequest {
+  string automation_id = 1;
+}
+
+message SaveAutomationScenariosRequest {
+  string automation_id = 1;
+  uint32 revision = 2;
+  repeated AutomationScenario scenarios = 3; // Replaces the full list.
+}
+
+message ListAutomationSamplesRequest {
+  string trigger_json = 1;
+}
+
+message ListAutomationSamplesResponse {
+  repeated string events_json = 1;
+}

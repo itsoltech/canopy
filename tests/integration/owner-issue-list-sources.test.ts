@@ -5,6 +5,7 @@ import { Option, Schema } from "effect";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { connectors } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain/json";
+import { createFlowIssues } from "../../apps/gateway/src/core/flow-issues.ts";
 import { createOwnerIssueList } from "../../apps/gateway/src/api/ui-connectors.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { connectGitHub } from "./support/github-pr.ts";
@@ -151,15 +152,16 @@ const jiraTools = [
   },
 ];
 
-test("Jira separates identical keys, rate-limits one cloud and redacts any remaining issue text", async () => {
+test("Jira isolates identical keys, rate limits and priority changes per cloud and redacts issue text", async () => {
   let failSecond = false;
   let onlyAlpha = false;
+  const priorities = new Map<string, { name: string }>();
   let callCount = 0;
   let secret = "";
 
   const fake = issueMcp(
     () => jiraTools,
-    (tool) =>
+    (tool, args) =>
       tool === "getAccessibleAtlassianResources"
         ? [
             { id: cloudA, url: "https://alpha.atlassian.net" },
@@ -174,6 +176,7 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
                 fields: {
                   summary: `Shared key ${secret}`,
                   updated: issueTime,
+                  priority: priorities.get(str(args["cloudId"])) ?? null,
                   status: { name: "In progress", statusCategory: { key: "indeterminate" } },
                   assignee: { accountId: "acc-123", displayName: "Assignee" },
                 },
@@ -195,6 +198,7 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
 
   let now = Date.now();
   const gw = await startScriptedSqliteTestGateway({ github: { now: () => now } });
+  const source = createFlowIssues(gw.core);
 
   try {
     const account = await connectIssueMcp(gw, fake, "atlassian");
@@ -205,6 +209,7 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
       projectIds: [projectId],
     });
     secret = fake.tokens[0]!;
+    priorities.set(cloudA, { name: `P1\n${secret}` });
 
     const before = await gw.api.listIssues({
       sourceId: account.id,
@@ -217,11 +222,12 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
       ["ABC-12", "https://beta.atlassian.net/browse/ABC-12"],
     ]);
     expect(before.items.map((row) => row.title)).toEqual(["Shared key [REDACTED]", "Shared key [REDACTED]"]);
+    expect(before.items.map((row) => row.priority)).toEqual(["P1 [REDACTED]", ""]);
     expect(fake.calls.slice(1).map((call) => call.args)).toEqual(
       [cloudA, cloudB].map((cloudId) => ({
         cloudId,
         maxResults: 60,
-        fields: ["summary", "description", "updated", "assignee", "creator", "status"],
+        fields: ["summary", "description", "created", "updated", "assignee", "creator", "status", "priority"],
         jql:
           "assignee = currentUser() AND text ~ " +
           JSON.stringify('"hello\\" OR project = OTHER"') +
@@ -266,7 +272,22 @@ test("Jira separates identical keys, rate-limits one cloud and redacts any remai
     expect(await prErrorCode(gw.api.listIssues({ limit: 1, sourceId: account.id, cursor: first.nextCursor }))).toBe(
       Code.FailedPrecondition,
     );
+
+    onlyAlpha = false;
+    const trigger = { kind: "issue", provider: "atlassian", projectId, event: "priorityChanged" } as const;
+    const poll = (cursor: string) => source.poll(trigger, cursor, issueTime, AbortSignal.timeout(10_000));
+    const baseline = await poll("");
+    expect(baseline.events).toEqual([]);
+    expect(baseline.cursor).not.toContain("P1 [REDACTED]");
+    // Only Alpha had a known priority. A newly visible field in Beta cannot prove a change.
+    priorities.set(cloudA, { name: "Escalated" });
+    priorities.set(cloudB, { name: "Urgent" });
+    const changed = await poll(baseline.cursor);
+    expect(changed.events.map(({ url, priority }) => [url, priority])).toEqual([
+      ["https://alpha.atlassian.net/browse/ABC-12", "Escalated"],
+    ]);
   } finally {
+    await source.dispose();
     await gw.close();
     await fake.close();
   }
@@ -563,8 +584,10 @@ test("author, provider and selective refresh filters apply per source", async ()
           },
   );
 
-  const one = linearMcp([linearRow(1, "started", "alice")], "alice");
-  const two = linearMcp([linearRow(2, "started", "bob")], "bob");
+  const alice = { ...linearRow(1, "started", "alice"), priority: 0 };
+  const bob = { ...linearRow(2, "started", "bob"), priority: { value: 2, name: "High" } };
+  const one = linearMcp([alice], "alice");
+  const two = linearMcp([bob], "bob");
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
 
   try {
@@ -606,13 +629,20 @@ test("author, provider and selective refresh filters apply per source", async ()
 
     const trackers = await gw.api.listIssues({ provider: "linear" });
     expect(trackers.sources.map(({ source }) => source?.provider)).toEqual(["linear", "linear"]);
+    expect(trackers.items.map(({ key, priority }) => [key, priority])).toEqual([
+      ["LIN-1", "No priority"],
+      ["LIN-2", "High"],
+    ]);
     expect(trackers.availableRepositories).toEqual([projectPrRepository]);
     const counts = () => [one.calls.length, two.calls.length];
     const initial = counts();
 
     await gw.api.listIssues({ provider: "linear" });
     expect(counts()).toEqual(initial);
-    await gw.api.listIssues({ provider: "linear", refreshSourceIds: [first.id] });
+    alice.priority = 1;
+    bob.priority = { value: 4, name: "Low" };
+    const refreshed = await gw.api.listIssues({ provider: "linear", refreshSourceIds: [first.id] });
+    expect(refreshed.items.map((row) => row.priority)).toEqual(["Urgent", "High"]);
     const selective = counts();
     expect(selective[0]).toBeGreaterThan(initial[0]!);
     expect(selective[1]).toBe(initial[1]);
@@ -733,6 +763,114 @@ test("a structured 401 or 403 from a connector never serves earlier or cached ro
     expect(outcome(await read(true))).toEqual([0, "unavailable", ["permission_denied"]]);
     expect(outcome(await read())).toEqual([0, "unavailable", ["permission_denied"]]);
   } finally {
+    await gw.close();
+    await fake.close();
+  }
+}, 30_000);
+
+test("issue triggers check the project grant before reading and drain fresh changes across polls", async () => {
+  const before = "2026-10-22T00:00:00Z";
+  const since = "2026-10-23T00:00:00Z";
+
+  const issues = Array.from({ length: 101 }, (_, i) => ({
+    ...githubRow(i + 1, "Backlog item"),
+    created_at: before,
+  }));
+
+  let incomplete = false;
+  let unavailable = false;
+
+  const fake = issueMcp(
+    () => [githubTool],
+    (_, args) => {
+      const start = (Number(args["page"] ?? 1) - 1) * 60;
+
+      return {
+        items: issues.slice(start, start + 60),
+        total_count: issues.length,
+        incomplete_results: incomplete,
+      };
+    },
+    () => (unavailable ? Response.json({}, { status: 503 }) : undefined),
+  );
+
+  const gw = await startScriptedSqliteTestGateway();
+  let source = createFlowIssues(gw.core);
+
+  try {
+    const { projectId } = await prWorkspace(gw, "/repo/flow");
+    const other = await prWorkspace(gw, "/repo/no-access", "", "Other");
+    const account = await connectIssueMcp(gw, fake, "github");
+
+    const granted = await gw.api.setConnectorAccess({
+      accountId: account.id,
+      expectedRevision: account.revision,
+      projectIds: [projectId],
+    });
+
+    const trigger = { kind: "issue", provider: "github", event: "created", projectId } as const;
+    const signal = AbortSignal.timeout(20_000);
+    const poll = (cursor: string) => source.poll(trigger, cursor, since, signal);
+    const denied = await source.poll({ ...trigger, projectId: other.projectId }, "", since, signal);
+    expect(denied.events).toEqual([]);
+    expect(fake.calls).toEqual([]);
+
+    const baseline = await poll("");
+    expect(baseline.events).toEqual([]);
+    expect(baseline.cursor).toBeTruthy();
+    expect(baseline.cursor).not.toContain("Backlog item");
+    // All rows have the same recent update timestamp. Only 11 were created after activation.
+    issues.push({ ...githubRow(102, "Moved from another project"), created_at: before });
+
+    const added = Array.from({ length: 11 }, (_, i) => ({
+      ...githubRow(i + 980, "New issue"),
+      created_at: issueTime,
+    }));
+
+    issues.push(...added);
+    incomplete = true;
+    const partial = await poll(baseline.cursor);
+    expect(partial.events).toEqual([]);
+    expect(partial.cursor).toBe(baseline.cursor);
+    incomplete = false;
+    const first = await poll(partial.cursor);
+    expect(first.events).toHaveLength(10);
+    // A cached page still contains the pending issue but cannot authorize a dispatch.
+    unavailable = true;
+    const stale = await poll(first.cursor);
+    expect(stale.events).toEqual([]);
+    expect(stale.cursor).toBe(first.cursor);
+    unavailable = false;
+    await source.dispose();
+    source = createFlowIssues(gw.core);
+    const second = await poll(first.cursor);
+    expect(second.events).toHaveLength(1);
+    expect([...first.events, ...second.events].map((event) => event.url).sort()).toEqual(
+      added.map((issue) => issue.html_url).sort(),
+    );
+    const absent = issues.pop()!;
+    const without = await poll(second.cursor);
+    expect(without.events).toEqual([]);
+    issues.push(absent);
+    expect((await poll(without.cursor)).events).toEqual([]);
+
+    const close = (cursor: string) => source.poll({ ...trigger, event: "closed" }, cursor, since, signal);
+    const open = await close("");
+    expect(open.events).toEqual([]);
+    issues[0]!.state = "closed";
+    const closed = await close(open.cursor);
+    expect(closed.events.map((event) => [event.event, event.key])).toEqual([["closed", `${projectPrRepository}#1`]]);
+
+    await gw.api.setConnectorAccess({
+      accountId: account.id,
+      expectedRevision: granted.account!.revision,
+      allProjects: false,
+    });
+    const calls = fake.calls.length;
+    expect((await close(closed.cursor)).events).toEqual([]);
+    expect(fake.calls).toHaveLength(calls);
+  } finally {
+    await source.dispose();
     await gw.close();
     await fake.close();
   }

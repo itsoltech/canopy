@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-14, kod źródłowy). Na sparowanym telefonie można testować przepływy
+w [Automations](#automations) na danych z JSON i z projektu. Web, Desktop i aplikacja
+mobilna współdzielą przepływy i scenariusze na tym samym gatewayu. Dostępność
+w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). W **App updates** i **Agent CLIs** na iOS i Androidzie
 właściciel może aktualizować [Agent Browser, Agent Desktop i Agent Device](automation-tools.md#aktualizacje-narzędzi)
 pojedynczo lub razem z pozostałymi CLI. Preview urządzeń sprawdza wersję wybraną na workerze.
@@ -53,7 +58,7 @@ czekają raporty. Po wznowieniu przy odrzuconej turze zostaje przyczyna błędu
 bez informacji o trwającej pauzie i bez przycisku ponowienia.
 
 Status gałęzi rozwojowej (2026-12-13). Menu **Tools** (trzy kropki obok nazwy
-Canopy na górze listy rozmów) otwiera dodatkowe narzędzia w arkuszach.
+Canopy na górze listy rozmów) otwiera dodatkowe narzędzia.
 Zakładki Threads i Bots oraz ustawienia projektów i konektorów pozostają na swoich miejscach.
 Opis dotyczy kodu źródłowego. Rozmowy głosowe wymagają nowego buildu z natywnym WebRTC.
 Na obu platformach Canopy pyta o zgodę na przesyłanie dźwięku przed pierwszą rozmową.
@@ -61,6 +66,8 @@ Na obu platformach Canopy pyta o zgodę na przesyłanie dźwięku przed pierwsz�
 - **Open decisions** zbiera [pytania i zgody](execution.md#kolejka-decyzji-właściciela)
   z wątków, wątków bocznych i prywatnych rozmów z botami. Można odpowiadać
   w kolejce lub przejść do rozmowy.
+- **Open automations** otwiera [przepływy i zaplanowane zadania](#automations)
+  na osobnym ekranie. Pozycja wymaga włączonego modułu Threads.
 - **Open today’s plan** otwiera [plan dnia](threads.md#priorytety-na-dziś).
   Wybierz **Add to today** w menu wątku. W planie możesz zmieniać kolejność,
   oznaczać sprawy jako ukończone, przekładać je na jutro i ustawić dzienny cel.
@@ -734,6 +741,72 @@ usuwania i dowolną liczbę dni (1–36500); domyślnie jest wyłączony. Edycja
 szkic ustawienia, a **Save** zapisuje całość do gatewaya. Retencja obejmuje
 istniejące archiwum i trwale usuwa historię, z odroczeniem dla zachowanych forków;
 nie usuwa plików workspace. Szczegóły: [database-retention.md](database-retention.md).
+
+## Automations
+
+W menu **Tools** na liście rozmów wybierz **Open automations**. Ekran pokazuje
+przepływy bieżącego gatewaya oraz **Scheduled tasks**. Zaplanowane zadania mają
+ten sam edytor, historię i obsługę połączonych komputerów co w ustawieniach.
+Przy starszym gatewayu można nadal korzystać z zadań, a lista przepływów prosi
+o aktualizację.
+
+**New workflow** otwiera pusty przepływ z ręcznym wyzwalaczem. Można też wybrać
+jeden z sześciu szablonów lub skopiować zapisany przepływ przez **Duplicate workflow**.
+Nowy przepływ i kopia są wstrzymane. Na liście przełącznik od razu zapisuje zmianę.
+W edytorze obowiązuje ona po **Save**. Menu przepływu pozwala też go usunąć
+oraz ręcznie uruchomić włączony przepływ z wyzwalaczem ręcznym lub harmonogramem.
+Razem z przepływem znikają historia wykonań i scenariusze. Utworzone wątki pozostają.
+
+- **Steps** pozwala zmienić nazwę, stan i kolejność wykonania. Dotknij kroku, aby
+  ustawić wyzwalacz, warunek lub akcję. Przy **Next step**, **If yes** lub **If no**
+  dotknij nazwy następnego kroku lub **Add step**. Możesz wstawić krok, połączyć
+  gałąź z istniejącym krokiem lub wybrać **End here**. Lista celów wyklucza pętle.
+  **Done** wraca do szkicu. **Save** wskazuje krok wymagający poprawy.
+- **Graph** pokazuje te same kroki i połączenia. Dotknięcie kroku otwiera jego
+  pola. Przeciągnięcie przesuwa krok lub widok, a dwa palce zmieniają skalę.
+  **Arrange steps** porządkuje układ. Współrzędne zapisują się razem z grafem.
+- **Preview** symuluje zdarzenie dla bieżącego szkicu. Pokazuje ścieżkę, wyniki
+  warunków oraz rozwinięte tytuły i wiadomości. Test nie uruchamia akcji
+  ani nie tworzy wpisu w historii.
+- **Runs** pokazuje historię zapisanego przepływu, wynik ostatniego sprawdzenia,
+  kolejny termin i odnośniki do wątków. **Refresh** ponawia odczyt.
+
+Aplikacja używa [metod właściciela](protocol.md#automatyzacje-w-api-ui)
+przez kanał sparowanego urządzenia. Równoczesna edycja na innym urządzeniu
+nie nadpisuje nowszej wersji. Po konflikcie wróć do listy i otwórz przepływ ponownie.
+Gateway wykonuje [wyzwalacze i akcje](ui-api.md#automations) także po zamknięciu
+aplikacji. Obowiązują te same limity źródeł, zasady wyboru wątku i uprawnienia
+**Ask first** co na komputerze.
+
+### Testowanie przepływu na telefonie
+
+W **Preview** zacznij od przykładu lub wybierz źródło danych.
+
+- **Import JSON** otwiera dane podglądu. Możesz je zmienić, wkleić jeden płaski
+  obiekt JSON lub wybrać plik przez **Choose file**. **Apply JSON** sprawdza dane
+  i zastępuje wartości w podglądzie. Brakujące pola pozostają puste poza zdarzeniem
+  i usługą wynikającymi z wyzwalacza oraz polami wyliczanymi.
+- **Load issues**, **Load pull requests** lub **Load threads** pobiera na żądanie
+  bieżące rekordy z projektu wyzwalacza. Dotknij rekordu, aby użyć jego danych.
+  Symulowane zdarzenie nie musi wystąpić naprawdę. Dla harmonogramu wybierz
+  **Scheduled** albo **Manual**.
+- **Show all fields** rozwija pozostałe pola. Zmiana karty lub kroku zachowuje
+  dane do czasu zmiany wyzwalacza albo zamknięcia edytora. **Reset** przywraca przykład.
+
+W zapisanym przepływie otwórz **View scenarios**. Sprawdź dane przez **Review inputs**,
+podaj nazwę i wybierz **Save scenario**.
+Gateway przechowuje wszystkie pola wejściowe i oczekiwaną ścieżkę, także dla
+niezapisanego szkicu kroków. Przed zapisem usuń sekrety i dane prywatne.
+Możesz zapisać do 20 scenariuszy na przepływ. Zapis scenariusza ma osobną wersję
+i nie zmienia przepływu.
+
+Dotknij scenariusza, aby ponownie sprawdzić jego dane na bieżącym szkicu.
+**Path matches** i **Path changed** porównują kroki i wyjścia z warunków,
+bez porównywania treści wiadomości. **Unsaved inputs** oznacza, że dane podglądu
+nie są zapisane. **Update scenario** zastępuje dane i oczekiwaną ścieżkę.
+Po zmianie nazwy możesz też wybrać **Save as new**. Scenariusz niezgodny
+z wyzwalaczem można usunąć. W razie konfliktu wybierz **Refresh** i sprawdź
+aktualne scenariusze przed ponownym zapisem.
 
 ## Dzienny ping użycia
 

@@ -8,10 +8,12 @@ import type { SqlClient } from "effect/sql";
 import { busContextTurn, callerMode, thread } from "./agent-bus-queries.ts";
 import type { CallSource } from "./agent-bus-types.ts";
 import { Invalid } from "./errors.ts";
+import type { FlowSource } from "./flow-links.ts";
 import type { ThreadRow } from "./rows.ts";
 
 export interface AutomatedAccess {
   startedByBot?: string;
+  flowSource?: FlowSource;
   subagent?: boolean;
   memoryAudience?: string;
   permissionModeNote?: string;

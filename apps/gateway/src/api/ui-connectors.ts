@@ -4,10 +4,8 @@ import { type GatewayCore } from "../core/core.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { actorUserId, deviceOf } from "./actor.ts";
 import { connectorGuard } from "./ui-errors.ts";
-import { OwnerIssueList, type OwnerIssueListOptions } from "../connectors/issue-list.ts";
-import { issueThreadHistory } from "../connectors/issue-thread-history.ts";
-import { ownerIssueScope } from "../connectors/owner-issue-sources.ts";
-import { coreState } from "../core/core-context.ts";
+import type { OwnerIssueList } from "../connectors/issue-list.ts";
+import { createOwnerIssueList } from "../core/owner-issue-list.ts";
 import { moduleListAudience } from "../module-lists/audience.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.ts";
@@ -15,22 +13,7 @@ import { ConnectorTestFailure, connectorOAuthError } from "../connectors/index.t
 /** One coordinator per gateway, so the domain service and GatewayService share cache and refreshes. */
 const issueLists = new WeakMap<GatewayCore, OwnerIssueList>();
 
-/** A separate coordinator with its own cache and timing. The handlers use the shared one below. */
-export function createOwnerIssueList(core: GatewayCore, options?: OwnerIssueListOptions) {
-  return new OwnerIssueList(
-    {
-      scope: (owner, project, source) => core[coreState].actions.run(ownerIssueScope(owner, project, source)),
-      threads: (owner, project, page) =>
-        core[coreState].actions.run(issueThreadHistory(owner, project, page, core.github.accounts.http.now())),
-      connect: (owner, id) => core.connectors.connectReadAccount(owner, id),
-      audit: async (userId, accountId, tool, outcome) => {
-        await core.connectors.run((store) => store.audit({ userId, accountId }, tool, outcome));
-      },
-    },
-    core.github.accounts,
-    options,
-  );
-}
+export { createOwnerIssueList };
 
 function ownerIssueList(core: GatewayCore) {
   const issues = issueLists.get(core) ?? createOwnerIssueList(core);

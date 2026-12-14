@@ -29,6 +29,7 @@ import type { BackgroundTasks } from "./background-tasks.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
 import type { Scheduler } from "./scheduler.ts";
+import { FlowRunner } from "./flow-runner.ts";
 import type { BotsRuntime } from "../bots/index.ts";
 import { createCoreBots } from "./core-bots-host.ts";
 import { ThreadSecrets } from "./thread-secrets.ts";
@@ -257,6 +258,7 @@ export class GatewayCore {
   readonly linkedAgents: LinkedAgents;
 
   readonly scheduler: Scheduler;
+  readonly automations = new FlowRunner(this);
 
   /** Git worktrees of the owner's workspaces, their branches and cleanup (docs/worktrees.md). */
   readonly worktrees: WorktreeService;

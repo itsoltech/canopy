@@ -301,7 +301,7 @@ function accessibilitySection(modules: readonly string[]): SettingsSection {
 export const motionSettingsKeywords = "animations speed timing transitions fast standard slow reduced motion";
 
 export const navigationSettingsKeywords =
-  "show hide navigation rail views connectors issues pull requests projects skills optional tools decisions questions approvals activity calendar";
+  "show hide navigation rail views connectors issues pull requests projects skills automations optional tools decisions questions approvals activity calendar";
 
 export const threadListSettingsKeywords = "sidebar grouping sorting worktree today daily target plan priorities";
 

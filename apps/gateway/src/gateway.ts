@@ -21,8 +21,7 @@ import {
   serviceSnippet,
   UPDATE_RESTART_EXIT_CODE,
 } from "@canopy/updater";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { gatewayTurnsIdle } from "./store/gateway-idle.ts";
 import { lanUnavailable, multicastTransport } from "./computers/lan-transport.ts";
 import { ComputerStore } from "./computers/index.ts";
 import { startComputerLinks } from "./core/computer-links.ts";
@@ -188,19 +187,7 @@ const core = new GatewayCore({
       await stop("updating");
       process.exit(exitCode);
     },
-    idle: () =>
-      runDatabase(
-        runtime,
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          const rows = yield* sql<{
-            idle: boolean;
-          }>`SELECT NOT EXISTS (SELECT 1 FROM turns WHERE status = 'running') AND NOT EXISTS (SELECT 1 FROM bot_turns WHERE status = 'running') AS idle`;
-
-          return rows[0]?.idle ?? false;
-        }),
-      ),
+    idle: () => runDatabase(runtime, gatewayTurnsIdle),
     log: (message) => console.info(message),
     notice: () => [embeddedWeb?.notice, webClients.notice].filter(Boolean).join(" "),
   },
@@ -286,6 +273,7 @@ async function start(serviceToken: string): Promise<number | undefined> {
     });
 
   await settleInterruptedWorktreePreparations(core);
+  await core.automations.recover();
   await core.mobilePush.initialize(role === "server" ? () => pushRelayOptions(env) : undefined);
   await relocation.assertReady();
 
@@ -365,6 +353,7 @@ function startIntake() {
   intake = "running";
   reflection.start();
   core.scheduler.start();
+  core.automations.start();
   core.messengers.start();
   core.mobilePush.start();
   core.updateCenter.start();
@@ -404,7 +393,13 @@ async function checkRelocation() {
     if (intake === "running") {
       intake = "paused";
       core.updateCenter.stop();
-      await Promise.all([reflection.stop(), core.scheduler.stop(), core.messengers.stop(), core.mobilePush.pause()]);
+      await Promise.all([
+        reflection.stop(),
+        core.scheduler.stop(),
+        core.automations.stop(),
+        core.messengers.stop(),
+        core.mobilePush.pause(),
+      ]);
 
       return;
     }
@@ -471,6 +466,7 @@ async function close(presence: string) {
     core.secrets.stop();
     await closeGatewayStep("memory reflection", () => reflection.stop());
     await closeGatewayStep("scheduler", () => core.scheduler.stop());
+    await closeGatewayStep("automations", () => core.automations.stop());
     await closeGatewayStep("database maintenance", () => maintenance.stop());
     await closeGatewayStep("background jobs", () => core.stopSweep());
     await closeGatewayStep("messengers", () => core.messengers.stop());

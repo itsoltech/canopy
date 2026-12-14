@@ -7,7 +7,7 @@ Stan kodu źródłowego na 2026-12-14. Dokument opisuje zaimplementowane zachowa
 - **[Workery na żądanie](worker-pools.md) (2026-12-14).** W [Boat](worker-pool-drivers.md#boat) gateway może przygotować i zatrzymać prywatną maszynę wzorcową, a następnie tworzyć kopie przez `fork`. Gateway zarządza kolejką, kosztami i cyklem życia środowisk. Przy zleceniach botów i agentów sprawdza uprawnienia puli, dozwolone gałęzie i budżet zadania. Pule zapisane przez właściciela w kreatorze na komputerze lub [sparowanym telefonie](mobile.md#zarządzanie-pulami-na-telefonie) korzystają z SQLite i zaszyfrowanych poświadczeń. Dla [Dockera](worker-pool-drivers.md#docker) gateway obsługuje własny kontekst CLI, przekazuje operacje stałemu workerowi albo korzysta z SSH lub obustronnego TLS. Nowe przydziały zachowują identyfikator silnika w postaci skrótu. Dostępny jest też katalog szablonów operatora. Stały worker przygotowuje migawkę workspace’u lub gateway pobiera wybraną gałąź przez SSH z użyciem osobnego klucza projektu. Po pracy gateway może przenieść wątki i zmiany na pierwotnego workera.
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-11-18).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna z ręcznym Preview Browser/Desktop/Device. Wątek ma interaktywny i automatyczny mini podgląd automatyzacji.
-- **Nawigacja web/desktop (2026-12-13, gałąź rozwojowa).** Domyślnie szyna pokazuje Threads, Bots, Connectors, Issues, Pull requests, Projects i Skills. Na iOS i Androidzie Projects, Connectors, GitHub i Agent environment pozostały w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
+- **Nawigacja web/desktop (2026-12-14, gałąź rozwojowa).** Domyślnie szyna pokazuje Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills i Automations. Na iOS i Androidzie [Automations](mobile.md#automations) otwiera się przez **Tools → Open automations**. Projects, Connectors, GitHub i Agent environment pozostały w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
 - **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
 - **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
 - **Grupy botów i kontrola zakończenia (2026-12-07).** Właściciel dobiera do wspólnej rozmowy boty z niezależnymi uprawnieniami do projektów. Gateway zbiera odpowiedzi uczestników, planuje ograniczone budżetem kolejne odpowiedzi między botami w grupie (`request_room_reply`), utrwala zestaw do syntezy i sprawdza zakres danych. Worker prowadzi osobne sesje pokojowe i wykonuje oceny kompletności. [Grupy botów](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
@@ -171,24 +171,21 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 
 ### Nawigacja web/desktop
 
-Status (2026-12-13, kod źródłowy). W **Settings → Appearance → Navigation**
-użytkownik wybiera widoczność Decisions, Activity i skrótów do pięciu widoków w szynie
+Status (2026-12-14, kod źródłowy). W **Settings → Appearance → Navigation**
+użytkownik wybiera widoczność Decisions, Activity i skrótów do sześciu widoków w szynie
 i szufladzie. Widoczność Today ustawia w **Settings → Threads → Thread list**.
 [Ustawienia widoczności](ui-api.md#widoczność-narzędzi-i-widoków)
 
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza szynę i domyślną
 szerokość sidebara w układzie kolumnowym. [Skala interfejsu](ui-scale.md)
 
-Status gałęzi rozwojowej (2026-12-07): zaimplementowane w webie i Desktopie;
-dostępność w kanałach według [release.md](release.md).
-
-W webie i Desktopie szyna nawigacji obsługuje siedem widoków. Szerokość od `lg`
+W webie i Desktopie szyna nawigacji obsługuje osiem widoków. Szerokość od `lg`
 wynosi 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki to
 **Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
-**Projects** i **Skills** (Mod+1…7). Każdy widok poza Connectors i Skills ma
-własny sidebar; od `lg` Mod+B i `SidebarToggle` zwijają go (w Connectors
-i Skills przełącznika nie ma, a Mod+B od `lg` nic nie robi), natomiast poniżej
-`lg` Mod+B otwiera szufladę nawigacji także w tych widokach. Dolna część
+**Projects**, **Skills** i **Automations** (Mod+1…8). Od `lg` Mod+B i
+`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills i Automations
+nie mają sidebara, więc w tych widokach nie ma przełącznika, a Mod+B od `lg`
+nic nie robi. Poniżej `lg` Mod+B otwiera szufladę nawigacji w każdym widoku. Dolna część
 szyny ma skróty Provider usage, Workers, Updates, Usage i Settings, opcjonalne Decisions i Activity
 oraz kropkę stanu połączenia. [Decisions](execution.md#kolejka-decyzji-właściciela)
 zbiera pytania i zgody dla właściciela. Najechanie na Provider usage, Workers, Updates
@@ -203,6 +200,11 @@ widokami szyny, a Settings ich nie zawiera. Stare adresy `/settings/projects…`
 `/settings/agent-environment` prowadzą do nowych stron z zachowaniem zapytania
 i kotwicy. Na iOS i Androidzie Projects, Connectors, GitHub i Agent environment
 zostają w katalogu Settings.
+
+Widok **Automations** (`/automations`, Mod+8) łączy edytor przepływów z listą
+zaplanowanych zadań dostępną także w **Settings → Scheduled tasks**
+(`/settings/schedules`). Po wyłączeniu modułu Threads skrót Automations
+prowadzi do **Settings → General**, gdzie można ponownie włączyć wątki.
 
 Widok **Pull requests** łączy pull requesty projektów z GitHuba
 (konto natywne lub GitHub MCP z grantem projektu), pogrupowane po

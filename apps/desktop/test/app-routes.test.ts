@@ -24,6 +24,7 @@ test("desktop route IPC accepts only the Settings, conversation and module route
     `/pull-requests/${linkedId}`,
     "/issues",
     "/skills",
+    "/automations",
   ])
     expect(isDesktopRoute(path)).toBe(true);
 
@@ -68,6 +69,8 @@ test("desktop route IPC accepts only the Settings, conversation and module route
     "/skills/",
     "/skills/more",
     "/skills?reviewSkill=abc",
+    "/automations/more",
+    "/automations?next=/desktop",
     "https://example.com/connectors",
     "canopy://connectors",
     "//connectors",
@@ -86,6 +89,7 @@ test("activity routes remain limited to threads and bots", () => {
     "/connectors/github",
     "/issues",
     "/skills",
+    "/automations",
   ])
     expect(isDesktopActivityRoute(path)).toBe(false);
 });

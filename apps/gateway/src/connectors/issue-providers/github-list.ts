@@ -164,6 +164,7 @@ export function githubIssueRow(
     ...(githubLogin.test(author) && issueAuthor(author.toLowerCase(), author)),
     canonicalKey: `github:github.com:${id || repo}:${number}`,
     state: status === "open" || status === "closed" ? status : "unknown",
+    created: str(row["created_at"]),
     updated: str(row["updated_at"]),
     ...issueAssignee(str(assignee["login"])),
   };

@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./automation-choices": "./src/automation-choices.ts",
+    "./automation-editor": "./src/automation-editor.ts",
+    "./automation-testing": "./src/automation-testing.ts",
+    "./automations": "./src/automations.ts",
     "./design/agent-cursor": "./src/design/agent-cursor.ts",
     "./design/color": "./src/design/color.ts",
     "./design/icon-names": "./src/design/icon-names.ts",

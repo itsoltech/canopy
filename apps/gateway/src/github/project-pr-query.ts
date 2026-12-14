@@ -18,6 +18,8 @@ const Pull = Schema.decodeUnknownOption(
     state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
     isDraft: Schema.Boolean,
     updatedAt: Schema.String,
+    createdAt: Schema.optional(Schema.String),
+    headRefName: Schema.optional(Schema.String),
   }),
 );
 
@@ -32,7 +34,7 @@ const prFields = `number title url state isDraft updatedAt author { login } view
   }`;
 
 export const prBrowseFields = `pulls: pullRequests(first: 30, orderBy: {field: UPDATED_AT, direction: DESC},
-  states: $states, after: $after) { nodes { ${prFields} } pageInfo { hasNextPage endCursor } }`;
+  states: $states, after: $after) { nodes { createdAt headRefName ${prFields} } pageInfo { hasNextPage endCursor } }`;
 
 export const prLinkedAlias = (index: number) => `linked${index}`;
 
@@ -48,6 +50,8 @@ export interface ProjectPrItem {
   state: string;
   author: string;
   updatedAt: Date;
+  createdAt?: number;
+  branch?: string;
   checksState: string;
   reviewDecision: string;
   assignees?: string[];
@@ -209,6 +213,8 @@ function readPull(
     title: pull.title.slice(0, 512),
     state: pull.state === "OPEN" && pull.isDraft ? "draft" : pull.state.toLowerCase(),
     updatedAt,
+    ...(pull.createdAt && !failed(errors, ["createdAt"]) && { createdAt: Date.parse(pull.createdAt) }),
+    ...(pull.headRefName && !failed(errors, ["headRefName"]) && { branch: pull.headRefName.slice(0, 512) }),
     ...projections(objectOf(value), viewer, errors),
   };
 }

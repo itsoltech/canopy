@@ -1,8 +1,17 @@
 import type { ModuleId } from "@canopy/domain";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 
-/** The seven places of the navigation rail, in their fixed order. */
-export const viewIds = ["threads", "bots", "connectors", "issues", "pull-requests", "projects", "skills"] as const;
+/** Navigation rail views in shortcut order. */
+export const viewIds = [
+  "threads",
+  "bots",
+  "connectors",
+  "issues",
+  "pull-requests",
+  "projects",
+  "skills",
+  "automations",
+] as const;
 
 export type ViewId = (typeof viewIds)[number];
 
@@ -35,6 +44,7 @@ export const views: Readonly<Record<ViewId, ViewDefinition>> = {
   "pull-requests": define("pull-requests", "Pull requests", "git-pull-request", "/pull-requests"),
   projects: define("projects", "Projects", "folder", "/projects"),
   skills: define("skills", "Skills", "sparkles", "/skills"),
+  automations: define("automations", "Automations", "bolt", "/automations", "threads"),
 };
 
 /** Hiding a link leaves the view reachable from commands, shortcuts and direct links. */
@@ -44,6 +54,7 @@ export const optionalRailViews = [
   { view: views["pull-requests"], preference: "showPullRequests" },
   { view: views.projects, preference: "showProjects" },
   { view: views.skills, preference: "showSkills" },
+  { view: views.automations, preference: "showAutomations" },
 ] as const;
 
 /** Development pages that preview a view's content. */
