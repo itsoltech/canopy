@@ -1,12 +1,13 @@
 import { rowLock, uuidSet } from "./storage-sql.ts";
 import { confirmProviderContext, receivedProviderContext } from "./provider-context-delivery.ts";
+import { resolveTurn } from "./ingest-turn.ts";
 import { ingestEventFence } from "./module-ingest.ts";
 import { recordMessageQuestions } from "./message-questions.ts";
 import { queueAdvisorFollowup, reportUnansweredReview } from "./advisor-followup.ts";
 import { TurnOutcome, UsageScope, type Command, type ThreadEvent, type ui } from "@canopy/contracts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
-import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent, resolveTurn } from "./ingest-events.ts";
+import { ENDED, applyItemDeltaRun, applySideEffects, applySteer, insertEvent } from "./ingest-events.ts";
 import { settleThread, stuckThread } from "./ingest-settle.ts";
 import { applyShellInput } from "./shell-input.ts";
 import { canonicalEventIds, storageEvent } from "./event-text.ts";
@@ -157,8 +158,9 @@ export const ingestThread = (
       if (!thread || thread.worker_id !== workerId) return undefined;
 
       const events = originals.map(canonicalEventIds);
+      const sourceWorker = origin === "worker" ? { workerId, journalId, owner: thread.owner_user_id } : undefined;
 
-      if (origin === "worker" && events.some((event) => eventUsage(event)?.scope === UsageScope.TURN))
+      if (sourceWorker && events.some((event) => eventUsage(event)?.scope === UsageScope.TURN))
         yield* usage.lockOwner(sql, thread.owner_user_id);
 
       if (thread.deleted_at)
@@ -168,7 +170,10 @@ export const ingestThread = (
       const known = yield* storedEventIds(sql, threadId, events);
       const stored: StoredEvent[] = [];
       const received = new Set<string>();
-      const handoff = origin === "worker" && thread.provider_binding_id;
+
+      const recovery = thread.archived_at || thread.rewind_pending_id ? undefined : sourceWorker;
+
+      const handoff = sourceWorker && thread.provider_binding_id;
 
       let deltaRun:
         | { itemId: string; field: number; turnId: string; lastSeq: bigint; events: ThreadEvent[] }
@@ -184,16 +189,15 @@ export const ingestThread = (
 
       for (const [index, incoming] of events.entries()) {
         if (known.has(incoming.eventId)) {
-          if (origin === "worker" && (incoming.body.case === "itemStarted" || incoming.body.case === "itemCompleted"))
-            yield* recoverPreviews(sql, { workerId, journalId }, threadId, incoming.eventId);
+          if (sourceWorker && (incoming.body.case === "itemStarted" || incoming.body.case === "itemCompleted"))
+            yield* recoverPreviews(sql, sourceWorker, threadId, incoming.eventId);
 
           continue;
         }
 
         known.add(incoming.eventId);
-        const seq = ++last;
 
-        const reservedItem = origin === "worker" && (gatewayMediaEvent(incoming) || modelChangeEvent(incoming));
+        const reservedItem = sourceWorker && (gatewayMediaEvent(incoming) || modelChangeEvent(incoming));
 
         const rejection =
           reservedItem || gatewayOwnedItem(incoming)
@@ -204,11 +208,22 @@ export const ingestThread = (
 
         const suppressed = fenced.suppressed(incoming) || Boolean(thread.rewind_pending_id && pausedByRewind(incoming));
 
-        const sourceEvent = rejection
+        const source = rejection
           ? yield* quarantineEvent(sql, workerId, journalId, originals[index]!, rejection.code, rejection.reason)
-          : yield* resolveTurn(sql, threadId, storageEvent(incoming), !suppressed);
+          : storageEvent(incoming);
 
-        if (origin === "worker" && !rejection) yield* usage.account(sql, threadId, sourceEvent);
+        const { event: sourceEvent, start } = yield* resolveTurn(sql, threadId, source, !suppressed, recovery);
+
+        if (start) {
+          yield* flushDeltaRun;
+          yield* insertEvent(sql, threadId, ++last, start, "gateway");
+          yield* applySideEffects(sql, threadId, last, start);
+          stored.push({ threadId, seq: last, event: start });
+        }
+
+        const seq = ++last;
+
+        if (sourceWorker && !rejection) yield* usage.account(sql, threadId, sourceEvent);
 
         const event =
           !rejection && fenced.historical(sourceEvent)
@@ -243,14 +258,7 @@ export const ingestThread = (
         } else {
           yield* flushDeltaRun;
 
-          if (!suppressed)
-            applied = yield* applySideEffects(
-              sql,
-              threadId,
-              seq,
-              event,
-              origin === "worker" ? { workerId, journalId } : undefined,
-            );
+          if (!suppressed) applied = yield* applySideEffects(sql, threadId, seq, event, sourceWorker);
         }
 
         if (!suppressed) yield* applySteer(sql, threadId, seq, event);

@@ -85,27 +85,6 @@ export const ensureTurn = (
     if (inserted.length) yield* recordStartedTurn(sql, turnId);
   });
 
-/**
- * Turns the provider started itself (e.g. goal continuation) exist from their turn_started on.
- * Any other event naming a turn this thread does not have keeps no turn link: e.g. Codex reports the
- * token usage of the source's last turn right after a fork. Creating a turn from it would leave a
- * turn "running" forever and block the thread's queue.
- */
-export const resolveTurn = (sql: SqlClient.SqlClient, threadId: string, event: ThreadEvent, admit = true) =>
-  Effect.gen(function* () {
-    if (!event.turnId) return event;
-
-    if (admit && event.body.case === "turnStarted") {
-      yield* ensureTurn(sql, threadId, event.turnId, "provider");
-
-      return event;
-    }
-
-    const exists = yield* sql`SELECT 1 FROM turns WHERE id = ${event.turnId} AND thread_id = ${threadId}`;
-
-    return exists.length > 0 ? event : create(ThreadEventSchema, { ...event, turnId: "" });
-  });
-
 export const applyItem = (
   sql: SqlClient.SqlClient,
   threadId: string,
