@@ -1,3 +1,4 @@
+import { discordControl } from "./discord-controls.ts";
 import { Option, Schema } from "effect";
 import {
   DiscordChannel,
@@ -268,6 +269,11 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
         if (frame.d !== true) state.session = undefined;
         finish(discordError("retryable", "invalid_session", 2000));
       } else if (frame.op === 0 && frame.t) {
+        if (frame.t === "MESSAGE_CREATE") options.discordPresence?.message(frame.d ?? null);
+
+        // Keep the sequence for resume, but no link codes or voice controls enter text processing.
+        if (discordControl(frame.t, frame.d ?? null)) return enqueue("CONTROL", undefined, frame.s ?? null);
+
         if (frame.t === "READY") {
           if (decodeReady(frame.d)?.user.id === options.botUserId) options.discordPresence?.connected(send, false);
         } else if (frame.t === "RESUMED") options.discordPresence?.connected(send, true);

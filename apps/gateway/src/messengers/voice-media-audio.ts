@@ -14,6 +14,7 @@ const maxSpeakers = 8;
 export interface AudioOptions {
   botUserId: string;
   allowed(userId: string): boolean;
+  onRevoke?(forget: (id: string) => void): void;
   input(opus: Uint8Array, speakers: string[]): void;
 }
 
@@ -32,12 +33,14 @@ function enqueue(queue: Buffer[], packet: Uint8Array) {
 }
 
 function encrypted(connection: VoiceConnection) {
-  if (connection.state.status !== VoiceConnectionStatus.Ready) return false;
+  if (connection.state.status !== VoiceConnectionStatus.Ready) return undefined;
   const { state } = connection.state.networking;
 
   // DAVE key negotiation can outlast the transport handshake. The library passes
   // Opus through unencrypted before the group keys arrive.
-  return state.code === NetworkingStatusCode.Ready && state.dave?.protocolVersion && state.dave.session?.ready;
+  return state.code === NetworkingStatusCode.Ready && state.dave?.protocolVersion && state.dave.session?.ready
+    ? state.dave.session
+    : undefined;
 }
 
 function decode(decoder: OpusDecoderHandle, packet: Buffer) {
@@ -85,8 +88,11 @@ export class DiscordAudio {
 
   start(connection: VoiceConnection, ready: () => void, fail: () => void) {
     this.#connection = connection;
+    this.options.onRevoke?.((id) => this.#forget(id));
     connection.receiver.speaking.on("start", this.#subscribe);
+    connection.on("transitioned", this.reset);
     let active = false;
+    let keys: ReturnType<typeof encrypted>;
     let lastEncrypted = performance.now();
     let next = performance.now() + frameMs;
 
@@ -96,13 +102,15 @@ export class DiscordAudio {
       this.#timer = setTimeout(tick, next - performance.now());
 
       try {
-        if (!encrypted(connection)) {
+        const session = encrypted(connection);
+
+        if (!session) {
+          if (keys) this.reset();
+          keys = undefined;
+
           if (!active) return;
 
           if (performance.now() - lastEncrypted >= 20_000) return fail();
-          this.#outgoing.length = 0;
-
-          for (const speaker of this.#speakers.values()) speaker.packets.length = 0;
           this.options.input(silence, []);
 
           return;
@@ -110,7 +118,9 @@ export class DiscordAudio {
 
         lastEncrypted = performance.now();
 
-        if (!active) {
+        if (keys !== session) {
+          if (keys) this.reset();
+          keys = session;
           active = true;
           ready();
 
@@ -119,7 +129,15 @@ export class DiscordAudio {
 
         this.#send(connection);
 
-        if (this.#connection) this.#receive(connection);
+        if (this.#connection) {
+          // A speaker can opt in or get new keys while their speaking flag stays set.
+          for (const id of connection.receiver.speaking.users.keys()) {
+            if (!this.decoders.length) break;
+            this.#subscribe(id);
+          }
+
+          this.#receive(connection);
+        }
       } catch {
         fail();
       }
@@ -132,7 +150,16 @@ export class DiscordAudio {
     if (this.#connection && encrypted(this.#connection)) enqueue(this.#outgoing, opus);
   }
 
+  // No packet, padding or codec history may cross a server or DAVE transition.
+  readonly reset = () => {
+    this.#outgoing.length = 0;
+    this.#padding = 0;
+
+    for (const id of this.#speakers.keys()) this.#forget(id);
+  };
+
   close() {
+    this.#connection?.off("transitioned", this.reset);
     clearTimeout(this.#timer);
     this.#connection?.receiver.speaking.off("start", this.#subscribe);
     this.#connection = undefined;
@@ -166,7 +193,14 @@ export class DiscordAudio {
   readonly #subscribe = (id: string) => {
     const connection = this.#connection;
 
-    if (!connection || this.#speakers.has(id) || id === this.options.botUserId || !this.options.allowed(id)) return;
+    if (
+      !connection ||
+      !encrypted(connection) ||
+      this.#speakers.has(id) ||
+      id === this.options.botUserId ||
+      !this.options.allowed(id)
+    )
+      return;
     const decoder = this.decoders.pop();
 
     if (!decoder) return;
@@ -175,10 +209,23 @@ export class DiscordAudio {
 
     this.#speakers.set(id, { stream, packets, decoder });
     stream.on("data", (packet: Buffer) => {
-      if (encrypted(connection) && this.options.allowed(id)) enqueue(packets, packet);
+      if (this.#speakers.get(id)?.stream === stream && encrypted(connection) && this.options.allowed(id))
+        enqueue(packets, packet);
     });
     stream.on("error", () => stream.destroy());
   };
+
+  #forget(id: string) {
+    const speaker = this.#speakers.get(id);
+
+    if (!speaker) return;
+    this.#speakers.delete(id);
+    speaker.packets.length = 0;
+    speaker.stream.destroy();
+    speaker.decoder.reset();
+    this.decoders.push(speaker.decoder);
+    this.encoder.reset();
+  }
 
   #receive(connection: VoiceConnection) {
     if (!this.#speakers.size) return this.options.input(silence, []);
@@ -194,11 +241,7 @@ export class DiscordAudio {
         !this.options.allowed(id) ||
         (!packets.length && !connection.receiver.speaking.users.has(id))
       ) {
-        this.#speakers.delete(id);
-        stream.destroy();
-        decoder.reset();
-        this.decoders.push(decoder);
-        this.encoder.reset();
+        this.#forget(id);
         continue;
       }
 

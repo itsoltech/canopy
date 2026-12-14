@@ -1,9 +1,10 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, type CodexVoiceEvent, type ui } from "@canopy/contracts";
-import { discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
+import { discordBot, discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
 import { eventually } from "./support/gateway.ts";
 import { harnessBotsFor } from "./support/harness-bots.ts";
 import { startSqliteInstanceFixture } from "./support/instance-fixture.ts";
@@ -228,15 +229,20 @@ test("a Codex sideband timeout after SDP releases the call for an explicit retry
   }
 }, 25_000);
 
-test("Discord voice binds owner and channel to the saved route and stops on an unlisted arrival without an owner turn", async () => {
-  const discord = discordMessengerFixture();
+const guildId = "405000000000000001";
+const ownerId = "405000000000000002";
+const otherId = "405000000000000003";
+const outsiderId = "405000000000000004";
+
+async function discordVoiceFixture() {
+  const discord = discordMessengerFixture({ heartbeatIntervalMs: 100 });
   const f = await harnessBotsFor("sqlite", { messengerTransport: discord.transport });
-  const signal = AbortSignal.timeout(15_000);
   const api = f.gw.api;
-  const guildId = "405000000000000001";
-  const ownerId = "405000000000000002";
-  const otherId = "405000000000000003";
-  const outsiderId = "405000000000000004";
+
+  const close = async () => {
+    await f.close();
+    await discord.close();
+  };
 
   try {
     const { id: botId } = await f.add(Provider.CODEX);
@@ -248,23 +254,14 @@ test("Discord voice binds owner and channel to the saved route and stops on an u
     });
 
     const accountId = account!.id;
-
-    const { route } = await api.saveBotMessengerRoute({
-      route: {
-        botId,
-        accountId,
-        channelIds: [discordChannel],
-        userIds: [otherId, ownerId],
-        mentions: true,
-        delivery: "reply",
-      },
-    });
-
-    const request = { botId, discordRouteId: route!.id, discordChannelId: discordChannel, discordOwnerId: ownerId };
+    const access = (action: string, candidateId = "") => api.manageDiscordAccess({ accountId, action, candidateId });
     discord.dispatch("GUILD_CREATE", {
       id: guildId,
       name: "Voice guild",
-      channels: [{ id: discordChannel, type: 2, name: "Team room" }],
+      channels: [
+        { id: discordChannel, type: 2, name: "Team room" },
+        { id: otherId, type: 0, name: "Chat" },
+      ],
       voice_states: [
         { channel_id: discordChannel, user_id: ownerId, member: { nick: "Ada" } },
         { channel_id: discordChannel, user_id: otherId, member: { nick: "Leo" } },
@@ -272,25 +269,77 @@ test("Discord voice binds owner and channel to the saved route and stops on an u
     });
     f.gw.core.messengers.start();
     expect(
-      await eventually(async () => !!f.gw.core.messengers.discordPresence(accountId)?.room(discordChannel), Boolean),
-    ).toBe(true);
-    expect((await api.listBotMessengerRoutes({ botId })).discordVoiceAvailable).toBe(true);
-    const { id: otherBot } = await f.add(Provider.CLAUDE);
-    await api.saveBotMessengerRoute({
-      route: {
-        botId: otherBot,
-        accountId,
-        channelIds: [otherId],
-        userIds: [ownerId],
-        mentions: true,
-        delivery: "reply",
-      },
+      await eventually(
+        () => access("directory"),
+        (result) => result.connected && result.channels.some((c) => c.id === discordChannel),
+      ),
+    ).toMatchObject({ connected: true });
+    const request = { botId, discordAccountId: accountId, discordChannelId: discordChannel, discordOwnerId: ownerId };
+    let sequence = 0;
+
+    const message = (author: string, content: string) => ({
+      id: String((BigInt(Date.now() - 1420070400000) << 22n) + BigInt(++sequence)),
+      type: 0,
+      channel_id: discordChannel,
+      content,
+      author: { id: author, username: author === ownerId ? "ada" : "another" },
     });
+
+    async function link() {
+      const { linkCommand } = await access("begin");
+      expect(linkCommand.startsWith("canopy link ")).toBe(true);
+      const invalid = message(outsiderId, linkCommand);
+      discord.dispatch("MESSAGE_CREATE", { ...invalid, guild_id: guildId });
+      discord.dispatch("MESSAGE_UPDATE", invalid);
+      discord.dispatch("MESSAGE_CREATE", { ...invalid, author: { ...invalid.author, bot: true } });
+      discord.dispatch("MESSAGE_CREATE", { ...invalid, webhook_id: otherId });
+      discord.dispatch("MESSAGE_CREATE", message(ownerId, linkCommand));
+
+      const proof = await eventually(
+        () => access("status"),
+        (s) => !!s.candidate,
+      );
+
+      expect(proof.candidate).toMatchObject({ id: ownerId, name: "@ada" });
+      expect(proof.linkCommand).toBe("");
+      expect(proof.owner).toBeUndefined();
+      expect(await access("confirm", outsiderId).catch(ConnectError.from)).toMatchObject({
+        code: Code.FailedPrecondition,
+      });
+      const verified = await access("confirm", ownerId);
+      expect(verified.owner?.id).toBe(ownerId);
+      expect(verified.rooms).toMatchObject([{ id: discordChannel, name: "Team room", server: "Voice guild" }]);
+    }
+
+    return { f, discord, api, botId, accountId, access, request, message, link, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test("Discord voice without a route verifies the owner, ignores guests and ends on unlink", async () => {
+  const { f, discord, api, botId, access, request, link, close } = await discordVoiceFixture();
+  const signal = AbortSignal.timeout(15_000);
+
+  try {
+    expect(await api.listBotMessengerRoutes({ botId })).toMatchObject({
+      discordVoiceAvailable: true,
+      discordAccessAvailable: true,
+      routes: [],
+    });
+    const { id: otherBot } = await f.add(Provider.CLAUDE);
     expect((await api.listBotMessengerRoutes({ botId: otherBot })).discordVoiceAvailable).toBe(false);
-
-    const refused = await Array.fromAsync(api.watchCodexVoice({ ...request, discordOwnerId: outsiderId }, { signal }));
-    expect(refused).toMatchObject([{ state: "error", detail: expect.stringContaining("allowed author") }]);
-
+    expect(await Array.fromAsync(api.watchCodexVoice(request, { signal }))).toMatchObject([
+      { state: "error", detail: expect.stringContaining("Link your Discord") },
+    ]);
+    await link();
+    const directory = await access("directory");
+    expect(directory.channels.map((c) => c.name)).toEqual(["Team room", "Chat"]);
+    expect(directory.users.some((u) => u.id === otherId)).toBe(true);
+    expect(
+      await Array.fromAsync(api.watchCodexVoice({ ...request, discordOwnerId: otherId }, { signal })),
+    ).toMatchObject([{ state: "error" }]);
     const stream = api.watchCodexVoice(request, { signal })[Symbol.asyncIterator]();
     expect(await nextEvent(stream)).toMatchObject({ state: "connecting", sdp: "" });
 
@@ -304,21 +353,97 @@ test("Discord voice binds owner and channel to the saved route and stops on an u
       7000,
     );
 
-    expect(prompt).toContain(`"ownerId":"${ownerId}"`);
     expect(prompt).toContain("Team room");
     expect(prompt).toContain("Voice guild");
-    expect(prompt).toContain("Leo");
     expect(prompt).toContain("Ada");
-    discord.dispatch("VOICE_STATE_UPDATE", { guild_id: guildId, user_id: outsiderId, channel_id: discordChannel });
+    expect(prompt).not.toContain(ownerId);
+    expect(prompt).not.toContain("Leo");
+    expect(prompt).not.toContain(otherId);
+    discord.dispatch("VOICE_STATE_UPDATE", {
+      guild_id: guildId,
+      user_id: outsiderId,
+      channel_id: discordChannel,
+      member: { nick: "Robin" },
+    });
+    expect(
+      await eventually(async () => (await access("directory")).users.some((u) => u.id === outsiderId), Boolean),
+    ).toBe(true);
+    expect((await access("unlink")).owner).toBeUndefined();
     expect(await nextEvent(stream)).toMatchObject({
       state: "error",
-      detail: expect.stringContaining("isn’t on the allowed authors list"),
+      detail: expect.stringContaining("channel changed"),
     });
+    expect((await stream.next()).done).toBe(true);
+    expect(await access("confirm", ownerId).catch(ConnectError.from)).toMatchObject({ code: Code.FailedPrecondition });
+    expect((await f.read(botId)).messages).toHaveLength(0);
+    expect(discord.sent).toHaveLength(0);
+  } finally {
+    await close();
+  }
+}, 30_000);
+
+test("Discord voice honors existing routes without granting chat access or treating text authors as speakers", async () => {
+  const { f, discord, api, botId, accountId, request, message, link, close } = await discordVoiceFixture();
+  const signal = AbortSignal.timeout(15_000);
+
+  try {
+    const { route } = await api.saveBotMessengerRoute({
+      route: {
+        botId,
+        accountId,
+        channelIds: [discordChannel],
+        userIds: [otherId, ownerId],
+        directMessages: true,
+        mentions: true,
+        delivery: "reply",
+      },
+    });
+
+    const legacy = { botId, discordRouteId: route!.id, discordChannelId: discordChannel, discordOwnerId: ownerId };
+    expect(await Array.fromAsync(api.watchCodexVoice(legacy, { signal }))).toMatchObject([{ state: "error" }]);
+    await link();
+    expect(
+      await Array.fromAsync(api.watchCodexVoice({ ...request, discordRouteId: route!.id }, { signal })).catch(
+        ConnectError.from,
+      ),
+    ).toMatchObject({ code: Code.InvalidArgument });
+    expect(
+      await Array.fromAsync(api.watchCodexVoice({ ...legacy, discordOwnerId: otherId }, { signal })),
+    ).toMatchObject([{ state: "error" }]);
+    const stream = api.watchCodexVoice(legacy, { signal })[Symbol.asyncIterator]();
+    expect(await nextEvent(stream)).toMatchObject({ state: "connecting" });
+
+    const prompt = await eventually(
+      async () =>
+        f
+          .inputs()
+          .flatMap((record) => record.parts)
+          .find((p) => p.type === "voice")?.text,
+      Boolean,
+      7000,
+    );
+
+    expect(prompt).not.toContain("Leo");
+    discord.dispatch("VOICE_STATE_UPDATE", { guild_id: guildId, user_id: outsiderId, channel_id: discordChannel });
+    discord.dispatch("MESSAGE_CREATE", message(outsiderId, "canopy voice on"));
+    discord.dispatch("MESSAGE_CREATE", message(outsiderId, "not an authorized DM"));
+    discord.dispatch("MESSAGE_CREATE", message(otherId, "canopy voice off"));
+
+    const seq = discord.dispatch("MESSAGE_CREATE", {
+      ...message(outsiderId, "a mention"),
+      guild_id: guildId,
+      mentions: [{ id: discordBot }],
+    });
+
+    expect(await eventually(async () => discord.heartbeats.some((n) => n !== null && n >= seq), Boolean)).toBe(true);
+    expect((await api.listBotMessengerRoutes({ botId })).routes).toEqual([route!]);
+    expect(await f.query("SELECT message_id FROM bot_channel_messages")).toHaveLength(0);
+    discord.dispatch("VOICE_STATE_UPDATE", { guild_id: guildId, user_id: ownerId, channel_id: null });
+    expect(await nextEvent(stream)).toMatchObject({ state: "error", detail: expect.stringContaining("stay there") });
     expect((await stream.next()).done).toBe(true);
     expect((await f.read(botId)).messages).toHaveLength(0);
     expect(await f.query("SELECT turn_id FROM bot_harness_turns WHERE bot_id=$1", [botId])).toHaveLength(0);
   } finally {
-    await f.close();
-    await discord.close();
+    await close();
   }
 }, 30_000);

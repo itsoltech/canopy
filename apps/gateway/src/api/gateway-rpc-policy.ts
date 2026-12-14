@@ -37,6 +37,7 @@ export const GATEWAY_RPC_POLICY = {
   saveMessengerAccount: localOnly,
   deleteMessengerAccount: localOnly,
   listBotMessengerRoutes: localOnly,
+  manageDiscordAccess: localOnly,
   saveBotMessengerRoute: { ...localOnly, feedNudge: "delta" },
   deleteBotMessengerRoute: { ...localOnly, feedNudge: "delta" },
   getUsageStats: localOnly,

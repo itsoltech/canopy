@@ -21,6 +21,8 @@
   let editRoute = $state<ui.BotMessengerRoute | "new">();
   let remove = $state<string>();
 
+  const discordAccounts = $derived(catalog.accounts.filter((account) => account.provider === "discord"));
+
   const availableAccounts = $derived(
     catalog.accounts.filter(
       (account) =>
@@ -90,7 +92,6 @@
 </script>
 
 <div class="grid min-w-0 gap-4 text-base/6 sm:text-sm/6">
-  <p class="text-zinc-500 dark:text-zinc-400">You can manage routes in your private conversation with this bot.</p>
   {#if loading && !listing}<p role="status" class="text-zinc-500 dark:text-zinc-400">Loading messengers…</p>{/if}
   {#if error}
     <Alert tone="error">{error}</Alert>
@@ -104,8 +105,18 @@
       >
       <Button size="sm" disabled={loading || busy || !!editRoute} onclick={reload}>Refresh status</Button>
     </div>
+    {#if voiceEnabled && listing.discordAccessAvailable}
+      {#each discordAccounts as account (account.id)}
+        <DiscordVoice {botId} {account} available={listing.discordVoiceAvailable} />
+      {/each}
+    {/if}
     <div class="grid min-w-0 gap-3">
-      <h4 class="font-medium">Message routes</h4>
+      <div>
+        <h4 class="font-medium">Message routes</h4>
+        <p class="text-zinc-500 dark:text-zinc-400">
+          You can manage routes in your private conversation with this bot.
+        </p>
+      </div>
       {#each routes as route (route.id)}
         {@const account = catalog.accounts.find((item) => item.id === route.accountId)}
         <div class="grid min-w-0 gap-2 rounded-lg bg-zinc-950/3 p-3 dark:bg-white/5">
@@ -133,11 +144,11 @@
             >
             <Button size="sm" disabled={loading || busy} onclick={() => (remove = route.id)}>Remove route</Button>
           </div>
-          {#if voiceEnabled && listing.discordVoiceAvailable && account?.provider === "discord"}
+          {#if voiceEnabled && !listing.discordAccessAvailable && listing.discordVoiceAvailable && account?.provider === "discord"}
             <DiscordVoice
               {botId}
               {route}
-              connected={account.enabled && account.status === "connected"}
+              {account}
               disabled={loading || busy || (editRoute !== "new" && editRoute?.id === route.id) || remove === route.id}
             />
           {/if}
@@ -146,6 +157,7 @@
       {#if editRoute}
         {#key editRoute}<MessengerRouteEditor
             {botId}
+            discordAccessAvailable={listing.discordAccessAvailable}
             route={editRoute === "new" ? undefined : editRoute}
             accounts={editRoute === "new" ? availableAccounts : catalog.accounts}
             onsaved={saved}

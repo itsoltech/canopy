@@ -72,6 +72,7 @@ service GatewayService {
   rpc SaveMessengerAccount(SaveMessengerAccountRequest) returns (SaveMessengerAccountResponse);
   rpc DeleteMessengerAccount(DeleteMessengerAccountRequest) returns (DeleteMessengerAccountResponse);
   rpc ListBotMessengerRoutes(ListBotMessengerRoutesRequest) returns (ListBotMessengerRoutesResponse);
+  rpc ManageDiscordAccess(ManageDiscordAccessRequest) returns (ManageDiscordAccessResponse);
   rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
   rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
   rpc GetUsageStats(GetUsageStatsRequest) returns (GetUsageStatsResponse);
@@ -3293,6 +3294,7 @@ message WatchCodexVoiceRequest {
   string discord_route_id = 5;
   string discord_channel_id = 6;
   string discord_owner_id = 7;
+  string discord_account_id = 8; // Direct voice access instead of discord_route_id. Requires a verified owner.
 }
 
 message WatchAgentPreviewRequest {

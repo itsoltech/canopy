@@ -74,6 +74,7 @@ service BotService {
   rpc SaveMessengerAccount(SaveMessengerAccountRequest) returns (SaveMessengerAccountResponse);
   rpc DeleteMessengerAccount(DeleteMessengerAccountRequest) returns (DeleteMessengerAccountResponse);
   rpc ListBotMessengerRoutes(ListBotMessengerRoutesRequest) returns (ListBotMessengerRoutesResponse);
+  rpc ManageDiscordAccess(ManageDiscordAccessRequest) returns (ManageDiscordAccessResponse);
   rpc SaveBotMessengerRoute(SaveBotMessengerRouteRequest) returns (SaveBotMessengerRouteResponse);
   rpc DeleteBotMessengerRoute(DeleteBotMessengerRouteRequest) returns (DeleteBotMessengerRouteResponse);
   rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse);

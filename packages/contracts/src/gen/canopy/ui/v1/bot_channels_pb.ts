@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/bot_channels.proto.
  */
 export const file_canopy_ui_v1_bot_channels: GenFile = /*@__PURE__*/
-  fileDesc("Ch9jYW5vcHkvdWkvdjEvYm90X2NoYW5uZWxzLnByb3RvEgxjYW5vcHkudWkudjEirwEKEE1lc3NlbmdlckFjY291bnQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwcm92aWRlchgDIAEoCRITCgtleHRlcm5hbF9pZBgEIAEoCRIPCgdlbmFibGVkGAUgASgIEg4KBnN0YXR1cxgGIAEoCRIcChRjb25uZWN0b3JfYWNjb3VudF9pZBgHIAEoCRIbChNyZXF1aXJlc19zbGFja191c2VyGAggASgIIh4KHExpc3RNZXNzZW5nZXJBY2NvdW50c1JlcXVlc3QizQEKHUxpc3RNZXNzZW5nZXJBY2NvdW50c1Jlc3BvbnNlEjAKCGFjY291bnRzGAEgAygLMh4uY2Fub3B5LnVpLnYxLk1lc3NlbmdlckFjY291bnQSGgoSc2xhY2tfYXBwX21hbmlmZXN0GAIgASgJEhwKFHNsYWNrX2FwcF9jcmVhdGVfdXJsGAMgASgJEh4KFnNsYWNrX2JvdF9hcHBfbWFuaWZlc3QYBCABKAkSIAoYc2xhY2tfYm90X2FwcF9jcmVhdGVfdXJsGAUgASgJItUBChtTYXZlTWVzc2VuZ2VyQWNjb3VudFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIUCgdlbmFibGVkGAMgASgISACIAQESFgoJYXBwX3Rva2VuGAQgASgJSAGIAQESFgoJYm90X3Rva2VuGAUgASgJSAKIAQESHAoUY29ubmVjdG9yX2FjY291bnRfaWQYBiABKAkSEAoIcHJvdmlkZXIYByABKAlCCgoIX2VuYWJsZWRCDAoKX2FwcF90b2tlbkIMCgpfYm90X3Rva2VuIk8KHFNhdmVNZXNzZW5nZXJBY2NvdW50UmVzcG9uc2USLwoHYWNjb3VudBgBIAEoCzIeLmNhbm9weS51aS52MS5NZXNzZW5nZXJBY2NvdW50IjMKHURlbGV0ZU1lc3NlbmdlckFjY291bnRSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkiIAoeRGVsZXRlTWVzc2VuZ2VyQWNjb3VudFJlc3BvbnNlIoACChFCb3RNZXNzZW5nZXJSb3V0ZRIKCgJpZBgBIAEoCRIOCgZib3RfaWQYAiABKAkSEgoKYWNjb3VudF9pZBgDIAEoCRITCgtjaGFubmVsX2lkcxgEIAMoCRIQCgh1c2VyX2lkcxgFIAMoCRIXCg9kaXJlY3RfbWVzc2FnZXMYBiABKAgSEAoIbWVudGlvbnMYByABKAgSDwoHb2JzZXJ2ZRgIIAEoCBIQCghkZWxpdmVyeRgJIAEoCRIUCgxpbnN0cnVjdGlvbnMYCiABKAkSHAoPY2hhbm5lbF9jb250ZXh0GAsgASgISACIAQFCEgoQX2NoYW5uZWxfY29udGV4dCIvCh1MaXN0Qm90TWVzc2VuZ2VyUm91dGVzUmVxdWVzdBIOCgZib3RfaWQYASABKAkicgoeTGlzdEJvdE1lc3NlbmdlclJvdXRlc1Jlc3BvbnNlEi8KBnJvdXRlcxgBIAMoCzIfLmNhbm9weS51aS52MS5Cb3RNZXNzZW5nZXJSb3V0ZRIfChdkaXNjb3JkX3ZvaWNlX2F2YWlsYWJsZRgCIAEoCCJOChxTYXZlQm90TWVzc2VuZ2VyUm91dGVSZXF1ZXN0Ei4KBXJvdXRlGAEgASgLMh8uY2Fub3B5LnVpLnYxLkJvdE1lc3NlbmdlclJvdXRlIk8KHVNhdmVCb3RNZXNzZW5nZXJSb3V0ZVJlc3BvbnNlEi4KBXJvdXRlGAEgASgLMh8uY2Fub3B5LnVpLnYxLkJvdE1lc3NlbmdlclJvdXRlIjIKHkRlbGV0ZUJvdE1lc3NlbmdlclJvdXRlUmVxdWVzdBIQCghyb3V0ZV9pZBgBIAEoCSIhCh9EZWxldGVCb3RNZXNzZW5nZXJSb3V0ZVJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("Ch9jYW5vcHkvdWkvdjEvYm90X2NoYW5uZWxzLnByb3RvEgxjYW5vcHkudWkudjEirwEKEE1lc3NlbmdlckFjY291bnQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghwcm92aWRlchgDIAEoCRITCgtleHRlcm5hbF9pZBgEIAEoCRIPCgdlbmFibGVkGAUgASgIEg4KBnN0YXR1cxgGIAEoCRIcChRjb25uZWN0b3JfYWNjb3VudF9pZBgHIAEoCRIbChNyZXF1aXJlc19zbGFja191c2VyGAggASgIIh4KHExpc3RNZXNzZW5nZXJBY2NvdW50c1JlcXVlc3QizQEKHUxpc3RNZXNzZW5nZXJBY2NvdW50c1Jlc3BvbnNlEjAKCGFjY291bnRzGAEgAygLMh4uY2Fub3B5LnVpLnYxLk1lc3NlbmdlckFjY291bnQSGgoSc2xhY2tfYXBwX21hbmlmZXN0GAIgASgJEhwKFHNsYWNrX2FwcF9jcmVhdGVfdXJsGAMgASgJEh4KFnNsYWNrX2JvdF9hcHBfbWFuaWZlc3QYBCABKAkSIAoYc2xhY2tfYm90X2FwcF9jcmVhdGVfdXJsGAUgASgJItUBChtTYXZlTWVzc2VuZ2VyQWNjb3VudFJlcXVlc3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIUCgdlbmFibGVkGAMgASgISACIAQESFgoJYXBwX3Rva2VuGAQgASgJSAGIAQESFgoJYm90X3Rva2VuGAUgASgJSAKIAQESHAoUY29ubmVjdG9yX2FjY291bnRfaWQYBiABKAkSEAoIcHJvdmlkZXIYByABKAlCCgoIX2VuYWJsZWRCDAoKX2FwcF90b2tlbkIMCgpfYm90X3Rva2VuIk8KHFNhdmVNZXNzZW5nZXJBY2NvdW50UmVzcG9uc2USLwoHYWNjb3VudBgBIAEoCzIeLmNhbm9weS51aS52MS5NZXNzZW5nZXJBY2NvdW50IjMKHURlbGV0ZU1lc3NlbmdlckFjY291bnRSZXF1ZXN0EhIKCmFjY291bnRfaWQYASABKAkiIAoeRGVsZXRlTWVzc2VuZ2VyQWNjb3VudFJlc3BvbnNlIoACChFCb3RNZXNzZW5nZXJSb3V0ZRIKCgJpZBgBIAEoCRIOCgZib3RfaWQYAiABKAkSEgoKYWNjb3VudF9pZBgDIAEoCRITCgtjaGFubmVsX2lkcxgEIAMoCRIQCgh1c2VyX2lkcxgFIAMoCRIXCg9kaXJlY3RfbWVzc2FnZXMYBiABKAgSEAoIbWVudGlvbnMYByABKAgSDwoHb2JzZXJ2ZRgIIAEoCBIQCghkZWxpdmVyeRgJIAEoCRIUCgxpbnN0cnVjdGlvbnMYCiABKAkSHAoPY2hhbm5lbF9jb250ZXh0GAsgASgISACIAQFCEgoQX2NoYW5uZWxfY29udGV4dCIvCh1MaXN0Qm90TWVzc2VuZ2VyUm91dGVzUmVxdWVzdBIOCgZib3RfaWQYASABKAkilAEKHkxpc3RCb3RNZXNzZW5nZXJSb3V0ZXNSZXNwb25zZRIvCgZyb3V0ZXMYASADKAsyHy5jYW5vcHkudWkudjEuQm90TWVzc2VuZ2VyUm91dGUSHwoXZGlzY29yZF92b2ljZV9hdmFpbGFibGUYAiABKAgSIAoYZGlzY29yZF9hY2Nlc3NfYXZhaWxhYmxlGAMgASgIIk4KHFNhdmVCb3RNZXNzZW5nZXJSb3V0ZVJlcXVlc3QSLgoFcm91dGUYASABKAsyHy5jYW5vcHkudWkudjEuQm90TWVzc2VuZ2VyUm91dGUiTwodU2F2ZUJvdE1lc3NlbmdlclJvdXRlUmVzcG9uc2USLgoFcm91dGUYASABKAsyHy5jYW5vcHkudWkudjEuQm90TWVzc2VuZ2VyUm91dGUiMgoeRGVsZXRlQm90TWVzc2VuZ2VyUm91dGVSZXF1ZXN0EhAKCHJvdXRlX2lkGAEgASgJIiEKH0RlbGV0ZUJvdE1lc3NlbmdlclJvdXRlUmVzcG9uc2UiOQoNRGlzY29yZENob2ljZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnNlcnZlchgDIAEoCSJWChpNYW5hZ2VEaXNjb3JkQWNjZXNzUmVxdWVzdBISCgphY2NvdW50X2lkGAEgASgJEg4KBmFjdGlvbhgCIAEoCRIUCgxjYW5kaWRhdGVfaWQYAyABKAkiugIKG01hbmFnZURpc2NvcmRBY2Nlc3NSZXNwb25zZRIqCgVvd25lchgBIAEoCzIbLmNhbm9weS51aS52MS5EaXNjb3JkQ2hvaWNlEi4KCWNhbmRpZGF0ZRgCIAEoCzIbLmNhbm9weS51aS52MS5EaXNjb3JkQ2hvaWNlEhQKDGxpbmtfY29tbWFuZBgDIAEoCRIqCgVyb29tcxgEIAMoCzIbLmNhbm9weS51aS52MS5EaXNjb3JkQ2hvaWNlEi0KCGNoYW5uZWxzGAUgAygLMhsuY2Fub3B5LnVpLnYxLkRpc2NvcmRDaG9pY2USKgoFdXNlcnMYBiADKAsyGy5jYW5vcHkudWkudjEuRGlzY29yZENob2ljZRIRCgljb25uZWN0ZWQYByABKAgSDwoHcGVuZGluZxgIIAEoCGIGcHJvdG8z");
 
 /**
  * @generated from message canopy.ui.v1.MessengerAccount
@@ -324,6 +324,11 @@ export type ListBotMessengerRoutesResponse = Message<"canopy.ui.v1.ListBotMessen
    * @generated from field: bool discord_voice_available = 2;
    */
   discordVoiceAvailable: boolean;
+
+  /**
+   * @generated from field: bool discord_access_available = 3;
+   */
+  discordAccessAvailable: boolean;
 };
 
 /**
@@ -396,4 +401,122 @@ export type DeleteBotMessengerRouteResponse = Message<"canopy.ui.v1.DeleteBotMes
  */
 export const DeleteBotMessengerRouteResponseSchema: GenMessage<DeleteBotMessengerRouteResponse> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_bot_channels, 13);
+
+/**
+ * @generated from message canopy.ui.v1.DiscordChoice
+ */
+export type DiscordChoice = Message<"canopy.ui.v1.DiscordChoice"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string server = 3;
+   */
+  server: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.DiscordChoice.
+ * Use `create(DiscordChoiceSchema)` to create a new message.
+ */
+export const DiscordChoiceSchema: GenMessage<DiscordChoice> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_bot_channels, 14);
+
+/**
+ * @generated from message canopy.ui.v1.ManageDiscordAccessRequest
+ */
+export type ManageDiscordAccessRequest = Message<"canopy.ui.v1.ManageDiscordAccessRequest"> & {
+  /**
+   * @generated from field: string account_id = 1;
+   */
+  accountId: string;
+
+  /**
+   * status | directory | begin | confirm | unlink
+   *
+   * @generated from field: string action = 2;
+   */
+  action: string;
+
+  /**
+   * confirm only, must match a pending DM proof
+   *
+   * @generated from field: string candidate_id = 3;
+   */
+  candidateId: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ManageDiscordAccessRequest.
+ * Use `create(ManageDiscordAccessRequestSchema)` to create a new message.
+ */
+export const ManageDiscordAccessRequestSchema: GenMessage<ManageDiscordAccessRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_bot_channels, 15);
+
+/**
+ * @generated from message canopy.ui.v1.ManageDiscordAccessResponse
+ */
+export type ManageDiscordAccessResponse = Message<"canopy.ui.v1.ManageDiscordAccessResponse"> & {
+  /**
+   * @generated from field: canopy.ui.v1.DiscordChoice owner = 1;
+   */
+  owner?: DiscordChoice | undefined;
+
+  /**
+   * @generated from field: canopy.ui.v1.DiscordChoice candidate = 2;
+   */
+  candidate?: DiscordChoice | undefined;
+
+  /**
+   * returned only on begin, expires after five minutes
+   *
+   * @generated from field: string link_command = 3;
+   */
+  linkCommand: string;
+
+  /**
+   * current regular voice channels of the linked owner
+   *
+   * @generated from field: repeated canopy.ui.v1.DiscordChoice rooms = 4;
+   */
+  rooms: DiscordChoice[];
+
+  /**
+   * directory only
+   *
+   * @generated from field: repeated canopy.ui.v1.DiscordChoice channels = 5;
+   */
+  channels: DiscordChoice[];
+
+  /**
+   * directory only
+   *
+   * @generated from field: repeated canopy.ui.v1.DiscordChoice users = 6;
+   */
+  users: DiscordChoice[];
+
+  /**
+   * @generated from field: bool connected = 7;
+   */
+  connected: boolean;
+
+  /**
+   * @generated from field: bool pending = 8;
+   */
+  pending: boolean;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ManageDiscordAccessResponse.
+ * Use `create(ManageDiscordAccessResponseSchema)` to create a new message.
+ */
+export const ManageDiscordAccessResponseSchema: GenMessage<ManageDiscordAccessResponse> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_bot_channels, 16);
 

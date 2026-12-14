@@ -17,7 +17,7 @@ w tle na macOS i okien administratora na Windows zgodnie z uprawnieniami tury.
 Właściciel może włączyć [pracę przy blokadzie](automation-tools.md#locked-use-na-macos)
 dla wybranego Maca i zobaczyć jej status w wątku.
 
-Status (2026-12-14, kod źródłowy). Web i Desktop uruchamiają [Discord voice](bots.md#kanał-głosowy-discorda) z zapisanej trasy bota Codex.
+Status (2026-12-14, kod źródłowy). Web i Desktop wykrywają kanał [Discord voice](bots.md#kanał-głosowy-discorda) przez `ManageDiscordAccess` bez trasy tekstowej i pozwalają wybierać autorów oraz kanały czatu po nazwie.
 
 Status (2026-12-14, kod źródłowy). [Pule workerów](worker-pools.md) udostępniają właścicielowi `ListWorkerPools`, `SaveWorkerPoolPolicy`, `PreviewPoolWorkspace`, `RequestPoolWorker` i `ManagePoolWorker`. Gateway odrzuca te operacje z połączonych komputerów. Klienci odczytują stan z bieżącej listy przydziałów. Żądanie przydziału zawiera UUID klienta, skrót z podglądu oraz dla puli z kreatora `pool_revision` z listy pul.
 
@@ -3179,7 +3179,16 @@ przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
 Dla [kanału głosowego Discorda](bots.md#kanał-głosowy-discorda) pole
 `ListBotMessengerRoutesResponse.discord_voice_available` potwierdza gotowość
 workera i zgodność wersji CLI. Dostęp konta do usługi sprawdza dopiero połączenie.
-Panel **Discord voice** otwiera strumień `POST /api/voice` bez dostępu do mikrofonu
+Pole `discord_access_available` wskazuje obsługę powiązania użytkownika i katalogu
+kanałów. Panel **Discord voice** działa niezależnie od tras tekstowych. Przez
+`POST /api/messengers/discord` wywołuje `ManageDiscordAccess` dla konta właściciela.
+Akcja `begin` zwraca jednorazowe polecenie do wysłania w DM do bota. Tylko ten klient
+może odczytać kandydata przez `status` i potwierdzić jego ID przez `confirm`.
+Weryfikacja wygasa po pięciu minutach lub po utracie sesji Discorda. `unlink`
+odwołuje powiązanie. Akcja `directory` zwraca do 2000 kanałów i 1000 znanych osób
+dla edytora tras. Lista nie nadaje uprawnień. Starszy gateway zachowuje wybór ID z trasy.
+
+**Join my channel** otwiera strumień `POST /api/voice` bez dostępu do mikrofonu
 urządzenia. Zamknięcie panelu lub wyjście z widoku kończy strumień.
 [Pola żądania i zdarzenia](protocol.md#połączenia-głosowe-codexa)
 
@@ -5221,9 +5230,9 @@ Gateway nie zapisuje patchy w bazie. Szczegóły granic i limitów:
 
 ## Konta komunikatorów i trasy botów
 
-`bot_channels.proto` definiuje sześć RPC `GatewayService`:
+Kontrakty z `bot_channels.proto` obsługują następujące RPC w `GatewayService` i `BotService`.
 `ListMessengerAccounts`, `SaveMessengerAccount`, `DeleteMessengerAccount`,
-`ListBotMessengerRoutes`, `SaveBotMessengerRoute`, `DeleteBotMessengerRoute`.
+`ListBotMessengerRoutes`, `SaveBotMessengerRoute`, `DeleteBotMessengerRoute` i [`ManageDiscordAccess`](#tryb-głosowy).
 Publiczne konto zawiera nazwę, provider, identyfikator zewnętrzny, enabled, status
 i `connector_account_id`. Pole `requires_slack_user` identyfikuje powiązanie także po
 usunięciu tego konta Slack User. Odczyty nie zawierają tokenów. Lista kont zawiera

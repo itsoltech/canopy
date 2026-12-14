@@ -11,19 +11,22 @@
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import DiscordAccess from "./DiscordAccess.svelte";
   import { providerCopy } from "./providers.ts";
 
   let {
     botId,
     route,
-    connected,
-    disabled,
+    account,
+    available = true,
+    disabled = false,
     class: className,
   }: {
     botId: string;
-    route: ui.BotMessengerRoute;
-    connected: boolean;
-    disabled: boolean;
+    route?: ui.BotMessengerRoute;
+    account: ui.MessengerAccount;
+    available?: boolean;
+    disabled?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -33,22 +36,31 @@
     return [...new Set(ids)].flatMap((value) => (pattern.test(value) ? [{ value, label: value, tooltip: value }] : []));
   }
 
-  const channels = $derived(options(route.channelIds, discord.channelPattern));
-  const users = $derived(options(route.userIds, discord.userPattern));
+  const channels = $derived(options(route?.channelIds ?? [], discord.channelPattern));
+  const users = $derived(options(route?.userIds ?? [], discord.userPattern));
   let channel = $state("");
   let owner = $state("");
   let call = $state.raw<AbortController>();
   let status = $state("");
   let error = $state("");
 
-  const canJoin = $derived(
+  const connected = $derived(account.enabled && account.status === "connected");
+
+  // A gateway without Discord access still authorizes voice through a saved message route.
+  const routeRequest = $derived(
     !disabled &&
       connected &&
-      !call &&
-      route.id &&
+      route?.id &&
       route.botId === botId &&
       channels.some(({ value }) => value === channel) &&
-      users.some(({ value }) => value === owner),
+      users.some(({ value }) => value === owner)
+      ? create(ui.WatchCodexVoiceRequestSchema, {
+          botId,
+          discordRouteId: route.id,
+          discordChannelId: channel,
+          discordOwnerId: owner,
+        })
+      : undefined,
   );
 
   function leave() {
@@ -62,16 +74,8 @@
 
   onDestroy(leave);
 
-  async function join() {
-    if (!canJoin) return;
-
-    const request = create(ui.WatchCodexVoiceRequestSchema, {
-      botId,
-      discordRouteId: route.id,
-      discordChannelId: channel,
-      discordOwnerId: owner,
-    });
-
+  async function join(request: ui.WatchCodexVoiceRequest) {
+    if (call) return;
     call = new AbortController();
     const { signal } = call;
     error = "";
@@ -93,8 +97,7 @@
 
         if (event.state === "error") {
           leave();
-          error =
-            safeFailureDetail(event.detail) || "Could not join the channel. Check the bot’s permissions and try again.";
+          error = safeFailureDetail(event.detail).trim() || "The Discord voice call failed. Try joining again.";
         } else if (event.state === "closed") {
           leave();
           status = safeFailureDetail(event.detail) || "Call ended";
@@ -114,16 +117,39 @@
 
 <svelte:window onpagehide={leave} />
 
+{#snippet controls(request: ui.WatchCodexVoiceRequest | undefined)}
+  <div class="flex flex-wrap items-center gap-3">
+    <Button
+      size="sm"
+      class="scroll-mb-20"
+      variant={call ? "danger" : "secondary"}
+      disabled={!call && !request}
+      onclick={() => (call ? leave() : request && join(request))}
+      >{call ? "Leave channel" : route ? "Join channel" : "Join my channel"}</Button
+    >
+    <p role="status" class="min-w-0 flex-1 wrap-anywhere">{error ? "Call failed" : status}</p>
+  </div>
+{/snippet}
+
 <Disclosure
-  class={className}
+  class={[!route && "min-w-0 rounded-lg bg-zinc-950/3 px-3 py-2 dark:bg-white/5", className]}
   summaryClass="py-1 font-medium"
   onchange={(open) => {
     if (!open) leave();
   }}
 >
-  {#snippet summary()}Discord voice{/snippet}
+  {#snippet summary()}
+    <span class="flex min-w-0 items-center justify-between gap-2">
+      <span class="shrink-0">Discord voice</span>
+      {#if !route}<span class="truncate font-normal text-zinc-600 dark:text-zinc-400" title={account.name}
+          >{account.name}</span
+        >{/if}
+    </span>
+  {/snippet}
   <div class="@container grid min-w-0 gap-3 pt-2">
-    {#if !call && !connected}
+    {#if !route}
+      <DiscordAccess {botId} {account} {available} active={!!call} {controls} />
+    {:else if !call && !connected}
       <p>Check the Discord connection in Connectors → Messaging before starting a call.</p>
     {:else if !call && (!channels.length || !users.length)}
       <p>Edit this route to add the voice channel ID and your Discord user ID.</p>
@@ -150,16 +176,7 @@
         </p>
         <p>Your Codex usage limits apply. Metered plans and proxies may charge for this call.</p>
       </div>
-      <div class="flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          class="scroll-mb-20"
-          variant={call ? "danger" : "secondary"}
-          disabled={!call && !canJoin}
-          onclick={() => (call ? leave() : join())}>{call ? "Leave channel" : "Join channel"}</Button
-        >
-        <p role="status" class="min-w-0 flex-1 wrap-anywhere">{error ? "Call failed" : status}</p>
-      </div>
+      {@render controls(routeRequest)}
     {/if}
     {#if error}<Alert tone="error">{error}</Alert>{/if}
   </div>

@@ -16,6 +16,7 @@ import { type GatewayCore } from "../core/core.ts";
 import { coreState } from "../core/core-context.ts";
 import { unwrap } from "./ui-errors.ts";
 import { actorUserId } from "./actor.ts";
+import { manageDiscordAccess } from "./discord-access.ts";
 import { Invalid, NotFound } from "../store/index.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -27,6 +28,7 @@ export function botChannelHandlers(
   | "saveMessengerAccount"
   | "deleteMessengerAccount"
   | "listBotMessengerRoutes"
+  | "manageDiscordAccess"
   | "saveBotMessengerRoute"
   | "deleteBotMessengerRoute"
 > {
@@ -82,18 +84,18 @@ export function botChannelHandlers(
 
         return create(ui.DeleteMessengerAccountResponseSchema);
       }),
+    manageDiscordAccess: (r, context) => messengerGuard(() => manageDiscordAccess(core, r, context)),
     listBotMessengerRoutes: (r, context) =>
       messengerGuard(async () => {
         await core.bots.get(r.botId);
         const routes = await state.actions.run(MessengerStore.use((s) => s.routes(owner(context), r.botId)));
 
         return create(ui.ListBotMessengerRoutesResponseSchema, {
-          discordVoiceAvailable:
-            routes.length > 0 &&
-            (await core.bots.voice.destination(r.botId, true).then(
-              () => true,
-              () => false,
-            )),
+          discordAccessAvailable: true,
+          discordVoiceAvailable: await core.bots.voice.destination(r.botId, true).then(
+            () => true,
+            () => false,
+          ),
           routes: routes.map((route) => create(ui.BotMessengerRouteSchema, route)),
         });
       }),

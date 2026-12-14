@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { messengerAccounts } from "./store-accounts.ts";
+import { discordOwners } from "./store-discord-owner.ts";
 import { messengerRoutes } from "./store-routes.ts";
 import { messengerIngest } from "./store-ingest.ts";
 import type { BotTurn } from "../bots/types.ts";
@@ -20,6 +21,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
 
   return {
     ...publicAccounts,
+    ...discordOwners(sql),
     ...routes,
     ...botSubscriptions(sql, routes),
     readHistory: (owner: string, turn: BotTurn, selection: HistorySelection) =>

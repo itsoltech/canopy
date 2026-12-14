@@ -12,13 +12,16 @@ export function discordRequestValid(request: ui.WatchCodexVoiceRequest) {
     !request.threadId &&
     !request.sdp &&
     !request.voice &&
-    AGENT_WORKER_ID.test(request.discordRouteId) &&
+    Boolean(request.discordAccountId) !== Boolean(request.discordRouteId) &&
+    AGENT_WORKER_ID.test(request.discordAccountId || request.discordRouteId) &&
     snowflake.test(request.discordChannelId) &&
     snowflake.test(request.discordOwnerId)
   );
 }
 
-/** Resolve from the installation owner's saved route, never from client-supplied membership or credentials. */
+export const linkRequired = "Link your Discord user to this bot in Canopy and join your voice channel.";
+
+/** Older clients identify an account through its saved route. Neither path grants voice access via text permissions. */
 export async function discordDestination(
   core: GatewayCore,
   request: ui.WatchCodexVoiceRequest,
@@ -27,28 +30,43 @@ export async function discordDestination(
   const { botId, discordRouteId, discordChannelId, discordOwnerId } = request;
   const owner = messengers.owner;
   const { workerId, config } = await bots.voice.destination(botId, true);
-  const routes = await messengers.run((s) => s.routes(owner, botId));
-  const route = routes.find((r) => r.id === discordRouteId && r.botId === botId);
+  let accountId = request.discordAccountId;
 
-  if (!route?.channelIds.includes(discordChannelId) || !route.userIds.includes(discordOwnerId))
-    throw new ConnectError("Choose a saved Discord channel and an allowed author.", Code.PermissionDenied);
+  if (discordRouteId) {
+    const routes = await messengers.run((s) => s.routes(owner, botId));
+    const route = routes.find((r) => r.id === discordRouteId && r.botId === botId);
+
+    if (!route?.channelIds.includes(discordChannelId) || !route.userIds.includes(discordOwnerId))
+      throw new ConnectError(linkRequired, Code.PermissionDenied);
+    accountId = route.accountId;
+  }
 
   const accounts = await messengers.run((s) => s.accounts(owner));
 
   const account = accounts.find(
-    (a) => a.id === route.accountId && a.provider === "discord" && a.enabled && a.status === "connected",
+    (a) => a.id === accountId && a.provider === "discord" && a.enabled && a.status === "connected",
   );
 
   const presence = account && messengers.discordPresence(account.id);
 
-  if (!presence || account.externalId !== `discord:${presence.botUserId}`)
+  if (!account || !presence?.online || account.externalId !== `discord:${presence.botUserId}`)
     throw new ConnectError("Connect the Discord account and try again.", Code.FailedPrecondition);
+
+  const revision = presence.revision;
+  const linked = await messengers.run((s) => s.discordOwner(owner, accountId));
+
+  if (
+    linked?.id !== discordOwnerId ||
+    revision !== presence.revision ||
+    messengers.discordPresence(accountId) !== presence
+  )
+    throw new ConnectError(linkRequired, Code.PermissionDenied);
 
   return {
     workerId,
     discord: {
       presence,
-      allowed: route.userIds,
+      revision,
       name: config.name,
       profile: config.providerInstance,
       model: config.model,

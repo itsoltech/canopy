@@ -172,6 +172,20 @@ export async function discordVoiceBundle(target: string) {
       builder.onResolve({ filter: /^@snazzah\/davey$/ }, () => ({ path: addon }));
       // prism-media probes this optional package. Voice uses Opus packets directly.
       builder.onResolve({ filter: /^ffmpeg-static$/ }, ({ path }) => ({ path, external: true }));
+      // Both the sidecar and standalone gateway run without a JS dependency tree.
+      // Catch a missing voice patch before shipping a build that only works with AES.
+      builder.onEnd(({ success, metafile }) => {
+        if (!success) return;
+
+        const bundled = Object.values(metafile?.outputs ?? {}).some((output) =>
+          Object.entries(output.inputs).some(
+            ([file, input]) =>
+              input.bytesInOutput > 0 && file.replaceAll("\\", "/").endsWith("@noble/ciphers/chacha.js"),
+          ),
+        );
+
+        if (!bundled) throw new Error("Missing Discord XChaCha20 support. Check the @discordjs/voice patch.");
+      });
     },
   };
 
