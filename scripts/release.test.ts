@@ -640,9 +640,49 @@ test.each([
     expect(await runPinned(repo.cwd, branch!, newer, false, second)).toContain(`Published release ${second} on`);
     expect(repo.git("ls-remote", "origin", `refs/tags/v${second}`)).toBe(`${newer}\trefs/tags/v${second}`);
     expect(repo.remoteTags()).toEqual([...previousTags, `v${first}`, `v${second}`].sort());
+    const notes = JSON.parse(readFileSync(join(repo.cwd, "draft.json"), "utf8")).body;
+    expect(notes).toContain(`/compare/v0.1.0...v${second}`);
+    expect(notes).toContain("first merge");
+    expect(notes).toContain("second merge");
+    expect(notes).not.toContain("third merge");
   },
   60_000,
 );
+
+test("Nightly notes span drafts and bare reservations from the last public release, including on recovery", async () => {
+  const repo = fixture();
+  repo.git("checkout", "dev");
+  const tag = (n: number) => `v0.2.0-nightly.${n}`;
+  const records = [releaseRecord(tag(28)), releaseRecord(tag(29), true), releaseRecord(tag(31), true)];
+  repo.releases(records);
+
+  for (const [index, header] of [
+    "fix: already shipped",
+    "feat: workflows",
+    "perf: faster sync",
+    "fix: previews",
+  ].entries()) {
+    repo.git("commit", "--allow-empty", "-m", header);
+    const name = tag(28 + index);
+    repo.git("tag", name);
+    repo.git("notes", `--ref=semantic-release-${name}`, "add", "-m", '{"channels":["nightly"]}');
+  }
+
+  repo.git("commit", "--allow-empty", "-m", "fix: desktop update");
+  repo.git("push", "origin", "dev", "--tags", "refs/notes/*:refs/notes/*");
+  const sha = repo.git("rev-parse", "HEAD");
+  const path = join(repo.cwd, "draft.json");
+  await runPinned(repo.cwd, "dev", sha, false, "0.2.0-nightly.32");
+  const draft = JSON.parse(readFileSync(path, "utf8"));
+  expect(draft.body).toContain(`/compare/${tag(28)}...${tag(32)}`);
+  expect(draft.body).not.toContain("already shipped");
+
+  for (const title of ["workflows", "faster sync", "previews", "desktop update"]) expect(draft.body).toContain(title);
+
+  rmSync(path);
+  await runPinned(repo.cwd, "dev", sha, false, "0.2.0-nightly.32");
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(draft);
+}, 60_000);
 
 test("Mobile-only Nightly reserves a version without a GitHub Release and can later publish that exact tag", async () => {
   const repo = fixture();
