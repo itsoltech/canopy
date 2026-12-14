@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-14, kod źródłowy). Podczas [pakowania Desktopu](#limity-rozmiaru-pakietu)
+SvelteKit pomija w `canopy-web.js` komponenty stron Automations i Scheduled tasks
+oraz ich wspólny układ.
+
 Status (2026-12-14, kod źródłowy). Przycisk **Cancel** przy [pobieranym pliku](#decyzje)
 przerywa jego pobieranie w Desktopie.
 
@@ -1323,10 +1327,16 @@ Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
 Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
 Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
+Łączny limit czterech sidecarów wynosi 25 MiB.
 `package-sizes-<target>.json` powstaje jako artefakt CI, poza źródłami.
 Guard odrzuca też app node_modules, asar.unpacked, dołączoną bazę/CLI, nieoczekiwane
 zależności runtime, kopie Bun, identyczne pliki ≥8 MiB i pliki Mach-O o architekturze innej niż docelowa na macOS.
 Wspólny plugin kompilatora blokuje import pakietów CLI także w binarkach i Dockerze.
+
+W plikach `+page.ts` tras `/automations` i `/settings/schedules` deklarujemy
+`export const load` lokalnie. Przy bezpośrednim reeksporcie `load` z innego modułu
+SvelteKit 3.4 nie potrafi statycznie ustalić odziedziczonego `ssr = false`.
+Wystarczy jedna taka trasa, żeby do `canopy-web.js` trafił też wspólny układ aplikacji.
 
 ## Jedna instalacja i kanały
 
