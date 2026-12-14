@@ -25,6 +25,7 @@
     "./github-lifecycle-display": "./src/github-lifecycle-display.ts",
     "./github-pr-picker": "./src/github-pr-picker.ts",
     "./linked-snapshot": "./src/linked-snapshot.ts",
+    "./locked-desktop-activity": "./src/locked-desktop-activity.ts",
     "./owner-activity": "./src/owner-activity.ts",
     "./pending-send": "./src/pending-send.ts",
     "./permission-request": "./src/permission-request.ts",

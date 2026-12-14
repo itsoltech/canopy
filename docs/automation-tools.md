@@ -1,5 +1,12 @@
 # Narzędzia automatyzacji agentów
 
+Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
+obejmuje eksperymentalną obsługę otwartych aplikacji przez Accessibility.
+Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje
+tryb uprawnień tury. Wątek pokazuje trwającą pracę przy blokadzie.
+Canopy nie odblokowuje Maca. Dostęp przy blokadzie zależy od systemu i aplikacji.
+Obecność funkcji w wydaniach opisują GitHub Releases.
+
 Status (2026-12-13, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie
 ręczny Preview pozwala
 [zgłosić błąd ze zrzutem](#zgłaszanie-błędu-z-preview) z Browser, Desktop lub Device.
@@ -9,10 +16,10 @@ Status gałęzi rozwojowej (2026-12-12). Worker zwalnia poprzednie klatki podgl�
 okna na macOS w trakcie sesji. Do potwierdzenia odbioru klatki Web i Desktop
 przechowują tylko identyfikatory podglądu i klatki. [Obrazy i trwałość](#obrazy-i-trwałość)
 
-Status gałęzi rozwojowej (2026-12-12). Agent Desktop w podpisanej aplikacji
+Status gałęzi rozwojowej (2026-12-14). Agent Desktop w podpisanej aplikacji
 Canopy Desktop na Windows x64 obsługuje [sterowanie oknem administratora](#sterowanie-oknem-administratora-na-windows).
-Właściciel zatwierdza dostęp do jednego okna albo do wszystkich aplikacji na tym
-komputerze na czas tury lub wątku. Windows osobno obsługuje UAC.
+Canopy stosuje tryb uprawnień tury i uwzględnia zapamiętane zgody właściciela.
+Windows osobno obsługuje UAC.
 Dostępność w wydaniach określają [zasady wydań](release.md) i GitHub Releases.
 
 Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
@@ -289,7 +296,10 @@ turę i jej `turn_id`, stan archiwizacji/cofania, aktualny grant oraz wygaśnię
 | `FULL_AUTO` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 | `FULL_ACCESS` | dozwolone po przejściu grantu workera i kontroli bieżącej tury |
 
-Osobne zasady dotyczą [sterowania oknem administratora](#sterowanie-oknem-administratora-na-windows).
+Te zasady dotyczą również [pracy w tle na macOS](#locked-use-na-macos) i [sterowania oknem administratora](#sterowanie-oknem-administratora-na-windows).
+Na Windows w trybach `ASK` i `ACCEPT_EDITS` gateway honoruje też wyraźną zgodę
+właściciela na czas tury lub wątku. Automatyczna decyzja wynikająca z trybu
+nie zapisuje takiej zgody.
 Odpowiedź odmowna wraca do modelu jako błąd i nie jest ponawiana automatycznie.
 `FULL_AUTO` i `FULL_ACCESS` nie omijają przełącznika workera ani kontroli
 właściciela, tury i wygaśnięcia.
@@ -300,6 +310,122 @@ rozstrzyga oczekujące zgody automatyzacji tej tury, nadal sprawdzając aktualny
 grant, właściciela i żywe łącze. `FULL_AUTO` również zwalnia taką zgodę przez
 bridge po ponownym sprawdzeniu trybu i grantu. Nie rozstrzyga pytań ani formularzy.
 Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#modele-effort-i-steer).
+
+## Locked use na macOS
+
+Narzędzie MCP `desktop_background` pozwala agentowi pracować na otwartych
+oknach przez macOS Accessibility, o ile system i aplikacja nadal udostępniają
+elementy okna. Mac pozostaje zablokowany. Właściciel może wrócić przez zwykłe
+logowanie. Canopy nie instaluje wtyczki logowania ani nie tworzy monitora.
+Uśpienie systemu wstrzymuje pracę. Wylogowanie, przełączenie konta i start
+po restarcie z FileVault pozostają poza zakresem.
+
+### Jak używać
+
+1. W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
+   Przy wybranym Macu włącz dostęp do Agent Desktop i **Allow use while locked**.
+   Drugi przełącznik jest domyślnie wyłączony. Pojawia się tylko przy workerach
+   obsługujących tę funkcję. Włączenie wymaga połączenia z Makiem.
+   Ustawienie jest niezależne od **Allow physical input** i nie włącza się
+   przy zbiorczym nadaniu dostępu do Agent Desktop.
+2. Sprawdź gotowość Agent Desktop na Macu. Obowiązują zwykłe wymagania
+   Accessibility i Screen Recording. Otwórz okno aplikacji i podaj agentowi
+   jej dokładną nazwę. Przykładowe polecenie brzmi
+   „Użyj desktop_background w TextEdit. W nowym, już otwartym dokumencie wpisz
+   tytuł i sprawdź wynik”.
+3. W trybach `ASK` i `ACCEPT_EDITS` Canopy pyta właściciela o każdą operację.
+   **Allow once** zatwierdza tylko opisaną czynność. **Deny** ją odrzuca.
+   W trybach `FULL_AUTO` i `FULL_ACCESS` agent działa bez pytania już od pierwszej
+   operacji. `READ_ONLY` blokuje wszystkie operacje.
+4. Podczas operacji przy blokadzie wątek pokazuje **Working while locked**.
+   Ten status dotyczy bieżącej pracy i nie trafia do historii. Po powrocie
+   możesz odblokować Maca jak zwykle. Przy zmianie stanu sesji
+   agent musi odczytać okno ponownie. Nie trzeba zaczynać nowej rozmowy.
+   Zmiana treści okna przez agenta będzie widoczna po powrocie. Sama aplikacja
+   może otworzyć nowe okno lub zmienić fokus.
+
+Możesz wyłączyć **Allow use while locked**, nawet gdy Mac jest offline.
+Zachowasz dostęp do Agent Desktop po odblokowaniu. Wyłączenie głównego
+dostępu do Agent Desktop usuwa też zgodę na pracę przy blokadzie.
+Obie zmiany unieważniają oczekujące prośby dotyczące pracy przy blokadzie
+i blokują kolejne takie operacje. Nie cofają już wysłanej czynności.
+
+### Operacje i granice dostępu
+
+| `action` | Wymagane argumenty poza `action` | Działanie |
+|---|---|---|
+| `windows` | `app` | Zwraca identyfikatory i tytuły dostępnych okien tej aplikacji. |
+| `snapshot` | `app`, `window_id` | Odczytuje drzewo dostępności okna z referencjami elementów. |
+| `click` | `app`, `window_id`, `ref_id` | Wywołuje akcję dostępności elementu. |
+| `set_value` | `app`, `window_id`, `ref_id`, `value` | Ustawia wartość kontrolki, jeśli aplikacja to obsługuje. |
+
+Worker wymaga jednej działającej aplikacji o dokładnej nazwie i zwykłych
+oknach. Sprawdza identyfikator pakietu, PID, instancję procesu, okno i źródło
+referencji z ostatniego odczytu. Do kolejnej akcji potrzeba nowego odczytu.
+Wykluczone są m.in. okno logowania, ustawienia systemu, systemowe aplikacje
+do zarządzania hasłami, Terminal i Canopy Desktop. Nie używaj tego trybu
+do wprowadzania sekretów ani zatwierdzania próśb systemowych.
+
+Również w wątku z włączonym wejściem fizycznym worker uruchamia te operacje
+bez `--headed`. Narzędzie nie wykonuje zrzutów, nie wysyła klawiszy ani kliknięć
+po współrzędnych i nie uruchamia mini Preview. Przy odmowie dostępu lub braku
+drzewa agent powinien przerwać operację i zgłosić ograniczenie. Po każdej zmianie
+powinien sprawdzić wynik. Nie ma automatycznego powtórzenia ani przejścia na
+sterowanie fizyczne. [Autoryzacja w protokole](protocol.md#dostęp-do-aplikacji-w-tle-na-macos)
+
+### Wykrywanie blokady
+
+Worker odczytuje stan własnej sesji przez `CGSessionCopyCurrentDictionary`.
+Dla `desktop_background` sprawdza go przed prośbą o dostęp oraz ponownie
+przed wysłaniem operacji do aplikacji. Flaga `CGSSessionScreenIsLocked` jest
+nieudokumentowaną wskazówką diagnostyczną. Przy zgłoszonej blokadzie
+(`locked`) albo braku sesji konsoli (`off_console`) worker odmawia wysłania
+zwykłych akcji MCP, w tym całej nowej paczki `desktop_batch`. Można sprawdzić stan,
+wyłączyć kursor i zakończyć sesję. `desktop_background` wymaga stanu `locked`
+lub `on_console` i autoryzacji przez gateway. Odmowa zwykłej akcji przed wysłaniem ma kod
+`SESSION_UNAVAILABLE` i oznaczenie `not_delivered`. Kontrola nie cofa operacji
+już przekazanej do Agent Desktop ani nie przerywa trwającej paczki.
+
+Narzędzie `desktop_session_state` odczytuje stan od razu. Opcjonalne
+`wait_ms` (0–30 000) pozwala poczekać na ręczne odblokowanie. W trakcie
+oczekiwania worker sprawdza blokadę co 500 ms lub po krótszym czasie pozostałym do limitu. Zwraca bieżący stan
+także po upływie limitu. Anulowanie kończy oczekiwanie. `on_console` oznacza
+aktywną konsolę bez sygnału blokady. Nie potwierdza uwierzytelnienia. Przy
+`unknown` worker odmawia pracy w tle, a dostęp zwykłych operacji pozostawia
+systemowi i Agent Desktop.
+Żaden z tych wyników nie nadaje uprawnień. Worker nie przechowuje akcji do
+ponowienia. Po powrocie użytkownika agent powinien pobrać świeży snapshot.
+Każde kolejne wywołanie wymaga autoryzacji gatewaya.
+
+### Próba na zablokowanym Macu
+
+Na Macu z Xcode Command Line Tools, przypiętym `agent-desktop` w `PATH`
+i wymaganymi uprawnieniami uruchom z katalogu repozytorium
+
+```sh
+CANOPY_LIVE=1 CANOPY_LIVE_LOCKED_MAC=1 bun test ./apps/worker/src/agent-tools/desktop-background.live.test.ts
+```
+
+Po otwarciu okna CanopyBackgroundProbe zablokuj Maca w ciągu minuty.
+Nie naciskaj przycisku w oknie. Wróć po około 30 sekundach. Próba używa
+własnej aplikacji AppKit i zastępuje decyzję gatewaya zgodą testową.
+Sprawdza odczyt drzewa i dostarczenie kliknięcia potwierdzone przez aplikację
+przy utrzymanej blokadzie. Tryby uprawnień sprawdzają testy integracyjne gatewaya.
+Wynik dla okna testowego nie przesądza o dostępności innych aplikacji.
+
+### Dalsze prace
+
+- Zweryfikować działanie na obu architekturach i obsługiwanych wersjach macOS,
+  w tym blokadę, powrót użytkownika, wygaszenie wyświetlacza i zmianę konta.
+  Samodzielne polecenia CLI i ręczny Preview zachowują dotychczasowe zasady.
+  Osobnej weryfikacji wymagają wygaszanie istniejących strumieni ScreenCaptureKit
+  i odrzucanie gestów rozpoczętych przed blokadą.
+- Dla aplikacji wymagających aktywnego pulpitu ocenić możliwość integracji
+  z [rozszerzeniami autoryzacji Apple](https://developer.apple.com/documentation/security/extending-authorization-services-with-plug-ins).
+  Warunkiem takiego rozszerzenia jest ochrona wszystkich ekranów i lokalnego
+  wejścia bez hasła w Canopy, również w razie awarii, utraty łącza, cofnięcia
+  zgody, zmiany monitorów, aktualizacji i odinstalowania. Zwykłe logowanie musi
+  działać niezależnie od Canopy.
 
 ## Sterowanie oknem administratora na Windows
 
@@ -315,16 +441,17 @@ agentowi, jak poprosić o dostęp. Żadna akcja nie ponawia się automatycznie.
    `window_id` w `desktop_request_elevated_input`. Lokalny proces odczytuje nazwę
    pliku wykonywalnego, PID i czas utworzenia procesu. Agent nie podaje tych danych.
 2. Gateway sprawdza aktualny grant, wątek, turę i połączenie. W trybie
-   `READ_ONLY` odrzuca prośbę. W pozostałych trybach, także `FULL_AUTO` i
-   `FULL_ACCESS`, decyzja należy do właściciela. Agent nadrzędny, bot i zmiana
-   trybu tury nie mogą wyrazić tej zgody. Obejmuje ona współdzieloną mysz i klawiaturę
+   `READ_ONLY` odrzuca prośbę. W `FULL_AUTO` i `FULL_ACCESS` Canopy zezwala
+   na połączenie bez pytania. W `ASK` i `ACCEPT_EDITS` pyta właściciela,
+   jeśli nie ma ważnej zgody na turę lub wątek. Agent nadrzędny i bot nie mogą
+   odpowiedzieć za właściciela. Sterowanie obejmuje współdzieloną mysz i klawiaturę
    również przy wyłączonym domyślnym sterowaniu fizycznym.
    - **Allow once** dotyczy jednej prośby o dostęp do podanego okna. **Deny** ją odrzuca.
    - **Allow for this turn** zatwierdza też kolejne prośby dla wszystkich aplikacji
      na tym komputerze do końca bieżącej tury.
    - **Always allow in this thread** rozszerza ten sam wybór na kolejne tury tego
      wątku. Zgody nie dziedziczą inne wątki, w tym wątki boczne i forki.
-3. Po uzyskaniu zgody Windows obsługuje podniesienie uprawnień osobnego procesu
+3. Gdy gateway zezwoli na połączenie, Windows obsługuje podniesienie uprawnień procesu
    **Canopy Desktop Input**. Monit UAC wymaga lokalnej decyzji użytkownika.
    Agent nie obsługuje chronionego pulpitu. Odrzucenie kończy próbę.
 4. Użytkownik pozostawia zatwierdzone okno na pierwszym planie. Agent używa
@@ -336,7 +463,9 @@ agentowi, jak poprosić o dostęp. Żadna akcja nie ponawia się automatycznie.
    o kliknięcia i skróty klawiaturowe w zatwierdzonym oknie. Zasady dla
    pozostałych narzędzi pozostają bez zmian.
    Każde następne okno, także nowy dialog, wymaga nowego wywołania. Gateway
-   sprawdza jego zakres i zapisuje automatyczną decyzję w historii bez kolejnego pytania.
+   ponownie sprawdza tryb i zakres zgody. Automatyczne decyzje trafiają do historii.
+   Po zmianie trybu na `ASK` lub `ACCEPT_EDITS` kolejne akcje wymagają zgody,
+   chyba że właściciel zatwierdził wcześniej dostęp na czas tury lub wątku.
 5. Użytkownik może wybrać **Stop** na pulpicie workera lub zatrzymać turę.
    Agent kończy dostęp przez `desktop_end_elevated_input`. Dostęp do okna wygasa
    po pięciu minutach od decyzji lub wcześniej z końcem tury albo połączenia.

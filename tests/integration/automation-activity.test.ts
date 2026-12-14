@@ -5,12 +5,12 @@ import { dockerAvailable } from "@canopy/db/testing";
 import { type JsonObject } from "@canopy/domain";
 import { qualifyId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
+import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-permissions.ts";
 import { watchSequenceThread } from "../../apps/gateway/src/core/sequence-thread-watch.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { configComputer, pairConfig } from "./support/config-sync.ts";
 
 const tools = [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE];
@@ -99,6 +99,7 @@ function authorize(
 async function watch(api: TestGateway["api"], threadId: string, checkpoint?: ui.ThreadSnapshot) {
   const abort = new AbortController();
   const activities: ui.ThreadAutomationActivity[] = [];
+  const locked: ui.ThreadAutomationActivity[] = [];
   const finished: ui.ThreadAutomationActivity[] = [];
   const resets: string[] = [];
   let snapshot = checkpoint;
@@ -114,6 +115,8 @@ async function watch(api: TestGateway["api"], threadId: string, checkpoint?: ui.
         snapshot = applyThreadUpdate(snapshot, update);
 
         if (update.change.case === "automationActivity") activities.push(update.change.value);
+
+        if (update.change.case === "lockedDesktopActivity") locked.push(update.change.value);
 
         if (update.change.case === "automationActivityFinished") finished.push(update.change.value);
 
@@ -137,6 +140,7 @@ async function watch(api: TestGateway["api"], threadId: string, checkpoint?: ui.
 
   return {
     activities,
+    locked,
     finished,
     resets,
     get snapshot() {
@@ -295,6 +299,117 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
     } finally {
       await live.close();
       gateway.worker.finish(scope.threadId, scope.turnId);
+    }
+  });
+
+  test("locked use is per Mac, opt-in and live only, with no preview or retained approval", async () => {
+    const registration = await gateway.addWorker("Locked Mac");
+
+    const hello = {
+      host: { os: "darwin" },
+      capabilities: [...completionHello.capabilities, DESKTOP_LOCKED_USE_CAPABILITY],
+    };
+
+    const worker = await gateway.connect(registration.workerId, registration.credential, undefined, { hello });
+    const mac = { ...gateway, ...registration, worker };
+    const scope = await running(mac);
+    const live = await watch(gateway.api, scope.threadId);
+    const desktop = { workerId: mac.workerId, tool: AgentTool.DESKTOP, enabled: true };
+    const toggle = (allowLockedUse: boolean) => gateway.api.setAgentToolEnabled({ ...desktop, allowLockedUse });
+
+    const state = async () =>
+      (await gateway.api.getOverview({})).workers
+        .find((w) => w.id === mac.workerId)
+        ?.agentTools.find((item) => item.tool?.tool === AgentTool.DESKTOP);
+
+    const input = { app: "TextEdit", action: "windows" };
+
+    const run = (locked: boolean) =>
+      authorize(mac, scope, AgentTool.DESKTOP, "desktop_background", { ...input, locked });
+
+    try {
+      expect(await state()).toMatchObject({ enabled: true, allowLockedUse: false });
+      expect((await run(true)).content).toContain("Locked use is off");
+      expect((await run(false)).content).toBe("desktop-background-approved-v1");
+      expect(
+        await failure(gateway.api.setAgentToolEnabled({ ...desktop, tool: AgentTool.BROWSER, allowLockedUse: true })),
+      ).toContain("only the locked use setting");
+      await toggle(true);
+      expect(await state()).toMatchObject({ enabled: true, allowLockedUse: true });
+      expect((await authorize(mac, scope, AgentTool.DESKTOP, "desktop_background", input)).isError).toBe(true);
+      const first = await run(true);
+      expect(first.content).toBe("desktop-background-locked-approved-v1");
+      worker.link.send({ case: "localAutomationFinished", value: { callId: first.callId } });
+      await live.until(0, 0, 1);
+      expect(live.locked).toHaveLength(1);
+      expect(live.locked[0]).toMatchObject({
+        id: first.callId,
+        turnId: scope.turnId,
+        workerId: mac.workerId,
+        reportsCompletion: true,
+        app: "",
+        windowId: "",
+      });
+      expect(live.resets).toEqual([first.callId]);
+      const next = await run(true);
+      expect(next.isError).toBe(false);
+      await toggle(false);
+      await live.until(0, 0, 2);
+      expect(live.resets.at(-1)).toBe(next.callId);
+      expect(await state()).toMatchObject({ enabled: true, allowLockedUse: false });
+      expect((await run(true)).isError).toBe(true);
+      expect((await run(false)).isError).toBe(false);
+      await toggle(true);
+      await gateway.api.setAgentToolEnabled({ ...desktop, enabled: false });
+      expect(await failure(toggle(true))).toContain("Check Agent Desktop access");
+      await gateway.api.setAgentToolEnabled(desktop);
+      expect((await run(true)).isError).toBe(true);
+      expect(live.locked).toHaveLength(2);
+      expect(toJsonString(ui.ThreadSnapshotSchema, live.snapshot)).not.toContain(first.callId);
+    } finally {
+      await live.close();
+      worker.finish(scope.threadId, scope.turnId);
+    }
+  }, 30_000);
+
+  test("an older Mac worker cannot enable locked use or request a background grant", async () => {
+    const registration = await gateway.addWorker("Older Mac");
+
+    const worker = await gateway.connect(registration.workerId, registration.credential, undefined, {
+      hello: { ...completionHello, host: { os: "darwin" } },
+    });
+
+    const mac = { ...gateway, ...registration, worker };
+    const scope = await running(mac);
+
+    try {
+      const row = (await gateway.api.getOverview({})).workers
+        .find((w) => w.id === mac.workerId)
+        ?.agentTools.find((item) => item.tool?.tool === AgentTool.DESKTOP);
+
+      expect(row?.enabled).toBe(true);
+      expect(row?.allowLockedUse).toBeUndefined();
+      expect(
+        await failure(
+          gateway.api.setAgentToolEnabled({
+            workerId: mac.workerId,
+            tool: AgentTool.DESKTOP,
+            enabled: true,
+            allowLockedUse: true,
+          }),
+        ),
+      ).toContain("Check Agent Desktop access");
+      expect(
+        (
+          await authorize(mac, scope, AgentTool.DESKTOP, "desktop_background", {
+            app: "TextEdit",
+            action: "windows",
+            locked: false,
+          })
+        ).isError,
+      ).toBe(true);
+    } finally {
+      worker.finish(scope.threadId, scope.turnId);
     }
   });
 

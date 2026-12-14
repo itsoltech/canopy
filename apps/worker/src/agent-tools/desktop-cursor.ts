@@ -13,6 +13,10 @@ import {
 } from "./desktop-cursor-observation.ts";
 import { desktopPointerCatalog, type DesktopPointerPresentation } from "./desktop-pointer.ts";
 import { DesktopTargets } from "./desktop-targets.ts";
+import { BACKGROUND, backgroundTool } from "../agent-tools-mcp/desktop-background.ts";
+import { BackgroundDesktop } from "./desktop-background.ts";
+import { desktopRefusal, desktopSessionState, observeDesktopSession } from "./desktop-session.ts";
+import type { MacSessionReader } from "./mac-session.ts";
 import { sameDesktopWindow } from "./desktop-window.ts";
 import type { AgentToolLifecycle } from "./lifecycle.ts";
 import { toolArgv, type ToolEnv } from "./paths.ts";
@@ -46,7 +50,10 @@ export class DesktopCursors {
   readonly #stop = new AbortController();
   readonly #presentation: DesktopPresentation;
 
-  constructor(presentation: DesktopPresentation) {
+  constructor(
+    presentation: DesktopPresentation,
+    private readonly readSession?: MacSessionReader,
+  ) {
     this.#presentation = presentation;
   }
 
@@ -150,15 +157,52 @@ export class DesktopCursors {
     headed: boolean,
     lifecycle: AgentToolLifecycle,
   ): Pick<LocalAutomationServer, "managed" | "prepare"> {
+    const read = this.readSession;
+    const background = read && new BackgroundDesktop(session, env, read);
+    const assertOpen = () => lifecycle.assertOpen(session);
+
     return {
-      prepare: async () => lifecycle.assertOpen(session),
+      prepare: async () => assertOpen(),
       managed: {
-        tools: [],
+        tools: read ? [desktopSessionState, backgroundTool] : [],
+        ...(background && { backgroundRequest: (params: AutomationCall) => background.request(params) }),
         catalog: desktopPointerCatalog,
-        call: (params, signal, next) =>
-          lifecycle.run(session, () =>
-            this.#call(session, env, headed, params, AbortSignal.any([signal, this.#stop.signal]), next),
-          ),
+        call: (params, signal, next, context) =>
+          lifecycle.run(session, async () => {
+            const request = AbortSignal.any([signal, this.#stop.signal]);
+            request.throwIfAborted();
+
+            if (params.name === BACKGROUND && background) {
+              this.targets.end(session);
+              this.#forget(session);
+
+              return background.call(params, request, next, context?.background);
+            }
+
+            if (!read) return this.#call(session, env, headed, params, request, next);
+
+            if (params.name === desktopSessionState.name)
+              return observeDesktopSession(params, read, request, assertOpen);
+
+            const refused = desktopRefusal(params.name, read);
+
+            if (refused) {
+              this.targets.end(session);
+              this.#forget(session);
+
+              return refused;
+            }
+
+            // Window discovery and cursor preparation can span a lock. Check again at dispatch.
+            return this.#call(
+              session,
+              env,
+              headed,
+              params,
+              request,
+              async (call, dispatch) => desktopRefusal(call.name, read) ?? next(call, dispatch),
+            );
+          }),
       },
     };
   }

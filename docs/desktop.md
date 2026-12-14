@@ -1,12 +1,19 @@
 # Canopy Desktop
 
+Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](automation-tools.md#locked-use-na-macos)
+pozwala włączyć dostęp do obsługiwanych, otwartych aplikacji przy blokadzie
+Maca. Wątek pokazuje **Working while locked** bez mini Preview.
+Funkcja jest eksperymentalna i wymaga dostępu przez macOS Accessibility.
+
 Status (2026-12-12, kod źródłowy). Na obu architekturach macOS podpis aplikacji
 i frameworka obejmuje [statyczne zasoby web i pakiety danych Electrona](#podpisywanie-macos-i-gatekeeper)
 bez osobnego wywołania `codesign` dla każdego z tych plików.
 
-Status gałęzi rozwojowej (2026-12-12). Paczka Windows x64 zawiera
+Status gałęzi rozwojowej (2026-12-14). Paczka Windows x64 zawiera
 `CanopyDesktopInput.exe`. Tylko ten pomocniczy proces może poprosić Windows o
 podniesienie uprawnień do [sterowania zatwierdzonym oknem](automation-tools.md#sterowanie-oknem-administratora-na-windows).
+W trybach `FULL_AUTO` i `FULL_ACCESS` Canopy nie pyta o zgodę na połączenie.
+Monit UAC nadal wymaga potwierdzenia na komputerze z Windows.
 Worker, terminal, serwer MCP i kontroler zachowują swoje uprawnienia.
 Kompilacja wymaga MSVC z narzędziami C++ dla x64 i Windows SDK.
 Weryfikacja wydania sprawdza podpis Authenticode i wydawcę. Niepodpisany plik

@@ -3,7 +3,7 @@
   import {
     desktopInputOptions,
     desktopInputScopeLabel,
-    elevatedInputPermission,
+    desktopPermission,
   } from "@canopy/client-state/permission-request";
   import { humanizeToolName } from "@canopy/domain/humanize";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -39,15 +39,15 @@
   let error = $state<string | undefined>(undefined);
   const id = $props.id();
   let expired = $state(false);
-  const elevated = $derived(elevatedInputPermission(interaction));
-  const showDesktopScopes = $derived(elevated?.scopes && !singleRequest);
+  const desktop = $derived(desktopPermission(interaction));
+  const showDesktopScopes = $derived(desktop?.scopes && !singleRequest);
 
   const title = $derived.by(() => {
     if (interaction.kind === InteractionKind.QUESTION) return "The agent has a question";
 
     if (interaction.kind === InteractionKind.ELICITATION) return "The agent needs some details";
 
-    if (elevated) return elevated.title;
+    if (desktop) return desktop.title;
 
     if (interaction.toolName === "shell") return "Run this command?";
 
@@ -122,7 +122,7 @@
   {#if interaction.kind === InteractionKind.PERMISSION}
     <DecisionContent label="Permission request details">
       <div class="px-3 pb-3">
-        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} {elevated} />
+        <PermissionRequest toolName={interaction.toolName} requestJson={interaction.requestJson} {related} {desktop} />
       </div>
       {#snippet actions()}
         {#if expired || interaction.status === "expired"}
@@ -137,9 +137,9 @@
             <Button
               variant="primary"
               icon="check"
-              disabled={elevated?.complete === false}
+              disabled={desktop?.complete === false}
               loading={busy}
-              onclick={() => respond({ allow: true })}>{elevated ? "Allow once" : "Allow"}</Button
+              onclick={() => respond({ allow: true })}>{desktop?.allowLabel ?? "Allow"}</Button
             >
             <Button
               variant="danger"
@@ -157,7 +157,7 @@
                   </Button>
                 {/each}
               </fieldset>
-            {:else if !elevated && !singleRequest}
+            {:else if !desktop && !singleRequest}
               <div class="col-span-2 grid">
                 <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
                   >Allow for this session</Button

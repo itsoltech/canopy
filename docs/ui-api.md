@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-14, kod źródłowy). Web i Desktop pokazują prośby o dostęp do aplikacji
+w tle na macOS i okien administratora na Windows zgodnie z uprawnieniami tury.
+Właściciel może włączyć [pracę przy blokadzie](automation-tools.md#locked-use-na-macos)
+dla wybranego Maca i zobaczyć jej status w wątku.
+
 Status (2026-12-13, kod źródłowy). Web i Desktop pokazują [wstrzymanie pracy po odmowie dostawcy](#wstrzymanie-pracy-po-odmowie-dostawcy) i pozwalają przejrzeć własną wiadomość przed wysłaniem nowej.
 
 Status (2026-12-13, kod źródłowy). Web i Desktop zapisują lokalnie
@@ -1947,6 +1952,19 @@ istniejący workerowy instalator, z runtime Browser, a potem zapisuje grant.
 Włączenie wymaga online; wyłączenie lokalnego grantu działa też offline.
 Szczegóły ręcznego przygotowania OS/SDK i ograniczeń są w automation-tools.md.
 Sterowanie użytkownika pozostaje w Preview wątku.
+
+W **Worker access → Agent Desktop** wiersz obsługiwanego Maca zawiera
+**Allow use while locked**. Przełącznik jest domyślnie wyłączony. Włączenie
+wymaga połączenia z Makiem i dostępu do Agent Desktop. Wyłączenie działa
+również po rozłączeniu Maca. Przełącznik zbiorczy i **Allow physical input**
+nie nadają tego uprawnienia. Cofnięcie dostępu do Agent Desktop je usuwa.
+Klient wysyła osobną zmianę `allow_locked_use`, także dla wartości `false`.
+
+Podczas zatwierdzonej operacji przy blokadzie nagłówek pracy w wątku pokazuje
+**Working while locked**. Mini Preview pulpitu znika. Po ostatnim wywołaniu
+status pozostaje przez 1,2 s, żeby nie migał między kolejnymi czynnościami.
+Zakończenie tury lub utrata połączenia usuwa go od razu. Historia nie odtwarza
+tego statusu. [Zdarzenia na żywo](protocol.md#dostęp-do-aplikacji-w-tle-na-macos)
 
 `WorkerAgentTool` udostępnia klientowi bieżący katalog Device, obsługę połączeń między workerami i rewizję grantu. Wysłanie `device_sharing` w `SetAgentToolEnabled` zapisuje pełną listę wybranych projektów i telefonów oraz dostęp dla wątków poza projektem. Klient dołącza odczytaną `expected_revision`. Po konflikcie pobiera aktualny wybór. Edycja udostępniania i przełącznik lokalnego dostępu są osobnymi operacjami.
 
@@ -3905,13 +3923,23 @@ opis przy akcjach wyjaśnia różnicę. Zgoda utrzymuje Allow, Deny i Allow for 
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
+O dostęp do aplikacji w tle na macOS i sterowanie oknem administratora na Windows
+Canopy pyta w trybach `ASK` i `ACCEPT_EDITS`. Na Windows uwzględnia również
+zgody na turę i wątek. W `FULL_AUTO` i `FULL_ACCESS` nie wyświetla pytania.
+`READ_ONLY` blokuje te operacje.
+Dla `agent-desktop · desktop_background` karta i historia pokazują czynność,
+wyróżnioną nazwę aplikacji i rozpoznany typ kontrolki. Przy blokadzie karta
+pyta **Allow one action while locked?**. Opis pomija techniczne identyfikatory
+i wpisywaną wartość. W wątku i kolejce decyzji można wybrać tylko
+**Allow once** lub **Deny**. Bez nazwy aplikacji lub opisu można tylko odmówić.
 Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
 i **Deny**. W [kolejce decyzji](execution.md#kolejka-decyzji-właściciela) to jedyne
 opcje. W wątku, jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
 on this computer** można też wybrać **Allow for this turn** lub **Always allow in
 this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
 (`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
-Historia odróżnia wybór właściciela od kolejnych automatycznych zgód.
+Historia rozróżnia ręczną decyzję, zgodę na turę lub wątek oraz decyzję
+wynikającą z trybu uprawnień (**allowed automatically**).
 Gdy czeka kilka zgód lub formularzy, widoczny jest licznik i jedno żądanie;
 Previous i Next request pozwalają przejrzeć pozostałe bez rozstrzygania bieżącego.
 

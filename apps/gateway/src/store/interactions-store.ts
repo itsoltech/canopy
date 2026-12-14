@@ -12,13 +12,18 @@ import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-ac
 import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
-import { desktopConsent, desktopScopeAllowed, type DesktopConsentContext } from "./desktop-consent.ts";
+import {
+  desktopConsent,
+  desktopScopeAllowed,
+  ownerDesktopPermission,
+  type DesktopConsentContext,
+} from "./desktop-consent.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
 
 export type InteractionAnswerer =
-  | { userId: string; bot?: InteractionBotAnswerer; ownerDecision?: boolean }
+  | { userId: string; bot?: InteractionBotAnswerer; ownerDecision?: boolean; turnPermission?: boolean }
   | { threadId: string };
 
 export interface InteractionStore {
@@ -40,7 +45,9 @@ export interface InteractionStore {
   interactionAnswer(
     requestId: string,
     scope?: { threadId: string; workerId: string },
-  ): Fx<{ threadId: string; answer: ui.AnswerInteractionRequest; answeredAt?: number } | undefined>;
+  ): Fx<
+    { threadId: string; answer: ui.AnswerInteractionRequest; answeredAt?: number; automatic?: boolean } | undefined
+  >;
   interactionEvent(requestId: string): Fx<{ seq: bigint; event: ThreadEvent } | undefined>;
 }
 
@@ -77,6 +84,7 @@ function interactionAnswer(
       return {
         threadId: row.thread_id,
         answeredAt: new Date(row.answered_at).getTime(),
+        automatic: row.response.automatic === true,
         answer: create(ui.AnswerInteractionRequestSchema, { requestId, ...row.response }),
       };
     }),
@@ -130,7 +138,7 @@ function recordInteraction(
   connectorFingerprint?: string,
   desktop?: DesktopConsentContext,
 ) {
-  const elevation = request.toolName === DESKTOP_ELEVATION_PERMISSION;
+  const ownerOnly = ownerDesktopPermission(request.toolName);
 
   return sql.withTransaction(
     Effect.gen(function* () {
@@ -145,8 +153,8 @@ function recordInteraction(
       >`SELECT * FROM interaction_requests WHERE id = ${request.requestId}`.pipe(interactionRows(sql));
 
       if (known) {
-        // The worker call ID doubles as the elevation ID. Never reuse its durable decision on another link.
-        if (elevation) return yield* Effect.fail(new Invalid("Desktop elevation ID already used"));
+        // Never reuse a durable desktop decision on another link.
+        if (ownerOnly) return yield* Effect.fail(new Invalid("Desktop permission ID already used"));
 
         if (known.thread_id !== thread.id)
           return yield* Effect.fail(new Invalid("interaction belongs to another thread"));
@@ -180,7 +188,12 @@ function recordInteraction(
         return toInteraction(known);
       }
 
-      const consent = elevation && desktop ? yield* desktopConsent(sql, desktop, request) : undefined;
+      // Reserve the single-use elevation ID even when no prompt is needed.
+      const consent =
+        request.toolName === DESKTOP_ELEVATION_PERMISSION && desktop
+          ? ((yield* desktopConsent(sql, desktop, request)) ??
+            (desktop.automatic ? { allow: true, automatic: true } : undefined))
+          : undefined;
 
       const decision =
         consent && desktop
@@ -192,10 +205,10 @@ function recordInteraction(
             VALUES (${request.requestId.toLowerCase()}, ${thread.id},
                     (SELECT id FROM turns WHERE id = ${request.turnId || null} AND thread_id = ${request.threadId}),
                     ${request.itemId || null}, ${interactionKind(request.kind)}, ${request.toolName}, ${request.requestJson || "{}"},
-                    ${elevation ? "human" : thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null}, ${decision})
+                    ${ownerOnly ? "human" : thread.interaction_route}, ${request.expiresAt ? timestampDate(request.expiresAt) : null}, ${connectorFingerprint ?? null}, ${decision})
             ON CONFLICT (id) DO UPDATE SET request = interaction_requests.request
             WHERE interaction_requests.thread_id = EXCLUDED.thread_id
-              AND EXCLUDED.tool_name <> ${DESKTOP_ELEVATION_PERMISSION}
+              AND NOT ${ownerOnly}
               AND interaction_requests.connector_fingerprint IS NOT DISTINCT FROM EXCLUDED.connector_fingerprint
             RETURNING *`.pipe(interactionRows(sql));
 
@@ -230,8 +243,13 @@ function validateDesktopAnswer(current: InteractionRow, by: InteractionAnswerer,
   )
     return new Invalid("Invalid desktop access scope. Choose Allow once or Deny.");
 
-  if (current.tool_name === DESKTOP_ELEVATION_PERMISSION) {
-    if (!("userId" in by) || !by.ownerDecision || by.bot || answer.botThreadAccess)
+  if (ownerDesktopPermission(current.tool_name)) {
+    if (
+      !("userId" in by) ||
+      !(by.ownerDecision || (by.turnPermission && !answer.desktopInputScope)) ||
+      by.bot ||
+      answer.botThreadAccess
+    )
       return new Invalid("Only the owner can answer this request. Open the thread in Canopy.");
 
     if (answer.allowForSession) return new Invalid("Session access is unavailable. Choose a desktop access option.");
@@ -321,6 +339,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
 
             const response = {
               allow: answer.allow,
+              ...("turnPermission" in by && by.turnPermission && { automatic: true }),
               allowForSession: answer.allowForSession,
               ...(answer.desktopInputScope && { desktopInputScope: answer.desktopInputScope }),
               message: answer.message,

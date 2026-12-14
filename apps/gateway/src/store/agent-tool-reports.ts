@@ -15,10 +15,13 @@ export function workerToolReports(userId: string, initialDeviceRevision: string,
       policy: JsonValue | null;
       revision: string;
       supported: boolean;
+      locked_grant: string | null;
       epoch: string | null;
       instance: string | null;
     }>`
           SELECT w.id, w.capabilities->'agentTools' AS tools, w.capabilities->'agentToolsEnabled' AS enabled,
+            CASE WHEN w.os='darwin' AND CAST(w.capabilities->'lockedUseSupported' AS TEXT)='true'
+              THEN COALESCE(w.capabilities->>'lockedUseGrant', '') END AS locked_grant,
             w.capabilities->'deviceSharing' AS policy, COALESCE(w.capabilities->>'deviceGrantRevision', ${initialDeviceRevision}) AS revision,
             (CAST(w.capabilities->'remoteDevice' AS TEXT)='true') IS TRUE AS supported, CAST(c.epoch AS TEXT) AS epoch, c.instance_id AS instance
           FROM workers w LEFT JOIN worker_connections c ON c.worker_id=w.id

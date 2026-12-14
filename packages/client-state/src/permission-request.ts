@@ -3,6 +3,7 @@ import { humanizeToolName } from "@canopy/domain/humanize";
 import { num, objectOf, parseObject, str } from "@canopy/domain/json";
 
 const elevatedInputTool = "agent-desktop · desktop_request_elevated_input";
+const backgroundTool = "agent-desktop · desktop_background";
 
 const subjects = new Map([
   ["shell", "Run a command"],
@@ -10,8 +11,11 @@ const subjects = new Map([
   ["permissions", "Extra permissions"],
 ]);
 
-export function permissionSubject(toolName: string, elevated: ElevatedInputPermission | undefined) {
-  if (elevated) return elevated.target ? `Control ${elevated.target}` : "Control an app running as administrator";
+export function permissionSubject(toolName: string, desktop: DesktopPermission | undefined) {
+  if (toolName === backgroundTool)
+    return desktop?.target ? `Background access to ${desktop.target}` : "Background access to an app";
+
+  if (desktop) return desktop.target ? `Control ${desktop.target}` : "Control an app running as administrator";
 
   return subjects.get(toolName) ?? humanizeToolName(toolName);
 }
@@ -24,11 +28,12 @@ export const desktopInputOptions = [
 export const desktopInputScopeLabel = "All apps on this computer";
 
 export function desktopInputAttribution(prompt: InteractionPrompt) {
-  if (prompt.toolName !== elevatedInputTool || prompt.outcome !== "allowed") return;
+  if (prompt.outcome !== "allowed" || !prompt.toolName.startsWith("agent-desktop · ")) return;
   const response = parseObject(prompt.responseJson);
-  const scope = response["desktopInputScope"];
+  const scope = prompt.toolName === elevatedInputTool ? response["desktopInputScope"] : undefined;
 
-  if (scope !== ui.DesktopInputScope.TURN && scope !== ui.DesktopInputScope.THREAD) return;
+  if (scope !== ui.DesktopInputScope.TURN && scope !== ui.DesktopInputScope.THREAD)
+    return response["automatic"] === true ? "allowed automatically" : undefined;
   const period = scope === ui.DesktopInputScope.TURN ? "turn" : "thread";
 
   return response["automatic"] === true
@@ -36,20 +41,29 @@ export function desktopInputAttribution(prompt: InteractionPrompt) {
     : `you allowed all apps for this ${period}`;
 }
 
-/** Older gateways only support one window. Incomplete requests can only be denied. */
-export function elevatedInputPermission(prompt: Pick<InteractionPrompt, "kind" | "toolName" | "requestJson">) {
-  if (prompt.kind !== InteractionKind.PERMISSION || prompt.toolName !== elevatedInputTool) return;
+/** Neither desktop approval grants session access. Incomplete requests can only be denied. */
+export function desktopPermission(prompt: Pick<InteractionPrompt, "kind" | "toolName" | "requestJson">) {
+  if (prompt.kind !== InteractionKind.PERMISSION) return;
+  const background = prompt.toolName === backgroundTool;
+
+  if (!background && prompt.toolName !== elevatedInputTool) return;
 
   const request = parseObject(prompt.requestJson);
   const input = objectOf(request["input"]);
   const app = str(input["app"]);
   const pid = num(input["pid"]);
   const description = str(request["description"]);
-  const title = "Allow control of this app?";
 
-  if (!app.trim() || !Number.isSafeInteger(pid) || pid <= 0 || !description.trim()) {
+  const labels = background
+    ? {
+        title: input["locked"] === true ? "Allow one action while locked?" : "Allow one background action?",
+        allowLabel: "Allow once",
+      }
+    : { title: "Allow control of this app?", allowLabel: "Allow once" };
+
+  if (!app.trim() || !description.trim() || (!background && (!Number.isSafeInteger(pid) || pid <= 0))) {
     return {
-      title,
+      ...labels,
       before: "",
       target: "",
       after: "Canopy couldn’t read the request details.",
@@ -58,18 +72,18 @@ export function elevatedInputPermission(prompt: Pick<InteractionPrompt, "kind" |
     };
   }
 
-  const target = `“${app}” (PID ${pid})`;
+  const target = background ? `“${app}”` : `“${app}” (PID ${pid})`;
   const index = description.indexOf(target);
 
-  // Emphasize the exact process in the warning. Keep it visible if the gateway changes its wording.
+  // Keep the exact target visible even if the gateway changes its wording.
   return {
-    title,
+    ...labels,
     before: index < 0 ? "" : description.slice(0, index),
     target,
     after: index < 0 ? `\n${description}` : description.slice(index + target.length),
     complete: true,
-    scopes: request["desktopInputScopes"] === true,
+    scopes: !background && request["desktopInputScopes"] === true,
   };
 }
 
-export type ElevatedInputPermission = NonNullable<ReturnType<typeof elevatedInputPermission>>;
+export type DesktopPermission = NonNullable<ReturnType<typeof desktopPermission>>;

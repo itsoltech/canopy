@@ -42,7 +42,7 @@ function tool(name: string, description: string, properties: Tool["inputSchema"]
 export const elevatedTools = [
   tool(
     REQUEST_INPUT,
-    "On Windows, request owner approval and local UAC for shared physical input in one already elevated window when UIPI blocks normal actions. For this turn only, up to 5 minutes. Never retry a denial. Use desktop_screenshot to verify results. End access as soon as done.",
+    "On Windows, request local UAC confirmation for shared physical input in one already elevated window when UIPI blocks normal actions. For this turn only, up to 5 minutes. Never retry a denial. Use desktop_screenshot to verify results. End access as soon as done.",
   ),
   tool(
     CLICK,

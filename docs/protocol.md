@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). [Dostęp do aplikacji w tle na macOS](#dostęp-do-aplikacji-w-tle-na-macos)
+wymaga odpowiedzi gatewaya zgodnej ze stanem sesji i uprawnieniami tury.
+API UI rozszerzono o ustawienie dostępu przy blokadzie i zdarzenie aktywności.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
 Status (2026-12-13, kod źródłowy). W API UI pole `Thread.policy_paused_turn_id`
 (1112) wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 Pusta wartość oznacza brak pauzy lub starszy gateway. Format wiadomości workera
@@ -15,8 +20,12 @@ Status gałęzi rozwojowej (2026-12-12). [Transport HTTP/2](#transport-http2) u�
 
 Status gałęzi rozwojowej (2026-12-12). [Odczyt plików wątku](#folder-i-pliki-wątku) obsługuje podgląd siatek i animowanych scen 3D z rewizją i opcjonalną kompresją zakresów.
 
-Status gałęzi rozwojowej (2026-12-12). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
-korzysta z `authorize_local_automation`. Po zgodzie właściciela gateway zwraca
+Status gałęzi rozwojowej (2026-12-14). [Sterowanie oknem administratora na Windows](automation-tools.md#sterowanie-oknem-administratora-na-windows)
+korzysta z `authorize_local_automation`. Gateway odrzuca `READ_ONLY`.
+W `FULL_AUTO` i `FULL_ACCESS` od razu zapisuje decyzję z `automatic: true`,
+bez oczekującej karty i bez nadawania zgody na turę lub wątek. W `ASK` i
+`ACCEPT_EDITS` sprawdza zapamiętaną zgodę albo pyta właściciela.
+Po sprawdzeniu bieżących uprawnień gateway zwraca
 `desktop-elevation-approved-v1` w `AgentToolResult.content`. Zwykła odpowiedź
 starszego gatewaya nie uruchamia UAC. Worker przekazuje identyfikator zaakceptowanego
 wywołania w `elevationId` obok `tool`, `name` i `arguments` przy każdym kolejnym
@@ -611,6 +620,41 @@ grantu, stanu wątku i łącza; mini podgląd używa tych samych limitów Previe
 limitem klienta 12 klatek na sekundę dla Desktop i 4 dla Browser i Device.
 Zasady rozpoznawania celu i przekazania do interaktywnego panelu:
 [automation-tools.md](automation-tools.md#automatyczny-mini-preview).
+
+#### Dostęp do aplikacji w tle na macOS
+
+Gateway udostępnia opcjonalne pole `WorkerAgentTool.allow_locked_use` (9)
+dla Agent Desktop na macOS z `desktop_locked_use_v1` i `local_automation_completion_v1`.
+Brak pola oznacza brak obsługi. Domyślna wartość to `false`.
+Przesłanie `SetAgentToolEnabledRequest.allow_locked_use` (6), także `false`,
+zmienia tylko to ustawienie. Nadanie dostępu wymaga aktywnego połączenia
+i włączonego Agent Desktop. Wyłączenie działa też offline. Zmiana głównego
+dostępu kasuje zgodę na pracę przy blokadzie.
+
+Dla `desktop_background` worker przekazuje w `authorize_local_automation`
+narzędzie Desktop, nazwę operacji i parametry `action`, `app`, `locked` oraz
+odpowiednio `window_id` i `ref_id`. Dla kliknięcia i zmiany wartości może
+dodać `controlRole` z listy rozpoznawanych typów kontrolek. Stan blokady
+pochodzi z sesji workera, a typ kontrolki z ostatniego odczytu okna.
+Prośba pomija treść `value`, etykiety i tytuł okna. Gateway sprawdza platformę
+`darwin`, właściciela, grant Desktop i aktywną turę. W `ASK` i `ACCEPT_EDITS`
+pyta właściciela o każdą operację. W `FULL_AUTO` i `FULL_ACCESS` zezwala na nią
+bez pytania. `READ_ONLY` blokuje dostęp. Gateway ponownie sprawdza uprawnienia
+przed przekazaniem decyzji workerowi. Nie przechowuje zgody na aplikację.
+
+Przy blokadzie gateway sprawdza też, czy od początku autoryzacji obowiązuje
+ta sama zgoda dla tego Maca i połączenia. Wyłączenie i ponowne włączenie
+nie przywraca oczekującej prośby. Worker wymaga w `AgentToolResult.content`
+odpowiedzi `desktop-background-locked-approved-v1` przy blokadzie i
+`desktop-background-approved-v1` po odblokowaniu. Odrzuca zwykłe `allowed`
+i przerywa operację, gdy stan sesji zmieni się przed wysłaniem.
+
+Przy blokadzie gateway publikuje `ThreadUpdate.locked_desktop_activity` (819)
+po autoryzacji oraz `automation_activity_reset` (818) z identyfikatorem
+wywołania po zakończeniu. Zdarzenie służy wyłącznie do wyświetlenia statusu
+na żywo. Nie zawiera danych okna ani nazwy aplikacji, nie trafia do dziennika
+i nie uruchamia Preview.
+[Operacje i ograniczenia](automation-tools.md#locked-use-na-macos)
 
 #### Agent Device na innym workerze
 

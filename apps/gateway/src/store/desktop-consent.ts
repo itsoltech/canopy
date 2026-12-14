@@ -6,13 +6,51 @@ import { toolEnabled } from "./device-sharing.ts";
 import { Invalid } from "./errors.ts";
 import { isSqlite } from "./storage-sql.ts";
 
+export const DESKTOP_BACKGROUND = "desktop_background";
+export const DESKTOP_BACKGROUND_PERMISSION = `agent-desktop · ${DESKTOP_BACKGROUND}`;
+
+export function ownerDesktopPermission(toolName: string) {
+  return toolName === DESKTOP_ELEVATION_PERMISSION || toolName === DESKTOP_BACKGROUND_PERMISSION;
+}
+
+/** Store a fresh grant per opt-in. The general Desktop switch clears it on every change. */
+export function saveLockedUse(
+  owner: string,
+  workerId: string,
+  instance: string,
+  epoch: string | null,
+  enabled: boolean,
+) {
+  return SqlClient.SqlClient.use((sql) => {
+    const grant = enabled ? crypto.randomUUID() : "";
+
+    const capabilities = isSqlite(sql)
+      ? sql`json_set(capabilities,'$.lockedUseGrant',${grant})`
+      : sql`capabilities || jsonb_build_object('lockedUseGrant', ${grant}::text)`;
+
+    // A disconnected owner can always revoke. Enabling requires the same live registration.
+    return sql`UPDATE workers SET capabilities=${capabilities}
+      WHERE id=${workerId} AND owner_user_id=${owner} AND archived_at IS NULL AND revoked_at IS NULL
+      AND os='darwin' AND CAST(capabilities->'lockedUseSupported' AS TEXT)='true'
+      ${
+        enabled
+          ? sql`AND ${toolEnabled(sql, sql`capabilities`, String(AgentTool.DESKTOP))}
+        AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${workerId}
+          AND instance_id=${instance} AND CAST(epoch AS TEXT)=${epoch})`
+          : sql``
+      }
+      RETURNING id`;
+  });
+}
+
 export interface DesktopConsentContext {
   owner: string;
   workerId: string;
   revision: string;
+  automatic: boolean;
 }
 
-export function desktopConsentContext(owner: string, workerId: string) {
+export function desktopConsentContext(owner: string, workerId: string, automatic: boolean) {
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
@@ -25,7 +63,7 @@ export function desktopConsentContext(owner: string, workerId: string) {
 
     if (!row) return yield* Effect.fail(new Invalid("Desktop access changed. Request access again."));
 
-    return { owner, workerId, revision: row.revision };
+    return { owner, workerId, revision: row.revision, automatic };
   });
 }
 

@@ -13,6 +13,8 @@ import {
   FINISH_CHECK_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
+  DESKTOP_LOCKED_USE_CAPABILITY,
+  LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
   WORKSPACE_COPY_CAPABILITY,
@@ -152,6 +154,10 @@ const workerConnected = (sql: SqlClient.SqlClient, workerId: string, instanceId:
         finishCheck: hello.capabilities.includes(FINISH_CHECK_CAPABILITY),
         agentToolAttachments: hello.capabilities.includes(AGENT_TOOL_ATTACHMENTS_CAPABILITY),
         remoteDevice: hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY),
+        lockedUseSupported:
+          hello.host?.os === "darwin" &&
+          hello.capabilities.includes(DESKTOP_LOCKED_USE_CAPABILITY) &&
+          hello.capabilities.includes(LOCAL_AUTOMATION_COMPLETION_CAPABILITY),
         scratchRoot: hello.scratchRoot,
         homeDirectory: hello.homeDirectory,
         // Git worktrees (docs/worktrees.md): empty = the worker cannot make them.

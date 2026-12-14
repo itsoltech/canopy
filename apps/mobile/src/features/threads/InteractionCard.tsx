@@ -3,7 +3,7 @@ import { InteractionKind, type Item, type ui } from "@canopy/contracts";
 import {
   desktopInputOptions,
   desktopInputScopeLabel,
-  elevatedInputPermission,
+  desktopPermission,
 } from "@canopy/client-state/permission-request";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { parseObject, str } from "@canopy/domain/json";
@@ -12,7 +12,7 @@ import { RequestCountdown } from "../../ui/RequestCountdown";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { useInteractionAnswer, type SubmitInteraction } from "./useInteractionAnswer";
 import { ElicitationForm } from "./ElicitationForm";
-import { ElevatedInputDetails } from "./ElevatedInputDetails";
+import { DesktopPermissionDetails } from "./DesktopPermissionDetails";
 
 export function InteractionCard({
   interaction,
@@ -26,28 +26,28 @@ export function InteractionCard({
   const c = useColors();
   const answer = useInteractionAnswer(interaction, singleRequest);
   const permission = interaction.kind === InteractionKind.PERMISSION;
-  const elevated = elevatedInputPermission(interaction);
+  const desktop = desktopPermission(interaction);
 
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header" style={[styles.label, { color: c.text }]}>
         {permission
-          ? (elevated?.title ?? `Allow ${humanizeToolName(interaction.toolName)}?`)
+          ? (desktop?.title ?? `Allow ${humanizeToolName(interaction.toolName)}?`)
           : "The agent needs some details"}
       </Text>
       <RequestCountdown expiresAt={interaction.expiresAt} pending={!answer.ended && interaction.status === "pending"} />
       {interaction.routedTo === "parent" && <Notice>The parent agent can answer. You can step in.</Notice>}
       {permission ? (
         <>
-          {elevated ? (
-            <ElevatedInputDetails request={elevated} />
+          {desktop ? (
+            <DesktopPermissionDetails request={desktop} />
           ) : (
             <PermissionDetails interaction={interaction} related={related} />
           )}
           <Button
-            title={elevated ? "Allow once" : "Allow"}
+            title={desktop?.allowLabel ?? "Allow"}
             variant="primary"
-            disabled={answer.disabled || elevated?.complete === false}
+            disabled={answer.disabled || desktop?.complete === false}
             busy={answer.busy}
             onPress={() => void answer.respond({ allow: true })}
           />
@@ -57,7 +57,7 @@ export function InteractionCard({
             disabled={answer.disabled}
             onPress={() => void answer.respond({ allow: false, message: "Denied by the user" })}
           />
-          {!singleRequest && elevated?.scopes && (
+          {!singleRequest && desktop?.scopes && (
             <>
               <Text style={[styles.label, { color: c.text }]}>{desktopInputScopeLabel}</Text>
               {desktopInputOptions.map((option) => (
@@ -70,7 +70,7 @@ export function InteractionCard({
               ))}
             </>
           )}
-          {!singleRequest && !elevated && (
+          {!singleRequest && !desktop && (
             <Button
               title="Allow for this session"
               disabled={answer.disabled}

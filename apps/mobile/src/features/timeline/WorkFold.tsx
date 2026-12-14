@@ -21,10 +21,11 @@ import { WORK_HINT_SETTLE_MS } from "@canopy/client-state/work-summary";
 export type { WorkSummary } from "./turn-plan";
 
 /** The clock updates just the label, including its clipped highlight copies. */
-function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: boolean }) {
+function WorkingTitle({ summary, starting, locked }: { summary: WorkSummary; starting: boolean; locked: boolean }) {
   const viewport = useViewportVisibility();
-  const now = useLiveTime(viewport.visible && !starting && summary.startMs !== undefined);
+  const now = useLiveTime(viewport.visible && !locked && !starting && summary.startMs !== undefined);
   const span = summary.startMs === undefined ? undefined : Math.max(0, now - summary.startMs);
+
   const title = starting ? "Starting" : span === undefined ? "Working" : `Working for ${formatSpan(span)}`;
 
   return (
@@ -39,7 +40,7 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
         containerStyle={{ flexShrink: 0, maxWidth: "100%" }}
         style={[styles.body, { fontFamily: font.medium, fontVariant: ["tabular-nums"] }]}
       >
-        {title}
+        {locked ? "Working while locked" : title}
       </LiveText>
     </View>
   );
@@ -52,11 +53,13 @@ function WorkingTitle({ summary, starting }: { summary: WorkSummary; starting: b
 export function WorkFold({
   summary,
   starting,
+  locked,
   open,
   onToggle,
 }: {
   summary: WorkSummary;
   starting: boolean;
+  locked: boolean;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -87,8 +90,8 @@ export function WorkFold({
       </View>
       {summary.live ? (
         <View style={{ flexDirection: "row", flexShrink: 1, minWidth: 0 }}>
-          <WorkingTitle summary={summary} starting={starting} />
-          {detail ? (
+          <WorkingTitle summary={summary} starting={starting} locked={locked} />
+          {!locked && detail ? (
             <Text numberOfLines={1} style={[styles.body, { flexShrink: 1, color: c.faint }]}>
               {`  ${detail}`}
             </Text>

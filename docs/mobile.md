@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-14). Na iOS i Androidzie prośby o dostęp do aplikacji
+w tle na Macu i okien administratora na Windows zależą od trybu uprawnień tury.
+Z telefonu można włączyć [pracę przy blokadzie](automation-tools.md#locked-use-na-macos)
+dla wybranego Maca i śledzić jej status w wątku.
+
 Status gałęzi rozwojowej (2026-12-14). Po odpowiedzi na pytanie wątku bocznego
 lub po jego wygaśnięciu aplikacja pomija [wycofane powiadomienie dla rodzica](agent-bus.md)
 także w historii zapisanej na telefonie przez starszą wersję. Anulowane powiadomienie
@@ -2919,12 +2924,21 @@ ważność i kontrakt odpowiedzi. Oś czasu pokazuje odpowiedzi, pominięcia i o
 Ten sam arkusz obsługuje zgody: Allow, Deny oraz Allow for this session przez
 `AnswerInteraction.allow_for_session`, egzekwowane przez gateway i harness.
 Pokazuje pełną komendę, katalog albo proponowaną zmianę z dostępnego itemu.
+O dostęp do aplikacji w tle na macOS i sterowanie oknem administratora na Windows
+Canopy pyta w trybach `ASK` i `ACCEPT_EDITS`. Na Windows uwzględnia również
+zgody na turę i wątek. W `FULL_AUTO` i `FULL_ACCESS` nie wyświetla pytania.
+`READ_ONLY` blokuje te operacje.
+Dla `agent-desktop · desktop_background` karta i historia pokazują czynność,
+wyróżnioną nazwę aplikacji i rozpoznany typ kontrolki. Opis wskazuje blokadę
+Maca i pomija wpisywaną wartość. Dostępne są tylko **Allow once** i **Deny**.
+Bez nazwy aplikacji lub opisu można tylko odmówić.
 Dla `agent-desktop · desktop_request_elevated_input` karta pokazuje **Allow once**
 i **Deny**. Jeśli gateway przesyła `desktopInputScopes: true`, w grupie **All apps
 on this computer** można też wybrać **Allow for this turn** lub **Always allow in
 this thread**. Wybór trafia do `AnswerInteractionRequest.desktop_input_scope`
 (`TURN` lub `THREAD`). Brak danych aplikacji pozwala tylko odmówić.
-Historia odróżnia wybór właściciela od kolejnych automatycznych zgód.
+Historia rozróżnia ręczną decyzję, zgodę na turę lub wątek oraz decyzję
+wynikającą z trybu uprawnień (**allowed automatically**).
 Formularze MCP obsługują płaski schemat string/number/integer/boolean, wymagane
 pola, Submit i Decline. Pytania nie mają osobnego limitu liczby kroków ani listy
 dozwolonych nazw narzędzi: używają dokładnie parsera web, także dla prostego promptu.
@@ -3321,6 +3335,14 @@ Settings → Agent tools pokazuje gotowość narzędzi Browser, Desktop i Device
 logi instalacji i dostęp poszczególnych workerów. Rozwinięta karta pozwala zapisać
 wartości początkowe nowych sesji i jawnie zezwolić Agent Desktop na fizyczne sterowanie
 w kolejnych turach. Zakres i zasady opisuje [Agent tools](automation-tools.md).
+Wiersz obsługiwanego Maca w karcie **Agent Desktop** zawiera osobny,
+domyślnie wyłączony przełącznik **Allow use while locked**. Włączenie wymaga
+połączenia z Makiem i dostępu do Agent Desktop. Wyłączyć go można również
+po rozłączeniu Maca. Cofnięcie dostępu do Agent Desktop usuwa też tę zgodę.
+Podczas operacji przy blokadzie wątek pokazuje **Working while locked**.
+Status znika 1,2 s po ostatnim wywołaniu lub od razu po zakończeniu tury
+albo utracie połączenia. Nie trafia do historii.
+
 Settings → Memory pojawia się, gdy gateway obsługuje listę, zapis i usuwanie notatek.
 Lista ma podział na strony i filtr zakresu. Gdy gateway zwraca opcje filtrów, można
 również wyszukać tekst notatki albo wybrać konkretny projekt i workera.

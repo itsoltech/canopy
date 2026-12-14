@@ -59,7 +59,7 @@ export class ThreadHistory {
         stableMs: 10_000,
         onopen: (_, signal) => {
           // Admissions and completions belong to this live watch and cannot be replayed from a cursor.
-          signal.addEventListener("abort", () => this.view.previewActivity.clear(), { once: true });
+          signal.addEventListener("abort", () => this.view.clearLiveActivity(), { once: true });
         },
         url: () =>
           `/api/threads/${id}/events?${new URLSearchParams({

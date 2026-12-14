@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { bots, InteractionKind, ui, type Item } from "@canopy/contracts";
-import { elevatedInputPermission, permissionSubject } from "@canopy/client-state/permission-request";
+import { desktopPermission, permissionSubject } from "@canopy/client-state/permission-request";
 import { noticePreview } from "@canopy/domain";
 import { approvalView } from "@canopy/domain/bot-chat";
 import { parseQuestions } from "@canopy/domain/questions";
@@ -83,7 +83,7 @@ function threadSummary(i: ui.Interaction, related: Item | undefined) {
 
   return (
     noticePreview(str(input["reason"]) || str(input["command"]) || command || str(input["description"])) ||
-    permissionSubject(i.toolName, elevatedInputPermission(i))
+    permissionSubject(i.toolName, desktopPermission(i))
   );
 }
 

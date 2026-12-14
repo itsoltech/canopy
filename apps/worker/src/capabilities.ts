@@ -10,6 +10,7 @@ import {
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+  DESKTOP_LOCKED_USE_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
@@ -118,6 +119,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
     "agent_tools_v1",
     LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+    ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
     REMOTE_DEVICE_CAPABILITY,
     // agent_preview_v1: ephemeral, acknowledged preview frames and direct human input.
     "agent_preview_v1",

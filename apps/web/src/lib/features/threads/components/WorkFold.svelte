@@ -16,10 +16,18 @@
   let {
     summary,
     turn,
+    locked,
     open,
     ontoggle,
     class: className,
-  }: { summary: WorkSummary; turn: ui.Turn; open: boolean; ontoggle: () => void; class?: ClassValue } = $props();
+  }: {
+    summary: WorkSummary;
+    turn: ui.Turn;
+    locked: boolean;
+    open: boolean;
+    ontoggle: () => void;
+    class?: ClassValue;
+  } = $props();
 
   const starting = $derived(turn.status === "queued" && turn.dispatched);
 
@@ -37,6 +45,8 @@
 
   const hint = new Settled(() => summary.hint, WORK_HINT_SETTLE_MS);
 
+  const detail = $derived(summary.live && !starting ? hint.current : summary.counts);
+
   // An ended turn whose fold holds nothing: the duration as plain text, no chevron, nothing to open.
   const empty = $derived(!summary.live && summary.size === 0);
 </script>
@@ -44,18 +54,17 @@
 <FeedFold {empty} {open} {ontoggle} class={className}>
   <span class="flex min-w-0 items-baseline gap-x-2">
     <LiveTime
-      active={summary.live && !starting && summary.startMs !== undefined}
+      active={summary.live && !locked && !starting && summary.startMs !== undefined}
       shimmer={summary.live}
       class="shrink-0 font-medium tabular-nums"
       format={(now) => {
+        if (locked) return "Working while locked";
         const span =
           summary.live && summary.startMs !== undefined ? Math.max(0, now - summary.startMs) : summary.spanMs;
         return `${label}${!starting && span !== undefined ? `\u00a0${formatSpan(span)}` : ""}`;
       }}
     />
-    {#if summary.live && !starting}<span class="min-w-0 truncate text-zinc-400 dark:text-zinc-500">{hint.current}</span>
-    {:else if summary.counts}<span class="min-w-0 truncate text-zinc-400 dark:text-zinc-500">{summary.counts}</span
-      >{/if}
+    {#if !locked && detail}<span class="min-w-0 truncate text-zinc-400 dark:text-zinc-500">{detail}</span>{/if}
     {#if !summary.live && summary.running > 0}
       <!-- Baseline-aligned with the label (the dot is centred on its own, so it does not set the baseline). -->
       <span class="flex shrink-0 items-baseline gap-1.5 text-sky-700 tabular-nums dark:text-sky-400">

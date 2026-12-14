@@ -3,8 +3,9 @@ import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
 import { elevatedTools, type ElevatedInput } from "./elevated-input.ts";
 import { bindAutomationCall } from "./policy.ts";
+import { BACKGROUND, LOCKED_USE_OFF } from "./desktop-background.ts";
 import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
-import type { AutomationContext, AutomationScope } from "./session-policy.ts";
+import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
   abortable,
   Cancellation,
@@ -135,6 +136,14 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
   };
 }
 
+function authorizationInput(name: string, stdio: AutomationStdio, call: AutomationCall) {
+  if (call.name !== BACKGROUND) return { input: call.arguments };
+
+  if (name !== "agent_desktop" || !stdio.backgroundRequest) throw new Error("Background Desktop is unavailable");
+
+  return stdio.backgroundRequest(call);
+}
+
 async function handle(
   endpoint: Endpoint,
   options: LocalAutomationMcpOptions,
@@ -224,10 +233,14 @@ async function handle(
     }
 
     try {
+      const request = authorizationInput(endpoint.name, stdio, effective);
+
+      if ("refusal" in request) return reply(rpc.id, request.refusal);
+
       const grant = options.authorize(
         endpoint.name,
         effective.name,
-        JSON.stringify(effective.arguments),
+        JSON.stringify(request.input),
         signal,
         authorization,
       );
@@ -243,8 +256,18 @@ async function handle(
         signal,
       );
       signal.throwIfAborted();
-    } catch {
-      return failure(rpc.id, -32001, signal.aborted ? "Local automation request cancelled" : "Local automation denied");
+    } catch (error) {
+      if (signal.aborted) return failure(rpc.id, -32001, "Local automation request cancelled");
+
+      if (
+        endpoint.name === "agent_desktop" &&
+        effective.name === BACKGROUND &&
+        error instanceof Error &&
+        error.message === LOCKED_USE_OFF
+      )
+        return failure(rpc.id, -32001, LOCKED_USE_OFF + " Tell the owner and do not retry.");
+
+      return failure(rpc.id, -32001, "Local automation denied");
     }
 
     const result = await stdio.call(effective, signal, options.context?.(authorization));
@@ -259,7 +282,7 @@ async function handle(
     ) {
       result.content.push({
         type: "text",
-        text: "For this elevated Windows app, use desktop_request_elevated_input with its window_id to ask the owner. Never retry a denial.",
+        text: "For this elevated Windows app, use desktop_request_elevated_input with its window_id to request access. Never retry a denial.",
       });
     }
 

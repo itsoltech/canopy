@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { InteractionKind, type Item, type bots, type ui } from "@canopy/contracts";
-import { elevatedInputPermission, permissionSubject } from "@canopy/client-state/permission-request";
+import { desktopPermission, permissionSubject } from "@canopy/client-state/permission-request";
 import { approvalView } from "@canopy/domain/bot-chat";
 import { parseObject, str } from "@canopy/domain/json";
 import { noticePreview } from "@canopy/domain/notice-preview";
@@ -68,7 +68,7 @@ function preview(interaction: ui.Interaction, related: Item | undefined) {
     label: "Approval",
     summary:
       noticePreview(str(input["reason"]) || str(input["command"]) || command || str(input["description"])) ||
-      permissionSubject(interaction.toolName, elevatedInputPermission(interaction)),
+      permissionSubject(interaction.toolName, desktopPermission(interaction)),
   };
 }
 

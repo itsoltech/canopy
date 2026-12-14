@@ -277,6 +277,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  automatic?: boolean;
   answeredByBotId?: string;
   allow?: boolean;
   allowForSession?: boolean;

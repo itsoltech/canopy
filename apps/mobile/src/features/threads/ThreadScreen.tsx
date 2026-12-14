@@ -8,7 +8,7 @@ import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
-import { useThreadSnapshot } from "../../state/thread";
+import { useLockedTurnId, useThreadSnapshot } from "../../state/thread";
 import { Notice } from "../../ui/components";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
 import { DropZone } from "../attachments/FileIntake";
@@ -97,7 +97,7 @@ function useThreadState(id: string) {
   const creation = useThreadCreation(id, true);
   const workspace = store.view(id);
   const threadVisible = useSyncExternalStore(store.subscribe, () => workspace.active === "thread");
-  const { snapshot, setSnapshot, stream, history, syncStatus, view } = useThreadSnapshot(id);
+  const { snapshot, setSnapshot, stream, history, syncStatus, view, locked } = useThreadSnapshot(id);
   const { warming, projects, workers } = useOverview();
   useMobileOpening(
     id,
@@ -129,6 +129,7 @@ function useThreadState(id: string) {
   const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
   const home = useComputerHome(thread?.nodeId || splitId(id).node);
   const worker = workers.find((w) => w.id === thread?.workerId);
+  const lockedTurnId = useLockedTurnId(locked, home.away || worker?.online === false);
   const settings = useComposerSettings(thread, worker, draft, { allowSwitch: true });
 
   const { send, busy, waiting, error, setError, replies } = useThreadSend({
@@ -189,6 +190,7 @@ function useThreadState(id: string) {
     client,
     ready,
     snapshot,
+    lockedTurnId,
     creation,
     view,
     busy,

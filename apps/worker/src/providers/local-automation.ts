@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { parseObject } from "@canopy/domain/json";
 import {
   AgentTool,
   AgentToolCallSchema,
@@ -12,6 +13,7 @@ import { routedDeviceMcp } from "../agent-tools-mcp/remote-device.ts";
 import { toolEnvironment } from "../agent-tools/paths.ts";
 import type { LocalAgentToolMcpServer } from "../agent-tools/index.ts";
 import { ElevatedInput, REQUEST_INPUT } from "../agent-tools-mcp/elevated-input.ts";
+import { BACKGROUND, backgroundBinding, type BackgroundGrant } from "../agent-tools-mcp/desktop-background.ts";
 import { loginLeaser } from "./login-lease.ts";
 
 export interface AutomationMcpOptions {
@@ -104,13 +106,46 @@ export function automationMcp(
     };
   }
 
+  const background = new Map<string, BackgroundGrant>();
+
   return createLocalAutomationMcp({
     servers,
     ...(spec.remoteDeviceTools && { routedDevice: routedDeviceMcp(options.callTool, spec, turnId) }),
     ...(toolsListed && { toolsListed }),
     env: servers.length ? toolEnvironment(process.env) : {},
-    context: (authorization) => ({ leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization) }),
-    authorize: async (...args) => (await admit(...args)).finish,
+    context: (authorization) => {
+      const grant = background.get(authorization);
+
+      return {
+        leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization),
+        ...(grant && { background: grant }),
+      };
+    },
+    authorize: async (...args) => {
+      const binding =
+        args[0] === "agent_desktop" && args[1] === BACKGROUND
+          ? backgroundBinding.parse(parseObject(args[2]))
+          : undefined;
+
+      const grant = await admit(...args);
+
+      if (!binding) return grant.finish;
+
+      // Older gateways can approve background actions without checking the Mac's locked-use grant.
+      const expected = binding.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1";
+
+      if (grant.content !== expected || !grant.live()) {
+        grant.finish();
+        throw new Error("Missing background desktop approval");
+      }
+
+      background.set(grant.id, { ...binding, live: grant.live });
+
+      return () => {
+        background.delete(grant.id);
+        grant.finish();
+      };
+    },
     elevatedInput: openInput
       ? new ElevatedInput(openInput, turnId, async (call, signal, elevationId) => {
           const grant = await admit(
@@ -122,7 +157,7 @@ export function automationMcp(
             elevationId,
           );
 
-          // Older gateways approve ordinary calls in full access without ever showing the owner a prompt.
+          // Require a gateway that binds elevated input to this window.
           if (call.name === REQUEST_INPUT && grant.content !== "desktop-elevation-approved-v1") {
             grant.finish();
             throw new Error("Gateway does not support Windows input approval");

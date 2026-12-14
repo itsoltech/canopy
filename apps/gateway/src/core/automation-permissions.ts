@@ -3,31 +3,23 @@ import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-acces
 import { createHash } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import {
-  AgentTool,
-  AgentToolResultSchema,
-  InteractionKind,
-  InteractionRequestSchema,
-  type AgentToolCall,
-  type AgentToolResult,
-  ui,
-} from "@canopy/contracts";
+import { AgentTool, AgentToolResultSchema, type AgentToolCall, type AgentToolResult, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain/json";
-import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
+import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { coreRun } from "./core-broadcast.ts";
-import { corePublishInteraction } from "./core-interactions.ts";
+import { expirePermission, waitForAutomationApproval } from "./automation-approval.ts";
 import { coreState } from "./core-context.ts";
 import { AGENT_WORKER_ID, parseAutomationArguments } from "./agent-tools-validation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
+import { desktopBackgroundPrompt, LockedUseDisabled } from "./desktop-background.ts";
 import { automationActivity } from "./automation-activity.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
-import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import {
   rememberDesktopConsent,
   desktopScopeAllowed,
   desktopConsentContext,
-  type DesktopConsentContext,
+  DESKTOP_BACKGROUND,
 } from "../store/desktop-consent.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
@@ -50,19 +42,21 @@ const MAX_LEASE_MS = 310_000;
 const ELEVATION_MS = 5 * 60_000;
 
 interface Authorization {
-  readonly signature: string;
-  readonly expires: number;
-  readonly connection: WorkerConnection;
   readonly threadId: string;
   readonly turnId: string;
   cancelled: boolean;
+  permissionId?: string;
+  readonly signature: string;
+  readonly expires: number;
+  readonly connection: WorkerConnection;
   finished: boolean;
   /** The admitted Agent Browser call that may lease project logins (see loginAuthorized). */
   admitted?: { tool: AgentTool; name: string; input: JsonObject };
   /** Outlives completion of the UAC request, but never this WorkerLink. */
   elevation?: DesktopElevation;
-  isElevation?: boolean;
-  permissionId?: string;
+  requiresDesktopConsent?: boolean;
+  locked?: boolean;
+  lockedGrant?: string;
   activity?: { threadId: string; value: ui.ThreadAutomationActivity; expires: number };
 }
 
@@ -70,24 +64,32 @@ interface Authorization {
 const leases = new WeakMap<WorkerConnection, Map<string, Authorization>>();
 
 /** Toggling the worker grant back on must never reactivate a previous approval. */
-export function revokeDesktopInput(connection: WorkerConnection | undefined) {
+export function revokeDesktopInput(core: GatewayCore, connection: WorkerConnection | undefined, lockedOnly = false) {
   const current = connection && leases.get(connection);
 
   if (!current) return;
 
-  for (const lease of current.values()) {
-    if (lease.isElevation) lease.cancelled = true;
+  for (const [id, lease] of current) {
+    if (lockedOnly && !lease.locked) continue;
+
+    if (lease.locked && lease.activity) {
+      resetActivity(core, lease.threadId, id);
+      delete lease.activity;
+    }
+
+    if (lease.requiresDesktopConsent) lease.cancelled = true;
     delete lease.elevation;
   }
 }
 
 function releaseLeases(core: GatewayCore, current: Map<string, Authorization>, expiredAt?: number): void {
   for (const [id, lease] of current) {
+    // Completion tracking can outlive the five-minute Windows input grant.
+    if (expiredAt !== undefined && lease.elevation && lease.elevation.expires <= expiredAt) delete lease.elevation;
+
     if (
       expiredAt !== undefined &&
-      (!lease.finished ||
-        (lease.activity?.expires ?? lease.expires) > expiredAt ||
-        (lease.elevation?.expires ?? 0) > expiredAt)
+      (!lease.finished || (lease.activity?.expires ?? lease.expires) > expiredAt || lease.elevation)
     )
       continue;
     current.delete(id);
@@ -165,76 +167,6 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
   return isAdvisorReportOnly(turn) ? "READ_ONLY" : turn.permission_mode || thread.settings.permissionMode || "ASK";
 }
 
-async function expirePermission(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<void> {
-  const permissionId = lease.permissionId;
-
-  if (!permissionId) return;
-  const expired = await coreRun(core, (store) => store.expireInteraction(permissionId, request.threadId));
-
-  if (expired) await corePublishInteraction(core, expired);
-}
-
-/** A fresh interaction binds one action to its thread, turn and previously inspected grant. */
-export async function waitForAutomationApproval(
-  core: GatewayCore,
-  request: AgentToolCall,
-  prompt: {
-    toolName: string;
-    input: JsonObject;
-    permissionId: string;
-    description?: string;
-    desktop?: DesktopConsentContext;
-  },
-  check: () => Promise<void>,
-) {
-  const interaction = await coreRun(core, (store) =>
-    store.recordInteraction(
-      create(InteractionRequestSchema, {
-        requestId: prompt.permissionId,
-        threadId: request.threadId,
-        turnId: request.turnId,
-        itemId: request.itemId,
-        kind: InteractionKind.PERMISSION,
-        toolName: prompt.toolName,
-        requestJson: JSON.stringify({
-          description: prompt.description ?? "Allow this automation action?",
-          input: prompt.input,
-          ...(prompt.desktop && { desktopInputScopes: true }),
-        }),
-        expiresAt: request.expiresAt,
-      }),
-      undefined,
-      prompt.desktop,
-    ),
-  );
-
-  await check();
-  await corePublishInteraction(core, interaction);
-
-  if (interaction.status === "pending") {
-    await allowFullAccessPermission(core, interaction, true);
-    await core.bus.onInteraction(interaction);
-  }
-
-  for (;;) {
-    await check();
-    await allowFullAccessPermission(core, interaction, true);
-    const answer = await coreRun(core, (store) => store.interactionAnswer(interaction.requestId));
-
-    if (answer) {
-      if (!answer.answer.allow || answer.answer.cancelled) throw new Error("The automation action was declined");
-
-      return {
-        answeredAt: answer.answeredAt,
-        scope: answer.answer.desktopInputScope,
-        automatic: interaction.status === "allowed",
-      };
-    }
-
-    await Bun.sleep(100);
-  }
-}
-
 function elevatedRequest(lease: Authorization, elevation: ElevatedAction): Authorization {
   const approval = leases.get(lease.connection)?.get(elevation.id);
 
@@ -248,6 +180,32 @@ function elevatedRequest(lease: Authorization, elevation: ElevatedAction): Autho
     throw new Error("Desktop elevation is no longer live for this window");
 
   return approval;
+}
+
+function publishActivity(
+  core: GatewayCore,
+  request: AgentToolCall,
+  lease: Authorization,
+  tool: AgentTool,
+  name: string,
+  input: JsonObject,
+) {
+  const activity = automationActivity(request, lease.connection.workerId, tool, name, input);
+
+  if (activity) {
+    activity.reportsCompletion = lease.connection.hello.capabilities.includes(LOCAL_AUTOMATION_COMPLETION_CAPABILITY);
+
+    // Keep only the scope for a full MCP request timeout after admission. Its completion may arrive
+    // after the approval deadline, especially when the worker times out and cancels the call.
+    if (activity.reportsCompletion)
+      lease.activity = { threadId: request.threadId, value: activity, expires: Date.now() + MAX_LEASE_MS };
+    core.hub.publishThread(
+      request.threadId,
+      create(ui.ThreadUpdateSchema, {
+        change: { case: lease.locked ? "lockedDesktopActivity" : "automationActivity", value: activity },
+      }),
+    );
+  }
 }
 
 async function execute(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<AgentToolResult> {
@@ -267,7 +225,18 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       return create(AgentToolResultSchema, { callId: request.callId, content: "allowed" });
     }
 
-    lease.isElevation = elevation?.kind === "request";
+    lease.requiresDesktopConsent = elevation?.kind === "request" || args.name === DESKTOP_BACKGROUND;
+
+    const background = args.name === DESKTOP_BACKGROUND ? desktopBackgroundPrompt(input) : undefined;
+
+    if (
+      background &&
+      (args.tool !== AgentTool.DESKTOP ||
+        lease.connection.hello.host?.os !== "darwin" ||
+        !lease.connection.hello.capabilities.includes(DESKTOP_LOCKED_USE_CAPABILITY))
+    )
+      return refusal(request.callId);
+    lease.locked = background?.input.locked === true;
 
     const check = async () => {
       const mode = await readTurnPermissions(
@@ -276,7 +245,15 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
         request.turnId,
         async () => {
           const current = await activeMode(core, request, lease);
-          await core.agentTools.authorizePreview(workerId, args.tool);
+
+          if (lease.locked) {
+            const grant = await core.agentTools.authorizeLockedUse(lease.connection);
+
+            if (!grant) throw new LockedUseDisabled();
+
+            if (lease.lockedGrant && lease.lockedGrant !== grant) throw new Error("Locked use grant changed");
+            lease.lockedGrant = grant;
+          } else await core.agentTools.authorizePreview(workerId, args.tool);
 
           return current;
         },
@@ -297,8 +274,9 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
     const prompt = elevation?.kind === "request" ? elevation : undefined;
     let grant: DesktopElevation | undefined;
     let remember = false;
+    let approved = false;
     const { userId: owner, runtime } = core[coreState].options;
-    const desktop = prompt ? await runDatabase(runtime, desktopConsentContext(owner, workerId)) : undefined;
+    const desktop = prompt ? await runDatabase(runtime, desktopConsentContext(owner, workerId, automatic)) : undefined;
 
     if (prompt || !automatic) {
       // Elevation IDs are single-use in the store. Other actions get a fresh independent decision ID.
@@ -309,9 +287,13 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
         request,
         {
           permissionId,
-          toolName: prompt ? DESKTOP_ELEVATION_PERMISSION : `${label} · ${args.name}`,
-          input,
-          ...(prompt && desktop && { description: prompt.description, desktop }),
+          ...(background ?? { toolName: `${label} · ${args.name}`, input }),
+          ...(prompt &&
+            desktop && {
+              toolName: DESKTOP_ELEVATION_PERMISSION,
+              description: prompt.description,
+              desktop,
+            }),
         },
         async () => {
           // Only expire an interaction we actually inserted, never a conflicting request.
@@ -319,6 +301,9 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
           await check();
         },
       );
+
+      // An automatic mode never creates an owner decision that survives a downgrade.
+      approved = !approval.automatic || desktopScopeAllowed(approval.scope);
 
       if (prompt) {
         if (!approval.answeredAt) throw new Error("Missing desktop approval time");
@@ -328,7 +313,17 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       }
     }
 
-    if (!(await check()) && !lease.permissionId) throw new Error("Automation now requires permission");
+    if (!(await check()) && !approved) throw new Error("Automation now requires permission");
+
+    if (background) {
+      if (lease.locked) publishActivity(core, request, lease, args.tool, args.name, {});
+      allowed = true;
+
+      return create(AgentToolResultSchema, {
+        callId: request.callId,
+        content: lease.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1",
+      });
+    }
 
     if (grant && grant.expires <= Date.now()) throw new Error("Desktop elevation expired");
 
@@ -340,20 +335,7 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       ensureLive(core, lease);
     }
 
-    const activity = automationActivity(request, workerId, args.tool, args.name, input);
-
-    if (activity) {
-      activity.reportsCompletion = lease.connection.hello.capabilities.includes(LOCAL_AUTOMATION_COMPLETION_CAPABILITY);
-
-      // Keep only the scope for a full MCP request timeout after admission. Its completion may arrive
-      // after the approval deadline, especially when the worker times out and cancels the call.
-      if (activity.reportsCompletion)
-        lease.activity = { threadId: request.threadId, value: activity, expires: Date.now() + MAX_LEASE_MS };
-      core.hub.publishThread(
-        request.threadId,
-        create(ui.ThreadUpdateSchema, { change: { case: "automationActivity", value: activity } }),
-      );
-    }
+    publishActivity(core, request, lease, args.tool, args.name, input);
 
     if (grant) lease.elevation = grant;
 
@@ -364,7 +346,10 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
       callId: request.callId,
       content: grant ? "desktop-elevation-approved-v1" : "allowed",
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof LockedUseDisabled)
+      return create(AgentToolResultSchema, { callId: request.callId, isError: true, content: error.message });
+
     return refusal(request.callId);
   } finally {
     try {
@@ -386,7 +371,7 @@ export function finishLocalAutomation(core: GatewayCore, connection: WorkerConne
   const { threadId, value, expires } = lease.activity;
   delete lease.activity;
 
-  if (expires <= Date.now()) return resetActivity(core, threadId, callId);
+  if (lease.locked || expires <= Date.now()) return resetActivity(core, threadId, callId);
 
   core.hub.publishThread(
     threadId,

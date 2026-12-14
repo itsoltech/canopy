@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { equals } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { ConnectError } from "@connectrpc/connect";
@@ -30,6 +31,9 @@ export function useThreadSnapshot(id: string) {
   const persistence = useThreadPersistence(id);
   const { snapshot, setSnapshot, current, view, loaded, reset } = persistence;
   const repair = useMemo(() => new ThreadWatchRecovery(), [id, client]);
+  const [lockedTurnId, setLockedTurnId] = useState("");
+  const locked = useMemo(() => new LockedDesktopActivity(setLockedTurnId), [id, client]);
+  useEffect(() => () => locked.clear(), [locked]);
   const pageSize = useRef(24);
   const computerAway = useMemo(() => ({ current: false }), [id, client]);
   const [syncStatus, setSyncStatus] = useState<ui.ThreadSyncStatus>();
@@ -64,8 +68,10 @@ export function useThreadSnapshot(id: string) {
           previous && equals(ui.ThreadSyncStatusSchema, previous, status) ? previous : status,
         );
 
+      const previous = current.current;
+
       try {
-        current.current = applyThreadUpdate(current.current, update);
+        current.current = applyThreadUpdate(previous, update);
       } catch (cause) {
         const failure = threadUpdateFailure(cause);
         throw new ConnectError("Thread resynchronization required", failure.code, {
@@ -74,6 +80,7 @@ export function useThreadSnapshot(id: string) {
         });
       }
 
+      locked.apply(current.current, update, previous);
       setSnapshot(current.current);
       mobileSnapshotFinished(sampled);
 
@@ -91,6 +98,8 @@ export function useThreadSnapshot(id: string) {
     },
     `${session?.deviceId}:${id}`,
     (error) => {
+      locked.clear();
+
       const failure = threadWatchFailure(
         error.code,
         error.metadata.get("canopy-sync-reason") ?? "",
@@ -121,12 +130,14 @@ export function useThreadSnapshot(id: string) {
   );
 
   const connection = syncStatus?.reason ? "error" : stream.connection;
+
   useThreadLiveness(id, () => current.current?.syncCursor, connection, stream.retry);
 
   const history = useThreadHistoryPage(id, client?.api, persistence, stream.retry);
 
   return {
     snapshot,
+    locked: { activity: locked, turnId: lockedTurnId, connection },
     view,
     history,
     stream: {
@@ -152,4 +163,17 @@ export function useThreadSnapshot(id: string) {
       setSnapshot(current.current);
     },
   };
+}
+
+export function useLockedTurnId(
+  { activity, turnId, connection }: ReturnType<typeof useThreadSnapshot>["locked"],
+  away: boolean,
+) {
+  const watching = !away && (connection === "live" || connection === "syncing");
+
+  useEffect(() => {
+    if (!watching) activity.clear();
+  }, [activity, watching, turnId]);
+
+  return watching ? turnId : "";
 }

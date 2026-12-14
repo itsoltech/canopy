@@ -120,7 +120,18 @@ export class ThreadPreviewActivity {
     if (previous?.syncCursor && previous.syncCursor.epoch !== snapshot.syncCursor?.epoch) this.clear();
 
     if (change.case === "automationActivityReset") this.#reset(change.value);
-    else if (change.case === "event" && change.value.event?.body.case === "turnFinished")
+    else if (change.case === "lockedDesktopActivity") {
+      // Retire the last unlocked Desktop frame, including a watch still awaiting completion.
+      const use = this.#turns.get(change.value.turnId);
+
+      if (!use || use.workerId !== change.value.workerId) return;
+
+      for (const [id, call] of use.calls) {
+        if (call.activity.tool === AgentTool.DESKTOP) this.#reset(id);
+      }
+
+      if (use.last?.activity.tool === AgentTool.DESKTOP) this.#reset(use.last.activity.id);
+    } else if (change.case === "event" && change.value.event?.body.case === "turnFinished")
       this.#end(change.value.event.turnId);
     else if (change.case === "automationActivity" || change.case === "automationActivityFinished") {
       const activity = change.value;
