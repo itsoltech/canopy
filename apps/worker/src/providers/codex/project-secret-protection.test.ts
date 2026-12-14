@@ -31,10 +31,23 @@ const temp = tempDirs();
 const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
 
-// On Windows, deleting four Codex homes together can exceed Bun's afterAll timeout.
-// Clean up each one after its sessions close. tempDirs still covers early failures.
+// Windows can keep a Codex home busy briefly after shutdown. Wait for each
+// home here so all four don't share Bun's shorter afterAll timeout.
 async function removeWindowsFixture(dir: string) {
-  if (windows) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  if (!windows) return;
+  const deadline = performance.now() + 10_000;
+
+  for (;;) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+
+      return;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EBUSY") || performance.now() >= deadline)
+        throw error;
+      await Bun.sleep(200);
+    }
+  }
 }
 
 if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
