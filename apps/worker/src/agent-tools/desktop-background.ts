@@ -23,7 +23,11 @@ const application = z.object({
   process_instance: desktopWindowIdentity.shape.process_instance,
 });
 
-const inventory = z.object({ apps: z.tuple([application]), complete: z.literal(true).optional() });
+const inventory = z.object({
+  apps: z.array(z.looseObject({ name: z.string().min(1) })),
+  complete: z.boolean().optional(),
+  skipped: z.array(z.unknown()).optional(),
+});
 
 const snapshot = z.object({
   app: z.string(),
@@ -49,6 +53,30 @@ function refused(text: string): CallToolResult {
 }
 
 const changed = () => refused("The session or window changed. Take a new background snapshot.");
+
+function backgroundOwner(result: CallToolResult | undefined, app: string) {
+  const data = inventory.safeParse(nativeData(result, "list-apps")).data;
+
+  if (!data) return { error: "Agent Desktop could not list running apps. Check Agent Desktop on the Mac." };
+
+  if (data.complete === false || data.skipped?.length)
+    return { error: "The list of running apps is incomplete. Ask the owner to check the Mac." };
+
+  // list-apps also returns substring and alias matches. Count names before checking process metadata.
+  const matches = data.apps.filter((candidate) => candidate.name === app);
+
+  if (!matches.length) return { error: "No running app has that exact name. Check the app's display name." };
+
+  if (matches.length > 1) return { error: "Multiple apps have that name. Ask the owner to close the other copies." };
+  const owner = application.safeParse(matches[0]).data;
+
+  if (!owner) return { error: "Canopy could not verify the running app. Ask the owner to check the app." };
+
+  if (excluded.has(owner.bundle_id.toLowerCase()))
+    return { error: "Canopy does not support background access to this app. Ask the owner to complete the task." };
+
+  return { owner };
+}
 
 interface Observation {
   live: () => boolean;
@@ -141,12 +169,11 @@ export class BackgroundDesktop {
 
     if (!active()) return changed();
     const apps = await next({ name: "desktop_list_apps", arguments: { app } }, signal, active);
-    const owner = inventory.safeParse(nativeData(apps, "list-apps")).data?.apps[0];
 
     if (!active()) return changed();
+    const { owner, error } = backgroundOwner(apps, app);
 
-    if (!owner || owner.name !== app || excluded.has(owner.bundle_id.toLowerCase()))
-      return refused("Canopy could not verify one supported running app. Check its exact name.");
+    if (!owner) return refused(error);
 
     const list = await next({ name: "desktop_list_windows", arguments: { app } }, signal, active);
 

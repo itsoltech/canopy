@@ -18,6 +18,7 @@ const app = "Editor";
 const window_id = "w-41";
 const ref_id = "@snap01:e4";
 const owner = { pid: 56, process_instance: "macos-proc-v1:56:41" };
+const application = { ...owner, presentation: "foreground", name: app, bundle_id: "test.editor" };
 const target = { ...owner, app_name: app, id: window_id, title: "Test", accessible: true };
 const observed = { app, window: { id: window_id }, snapshot_id: "snap01", tree: { role: "window" } };
 const snapshot = { app, window_id, action: "snapshot" };
@@ -109,7 +110,7 @@ async function fixture(headed = false) {
       JSON.stringify({ ok: true, command, data }),
     );
 
-  reply("list-apps", { apps: [{ ...owner, presentation: "foreground", name: app, bundle_id: "test.editor" }] });
+  reply("list-apps", { apps: [application] });
   reply("list-windows", [target, { ...target, id: "w-42", pid: 57, title: "Other process" }]);
   reply("snapshot", observed);
   reply("click", {});
@@ -174,6 +175,19 @@ test("a locked Mac uses only the approved app and headless Accessibility even in
 
   try {
     expect((await f.client.listTools()).tools.map((tool) => tool.name)).toContain("desktop_background");
+    f.reply("list-apps", {
+      apps: [
+        { name: "Editor Helper", pid: 57, process_instance: "macos-proc-v1:57:42" },
+        application,
+        {
+          ...application,
+          name: "Editor Beta",
+          pid: 58,
+          process_instance: "macos-proc-v1:58:43",
+          bundle_id: "test.beta",
+        },
+      ],
+    });
     expect(await f.run({ app, action: "windows" })).toMatchObject({
       structuredContent: { windows: [{ window_id, title: "Test" }] },
     });
@@ -199,6 +213,38 @@ test("a locked Mac uses only the approved app and headless Accessibility even in
       { ...snapshot, locked: true },
       { app, window_id, ref_id, action: "set_value", locked: true, controlRole: "textfield" },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("locked desktop stops before listing windows if the exact app is ambiguous or unverified", async () => {
+  const f = await fixture();
+
+  try {
+    const windows = { app, action: "windows" };
+    const other = { name: app, pid: 57, process_instance: "macos-proc-v1:57:42" };
+
+    const cases = [
+      [{ apps: [{ ...application, name: "Editor Beta" }] }, "exact name"],
+      [{ apps: [application, other] }, "Multiple apps"],
+      [{ apps: [application], complete: false }, "incomplete"],
+      [{ apps: [application], skipped: [{ field: "pid" }] }, "incomplete"],
+      [{ apps: [application, {}] }, "could not list"],
+      [{ apps: [other] }, "verify"],
+      [{ apps: [{ ...application, presentation: "background" }] }, "verify"],
+      [{ apps: [{ ...application, bundle_id: "com.apple.Terminal" }] }, "support"],
+    ] as const;
+
+    for (const [inventory, reason] of cases) {
+      f.reply("list-apps", inventory);
+      expect(await f.run(windows)).toMatchObject({
+        isError: true,
+        content: [{ type: "text", text: expect.stringContaining(reason) }],
+      });
+    }
+
+    expect(f.events().map((event) => event.name)).toEqual(Array(cases.length).fill("desktop_list_apps"));
   } finally {
     await f.close();
   }

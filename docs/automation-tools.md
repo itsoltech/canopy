@@ -12,6 +12,7 @@ skalują się razem ze strzałką.
 
 Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
 obejmuje eksperymentalną obsługę otwartych aplikacji przez Accessibility.
+Procesy pomocnicze o podobnych nazwach nie blokują już wyboru aplikacji.
 Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje
 tryb uprawnień tury. Wątek pokazuje trwającą pracę przy blokadzie.
 Canopy nie odblokowuje Maca. Dostęp przy blokadzie zależy od systemu i aplikacji.
@@ -397,7 +398,10 @@ i blokują kolejne takie operacje. Nie cofają już wysłanej czynności.
 | `set_value` | `app`, `window_id`, `ref_id`, `value` | Ustawia wartość kontrolki, jeśli aplikacja to obsługuje. |
 
 Worker wymaga jednej działającej aplikacji o dokładnej nazwie i zwykłych
-oknach. Sprawdza identyfikator pakietu, PID, instancję procesu, okno i źródło
+oknach. Agent Desktop może też zwrócić aplikacje, których nazwa zawiera podany
+tekst. Worker pomija takie częściowe dopasowania. Jeśli lista jest niepełna
+lub kilka aplikacji ma tę samą dokładną nazwę, worker zgłasza przyczynę
+i nie pobiera okien. Sprawdza identyfikator pakietu, PID, instancję procesu, okno i źródło
 referencji z ostatniego odczytu. Do kolejnej akcji potrzeba nowego odczytu.
 Wykluczone są m.in. okno logowania, ustawienia systemu, systemowe aplikacje
 do zarządzania hasłami, Terminal i Canopy Desktop. Nie używaj tego trybu
