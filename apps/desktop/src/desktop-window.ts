@@ -3,7 +3,6 @@ import { join } from "node:path";
 import type { QuitGuard } from "./quit-guard.ts";
 import { attachWindowChrome } from "./window-chrome.ts";
 import { applyWindowAppearance, windowAppearance, windowColors } from "./window-appearance.ts";
-import { trackAppRoutes } from "./app-route-ipc.ts";
 import type { AppRoutes } from "./app-routes.ts";
 import type { WindowPlacement } from "./window-state.ts";
 import { attachContextMenu } from "./context-menu.ts";
@@ -98,7 +97,7 @@ export function createDesktopWindow(options: WindowOptions) {
 
   options.quitGuard.attach(target);
   attachWorkspaceClose(target);
-  trackAppRoutes(target, options.appRoutes);
+  options.appRoutes.track(target.webContents);
   attachWindowChrome(target);
   trackFileDownloads(target.webContents, options.webUrl);
   const trusted = () => [options.setupOrigin(), options.webUrl()];

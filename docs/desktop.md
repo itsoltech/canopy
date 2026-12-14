@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-14, kod źródłowy). Po otwarciu strony logowania w przeglądarce
+Desktop nadal odbiera [powrót OAuth](connectors.md#stały-redirect-oauth)
+i przekazuje go do Connectors, także gdy lista kont jest już otwarta.
+
 Status (2026-12-14, kod źródłowy). Podczas [pakowania Desktopu](#limity-rozmiaru-pakietu)
 SvelteKit pomija w `canopy-web.js` komponenty stron Automations i Scheduled tasks
 oraz ich wspólny układ.
@@ -322,7 +326,7 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    (kontrolera: przetrwa restart gatewaya i zmianę trybu, nie przetrwa restartu aplikacji),
    zamiast w cookie Electrona. Gateway sprawdza jednorazowy state, właściciela,
    konto i TTL. Strona wyniku próbuje `canopy://connectors`; ten stały link
-   pokazuje aplikację i otwiera ustawienia konektorów bez parametrów dostawcy.
+   pokazuje aplikację i otwiera Connectors bez parametrów dostawcy.
    Powrót `canopy://oauth/callback` kończy logowanie przez ten sam proces BFF;
    otwarty dialog tego konta zamyka się po sukcesie. Ponowne wklejenie kodu
    potwierdza zakończenie bez drugiej wymiany. Restart procesu nadal unieważnia
@@ -542,6 +546,11 @@ Root layout używa `goto`, więc nakładka Settings zachowuje stronę pod spodem
 przeładowania dokumentu. Żądanie czeka na `canopy:routes-ready` po zamontowaniu
 aplikacji; ekran startowy bez działającej aplikacji ignoruje skrót.
 `canopy://connectors` i powroty OAuth otwierają `/connectors` przez tę samą nawigację SPA.
+Electron zgłasza `did-start-navigation` przed `will-navigate`. Desktop wstrzymuje
+wysyłkę trasy na czas nawigacji głównej ramki. Po zmianie dokumentu (`did-navigate`)
+czeka na nowe `canopy:routes-ready`. Gdy przekazuje adres dostawcy OAuth do
+przeglądarki systemowej i anuluje nawigację, po `did-stop-loading` może od razu
+przekazać trasę do dotychczasowego dokumentu.
 „Change desktop mode…” w menu i trayu nie ma skrótu; dotychczasowy bridge
 `openSettings()` (`canopy:settings`) nadal otwiera osobny wybór trybu `/desktop?settings=1`.
 Każde wywołanie jest sprawdzane względem nadawcy i originu; obcy web nie może
