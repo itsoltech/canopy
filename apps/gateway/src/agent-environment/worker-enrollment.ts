@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore, InstanceStore } from "../store/index.ts";
 import type { EnrollmentRow } from "../store/worker-enrollments.ts";
+import { enrollmentPoolProfile, poolWorkerConfig } from "../store/worker-pool-config.ts";
 import { enrollTags } from "./enrollment.ts";
 
 /**
@@ -35,29 +36,39 @@ export function redeemEnrollment(tokenHash: string, host: HostInfo) {
 
         if (!eligible.length) return undefined;
 
+        const poolKey = yield* enrollmentPoolProfile(sql, row.id, row.owner_user_id);
+        const pool = poolKey !== undefined;
+
+        if (pool && !(yield* poolWorkerConfig(sql, row.owner_user_id, poolKey)).profiles.length) return undefined;
+
         const { workerId, credential } = yield* GatewayStore.use((s) =>
           s.addWorker({ name: row.name, ownerUserId: row.owner_user_id }),
         );
 
         yield* sql`UPDATE workers SET os = ${host.os}, arch = ${host.arch}, capabilities = ${JSON.stringify({ hostname: host.hostname })} WHERE id = ${workerId}`;
-        yield* enrollTags(sql, row.owner_user_id, workerId, row.tags);
+
+        if (!pool) yield* enrollTags(sql, row.owner_user_id, workerId, row.tags);
         yield* GatewayStore.use((s) =>
           s.setWorkerConfig(
             workerId,
-            {
-              claude: { enabled: true },
-              codex: { enabled: true },
-              grok: { enabled: true },
-              antigravity: { enabled: true },
-            },
+            pool
+              ? {}
+              : {
+                  claude: { enabled: true },
+                  codex: { enabled: true },
+                  grok: { enabled: true },
+                  antigravity: { enabled: true },
+                },
             row.owner_user_id,
           ),
         );
-        yield* InstanceStore.use((s) => s.sync(row.owner_user_id, [workerId]));
 
         const updated =
           yield* sql<EnrollmentRow>`UPDATE worker_enrollments SET used_at = ${wallTime(sql)}, worker_id = ${workerId}
           WHERE id = ${row.id} RETURNING id, name, expires_at, used_at, revoked_at, worker_id`;
+
+        // The redemption trigger binds the lease to this worker before the first profile sync.
+        yield* InstanceStore.use((s) => s.sync(row.owner_user_id, [workerId]));
 
         yield* sql`INSERT INTO audit_log (id, actor_user_id, action, target_type, target_id)
           VALUES (${Bun.randomUUIDv7()}, ${row.owner_user_id}, 'worker.enroll', 'worker', ${workerId})`;

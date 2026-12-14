@@ -3,13 +3,30 @@ import type { SqlClient } from "effect/sql";
 import { databaseNow, isSqlite } from "@canopy/db/sql-dialect";
 
 type Blocker = {
-  kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel";
+  kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel" | "worker_pool";
   id: string;
-  reason: "active_work" | "worker_unavailable" | "leased" | "unfinished_move" | "commands_pending";
+  reason:
+    | "active_work"
+    | "worker_unavailable"
+    | "leased"
+    | "unfinished_move"
+    | "commands_pending"
+    | "pool_in_use"
+    | "boat_base";
 };
 
 /** A source-side check for known execution state that requires drain or review. */
 export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
+  // Worker credentials travel with history, but the lease that restricts their access stays local.
+  const pools = isSqlite(sql)
+    ? sql`UNION ALL
+        SELECT DISTINCT 'worker_pool',l.pool_id,'pool_in_use' FROM worker_pool_leases l
+          WHERE l.owner_user_id=${owner} AND (l.state NOT IN ('deleted','failed','missing')
+            OR EXISTS (SELECT 1 FROM workers w WHERE w.id=l.worker_id AND w.revoked_at IS NULL))
+        UNION ALL
+        SELECT 'worker_pool',b.pool_id,'boat_base' FROM worker_pool_boat_bases b WHERE b.owner_user_id=${owner}`
+    : sql``;
+
   return sql<Blocker>`
     WITH live_threads AS (
       SELECT id,status,rewind_pending_id,runtime,worker_id,archived_at FROM threads
@@ -73,5 +90,6 @@ export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
     UNION ALL
     SELECT 'connector',c.id,'active_work' FROM connector_executions c
       WHERE c.owner_user_id=${owner} AND c.status='running'
+    ${pools}
     ORDER BY kind,id,reason`;
 }

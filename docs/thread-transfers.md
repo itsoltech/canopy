@@ -1,5 +1,7 @@
 # Przenoszenie wątku na inny worker
 
+Status (2026-12-13, kod źródłowy). [Odzyskiwanie pracy z puli](worker-pool-recovery.md) używa transferu rodzin wątków do osobnych drzew roboczych i dodatkowo porównuje skróty stanu Git przed usunięciem maszyny.
+
 Status (2026-11-28). Wątek z aktywnym konfigurowalnym profilem ACP wymaga workera, na którym działa program i znajduje się jego rozmowa. Podgląd przeniesienia wskazuje tę zależność również wtedy, gdy profilu używa jeden z wątków bocznych. [Profile ACP](configured-acp.md)
 
 Status (2026-11-28): zaimplementowane w web i desktopie dla workerów jednego gatewaya: wątek
@@ -25,9 +27,9 @@ workerze wątek już nie działa.
 
 ## Co przechodzi
 
-- **Historia Canopy** zostaje w PostgreSQL gatewaya; zmienia się tylko miejsce wątku: `worker_id`, `workspace_id`,
-  `cwd`, `worktree_id`, instancja dostawcy (`provider_profile_id`) oraz
-  generacja przypisania (`provider_binding_id`), gdy obie strony obsługują `thread_provider_switch_v1`.
+- **Historia Canopy** zostaje w bazie SQLite gatewaya. Przeniesienie aktualizuje `worker_id`, `workspace_id`,
+  `cwd`, `worktree_id`, instancję dostawcy (`provider_profile_id`) oraz
+  generację przypisania (`provider_binding_id`), gdy obie strony obsługują `thread_provider_switch_v1`.
 - **Sesja harnessu** (`provider_thread_id` zostaje ten sam):
   - Claude: transkrypt `<dom>/projects/<katalog projektu>/<sesja>.jsonl` i katalog `<sesja>/` (subagenci,
     wyniki narzędzi). Katalog projektu zachowuje nazwę od starego folderu: Claude wznawia sesję po id w dowolnym

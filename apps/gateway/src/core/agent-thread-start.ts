@@ -1,3 +1,4 @@
+import { prepareAgentPool, requirePoolOrigin } from "./agent-task-pool.ts";
 import { recordAgentStart } from "../store/agent-thread-start.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -46,6 +47,8 @@ export async function agentStartRequest(
   let provider = args.provider;
 
   if (origin === "linked") {
+    if (args.pool_id || args.git_branch)
+      throw new BusRefusal("Temporary workers are unavailable through linked computers.");
     provider = provider?.trim().toLowerCase();
     explicitLinkedProvider(provider, preferred.harness);
 
@@ -108,27 +111,31 @@ export async function startAgentThread(
   const { actions, options } = core[coreState];
 
   if (threadSandbox(caller)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
-  const placement = await resolveAgentThreadPlacement(core, caller, args);
-  const peer = splitId(placement.workspace.id).node;
 
-  const access = () =>
-    actions.run(
-      AgentBusStore.use((s) =>
-        s.spawnPermission(source, caller, args.permission_mode, peer ? null : placement.worker.id),
-      ),
-    );
-
-  const replay = async () => {
-    const saved = await actions.run(AgentBusStore.use((s) => s.storedCall(source.callId)));
-
-    if (!saved) return undefined;
-
-    if (saved.source_thread_id === caller.id && saved.tool === "start_thread" && saved.status === "completed")
-      return saved.result ?? {};
-    throw new BusRefusal("This tool call has already ended.");
-  };
+  if (args.git_branch && !args.pool_id) throw new BusRefusal("Use git_branch only with an SSH pool_id.");
 
   try {
+    const pool = args.pool_id ? await prepareAgentPool(core, source, caller, args, args.pool_id) : undefined;
+    const placement = pool?.placement ?? (await resolveAgentThreadPlacement(core, caller, args));
+    const peer = splitId(placement.workspace.id).node;
+
+    const access = () =>
+      actions.run(
+        AgentBusStore.use((s) =>
+          s.spawnPermission(source, caller, args.permission_mode, peer ? null : placement.worker.id),
+        ),
+      );
+
+    const replay = async () => {
+      const saved = await actions.run(AgentBusStore.use((s) => s.storedCall(source.callId)));
+
+      if (!saved) return undefined;
+
+      if (saved.source_thread_id === caller.id && saved.tool === "start_thread" && saved.status === "completed")
+        return saved.result ?? {};
+      throw new BusRefusal("This tool call has already ended.");
+    };
+
     return await withTurnPermissionMutation(options.runtime, caller.id, async () => {
       if (peer) {
         const previous = await replay();
@@ -147,6 +154,11 @@ export async function startAgentThread(
         if (current.memory_audience || current.remote_parent_ref || current.depth)
           throw new BusRefusal("Only a main thread can start an independent thread.");
 
+        if (pool) {
+          await requirePoolOrigin(core, source, caller, current);
+          await core.workerPools.verifyTask(source.callId, placement.worker.id, pool.actor);
+        }
+
         if (threadSandbox(current)) throw new BusRefusal(SANDBOX_DERIVATION_UNAVAILABLE);
 
         return permission;
@@ -159,7 +171,9 @@ export async function startAgentThread(
 
       const request = await agentStartRequest(
         core,
-        args,
+        pool
+          ? { ...args, provider: pool.provider, workspace_mode: "checkout", ...(pool.model && { model: pool.model }) }
+          : args,
         placement,
         preferred,
         permissionModeOf(permission.permissionMode),

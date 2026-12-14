@@ -23,6 +23,7 @@ import { useDateTime } from "./display";
 import { useOverview } from "../../state/overview";
 import { SettingsSkeletonGroups } from "./SettingsSkeleton";
 import { useWorkerPresence } from "../computers/presence";
+import { ManagePoolsButton } from "../worker-pools/WorkerPoolSheet";
 
 import { createSettingsViewState, useRevealSettingsView } from "./SettingsScroll";
 
@@ -101,6 +102,7 @@ export function WorkerSettings() {
               <>
                 <SettingsActions>
                   <Button variant="ghost" title="Open app updates" onPress={() => openSettingsSection("app-updates")} />
+                  <ManagePoolsButton />
                   <Button variant="primary" title="Add worker" disabled={!data} onPress={() => setAdding(true)} />
                 </SettingsActions>
                 <RegisteredWorkers groups={groups} data={data} resource={resource} expansion={expansion} />

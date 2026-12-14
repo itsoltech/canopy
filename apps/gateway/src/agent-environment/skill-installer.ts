@@ -3,7 +3,7 @@ import type { ui } from "@canopy/contracts";
 import { isUuid } from "@canopy/domain/humanize";
 import { SKILL_INSTALLER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { validateSkillFiles } from "@canopy/domain/skill-artifact";
-import { coreRun } from "../core/core-broadcast.ts";
+import { acceptsEnvironment } from "./database.ts";
 import type { GatewayCore } from "../core/core.ts";
 
 const actions = new Set(["start", "read", "write", "cancel", "collect", "close"]);
@@ -13,7 +13,7 @@ export async function runSkillInstaller(core: GatewayCore, request: ui.RunSkillI
   const { workerId, installer } = request;
   const owner = core.environment.options.userId;
 
-  if (!isUuid(workerId) || !(await coreRun(core, (store) => store.ownsWorker(workerId, owner))))
+  if (!isUuid(workerId) || !(await core.environment.db.run(acceptsEnvironment(owner, workerId))))
     throw new ConnectError("Computer not found. Choose one of your computers.", Code.NotFound);
 
   if (!installer || !isUuid(installer.sessionId) || !actions.has(installer.action))

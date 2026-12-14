@@ -1,3 +1,5 @@
+import { poolGitStore } from "./pool-git.ts";
+import { poolCredentialsStore } from "./pool-credentials.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { threadLifecycle, type ThreadLifecycle } from "./thread-lifecycle.ts";
@@ -49,6 +51,8 @@ export class GatewayStore extends Context.Service<
     ReturnType<typeof projectSecretsStore> &
     ReturnType<typeof projectSecretLeasesStore> &
     ReturnType<typeof projectLoginLeasesStore> &
+    ReturnType<typeof poolCredentialsStore> &
+    ReturnType<typeof poolGitStore> &
     WorkerStore &
     WorkerConfigStore &
     ProjectStore &
@@ -83,6 +87,8 @@ export class GatewayStore extends Context.Service<
             "threads.lifecycle",
             threadLifecycle(sql, hooks, (input) => store.enqueueCommand(input)),
           ),
+          ...queryMethods("secrets.store", poolCredentialsStore(sql, secretsKey)),
+          ...queryMethods("secrets.store", poolGitStore(sql, secretsKey)),
           ...queryMethods("workers.store", workerStore(sql)),
           ...queryMethods("settings.store", workerConfigStore(sql, secretsKey)),
           ...queryMethods("projects.store", projectStore(sql, hooks.config)),

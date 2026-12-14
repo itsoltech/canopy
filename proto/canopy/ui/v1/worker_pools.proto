@@ -1,0 +1,179 @@
+syntax = "proto3";
+package canopy.ui.v1;
+
+message WorkerPool {
+  string id = 1;
+  string name = 2;
+  string driver = 3;
+  string image = 4;
+  uint32 cpus = 5;
+  uint32 memory_mb = 6;
+  string size = 7;
+  uint32 ttl_minutes = 8;
+  string provider = 9;
+  string profile_id = 10;
+  double hourly_usd = 11;
+  repeated string project_ids = 12;
+  WorkerPoolPolicy policy = 13;
+  double spent_usd = 14;
+  bool run_setup = 15;
+  bool allow_automation = 16;
+  bool managed = 17;
+  string infrastructure = 18;
+  string revision = 19;
+  // gateway (also legacy empty), worker, ssh or tls. Target is a worker ID or public endpoint.
+  string docker_host = 20;
+  string docker_target = 21;
+}
+message WorkerPoolPolicy {
+  string pool_id = 1;
+  uint32 max_running = 2;
+  uint32 min_ready = 3;
+  uint32 idle_minutes = 4;
+  uint32 retention_days = 5;
+  double monthly_usd = 6;
+  bool enabled = 7;
+  // suspend or ephemeral
+  string lifecycle = 8;
+  string revision = 9;
+  PoolAutomation automation = 10;
+}
+message PoolAutomation {
+  // copy or ssh. SSH can only use the project's pinned repository.
+  string source = 1;
+  // off, ask or automatic
+  string bot_approval = 2;
+  bool all_bots = 3;
+  repeated string bot_ids = 4;
+  bool allow_agents = 5;
+  repeated string branches = 6;
+  double max_task_usd = 7;
+  // Issued by the gateway. Echo when editing this grant.
+  string grant_id = 8;
+}
+message PoolBot {
+  string id = 1;
+  string name = 2;
+}
+message WorkerPoolLease {
+  string id = 1;
+  string pool_id = 2;
+  string project_id = 3;
+  string source_workspace_id = 4;
+  string worker_id = 5;
+  string workspace_id = 6;
+  // queued, creating, warming, warm, enrolling, copying, ready, stopping, stopped,
+  // starting, recovering, deleting, deleted, failed, missing
+  string state = 7;
+  string error = 8;
+  string revision = 9;
+  bool include_changes = 10;
+  int64 created_ms = 11;
+  int64 updated_ms = 12;
+  double cost_usd = 13;
+  int64 expires_ms = 14;
+  bool trial = 15;
+  string git_head = 16;
+  string automation_kind = 17;
+  string automation_id = 18;
+  string git_branch = 19;
+  double max_task_usd = 20;
+}
+message WorkerPoolsSnapshot {
+  repeated WorkerPool pools = 1;
+  repeated WorkerPoolLease leases = 2;
+  repeated PoolProfile profiles = 3;
+  repeated string adapters = 4;
+  bool automation_supported = 5;
+  repeated PoolBot automation_bots = 6;
+  bool docker_hosts_supported = 7;
+  repeated PoolDockerWorker docker_workers = 8;
+  bool docker_remote_unavailable = 9;
+}
+message PoolDockerWorker {
+  string id = 1;
+  string name = 2;
+  bool online = 3;
+}
+message PreviewPoolWorkspaceRequest {
+  string source_workspace_id = 1;
+  bool include_changes = 2;
+}
+message PoolWorkspacePreview {
+  string revision = 1;
+  string branch = 2;
+  uint32 changed_files = 3;
+  uint32 untracked_files = 4;
+  repeated string excluded = 5;
+  string head = 6;
+}
+message RequestPoolWorkerRequest {
+  string pool_id = 1;
+  string project_id = 2;
+  string source_workspace_id = 3;
+  bool include_changes = 4;
+  string revision = 5;
+  string client_request_id = 6;
+  // Required for managed pools. Binds consent to the displayed configuration.
+  string pool_revision = 7;
+  // Empty selects a local snapshot. Otherwise revision must match the verified remote checkout.
+  string git_head = 8;
+}
+message ManagePoolWorkerRequest {
+  string id = 1;
+  // stop, resume, delete, cancel
+  string action = 2;
+}
+
+message PoolProfile {
+  string provider = 1;
+  string profile_id = 2;
+  string label = 3;
+}
+message PoolReference {
+  string pool_id = 1;
+  string revision = 2;
+}
+message PoolConfiguration {
+  WorkerPool pool = 1;
+  string infrastructure = 2;
+  string gateway_url = 3;
+  string fingerprint = 4;
+  map<string, string> settings = 5;
+  // Write only. Omitted values remain unchanged. An empty value removes an optional credential.
+  map<string, string> credentials = 6;
+  repeated string stored_credentials = 7;
+  // Empty only on create. Updates require the last observed revision.
+  string revision = 8;
+}
+message PoolCheckResult {
+  string message = 1;
+}
+message TestPoolWorkerRequest {
+  string pool_id = 1;
+  string revision = 2;
+  string client_request_id = 3;
+  bool confirmed = 4;
+}
+
+message PoolGitRequest {
+  string project_id = 1;
+  // get, generate, probe, save, check, rotate, delete
+  string action = 2;
+  string revision = 3;
+  string url = 4;
+  string branch = 5;
+  string fingerprint = 6;
+}
+
+message PoolGitSettings {
+  string project_id = 1;
+  string public_key = 2;
+  string revision = 3;
+  string url = 4;
+  string branch = 5;
+  string fingerprint = 6;
+  // Only after a successful authenticated check or save.
+  string head = 7;
+  string checkout_revision = 8;
+}

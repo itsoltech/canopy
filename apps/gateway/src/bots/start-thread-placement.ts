@@ -2,10 +2,16 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import { Predicate } from "effect";
+import { isUuid } from "../store/uuid.ts";
+import { requireTaskPool } from "../task-pools.ts";
+import { approvalPrompt } from "./policy.ts";
+import { forwardingApproval } from "./forwarding.ts";
+import { poolApprovalMode } from "./task-pools.ts";
+import { requiredString } from "./json.ts";
 import { Invalid } from "../store/errors.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "./project-scope.ts";
 import type { BotPlatformHost } from "./ports.ts";
-import type { BotTurn, StoredCall } from "./types.ts";
+import type { BotTurn, PreparedBotTool, StoredCall } from "./types.ts";
 
 /** A workspace ID binds the request to its project and worker across approval and execution. */
 export async function resolveBotThreadPlacement(
@@ -13,13 +19,58 @@ export async function resolveBotThreadPlacement(
   turn: BotTurn,
   call: StoredCall,
   scope: readonly string[] | undefined,
-) {
+): Promise<StoredCall & { pool?: ReturnType<typeof requireTaskPool> }> {
   if (call.tool.name !== "start_thread") return call;
   const projectId = call.arguments["project_id"];
   const workspaceId = call.arguments["workspace_id"];
 
   if (!Predicate.isString(workspaceId) || !isEntityId(workspaceId))
     throw new Invalid("Use a workspace ID from list_projects for the intended project and worker.");
+
+  if (call.arguments["git_branch"] !== undefined && call.arguments["pool_id"] === undefined)
+    throw new Invalid("Use git_branch only with an SSH worker pool.");
+
+  if (call.arguments["pool_id"] !== undefined) {
+    if (
+      !Predicate.isString(projectId) ||
+      !isUuid(projectId) ||
+      !isUuid(workspaceId) ||
+      !projectInBotScope(scope, projectId)
+    )
+      throw new Invalid("Choose an accessible local project and source workspace from list_projects.");
+    const args = call.arguments;
+
+    if (["workspace_mode", "base_ref", "parent_thread_id", "model", "effort"].some((k) => args[k] !== undefined))
+      throw new Invalid("With pool_id, omit other placement and model settings.");
+    const pools = await host.automationPools(turn);
+    const pool = requireTaskPool(pools, projectId, requiredString(args, "pool_id", 200));
+
+    if (pool.grantId !== (call.tool.poolGrant?.id ?? "") || pool.pool_id !== args["pool_id"])
+      throw new Invalid("The pool settings changed. Choose a pool again.");
+
+    if (pool.source === "ssh") {
+      const branch = call.tool.poolGrant?.branch;
+
+      if (
+        !branch ||
+        !pool.branches.includes(branch) ||
+        (args["git_branch"] !== undefined && args["git_branch"] !== branch)
+      )
+        throw new Invalid("Choose a git_branch from the pool’s branches in list_projects.");
+    } else if (args["git_branch"] !== undefined) throw new Invalid("Use git_branch only with an SSH worker pool.");
+
+    if (pool.provider !== args["provider"] || pool.provider_instance !== args["provider_instance"])
+      throw new Invalid("Copy the pool’s provider and provider_instance from list_projects.");
+
+    const project = (await host.overview()).projects.find(
+      (p) => p.id === projectId && p.kind === "project" && !p.archivedAt,
+    );
+
+    if (!project?.workspaces.some((w) => w.id === workspaceId))
+      throw new Invalid("Choose a workspace in this project.");
+
+    return { ...call, pool };
+  }
 
   if (projectId !== "scratch") {
     if (!Predicate.isString(projectId) || !isEntityId(projectId))
@@ -54,4 +105,41 @@ async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: Stored
     ui.GetOverviewResponseSchema,
     await host.linkedAgents.peer(workspaceId),
   );
+}
+
+export async function prepareBotPool(
+  host: BotPlatformHost,
+  turn: BotTurn,
+  call: StoredCall,
+  pool: ReturnType<typeof requireTaskPool>,
+  phrase: string,
+  ids: readonly string[],
+): Promise<PreparedBotTool> {
+  const mode = poolApprovalMode(pool.bot_approval, call.arguments);
+
+  if (mode !== "legacy" && mode !== "ask" && mode !== "automatic")
+    throw new Invalid("This pool is unavailable. Choose a pool from list_projects.");
+
+  const source =
+    pool.source === "ssh" ? `Project repository via SSH · ${call.tool.poolGrant?.branch}` : "Committed files only";
+
+  const limit = (usd: number) => (usd ? `$${usd}` : "No limit");
+
+  const details = {
+    pool: `${pool.name} (${pool.pool_id})`,
+    source,
+    estimated_rate: `$${pool.hourly_usd} per hour · ${pool.ttl_minutes} min per run`,
+    task_limit: limit(pool.max_task_usd),
+    monthly_pool_limit: limit(pool.monthly_usd),
+    provider: `${pool.provider}/${pool.provider_instance}`,
+    project_id: requiredString(call.arguments, "project_id"),
+    workspace_id: requiredString(call.arguments, "workspace_id"),
+    ...(call.arguments["title"] && { title: call.arguments["title"] }),
+    prompt: requiredString(call.arguments, "prompt"),
+  };
+
+  const prompt = approvalPrompt(call.tool, details, phrase);
+  const files = await forwardingApproval(host, turn, ids, prompt);
+
+  return { prompt: files?.prompt ?? prompt, statusPhrase: phrase, ...(mode !== "legacy" && { poolApproval: mode }) };
 }

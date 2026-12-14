@@ -13,6 +13,8 @@ export interface CopyEnds {
   sourceRef: string;
   targetRef: string;
   projectRef: string;
+  /** Internal only. Both ends of a provisioned workspace belong to this gateway. */
+  poolRevision?: string;
 }
 
 export type SourceCall = (
@@ -67,7 +69,7 @@ export function targetCall(core: GatewayCore, ends: CopyEnds, signal: AbortSigna
       workerId: ends.targetRef,
       projectId,
       sourceRef:
-        !splitId(ends.sourceRef).node && core.computers
+        !ends.poolRevision && !splitId(ends.sourceRef).node && core.computers
           ? qualifyId(ends.sourceRef, core.computers.hello().nodeId)
           : ends.sourceRef,
       operation,
@@ -75,7 +77,7 @@ export function targetCall(core: GatewayCore, ends: CopyEnds, signal: AbortSigna
 
     abort.throwIfAborted();
 
-    if (!node) return copyTarget(core, call);
+    if (!node) return copyTarget(core, call, ends.poolRevision);
     const home = await peerOf(core, node);
 
     const result = await single<ui.WorkspaceCopyTargetResponse>(

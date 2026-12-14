@@ -130,6 +130,11 @@ appear only as the literal name used by an external tool).
 | push relay | the service that sends mobile push notifications from a gateway | proxy, tunnel |
 | voice mode | a live call with a Codex agent or bot using the microphone | audio mode, realtime session |
 | worker | the Canopy process that runs agents on a computer | runner, agent host, node |
+| worker pool | a group of workers Canopy can start on demand with the same setup and limits | fleet, cluster, provisioner |
+| Docker host | where the Docker engine runs a pool’s containers | daemon, node |
+| deploy key | an SSH key that lets the gateway read a project’s Git repository | worker key, login key |
+| Check connection | verify access to the infrastructure without starting a worker | probe, dry run |
+| Test worker | start a worker without a project, check its connection and profile, then delete it | smoke test, test provisioning |
 | physical input | permission for Agent Desktop to move the pointer, change window focus and send keystrokes | headed mode, mouse mode |
 | Allow use while locked | permission for Agent Desktop to use supported open apps while a Mac stays locked | unlock access, virtual desktop |
 | computer | a physical machine running Canopy or a worker | machine, host, box, node |

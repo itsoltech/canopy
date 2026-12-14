@@ -192,3 +192,5 @@ export const DISCORD_VOICE_CAPABILITY = "discord_voice_v1";
 
 /** First connection after journal recovery, before this worker process has accepted commands. */
 export const WORKER_COLD_START = "worker_cold_start_v1";
+
+export const DOCKER_POOL_CAPABILITY = "docker_pool_host_v1";

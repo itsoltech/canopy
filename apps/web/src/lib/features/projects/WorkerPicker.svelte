@@ -5,6 +5,9 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { workerChoices } from "@canopy/domain/worker-choices";
   import { workerPresence } from "#lib/features/computers/computers.ts";
+  import RequestDialog from "#lib/features/workers/pools/RequestDialog.svelte";
+  import { supportsPools } from "#lib/features/workers/pools/pools.ts";
+  import Button from "#lib/shared/ui/Button.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import PickerRow from "#lib/shared/ui/PickerRow.svelte";
   import PillButton from "#lib/shared/ui/PillButton.svelte";
@@ -18,18 +21,25 @@
     project,
     value,
     onselect,
+    onfreeze,
+    locked,
     class: className,
     warning,
   }: {
     project: ui.Project;
     value: string | undefined;
-    onselect: (workspace: ui.Workspace) => void;
+    onselect: (workspace: ui.Workspace, includeChanges?: boolean) => void;
+    onfreeze: () => void;
+    locked: boolean;
     class?: ClassValue;
     warning?: string | undefined;
   } = $props();
 
   const overview = useOverview();
   const capabilities = useGatewayCapabilities();
+  let open = $state(false);
+  let requesting = $state(false);
+  const onDemand = $derived(project.kind === "project" && !project.nodeId && supportsPools(capabilities?.methods));
   const computerOf = (worker: ui.Worker) => overview.machine(worker.nodeId) ?? "This computer";
   const presence = (worker: ui.Worker) => workerPresence(worker, overview.computer(worker.nodeId));
   const away = (worker: ui.Worker) => presence(worker).reason;
@@ -66,6 +76,8 @@
 
 <div class={["flex min-w-0 items-center", className]}>
   <SearchPicker
+    bind:open
+    footer={onDemand ? request : undefined}
     label="Choose a worker"
     searchLabel="Search workers"
     placeholder="Search workers…"
@@ -121,3 +133,25 @@
   </SearchPicker>
   {#if reason}<HintIcon label="Worker needs attention" text={reason} warning />{/if}
 </div>
+
+{#snippet request()}
+  <Button
+    icon="bolt"
+    variant="ghost"
+    disabled={locked}
+    class="w-full"
+    onclick={() => {
+      open = false;
+      onfreeze();
+      requesting = true;
+    }}
+  >
+    Request a worker on demand
+  </Button>
+{/snippet}
+
+{#if requesting && onDemand}
+  {#key [project.id, capabilities?.clientPreferencesScope].join("/")}
+    <RequestDialog {project} selected={value} {onselect} onexited={() => (requesting = false)} />
+  {/key}
+{/if}

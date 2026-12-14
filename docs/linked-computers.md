@@ -2412,6 +2412,8 @@ zwykłe operacje.
 
 ## Konsolidacja dodatkowego komputera
 
+Status (2026-12-14, kod źródłowy). Konsolidacja SQLite pozostawia konfigurację [pul workerów](worker-pools.md), klucze Git, przydziały i historię kosztów na źródłowym gatewayu. Otwarty przydział, również zatrzymana maszyna, blokuje import. Ustaw rezerwę na 0, anuluj oczekujące żądania, odbierz wyniki i usuń workery. Jeśli Boat przechowuje wzorzec, usuń odpowiednią pulę na źródle, aby Canopy usunął też wzorzec. Po przeniesieniu skonfiguruj potrzebne pule na serwerze docelowym.
+
 Status (2026-12-06, kod źródłowy). Przy konsolidacji SQLite pełna kopia źródłowego gatewaya zachowuje grupy botów, ich skład i historię, udostępnienia materiałów oraz zlecenia uczestników. Na serwerze docelowym właściciel może utworzyć nową grupę i wybrać jej uczestników. Zasady kontroli odpowiedzi, ustalenia, oczekujące reakcje i rozliczenia dziennego budżetu pozostają przy instalacji, która je zapisała. Osobno importowane pliki właściciela oraz wątki workspace zachowują własne reguły dostępu.
 
 Status (2026-12-01). Konsolidacja SQLite v4 zachowuje identyfikator generacji

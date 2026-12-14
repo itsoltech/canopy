@@ -7,6 +7,7 @@ import "google/protobuf/empty.proto";
 
 package canopy.ui.v1;
 import "canopy/ui/v1/workspace_copy.proto";
+import "canopy/ui/v1/worker_pools.proto";
 import "canopy/ui/v1/thread_transfer.proto";
 
 import "google/protobuf/timestamp.proto";
@@ -38,6 +39,17 @@ import "canopy/ui/v1/memory_reflection.proto";
 import "canopy/ui/v1/project_agent_roles.proto";
 
 service GatewayService {
+  rpc PoolGit(PoolGitRequest) returns (PoolGitSettings);
+  rpc GetPoolConfiguration(PoolReference) returns (PoolConfiguration);
+  rpc SavePoolConfiguration(PoolConfiguration) returns (WorkerPoolsSnapshot);
+  rpc CheckPoolConfiguration(PoolConfiguration) returns (PoolCheckResult);
+  rpc DeletePoolConfiguration(PoolReference) returns (WorkerPoolsSnapshot);
+  rpc TestPoolWorker(TestPoolWorkerRequest) returns (WorkerPoolLease);
+  rpc ListWorkerPools(google.protobuf.Empty) returns (WorkerPoolsSnapshot);
+  rpc SaveWorkerPoolPolicy(WorkerPoolPolicy) returns (WorkerPoolsSnapshot);
+  rpc PreviewPoolWorkspace(PreviewPoolWorkspaceRequest) returns (PoolWorkspacePreview);
+  rpc RequestPoolWorker(RequestPoolWorkerRequest) returns (WorkerPoolLease);
+  rpc ManagePoolWorker(ManagePoolWorkerRequest) returns (WorkerPoolLease);
   rpc GetProjectAgentRoles(GetProjectAgentRolesRequest) returns (GetProjectAgentRolesResponse);
   rpc SaveProjectAgentRole(SaveProjectAgentRoleRequest) returns (ProjectAgentRole);
   rpc ImportProjectAgentRole(ImportProjectAgentRoleRequest) returns (ProjectAgentRole);

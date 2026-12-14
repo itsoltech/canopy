@@ -30,3 +30,17 @@ export function policyByMethod(policy: Record<Methods, RpcPolicy>) {
 export type CustomRoutes<P extends Record<string, RpcPolicy>> = {
   [K in keyof P]: P[K]["routing"] extends "customHome" | "customLocal" ? K : never;
 }[keyof P];
+
+export const poolPolicies = {
+  poolGit: localOnly,
+  getPoolConfiguration: localOnly,
+  savePoolConfiguration: localOnly,
+  checkPoolConfiguration: localOnly,
+  deletePoolConfiguration: localOnly,
+  testPoolWorker: localOnly,
+  listWorkerPools: localOnly,
+  saveWorkerPoolPolicy: localOnly,
+  previewPoolWorkspace: localOnly,
+  requestPoolWorker: localOnly,
+  managePoolWorker: localOnly,
+};
