@@ -18,6 +18,7 @@ import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, Schema } from "effect";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Journal } from "../../journal/index.ts";
 import { bindProjectSecretFilter, projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -29,6 +30,12 @@ import { CodexThreads } from "./threads.ts";
 const temp = tempDirs();
 const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
+
+// On Windows, deleting four Codex homes together can exceed Bun's afterAll timeout.
+// Clean up each one after its sessions close. tempDirs still covers early failures.
+async function removeWindowsFixture(dir: string) {
+  if (windows) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+}
 
 if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
   throw new Error("Set CANOPY_LIVE_CODEX_BIN to the verified Codex executable.");
@@ -443,6 +450,7 @@ for (const mode of ["classic", "code"] as const)
         files.close();
         admitted.resolve();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
     60_000,
@@ -626,6 +634,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
         started.resolve();
         files.close();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
     60_000,
