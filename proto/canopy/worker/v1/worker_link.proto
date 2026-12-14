@@ -134,7 +134,7 @@ message GatewayMessage {
 // codex_voice_v1. Link-scoped signaling only. Never persist SDP or send it in a durable command.
 message CodexVoiceCommand {
   string session_id = 1;
-  string action = 2; // start | heartbeat | stop | discord_start | discord_context
+  string action = 2; // start | heartbeat | stop | question | discord_start | discord_context
   string sdp = 3;
   ThreadSpec thread = 4;
   string bot_id = 5;
@@ -144,14 +144,20 @@ message CodexVoiceCommand {
   string discord_model = 8;
   string discord_prompt = 9;
   string discord_context = 10;
+  // Thread calls only. An empty token clears the outstanding question.
+  string question_token = 11;
+  string question_context = 12;
 }
 
 message CodexVoiceEvent {
   string session_id = 1;
-  string state = 2; // connecting | answer | closed | error | heartbeat | ready (Discord UI only)
+  string state = 2; // connecting | answer | closed | error | heartbeat | question_reply | ready (Discord UI only)
   string sdp = 3;
   string detail = 4;
   string voice = 5; // On answer, the voice set at session creation. Empty leaves selection to the client.
+  // Only a final user transcript for the current thread question.
+  string question_token = 6;
+  string question_reply = 7;
 }
 
 message NetworkRoutes {
@@ -1748,6 +1754,8 @@ message UserMessage {
   string client_id = 40;
   // Wzmianki w tekście wiadomości (zakresy w text), żeby UI pokazało je jako chipy.
   repeated Mention mentions = 140;
+  // Końcowa transkrypcja wypowiedzi użytkownika, niezależna od tury delegowanej przez Codexa.
+  bool voice_transcript = 141;
 }
 
 message AgentMessage {

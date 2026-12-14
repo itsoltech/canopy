@@ -136,7 +136,7 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
 
   if (plan.detect) await step(() => core.github.detection.record(threadId));
 
-  if (ended) core.worktrees.nameBranchAfterTurn(threadId);
+  if (ended) core.worktrees.nameBranchFromConversation(threadId);
 
   if (failures.length) throw failures[0];
 }

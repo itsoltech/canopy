@@ -91,8 +91,13 @@ export class ThreadCommands {
     await this.ctx.ops.prepareThread(threadId);
 
     if (!admitted() || this.ctx.state.rewindingThreads.has(threadId)) return {};
+    const voice = this.ctx.state.voice.thread(threadId);
 
-    return this.ctx.state.turnAdmissions.start(threadId, async (current) => {
+    if (voice && (await voice.startTurn(kind.value, admitted))) return {};
+
+    if (!admitted()) return {};
+
+    return this.ctx.state.turnAdmissions.enqueue(threadId, async (current) => {
       // The gateway outbox retains this unacknowledged command across restarts/reconnects.
       // Provider wake-ups can precede their turn_started event reaching the gateway.
       while (
@@ -361,6 +366,7 @@ export class ThreadCommands {
         true,
       );
     } else if (this.ctx.state.codex.size > 0) {
+      this.ctx.state.voice.thread(threadId)?.expectSteer(kind.value);
       await this.ctx.ops.runCodex(
         Provider.CODEX,
         (threads) => steer(threads.steer(threadId, turnId, inputId, input, { serviceTier })),

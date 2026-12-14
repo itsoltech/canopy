@@ -3,12 +3,28 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
-import { CommandSchema, Provider, type CodexVoiceEvent, type ui } from "@canopy/contracts";
+import {
+  CommandSchema,
+  PermissionMode,
+  Provider,
+  ProviderProfileKind,
+  type CodexVoiceEvent,
+  ui,
+} from "@canopy/contracts";
+import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { tempDir } from "@canopy/testing";
+import { newDays, visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
+import {
+  TimelineEntries,
+  timelineRowKey,
+  timelineRows,
+} from "../../apps/mobile/src/features/threads/timeline-entries.ts";
 import { discordBot, discordChannel, discordMessengerFixture, discordToken } from "./support/discord-messenger.ts";
 import { eventually } from "./support/gateway.ts";
 import { harnessBotsFor } from "./support/harness-bots.ts";
 import { startSqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { followThread } from "./support/thread-watch.ts";
+import { git, sqliteWorktreeFixture } from "./support/worktrees.ts";
 
 const sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=ice-ufrag:voice-offer\r\n";
 
@@ -43,6 +59,24 @@ function messages(snapshot: ui.ThreadSnapshot) {
     return content?.case === "userMessage" || content?.case === "agentMessage"
       ? [[turnId, content.case, content.value.text]]
       : [];
+  });
+}
+
+function mobileTimeline(snapshot: ui.ThreadSnapshot) {
+  const rows = timelineRows(visibleTurns(snapshot), snapshot.items);
+  expect(new Set(rows.map(timelineRowKey)).size).toBe(rows.length);
+  const days = newDays(rows, new TimelineEntries().build(snapshot.items));
+  expect([...days.keys()]).toMatchObject([
+    { item: { content: { case: "userMessage", value: { text: "Check my tasks" } } } },
+  ]);
+
+  return rows.map((row) => {
+    if (!("item" in row)) return row.trigger;
+    const { content } = row.item;
+
+    return content.case === "userMessage" || content.case === "agentMessage"
+      ? [content.case, content.value.text]
+      : content.case;
   });
 }
 
@@ -94,8 +128,22 @@ test("Codex voice keeps native delegations in the thread and stops the same sess
       expect(f.records()).toContainEqual(
         expect.objectContaining({ event: "voice/juniper", session: providerThreadId }),
       );
-      await thread.until((snapshot) => snapshot.turns.some((turn) => turn.status === "completed"));
+      await thread.until(
+        (snapshot) =>
+          snapshot.turns.some((turn) => turn.status === "completed") &&
+          messages(snapshot).at(-1)?.[2] === "One task left",
+      );
       expect(thread.state.turns).toMatchObject([{ trigger: "provider", status: "completed" }]);
+
+      const conversation = [
+        ["userMessage", "Hi"],
+        ["agentMessage", "Hello"],
+        ["userMessage", "Check my tasks"],
+        "provider",
+        ["agentMessage", "One task left"],
+      ];
+
+      expect(mobileTimeline(thread.state)).toEqual(conversation);
 
       const second = await Array.fromAsync(f.gw.api.watchCodexVoice({ threadId, sdp }, { timeoutMs: 3_000 }));
       expect(second).toMatchObject([{ state: "error", sdp: "", detail: "End the other voice call first." }]);
@@ -108,6 +156,9 @@ test("Codex voice keeps native delegations in the thread and stops the same sess
       expect(await eventually(async () => stopped(), Boolean)).toBe(true);
       await thread.until((snapshot) => messages(snapshot).at(-1)?.[2] === "Thank you");
       expect(messages(thread.state)).toEqual([
+        ["", "userMessage", "Hi"],
+        ["", "agentMessage", "Hello"],
+        [thread.state.turns[0]!.id, "userMessage", expect.stringContaining("<realtime_delegation>")],
         ["", "userMessage", "Check my tasks"],
         [thread.state.turns[0]!.id, "agentMessage", "Delegated task result"],
         ["", "agentMessage", "One task left"],
@@ -119,11 +170,246 @@ test("Codex voice keeps native delegations in the thread and stops the same sess
 
       try {
         expect(messages(reopened.state)).toEqual(messages(thread.state));
+        expect(mobileTimeline(reopened.state)).toEqual([...conversation, ["userMessage", "Thank you"]]);
       } finally {
         await reopened.close();
       }
     } finally {
       call.abort();
+      await stream.return?.();
+      await thread.close();
+    }
+  } finally {
+    await f.close();
+  }
+}, 30_000);
+
+test("speech names a new thread and clarifies its Git branch before any delegated turn", async () => {
+  const f = await sqliteWorktreeFixture(tempDir("canopy-voice-naming-"), {
+    codexFixture: new URL("./fixtures/instance-codex.ts", import.meta.url),
+    capabilities: [CODEX_VOICE_CAPABILITY, "provisional_branches", "generate_text"],
+  });
+
+  const call = new AbortController();
+  const api = f.gw.api;
+  const titles: string[] = [];
+  const branches: string[] = [];
+  const handle = f.host.handleCommand.bind(f.host);
+  f.host.handleCommand = async (command) => {
+    if (command.kind.case !== "generateText") return handle(command);
+    const { prompt } = command.kind.value;
+    const branch = prompt.includes("Name a git branch");
+    (branch ? branches : titles).push(prompt);
+    const generatedText = branch ? (branches.length === 1 ? "unclear" : "feat/task-list") : "Task list";
+
+    return { commandId: command.commandId, ok: true, generatedText };
+  };
+
+  try {
+    await api.saveProviderInstance({
+      harness: Provider.CODEX,
+      id: "native",
+      kind: ProviderProfileKind.NATIVE,
+      env: [
+        { name: "PROFILE_PROBE", value: "voice-naming" },
+        { name: "INSTANCE_TRACE", value: join(f.dir, "trace.jsonl") },
+      ],
+      workerIds: [f.workerId],
+    });
+
+    const configured = await eventually(
+      async () =>
+        (await api.getOverview({})).workers.some(
+          (worker) => worker.id === f.workerId && worker.configVersion === worker.appliedVersion,
+        ),
+      Boolean,
+    );
+
+    expect(configured).toBe(true);
+    await f.settings({ branchNaming: ui.BranchNaming.SEMANTIC, startFromRemote: false });
+
+    const { thread } = await api.createThread({
+      projectId: f.project.id,
+      workspaceId: f.workspace.id,
+      provider: Provider.CODEX,
+      workspaceMode: ui.WorkspaceMode.NEW_WORKTREE,
+      baseRef: "main",
+    });
+
+    await f.settled(thread!);
+    expect(thread!.worktree?.provisionalBranch).toBe(true);
+    const threadId = thread!.id;
+    const watch = new AbortController();
+    const live = await followThread(api.watchThread({ threadId }, { signal: watch.signal }), watch);
+
+    const stream = api
+      .watchCodexVoice({ threadId, sdp }, { signal: call.signal, timeoutMs: 15_000 })
+      [Symbol.asyncIterator]();
+
+    try {
+      await answered(stream);
+      await live.until((s) => s.thread?.titleSource === "generated");
+      expect(live.state.thread?.title).toBe("Task list");
+      expect(await eventually(async () => branches[0], Boolean)).toContain("User: Check my tasks");
+      expect(live.state.thread?.worktree?.provisionalBranch).toBe(true);
+      await Bun.write(join(f.dir, "release-voice-detail"), "");
+      await live.until((s) => s.thread?.worktree?.branch === "feat/task-list");
+      expect(live.state.turns).toHaveLength(0);
+      expect(git(thread!.cwd, "branch", "--show-current")).toBe("feat/task-list");
+      expect(titles).toEqual([expect.stringContaining("Check my tasks")]);
+      expect(branches).toHaveLength(2);
+      expect(branches[1]).toContain("User: Check my tasks\n\nUser: Add a task list");
+    } finally {
+      call.abort();
+      await stream.return?.();
+      await live.close();
+    }
+  } finally {
+    await f.close();
+  }
+}, 30_000);
+
+// Start at the durable notification boundary. The gateway chooses between a steer and a queued turn.
+async function pullRequestNotes(f: Awaited<ReturnType<typeof startSqliteInstanceFixture>>, threadId: string) {
+  const pull = crypto.randomUUID();
+  const watch = crypto.randomUUID();
+  const owner = f.gw.userId;
+  await f.query(
+    `INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
+     VALUES (?,?,'repo','org/repo',7,?,strftime('%Y-%m-%dT%H:%M:%f000Z','now'))`,
+    [pull, owner, pull],
+  );
+  await f.query(
+    "INSERT INTO thread_pull_requests(owner_user_id,thread_id,pull_request_id,source,evidence) VALUES (?,?,?,'manual','manual')",
+    [owner, threadId, pull],
+  );
+  await f.query(
+    `INSERT INTO pr_check_watches(id,owner_user_id,thread_id,pull_request_id,notify_on,hops,head_sha)
+     VALUES (?,?,?,?,'["complete"]',1,'abcdef')`,
+    [watch, owner, threadId, pull],
+  );
+
+  return async (reason: "conflict" | "merged") => {
+    const body = {
+      watch_id: watch,
+      pull_request_id: pull,
+      automatic: true,
+      repository: "org/repo",
+      number: 7,
+      url: "https://github.com/org/repo/pull/7",
+      head_sha: "abcdef",
+      head_changed: false,
+      event: "ended",
+      checks: [],
+      omitted: 0,
+      counts: { total: 0, passed: 0, failed: 0, skipped: 0, pending: 0 },
+      reason,
+      watching: reason === "conflict",
+      until: "",
+    };
+
+    await f.query("INSERT INTO pr_check_notes(id,watch_id,thread_id,body,wake,hops) VALUES (?,?,?,?,1,1)", [
+      crypto.randomUUID(),
+      watch,
+      threadId,
+      JSON.stringify(body),
+    ]);
+    await f.gw.core.github.checkWatches.attempt(threadId);
+  };
+}
+
+test("Codex voice delivers PR notes and text follow-ups once during and between delegations", async () => {
+  const f = await startSqliteInstanceFixture();
+  const call = new AbortController();
+
+  try {
+    await f.save(Provider.CODEX, "voice-followups");
+    const { id: threadId, providerThreadId } = await f.thread(Provider.CODEX);
+    const notify = await pullRequestNotes(f, threadId);
+    const watch = new AbortController();
+    const thread = await followThread(f.gw.api.watchThread({ threadId }, { signal: watch.signal }), watch);
+
+    const stream = f.gw.api
+      .watchCodexVoice({ threadId, sdp }, { signal: call.signal, timeoutMs: 20_000 })
+      [Symbol.asyncIterator]();
+
+    const context = () =>
+      f.inputs().flatMap(({ parts }) => parts.flatMap((part) => (part.type === "voice_context" ? [part.text] : [])));
+
+    const methods = () =>
+      f
+        .records()
+        .filter((r) => r.session === providerThreadId)
+        .map((r) => r.event);
+
+    try {
+      await answered(stream);
+      const concurrent = await f.send(threadId, "Review the changelog");
+      await thread.until((s) => s.turns.some((t) => t.trigger === "provider" && t.status === "running"));
+      await f.release("voice-append");
+      await thread.until((s) => s.turns.some((t) => t.id === concurrent.id && t.status === "completed"));
+      const delegated = thread.state.turns.find((t) => t.trigger === "provider")!;
+      expect(delegated.status).toBe("running");
+      expect(f.host.runningTurns()).toEqual([{ threadId, turnId: delegated.id }]);
+      await notify("conflict");
+      await thread.until((s) => s.steers.some((t) => t.status === "delivered" && t.prChecks[0]?.reason === "conflict"));
+      expect(
+        await eventually(
+          async () => context(),
+          (entries) => entries.length >= 2,
+        ),
+      ).toEqual([expect.stringContaining("Review the changelog"), expect.stringContaining("Merge conflicts")]);
+      await f.release("voice-delegation");
+      await thread.until((s) => s.turns.some((t) => t.trigger === "provider" && t.status === "completed"));
+
+      await notify("merged");
+      await thread.until((s) => s.turns.some((t) => t.trigger === "pr_checks" && t.status === "completed"));
+      const request = await f.send(threadId, "Also check the docs");
+      await thread.until((s) => s.turns.some((t) => t.id === request.id && t.status === "completed"));
+
+      const [stored] = await f.query<{ payload: Uint8Array }>(
+        "SELECT payload FROM worker_commands WHERE turn_id=? AND kind='startTurn'",
+        [request.id],
+      );
+
+      const replay = fromBinary(CommandSchema, stored!.payload);
+      expect(await f.host.handleCommand({ ...replay, commandId: crypto.randomUUID() })).toMatchObject({ ok: true });
+      expect(context()).toEqual([
+        expect.stringContaining("Review the changelog"),
+        expect.stringContaining("Merge conflicts"),
+        expect.stringContaining("pull request was merged"),
+        expect.stringContaining("Also check the docs"),
+      ]);
+      expect(methods().filter((method) => method === "thread/realtime/appendText")).toHaveLength(4);
+      expect(methods()).not.toContain("thread/realtime/stop");
+      expect(methods()).not.toContain("turn");
+      expect(f.host.runningTurns()).toEqual([]);
+      expect(messages(thread.state).filter(([id]) => id === request.id)).toEqual([
+        [request.id, "userMessage", "Also check the docs"],
+      ]);
+
+      // Realtime can reject an append. The original turn must survive until native admission.
+      const rejected = await f.send(threadId, "VOICE_REJECT");
+      expect(
+        await eventually(
+          async () => context().at(-1),
+          (value) => value?.endsWith("VOICE_REJECT") === true,
+        ),
+      ).toContain("VOICE_REJECT");
+      expect(methods()).not.toContain("thread/realtime/stop");
+      call.abort();
+      await thread.until((s) => s.turns.some((t) => t.id === rejected.id && t.status === "completed"));
+      expect(methods().filter((method) => method === "turn")).toHaveLength(1);
+      expect(
+        f
+          .inputs()
+          .flatMap((r) => r.parts)
+          .filter((p) => p.type === "text" && p.text === "VOICE_REJECT"),
+      ).toHaveLength(1);
+    } finally {
+      call.abort();
+      await f.release("voice-append");
+      await f.release("voice-delegation");
       await stream.return?.();
       await thread.close();
     }
@@ -447,3 +733,109 @@ test("Discord voice honors existing routes without granting chat access or treat
     await close();
   }
 }, 30_000);
+
+test("spoken answers resume a waiting Codex question without treating other speech as an answer", async () => {
+  const f = await startSqliteInstanceFixture();
+  const call = new AbortController();
+
+  try {
+    await f.save(Provider.CODEX, "voice-questions");
+    const { id: threadId } = await f.thread(Provider.CODEX);
+
+    const stream = f.gw.api
+      .watchCodexVoice({ threadId, sdp }, { signal: call.signal, timeoutMs: 15000 })
+      [Symbol.asyncIterator]();
+
+    try {
+      await answered(stream);
+
+      const reply = await eventually(
+        async () =>
+          f
+            .inputs()
+            .flatMap((input) => input.parts)
+            .find((part) => part.type === "voice_reply"),
+        (part) => !!part,
+      );
+
+      expect(reply?.text).toBe(
+        JSON.stringify({ answers: { format: { answers: ["PNG"] }, title: { answers: ["Poranek"] } } }),
+      );
+
+      const platform = await eventually(
+        async () =>
+          f
+            .inputs()
+            .flatMap((input) => input.parts)
+            .find((part) => part.type === "platform_reply"),
+        (part) => !!part,
+      );
+
+      expect(JSON.parse(platform?.text ?? "{}")).toMatchObject({
+        status: "answered",
+        answers: [{ id: "size", kind: "choice", labels: ["Large"] }],
+      });
+      expect(f.records().some((record) => record.event === "thread/realtime/stop")).toBe(false);
+    } finally {
+      call.abort();
+      await stream.return?.();
+    }
+  } finally {
+    await f.close();
+  }
+}, 30000);
+
+test("voice joins a working thread without resuming it or inheriting a turn permission override", async () => {
+  const f = await startSqliteInstanceFixture();
+  const controller = new AbortController();
+  const watch = new AbortController();
+
+  try {
+    await f.save(Provider.CODEX, "voice-followups");
+    const { id: threadId, permissionMode } = await f.thread(Provider.CODEX);
+    const thread = await followThread(f.gw.api.watchThread({ threadId }, { signal: watch.signal }), watch);
+    const events = () => f.records().map((record) => record.event);
+
+    try {
+      const first = await f.send(threadId, "HOLD:active");
+      await thread.until((s) => s.turns.some((t) => t.id === first.id && t.status === "running"));
+      const prior = events().length;
+
+      const stream = f.gw.api
+        .watchCodexVoice({ threadId, sdp }, { signal: controller.signal, timeoutMs: 10000 })
+        [Symbol.asyncIterator]();
+
+      await answered(stream);
+      controller.abort();
+      await stream.return?.();
+      await thread.until((s) => messages(s).some(([, , text]) => text === "Thank you"));
+      expect(events().slice(prior)).not.toContain("thread/resume");
+      expect(thread.state.turns).toMatchObject([{ id: first.id, status: "running" }]);
+      await f.release("active");
+      await thread.until((s) => s.turns.some((t) => t.id === first.id && t.status === "completed"));
+
+      const second = (
+        await f.gw.api.sendMessage({
+          threadId,
+          text: "HOLD:override",
+          clientRequestId: crypto.randomUUID(),
+          permissionMode: permissionMode === PermissionMode.READ_ONLY ? PermissionMode.ASK : PermissionMode.READ_ONLY,
+        })
+      ).turn!;
+
+      await thread.until((s) => s.turns.some((t) => t.id === second.id && t.status === "running"));
+      const denied = await Array.fromAsync(f.gw.api.watchCodexVoice({ threadId, sdp }, { timeoutMs: 5000 }));
+      expect(denied.map((event) => event.state)).toEqual(["connecting", "error"]);
+      expect(events().filter((event) => event === "thread/realtime/start")).toHaveLength(1);
+      await f.release("override");
+      await thread.until((s) => s.turns.some((t) => t.id === second.id && t.status === "completed"));
+    } finally {
+      controller.abort();
+      await f.release("active");
+      await f.release("override");
+      await thread.close();
+    }
+  } finally {
+    await f.close();
+  }
+}, 30000);

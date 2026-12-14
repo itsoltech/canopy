@@ -15,6 +15,7 @@
     "./composer-connection": "./src/composer-connection.ts",
     "./composer-pending": "./src/composer-pending.ts",
     "./composer-sync": "./src/composer-sync.ts",
+    "./composer-voice": "./src/composer-voice.ts",
     "./config-notice": "./src/config-notice.ts",
     "./connection-recovery": "./src/connection-recovery.ts",
     "./device-view": "./src/device-view.ts",
@@ -44,6 +45,7 @@
     "./thread-warmer": "./src/thread-warmer.ts",
     "./today-plan": "./src/today-plan.ts",
     "./ui-services": "./src/ui-services.ts",
+    "./voice-transcript": "./src/voice-transcript.ts",
     "./work-summary": "./src/work-summary.ts"
   },
   "scripts": {

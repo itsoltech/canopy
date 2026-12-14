@@ -6,7 +6,7 @@ import {
   prepareScheduledWorkspace,
   prepareSpawnWorkspace,
 } from "./automation.ts";
-import { nameBranchAfterTurn, nameBranchLater } from "./branch-naming.ts";
+import { nameBranchFromConversation, nameBranchLater } from "./branch-naming.ts";
 import { reconcileCheckout } from "./checkout-result.ts";
 import { WorktreeCleanupSchedule } from "./cleanup-schedule.ts";
 import { continueThreadInWorktree } from "./continue-thread.ts";
@@ -127,8 +127,8 @@ export class WorktreeService {
     nameBranchLater(this.host, ...args);
   }
 
-  nameBranchAfterTurn(threadId: string) {
-    nameBranchAfterTurn(this.host, threadId);
+  nameBranchFromConversation(threadId: string) {
+    nameBranchFromConversation(this.host, threadId);
   }
 
   nameAutomationBranch(...args: Args<typeof nameAutomationBranch>) {

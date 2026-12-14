@@ -1,5 +1,6 @@
 <script lang="ts">
   import { InteractionKind, Provider, ui } from "@canopy/contracts";
+  import { canStartThreadVoice, voicePermissionProblem } from "@canopy/client-state/composer-voice";
   import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
   import { onMount, tick, untrack, type Snippet } from "svelte";
@@ -251,14 +252,8 @@
       session={voice.session}
       takeStart={() => thread.status === "idle" && newThreadVoice.take(thread.id)}
       disabled={disabled || unavailable || worker?.online === false || permissions.busy}
-      reason={permissions.scope === "message"
-        ? "Voice mode uses thread permissions. Choose a permission mode for this thread first."
-        : undefined}
-      busy={running ||
-        thread.status === "running" ||
-        thread.status === "waiting_input" ||
-        thread.turnStarting ||
-        thread.backgroundTasks > 0}
+      reason={voicePermissionProblem(thread, runningTurn, permissions.scope === "message")}
+      busy={!canStartThreadVoice(thread)}
       class="pointer-coarse:mr-1.5 pointer-coarse:ml-2.5"
     />
   {/if}
@@ -351,7 +346,7 @@
       <MessageComposer
         bind:this={message}
         {thread}
-        voice={{ button: voiceButton, bar: voiceBar }}
+        voice={{ button: voiceButton, bar: voiceBar, session: voice.session }}
         {worker}
         {running}
         {recoveryQueued}

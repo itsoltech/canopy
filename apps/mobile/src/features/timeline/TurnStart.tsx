@@ -11,10 +11,10 @@ import { useClock } from "../settings/display";
  * goal and, for turns without an input (provider wake-up, recovery), what started it. The web shows the turn's
  * time on hover; a phone has no hover, so it stays hidden here too.
  */
-export function TurnStart({ turn, newDay }: { turn: ui.Turn; newDay: boolean }) {
+export function TurnStart({ turn, newDay, voice }: { turn: ui.Turn; newDay: boolean; voice: boolean }) {
   const c = useColors();
   const sky = useTone("sky").text;
-  const label = silentTriggerLabel(turn);
+  const label = voice ? undefined : silentTriggerLabel(turn);
   const at = turn.startedAt ?? turn.queuedAt;
 
   if (!(newDay && at) && !turn.goalId && !label) return null;

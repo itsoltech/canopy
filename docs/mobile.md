@@ -30,9 +30,17 @@ lub po jego wygaśnięciu aplikacja pomija [wycofane powiadomienie dla rodzica](
 także w historii zapisanej na telefonie przez starszą wersję. Anulowane powiadomienie
 nie zasłania już ostatniej aktywności pracującego wątku.
 
-Status gałęzi rozwojowej (2026-12-13). W [trybie głosowym](ui-api.md#tryb-głosowy)
-na iOS i Androidzie fala i poświata reagują na dźwięk mikrofonu i odpowiedzi Codexa.
-Na wąskim ekranie fala zajmuje osobny wiersz nad przyciskami.
+Status (2026-12-14, kod źródłowy). W [trybie głosowym](ui-api.md#tryb-głosowy)
+na iOS i Androidzie przełącznik **Speaker** włącza głośnik telefonu podczas rozmowy
+z Codexem. Wymaga nowego buildu aplikacji z modułem `CanopySpeakerphone`.
+Rozmowę w wątku można zacząć w trakcie pracy Codexa, jeśli uprawnienia tury
+są zgodne z ustawieniami wątku. Rozłączenie nie przerywa tej pracy.
+Transkrypcje wypowiedzi użytkownika i Codexa pojawiają się w kolejności rozmowy
+poza zwijanymi szczegółami pracy agenta.
+Aplikacja wygładza zmiany głośności między próbkami WebRTC. Animacja fal
+mikrofonu i odpowiedzi Codexa działa w rytmie odświeżania ekranu. Po włączeniu
+ograniczenia ruchu pozostają etykiety, czas rozmowy i statyczna poświata.
+Na wąskim ekranie fala i czas rozmowy zajmują wiersz nad przyciskami.
 **Mute** działa już podczas łączenia. Jeśli po otrzymaniu odpowiedzi WebRTC
 wystąpi błąd, **Retry call** rozpoczyna nowe połączenie i zachowuje wyciszenie mikrofonu.
 Aplikacja nie ponawia połączeń samoczynnie.
@@ -85,6 +93,9 @@ Na obu platformach Canopy pyta o zgodę na przesyłanie dźwięku przed pierwsz�
 
 W nowym i otwartym wątku Codexa oraz w prywatnym czacie z botem Codex
 przycisk mikrofonu uruchamia [tryb głosowy](ui-api.md#tryb-głosowy).
+Podczas pracy agenta mikrofon pojawia się obok **Stop**, gdy szkic jest pusty.
+Przy wpisanej wiadomości to miejsce zajmują opcje wysłania jej do trwającej
+tury lub dodania do kolejki.
 Jeśli instancja obsługuje wybór głosu, najpierw otwiera się **Choose voice**.
 W nowym wątku zacznij od pustego szkicu. Przed pierwszą rozmową dla danego parowania
 **Voice conversations with Codex** wyjaśnia, dokąd trafia dźwięk i co pozostaje w historii.
@@ -94,6 +105,12 @@ Dopiero wtedy Canopy prosi o systemowy dostęp do mikrofonu, jeśli jest potrzeb
 **Settings → General → Device → Privacy → Codex voice conversations → Withdraw consent**.
 Przy następnej próbie Canopy zapyta ponownie. Uprawnienie systemowe pozostaje bez zmian.
 Przejście aplikacji w tło kończy połączenie.
+
+Po połączeniu włącz **Speaker**, żeby słyszeć odpowiedzi przez wbudowany głośnik.
+Wyłączenie przełącznika przywraca wyjście wybrane przez system, np. słuchawkę
+telefonu lub podłączone słuchawki. **Mute** nadal steruje tylko mikrofonem.
+Po zakończeniu rozmowy Canopy zwalnia głośnik. Każde nowe połączenie, także przez
+**Retry call**, zaczyna się z domyślnym wyjściem dźwięku.
 
 W ręcznym Preview przeglądarki, pulpitu lub urządzenia wybierz **More controls → Report a bug**,
 oznacz fragmenty obrazu, zasłoń prywatne dane i dodaj notatkę. **Add to draft**

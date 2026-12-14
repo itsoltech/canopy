@@ -1,4 +1,5 @@
 import { AppState, PermissionsAndroid, Platform } from "react-native";
+import { requireOptionalNativeModule, type EventSubscription } from "expo";
 import type { Client } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import type { CodexVoice } from "@canopy/domain/codex-voices";
@@ -6,11 +7,22 @@ import type { MediaStream, MediaStreamTrack, RTCPeerConnection } from "react-nat
 
 export type VoiceTarget = { threadId: string; botId?: never } | { botId: string; threadId?: never };
 
+interface SpeakerState {
+  enabled: boolean;
+  busy?: boolean;
+  failed?: boolean;
+}
+
+const speakerphone = requireOptionalNativeModule<{
+  setEnabled(enabled: boolean): Promise<void>;
+  addListener(event: "onSpeakerLost", listener: () => void): EventSubscription;
+}>("CanopySpeakerphone");
+
 export type VoiceState =
   | { phase: "idle"; error?: string; microphone?: boolean; retry?: { muted: boolean } }
   | { phase: "permission" }
   | { phase: "connecting"; muted: boolean }
-  | { phase: "live"; connectedAt: number; muted: boolean; peer: RTCPeerConnection };
+  | { phase: "live"; connectedAt: number; muted: boolean; peer: RTCPeerConnection; speaker?: SpeakerState };
 
 const interrupted = "Voice mode disconnected. Check your connection and try again.";
 const denied = "Canopy can’t use your microphone. Allow microphone access in Settings and try again.";
@@ -26,6 +38,7 @@ export class VoiceCall {
   #mic?: MediaStreamTrack;
   #timeout?: ReturnType<typeof setTimeout>;
   #subscription?: ReturnType<typeof AppState.addEventListener>;
+  #speakerLoss?: EventSubscription;
   #call?: Extract<VoiceState, { phase: "connecting" | "live" }>;
   #answered = false;
 
@@ -35,6 +48,10 @@ export class VoiceCall {
     if (this.#controller.signal.aborted) return;
     clearTimeout(this.#timeout);
     this.#subscription?.remove();
+    this.#speakerLoss?.remove();
+
+    // Both native modules serialize route changes, including a hangup during a switch.
+    if (this.#call?.phase === "live") void speakerphone?.setEnabled(false).catch(() => {});
     this.#controller.abort();
     this.#mic?.stop();
     this.#peer?.close();
@@ -49,6 +66,29 @@ export class VoiceCall {
     if (!this.#call || !this.#mic || this.#controller.signal.aborted) return;
     this.#call = { ...this.#call, muted: !this.#call.muted };
     this.#mic.enabled = this.#call.phase === "live" && !this.#call.muted;
+    this.update(this.#call);
+  }
+
+  async setSpeaker(enabled: boolean) {
+    if (!speakerphone || this.#controller.signal.aborted || this.#call?.phase !== "live") return;
+    const speaker = this.#call.speaker;
+
+    if (!speaker || speaker.busy || speaker.enabled === enabled) return;
+    const pending = { enabled: speaker.enabled, busy: true };
+    this.#showSpeaker(pending);
+
+    try {
+      await speakerphone.setEnabled(enabled);
+
+      if (this.#call.speaker === pending) this.#showSpeaker({ enabled });
+    } catch {
+      if (this.#call.speaker === pending) this.#showSpeaker({ enabled: speaker.enabled, failed: true });
+    }
+  }
+
+  #showSpeaker(speaker: SpeakerState) {
+    if (this.#controller.signal.aborted || this.#call?.phase !== "live") return;
+    this.#call = { ...this.#call, speaker };
     this.update(this.#call);
   }
 
@@ -170,7 +210,9 @@ export class VoiceCall {
       if (state !== "connected" || this.#call?.phase !== "connecting") return;
       const { muted } = this.#call;
       mic.enabled = !muted;
-      this.#call = { phase: "live", connectedAt: Date.now(), muted, peer };
+      const speaker = speakerphone ? { enabled: false } : undefined;
+      this.#call = { phase: "live", connectedAt: Date.now(), muted, peer, speaker };
+      this.#speakerLoss = speakerphone?.addListener("onSpeakerLost", () => this.#showSpeaker({ enabled: false }));
       this.#watchConnection();
       this.update(this.#call);
     };

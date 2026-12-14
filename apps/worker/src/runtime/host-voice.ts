@@ -6,7 +6,9 @@ import type { HostContext } from "./host-context.ts";
 import { CommandError } from "./host-types.ts";
 import { requireThreadPermission } from "./permission-commands.ts";
 import { requireCurrentProvider } from "./provider-switch.ts";
+import { threadSecretOutputGuard } from "./thread-secrets.ts";
 import { VoiceCall } from "./voice-call.ts";
+import { VoiceThreadInputs } from "./voice-thread-inputs.ts";
 
 interface Session {
   call: VoiceCall;
@@ -15,6 +17,7 @@ interface Session {
   claimed: boolean;
   lease: Timer;
   discord?: DiscordVoice;
+  inputs?: VoiceThreadInputs;
 }
 
 export class HostVoice {
@@ -27,6 +30,12 @@ export class HostVoice {
 
   close() {
     for (const { call } of this.#sessions.values()) call.close();
+  }
+
+  thread(threadId: string) {
+    for (const session of this.#sessions.values()) if (session.target === threadId) return session.inputs;
+
+    return undefined;
   }
 
   bot(sessionId: string, botId: string) {
@@ -48,6 +57,13 @@ export class HostVoice {
 
     if (action === "heartbeat") {
       existing?.lease.refresh();
+
+      return;
+    }
+
+    if (action === "question") {
+      if (existing && !existing.botId && !existing.discord)
+        void existing.call.question(command.questionToken, command.questionContext);
 
       return;
     }
@@ -75,6 +91,7 @@ export class HostVoice {
     const target = thread?.threadId || botId;
 
     if (
+      (thread && botId) ||
       (discord && (thread || !sessionId)) ||
       !target ||
       !sdp ||
@@ -91,10 +108,40 @@ export class HostVoice {
       this.#sessions.delete(sessionId);
     };
 
-    const call = new VoiceCall(sessionId, sdp, send, release, codexVoice(command.voice));
+    const call = new VoiceCall(
+      sessionId,
+      sdp,
+      send,
+      release,
+      codexVoice(command.voice),
+      (questionToken, questionReply) => {
+        if (!thread || ctx.state.link !== link || !this.#sessions.has(sessionId)) return;
+
+        if (threadSecretOutputGuard(thread.threadId).redact(questionReply) !== questionReply) return;
+
+        try {
+          link.send({
+            case: "codexVoice",
+            value: { sessionId, state: "question_reply", questionToken, questionReply },
+          });
+        } catch {
+          // The gateway drops pending voice answers with the link.
+        }
+      },
+    );
+
     const lease = setTimeout(() => call.close(true), 15000);
     const channel = discord ? new DiscordVoice() : undefined;
-    this.#sessions.set(sessionId, { call, target, botId, claimed: false, lease, ...(channel && { discord: channel }) });
+    const inputs = thread && new VoiceThreadInputs(ctx, thread, call);
+    this.#sessions.set(sessionId, {
+      call,
+      target,
+      botId,
+      claimed: false,
+      lease,
+      ...(inputs && { inputs }),
+      ...(channel && { discord: channel }),
+    });
     send("connecting");
 
     if (channel) {

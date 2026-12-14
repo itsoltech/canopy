@@ -1,8 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ItemSchema, ItemStatus, type ThreadEvent } from "@canopy/contracts";
+import { ItemSchema, ItemStatus, TurnOrigin, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { JournalError, OpenTurn, TurnHarness } from "./journal.ts";
+import type { JournalError, OpenTurn, ThreadEventInit, TurnHarness } from "./journal.ts";
 import { projectSecretHistory } from "./project-secret-history.ts";
 
 interface HarnessRow {
@@ -57,6 +57,25 @@ function harnessWriter(db: Database) {
   };
 }
 
+function voiceTurnEvents(turnId: string, text: string, overlapping: boolean): ThreadEventInit[] {
+  const events: ThreadEventInit[] = [];
+
+  // Gateway supersedes a running turn on turnStarted. An overlapping input can
+  // finish directly from queued, leaving the delegated work and its tools alone.
+  if (!overlapping) events.push({ turnId, body: { case: "turnStarted", value: { origin: TurnOrigin.COMMAND } } });
+
+  const item = {
+    itemId: Bun.randomUUIDv7(),
+    status: ItemStatus.COMPLETED,
+    content: { case: "userMessage" as const, value: { text, clientId: turnId } },
+  };
+
+  events.push({ turnId, body: { case: "itemCompleted", value: { item } } });
+  events.push({ turnId, body: { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } } });
+
+  return events;
+}
+
 export function turnTracking(
   db: Database,
   attempt: <A>(operation: string, run: () => A) => Effect.Effect<A, JournalError>,
@@ -71,6 +90,7 @@ export function turnTracking(
 
   const insertStarted = db.query("INSERT OR IGNORE INTO started_turns (thread_id, turn_id) VALUES ($thread, $turn)");
   const selectStarted = db.query("SELECT 1 FROM started_turns WHERE thread_id = $thread AND turn_id = $turn");
+  const active = db.query("SELECT 1 FROM open_turns WHERE thread_id = ? LIMIT 1");
 
   // The shell can start the current turn before its session opens. Only settled admissions prove prior use.
   const settled = db.query(`SELECT 1 FROM started_turns AS s WHERE s.thread_id=?
@@ -153,8 +173,26 @@ export function turnTracking(
     if (harness) saveHarness(thread, turn, harness);
   });
 
+  // appendText has no native turn or userMessage echo. Commit the receipt and complete
+  // lifecycle together, including the case where a delegation started during the RPC.
+  const voiceInput = db.transaction(
+    (
+      threadId: string,
+      turnId: string,
+      text: string,
+      append: (threadId: string, event: ThreadEventInit) => ThreadEvent,
+    ) => {
+      const key = { thread: threadId, turn: turnId };
+
+      if (selectInterrupt.get(key)?.n || !insertStarted.run(key).changes) return [];
+
+      return voiceTurnEvents(turnId, text, !!active.get(threadId)).map((event) => append(threadId, event));
+    },
+  );
+
   return {
     trackTurn,
+    voiceInput,
     ...projectSecrets,
     wasInterrupted: (threadId: string, turnId: string) =>
       attempt("wasInterrupted", () => (selectInterrupt.get({ thread: threadId, turn: turnId })?.n ?? 0) > 0),

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Linking, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Button, IconButton } from "../../ui/components";
+import { Switch } from "../../ui/Switch";
 import { useLiveTime } from "../../ui/time";
 import { useColors, useTypography, weightedFont } from "../../ui/theme";
 import type { VoiceSession } from "./useVoiceCall";
@@ -69,9 +70,10 @@ function CallStrip({ session }: { session: VoiceSession }) {
   const { state, close, toggleMute } = session;
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const live = state.phase === "live";
+  const speaker = live ? state.speaker : undefined;
   const muted = (live || state.phase === "connecting") && state.muted;
   const levels = useVoiceLevels(live ? state.peer : undefined, muted);
-  const compact = width > 0 && width < 360 * scale;
+  const compact = width < (speaker ? 480 : 360) * scale;
   const dot = levels.colors[0];
 
   return (
@@ -80,14 +82,9 @@ function CallStrip({ session }: { session: VoiceSession }) {
       style={[layout.strip, { backgroundColor: c.surface }]}
     >
       <VoiceGlow {...levels} width={width} height={height} />
-      {live && compact && !levels.reduced && (
-        <View style={layout.fullWave}>
-          <VoiceWave {...levels} />
-        </View>
-      )}
-      <View style={layout.row}>
+      <View style={[layout.row, live && !compact && layout.singleRow]}>
         {live ? (
-          <>
+          <View style={[layout.live, compact ? layout.stacked : layout.inline]}>
             <View style={[layout.status, { minWidth: 96 * scale }]}>
               <View style={[layout.indicator, { backgroundColor: dot, boxShadow: `0 0 0 3px ${dot}30` }]} />
               <View>
@@ -97,14 +94,28 @@ function CallStrip({ session }: { session: VoiceSession }) {
                 <Elapsed start={state.connectedAt} />
               </View>
             </View>
-            {!compact && <VoiceWave {...levels} />}
-          </>
+            {(!compact || !levels.reduced) && <VoiceWave {...levels} />}
+          </View>
         ) : (
           <View style={[layout.status, layout.waiting, { minWidth: 132 * scale }]}>
             <ActivityIndicator size="small" color={c.muted} />
             <Text accessibilityLiveRegion="polite" style={[type.small, { flexShrink: 1, color: c.text }]}>
               {state.phase === "permission" ? "Waiting for microphone access…" : "Connecting…"}
             </Text>
+          </View>
+        )}
+        {speaker && (
+          <View style={layout.speaker}>
+            <Text accessible={false} style={[type.small, { color: c.text }]}>
+              Speaker
+            </Text>
+            <Switch
+              label="Speaker"
+              size="sm"
+              value={speaker.enabled}
+              disabled={speaker.busy}
+              onChange={session.setSpeaker}
+            />
           </View>
         )}
         <View style={layout.actions}>
@@ -122,12 +133,17 @@ function CallStrip({ session }: { session: VoiceSession }) {
             label={live ? "End voice call" : "Cancel voice mode"}
             variant="danger"
             size="sm"
-            style={[layout.pill, { minWidth: 68 * scale }]}
+            style={[layout.pill, { minWidth: (live ? 48 : 68) * scale }]}
             reserveTouchTarget
             onPress={close}
           />
         </View>
       </View>
+      {speaker?.failed && (
+        <Text accessibilityRole="alert" style={[type.small, layout.message, { color: c.danger }]}>
+          {speaker.enabled ? "Couldn’t turn off the speaker. Try again." : "Couldn’t turn on the speaker. Try again."}
+        </Text>
+      )}
     </View>
   );
 }
@@ -153,10 +169,14 @@ const layout = StyleSheet.create({
   message: { flexGrow: 1, flexShrink: 1, maxWidth: "100%", paddingVertical: 4 },
   strip: { borderRadius: 16, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 4, marginBottom: 4 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 8 },
-  fullWave: { height: 44, flexDirection: "row" },
+  singleRow: { flexWrap: "nowrap" },
+  live: { flexDirection: "row", alignItems: "center", gap: 8 },
+  stacked: { width: "100%" },
+  inline: { width: 0, flexGrow: 1 },
+  speaker: { flexDirection: "row", alignItems: "center", paddingLeft: 5 },
   status: { flexDirection: "row", alignItems: "center", gap: 9, paddingLeft: 5 },
   waiting: { flexGrow: 1, flexShrink: 1, maxWidth: "100%", minHeight: 40 },
   indicator: { width: 8, height: 8, borderRadius: 4 },
-  actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 10, marginLeft: "auto" },
+  actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, marginLeft: "auto" },
   pill: { borderRadius: 24 },
 });

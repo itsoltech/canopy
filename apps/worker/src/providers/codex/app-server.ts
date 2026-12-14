@@ -78,6 +78,10 @@ export interface CodexMethods {
   "account/read": { params: v2.GetAccountParams; result: v2.GetAccountResponse };
   "thread/read": { params: v2.ThreadReadParams; result: v2.ThreadReadResponse };
   "thread/realtime/start": { params: v2.ThreadRealtimeStartParams; result: v2.ThreadRealtimeStartResponse };
+  "thread/realtime/appendSpeech": {
+    params: v2.ThreadRealtimeAppendSpeechParams;
+    result: v2.ThreadRealtimeAppendSpeechResponse;
+  };
   "thread/realtime/appendText": {
     params: v2.ThreadRealtimeAppendTextParams;
     result: v2.ThreadRealtimeAppendTextResponse;

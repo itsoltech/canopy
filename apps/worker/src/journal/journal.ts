@@ -123,6 +123,7 @@ export class Journal extends Context.Service<
       openShellInputs: ReturnType<typeof shellTracking>["openShellInputs"];
       /** Assigns journal_seq and event_id (UUIDv7) and stores the event durably. */
       append(threadId: string, event: ThreadEventInit): Effect.Effect<ThreadEvent, JournalError>;
+      completeVoiceInput(threadId: string, turnId: string, text: string): Effect.Effect<ThreadEvent[], JournalError>;
       /** Atomically accepts a bot command and journals its turn start before any harness effect. */
       admitBotTurn(
         commandId: string,
@@ -301,11 +302,12 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
   });
 
   const admit = botAdmission(db, appendTx);
+  const append = (threadId: string, event: ThreadEventInit) => appendTx(threadId, redact(threadId, event));
 
   return Journal.of({
     providerState: providerState(db, attempt),
     hasSettledTurn: turns.hasSettledTurn,
-    ...advisorJournal(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
+    ...advisorJournal(db, attempt, append),
     ...providerSwitchJournal(db, attempt),
     ...commandTracking(db, attempt),
     admitTurn: turns.admitTurn,
@@ -315,12 +317,14 @@ function makeJournal(db: Database, diagnostics: boolean, serviceInvocation: stri
     ...connectorCatalog(db, attempt),
     ...heldDelivery(db, attempt),
     ...(diagnostics && { statistics: journalStatistics(db) }),
-    ...shellTracking(db, attempt, (threadId, event) => appendTx(threadId, redact(threadId, event))),
+    ...shellTracking(db, attempt, append),
     journalId,
     admitBotTurn: (commandId, botId, turnId) => attempt("admitBotTurn", () => admit(commandId, botId, turnId)),
     append: Effect.fn("Journal.append")((threadId: string, event: ThreadEventInit) =>
-      attempt("append", () => measuredAppend(appendTx(threadId, redact(threadId, event)))),
+      attempt("append", () => measuredAppend(append(threadId, event))),
     ),
+    completeVoiceInput: (threadId, turnId, text) =>
+      attempt("completeVoiceInput", () => turns.voiceInput(threadId, turnId, text, append).map(measuredAppend)),
     ...journalOutbox(db, attempt),
     ...openWork(db, attempt),
     prunePreviews: (prune) => attempt("prunePreviews", () => prune(pendingPreviewHashes(db))),

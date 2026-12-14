@@ -7,6 +7,7 @@ import { HistoryFooter } from "../../ui/HistoryFooter";
 import { useOpenProjectMessage } from "./project-message-jump";
 import { useProjectSearchSupport } from "./useProjectMessages";
 import { MessageSearch, ProjectMessageResults } from "./ProjectSearchSheet";
+import { isStandaloneMessage } from "./timeline-entries";
 
 interface ThreadSearch {
   thread?: ui.Thread;
@@ -72,7 +73,8 @@ function ThreadMatches({ thread, onClose, turns, items, query, hasMore, history 
         canOpen: turn.shellCommand === undefined,
       })),
       ...items.flatMap((entry) =>
-        entry.item?.content.case === "agentMessage"
+        entry.item?.content.case === "agentMessage" ||
+        (entry.item?.content.case === "userMessage" && isStandaloneMessage(entry))
           ? [
               {
                 id: `${entry.fromThreadId}:${entry.turnId}/item:${entry.item.itemId}`,
@@ -80,7 +82,9 @@ function ThreadMatches({ thread, onClose, turns, items, query, hasMore, history 
                 source: entry.fromThreadId,
                 turnId: entry.turnId,
                 itemId: entry.item.itemId,
-                canOpen: !entry.item.parentItemId && visible.has(`${entry.fromThreadId}:${entry.turnId}`),
+                canOpen:
+                  isStandaloneMessage(entry) ||
+                  (!entry.item.parentItemId && visible.has(`${entry.fromThreadId}:${entry.turnId}`)),
               },
             ]
           : [],

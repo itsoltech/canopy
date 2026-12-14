@@ -40,6 +40,8 @@ function namingState(host: WorktreeHost) {
 
 /** The conversation as the prompt shows it: the user's requests and the agent's latest answer. */
 function conversation(context: { requests: readonly string[]; answer: string }): string {
+  if (!context.requests.length) return "";
+
   return [...context.requests.map((r) => `User: ${r}`), ...(context.answer ? [`Agent: ${context.answer}`] : [])].join(
     "\n\n",
   );
@@ -171,9 +173,9 @@ export function nameBranchLater(
   launch(host, thread, worktree.id, async () => conversation({ requests: [message], answer: "" }));
 }
 
-/** After a turn of a thread in a worktree that still has a provisional name: the conversation so far. */
-export function nameBranchAfterTurn(host: WorktreeHost, threadId: string): void {
-  if (host.actions.defer(() => nameBranchAfterTurn(host, threadId))) return;
+/** After a turn or spoken request, check the conversation if the branch still has a provisional name. */
+export function nameBranchFromConversation(host: WorktreeHost, threadId: string): void {
+  if (host.actions.defer(() => nameBranchFromConversation(host, threadId))) return;
   void (async () => {
     const thread = await storeRun(host, (s) => s.thread(threadId));
 

@@ -9,7 +9,8 @@ import { toast } from "../../ui/Toast";
 import { useContentInsets } from "../../ui/ScreenFrame";
 import { motion } from "../../ui/motion";
 import type { ThreadState } from "./ThreadScreen";
-import { scrollTurnKey, type useThreadScrollMemory } from "./useThreadScrollMemory";
+import { timelineRowKey, type TimelineRow } from "./timeline-entries";
+import type { useThreadScrollMemory } from "./useThreadScrollMemory";
 
 type Destination = Pick<ui.ProjectMessageMatch, "threadId" | "sourceThreadId" | "turnId" | "itemId">;
 
@@ -67,20 +68,22 @@ function useDestination(id: string) {
   return { target, setTarget };
 }
 
-function locate(target: Destination, snapshot: ui.ThreadSnapshot, turns: readonly ui.Turn[]) {
+function locate(target: Destination, snapshot: ui.ThreadSnapshot, rows: readonly TimelineRow[]) {
   const { turnId, threadId, sourceThreadId, itemId } = target;
   const matches = (turn: ui.Turn) => turn.id === turnId && (turn.fromThreadId || threadId) === sourceThreadId;
 
   // A persistent background item can create a placeholder before its real turn's page has arrived.
   if (turnId && !snapshot.turns.some(matches)) return;
 
-  const index = turns.findIndex(
-    (turn) => matches(turn) && !turn.rewindId && !turn.withdrawn && turn.status !== "queued",
+  const index = rows.findIndex((entry) =>
+    "item" in entry
+      ? !turnId && entry.item.itemId === itemId && (entry.fromThreadId || threadId) === sourceThreadId
+      : Boolean(turnId) && matches(entry) && !entry.rewindId && !entry.withdrawn && entry.status !== "queued",
   );
 
-  const turn = turns[index];
+  const match = rows[index];
 
-  if (!turn) return;
+  if (!match) return;
 
   if (
     itemId &&
@@ -91,7 +94,7 @@ function locate(target: Destination, snapshot: ui.ThreadSnapshot, turns: readonl
   )
     return;
   const row = itemId ? `item:${itemId}` : "input";
-  const parent = scrollTurnKey(turn);
+  const parent = timelineRowKey(match);
 
   return { index, parent, row, key: `${parent}/${row}` };
 }
@@ -99,14 +102,14 @@ function locate(target: Destination, snapshot: ui.ThreadSnapshot, turns: readonl
 /** Wait for the live window and the normal initial scroll before requesting older pages. */
 export function useProjectMessageJump(
   state: ThreadState,
-  turns: readonly ui.Turn[],
+  rows: readonly TimelineRow[],
   memory: Memory,
   readHistory: () => void,
 ) {
   const { target, setTarget } = useDestination(state.id);
   const { snapshot, history, following, stream, threadVisible } = state;
   const ready = stream.connection === "live" && memory.positioned && threadVisible;
-  const found = target && ready && snapshot ? locate(target, snapshot, turns) : undefined;
+  const found = target && ready && snapshot ? locate(target, snapshot, rows) : undefined;
   const [marked, setMarked] = useState<{ parent: string; row: string }>();
   const cancel = useCallback(() => setTarget(undefined), [setTarget]);
 

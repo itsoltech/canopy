@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-12-14, kod źródłowy). W trybie `SEMANTIC` gateway uwzględnia
+również wypowiedzi użytkownika w rozmowie głosowej Codexa przy [nadawaniu nazwy gałęzi](#nazwy-gałęzi).
+
 Status (2026-12-12, kod źródłowy). Worker sprawdza właścicieli trwających
 zadań przed zmianą checkoutu również po zwolnieniu sesji wątku.
 
@@ -543,16 +546,20 @@ aplikacji (`Worker.desktop_bundled`). Inaczej folder otworzyłby się na innej m
   (`GenerateText`, ten sam wybór instancji i modelu co tytuły, [thread-titles.md](thread-titles.md))
   o `<typ>/<slug>` z typem z listy `feat|fix|refactor|perf|docs|test|chore|build|ci|style` albo o `unclear`,
   gdy rozmowa nie mówi jeszcze, jaka to praca (powitanie, small talk):
-  1. zaraz po utworzeniu, z pierwszej wiadomości;
-  2. po każdej kolejnej turze (także nieudanej) z rozmowy: pierwsze i ostatnie 3 prośby użytkownika
-     (do 600 znaków każda) i ostatnia odpowiedź agenta (do 800 znaków), jako dane w prompcie;
+  1. zaraz po utworzeniu z pierwszą wiadomością albo po zapisaniu pierwszej wypowiedzi
+     użytkownika w [trybie głosowym](codex-adapter.md#rozmowy-głosowe),
+  2. po zakończeniu tury (także nieudanej) lub zapisaniu kolejnej wypowiedzi użytkownika.
+     Gateway bierze pierwszą i ostatnie trzy prośby z wiadomości tekstowych i końcowych
+     transkrypcji użytkownika (do 600 znaków każda) oraz ostatnią odpowiedź agenta
+     (do 800 znaków). Sama odpowiedź agenta nie zużywa próby.
   3. łącznie najwyżej 3 próby (`worktrees.branch_attempts`, atomowy claim w bazie, jedna generacja naraz na
      worktree); ta sama rozmowa nie jest wysyłana dwa razy. Jeśli tura kończy się podczas generacji,
      gateway zachowuje oczekujące sprawdzenie i po jej zakończeniu odczytuje najnowszą rozmowę.
      Kilka takich sygnałów scala w jedno sprawdzenie; limit 3 prób nadal obowiązuje.
 
-  `unclear`, odpowiedź spoza formatu, błąd albo timeout zostawiają nazwę tymczasową; następna tura próbuje
-  ponownie, aż skończą się próby. Żaden błąd generacji ani zmiany nazwy nie przerywa wątku.
+  `unclear`, odpowiedź spoza formatu, błąd albo timeout zostawiają nazwę tymczasową.
+  Następna tura lub wypowiedź może uruchomić kolejną próbę w ramach limitu.
+  Żaden błąd generacji ani zmiany nazwy nie przerywa wątku.
   Jednoliniowa nazwa albo `unclear` może być otoczona blokiem kodu Markdown (także z oznaczeniem języka);
   dodatkowa treść w osobnych liniach jest odrzucana. Opis błędu, oczekiwanego zachowania lub zmiany UI
   określa zadanie również jako pytanie albo opinia. Nazwy załączników są kontekstem; model nazywa zmianę,

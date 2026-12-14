@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 import { IconButton, Button } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
@@ -20,11 +20,13 @@ export function VoiceButton({
   selectable,
   retry = false,
   disabled,
+  reason,
   start,
 }: {
   selectable: boolean;
   retry?: boolean;
   disabled: boolean;
+  reason?: string;
   start: (selectable: boolean) => void;
 }) {
   const device = useDevicePreferences();
@@ -35,8 +37,18 @@ export function VoiceButton({
   const visible = useVisibility();
   const blocked = disabled || !device.loaded || !visible;
 
+  function canStart() {
+    if (blocked || AppState.currentState !== "active") return false;
+
+    if (!reason) return true;
+
+    Alert.alert("Voice mode unavailable", reason);
+
+    return false;
+  }
+
   function begin() {
-    if (blocked || AppState.currentState !== "active") return;
+    if (!canStart()) return;
 
     if (device.voiceConsent.granted) start(selectable);
     else setAsking(true);
@@ -68,9 +80,9 @@ export function VoiceButton({
           iconSize={19}
           size="sm"
           style={{ width: 36, height: 36, borderRadius: 18 }}
-          label={selectable ? "Choose voice" : "Start voice mode"}
+          label={reason ? "Show why voice mode is unavailable" : selectable ? "Choose voice" : "Start voice mode"}
           disabled={blocked}
-          onPress={() => (selectable ? setOpen(true) : begin())}
+          onPress={() => (selectable && !reason ? setOpen(true) : begin())}
         />
       )}
       {asking && (
@@ -78,8 +90,7 @@ export function VoiceButton({
           onDismiss={(agreed) => {
             setAsking(false);
 
-            if (agreed && device.voiceConsent.granted && !blocked && AppState.currentState === "active")
-              start(selectable);
+            if (agreed && device.voiceConsent.granted && canStart()) start(selectable);
           }}
         />
       )}

@@ -251,16 +251,26 @@ function branchStore(
 
     branchContext: (threadId) =>
       Effect.gen(function* () {
+        // Bound each input stream before merging. A provider turn can contain a private delegation
+        // envelope, so only the separate, finalized user transcript represents speech.
+        const typed = sql`SELECT ordinal, first_seq, substr(COALESCE(input->>'message',input->>'text',''),1,600) AS text
+          FROM turns WHERE thread_id=${threadId} AND trigger IN ('user','goal','agent_bus')
+            AND COALESCE(input->>'message',input->>'text','')<>''`;
+
+        const spoken = sql`SELECT CAST(NULL AS INTEGER) AS ordinal, first_seq, substr(content->'userMessage'->>'text',1,600) AS text
+          FROM thread_items WHERE thread_id=${threadId} AND turn_id IS NULL AND parent_item_id IS NULL
+            AND type='user_message' AND status='completed' AND content->'userMessage'->'voiceTranscript'='true'
+            AND content->'userMessage'->>'text'<>''`;
+
         const requests = yield* sql<{ text: string }>`
-              WITH first AS (
-                SELECT ordinal,substr(COALESCE(input->>'message',input->>'text',''),1,600) AS text FROM turns
-                WHERE thread_id=${threadId} AND trigger IN ('user','goal','agent_bus')
-                  AND COALESCE(input->>'message',input->>'text','')<>'' ORDER BY ordinal LIMIT 1
-              ), latest AS (
-                SELECT ordinal,substr(COALESCE(input->>'message',input->>'text',''),1,600) AS text FROM turns
-                WHERE thread_id=${threadId} AND trigger IN ('user','goal','agent_bus')
-                  AND COALESCE(input->>'message',input->>'text','')<>'' ORDER BY ordinal DESC LIMIT 3
-              ) SELECT text FROM (SELECT * FROM first UNION SELECT * FROM latest) chosen ORDER BY ordinal`;
+          WITH first AS (${typed} ORDER BY ordinal LIMIT 1),
+               latest AS (${typed} ORDER BY ordinal DESC LIMIT 3),
+               first_voice AS (${spoken} ORDER BY first_seq LIMIT 1),
+               latest_voice AS (${spoken} ORDER BY first_seq DESC LIMIT 3)
+          SELECT text FROM (
+            SELECT * FROM first UNION SELECT * FROM latest
+            UNION SELECT * FROM first_voice UNION SELECT * FROM latest_voice
+          ) chosen ORDER BY CASE WHEN EXISTS (SELECT 1 FROM first_voice) THEN first_seq END NULLS LAST, ordinal`;
 
         const answer = yield* sql<{ text: string | null }>`
               SELECT substr(m.content->'agentMessage'->>'text',1,800) AS text FROM thread_items m
@@ -268,7 +278,7 @@ function branchStore(
 
         const texts = requests.map((r) => r.text);
 
-        return { requests: texts, answer: answer[0]?.text ?? "" };
+        return { requests: [...texts.slice(0, 1), ...texts.slice(1).slice(-3)], answer: answer[0]?.text ?? "" };
       }),
 
     saveGitHead: (workerId, threadIds, { branch, detachedCommit }, cwd) =>

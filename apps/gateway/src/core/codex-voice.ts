@@ -18,6 +18,7 @@ import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { DiscordCall, sameDiscordTarget, type DiscordTarget } from "../messengers/index.ts";
 import { discordDestination, discordRequestValid, linkRequired } from "./discord-voice.ts";
+import { VoiceQuestions } from "./voice-questions.ts";
 import type { GatewayCore } from "./core.ts";
 
 interface Destination {
@@ -46,6 +47,14 @@ function sameThread(initial: ThreadSpec, current?: ThreadSpec) {
 /** One stream owns both the transient offer and the lease on its exact WorkerLink. */
 export class CodexVoice {
   readonly #active = new Set<string>();
+  readonly #questions = new Map<string, VoiceQuestions>();
+
+  refreshQuestions(threadId: string) {
+    void this.#questions
+      .get(threadId)
+      ?.refresh()
+      .catch(() => {});
+  }
 
   constructor(readonly core: GatewayCore) {}
 
@@ -150,7 +159,24 @@ export class CodexVoice {
       yield* this.#session(request, signal, destination, worker);
     } finally {
       this.#active.delete(key);
+      this.#questions.delete(key);
     }
+  }
+
+  #reply(threadId: string, event: CodexVoiceEvent) {
+    void this.#questions
+      .get(threadId)
+      ?.reply(event.questionToken, event.questionReply)
+      .catch(() => {});
+  }
+
+  #startQuestions(threadId: string, sessionId: string, signal: AbortSignal, worker: WorkerConnection) {
+    const questions = new VoiceQuestions(this.core, threadId, signal, (questionToken, questionContext) =>
+      worker.send({ case: "codexVoice", value: { action: "question", sessionId, questionToken, questionContext } }),
+    );
+
+    this.#questions.set(threadId, questions);
+    this.refreshQuestions(threadId);
   }
 
   async *#session(
@@ -212,6 +238,8 @@ export class CodexVoice {
     worker.voiceWatches.set(sessionId, (event) => {
       if (!event) return fail();
 
+      if (event.state === "question_reply") return this.#reply(request.threadId, event);
+
       if (event.state === "error") {
         if (answered && event.detail === "sideband_timeout")
           return fail("The Codex voice service timed out. Try again in a moment.");
@@ -237,6 +265,8 @@ export class CodexVoice {
         answered = true;
 
         if (discord) return discord.answer(event.sdp);
+
+        if (destination.thread) this.#startQuestions(request.threadId, sessionId, lifetime.signal, worker);
         clearTimeout(deadline);
         emit("answer", "", event.sdp, event.voice === request.voice ? request.voice : "");
       }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useMemo, type ReactNode, type RefObject } from "react";
 import { Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -20,13 +20,14 @@ import { MessageComposer } from "./MessageComposer";
 import { RemovedWorktree } from "./RemovedWorktree";
 import { startsWithShellCommand } from "./sandbox";
 import type { ThreadState } from "./ThreadScreen";
+import type { TimelineRow } from "./timeline-entries";
 
 export interface ThreadComposerBridge {
   readonly message: ReturnType<typeof usePersistentMessage>;
   readonly quotes: ReturnType<typeof useQuoteDraft>;
 }
 
-type ComposerControl = ReturnType<typeof useFloatingComposer<ui.Turn>> & {
+type ComposerControl = ReturnType<typeof useFloatingComposer<TimelineRow>> & {
   showLatest: () => void;
 };
 
@@ -110,6 +111,9 @@ function ThreadComposer({
   roles: RoleScope | undefined;
   quotes: ReturnType<typeof useQuoteDraft>;
 }) {
+  const turns = state.snapshot?.turns;
+  const runningTurn = useMemo(() => turns?.findLast((turn) => !turn.inherited && turn.status === "running"), [turns]);
+
   if (state.worktreeRemoved && state.thread) return <RemovedWorktree key={state.thread.id} thread={state.thread} />;
 
   if (state.archived && state.thread) return <ArchivedThreadState key={state.thread.id} thread={state.thread} />;
@@ -121,6 +125,7 @@ function ThreadComposer({
           compact={composer.compact}
           onExpand={composer.expand}
           thread={state.thread}
+          runningTurn={runningTurn}
           creation={state.creation}
           state={state.settings}
           worker={state.worker}
