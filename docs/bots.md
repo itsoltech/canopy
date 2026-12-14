@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-14, kod źródłowy). Gateway zachowuje numeryczną ścieżkę przydzieloną przez Discorda podczas [łączenia głosu](#kanał-głosowy-discorda). W razie odrzucenia przydziału log podaje kategorię błędu bez wartości pól. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Web i Desktop wykrywają [kanał głosowy Discorda](#kanał-głosowy-discorda) po powiązaniu konta właściciela. Uczestnicy włączają przekazywanie głosu do Codexa na czas rozmowy. Trasy tekstowe zachowują własne uprawnienia. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). Właściciel wybiera, które boty mogą [zlecać zadania na tymczasowych workerach](#zadanie-na-tymczasowym-workerze), kiedy wymagają zgody oraz czy pobierają kod z lokalnego workspace’u, czy z dozwolonej gałęzi przez SSH.
@@ -703,7 +705,10 @@ klucza do transkrypcji ani syntezy. Obowiązują limity konta i ewentualne opła
 dostawcy lub skonfigurowanego proxy.
 
 Gateway potrzebuje ruchu UDP w obie strony i publicznego adresu IPv4 usługi WebRTC.
-Discord przydziela adres WebSocket i port serwera głosowego. Przy przejściowym
+Discord przydziela host serwera głosowego, czasem także port i ścieżkę.
+Gateway sprawdza nazwę hosta i port przed otwarciem WebSocketu. Dla subdomen
+`discord.media` dopuszcza też jeden segment ścieżki złożony z 1–20 cyfr
+i przekazuje go bez zmian do biblioteki głosowej. Przy przejściowym
 `endpoint: null` gateway odłącza poprzedni transport i czeka na przydział nowego.
 Obsługuje DAVE z transportem AES-GCM lub XChaCha20-Poly1305. Przed uzyskaniem
 kluczy nie przekazuje dźwięku. Nie przechodzi na płatne API mowy.
@@ -738,6 +743,13 @@ Nie zawierają adresów, kluczy, tokenów, danych uczestników ani próbek audio
 | `websocket`, `identify` | Dostęp gatewaya do serwera i potwierdzenie sesji |
 | `udp`, `protocol`, `cipher` | Ruch UDP, wybór transportu i szyfrowania |
 | `dave`, `audio` | Zestawienie kluczy grupy i utrzymanie szyfrowanej rozmowy |
+
+Wpis `failed=endpoint` oznacza odrzucenie danych z `VOICE_SERVER_UPDATE`
+przed otwarciem WebSocketu dla tego przydziału. Pole `reason` wskazuje
+niezgodność serwera Discorda (`guild`), brak lub niewłaściwy typ pola adresu
+(`format`), brak prawidłowego pola tokenu (`credential`) albo odrzucenie
+hosta, portu lub ścieżki (`host`, `port`, `route`). Starszy wpis bez
+`reason` nie pozwala rozróżnić tych przyczyn.
 
 ## Kolejne wiadomości w prywatnym czacie
 

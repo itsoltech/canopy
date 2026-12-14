@@ -80,6 +80,7 @@ async function call(send = true) {
   const errors: string[] = [];
   const log: string[] = [];
   let joins = 0;
+  let leaves = 0;
   let live = 0;
   let received = Promise.withResolvers<string[]>();
   let nextFrame: ((speakers: string[]) => void) | undefined;
@@ -96,7 +97,7 @@ async function call(send = true) {
       if (payload.d.channel_id) {
         joins++;
         joinSent.resolve();
-      }
+      } else if (payload.d.channel_id === null) leaves++;
 
       return send;
     },
@@ -133,6 +134,7 @@ async function call(send = true) {
     ready: ready.promise,
     recovered: recovered.promise,
     joins: () => joins,
+    leaves: () => leaves,
     live: () => live,
     revokeAndRegrant(id: string) {
       // Regrant before the next mixer tick. The permission check alone cannot drop old packets.
@@ -153,6 +155,24 @@ async function call(send = true) {
   };
 }
 
+test("Discord media routing survives both server assignment before state and reassignment without a port", async () => {
+  using session = await call();
+  const first = server.endpoint + "/" + "7".repeat(18);
+  const second = server.endpoint.split(":")[0] + "/" + "8".repeat(19);
+  session.media.dispatch("VOICE_SERVER_UPDATE", { ...server, endpoint: first });
+  expect(bundle.sockets).toHaveLength(0);
+  session.media.dispatch("VOICE_STATE_UPDATE", state);
+  expect(bundle.sockets[0]?.url === `wss://${first}?v=8`).toBe(true);
+  session.media.dispatch("VOICE_SERVER_UPDATE", { guild_id: guildId, endpoint: null });
+  expect(bundle.sockets[0]?.closed).toBe(true);
+  session.media.dispatch("VOICE_SERVER_UPDATE", { ...server, endpoint: second });
+  expect(bundle.sockets[1]?.url === `wss://${second}?v=8`).toBe(true);
+  expect(session.joins()).toBe(1);
+  expect(session.leaves()).toBe(0);
+  expect(session.log.join(" ")).not.toMatch(/fixture|discord\.media|\d{10}/);
+  expect(session.errors).toEqual([]);
+});
+
 test("untrusted hosts, URL syntax and invalid ports fail before the bot sends credentials", async () => {
   for (const endpoint of [
     "discord.media",
@@ -169,8 +189,56 @@ test("untrusted hosts, URL syntax and invalid ports fail before the bot sends cr
     session.media.dispatch("VOICE_STATE_UPDATE", state);
     session.media.dispatch("VOICE_SERVER_UPDATE", { ...server, endpoint });
     expect(bundle.sockets).toHaveLength(0);
+    expect(session.joins()).toBe(1);
+    expect(session.leaves()).toBe(1);
     expect(session.errors).toEqual(["Canopy couldn’t verify the Discord voice server. Try joining again."]);
-    expect(session.log).toEqual(["stage=codecs", "stage=join", "stage=server", "failed=endpoint"]);
+    expect(session.log).toEqual([
+      "stage=codecs",
+      "stage=join",
+      "stage=server",
+      expect.stringMatching(/^failed=endpoint reason=(host|port|route)$/),
+    ]);
+  }
+});
+
+test("server validation reports only a fixed reason and never rewrites an unsafe route", async () => {
+  const path = "/" + "1".repeat(19);
+  const host = server.endpoint.split(":")[0];
+
+  const unsafe = [
+    "/path",
+    "//123",
+    "/123/456",
+    "/../123",
+    "/%2e%2e/123",
+    "/%31",
+    "/123\\456",
+    path + "?v=1",
+    path + "#fragment",
+    path + "@other",
+    path + "00",
+    path + "\n",
+  ];
+
+  for (const [reason, data] of [
+    ["guild", { ...server, guild_id: "other" }],
+    ["credential", { ...server, token: "" }],
+    ["credential", { guild_id: guildId, endpoint: server.endpoint }],
+    ["format", { ...server, endpoint: 123 }],
+    ["format", { guild_id: guildId, token: server.token }],
+    ["host", { ...server, endpoint: host + ".invalid" + path }],
+    ["host", { ...server, endpoint: "other@" + host + path }],
+    ["port", { ...server, endpoint: host + ":65536" + path }],
+    ["port", { ...server, endpoint: server.endpoint + "@other" + path }],
+    ["route", { ...server, endpoint: server.endpoint.replace(".media", ".com") + path }],
+    ...unsafe.map((suffix) => ["route", { ...server, endpoint: server.endpoint + suffix }] as const),
+  ] as const) {
+    using session = await call();
+    session.media.dispatch("VOICE_STATE_UPDATE", state);
+    session.media.dispatch("VOICE_SERVER_UPDATE", data);
+    expect(bundle.sockets).toHaveLength(0);
+    expect(session.log).toEqual(["stage=codecs", "stage=join", "stage=server", "failed=endpoint reason=" + reason]);
+    expect(session.errors).toEqual(["Canopy couldn’t verify the Discord voice server. Try joining again."]);
   }
 });
 
