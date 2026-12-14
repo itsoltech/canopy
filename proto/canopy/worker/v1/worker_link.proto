@@ -593,6 +593,8 @@ message Command {
     ThreadTransferOperation thread_transfer = 240;
     // Transient, capability project_agent_roles_v1. Instructions never enter the outbox or journal.
     ProjectAgentRolesOperation project_agent_roles = 241;
+    // Transient only. Never persist in the outbox or worker journal.
+    DockerPoolOperation docker_pool = 242;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -1051,6 +1053,7 @@ message CommandResult {
   ThreadTransferResult thread_transfer = 242;
   canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
   ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
+  DockerPoolResult docker_pool = 245;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -2855,4 +2858,23 @@ message ModelChange {
 message AsyncUserQuestion {
   string title = 1;
   repeated string options = 2;
+}
+
+// Capability docker_pool_host_v1. Only named pool lifecycle actions are accepted.
+message DockerPoolOperation {
+  string action = 1;
+  string image = 2;
+  uint32 cpus = 3;
+  uint32 memory_mb = 4;
+  uint32 ttl_minutes = 5;
+  string gateway_url = 6;
+  string fingerprint = 7;
+  string resource = 8;
+  // A single-use invitation. Only set for enroll.
+  string token = 9;
+  string expected_engine = 10;
+}
+
+message DockerPoolResult {
+  string value = 1;
 }

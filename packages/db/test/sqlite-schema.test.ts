@@ -66,6 +66,42 @@ describe("SQLite database baseline", () => {
     expect(() => assertSqliteSchema(db)).toThrow("definition mismatch for secrets_owner_name");
   });
 
+  test("a Boat base requires its owner's pool and keeps the pool and origin lease until cleanup", () => {
+    using db = new Database();
+    createSqliteSchema(db);
+    const owner = user(db);
+    const lease = crypto.randomUUID();
+    const generation = crypto.randomUUID();
+
+    const configure =
+      db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
+      VALUES(?,'build',?,'{"pool":{"id":"build","driver":"boat","image":"canopy:auto"}}',X'')`);
+
+    configure.run(user(db), crypto.randomUUID());
+    db.query(`INSERT INTO worker_pool_leases
+      (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,created_ms,updated_ms)
+      VALUES(?,?,'build','hash','codex','build','creating',1,1)`).run(lease, owner);
+
+    const claim = db.query(`INSERT INTO worker_pool_boat_bases
+      (owner_user_id,pool_id,generation,job_id,lease_id,build,state,updated_ms)
+      VALUES(?,'build',?,?,?,'1.0.0','creating',1)`);
+
+    expect(() => claim.run(owner, generation, crypto.randomUUID(), lease)).toThrow("FOREIGN KEY constraint failed");
+    configure.run(owner, generation);
+    claim.run(owner, generation, crypto.randomUUID(), lease);
+    expect(() => claim.run(owner, generation, crypto.randomUUID(), lease)).toThrow(
+      "worker_pool_boat_bases.owner_user_id, worker_pool_boat_bases.pool_id",
+    );
+    const removePool = db.query("DELETE FROM worker_pool_configurations WHERE owner_user_id=? AND pool_id='build'");
+
+    expect(() => removePool.run(owner)).toThrow("FOREIGN KEY constraint failed");
+    expect(() => db.query("DELETE FROM worker_pool_leases WHERE id=?").run(lease)).toThrow(
+      "FOREIGN KEY constraint failed",
+    );
+    db.query("DELETE FROM worker_pool_boat_bases WHERE owner_user_id=?").run(owner);
+    expect(removePool.run(owner).changes).toBe(1);
+  });
+
   test("rejects cross-owner references, preserves the owner when its selected account is deleted", () => {
     using db = new Database();
     createSqliteSchema(db);

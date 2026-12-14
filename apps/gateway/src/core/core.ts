@@ -1,3 +1,4 @@
+import { WorkerPools } from "../worker-pools/manager.ts";
 import { loginAuthorized } from "./automation-permissions.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
@@ -223,6 +224,7 @@ export class GatewayCore {
   readonly appControl: LocalAppControl;
 
   readonly workers: WorkerAdministration;
+  readonly workerPools: WorkerPools;
 
   readonly workerSsh: WorkerSsh;
 
@@ -367,6 +369,7 @@ export class GatewayCore {
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);
     this.updateCenter = createUpdateCenter(this);
+    this.workerPools = new WorkerPools(this);
   }
 
   get online(): ReadonlySet<string> {

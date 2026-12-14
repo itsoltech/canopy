@@ -33,6 +33,7 @@
     "./memory-scopes": "./src/memory-scopes.ts",
     "./reply-suggestions": "./src/reply-suggestions.ts",
     "./connector-session": "./src/connector-session.ts",
+    "./pool-editor": "./src/pool-editor/index.ts",
     "./workspace": "./src/workspace.ts",
     "./worktree-timing": "./src/worktree-timing.ts",
     "./workspace-copy-jobs": "./src/workspace-copy-jobs.ts",

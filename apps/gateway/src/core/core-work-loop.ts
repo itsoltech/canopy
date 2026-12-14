@@ -408,6 +408,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
     this.worktrees.cleanup.start();
     this.imports.runner.start();
     this.copyJobs.start();
+    this.workerPools.start();
     this.threadTransfers.resume();
     this.github.start();
     this.proxyAccounts.start();
@@ -417,6 +418,7 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
   },
 
   async stopSweep(this: GatewayCore): Promise<void> {
+    await this.workerPools.stop();
     this.cli.stop();
     this.proxyAccounts.stop();
     await this.usage.stop();

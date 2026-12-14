@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { define, json, jsonObject, label, object, str, type ToolContext, type ToolResult } from "./shared.ts";
 import { projectInBotScope } from "../project-scope.ts";
+import { taskPools } from "../../task-pools.ts";
 import type { WorkspacePlan } from "../ports.ts";
 
 function workspaceAction(ctx: ToolContext, admit: () => Promise<WorkspacePlan>): Promise<ToolResult> {
@@ -15,21 +16,27 @@ function workspaceAction(ctx: ToolContext, admit: () => Promise<WorkspacePlan>):
 export const projectTools = [
   define(
     "list_projects",
-    "Projects: list the user's projects, including linked computers by machine name, with workspace ids, worker ids and root paths. Pass qualified ids unchanged. kind=scratch is the system No project; it cannot be renamed, archived or manually configured.",
+    "Projects: list the user's projects, including linked computers by machine name, with workspace ids, worker ids, root paths and any worker_pools available for start_thread. Pass qualified ids unchanged. kind=scratch is the system No project; it cannot be renamed, archived or manually configured.",
     object({}),
     "Checking projects",
     async ({ host, turn }) => {
       const scope = await host.currentProjectIds(turn);
       const projects = (await host.linkedAgents.overview("bot-thread")).projects;
+      const pools = await host.automationPools(turn);
 
       return Promise.all(
         projects
           .filter((p) => projectInBotScope(scope, p.id))
-          .map(async (p) => ({
-            // Keep sidebar presentation data out of the bounded tool-result audit used by handoffs.
-            ...jsonObject(ui.ProjectSchema, { ...p, createdAt: undefined, imageBase64: "" }),
-            machine: await host.linkedAgents.machine(p.nodeId),
-          })),
+          .map(async (p) => {
+            const available = !p.nodeId && p.kind === "project" && !p.archivedAt ? taskPools(pools, p.id) : [];
+
+            return {
+              ...(available.length && { worker_pools: available }),
+              // Keep sidebar presentation data out of the bounded tool-result audit used by handoffs.
+              ...jsonObject(ui.ProjectSchema, { ...p, createdAt: undefined, imageBase64: "" }),
+              machine: await host.linkedAgents.machine(p.nodeId),
+            };
+          }),
       );
     },
     "read",

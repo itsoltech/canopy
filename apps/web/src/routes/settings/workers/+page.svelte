@@ -5,6 +5,7 @@
   import { timestampDate } from "@bufbuild/protobuf/wkt";
   import { formatTime } from "#lib/shared/format.ts";
   import WorkerRow from "#lib/features/workers/WorkerRow.svelte";
+  import WorkerPools from "#lib/features/workers/pools/WorkerPools.svelte";
   import AddWorkerWizard from "#lib/features/workers/AddWorkerWizard.svelte";
   import { WorkerSetup } from "#lib/features/workers/worker-setup.svelte.ts";
   import { workerEnvironment } from "#lib/features/workers/worker-environment.svelte.ts";
@@ -119,6 +120,13 @@
   label="Worker settings"
   topics={[
     { id: "workers", label: "Registered workers", content: workers },
+    {
+      id: "pools",
+      label: "Worker pools",
+      keywords:
+        "on demand policy idle budget standby add test Docker Boat AWS EC2 Hetzner Daytona E2B Kubernetes Proxmox",
+      content: pools,
+    },
     { id: "connections", label: remote ? "Gateway connections" : "Connections", content: connections },
     {
       id: "agent-clis",
@@ -189,6 +197,10 @@
       </p>
     {/if}
   {/if}
+{/snippet}
+
+{#snippet pools()}
+  {#key capabilities?.clientPreferencesScope}<WorkerPools />{/key}
 {/snippet}
 
 {#snippet connections()}

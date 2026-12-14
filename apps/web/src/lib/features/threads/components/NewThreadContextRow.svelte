@@ -79,7 +79,13 @@
       <WorkerPicker
         {project}
         value={workspace?.id}
-        onselect={onworkspace}
+        onselect={(next, includeChanges) => {
+          onworkspace(next);
+          // Copied edits exist only in the checkout. The picker can still select a separate worktree.
+          if (includeChanges) place.choose({ kind: "checkout" });
+        }}
+        {onfreeze}
+        locked={disabled || branchBusy}
         warning={workerNote}
         class="min-w-0 flex-1"
       />

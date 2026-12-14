@@ -1,5 +1,7 @@
 # Kopiowanie workspace'u
 
+Status (2026-12-13, kod źródłowy). [Worker z puli](worker-pools.md) dostaje [migawkę Git](worker-pool-transfer.md) z osobnym podglądem i kontrolą rewizji. Transfer korzysta z mechanizmu ramek i publikacji opisanego poniżej.
+
 Status: zaimplementowane (2026-11-19), w tym wstrzymanie i wznowienie kopii w tle przy zmianie dostępności modułu Threads.
 
 Projects → projekt → Workspaces → **Add workspace** (mobile: Settings → Projects) udostępnia źródło

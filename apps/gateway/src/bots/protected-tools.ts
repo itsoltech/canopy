@@ -28,6 +28,8 @@ export function alwaysAsk(tool: ToolSpec, args: JsonObject): boolean {
 
   if (tool.sourceSlackReply || ALWAYS_ASK_TOOLS.has(tool.name) || tool.name === "ask_user") return true;
 
+  if (tool.name === "start_thread" && args["pool_id"] !== undefined) return true;
+
   if (tool.name === "update_self")
     return ["model", "effort", "provider", "provider_instance", "approval_policy", "thread_permission", "rules"].some(
       (key) => Object.hasOwn(args, key),

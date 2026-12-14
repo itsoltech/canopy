@@ -25,6 +25,7 @@ import {
   CODEX_CLI_HOME_CAPABILITY,
   CODEX_VOICE_CAPABILITY,
   DISCORD_VOICE_CAPABILITY,
+  DOCKER_POOL_CAPABILITY,
   CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
   PROVIDER_SETTINGS_CAPABILITY,
   STEER_ATTACHMENTS_CAPABILITY,
@@ -177,6 +178,8 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     WORKSPACE_COPY_LEGACY_CAPABILITY,
     // workspace_copy_batch_v3: batched frames side by side, resumable staging (docs/workspace-copy.md).
     WORKSPACE_COPY_CAPABILITY,
+    // The host speaks the pool protocol. Probe checks the engine and local image separately.
+    DOCKER_POOL_CAPABILITY,
     // thread_transfer_v1: export a thread's session and working tree changes, or adopt them (docs/thread-transfers.md).
     THREAD_TRANSFER_CAPABILITY,
     // cli_import_v1: Settings → Import reads the device's CLI homes on request (docs/import.md).

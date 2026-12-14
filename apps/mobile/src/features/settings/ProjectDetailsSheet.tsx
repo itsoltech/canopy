@@ -7,7 +7,8 @@ import { projectAwayReason } from "@canopy/client-state/linked-snapshot";
 import { useOverview } from "../../state/overview";
 import { Button, Sheet } from "../../ui/components";
 import { SettingsTopics } from "./SettingsTopics";
-import { SettingsGroup, SettingsRow } from "./SettingsGroup";
+import { SettingsActions, SettingsGroup, SettingsRow } from "./SettingsGroup";
+import { ManagePoolsButton } from "../worker-pools/WorkerPoolSheet";
 import { SettingsInput } from "./SettingsInput";
 import { ConfigNoticesFor } from "./ConfigNoticesFor";
 import { ProjectWorktreeDefaults } from "./ProjectWorktreeDefaults";
@@ -178,7 +179,12 @@ function ProjectWorkspaces({ project, places }: { project: ui.Project; places: s
       <SettingsGroup
         title="Workspaces"
         description="New threads run in these directories on your workers."
-        actions={<Button title="Add workspace" onPress={() => setAdding(true)} />}
+        actions={
+          <SettingsActions>
+            <ManagePoolsButton project={project} />
+            <Button title="Add workspace" onPress={() => setAdding(true)} />
+          </SettingsActions>
+        }
       >
         {project.workspaces.length ? (
           project.workspaces.map((workspace) => <WorkspaceRow key={workspace.id} workspace={workspace} />)

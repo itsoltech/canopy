@@ -31,13 +31,13 @@ import {
   dropTransferRef,
   exportCheckout,
   fetchCommits,
-  inspectCheckout,
   plainPath,
   repositoryTips,
   verifyCheckout,
   type CheckoutExport,
 } from "./checkout.ts";
 import { transferError } from "./errors.ts";
+import { inspectTransferCheckout } from "./pool-checkout.ts";
 import { packageEntries, PackageSources, PackageTargets, stagedPath } from "./package.ts";
 import {
   checkSessionLayout,
@@ -141,7 +141,8 @@ export class ThreadTransfers {
 
       switch (action.case) {
         case "inspect": {
-          const summary = await inspectCheckout(action.value.cwd);
+          const summary = await inspectTransferCheckout(action.value);
+
           const missing = await this.#missingSessions(action.value.sessions);
 
           for (const session of action.value.sessions)

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/worker/v1/workspace_copy.proto.
  */
 export const file_canopy_worker_v1_workspace_copy: GenFile = /*@__PURE__*/
-  fileDesc("CiVjYW5vcHkvd29ya2VyL3YxL3dvcmtzcGFjZV9jb3B5LnByb3RvEhBjYW5vcHkud29ya2VyLnYxIrgBChJXb3Jrc3BhY2VDb3B5RW50cnkSDAoEcGF0aBgBIAEoCRIMCgRzaXplGAIgASgEEgwKBG1vZGUYAyABKA0SDwoHc3ltbGluaxgEIAEoCRIRCglkaXJlY3RvcnkYBSABKAgSDwoHaWdub3JlZBgGIAEoCBIQCghpbmNsdWRlZBgHIAEoCBIOCgZzZWNyZXQYCCABKAgSEAoIbWV0YWRhdGEYCSABKAgSDwoHYmxvY2tlZBgKIAEoCSLzAQoVV29ya3NwYWNlQ29weU1hbmlmZXN0Eg0KBXRva2VuGAEgASgJEjUKB2VudHJpZXMYAiADKAsyJC5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlFbnRyeRINCgVieXRlcxgDIAEoBBINCgVmaWxlcxgEIAEoDRIbChNza2lwcGVkX2RpcmVjdG9yaWVzGAUgAygJEg4KBmJyYW5jaBgGIAEoCRIdChB1bnB1c2hlZF9jb21taXRzGAcgASgNSACIAQESFQoNY2hhbmdlZF9maWxlcxgIIAEoDUITChFfdW5wdXNoZWRfY29tbWl0cyImChFXb3Jrc3BhY2VDb3B5U2NhbhIRCglyb290X3BhdGgYASABKAkiaQoRV29ya3NwYWNlQ29weVJlYWQSDQoFdG9rZW4YASABKAkSDAoEcGF0aBgCIAEoCRIOCgZvZmZzZXQYAyABKAQSFAoMa25vd25fc2hhMjU2GAQgASgJEhEKCW1heF9ieXRlcxgFIAEoDSI2ChZXb3Jrc3BhY2VDb3B5QXV0aG9yaXplEg0KBXRva2VuGAEgASgJEg0KBXBhdGhzGAIgAygJIi4KHVdvcmtzcGFjZUNvcHlJZ25vcmVkU2VsZWN0aW9uEg0KBXBhdGhzGAEgAygJIp4BChRXb3Jrc3BhY2VDb3B5UHJlcGFyZRINCgV0b2tlbhgBIAEoCRITCgtwYXJlbnRfcGF0aBgCIAEoCRIMCgRuYW1lGAMgASgJEjUKB2VudHJpZXMYBCADKAsyJC5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlFbnRyeRINCgVieXRlcxgFIAEoBBIOCgZyZXN1bWUYBiABKAgigAEKEldvcmtzcGFjZUNvcHlDaHVuaxINCgV0b2tlbhgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBm9mZnNldBgDIAEoBBIMCgRkYXRhGAQgASgMEgwKBGxhc3QYBSABKAgSDgoGc2hhMjU2GAYgASgJEhEKCXVuY2hhbmdlZBgHIAEoCCJbChZXb3Jrc3BhY2VDb3B5UmVhZEJhdGNoEg0KBXRva2VuGAEgASgJEjIKBXJlYWRzGAIgAygLMiMuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5UmVhZCJZChJXb3Jrc3BhY2VDb3B5QmF0Y2gSDQoFdG9rZW4YASABKAkSNAoGY2h1bmtzGAIgAygLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5Q2h1bmsiQQoTV29ya3NwYWNlQ29weVN0YWdlZBIMCgRwYXRoGAEgASgJEgwKBHNpemUYAiABKAQSDgoGc2hhMjU2GAMgASgJIjQKE1dvcmtzcGFjZUNvcHlGaW5pc2gSDQoFdG9rZW4YASABKAkSDgoGc2hhMjU2GAIgASgJIpgEChZXb3Jrc3BhY2VDb3B5T3BlcmF0aW9uEjMKBHNjYW4YASABKAsyIy5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlTY2FuSAASMwoEcmVhZBgCIAEoCzIjLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVJlYWRIABI5CgdwcmVwYXJlGAMgASgLMiYuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5UHJlcGFyZUgAEjUKBXdyaXRlGAQgASgLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5Q2h1bmtIABI3CgZmaW5pc2gYBSABKAsyJS5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlGaW5pc2hIABIQCgZjYW5jZWwYBiABKAlIABIRCgdyZWxlYXNlGAcgASgJSAASPQoJYXV0aG9yaXplGAggASgLMiguY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5QXV0aG9yaXplSAASPgoKcmVhZF9iYXRjaBgJIAEoCzIoLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVJlYWRCYXRjaEgAEjsKC3dyaXRlX2JhdGNoGAogASgLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5QmF0Y2hIAEIICgZhY3Rpb24ihAIKE1dvcmtzcGFjZUNvcHlSZXN1bHQSOQoIbWFuaWZlc3QYASABKAsyJy5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlNYW5pZmVzdBIzCgVjaHVuaxgCIAEoCzIkLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weUNodW5rEhEKCWRpcmVjdG9yeRgDIAEoCRIzCgViYXRjaBgEIAEoCzIkLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weUJhdGNoEjUKBnN0YWdlZBgFIAMoCzIlLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVN0YWdlZGIGcHJvdG8z");
+  fileDesc("CiVjYW5vcHkvd29ya2VyL3YxL3dvcmtzcGFjZV9jb3B5LnByb3RvEhBjYW5vcHkud29ya2VyLnYxIrgBChJXb3Jrc3BhY2VDb3B5RW50cnkSDAoEcGF0aBgBIAEoCRIMCgRzaXplGAIgASgEEgwKBG1vZGUYAyABKA0SDwoHc3ltbGluaxgEIAEoCRIRCglkaXJlY3RvcnkYBSABKAgSDwoHaWdub3JlZBgGIAEoCBIQCghpbmNsdWRlZBgHIAEoCBIOCgZzZWNyZXQYCCABKAgSEAoIbWV0YWRhdGEYCSABKAgSDwoHYmxvY2tlZBgKIAEoCSLzAQoVV29ya3NwYWNlQ29weU1hbmlmZXN0Eg0KBXRva2VuGAEgASgJEjUKB2VudHJpZXMYAiADKAsyJC5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlFbnRyeRINCgVieXRlcxgDIAEoBBINCgVmaWxlcxgEIAEoDRIbChNza2lwcGVkX2RpcmVjdG9yaWVzGAUgAygJEg4KBmJyYW5jaBgGIAEoCRIdChB1bnB1c2hlZF9jb21taXRzGAcgASgNSACIAQESFQoNY2hhbmdlZF9maWxlcxgIIAEoDUITChFfdW5wdXNoZWRfY29tbWl0cyImChFXb3Jrc3BhY2VDb3B5U2NhbhIRCglyb290X3BhdGgYASABKAkiYgoZV29ya3NwYWNlQ29weVBvb2xTbmFwc2hvdBIRCglyb290X3BhdGgYASABKAkSFwoPaW5jbHVkZV9jaGFuZ2VzGAIgASgIEhkKEWV4cGVjdGVkX3JldmlzaW9uGAMgASgJIowBChhXb3Jrc3BhY2VDb3B5UG9vbFByZXZpZXcSEAoIcmV2aXNpb24YASABKAkSDgoGYnJhbmNoGAIgASgJEhUKDWNoYW5nZWRfZmlsZXMYAyABKA0SFwoPdW50cmFja2VkX2ZpbGVzGAQgASgNEhAKCGV4Y2x1ZGVkGAUgAygJEgwKBGhlYWQYBiABKAkiaQoRV29ya3NwYWNlQ29weVJlYWQSDQoFdG9rZW4YASABKAkSDAoEcGF0aBgCIAEoCRIOCgZvZmZzZXQYAyABKAQSFAoMa25vd25fc2hhMjU2GAQgASgJEhEKCW1heF9ieXRlcxgFIAEoDSI2ChZXb3Jrc3BhY2VDb3B5QXV0aG9yaXplEg0KBXRva2VuGAEgASgJEg0KBXBhdGhzGAIgAygJIi4KHVdvcmtzcGFjZUNvcHlJZ25vcmVkU2VsZWN0aW9uEg0KBXBhdGhzGAEgAygJIp4BChRXb3Jrc3BhY2VDb3B5UHJlcGFyZRINCgV0b2tlbhgBIAEoCRITCgtwYXJlbnRfcGF0aBgCIAEoCRIMCgRuYW1lGAMgASgJEjUKB2VudHJpZXMYBCADKAsyJC5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlFbnRyeRINCgVieXRlcxgFIAEoBBIOCgZyZXN1bWUYBiABKAgigAEKEldvcmtzcGFjZUNvcHlDaHVuaxINCgV0b2tlbhgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBm9mZnNldBgDIAEoBBIMCgRkYXRhGAQgASgMEgwKBGxhc3QYBSABKAgSDgoGc2hhMjU2GAYgASgJEhEKCXVuY2hhbmdlZBgHIAEoCCJbChZXb3Jrc3BhY2VDb3B5UmVhZEJhdGNoEg0KBXRva2VuGAEgASgJEjIKBXJlYWRzGAIgAygLMiMuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5UmVhZCJZChJXb3Jrc3BhY2VDb3B5QmF0Y2gSDQoFdG9rZW4YASABKAkSNAoGY2h1bmtzGAIgAygLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5Q2h1bmsiQQoTV29ya3NwYWNlQ29weVN0YWdlZBIMCgRwYXRoGAEgASgJEgwKBHNpemUYAiABKAQSDgoGc2hhMjU2GAMgASgJIjQKE1dvcmtzcGFjZUNvcHlGaW5pc2gSDQoFdG9rZW4YASABKAkSDgoGc2hhMjU2GAIgASgJIqsFChZXb3Jrc3BhY2VDb3B5T3BlcmF0aW9uEjMKBHNjYW4YASABKAsyIy5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlTY2FuSAASMwoEcmVhZBgCIAEoCzIjLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVJlYWRIABI5CgdwcmVwYXJlGAMgASgLMiYuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5UHJlcGFyZUgAEjUKBXdyaXRlGAQgASgLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5Q2h1bmtIABI3CgZmaW5pc2gYBSABKAsyJS5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlGaW5pc2hIABIQCgZjYW5jZWwYBiABKAlIABIRCgdyZWxlYXNlGAcgASgJSAASPQoJYXV0aG9yaXplGAggASgLMiguY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5QXV0aG9yaXplSAASPgoKcmVhZF9iYXRjaBgJIAEoCzIoLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVJlYWRCYXRjaEgAEjsKC3dyaXRlX2JhdGNoGAogASgLMiQuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5QmF0Y2hIABJECg1wb29sX3NuYXBzaG90GAsgASgLMisuY2Fub3B5Lndvcmtlci52MS5Xb3Jrc3BhY2VDb3B5UG9vbFNuYXBzaG90SAASSwoRcG9vbF9jbG9uZV9maW5pc2gYDCABKAsyLi5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlQb29sQ2xvbmVGaW5pc2hIAEIICgZhY3Rpb24ixgIKE1dvcmtzcGFjZUNvcHlSZXN1bHQSOQoIbWFuaWZlc3QYASABKAsyJy5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlNYW5pZmVzdBIzCgVjaHVuaxgCIAEoCzIkLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weUNodW5rEhEKCWRpcmVjdG9yeRgDIAEoCRIzCgViYXRjaBgEIAEoCzIkLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weUJhdGNoEjUKBnN0YWdlZBgFIAMoCzIlLmNhbm9weS53b3JrZXIudjEuV29ya3NwYWNlQ29weVN0YWdlZBJACgxwb29sX3ByZXZpZXcYBiABKAsyKi5jYW5vcHkud29ya2VyLnYxLldvcmtzcGFjZUNvcHlQb29sUHJldmlldyJoChxXb3Jrc3BhY2VDb3B5UG9vbENsb25lRmluaXNoEg0KBXRva2VuGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIMCgRoZWFkGAMgASgJEg4KBmJyYW5jaBgEIAEoCRILCgN1cmwYBSABKAliBnByb3RvMw");
 
 /**
  * Transient, owner initiated file transfer. Never journal, log or put these messages in an outbox.
@@ -146,6 +146,78 @@ export const WorkspaceCopyScanSchema: GenMessage<WorkspaceCopyScan> = /*@__PURE_
   messageDesc(file_canopy_worker_v1_workspace_copy, 2);
 
 /**
+ * A preview returns only pool_preview. Supplying its revision builds a private,
+ * content-checked snapshot and returns a manifest for authorize/read/release.
+ *
+ * @generated from message canopy.worker.v1.WorkspaceCopyPoolSnapshot
+ */
+export type WorkspaceCopyPoolSnapshot = Message<"canopy.worker.v1.WorkspaceCopyPoolSnapshot"> & {
+  /**
+   * @generated from field: string root_path = 1;
+   */
+  rootPath: string;
+
+  /**
+   * @generated from field: bool include_changes = 2;
+   */
+  includeChanges: boolean;
+
+  /**
+   * @generated from field: string expected_revision = 3;
+   */
+  expectedRevision: string;
+};
+
+/**
+ * Describes the message canopy.worker.v1.WorkspaceCopyPoolSnapshot.
+ * Use `create(WorkspaceCopyPoolSnapshotSchema)` to create a new message.
+ */
+export const WorkspaceCopyPoolSnapshotSchema: GenMessage<WorkspaceCopyPoolSnapshot> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_workspace_copy, 3);
+
+/**
+ * @generated from message canopy.worker.v1.WorkspaceCopyPoolPreview
+ */
+export type WorkspaceCopyPoolPreview = Message<"canopy.worker.v1.WorkspaceCopyPoolPreview"> & {
+  /**
+   * @generated from field: string revision = 1;
+   */
+  revision: string;
+
+  /**
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: uint32 changed_files = 3;
+   */
+  changedFiles: number;
+
+  /**
+   * @generated from field: uint32 untracked_files = 4;
+   */
+  untrackedFiles: number;
+
+  /**
+   * @generated from field: repeated string excluded = 5;
+   */
+  excluded: string[];
+
+  /**
+   * @generated from field: string head = 6;
+   */
+  head: string;
+};
+
+/**
+ * Describes the message canopy.worker.v1.WorkspaceCopyPoolPreview.
+ * Use `create(WorkspaceCopyPoolPreviewSchema)` to create a new message.
+ */
+export const WorkspaceCopyPoolPreviewSchema: GenMessage<WorkspaceCopyPoolPreview> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_workspace_copy, 4);
+
+/**
  * @generated from message canopy.worker.v1.WorkspaceCopyRead
  */
 export type WorkspaceCopyRead = Message<"canopy.worker.v1.WorkspaceCopyRead"> & {
@@ -184,7 +256,7 @@ export type WorkspaceCopyRead = Message<"canopy.worker.v1.WorkspaceCopyRead"> & 
  * Use `create(WorkspaceCopyReadSchema)` to create a new message.
  */
 export const WorkspaceCopyReadSchema: GenMessage<WorkspaceCopyRead> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 3);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 5);
 
 /**
  * The source validates the complete repository before allowing any reads.
@@ -208,7 +280,7 @@ export type WorkspaceCopyAuthorize = Message<"canopy.worker.v1.WorkspaceCopyAuth
  * Use `create(WorkspaceCopyAuthorizeSchema)` to create a new message.
  */
 export const WorkspaceCopyAuthorizeSchema: GenMessage<WorkspaceCopyAuthorize> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 4);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 6);
 
 /**
  * Only ignored local files are selectable. The repository is always included.
@@ -227,7 +299,7 @@ export type WorkspaceCopyIgnoredSelection = Message<"canopy.worker.v1.WorkspaceC
  * Use `create(WorkspaceCopyIgnoredSelectionSchema)` to create a new message.
  */
 export const WorkspaceCopyIgnoredSelectionSchema: GenMessage<WorkspaceCopyIgnoredSelection> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 5);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 7);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyPrepare
@@ -272,7 +344,7 @@ export type WorkspaceCopyPrepare = Message<"canopy.worker.v1.WorkspaceCopyPrepar
  * Use `create(WorkspaceCopyPrepareSchema)` to create a new message.
  */
 export const WorkspaceCopyPrepareSchema: GenMessage<WorkspaceCopyPrepare> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 6);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 8);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyChunk
@@ -321,7 +393,7 @@ export type WorkspaceCopyChunk = Message<"canopy.worker.v1.WorkspaceCopyChunk"> 
  * Use `create(WorkspaceCopyChunkSchema)` to create a new message.
  */
 export const WorkspaceCopyChunkSchema: GenMessage<WorkspaceCopyChunk> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 7);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 9);
 
 /**
  * Many small files, or one piece of a large file, in one bounded frame (workspace_copy_batch_v1).
@@ -345,7 +417,7 @@ export type WorkspaceCopyReadBatch = Message<"canopy.worker.v1.WorkspaceCopyRead
  * Use `create(WorkspaceCopyReadBatchSchema)` to create a new message.
  */
 export const WorkspaceCopyReadBatchSchema: GenMessage<WorkspaceCopyReadBatch> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 8);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 10);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyBatch
@@ -367,7 +439,7 @@ export type WorkspaceCopyBatch = Message<"canopy.worker.v1.WorkspaceCopyBatch"> 
  * Use `create(WorkspaceCopyBatchSchema)` to create a new message.
  */
 export const WorkspaceCopyBatchSchema: GenMessage<WorkspaceCopyBatch> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 9);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 11);
 
 /**
  * A file the target already holds in its private staging directory; the gateway checks it with the source.
@@ -396,7 +468,7 @@ export type WorkspaceCopyStaged = Message<"canopy.worker.v1.WorkspaceCopyStaged"
  * Use `create(WorkspaceCopyStagedSchema)` to create a new message.
  */
 export const WorkspaceCopyStagedSchema: GenMessage<WorkspaceCopyStaged> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 10);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 12);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyFinish
@@ -418,7 +490,7 @@ export type WorkspaceCopyFinish = Message<"canopy.worker.v1.WorkspaceCopyFinish"
  * Use `create(WorkspaceCopyFinishSchema)` to create a new message.
  */
 export const WorkspaceCopyFinishSchema: GenMessage<WorkspaceCopyFinish> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 11);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 13);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyOperation
@@ -487,6 +559,18 @@ export type WorkspaceCopyOperation = Message<"canopy.worker.v1.WorkspaceCopyOper
      */
     value: WorkspaceCopyBatch;
     case: "writeBatch";
+  } | {
+    /**
+     * @generated from field: canopy.worker.v1.WorkspaceCopyPoolSnapshot pool_snapshot = 11;
+     */
+    value: WorkspaceCopyPoolSnapshot;
+    case: "poolSnapshot";
+  } | {
+    /**
+     * @generated from field: canopy.worker.v1.WorkspaceCopyPoolCloneFinish pool_clone_finish = 12;
+     */
+    value: WorkspaceCopyPoolCloneFinish;
+    case: "poolCloneFinish";
   } | { case: undefined; value?: undefined };
 };
 
@@ -495,7 +579,7 @@ export type WorkspaceCopyOperation = Message<"canopy.worker.v1.WorkspaceCopyOper
  * Use `create(WorkspaceCopyOperationSchema)` to create a new message.
  */
 export const WorkspaceCopyOperationSchema: GenMessage<WorkspaceCopyOperation> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 12);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 14);
 
 /**
  * @generated from message canopy.worker.v1.WorkspaceCopyResult
@@ -525,6 +609,11 @@ export type WorkspaceCopyResult = Message<"canopy.worker.v1.WorkspaceCopyResult"
    * @generated from field: repeated canopy.worker.v1.WorkspaceCopyStaged staged = 5;
    */
   staged: WorkspaceCopyStaged[];
+
+  /**
+   * @generated from field: canopy.worker.v1.WorkspaceCopyPoolPreview pool_preview = 6;
+   */
+  poolPreview?: WorkspaceCopyPoolPreview | undefined;
 };
 
 /**
@@ -532,5 +621,44 @@ export type WorkspaceCopyResult = Message<"canopy.worker.v1.WorkspaceCopyResult"
  * Use `create(WorkspaceCopyResultSchema)` to create a new message.
  */
 export const WorkspaceCopyResultSchema: GenMessage<WorkspaceCopyResult> = /*@__PURE__*/
-  messageDesc(file_canopy_worker_v1_workspace_copy, 13);
+  messageDesc(file_canopy_worker_v1_workspace_copy, 15);
+
+/**
+ * Separate action so an older worker cannot publish an unprocessed Git pack.
+ *
+ * @generated from message canopy.worker.v1.WorkspaceCopyPoolCloneFinish
+ */
+export type WorkspaceCopyPoolCloneFinish = Message<"canopy.worker.v1.WorkspaceCopyPoolCloneFinish"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: string head = 3;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string branch = 4;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: string url = 5;
+   */
+  url: string;
+};
+
+/**
+ * Describes the message canopy.worker.v1.WorkspaceCopyPoolCloneFinish.
+ * Use `create(WorkspaceCopyPoolCloneFinishSchema)` to create a new message.
+ */
+export const WorkspaceCopyPoolCloneFinishSchema: GenMessage<WorkspaceCopyPoolCloneFinish> = /*@__PURE__*/
+  messageDesc(file_canopy_worker_v1_workspace_copy, 16);
 

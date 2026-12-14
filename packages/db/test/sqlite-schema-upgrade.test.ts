@@ -15,6 +15,11 @@ import {
   createSqliteSchemaV18,
   createSqliteSchemaV19,
   createSqliteSchemaV20,
+  createSqliteSchemaV22,
+  createSqliteSchemaV23,
+  createSqliteSchemaV24,
+  createSqliteSchemaV25,
+  createSqliteSchemaV26,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
@@ -513,4 +518,108 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toHaveLength(1);
   db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
   expect(rows()).toEqual([]);
+});
+
+test("upgrading a v22 gateway keeps queued work and prevents duplicate pool claims", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV22(db);
+  const { thread } = recoveryQueue(db, "failed");
+  upgradeSqliteSchema(db);
+  const request = randomUUID();
+
+  const insert = db.query(`INSERT INTO worker_pool_leases
+    (id,owner_user_id,pool_id,template_hash,request_id,project_id,source_workspace_id,provider,profile_id,state,created_ms,updated_ms)
+    SELECT ?,owner_user_id,'build','hash',?,project_id,?,'codex','build','queued',1,1 FROM threads WHERE id=?`);
+
+  insert.run(randomUUID(), request, randomUUID(), thread);
+  expect(() => insert.run(randomUUID(), request, randomUUID(), thread)).toThrow(
+    "worker_pool_leases.owner_user_id, worker_pool_leases.request_id",
+  );
+  expect(db.query("SELECT ordinal FROM turns WHERE thread_id=? AND status='queued'").values(thread)).toEqual([[3]]);
+});
+
+test("a v23 operator lease keeps its cleanup handle and cannot be mistaken for a trial", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV23(db);
+  const { thread } = recoveryQueue(db, "failed");
+  const id = randomUUID();
+  db.query(`INSERT INTO worker_pool_leases
+    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,resource,created_ms,updated_ms)
+    SELECT ?,owner_user_id,'build','hash','codex','build','warm','owned-vm',1,1 FROM threads WHERE id=?`).run(
+    id,
+    thread,
+  );
+  upgradeSqliteSchema(db);
+  expect(db.query("SELECT resource,state,trial_request_id FROM worker_pool_leases WHERE id=?").values(id)).toEqual([
+    ["owned-vm", "warm", null],
+  ]);
+  expect(() => db.query("UPDATE worker_pool_leases SET trial_request_id=? WHERE id=?").run(randomUUID(), id)).toThrow(
+    "CHECK constraint failed",
+  );
+});
+
+test("v24 queued snapshots stay local after SSH cloning becomes available", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV24(db);
+  const { thread } = recoveryQueue(db, "failed");
+  const id = randomUUID();
+  db.query(`INSERT INTO worker_pool_leases
+    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,request_id,project_id,
+      source_workspace_id,revision,include_changes,created_ms,updated_ms)
+    SELECT ?,owner_user_id,'build','hash','codex','build','queued',?,project_id,?,'local',1,1,1
+    FROM threads WHERE id=?`).run(id, randomUUID(), randomUUID(), thread);
+  upgradeSqliteSchema(db);
+  expect(db.query("SELECT revision,include_changes,git_head FROM worker_pool_leases WHERE id=?").values(id)).toEqual([
+    ["local", 1, ""],
+  ]);
+  expect(db.query("SELECT count(*) FROM worker_pool_git").values()).toEqual([[0]]);
+  expect(() => db.query("UPDATE worker_pool_leases SET git_head=? WHERE id=?").run("1".repeat(40), id)).toThrow(
+    "CHECK constraint failed",
+  );
+});
+
+test("v25 manual SSH leases remain separate from delegated tasks and never acquire spending grants", () => {
+  using db = new Database(":memory:");
+  createSqliteSchemaV25(db);
+  const { thread } = recoveryQueue(db, "failed");
+  const id = randomUUID();
+  const head = "b".repeat(40);
+  db.query(`INSERT INTO worker_pool_leases
+    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,request_id,project_id,
+      source_workspace_id,revision,git_head,created_ms,updated_ms)
+    SELECT ?,owner_user_id,'build','hash','codex','build','queued',?,project_id,?,'checkout',?,1,1
+    FROM threads WHERE id=?`).run(id, randomUUID(), randomUUID(), head, thread);
+  upgradeSqliteSchema(db);
+  expect(
+    db
+      .query(`SELECT git_head,git_branch,automation_kind,automation_id,automation_grant,max_task_usd
+    FROM worker_pool_leases WHERE id=?`)
+      .values(id),
+  ).toEqual([[head, "", "", "", "", 0]]);
+  expect(() => db.query("UPDATE worker_pool_leases SET git_branch='other' WHERE id=?").run(id)).toThrow(
+    "CHECK constraint failed",
+  );
+});
+
+test("v26 Boat pools retain their saved snapshot without acquiring a managed fork source", () => {
+  const path = join(directory("canopy-v26-upgrade-"), "gateway.sqlite");
+  const owner = randomUUID();
+  const revision = randomUUID();
+  const config = JSON.stringify({ pool: { id: "build", driver: "boat", image: "saved-build" } });
+
+  {
+    using db = new Database(path, { create: true });
+    createSqliteSchemaV26(db);
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+    db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
+      VALUES(?,'build',?,?,X'')`).run(owner, revision, config);
+  }
+
+  using db = new Database(path);
+  upgradeSqliteSchema(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(
+    db.query("SELECT revision,config FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
+  ).toEqual([[revision, config]]);
+  expect(db.query("SELECT job_id FROM worker_pool_boat_bases").values()).toEqual([]);
 });

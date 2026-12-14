@@ -265,9 +265,24 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       preview = join(directory, "preview");
 
     const pending = randomUUID();
+    const lease = randomUUID();
+    const deployKey = encryptSecret(source.key, randomUUID());
     {
       using _live = acquireSqliteLifecycle(source.path);
       using db = openRelocationDatabase(source.path);
+      db.query(`INSERT INTO worker_pool_git(owner_user_id,project_id,revision,public_key,private_key,url,branch,fingerprint)
+        VALUES(?,?,?,'local-deploy-key',?,'','','')`).run(source.owner, source.project, randomUUID(), deployKey);
+      db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
+        VALUES(?,'local-boat',?,'{}',X'')`).run(source.owner, randomUUID());
+      db.query(`INSERT INTO worker_pool_leases(id,owner_user_id,pool_id,template_hash,provider,profile_id,state,created_ms,updated_ms)
+        VALUES(?,?,'local-boat','hash','codex','build','stopped',1,1)`).run(lease, source.owner);
+      db.query(`INSERT INTO worker_pool_boat_bases(owner_user_id,pool_id,generation,job_id,lease_id,build,sandbox_id,stop_id,state,updated_ms)
+        VALUES(?,'local-boat',?,?,?,'1.0.0','sandbox','stop','ready',1)`).run(
+        source.owner,
+        randomUUID(),
+        randomUUID(),
+        lease,
+      );
       db.query(
         "INSERT INTO bot_history_resets(id,bot_id,request_id,cutoff_seq,lease_until) VALUES(?,?,?,1,'9999-12-31T23:59:59.000000Z')",
       ).run(pending, bot, pending);
@@ -279,6 +294,15 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
         "consolidation_export_blockers\t" + JSON.stringify({ table_name: "bot", item_key: bot, reason: "active_work" }),
       );
       expect(report).not.toContain(pending);
+
+      for (const reason of ["pool_in_use", "boat_base"])
+        expect(report).toContain(
+          "consolidation_export_blockers\t" +
+            JSON.stringify({ table_name: "worker_pool", item_key: "local-boat", reason }),
+        );
+
+      db.query("UPDATE worker_pool_leases SET state='deleted' WHERE id=?").run(lease);
+      db.query("DELETE FROM worker_pool_boat_bases WHERE lease_id=?").run(lease);
       db.query("UPDATE bot_history_resets SET lease_until='2000-01-01T00:00:00.000000Z' WHERE id=?").run(pending);
       await expect(exportConsolidationProjection(source.env, archive, { operationId, offline: true })).rejects.toThrow(
         "database is in use",
@@ -296,6 +320,10 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       foreign,
       pending,
       "foreign-project-marker",
+      "local-deploy-key",
+      deployKey.toString("hex"),
+      "local-boat",
+      lease,
       envelope.toString("hex"),
       "generated join fixture",
       "excluded group",

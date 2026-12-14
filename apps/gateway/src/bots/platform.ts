@@ -27,7 +27,7 @@ import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/m
 import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
 import { usesBotProjectScope } from "./project-targets.ts";
-import { resolveBotThreadPlacement } from "./start-thread-placement.ts";
+import { resolveBotThreadPlacement, prepareBotPool } from "./start-thread-placement.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
@@ -141,7 +141,8 @@ export async function prepareBotTool(
   const projectScope = usesBotProjectScope(call) ? await host.currentProjectIds(turn) : undefined;
   const requested = call;
 
-  call = await resolveBotThreadPlacement(host, turn, call, projectScope);
+  const placement = await resolveBotThreadPlacement(host, turn, call, projectScope);
+  call = placement;
   await host.authorizeProjectCall(turn, call, projectScope);
 
   if (["start_thread", "send_message", "send_bot_message"].includes(call.tool.name)) nextReplyHop(turn.hops);
@@ -156,6 +157,8 @@ export async function prepareBotTool(
     const privateStatus = "Messaging a thread";
     const title = thread?.title.replace(/\s+/g, " ").trim();
     const phrase = thread || separateAudience ? privateStatus : await describeBotTool(host, call.tool, call.arguments);
+
+    if (placement.pool) return prepareBotPool(host, turn, call, placement.pool, phrase, ids);
 
     const prompt = thread
       ? [
@@ -409,7 +412,7 @@ async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCal
   // Without a model: the instance's default on the workspace's worker (bots must not guess model names).
   let model = optional("model");
 
-  if (!model) {
+  if (!model && !optional("pool_id")) {
     const workerId = (await host.overview()).projects
       .flatMap((p) => p.workspaces)
       .find((w) => w.id === string("workspace_id"))?.workerId;

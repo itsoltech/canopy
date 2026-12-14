@@ -22,6 +22,8 @@ message ThreadTransferSession {
 message ThreadTransferInspect {
   string cwd = 1;
   repeated ThreadTransferSession sessions = 2;
+  // Require a comparable checkout digest before automatic pool cleanup.
+  bool verify_pool_checkout = 3;
 }
 
 // An ignored local file (for example .env) the owner may take along.
@@ -43,6 +45,8 @@ message ThreadTransferSummary {
   repeated string missing_sessions = 7;
   // Commits on HEAD that no remote-tracking ref contains.
   uint32 unpushed_commits = 8;
+  // Present only when requested and the whole supported checkout can be verified.
+  string checkout_sha256 = 9;
 }
 
 // Source: build the package in a private directory. Its files are read with read_batch.

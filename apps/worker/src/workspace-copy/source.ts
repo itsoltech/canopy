@@ -1,10 +1,13 @@
 import { createHash, type Hash } from "node:crypto";
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   WorkspaceCopyBatchSchema,
   WorkspaceCopyChunkSchema,
   type WorkspaceCopyAuthorize,
   type WorkspaceCopyEntry,
+  type WorkspaceCopyPoolSnapshot,
   type WorkspaceCopyRead,
   type WorkspaceCopyReadBatch,
 } from "@canopy/contracts";
@@ -15,6 +18,7 @@ import {
   COPY_IDLE_MS,
   COPY_MAX_FILE_BYTES,
 } from "@canopy/domain/workspace-copy";
+import { buildPoolSnapshot } from "./pool.ts";
 import { copyError } from "./safety.ts";
 import { scanWorkspace, type CopyScan } from "./scan.ts";
 import { hashFile, readRange, readSymlink } from "./source-read.ts";
@@ -26,6 +30,7 @@ interface SourceSession {
   entries: Map<string, WorkspaceCopyEntry>;
   expires: number;
   selected?: Set<string>;
+  snapshot?: { stage: string; timer: ReturnType<typeof setTimeout> };
   /** Large files read piece by piece, in order; a few at once (one per gateway lane). */
   reading: Map<string, { offset: number; hash: Hash }>;
 }
@@ -38,30 +43,105 @@ export class CopySources {
   readonly #sessions = new Map<string, SourceSession>();
   #scanning = 0;
 
-  async scan(root: string) {
-    for (const [token, s] of this.#sessions) if (s.expires < Date.now()) this.#sessions.delete(token);
+  readonly #poolRoot: string;
+  readonly #ready: Promise<void>;
+  #closed = false;
+
+  constructor(dataDir: string) {
+    this.#poolRoot = join(dataDir, "pool-snapshots");
+    this.#ready = this.#recover();
+  }
+
+  async #recover() {
+    // Pool source manifests are transient. A previous worker cannot resume one after restart.
+    const root = await lstat(this.#poolRoot).catch(() => undefined);
+
+    if (!root?.isDirectory()) return;
+    const names = await readdir(this.#poolRoot).catch(() => []);
+
+    for (const name of names) {
+      if (/^snapshot-[a-zA-Z0-9]{6}$/.test(name))
+        await rm(join(this.#poolRoot, name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  async #admit<T>(run: () => Promise<T>) {
+    for (const [token, s] of this.#sessions) if (s.expires < Date.now()) await this.release(token);
 
     if (this.#sessions.size + this.#scanning >= 4)
       throw copyError("Four file lists are already open. Close one or wait 10 minutes.");
     this.#scanning++;
 
     try {
-      const scan = await scanWorkspace(root);
-      this.#sessions.set(scan.manifest.token, {
-        scan,
-        entries: new Map(scan.manifest.entries.map((e) => [e.path, e])),
-        expires: Date.now() + COPY_IDLE_MS,
-        reading: new Map(),
-      });
-
-      return scan.manifest;
+      return await run();
     } finally {
       this.#scanning--;
     }
   }
 
-  release(token: string) {
+  #register(scan: CopyScan, stage?: string) {
+    if (this.#closed) throw copyError("The worker is stopping. Retry the copy.");
+    const token = scan.manifest.token;
+
+    const session: SourceSession = {
+      scan,
+      entries: new Map(scan.manifest.entries.map((e) => [e.path, e])),
+      expires: Date.now() + COPY_IDLE_MS,
+      reading: new Map(),
+    };
+
+    if (stage) {
+      const timer = setTimeout(() => void this.release(token).catch(() => {}), COPY_IDLE_MS);
+      timer.unref();
+      session.snapshot = { stage, timer };
+    }
+
+    this.#sessions.set(token, session);
+
+    return scan.manifest;
+  }
+
+  scan(root: string) {
+    return this.#admit(async () => this.#register(await scanWorkspace(root)));
+  }
+
+  poolSnapshot(request: WorkspaceCopyPoolSnapshot) {
+    return this.#admit(async () => {
+      await this.#ready;
+      await mkdir(this.#poolRoot, { recursive: true, mode: 0o700 });
+
+      if (!(await lstat(this.#poolRoot)).isDirectory()) throw copyError("The worker cannot store a project snapshot.");
+      const stage = await mkdtemp(join(await realpath(this.#poolRoot), "snapshot-"));
+      let retained = false;
+
+      try {
+        const { scan, poolPreview } = await buildPoolSnapshot(request, stage);
+
+        if (!request.expectedRevision) return { poolPreview };
+        const manifest = this.#register(scan, stage);
+        retained = true;
+
+        return { poolPreview, manifest };
+      } finally {
+        if (!retained) await rm(stage, { recursive: true, force: true });
+      }
+    });
+  }
+
+  async release(token: string) {
+    const snapshot = this.#sessions.get(token)?.snapshot;
     this.#sessions.delete(token);
+
+    if (snapshot) {
+      clearTimeout(snapshot.timer);
+      await rm(snapshot.stage, { recursive: true, force: true });
+    }
+  }
+
+  async close() {
+    this.#closed = true;
+    await this.#ready;
+    await Promise.all([...this.#sessions.keys()].map((token) => this.release(token)));
   }
 
   authorize(request: WorkspaceCopyAuthorize) {
@@ -108,6 +188,7 @@ export class CopySources {
 
     if (!session || session.expires < Date.now()) throw copyError("The file list expired. Refresh it before copying.");
     session.expires = Date.now() + COPY_IDLE_MS;
+    session.snapshot?.timer.refresh();
 
     return session;
   }

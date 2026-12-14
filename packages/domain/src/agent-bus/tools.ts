@@ -203,7 +203,7 @@ export const AGENT_BUS_TOOLS = {
     name: "list_agents",
     description:
       "Find projects, workers and configured workspaces for start_thread. Lists provider instances, models, reasoning efforts and speeds for the current or selected worker. " +
-      "Use spawn_thread for side delegation and start_thread for independent tasks. Also lists linked computers by machine name, their projects, workspaces, workers and bots. " +
+      "Use spawn_thread for side delegation and start_thread for independent tasks. Call without filters for worker_pools available to this turn, including their source, allowed branches, rates and spending limits. Also lists linked computers by machine name, their projects, workspaces, workers and bots. " +
       "Remote operations fail immediately if their computer is unreachable or needs an update.",
     args: ListAgents,
     mutates: false,
@@ -215,7 +215,7 @@ export const AGENT_BUS_TOOLS = {
       "another provider, model and effort (any provider instance from list_agents), with its own instructions " +
       "and the permissions selected by the owner (same as yours by default). Use this whenever you want to delegate, parallelize or get a second opinion; it is the subagent tool here " +
       "(there is no spawn_agent or Task tool). The user sees the thread and can steer it. Returns at once with thread_id and turn_id; " +
-      "its final message is reported to you automatically when it finishes, or call wait_threads to wait for it.",
+      "its final message is reported to you automatically when it finishes, or call wait_threads to wait for it. To delegate to a temporary worker, use start_thread with pool_id.",
     args: SpawnThread,
     mutates: true,
   }),
@@ -225,7 +225,7 @@ export const AGENT_BUS_TOOLS = {
       "Start an independent main thread and queue its first task in one of the user's configured placements. " +
       "Omit project, worker and workspace to use your current placement. Call list_agents to discover destinations and models. " +
       "Include the context the task needs. Returns thread_id and turn_id, and reports the outcome to you when the first turn finishes by default. " +
-      "Use spawn_thread to delegate within your thread tree.",
+      "For an isolated step in a plan, pool_id waits for a temporary worker to start. Copy pools use the project checkout’s committed HEAD. SSH pools clone an allowed git_branch from the saved repository. Local edits and untracked files stay here. Ask the agent to return a patch or publish its work to an authorized destination before the worker expires. Use get_thread to follow it. Use spawn_thread to delegate within your thread tree.",
     args: StartThread,
     mutates: true,
   }),

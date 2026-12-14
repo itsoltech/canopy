@@ -2,6 +2,20 @@
 
 Status (2026-12-14, kod źródłowy). Web i Desktop uruchamiają [Discord voice](bots.md#kanał-głosowy-discorda) z zapisanej trasy bota Codex.
 
+Status (2026-12-14, kod źródłowy). [Pule workerów](worker-pools.md) udostępniają właścicielowi `ListWorkerPools`, `SaveWorkerPoolPolicy`, `PreviewPoolWorkspace`, `RequestPoolWorker` i `ManagePoolWorker`. Gateway odrzuca te operacje z połączonych komputerów. Klienci odczytują stan z bieżącej listy przydziałów. Żądanie przydziału zawiera UUID klienta, skrót z podglądu oraz dla puli z kreatora `pool_revision` z listy pul.
+
+Gdy `WorkerPoolsSnapshot.adapters` zawiera `boat-fork`, kreator udostępnia [automatyczne przygotowanie Boat](worker-pool-drivers.md#boat). Tylko w puli zarządzanej przez Canopy z `driver=boat` wartość `WorkerPool.image` równa `canopy:auto` wybiera ten tryb. Dwukropek wyklucza kolizję z nazwą migawki. Pole `run_setup` musi pozostać wyłączone. Starszy gateway odrzuci taką wartość obrazu.
+
+Web, Desktop i mobile udostępniają wybór [hosta Dockera](worker-pool-drivers.md#docker) przy `WorkerPoolsSnapshot.docker_hosts_supported`. Pole `docker_workers` zawiera identyfikatory, nazwy i stan połączenia własnych stałych workerów z obsługą Dockera. Przy `docker_remote_unavailable` klient ukrywa SSH i TLS. Pola `WorkerPool.docker_host` i `docker_target` służą do wyświetlania. Właściwy wybór trafia do `PoolConfiguration.settings` jako `dockerHost` z wartością `gateway`, `worker` (z `workerId`), `ssh` lub `tls`. Brak wyboru w starej puli oznacza gateway. Pominięcie trybu przy edycji innego hosta powoduje odmowę zapisu.
+
+Dla SSH i TLS klient podaje `host` i `port`, dla SSH również `user` i `hostFingerprint`. Mapa `credentials` przyjmuje `identity` dla SSH lub `caCertificate`, `clientCertificate` i `clientKey` dla TLS. Zmiana adresu lub parametrów zaufania wymaga nowych poświadczeń.
+
+Gdy `WorkerPoolsSnapshot.automation_supported` jest włączone, właściciel widzi listę swoich aktywnych botów w `automation_bots`. Pole `WorkerPoolPolicy.automation` zawiera [zasady zlecania pracy](worker-pools.md#delegowanie-pracy). Przy edycji klient odsyła bieżący `grant_id`. Gateway nadaje nową wartość przy zmianie uprawnień, włączeniu, wyłączeniu lub zmianie konfiguracji puli. Pominięcie istniejących zasad przez starszego klienta powoduje odmowę zapisu. Dane o zlecającym, gałęzi i limicie kosztu w `WorkerPoolLease` służą do wyświetlania. Źródło uprawnień wyznacza gateway na podstawie wywołania narzędzia.
+
+Opcjonalna metoda właściciela `PoolGit` udostępnia [klonowanie przez SSH](worker-pools.md#clone-via-ssh). `get` zwraca konfigurację projektu i klucz publiczny. `generate` tworzy brakujący klucz, `probe` odczytuje odcisk hosta bez uwierzytelnienia, a `rotate` i `delete` usuwają poprzednie powiązanie. Tylko pomyślne `save` i `check` zwracają `head` i `checkout_revision`. Klient przesyła je jako `git_head` i `revision` w `RequestPoolWorker` z wyłączonym `include_changes`. `source_workspace_id` wskazuje workspace dla wyników. Bez `git_head` obowiązuje zwykła migawka lokalna.
+
+Kreator wymaga pięciu dodatkowych metod właściciela. `GetPoolConfiguration` zwraca ustawienia i nazwy zapisanych poświadczeń. `CheckPoolConfiguration` sprawdza dostęp bez zapisu i przydziału. `SavePoolConfiguration` przyjmuje dane uwierzytelniające tylko do zapisu. Brak wartości w mapie zachowuje obecny klucz, pusty napis usuwa opcjonalny token sesji AWS. `DeletePoolConfiguration` usuwa konfigurację i politykę pustej puli. Edycja, zmiana polityki i usuwanie wymagają aktualnej rewizji. `TestPoolWorker` wymaga rewizji, potwierdzenia kosztu i UUID próby. Zwraca przydział z `trial=true`. Wyniki testu dotyczą danej konfiguracji infrastruktury.
+
 Status (2026-12-13, kod źródłowy). Web i Desktop pokazują [wstrzymanie pracy po odmowie dostawcy](#wstrzymanie-pracy-po-odmowie-dostawcy) i pozwalają przejrzeć własną wiadomość przed wysłaniem nowej.
 
 Status (2026-12-13, kod źródłowy). Web i Desktop zapisują lokalnie

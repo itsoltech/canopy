@@ -23,6 +23,7 @@ import { queueHandlers } from "./ui-queue.ts";
 import { settingsHandlers } from "./ui-settings.ts";
 import { threadsHandlers } from "./ui-threads.ts";
 import { workersHandlers } from "./ui-workers.ts";
+import { poolHandlers } from "./ui-worker-pools.ts";
 import { agentEnvironmentHandlers } from "./ui-agent-environment.ts";
 import { worktreesHandlers } from "./ui-worktrees.ts";
 import { importsHandlers } from "./ui-imports.ts";
@@ -109,6 +110,7 @@ export function uiHandlers(core: GatewayCore): UiHandlers {
       ...agentEnvironmentHandlers(core),
       ...computersHandlers(core),
       ...workersHandlers(core),
+      ...poolHandlers(core),
       ...threadsHandlers(core),
       createThreadWithProgress: (request, context) => createThreadProgress(core, request, context.signal),
       ...threadPermissionHandlers(core),

@@ -1,5 +1,7 @@
 import { PickerAnchorContext, PickerPopover, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { WorkerPickerSheet } from "./WorkerPickerSheet";
+import { WorkerPoolSheet } from "../worker-pools/WorkerPoolSheet";
+import { isPoolProject } from "../worker-pools/pools";
 import { ProjectPicker } from "./NewThreadPickers";
 import type { useNewThread } from "./useNewThread";
 import { useState, type ReactNode } from "react";
@@ -36,18 +38,40 @@ export function NewThreadWorkspaceSheet({
 }) {
   const draft = state.workspaceDraft;
   const feedback = draft.branchSwitch.feedback;
+  const [poolProject, setPoolProject] = useState<string>();
 
   return (
-    <PickerPopover title="Workspace and branch" anchor={anchor} visible={visible} onClose={onClose}>
-      <WorkspaceTargetRows state={state} />
-      {feedback && (
-        <View>
-          <Notice error={feedback.error}>{feedback.message}</Notice>
-          {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
-        </View>
+    <>
+      <PickerPopover title="Workspace and branch" anchor={anchor} visible={visible} onClose={onClose}>
+        <WorkspaceTargetRows
+          state={state}
+          onPools={() => {
+            setPoolProject(state.project?.id);
+            onClose();
+          }}
+        />
+        {feedback && (
+          <View>
+            <Notice error={feedback.error}>{feedback.message}</Notice>
+            {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
+          </View>
+        )}
+        <WorkspaceGitBody key={draft.workspaceKey} draft={draft} onClose={onClose} />
+      </PickerPopover>
+      {state.project && isPoolProject(state.project) && (
+        <WorkerPoolSheet
+          visible={poolProject === state.project.id}
+          project={state.project}
+          preferred={state.workspace?.id}
+          onClose={() => setPoolProject(undefined)}
+          onUse={(workspace) => {
+            state.pickWorkspace(workspace.id);
+            draft.chooseCheckout(workspace);
+            setPoolProject(undefined);
+          }}
+        />
       )}
-      <WorkspaceGitBody key={draft.workspaceKey} draft={draft} onClose={onClose} />
-    </PickerPopover>
+    </>
   );
 }
 
@@ -131,10 +155,10 @@ function WorkspaceGitBody({ draft, onClose }: { draft: WorkspaceDraft; onClose: 
   );
 }
 
-function WorkspaceTargetRows({ state }: { state: State }) {
+function WorkspaceTargetRows({ state, onPools }: { state: State; onPools: () => void }) {
   const { project, worker, workspace, workers } = state;
   const workerOnline = state.workerPresence.online;
-  const busy = state.workspaceDraft.branchSwitch.busy;
+  const busy = state.workspaceDraft.branchSwitch.busy || state.busy || Boolean(state.message.persistent?.locked);
   const [picker, setPicker] = useState<"project" | "worker">();
   const projectAnchor = usePickerAnchor();
   const workerAnchor = usePickerAnchor();
@@ -205,7 +229,15 @@ function WorkspaceTargetRows({ state }: { state: State }) {
           project={project}
           workers={picker === "worker" ? workers : []}
           value={workspace?.id}
-          onSelect={state.pickWorkspace}
+          onSelect={(id, prepared) => {
+            state.pickWorkspace(id);
+
+            if (prepared) state.workspaceDraft.chooseCheckout(prepared);
+          }}
+          onPools={() => {
+            setPicker(undefined);
+            onPools();
+          }}
         />
       </PickerAnchorContext>
     </ThreadPanelSection>

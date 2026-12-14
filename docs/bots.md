@@ -2,6 +2,8 @@
 
 Status (2026-12-14, kod źródłowy). Właściciel może zaprosić bota Codex na [kanał głosowy Discorda](#kanał-głosowy-discorda) z webu lub Desktopu. Rozmowa ma osobny kontekst i nie daje dostępu do narzędzi.
 
+Status (2026-12-13, kod źródłowy). Właściciel wybiera, które boty mogą [zlecać zadania na tymczasowych workerach](#zadanie-na-tymczasowym-workerze), kiedy wymagają zgody oraz czy pobierają kod z lokalnego workspace’u, czy z dozwolonej gałęzi przez SSH.
+
 Status (2026-12-13, kod źródłowy). Przy [wysyłce wiadomości do wątku](#wysyłanie-wiadomości-do-wątków-projektu)
 bot dowiaduje się o archiwizacji przed pytaniem o zgodę, jeśli może odczytać wątek.
 
@@ -48,7 +50,7 @@ także wtedy, gdy ta tura doprecyzowała bezpośredniego subagenta wiadomością
 ani odpowiedzi z interakcji.
 [Połączenie z wątkami](#połączenie-z-wątkami)
 
-Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
+Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart, polityki zgód puli oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
 na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
@@ -2270,7 +2272,7 @@ o odczyty MCP. `ask_user` zawsze tworzy kartę pytania.
 **Full auto** (`full_auto`, „Only protected actions (full auto)”): zwykłe akcje i wywołania
 MCP działają bez karty. Chronione akcje **A**, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
 
-**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają pytania `ask_user`, wcześniej utworzone oczekujące karty i odpowiedzi na Slacku przygotowane z prywatnego raportu. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
+**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają pytania `ask_user`, wcześniej utworzone oczekujące karty, uruchomienia w puli z ustawieniem `ask` i odpowiedzi na Slacku przygotowane z prywatnego raportu. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
 
 Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty. Istniejąca karta (w tym zaparkowana z przebiegu w tle) zawsze rozstrzyga swoje wywołanie zgodnie z zapisaną decyzją.
 
@@ -2284,7 +2286,7 @@ edytowalną przez model. Nie nadają dostępu do konta: istniejące granty conne
 obowiązują. Gateway sprawdza aktualne reguły przy następnym żądaniu, także przy obsłudze
 bota przez jego domowy gateway z połączonego komputera.
 
-Zakresy: `start_thread` dla konkretnego projektu albo wszystkich projektów;
+Zakresy: `start_thread` dla konkretnego projektu albo wszystkich projektów (bez `pool_id`);
 `connector` dla konkretnego konta, wszystkich narzędzi albo jednej nazwy narzędzia;
 `slack_post`, `telegram_post` i `discord_post` dla konkretnego konta i rozmowy,
 także w Full auto ([bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku));
@@ -2397,7 +2399,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `list_threads` | Wszystkie projekty lub jeden projekt, wyszukiwanie fragmentu tytułu, statusy, archiwum i limit | R |
 | `get_thread` | Stan, miejsce, model, effort, permission | R |
 | `read_thread` | Ostatnie 100 wiadomości, widoczne turn ids (również odziedziczone) i oczekujące interakcje | R |
-| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C; A dla jawnego `accept_edits`/`full_auto` |
+| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C, A dla jawnego `accept_edits`/`full_auto`. Z `pool_id` obowiązuje [polityka puli](#zadanie-na-tymczasowym-workerze) |
 | `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia dla wysyłek w zakresie delegacji | P, z zachowaniem zgód na przekazywanie plików i wysyłkę do wątków **No project** |
 | `subscribe_thread` | Kolejne wyniki wskazanego lokalnego wątku wraz z wiadomościami właściciela | P, wyłącznie z prywatnego czatu właściciela |
 | `unsubscribe_thread` | Koniec obserwowania wskazanego wątku | P, wyłącznie z prywatnego czatu właściciela |
@@ -2448,6 +2450,61 @@ dziedziczyć `full_auto`, a odpowiedź może udzielić uprawnień. Odczyty cudzy
 workerów i projektów oraz ich mutacje zwracają brak zasobu. Błędne argumenty, modele,
 ścieżki i konflikty wersji wracają jako czytelny wynik narzędzia; diagnostyka SQL,
 transportu, sekrety i wewnętrzne adresy nie są przekazywane modelowi.
+
+#### Zadanie na tymczasowym workerze
+
+Bot może użyć `start_thread.pool_id` na bezpośrednie polecenie właściciela
+w Canopy lub w przebiegu rutyny utworzonej z takiej wiadomości. Wymagane są
+uprawnienia właściciela w tej turze. Gateway pomija wyzwalacze zdarzeń,
+wiadomości z komunikatorów i zlecenia z innych komputerów. Nadal obowiązują
+połączenie modułów Threads i Bots oraz bieżący zakres projektów bota.
+
+`list_projects` pokazuje w `worker_pools` tylko włączone pule dostępne dla
+tego bota i lokalnego projektu. Potrzebna jest zgoda na automatyzację
+(`allowAutomation`) w kreatorze lub [szablonie](worker-pool-templates.md).
+Właściciel może dopuścić wszystkie boty albo wybrać konkretne.
+`bot_approval` określa zasady dla nowych wywołań.
+
+| Wartość | Działanie |
+| --- | --- |
+| `ask` | Każde zlecenie wymaga osobnej zgody, także w Full access. |
+| `automatic` | Bot może uruchomić zadanie bez karty puli nawet przy ustawieniu `always`. Przekazywanie plików z rozmowy przez `attachment_ids` nadal wymaga karty poza Full access. |
+| `off` | Bot nie widzi puli i nie może jej użyć. |
+| `legacy` | Pula bez osobnej polityki automatyzacji kopiuje lokalny commit i wymaga zgody poza Full access. |
+
+Stałe reguły `start_thread` nie obejmują puli. Zmiana trybu nie rozstrzyga
+oczekującej karty ani nie cofa odmowy. Zgoda na pulę nie zmienia uprawnień
+nowego wątku. Gateway ustala je z ustawień właściciela.
+
+Bot wybiera lokalny `project_id` i źródłowy `workspace_id` na stałym workerze.
+Z wpisu puli przepisuje `pool_id`, `provider` i `provider_instance`.
+Pomija `model`, `effort`, `workspace_mode`, `base_ref` i `parent_thread_id`.
+Sposób przygotowania kodu wynika z pola `source`.
+
+- `copy` kopiuje zatwierdzony stan `HEAD` bez lokalnych zmian. Podanie `git_branch` jest błędem.
+- `ssh` pobiera kod z repozytorium zapisanego w projekcie. Opcjonalne
+  `git_branch` musi dokładnie odpowiadać nazwie z `branches`. Bez tego
+  argumentu gateway używa gałęzi zapisanej w projekcie, o ile znajduje się
+  na liście. Bot nie może podać adresu repozytorium, rewizji ani poświadczeń.
+
+Karta pokazuje źródło kodu, w tym gałąź dla SSH, stawkę godzinową
+(`hourly_usd`), czas uruchomienia (`ttl_minutes`), limit zadania
+(`max_task_usd`) i wspólny miesięczny limit puli (`monthly_usd`).
+Zero oznacza brak danego limitu. Szacowany koszt obejmuje przygotowanie
+workera i kolejne wznowienia. Na każde wznowienie musi wystarczyć środków
+na pełny okres pracy. [Koszty i cykl życia](worker-pools.md)
+
+Gateway wiąże operację z wersją uprawnień puli, a dla SSH również z wersją
+ustawień repozytorium i wybraną gałęzią. Zachowuje to powiązanie przy
+ponowieniu i po zatwierdzeniu zaparkowanej karty rutyny. Przed przydziałem
+oraz w transakcji zapisu wątku sprawdza aktualność zgody, pochodzenie
+zlecenia i dostęp bota. Po zmianie uprawnień puli stare wywołanie nie może
+skorzystać z nowej zgody. Przydział korzysta z ID operacji. Po przygotowaniu
+workera działa ten sam zapis wątku i obserwacja wyniku co w zwykłym `start_thread`.
+
+Przykładowa rutyna może zlecać sprawdzenie bieżącego commita i zebrać raport
+o błędach. W polu `new_thread` narzędzi `create_schedule` i `update_schedule`
+nie ma wyboru puli. [Delegowanie etapu planu przez wątek](agent-bus.md#etap-planu-na-tymczasowym-workerze)
 
 ### Harmonogramy, ustawienia i boty
 
