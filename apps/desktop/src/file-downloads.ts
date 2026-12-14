@@ -5,9 +5,21 @@ import { sendWebContentsMessage } from "./window-message.ts";
 const FILE_DOWNLOAD_PATH = /^\/api\/threads\/[^/]+\/files\/download$/;
 const DOWNLOAD_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
 
-/** Observe the native save without changing the destination prompt or handling file data in the renderer. */
+/** Keep native saves and their cancellation scoped to the initiating window. */
 export function trackFileDownloads(contents: WebContents, webOrigin: () => string | undefined): void {
   const session = contents.session;
+  const active = new Map<string, { item: DownloadItem; origin: string }>();
+
+  contents.ipc.on("canopy:cancel-file-download", (event, id: string) => {
+    const download = active.get(id);
+    const frame = event.senderFrame;
+
+    if (!download || !frame || contents.isDestroyed() || frame !== contents.mainFrame) return;
+
+    if (download.origin !== webOrigin() || URL.parse(frame.url)?.origin !== download.origin) return;
+
+    download.item.cancel();
+  });
 
   function track(_event: Electron.Event, item: DownloadItem, source: WebContents, frame: WebFrameMain | null) {
     if (source !== contents || contents.isDestroyed() || frame !== contents.mainFrame) return;
@@ -16,8 +28,9 @@ export function trackFileDownloads(contents: WebContents, webOrigin: () => strin
     if (!url || url.origin !== webOrigin() || !FILE_DOWNLOAD_PATH.test(url.pathname)) return;
     const id = url.searchParams.get("downloadId");
 
-    if (!id || !DOWNLOAD_ID.test(id)) return;
+    if (!id || !DOWNLOAD_ID.test(id) || active.has(id)) return;
     const origin = url.origin;
+    active.set(id, { item, origin });
 
     const send = (state: DesktopFileDownload["state"]) => {
       sendWebContentsMessage(contents, (target) => {
@@ -45,7 +58,10 @@ export function trackFileDownloads(contents: WebContents, webOrigin: () => strin
         item.cancel();
       }
     });
-    item.once("done", (_done, state) => send(interrupted || state === "interrupted" ? "failed" : state));
+    item.once("done", (_done, state) => {
+      active.delete(id);
+      send(interrupted || state === "interrupted" ? "failed" : state);
+    });
     send("progressing");
   }
 

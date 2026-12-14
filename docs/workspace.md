@@ -1,5 +1,8 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-14, kod źródłowy). W Desktopie można anulować pobieranie
+pojedynczego pliku z rozmowy.
+
 Status (2026-12-12, kod źródłowy). W webie i Desktopie `Report a bug` w
 [Preview](#panel-filespreview) dodaje oznaczony zrzut do edytowalnego szkicu wątku.
 
@@ -379,8 +382,10 @@ przy rozstrzyganiu nazwy pliku. Podgląd otwiera się na wskazanej linii.
 
 `Download file` od razu pokazuje stan przygotowania. W desktopie plik zapisuje
 się przez systemowe okno zapisu, a Canopy pokazuje odebrany i całkowity rozmiar,
-szacowany czas do końca po zmierzeniu tempa oraz wynik pobierania. W web
-postęp i wynik pokazuje lista pobrań przeglądarki. Opcja jest dostępna w web
+szacowany czas do końca po zmierzeniu tempa oraz wynik pobierania. Przycisk
+`Cancel` przy pliku przerywa tylko jego pobieranie. W webie postęp i wynik
+można sprawdzić na liście pobrań przeglądarki i tam też anulować pobieranie.
+Opcja `Download file` jest dostępna w webie
 oraz dla plików innych workerów w desktopie. Pobieranie wymaga obsługi `thread_file_download_v1` przez workera
 i jego gateway. Dla wbudowanego workera własnego desktopu menu oferuje
 `Reveal in Finder` na macOS, `Reveal in Explorer` na Windows albo `Reveal in file manager`

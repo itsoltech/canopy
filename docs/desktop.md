@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-14, kod źródłowy). Przycisk **Cancel** przy [pobieranym pliku](#decyzje)
+przerywa jego pobieranie w Desktopie.
+
 Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](automation-tools.md#locked-use-na-macos)
 pozwala włączyć dostęp do obsługiwanych, otwartych aplikacji przy blokadzie
 Maca. Wątek pokazuje **Working while locked** bez mini Preview.
@@ -276,6 +279,9 @@ Menu ścieżki w rozmowie pozwala otworzyć plik i skopiować pełną lub wzglę
 Dla pliku z innego workera `Download file` uruchamia mechanizm zapisu Electrona.
 Interfejs od razu pokazuje przygotowanie pobierania. Po wybraniu miejsca zapisu
 pokazuje pasek, odebrane bajty i przewidywany czas do końca, gdy zmierzy tempo.
+Przycisk `Cancel` przerywa wybrane pobieranie. Proces główny przyjmuje żądanie
+tylko z głównej ramki okna, które rozpoczęło pobieranie, i sprawdza adres BFF.
+Po zakończeniu pobierania usuwa identyfikator z listy aktywnych transferów.
 Proces główny przekazuje do okna inicjującego pobranie tylko liczniki i stan
 powiązane z identyfikatorem żądania. Dane pliku zapisuje Electron.
 Ścieżki plików w rozmowie i menu `File actions` udostępniają `Reveal in Finder`
