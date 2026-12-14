@@ -19,6 +19,7 @@ import { projectSecretHookClient, projectSecretHooks } from "./project-secret-ho
 import {
   resolveNativeRouteFromAppServer,
   resolveProxyProtectedRoute,
+  verifiedSecretVersion,
   type ProtectedRoute,
 } from "./project-secret-route.ts";
 import type { CodexThreadContext } from "./thread-types.ts";
@@ -154,13 +155,13 @@ function startSecretRelay(paths: ReadonlyMap<string, ProtectedThread>, native: R
 
 function secretRelayTransport(launch: CodexAppServerLaunch, userAgent: string) {
   const inference = launch.httpInference;
-  const nativeInference = process.platform === "win32" && Boolean(launch.nativeInference);
+  const nativeInference = launch.nativeInference;
   const client = projectSecretHookClient(launch);
 
   if (
     (!inference && !nativeInference) ||
     !client ||
-    !verifiedVersion(userAgent) ||
+    !verifiedSecretVersion(userAgent) ||
     egressProxyConfigured(launch.env) ||
     egressProxyConfigured(process.env) ||
     launch.command.some((argument) => /^hooks[.=]/.test(argument))
@@ -446,8 +447,4 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
 
 function egressProxyConfigured(env: CodexAppServerLaunch["env"]) {
   return Object.entries(env).some(([name, value]) => /^(?:http|https|all)_proxy$/i.test(name) && Boolean(value));
-}
-
-function verifiedVersion(agent: string) {
-  return /^\S+\/(?:0\.164\.0|0\.172\.0|0\.174\.0)(?:\s|$)/.test(agent);
 }

@@ -188,9 +188,8 @@ jobs:
       - name: Codex profile login and isolated bot turns on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./tests/integration/codex-bot-profile-login.test.ts ./apps/worker/src/bots/codex-sqlite-home.test.ts
-      - name: Codex project secret protection admission on Windows
-        if: matrix.target == 'windows-x64'
-        run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts -t 'Codex on Windows'
+      - name: Codex project secret protection admission
+        run: bun test ./apps/worker/src/providers/codex/project-secret-admission.test.ts
       - name: Project secret refusal without output protection on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/worker/src/runtime/project-secret-leases.test.ts -t "project secret refusal without output protection"
@@ -224,6 +223,7 @@ jobs:
             '0.164.0' = 'urWPhwh9YavuoAPIkmVYKBTtd5OtGVL4Ki0Fb28dhK/Mz6Pt4LSy+gbRrZFz5+RXrw9ubvXuXDCcd8beYcWhDg=='
             '0.172.0' = '48pULjlTwpBZ/TfbOnpnmloHaTQAYELbaiKHEX7qmrtLFIcnPigaNN3omyetPdAuvrRXrmNFRlKfvQme19ZmRA=='
             '0.174.0' = 'mtEih+wFTZwiWqY+zpuf7PIknEDUUAob5s3Cr5uRu4YeNYUZr9kJrNEZGLmYLs23gUj4Xu4kja1MpKiEr7DlEQ=='
+            '0.177.4' = 'DYswDG//5F6E1/a5g16ymZV5lx5/zdhiY0tIMGqj2mYOD2/LO3/ymubqjP/HFdMfYv3Lx30mYrz8Fx/YscL+dg=='
           }
           $failed = $false
           foreach ($version in $checksums.Keys) {
