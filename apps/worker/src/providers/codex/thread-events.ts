@@ -62,6 +62,35 @@ function itemJournaled(entry: Entry, notification: ServerNotification, item: Ite
     entry.completedMentions.add(echo.clientId);
 }
 
+function mapNotification(entry: Entry, next: ServerNotification): ThreadEventInit[] {
+  if (next.method === "turn/started") {
+    const id = next.params.turn.id;
+
+    // Keep a delayed notification in the raw timeline without restarting the turn or its usage counters.
+    if (entry.activeTurns.get(id)?.publishedTurnId || entry.finishedTurns.has(id))
+      return [{ rawJson: JSON.stringify(next) }];
+  }
+
+  if (next.method === "item/started" || next.method === "item/completed") {
+    const { turnId, item } = next.params;
+    const bound = entry.activeTurns.get(turnId);
+
+    // Only the original input echoed on the native turn returned by turn/start proves this command ran.
+    if (
+      item.type === "userMessage" &&
+      bound?.command &&
+      bound.publishedTurnId === undefined &&
+      item.clientId === bound.platformId
+    ) {
+      const start = entry.mapper.beginTurn(turnId, JSON.stringify({ recoveredFrom: next.method, itemId: item.id }));
+
+      return [start, ...entry.mapper.map(next)];
+    }
+  }
+
+  return entry.mapper.map(next);
+}
+
 export function threadEvents(ctx: CodexThreadContext) {
   const { options, journal } = ctx;
   const suppressNativeTurn = nativeTurnFence(ctx);
@@ -127,7 +156,7 @@ export function threadEvents(ctx: CodexThreadContext) {
 
       const notifications = [...(yield* fromRollout(entry, notification)), notification];
 
-      const batches = [];
+      const recorded = [];
 
       // Enrich and journal each notification before mapping the next: a cell can emit several outputs.
       for (const next of notifications) {
@@ -139,12 +168,12 @@ export function threadEvents(ctx: CodexThreadContext) {
             ? [{ rawJson: JSON.stringify(next) }]
             : next.method === "thread/realtime/transcript/done"
               ? voiceTranscript(next.params)
-              : entry.mapper.map(next);
+              : mapNotification(entry, next);
 
         const inits = mapped.map((init) => withUserMentions(init, entry.mentions, entry.completedMentions));
 
         // Mapping turn/started establishes its platform id before we record the recovery source.
-        if (next.method === "turn/started" && entry.rolloutPath) {
+        if (next.method === "turn/started" && entry.rolloutPath && inits[0]?.body?.case === "turnStarted") {
           const codexTurn = next.params.turn.id;
           const turnId = entry.platformTurn(codexTurn);
 
@@ -155,24 +184,28 @@ export function threadEvents(ctx: CodexThreadContext) {
           }
         }
 
-        batches.push(
-          yield* Effect.forEach(inits, (init) =>
-            (options.recordEvent?.(journal, entry.platformId, init) ?? journal.append(entry.platformId, init)).pipe(
-              Effect.tap((event) =>
-                Effect.sync(() => {
-                  if (event.body.case === "itemCompleted") itemJournaled(entry, next, event.body.value.item);
-                  options.publish(event);
+        for (const init of inits) {
+          const append =
+            options.recordEvent?.(journal, entry.platformId, init) ?? journal.append(entry.platformId, init);
 
-                  if (next.method === "turn/started" && event.body.case === "turnStarted")
-                    entry.turnStartPublication.published(next.params.turn.id, event.turnId);
-                }),
-              ),
-            ),
-          ),
-        );
+          const start = init.body?.case === "turnStarted" && init.body.value.providerTurnRef;
+          // A failed recovery must release waiting tools and still let the original echo reach the journal.
+          const event = yield* start ? append.pipe(Effect.orElseSucceed(() => undefined)) : append;
+
+          if (!event) {
+            if (start) entry.turnStartPublication.unavailable(start);
+            continue;
+          }
+
+          if (event.body.case === "itemCompleted") itemJournaled(entry, next, event.body.value.item);
+          options.publish(event);
+
+          if (start) entry.turnStartPublication.published(start, event.turnId);
+          recorded.push(event);
+        }
       }
 
-      return batches.flat();
+      return recorded;
     });
 
   // A provider wake-up may precede the notification for a requested turn. Only the RPC response

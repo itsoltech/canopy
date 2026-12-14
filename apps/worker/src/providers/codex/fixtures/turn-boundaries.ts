@@ -1,4 +1,6 @@
 /** Scripted app-server: native wake-ups and old model events race turn/start's response. */
+import { Schema } from "effect";
+import { HttpMcp } from "../../../../../../tests/integration/fixtures/instance-mcp.ts";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "../../json.ts";
@@ -11,7 +13,9 @@ let instructions = "";
 let pendingEcho: JsonObject | undefined;
 const nativeAnswer = Promise.withResolvers<JsonObject>();
 const spawnAnswer = Promise.withResolvers<JsonObject>();
+const listAnswer = Promise.withResolvers<JsonObject>();
 let agentBus = false;
+let resumedBridge: typeof HttpMcp.Type | undefined;
 let exitOnCatalogRead: (() => void) | undefined;
 
 function turn(id: string, status = "inProgress"): JsonObject {
@@ -38,6 +42,33 @@ function spawn(threadId: string, turnId: string) {
       arguments: { title: "Helper", prompt: "Check the turn" },
     },
   });
+}
+
+async function listAfterResume(threadId: string, turnId: string, bridge: typeof HttpMcp.Type) {
+  send({
+    id: "list-request",
+    method: "item/tool/call",
+    params: { threadId, turnId, callId: "list-item", tool: "list_threads", arguments: {} },
+  });
+
+  const response = await fetch(bridge.url, {
+    method: "POST",
+    headers: { ...bridge.http_headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "start_thread", arguments: { title: "Helper", prompt: "Check the turn" } },
+    }),
+  });
+
+  await response.text();
+  const reply = await listAnswer.promise;
+
+  notify("turn/started", { threadId, turn: turn(turnId) });
+
+  message(threadId, turnId, JSON.stringify(reply));
+  notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
 }
 
 async function start(id: JsonObject[string], params: JsonObject) {
@@ -85,7 +116,7 @@ async function start(id: JsonObject[string], params: JsonObject) {
     return;
   }
 
-  notify("turn/started", { threadId, turn: turn(turnId) });
+  if (!resumedBridge) notify("turn/started", { threadId, turn: turn(turnId) });
 
   if (early) {
     await Bun.sleep(30);
@@ -108,9 +139,10 @@ async function start(id: JsonObject[string], params: JsonObject) {
     },
   };
 
-  if (text.startsWith("Wait for a steer\n")) {
+  if (resumedBridge || text.startsWith("Wait for a steer\n")) {
     pendingEcho = echo;
-    notify("item/started", echo);
+
+    if (!resumedBridge) notify("item/started", echo);
 
     return;
   }
@@ -196,6 +228,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
 
+  if (id === "list-request") {
+    listAnswer.resolve(jsonObject(request["result"]) ?? {});
+    continue;
+  }
+
   const params = jsonObject(request["params"]) ?? {};
 
   switch (request["method"]) {
@@ -210,6 +247,12 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, result: { thread: { id: "fixture-thread", path: null } } });
       break;
     case "thread/resume":
+      agentBus = params["threadId"] === "resumed-agent";
+
+      if (agentBus)
+        resumedBridge = Schema.decodeUnknownSync(
+          Schema.Struct({ mcp_servers: Schema.Struct({ canopy_connectors: HttpMcp }) }),
+        )(params["config"]).mcp_servers.canopy_connectors;
       instructions = jsonString(params["developerInstructions"]) ?? "";
 
       if (params["threadId"] === "missing-rollout") send({ id, error: { code: -32600, message: "no rollout found" } });
@@ -261,6 +304,12 @@ for await (const line of createInterface({ input: process.stdin })) {
         notify("item/started", steer);
         notify("item/completed", pendingEcho);
         notify("item/completed", steer);
+
+        if (resumedBridge) {
+          void listAfterResume(threadId, turnId, resumedBridge);
+          break;
+        }
+
         notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
         // The first steer completion failed in the journal. Both inputs are replayed after the turn.
         notify("item/started", pendingEcho);

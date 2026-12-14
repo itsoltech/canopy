@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-14, kod źródłowy). Worker czeka na publikację początku tury Codexa przed przekazaniem wywołań szyny przez narzędzia dynamiczne i lokalny MCP. [Adapter Codexa](codex-adapter.md) potrafi odtworzyć brakujący początek po potwierdzeniu wejścia. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-13, kod źródłowy). `start_thread.pool_id` pozwala zlecić [etap planu na tymczasowym workerze](#etap-planu-na-tymczasowym-workerze). Właściciel określa dostęp agentów, źródło projektu, gałęzie SSH i limity kosztów w polityce puli. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Gdy pytanie wątku bocznego zostanie rozstrzygnięte
@@ -1017,7 +1019,7 @@ Regresje wiadomości: `tests/integration/agent-bus-messages.test.ts` — przerwa
 - **Codex:** `thread/start { dynamicTools }` ze specyfikacji `agentBusToolSpecs(agentBusToolsFor(depth))`. Pole jest eksperymentalne; plan B to lokalny serwer MCP.
   - `thread/resume` i `thread/fork` nie przyjmują `dynamicTools`. Codex trzyma narzędzia z wątkiem: działają po wznowieniu w nowym procesie i w forkach (sprawdzone na żywo).
   - Skutek: wątek boczny utworzony forkiem wątku głównego widzi też narzędzia orkiestratora (`spawn_thread` itd.). Gateway i tak odrzuca je według poziomu wywołującego (`authorizeBusCall`).
-  - `spawn_thread` czeka na zapis i publikację `turn_started` dla identyfikatora tury podanego przez Codexa. Gateway sprawdza następnie, czy wywołanie nadal dotyczy bieżącej tury.
+  - Wywołania szyny, w tym `list_threads`, `spawn_thread` i `start_thread`, czekają na zapis i publikację `turn_started` swojej tury. Jeśli worker nie potwierdzi początku tury w ciągu 10 sekund, zwraca błąd narzędzia. Gateway nadal sprawdza, czy wywołanie dotyczy bieżącej tury.
   - Prywatny MCP `canopy_connectors` udostępnia konektory kont oraz `message_delegating_bot` we wątkach uruchomionych przez bota. Zmiana katalogu wchodzi na granicy tur przez unsubscribe/resume z historią. Szczegóły w [connectors.md](connectors.md#ograniczenia-sesji-harnessów).
 - **Grok ACP:** prywatny, uwierzytelniony serwer MCP workera udostępnia ten sam schemat `show_images` co pozostałe harnessy.
 - `ThreadSpec.instructions` odróżnia oglądanie przez model od publikowania dla użytkownika i zaleca reprezentatywne obrazy przed usunięciem źródeł. Stary wątek Codexa z utrwalonym katalogiem bez `show_images` wymaga nowego wątku; agent ma jawnie powiedzieć o braku narzędzia. Fork i samo resume nie odświeżają katalogu.

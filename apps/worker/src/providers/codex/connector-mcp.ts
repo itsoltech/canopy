@@ -1,5 +1,8 @@
 import { ADVISOR_TOOL_TIMEOUT_MS, advisorEnabled, ASK_ADVISOR } from "../advisor-tool.ts";
-import type { ThreadSpec } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { AgentToolResultSchema, type AgentToolCall, type ThreadSpec } from "@canopy/contracts";
+import { isAgentBusTool } from "@canopy/domain";
+import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { Effect } from "effect";
 import { mediaSpecs } from "../../media/index.ts";
@@ -50,6 +53,19 @@ function latestActiveTurn(entry: Entry | undefined) {
   if (entry) for (const turn of entry.activeTurns.values()) latest = turn.platformId;
 
   return latest;
+}
+
+async function callSessionTool(ctx: CodexThreadContext, call: AgentToolCall, signal?: AbortSignal) {
+  if (!call.connectorAccountId && isAgentBusTool(call.toolName)) {
+    const entry = ctx.byPlatform.get(call.threadId);
+    const native = entry?.platformToCodex.get(call.turnId);
+    const published = entry && native && (await entry.turnStartPublication.wait(native));
+
+    if (!published || published !== call.turnId || ctx.byPlatform.get(call.threadId) !== entry || signal?.aborted)
+      return create(AgentToolResultSchema, { callId: call.callId, isError: true, content: UNCONFIRMED_TURN });
+  }
+
+  return ctx.options.callTool(call, signal);
 }
 
 /** A private transport per thread; external credentials and authorization remain in the gateway. */
@@ -103,7 +119,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
           return ctx.mcpSpecs.get(spec.threadId)?.connectorTools ?? [];
         },
         turnId: () => latestActiveTurn(ctx.byPlatform.get(spec.threadId)),
-        callTool: ctx.options.callTool,
+        callTool: (call, signal) => callSessionTool(ctx, call, signal),
         record: (init) =>
           Effect.runPromise(
             ctx.options.recordEvent?.(ctx.journal, spec.threadId, init) ?? ctx.journal.append(spec.threadId, init),

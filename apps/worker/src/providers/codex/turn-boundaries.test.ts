@@ -198,6 +198,67 @@ for (const journalFails of [false, true])
     expect(replies).toMatchObject([{ success: !journalFails }]);
   });
 
+for (const journalFails of [false, true])
+  test(`a resumed command echo ${journalFails ? "blocks tools on journal failure" : "confirms the turn before dynamic and MCP calls"} when turn/started is late`, async () => {
+    const events: ThreadEvent[] = [];
+    const thread = { ...spec(), enableAgentBus: true, providerThreadId: "resumed-agent" };
+    const turnId = Bun.randomUUIDv7();
+    const calls: { call: AgentToolCall; started: boolean }[] = [];
+
+    const layer = fixture(events, [], {
+      recordEvent: (journal, threadId, init) => {
+        if (journalFails && init.body?.case === "turnStarted")
+          return Effect.fail(new JournalError({ operation: "append", cause: "fixture write failure" }));
+
+        return journal.append(threadId, init);
+      },
+      callTool: async (call) => {
+        const started = events.some((event) => event.turnId === turnId && event.body.case === "turnStarted");
+        calls.push({ call, started });
+
+        return create(AgentToolResultSchema, { content: "[]" });
+      },
+    });
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const threads = yield* CodexThreads;
+        yield* threads.startTurn(thread, turnId, create(UserInputSchema, { text: "List after resume" }));
+        yield* threads.steer(
+          thread.threadId,
+          turnId,
+          Bun.randomUUIDv7(),
+          create(UserInputSchema, { text: "Check progress" }),
+        );
+        yield* finished(events, turnId);
+      }).pipe(Effect.provide(layer), Effect.scoped),
+    );
+
+    const input = events.findIndex(
+      ({ body }) =>
+        body.case === "itemCompleted" &&
+        body.value.item?.content.case === "userMessage" &&
+        body.value.item.content.value.clientId === turnId,
+    );
+
+    expect(input).toBeGreaterThan(0);
+
+    if (journalFails) {
+      expect(calls).toEqual([]);
+
+      return;
+    }
+
+    expect(events[input - 1]?.body.case).toBe("turnStarted");
+    expect(calls.sort((a, b) => a.call.toolName.localeCompare(b.call.toolName))).toMatchObject([
+      { call: { toolName: "list_threads", turnId, threadId: thread.threadId }, started: true },
+      { call: { toolName: "start_thread", turnId, threadId: thread.threadId }, started: true },
+    ]);
+    expect(events.filter((event) => event.body.case === "turnStarted")).toMatchObject([
+      { turnId, body: { value: { origin: TurnOrigin.COMMAND, providerTurnRef: "requested-1" } } },
+    ]);
+  });
+
 test("a native Codex wake-up spawns from its own published turn while another turn is being admitted", async () => {
   const events: ThreadEvent[] = [];
   const thread = { ...spec(), enableAgentBus: true };

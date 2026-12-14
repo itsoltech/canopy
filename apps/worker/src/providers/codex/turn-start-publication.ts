@@ -1,6 +1,7 @@
 import type { BoundTurn } from "./thread-types.ts";
 
 const TURN_START_TIMEOUT_MS = 10_000;
+export const UNCONFIRMED_TURN = "Canopy could not confirm the current turn. Try again in an active turn.";
 
 /** Codex requests can arrive while the notification consumer is still recording the turn start. */
 export class TurnStartPublication {

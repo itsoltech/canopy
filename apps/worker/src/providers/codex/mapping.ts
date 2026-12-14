@@ -143,6 +143,24 @@ export class CodexEventMapper {
     return undefined;
   }
 
+  beginTurn(id: string, rawJson: string): ThreadEventInit {
+    this.#latestTurn = id;
+    this.#usage.beginTurn(id);
+    const turnId = this.#ctx.startTurn(id);
+
+    return {
+      turnId,
+      rawJson,
+      body: {
+        case: "turnStarted",
+        value: {
+          providerTurnRef: id,
+          origin: this.#ctx.isCommandTurn(id) ? TurnOrigin.COMMAND : TurnOrigin.PROVIDER,
+        },
+      },
+    };
+  }
+
   map(notification: ServerNotification, recordedCompaction?: { postTokens?: bigint }): ThreadEventInit[] {
     const rawJson = JSON.stringify(notification);
     const counts = this.#compaction.observe(notification, this.#latestTurn) ?? recordedCompaction;
@@ -154,26 +172,8 @@ export class CodexEventMapper {
     };
 
     switch (notification.method) {
-      case "turn/started": {
-        const { turn } = notification.params;
-        this.#latestTurn = turn.id;
-        this.#usage.beginTurn(turn.id);
-        const turnId = this.#ctx.startTurn(turn.id);
-
-        return [
-          {
-            turnId,
-            rawJson,
-            body: {
-              case: "turnStarted",
-              value: {
-                providerTurnRef: turn.id,
-                origin: this.#ctx.isCommandTurn(turn.id) ? TurnOrigin.COMMAND : TurnOrigin.PROVIDER,
-              },
-            },
-          },
-        ];
-      }
+      case "turn/started":
+        return [this.beginTurn(notification.params.turn.id, rawJson)];
 
       case "turn/completed": {
         const { turn } = notification.params;
