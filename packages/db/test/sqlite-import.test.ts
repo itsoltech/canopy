@@ -204,7 +204,8 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       await source`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
         VALUES(${bot}::uuid,${owner}::uuid,'import','{}','codex','default')`;
       await source`INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials)
-        VALUES(${account}::uuid,${owner}::uuid,'test','telegram','group',''::bytea)`;
+        VALUES(${account}::uuid,${owner}::uuid,'test','telegram','group',''::bytea),
+          (gen_random_uuid(),${owner}::uuid,'Bot','discord','discord:100000000000000001',''::bytea)`;
       await source`INSERT INTO bot_channel_routes(id,owner_user_id,bot_id,account_id,channel_ids,user_ids)
         VALUES(${route}::uuid,${owner}::uuid,${bot}::uuid,${account}::uuid,'{-800}','{42}')`;
       await source`INSERT INTO telegram_channel_history(route_id,channel_id,message_id,author_id,author_name,text,provider_timestamp,update_id)
@@ -288,6 +289,10 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT thread_id FROM automation_threads").values()).toEqual([]);
       expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);
       expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
+      expect(db.query("SELECT external_id FROM messenger_accounts WHERE provider='discord'").values()).toEqual([
+        ["discord:100000000000000001"],
+      ]);
+      expect(db.query("SELECT account_id FROM discord_account_owners").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);
       expect(

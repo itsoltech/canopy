@@ -1,6 +1,8 @@
 # Model danych gatewaya
 
-Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 30. Zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 31. Tabela [`discord_account_owners`](../packages/db/src/sqlite-schema/v31-discord-owners.sql) wiąże konto bota Discorda i właściciela instalacji z potwierdzonym użytkownikiem Discorda. Usunięcie konta, zmiana właściciela, dostawcy lub tożsamości bota usuwa powiązanie. Polecenia parowania i zgody na rozmowę pozostają w pamięci gatewaya. [Konfiguracja](bots.md#kanał-głosowy-discorda)
+
+Status (2026-12-14, kod źródłowy). Schemat 30 zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
 
 Status (2026-12-13). Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 

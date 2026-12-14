@@ -1,6 +1,6 @@
 # Boty
 
-Status (2026-12-14, kod źródłowy). Właściciel może zaprosić bota Codex na [kanał głosowy Discorda](#kanał-głosowy-discorda) z webu lub Desktopu. Rozmowa ma osobny kontekst i nie daje dostępu do narzędzi.
+Status (2026-12-14, kod źródłowy). Web i Desktop wykrywają [kanał głosowy Discorda](#kanał-głosowy-discorda) po powiązaniu konta właściciela. Uczestnicy włączają przekazywanie głosu do Codexa na czas rozmowy. Trasy tekstowe zachowują własne uprawnienia. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). Właściciel wybiera, które boty mogą [zlecać zadania na tymczasowych workerach](#zadanie-na-tymczasowym-workerze), kiedy wymagają zgody oraz czy pobierają kod z lokalnego workspace’u, czy z dozwolonej gałęzi przez SSH.
 
@@ -668,15 +668,32 @@ Kolejne połączenie wymaga nowego wywołania przez właściciela.
 
 ## Kanał głosowy Discorda
 
-1. Połącz konto Discord Bot w **Connectors → Messaging**. Bot potrzebuje uprawnień
-   **View Channel**, **Connect** i **Speak** na zwykłym kanale głosowym serwera.
-2. W ustawieniach bota Codex otwórz **Messengers**. Zapisz trasę Discorda z ID kanału
-   w **Channel IDs** oraz własnym ID i identyfikatorami wszystkich uczestników w
-   **Allowed author IDs**. Te same listy obowiązują dla włączonych opcji wiadomości tekstowych.
-3. Poinformuj wszystkich o przekazywaniu dźwięku i danych uczestników do Codexa,
-   uzyskaj ich zgodę i dołącz do kanału. W **Message routes → Discord voice** wskaż
-   kanał i własne konto. Wybierz **Join channel**. Żeby zakończyć rozmowę, wybierz
-   **Leave channel** lub zamknij panel. Samo przełączenie okna do Discorda nie kończy rozmowy.
+1. Zainstaluj bota na serwerze Discorda i połącz konto **Discord Bot** w **Connectors → Messaging**.
+   Włącz **Message Content Intent**. Bot potrzebuje **View Channel**, **Connect** i **Speak**
+   na zwykłym kanale głosowym. Sprawdź też uprawnienia samego kanału prywatnego.
+2. W ustawieniach bota Codex otwórz **Messengers → Discord voice**. Wybierz **Link Discord user**.
+   Skopiuj jednorazowe polecenie i w ciągu pięciu minut wyślij je w prywatnej wiadomości
+   do właściwego bota Discorda. Jeśli Discord blokuje wiadomości prywatne, sprawdź ustawienia
+   prywatności wspólnego serwera. Nie publikuj polecenia na kanale.
+3. Sprawdź nazwę użytkownika w Canopy. Wybierz **Confirm link** tylko dla własnego konta.
+   **Start over** unieważnia poprzednią próbę. Powiązanie dotyczy wszystkich botów Canopy
+   używających tego samego konta Discord Bot. **Unlink** usuwa je i kończy aktywną rozmowę.
+4. Wejdź na kanał głosowy. Po powrocie do Canopy sprawdź nazwę serwera i kanału.
+   Możesz odświeżyć stan. Przy kilku kanałach wybierz jeden. Poinformuj wszystkich,
+   że osoby na kanale słyszą odpowiedzi bota i że Codex przetwarza głos i nazwę
+   każdej osoby, która włączy udostępnianie. **Join my channel** włącza udostępnianie właściciela.
+5. Każdy inny uczestnik może wysłać `canopy voice on` na czacie tego kanału głosowego
+   lub w prywatnej wiadomości do bota w czasie rozmowy. Wysłanie `canopy voice off`
+   zatrzymuje udostępnianie. Wyjście z kanału także cofa zgodę. Po powrocie lub przy
+   kolejnej rozmowie trzeba ponownie ją wyrazić. Liczą się nowe wiadomości od użytkowników.
+   Edycje, boty i webhooki nie mogą wyrazić zgody. Polecenia nie uruchamiają tury tekstowej.
+6. Właściciel kończy rozmowę przyciskiem **Leave channel**, poleceniem `canopy voice off`,
+   wyjściem z kanału lub zamknięciem panelu. Przełączenie okna do Discorda zachowuje rozmowę.
+
+Trasa wiadomości nie jest potrzebna. Aktualizacja zachowuje zapisane trasy, ale przed
+pierwszą rozmową trzeba powiązać własne konto. Ani dodanie autora do trasy, ani obecność
+na kanale nie oznacza zgody na głos. Udostępnienie głosu nie daje prawa do wysyłania
+wiadomości do bota ani do korzystania z jego projektów.
 
 Opcja wymaga dostępnego workera z obsługą głosu na Discordzie, włączonej instancji
 Codexa i CLI od 0.177.4. Codex sprawdza dostęp do Realtime podczas łączenia.
@@ -685,23 +702,42 @@ audio w katalogu modeli nie określa dostępności Realtime. Canopy nie wymaga o
 klucza do transkrypcji ani syntezy. Obowiązują limity konta i ewentualne opłaty
 dostawcy lub skonfigurowanego proxy.
 
-Gateway potrzebuje ruchu UDP w obie strony. Obsługuje szyfrowanie DAVE
-z transportem AES-GCM po stronie Discorda i publiczny adres IPv4 usługi WebRTC.
-Przy braku zgodnego połączenia kończy próbę. Nie przechodzi na płatne API mowy.
+Gateway potrzebuje ruchu UDP w obie strony i publicznego adresu IPv4 usługi WebRTC.
+Discord przydziela adres WebSocket i port serwera głosowego. Przy przejściowym
+`endpoint: null` gateway odłącza poprzedni transport i czeka na przydział nowego.
+Obsługuje DAVE z transportem AES-GCM lub XChaCha20-Poly1305. Przed uzyskaniem
+kluczy nie przekazuje dźwięku. Nie przechodzi na płatne API mowy.
 
-Gateway obsługuje jedną rozmowę na konto Discord Bot. Sprawdza obecność wskazanego
-właściciela i listę dozwolonych osób. Kończy rozmowę po wyjściu właściciela, wejściu
-osoby spoza listy, przeniesieniu bota lub utracie połączenia. Ponawia kontrolę
-trasy, konta i konfiguracji bota co 4 s. Po rozłączeniu trzeba ponownie wybrać kanał.
+Gateway obsługuje jedną rozmowę na konto Discord Bot. Wejście innych osób
+nie kończy rozmowy. Przeniesienie bota lub utrata sesji kończy połączenie.
+Co 4 s gateway sprawdza powiązanie właściciela, konto, konfigurację bota i workera.
+Po rozłączeniu trzeba ponownie uruchomić rozmowę.
 
-Bot zna swoją nazwę, serwer, kanał, konto właściciela i uczestników. Wskazanie
-właściciela służy wyłącznie jako kontekst. Gateway aktualizuje listę osób
-(do 20 nazw w jednym zestawieniu) i podaje ID aktywnych mówców. Miksuje maksymalnie
-osiem osób mówiących jednocześnie. Przy opóźnieniu lub nakładaniu głosów model może
-pomylić autorów. Głos nie potwierdza tożsamości ani zgody na działanie.
-[Osobna sesja Codexa](bots-harness.md#rozmowa-głosowa) nie dostaje prywatnej
-historii, instrukcji ani narzędzi bota. Canopy nie utrwala nagrania ani transkryptu
-tej rozmowy. Wiadomości tekstowe nadal działają według zapisanej trasy.
+Bot zna swoją nazwę, serwer i kanał. Gateway przekazuje Codexowi wyłącznie nazwy
+i tymczasowe oznaczenia osób udostępniających głos (do 20 w zestawieniu).
+Miksuje maksymalnie osiem osób mówiących jednocześnie. Przy wycofaniu zgody
+usuwa oczekujące pakiety i stan dekodera tej osoby. Dane już przekazane podczas
+udostępniania mogą pozostawać w kontekście do końca rozmowy. Przy opóźnieniu lub
+nakładaniu głosów model może pomylić autorów. Głos nie potwierdza tożsamości ani
+zgody na działanie. [Osobna sesja Codexa](bots-harness.md#rozmowa-głosowa) nie
+dostaje prywatnej historii, instrukcji ani narzędzi bota. Canopy nie utrwala
+nagrania ani transkryptu tej rozmowy.
+
+#### Diagnostyka połączenia
+
+Sprawdź log gatewaya obsługującego konto Discord Bot. Wpisy `discord-voice:`
+podają etap, uzgodniony tryb transportu i miejsce błędu lub przekroczenia czasu.
+Nie zawierają adresów, kluczy, tokenów, danych uczestników ani próbek audio.
+
+| Etap | Co sprawdzić |
+|---|---|
+| `offer`, `codex`, `webrtc` | Przygotowanie i zestawienie połączenia głosowego z Codexem |
+| `codecs`, `send` | Wersję gatewaya i połączenie z kontem bota |
+| `join`, `state`, `moved` | Potwierdzenie obecności bota, uprawnienia i limit osób na kanale |
+| `server`, `endpoint` | Przydział i poprawność adresu serwera głosowego |
+| `websocket`, `identify` | Dostęp gatewaya do serwera i potwierdzenie sesji |
+| `udp`, `protocol`, `cipher` | Ruch UDP, wybór transportu i szyfrowania |
+| `dave`, `audio` | Zestawienie kluczy grupy i utrzymanie szyfrowanej rozmowy |
 
 ## Kolejne wiadomości w prywatnym czacie
 
@@ -1010,8 +1046,11 @@ załącznikach.
 Wspólny kontekst kanału oraz narzędzia
 `list_messenger_channels`, `list_messenger_channel_members` i `list_messenger_users`
 działają tylko dla Slacka. Pobieranie plików przez konektor Slack dotyczy
-tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama i Discorda
-w trasie. Narzędzie pomijania odpowiedzi zachowuje nazwę
+tylko Slacka. Właściciel podaje ID czatów i użytkowników Telegrama w trasie.
+Dla Discorda w webie i Desktopie może wyszukiwać kanały i znane osoby po nazwie.
+Gateway korzysta ze stanu serwerów, uczestników głosu i autorów ostatnich wiadomości.
+Lista jest częściowa. **Enter IDs** pozwala dodać brakujące pozycje, a zapisane
+identyfikatory pozostają dostępne również poza listą. Narzędzie pomijania odpowiedzi zachowuje nazwę
 `skip_slack_reply` dla wszystkich dostawców.
 
 ### Odczyt wiadomości z Telegrama

@@ -57,8 +57,30 @@ message ListBotMessengerRoutesResponse {
   repeated BotMessengerRoute routes = 1;
   // Voice support on the selected worker. Realtime account access is checked when connecting.
   bool discord_voice_available = 2;
+  bool discord_access_available = 3;
 }
 message SaveBotMessengerRouteRequest { BotMessengerRoute route = 1; }
 message SaveBotMessengerRouteResponse { BotMessengerRoute route = 1; }
 message DeleteBotMessengerRouteRequest { string route_id = 1; }
 message DeleteBotMessengerRouteResponse {}
+
+message DiscordChoice {
+  string id = 1;
+  string name = 2;
+  string server = 3;
+}
+message ManageDiscordAccessRequest {
+  string account_id = 1;
+  string action = 2; // status | directory | begin | confirm | unlink
+  string candidate_id = 3; // confirm only, must match a pending DM proof
+}
+message ManageDiscordAccessResponse {
+  DiscordChoice owner = 1;
+  DiscordChoice candidate = 2;
+  string link_command = 3; // returned only on begin, expires after five minutes
+  repeated DiscordChoice rooms = 4; // current regular voice channels of the linked owner
+  repeated DiscordChoice channels = 5; // directory only
+  repeated DiscordChoice users = 6; // directory only
+  bool connected = 7;
+  bool pending = 8;
+}

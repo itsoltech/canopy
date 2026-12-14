@@ -17,7 +17,7 @@ import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { DiscordCall, sameDiscordTarget, type DiscordTarget } from "../messengers/index.ts";
-import { discordDestination, discordRequestValid } from "./discord-voice.ts";
+import { discordDestination, discordRequestValid, linkRequired } from "./discord-voice.ts";
 import type { GatewayCore } from "./core.ts";
 
 interface Destination {
@@ -52,7 +52,7 @@ export class CodexVoice {
   async #destination(request: ui.WatchCodexVoiceRequest): Promise<Destination> {
     const { threadId, botId } = request;
 
-    if (request.discordRouteId) return discordDestination(this.core, request);
+    if (request.discordRouteId || request.discordAccountId) return discordDestination(this.core, request);
 
     if (botId) return { workerId: await this.core.bots.voiceWorker(botId) };
     const { userId } = this.core[coreState].options;
@@ -86,7 +86,8 @@ export class CodexVoice {
     const { botId, threadId, sdp, voice } = request;
     const key = threadId || botId;
 
-    const discord = request.discordRouteId || request.discordOwnerId || request.discordChannelId;
+    const discord =
+      request.discordAccountId || request.discordRouteId || request.discordOwnerId || request.discordChannelId;
 
     if (
       Boolean(botId) === Boolean(threadId) ||
@@ -114,7 +115,7 @@ export class CodexVoice {
         state: "error",
         detail:
           error instanceof ConnectError && error.code === Code.PermissionDenied
-            ? "Choose a saved Discord channel and an allowed author."
+            ? linkRequired
             : "Check the Discord connection and the bot’s Codex voice settings.",
       });
 
@@ -191,12 +192,12 @@ export class CodexVoice {
     const discord =
       destination.discord &&
       new DiscordCall(destination.discord, request, {
+        log: (line) => this.core[coreState].options.log?.("discord-voice: " + line),
         signal: lifetime.signal,
         fail,
-        ready: () => {
-          clearTimeout(deadline);
-          emit("ready");
-        },
+        // Discord media starts its own timeout after the Codex peer connects.
+        peerConnected: () => clearTimeout(deadline),
+        ready: () => emit("ready"),
         context: (discordContext) => {
           if (lifetime.signal.aborted) return;
 
@@ -272,7 +273,7 @@ export class CodexVoice {
 
     try {
       const start = discord
-        ? await discord.offer().catch(() => fail())
+        ? await discord.offer().catch(() => fail("The gateway couldn’t prepare audio for Codex. Try again."))
         : {
             action: "start",
             sdp: request.sdp,

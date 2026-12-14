@@ -25,6 +25,7 @@ import {
   createSqliteSchemaV27,
   createSqliteSchemaV28,
   createSqliteSchemaV29,
+  createSqliteSchemaV30,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
   sqliteV22,
@@ -732,4 +733,52 @@ test.each([
   db.query("DELETE FROM automation_flows WHERE owner_user_id=? AND id=?").run(owner, flow);
   expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);
   expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
+});
+
+test.each([
+  { schema: "fresh", create: createSqliteSchema },
+  { schema: "v30", create: createSqliteSchemaV30 },
+])("$schema Discord verification survives restart only for the original account and bot", async ({ create }) => {
+  const path = join(directory("canopy-discord-owner-"), "gateway.sqlite");
+  const owner = randomUUID();
+  const other = randomUUID();
+  const account = randomUUID();
+  const bot = "100000000000000001";
+  const user = "100000000000000002";
+  {
+    using db = new Database(path, { create: true });
+    create(db);
+    db.query(`INSERT INTO users(id,email,display_name,role)
+      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
+    db.query(`INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials)
+      VALUES(?,?,'Bot','discord',?,X'')`).run(account, owner, "discord:" + bot);
+    await upgradeSqliteFile(db);
+    expect(db.query("SELECT account_id FROM discord_account_owners").values()).toEqual([]);
+
+    const save = db.query(`INSERT INTO discord_account_owners(account_id,owner_user_id,bot_user_id,discord_user_id,name)
+      VALUES(?,?,?,?,'Ana')`);
+
+    expect(() => save.run(account, other, bot, user)).toThrow("FOREIGN KEY constraint failed");
+    save.run(account, owner, bot, user);
+    expect(() => save.run(account, owner, bot, "100000000000000003")).toThrow("UNIQUE constraint failed");
+  }
+
+  using db = new Database(path);
+  db.exec("PRAGMA foreign_keys=ON");
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  const read = db.query("SELECT discord_user_id,name FROM discord_account_owners WHERE account_id=?");
+  expect(read.values(account)).toEqual([[user, "Ana"]]);
+
+  for (const change of [
+    "UPDATE messenger_accounts SET external_id='discord:100000000000000004'",
+    `UPDATE messenger_accounts SET owner_user_id='${other}'`,
+    "UPDATE messenger_accounts SET provider='telegram'",
+    "UPDATE messenger_accounts SET deleted_at='2024-01-02T03:04:05.123456Z'",
+    "DELETE FROM messenger_accounts",
+  ]) {
+    db.exec("SAVEPOINT revoke");
+    db.exec(change);
+    expect(read.values(account)).toEqual([]);
+    db.exec("ROLLBACK TO revoke; RELEASE revoke");
+  }
 });

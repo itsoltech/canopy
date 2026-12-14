@@ -25,6 +25,8 @@ const internal = new Set([
   "automation_runs",
   "automation_threads",
   "automation_scenarios",
+  // Discord verification stays local to the gateway that paired the account.
+  "discord_account_owners",
 ]);
 
 export function isSqliteSchemaInternalTable(name: string) {
