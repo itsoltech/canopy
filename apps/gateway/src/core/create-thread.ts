@@ -5,6 +5,7 @@ import { create, type JsonValue } from "@bufbuild/protobuf";
 import { MentionKind, ui, type SandboxProfileBinding } from "@canopy/contracts";
 import type { PreparedWorkspace } from "../worktrees/index.ts";
 import { DRAFT_SANDBOX_RESELECT, threadSandbox } from "../store/thread-sandbox.ts";
+import { linkFlowThread } from "../store/flow-links.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import { harnessOf, type ThreadRow } from "../store/index.ts";
 import { coreBroadcastTurn, coreRun } from "./core-broadcast.ts";
@@ -126,6 +127,12 @@ async function startPreparedThread(
             role,
           ),
         );
+
+    if (options.automated?.flowSource) {
+      const links = await actions.run(linkFlowThread(options.automated.flowSource, row.id));
+
+      if (!links.length) throw new InvalidError("Couldn’t link the new thread. Check its project.");
+    }
 
     if (options.remoteParent) await annotateRemoteParent(core, row, options.remoteParent);
 

@@ -38,6 +38,9 @@ import sqliteV24 from "./v24-managed-pools.sql" with { type: "text" };
 import sqliteV25 from "./v25-pool-git.sql" with { type: "text" };
 import sqliteV26 from "./v26-pool-automation.sql" with { type: "text" };
 import sqliteV27 from "./v27-pool-boat-bases.sql" with { type: "text" };
+import sqliteV28 from "./v28-automations.sql" with { type: "text" };
+import sqliteV29 from "./v29-automation-threads.sql" with { type: "text" };
+import sqliteV30 from "./v30-automation-scenarios.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -76,13 +79,16 @@ export {
   sqliteV25,
   sqliteV26,
   sqliteV27,
+  sqliteV28,
+  sqliteV29,
+  sqliteV30,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 27;
+export const SQLITE_SCHEMA_VERSION = 30;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -123,7 +129,11 @@ const v23 = { ...v22, version: 23, derived: v22.derived + "\n" + sqliteV23 };
 const v24 = { ...v23, version: 24, derived: v23.derived + "\n" + sqliteV24 };
 const v25 = { ...v24, version: 25, derived: v24.derived + "\n" + sqliteV25 };
 const v26 = { ...v25, version: 26, derived: v25.derived + "\n" + sqliteV26 };
-const current = { ...v26, version: SQLITE_SCHEMA_VERSION, derived: v26.derived + "\n" + sqliteV27 };
+const v27 = { ...v26, version: 27, derived: v26.derived + "\n" + sqliteV27 };
+const v28 = { ...v27, version: 28, derived: v27.derived + "\n" + sqliteV28 };
+const v29 = { ...v28, version: 29, derived: v28.derived + "\n" + sqliteV29 };
+
+const current = { ...v29, version: SQLITE_SCHEMA_VERSION, derived: v29.derived + "\n" + sqliteV30 };
 
 const schemas = [
   v1,
@@ -152,6 +162,9 @@ const schemas = [
   v24,
   v25,
   v26,
+  v27,
+  v28,
+  v29,
   current,
 ];
 
@@ -161,38 +174,7 @@ export function sqlitePostgresMigration(version: number) {
   return schemas.find((schema) => schema.version === version)?.postgresMigration;
 }
 
-const internal = new Set([
-  "bot_command_tool_storage",
-  "bot_command_tools",
-  "bot_tool_definitions",
-  "canopy_sqlite_counters",
-  "canopy_replication_pending",
-  "canopy_replication_adjustments",
-  "canopy_slack_topic_keys",
-  // Derived from admitted turns and steers after import and on each local write.
-  "issue_thread_mentions",
-  "slack_context_reply_sources",
-  "slack_topics_dependencies",
-  "thread_transfers_committed_family",
-  "slack_topics_search",
-  // Pending interrupts belong to the gateway that issued the worker update.
-  "worker_update_interrupts",
-  "thread_storage_compaction",
-  "worker_pool_configurations",
-  "worker_pool_boat_bases",
-  "worker_pool_git",
-  "worker_pool_policies",
-  "worker_pool_leases",
-  "worker_pool_intervals",
-]);
-
-export function isSqliteSchemaInternalTable(name: string) {
-  return (
-    internal.has(name) ||
-    name.startsWith("sqlite_") ||
-    /^slack_topics_search_(config|content|data|docsize|idx)$/.test(name)
-  );
-}
+export { isSqliteSchemaInternalTable } from "./internal-tables.ts";
 
 function header(db: Database) {
   return db
@@ -442,6 +424,18 @@ export function createSqliteSchemaV25(db: Database) {
 
 export function createSqliteSchemaV26(db: Database) {
   createSchema(db, v26);
+}
+
+export function createSqliteSchemaV27(db: Database) {
+  createSchema(db, v27);
+}
+
+export function createSqliteSchemaV28(db: Database) {
+  createSchema(db, v28);
+}
+
+export function createSqliteSchemaV29(db: Database) {
+  createSchema(db, v29);
 }
 
 export function createSqliteSchemaV12(db: Database) {

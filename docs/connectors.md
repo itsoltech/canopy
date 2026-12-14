@@ -1,5 +1,11 @@
 # Konektory Canopy
 
+Status (2026-12-14, kod źródłowy). Gateway sprawdza [zdarzenia zgłoszeń w Automations](#zdarzenia-zgłoszeń-w-automations)
+na kontach z dostępem do wybranego projektu. Sprawdzenie grantu odnosi się do
+konkretnego projektu także w zapytaniu pobierającym wiele projektów.
+Przepływ może reagować na zmianę statusu lub tytułu i usunięcie przypisania
+w GitHub, Jira i Linear. Dla Jira i Linear obsługuje też zmianę priorytetu.
+
 Status (2026-12-12, kod źródłowy). [Lista zgłoszeń](#lista-zgłoszeń-właściciela) może dołączyć historię pracy z bieżącymi uprawnieniami kont i projektów.
 
 Status gałęzi rozwojowej (2026-12-12). Issues korzysta z zapisanych w SQLite
@@ -839,6 +845,52 @@ Brak odebranej ramki nie wskazuje sam w sobie, dlaczego Slack jej nie dostarczy�
 
 Opis dotyczy implementacji; dostępność wydań wskazuje [release.md](release.md).
 Testy z atrapą transportu nie potwierdzają poprawnej instalacji na żywym Slacku.
+
+## Zdarzenia zgłoszeń w Automations
+
+[Przepływ](ui-api.md#automations) sprawdza zgłoszenia na bieżącym gatewayu
+co 2 minuty. Przed zapytaniem do dostawcy ogranicza źródła MCP do kont
+z grantem wybranego projektu, a natywne źródła GitHub do przypisanych repozytoriów
+jego workspace’ów. Odczyt używa tych samych adapterów i limitów co **Issues**.
+Gateway sprawdza kolejne strony. Niepełna, nieaktualna lub niedostępna lista
+zachowuje poprzednią pozycję odczytu. Powód widać przy przepływie.
+
+Pole `IssueListItem.created_at` pochodzi z daty utworzenia zwróconej przez dostawcę.
+**Created** wymaga daty późniejszej niż włączenie przepływu lub zmiana wyzwalacza.
+Pominięcie daty przez dostawcę oznacza pominięcie zgłoszenia i ostrzeżenie.
+Gateway pamięta do 1500 ostatnich utworzeń.
+
+Pozostałe wyzwalacze porównują dwa kolejne pełne odczyty tego samego zgłoszenia.
+Pierwszy odczyt ustala stan początkowy. GitHub, Jira i Linear obsługują te same
+zdarzenia dotyczące przypisania, tytułu, statusu i aktualizacji zgłoszenia.
+
+- `assigned` wykrywa przypisanie osoby lub zastąpienie jej inną, a `unassigned`
+  przejście od widocznej osoby do braku przypisania. Lista śledzi jedną osobę
+  na zgłoszenie, także gdy GitHub zwraca ich kilka.
+- `titleChanged` wykrywa zmianę tytułu, a `statusChanged` zmianę nazwy statusu.
+  W Jira i Linear można w ten sposób wykryć przejście między etapami pracy,
+  nawet jeśli zgłoszenie pozostaje otwarte. GitHub zwraca `open` lub `closed`.
+- `closed` i `reopened` wymagają przejścia między stanami `open` i `closed`.
+  `updated` reaguje na zmianę daty aktualizacji, tytułu, opisu, stanu, statusu,
+  priorytetu lub przypisanej osoby.
+
+W Jira i Linear działa też `priorityChanged`. W obu odczytach priorytet musi
+mieć znaną wartość. Pole `IssueListItem.priority` jest dostępne w warunkach
+jako `priority` i w szablonach jako `{{priority}}`. Zawiera bieżącą nazwę
+priorytetu zwróconą przez dostawcę. Jira może zwrócić nazwę ustaloną w danej witrynie.
+Gdy Linear podaje tylko liczbę, gateway zamienia wartości od 0 do 4 kolejno na
+`No priority`, `Urgent`, `High`, `Medium` i `Low`. Jawne `No priority` jest
+znaną wartością. Dla GitHub i przy braku danych pole pozostaje puste.
+
+Gateway widzi stan z chwili odczytu. Zniknięcie zgłoszenia z listy nie oznacza
+zamknięcia ani usunięcia przypisania. Kilka zmian między odczytami może dać
+jedno zdarzenie. Jeśli pole wróci do poprzedniej wartości, np. po zamknięciu
+i ponownym otwarciu, wyzwalacz śledzący to pole nie wykryje zmiany.
+
+Jedno sprawdzenie przekazuje do 10 zdarzeń na przepływ. Dla pozostałych
+zapamiętuje skróty kluczy i przy kolejnym odczycie ponownie sprawdza widoczność
+oraz wersję obserwowanego pola. Jeśli oczekujące zdarzenie przestaje odpowiadać
+dostępnym danym, gateway pomija je i pokazuje ostrzeżenie.
 
 ## Lista zgłoszeń właściciela
 

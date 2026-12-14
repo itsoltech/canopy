@@ -1,5 +1,11 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). [Automatyzacje w API UI](#automatyzacje-w-api-ui)
+dodają siedem metod do `GatewayService`, w tym odczyt danych z integracji
+oraz odczyt i zapis scenariuszy testowych. Lista zgłoszeń przekazuje także
+datę utworzenia i priorytet. Kontrakt workera i wersja
+`WORKER_LINK_PROTOCOL` pozostają bez zmian.
+
 Status (2026-12-14, kod źródłowy). Worker z `agent_tool_updates_v1` obsługuje
 [aktualizacje narzędzi automatyzacji](#lokalne-narzędzia-automatyzacji).
 Rozszerzenie jest addytywne. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
@@ -2088,6 +2094,40 @@ numery linii niezależnie od lokalnych ustawień wyświetlania Git. Przekroczeni
 z `complete=false`, bez niejawnie przyciętej listy lub częściowego patcha.
 Pozostałe jawne wyniki to `NOT_REPOSITORY`, `SNAPSHOT_EXPIRED`, `BUSY` i `CHANGED`.
 
+## Automatyzacje w API UI
+
+Właściciel wywołuje metody [GatewayService](../proto/canopy/ui/v1/gateway.proto)
+na swoim gatewayu. Żadna z nich nie przyjmuje wywołań przez łącze komputerów.
+`ListAutomations` zwraca listę automatyzacji. `SaveAutomation` przyjmuje nazwę,
+stan włączenia i graf w polu `graph_json`. Przy edycji, ręcznym uruchomieniu
+(`RunAutomation`) i usuwaniu (`DeleteAutomation`) klient przesyła `id` i `revision`.
+Usunięcie zwraca `google.protobuf.Empty`, a zapis i uruchomienie zwracają
+[Automation](../proto/canopy/ui/v1/automations.proto).
+
+`Automation.status` opisuje wynik ostatniego sprawdzenia lub błąd.
+Historia `runs` zawiera zdarzenie, stan i szczegóły każdego uruchomienia
+oraz identyfikatory powiązanych wątków. `Automation.next_run_at` i
+`AutomationRun.started_at` to daty z czasem w formacie ISO 8601.
+
+`ListAutomationSamples` przyjmuje konfigurację wyzwalacza w `trigger_json`
+i zwraca przykładowe zdarzenia z integracji. Każdy element `events_json`
+zawiera jedno zdarzenie w formacie JSON. Klient może pobrać dane przed
+zapisaniem grafu. Pobranie nie uruchamia akcji przepływu.
+
+`ListAutomationScenarios` pobiera dla `automation_id` zestaw `AutomationScenarios`
+z własną rewizją, niezależną od rewizji grafu. Każdy scenariusz zawiera nazwę
+(`name`), zdarzenie testowe (`event_json`) i oczekiwaną ścieżkę (`expected_path`).
+`event_json` zawiera płaski obiekt JSON. Ścieżka składa się z kolejnych
+kroków w formacie `id.kind.port`, oddzielonych znakiem `/`. Przykładowo
+`start.issue.next/check.condition.yes` oznacza przejście od wyzwalacza
+zgłoszeń do warunku i wybór wyjścia **Yes**.
+[Reguły walidacji](../packages/domain/src/automation-testing.ts) pozwalają
+zachować scenariusze również po zmianie grafu.
+
+`SaveAutomationScenarios` przyjmuje `automation_id`, bieżącą rewizję zestawu
+(`revision`) i całą listę `scenarios`. Po zapisie zwraca zestaw z nową rewizją.
+Przy konflikcie rewizji klient musi ponownie pobrać zestaw.
+
 ## Lista zgłoszeń w API UI
 
 `ConnectorService.ListIssues` i `GatewayService.ListIssues` mają wspólny
@@ -2099,6 +2139,10 @@ Kursor i migawka obowiązują dla jednej kombinacji właściciela, połączenia 
 filtrów przez pięć minut. Wznowienie sprawdza aktualny dostęp do witryn Jira
 oraz tożsamość repozytoriów zwracanych przez natywne źródła GitHub.
 Wygaśnięcie lub zmiana zwraca `FailedPrecondition`.
+
+`IssueListItem.created_at` (20) to opcjonalna data utworzenia zgłoszenia.
+`IssueListItem.priority` (21) to nazwa priorytetu w Jira lub Linear.
+Brak priorytetu daje pusty tekst.
 
 `ListIssuesRequest.include_threads` (14) włącza `IssueListItem.thread_history`
 (19). Gateway dołącza historię do kopii zwracanej strony po scaleniu źródeł.

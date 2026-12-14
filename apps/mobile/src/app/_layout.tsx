@@ -58,7 +58,7 @@ function Navigation() {
   const c = useColors();
   const reduced = useReducedMotion();
   const { session, ready } = useSession();
-  const { modulesReady } = useAppearance();
+  const { modulesReady, threadsEnabled } = useAppearance();
   const statusBarStyle = c.dark ? "light" : "dark";
 
   if (!ready || (session && !modulesReady)) {
@@ -80,6 +80,10 @@ function Navigation() {
       >
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="(main)" options={{ animation: "none" }} />
+          <Stack.Protected guard={threadsEnabled}>
+            <Stack.Screen name="automations" options={{ animation: reduced ? "none" : "default" }} />
+            <Stack.Screen name="workflow" options={{ animation: reduced ? "none" : "default" }} />
+          </Stack.Protected>
           <Stack.Screen name="usage" options={{ animation: reduced ? "none" : "default" }} />
           <Stack.Screen name="activity" options={{ animation: reduced ? "none" : "default" }} />
           <Stack.Screen

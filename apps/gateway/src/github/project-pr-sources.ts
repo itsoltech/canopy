@@ -93,7 +93,7 @@ function transient(page: ProjectPrPage) {
 
 export class ProjectPrSources {
   readonly #previous = new Map<string, LiveCollection>();
-  readonly #refresh = new ModuleListRefresh<ProjectPrPage>();
+  readonly #refresh;
   readonly #lifetime = new AbortController();
   readonly #cache;
   readonly #outcomes = new Map<string, Outcome>();
@@ -110,7 +110,9 @@ export class ProjectPrSources {
   constructor(
     readonly prs: GitHubPullRequests,
     readonly connect: ProjectPrConnect,
+    foregroundBudgetMs?: number,
   ) {
+    this.#refresh = new ModuleListRefresh<ProjectPrPage>({ foregroundBudgetMs: foregroundBudgetMs ?? 1_000 });
     this.#cache = new SourceCollectionCache<ProjectPrItem, PageCoverage>({
       freshMs,
       now: () => prs.accounts.http.now(),

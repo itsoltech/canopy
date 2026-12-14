@@ -1,5 +1,8 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-14, kod źródłowy). [Automations](#pull-requesty-w-automations)
+obsługuje zmiany stanu pull requestów, wyników CI i review w projektach właściciela.
+
 Status (2026-12-13, kod źródłowy). Na iOS i Androidzie w menu **Tools**
 można przeglądać zgłoszenia i pull requesty projektów, otworzyć powiązany
 wątek lub zacząć nowy. [Listy na telefonie](#listy-na-telefonie)
@@ -1881,3 +1884,37 @@ GitHub CI, lokalny zakres określa [AGENTS.md](../AGENTS.md#testing-policy).
 5. **Auth release fallback — zaakceptowane.** Po indeksie CDN scalonym w #486 można użyć
    konta gatewaya; bez konta aktualizacje nadal działają. Ustawienie: domyślnie on,
    z widocznym wyłączeniem i wyborem własnego konta (§10), bez dodatkowego opt-in.
+
+## Pull requesty w Automations
+
+[Gateway](../apps/gateway/src/core/flow-pulls.ts) sprawdza co 2 minuty źródła
+z listy **Pull requests** wybranego projektu. Pierwszy odczyt każdego źródła
+ustala stan początkowy. Dotyczy to także repozytoriów dodanych później.
+
+- **Opened** obejmuje nowo zauważone otwarte PR-y, także szkice.
+  **Ready for review** wymaga zmiany ze szkicu na otwarty PR.
+  **Reopened** wymaga ponownego otwarcia zamkniętego PR-a.
+  **Closed** i **Merged** rozróżniają zamknięcie bez scalenia i scalenie.
+- **Checks failed** reaguje na `failure` lub `error`, **Checks passed** na `success`.
+  **Approved** i **Changes requested** sprawdzają decyzję z review.
+  Te wyzwalacze wykrywają przejście do danego stanu również przy pierwszym
+  pojawieniu się PR-a po ustaleniu stanu początkowego.
+- **Review requested** reaguje na dodanie recenzenta. Zmiana kolejności lub
+  usunięcie recenzenta nie uruchamia przepływu.
+
+Warunki i szablony mają dostęp do numeru (`key`, np. `#42`), repozytorium,
+tytułu, adresu, autora, przypisanych osób, statusu PR-a, CI (`checks`), decyzji
+(`review`) i recenzentów (`reviewers`). Natywny GitHub podaje też gałąź źródłową
+(`branch`). Wątki tworzone w tym samym projekcie można wskazać w innych
+[przepływach](ui-api.md#automations) dotyczących tego PR-a.
+
+Natywne połączenie w dużym repozytorium śledzi 60 ostatnio aktualizowanych
+PR-ów. Gateway akceptuje takie okno tylko przy dwóch pełnych stronach
+i gdy jedyną przyczyną skrócenia jest limit stron. Nowy wpis musi mieć datę
+utworzenia późniejszą niż najstarsza aktualizacja w poprzednim oknie.
+Inne niepełne wyniki, w tym skrócona lista GitHub MCP, brak wymaganych
+metadanych lub nieaktualne dane wstrzymują przesuwanie kursora.
+Między odczytami można przeoczyć krótkie zmiany lub PR-y spoza okna.
+Gateway obsługuje do 10 zdarzeń na przepływ w jednym odczycie, od najstarszych.
+Pozostałe sprawdza ponownie z aktualnymi uprawnieniami. Zmiana lub zniknięcie
+oczekującego wpisu powoduje pominięcie starego zdarzenia i komunikat w widoku.

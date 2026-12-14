@@ -1,0 +1,193 @@
+<script lang="ts">
+  import type { ui } from "@canopy/contracts";
+  import type { JsonValue } from "@canopy/domain";
+  import { decodeGraph, isTrigger } from "@canopy/domain/automations";
+  import { SvelteFlowProvider } from "@xyflow/svelte";
+  import { onMount } from "svelte";
+  import type { ClassValue } from "svelte/elements";
+  import ScheduledTasks from "#lib/features/schedules/ScheduledTasks.svelte";
+  import { HttpError } from "#lib/shared/http.ts";
+  import Alert from "#lib/shared/ui/Alert.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import Dialog from "#lib/shared/ui/Dialog.svelte";
+  import DialogActions from "#lib/shared/ui/DialogActions.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
+  import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
+  import { deleteAutomation, listAutomations, runAutomation, saveAutomation } from "./api.ts";
+  import Editor from "./Editor.svelte";
+  import WorkflowRow from "./WorkflowRow.svelte";
+  import Templates from "./Templates.svelte";
+  import { draft, type Draft } from "@canopy/domain/automation-editor";
+
+  let { schedules, class: className }: { schedules: JsonValue; class?: ClassValue } = $props();
+  let items = $state.raw<ui.Automation[]>([]);
+  let editing = $state.raw<{ initial: Draft; item?: ui.Automation }>();
+  let confirm = $state.raw<{ item: ui.Automation; action: "Delete" | "Run" }>();
+  let busy = $state("");
+  let problem = $state("");
+  let loadProblem = $state("");
+  let refreshing = $state(false);
+  let loaded = $state(false);
+  let generation = 0;
+  let now = $state(Date.now());
+
+  async function refresh() {
+    if (busy) return;
+    const token = ++generation;
+    refreshing = true;
+
+    try {
+      const latest = await listAutomations();
+
+      if (token !== generation) return;
+      items = latest;
+      now = Date.now();
+      loadProblem = "";
+    } catch {
+      if (token === generation) loadProblem = "Couldn’t load workflows. Refresh to try again.";
+    } finally {
+      if (token === generation) {
+        loaded = true;
+        refreshing = false;
+      }
+    }
+  }
+
+  onMount(() => {
+    void refresh();
+
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 30000);
+
+    return () => clearInterval(timer);
+  });
+
+  function upsert(item: ui.Automation) {
+    generation++;
+    refreshing = false;
+    loaded = true;
+    items = [item, ...items.filter((x) => x.id !== item.id)].sort((a, b) => a.name.localeCompare(b.name));
+    problem = "";
+    editing = undefined;
+  }
+
+  async function change(item: ui.Automation, action: "Run" | "Delete" | "toggle") {
+    if (busy) return;
+    busy = item.id;
+    generation++;
+    refreshing = false;
+    problem = "";
+    const { id, revision, graphJson, enabled, name } = item;
+
+    try {
+      if (action === "Delete") {
+        await deleteAutomation(id, revision);
+        items = items.filter((x) => x.id !== id);
+      } else if (action === "Run") upsert(await runAutomation(id, revision));
+      else upsert(await saveAutomation({ id, revision, name, graphJson, enabled: !enabled }));
+    } catch (cause) {
+      problem =
+        cause instanceof HttpError ? cause.message : "Couldn’t confirm the change. Refresh before trying again.";
+    } finally {
+      busy = "";
+      confirm = undefined;
+    }
+  }
+</script>
+
+{#if editing}
+  <SvelteFlowProvider>
+    <Editor
+      initial={editing.initial}
+      item={editing.item}
+      history={items.find((i) => i.id === editing?.item?.id)}
+      close={() => (editing = undefined)}
+      saved={upsert}
+    />
+  </SvelteFlowProvider>
+{:else}
+  <div class={["min-h-0 flex-1 overflow-y-auto overscroll-contain", className]}>
+    <div class="mx-auto grid max-w-5xl grid-cols-1 gap-10 px-4 py-6 sm:px-8 sm:py-9">
+      <section class="grid min-w-0 grid-cols-1 gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h1 class="text-base/7 font-semibold">Workflows</h1>
+          <div class="flex items-center gap-2">
+            <IconButton
+              icon="arrow-path"
+              label="Refresh workflows"
+              spin={refreshing}
+              disabled={!!busy || refreshing}
+              onclick={refresh}
+            />
+            <Button
+              icon="plus"
+              size="sm"
+              variant="primary"
+              disabled={!!busy}
+              onclick={() => (editing = { initial: draft("blank") })}>New workflow</Button
+            >
+          </div>
+        </div>
+        {#if problem || loadProblem}<Alert tone="error">{problem || loadProblem}</Alert>{/if}
+        {#if !loaded}<p class="text-sm text-muted">Loading workflows…</p>
+        {:else if items.length}
+          <SettingsGroup>
+            <ul role="list" class="divide-y divide-zinc-950/5 dark:divide-white/10">
+              {#each items as item (item.id)}
+                {@const flow = decodeGraph(item.graphJson)}
+                {@const startStep = flow.nodes.map((n) => n.step).find(isTrigger)!}
+                <WorkflowRow
+                  {item}
+                  {startStep}
+                  {busy}
+                  {now}
+                  onedit={() => (editing = { item, initial: { name: item.name, flow } })}
+                  onduplicate={() => (editing = { initial: { name: ("Copy of " + item.name).slice(0, 100), flow } })}
+                  ontoggle={() => void change(item, "toggle")}
+                  onconfirm={(action) => (confirm = { item, action })}
+                />
+              {/each}
+            </ul>
+          </SettingsGroup>
+        {/if}
+        {#if loaded && !loadProblem}
+          <Templates empty={!items.length} disabled={!!busy} onstart={(id) => (editing = { initial: draft(id) })} />
+        {/if}
+      </section>
+      <ScheduledTasks {schedules} secondary />
+    </div>
+  </div>
+{/if}
+
+<Dialog
+  title={(confirm?.action ?? "Run") + " workflow?"}
+  bind:open={
+    () => !!confirm,
+    (open) => {
+      if (!open) confirm = undefined;
+    }
+  }
+  dismissible={!busy}
+>
+  {#if confirm}
+    <p>
+      {confirm.action === "Delete"
+        ? "This removes the workflow and its history. Existing threads stay in Canopy."
+        : "This runs the saved steps now. Check the selected threads before you continue."}
+    </p>
+    <p class="mt-3 font-medium wrap-anywhere">{confirm.item.name}</p>
+  {/if}
+  {#snippet footer()}
+    {#if confirm}
+      <DialogActions>
+        <Button disabled={!!busy} onclick={() => (confirm = undefined)}>Cancel</Button>
+        <Button
+          variant={confirm.action === "Delete" ? "danger" : "primary"}
+          loading={!!busy}
+          onclick={() => confirm && void change(confirm.item, confirm.action)}>{confirm.action} workflow</Button
+        >
+      </DialogActions>
+    {/if}
+  {/snippet}
+</Dialog>

@@ -78,12 +78,13 @@ export class ProjectPullRequestList {
   constructor(
     readonly prs: GitHubPullRequests,
     connect: ProjectPrConnect,
+    foregroundBudgetMs?: number,
   ) {
     this.#snapshots = new ModuleSnapshots<github.ProjectPullRequestRow, github.ProjectPullRequestSource>(() =>
       prs.accounts.http.now(),
     );
     this.#fences = new ProjectPrFences(prs);
-    this.#sources = new ProjectPrSources(prs, connect);
+    this.#sources = new ProjectPrSources(prs, connect, foregroundBudgetMs);
   }
 
   async stop() {
@@ -91,7 +92,7 @@ export class ProjectPullRequestList {
     this.#fences.dispose();
   }
 
-  async list(owner: string, audience: Audience, request: github.ListProjectPullRequestsRequest, caller: AbortSignal) {
+  async #input(owner: string, audience: Audience, request: github.ListProjectPullRequestsRequest) {
     const filters = projectPrFilters(request);
     const limit = Math.min(request.limit || 30, 100);
     const authority = await audience();
@@ -104,7 +105,34 @@ export class ProjectPullRequestList {
         throw cause;
       });
 
-    const input = { owner, scope, audience, authority, request, filters, key, binding };
+    return { owner, scope, audience, authority, request, filters, key, binding, limit };
+  }
+
+  // Read the same authorized generation before UI pagination. Creation time and branch
+  // are gateway-only metadata, and the runner does not need thread links.
+  async automationSnapshot(projectId: string, caller: AbortSignal) {
+    const request = create(github.ListProjectPullRequestsRequestSchema, { projectId, state: "all", refresh: true });
+    const input = await this.#input(this.prs.accounts.owner, async () => "automations", request);
+    caller.throwIfAborted();
+    const { items, statuses, pages } = await this.#read(input, caller, true);
+
+    const bySource = new Map(
+      pages.map(({ source, page }) => [source.sourceId, new Map(page.items.map((row) => [row.number, row]))]),
+    );
+
+    return {
+      sources: statuses,
+      items: items.map((row) => {
+        const original = bySource.get(row.sourceId)?.get(row.number);
+
+        return { ...row, createdAt: original?.createdAt, branch: original?.branch ?? "" };
+      }),
+    };
+  }
+
+  async list(owner: string, audience: Audience, request: github.ListProjectPullRequestsRequest, caller: AbortSignal) {
+    const input = await this.#input(owner, audience, request);
+    const { scope, binding, limit } = input;
     caller.throwIfAborted();
 
     if (request.cursor) {
@@ -116,16 +144,24 @@ export class ProjectPullRequestList {
       return this.#publish(input, page, repos, revision, caller);
     }
 
-    return this.#first(input, limit, caller, true);
+    const { items, statuses, revision, current } = await this.#read(input, caller, true);
+    const page = this.#snapshot(owner, binding, revision, items, statuses, limit);
+
+    return this.#publish(input, page, current, revision, caller);
   }
 
-  async #first(
+  async #read(
     input: ListScope,
-    limit: number,
     caller: AbortSignal,
     retry: boolean,
-  ): Promise<github.ListProjectPullRequestsResponse> {
-    const { owner, scope, filters, request, binding } = input;
+  ): Promise<{
+    items: github.ProjectPullRequestRow[];
+    statuses: github.ProjectPullRequestSource[];
+    pages: SourcePage[];
+    revision: string;
+    current: Map<string, RepositoryScope>;
+  }> {
+    const { owner, scope, filters, request } = input;
 
     const { repos, diagnostics } = await prepareProjectPrScope(
       this.prs,
@@ -156,7 +192,7 @@ export class ProjectPullRequestList {
 
     if (projectPrRevision(repos) !== projectPrRevision(current)) {
       if (retry && projectPrRevision(repos, false) === projectPrRevision(current, false))
-        return this.#first(input, limit, caller, false);
+        return this.#read(input, caller, false);
       throw changedModuleList();
     }
 
@@ -169,9 +205,9 @@ export class ProjectPullRequestList {
     );
 
     const revision = this.#revision(input, current, linked);
-    const page = this.#snapshot(owner, binding, revision, items, statuses, limit);
+    caller.throwIfAborted();
 
-    return this.#publish(input, page, current, revision, caller);
+    return { items, statuses, pages, revision, current };
   }
 
   #snapshot(

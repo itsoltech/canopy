@@ -150,6 +150,8 @@ function projection(
     description: item.description,
     state: item.state,
     status: item.status ?? "",
+    priority: item.priority ?? "",
+    createdAt: issueDate(item.created),
     updatedAt: issueDate(item.updated),
     assigneeKey: item.assigneeKey,
     assigneeLabel: item.assigneeLabel,

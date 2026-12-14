@@ -22,6 +22,9 @@ import {
   createSqliteSchemaV24,
   createSqliteSchemaV25,
   createSqliteSchemaV26,
+  createSqliteSchemaV27,
+  createSqliteSchemaV28,
+  createSqliteSchemaV29,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
   sqliteV22,
@@ -673,4 +676,60 @@ test("v26 Boat pools retain their saved snapshot without acquiring a managed for
     db.query("SELECT revision,config FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
   ).toEqual([[revision, config]]);
   expect(db.query("SELECT job_id FROM worker_pool_boat_bases").values()).toEqual([]);
+});
+
+test.each([
+  { schema: "fresh", create: createSqliteSchema },
+  { schema: "v27", create: createSqliteSchemaV27 },
+  { schema: "v28", create: createSqliteSchemaV28 },
+  { schema: "v29", create: createSqliteSchemaV29 },
+])("$schema automation runs and scenarios stay with the flow owner across restart", async ({ schema, create }) => {
+  const path = join(directory("canopy-automations-"), "gateway.sqlite");
+  const owner = randomUUID();
+  const other = randomUUID();
+  const flow = randomUUID();
+  const run = randomUUID();
+  const data = JSON.stringify([{ name: "Review", eventJson: '{"key":"APP-1"}', expectedPath: "yes" }]);
+  {
+    using db = new Database(path, { create: true });
+    create(db);
+    db.query(`INSERT INTO users(id,email,display_name,role)
+      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
+
+    // Seed existing flows before upgrading whenever the source schema supports them.
+    if (schema === "v27") await upgradeSqliteFile(db);
+
+    db.query(`INSERT INTO automation_flows(owner_user_id,id,name,enabled,graph_json,cursor,state_version,next_run_at)
+      VALUES(?,?,'Review',1,'{}','9007199254740993',3,?)`).run(owner, flow, time);
+    const insert = db.query("INSERT INTO automation_runs(id,owner_user_id,flow_id,event) VALUES(?,?,?,'Created')");
+    expect(() => insert.run(run, other, flow)).toThrow("FOREIGN KEY constraint failed");
+    insert.run(run, owner, flow);
+  }
+
+  {
+    using db = new Database(path);
+    await upgradeSqliteFile(db);
+    expect(db.query("SELECT thread_id FROM automation_threads").values()).toEqual([]);
+    expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
+
+    const save = db.query("INSERT INTO automation_scenarios(owner_user_id,flow_id,revision,data) VALUES(?,?,2,?)");
+    expect(() => save.run(other, flow, data)).toThrow("FOREIGN KEY constraint failed");
+    save.run(owner, flow, data);
+  }
+
+  using db = new Database(path);
+  db.exec("PRAGMA foreign_keys=ON");
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(
+    db
+      .query(`SELECT f.cursor,f.state_version,f.next_run_at,r.id,r.status FROM automation_flows f
+    JOIN automation_runs r ON r.owner_user_id=f.owner_user_id AND r.flow_id=f.id WHERE f.owner_user_id=?`)
+      .values(owner),
+  ).toEqual([["9007199254740993", 3, time, run, "Running"]]);
+  expect(db.query("SELECT owner_user_id,flow_id,revision,data FROM automation_scenarios").values()).toEqual([
+    [owner, flow, 2, data],
+  ]);
+  db.query("DELETE FROM automation_flows WHERE owner_user_id=? AND id=?").run(owner, flow);
+  expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);
+  expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
 });

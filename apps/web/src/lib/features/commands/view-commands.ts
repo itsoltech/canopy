@@ -6,7 +6,7 @@ import { viewIds, views } from "#lib/features/navigation/views.ts";
 import type { Command } from "./registry.ts";
 
 /**
- * Mod+1…7 go to the rail's views, to the page the user left there. A turned-off module leads to the setting that
+ * Mod+number opens the last page visited in a rail view. A turned-off module leads to the setting that
  * turns it on, like its muted rail item.
  */
 export function viewCommands(settings: SettingsState): Command[] {
@@ -41,9 +41,11 @@ export function shortcutHeld(command: Command): boolean {
   return held(command.id) && document.querySelector('[data-popover-panel="active"]:popover-open:not([inert])') !== null;
 }
 
-/** The search words of a page that left Settings, so the palette still finds it by them. */
+/** Additional terms for finding views in the command palette. */
 const destinationKeywords = (href: string) =>
-  rendererDestinations.find((destination) => destination.href === href)?.keywords ?? "";
+  href === views.automations.home
+    ? "workflows pipelines triggers scheduled tasks"
+    : (rendererDestinations.find((destination) => destination.href === href)?.keywords ?? "");
 
 /** Pages below a view that left Settings (`Connectors → GitHub`): the palette opens them directly. */
 export function destinationCommands(capabilities: Pick<GatewayCapabilities, "supports">): Command[] {

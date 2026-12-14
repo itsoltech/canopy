@@ -1,6 +1,8 @@
 # Model danych gatewaya
 
-Status (2026-12-13, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 21. Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 30. Zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+
+Status (2026-12-13). Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 
 Gateway aktualizuje istniejącą bazę SQLite w wersji 1 po sprawdzeniu jej tożsamości i katalogu. Zatrzymuje się, jeśli poprzedni gateway nadal posiada blokadę pliku. Zmiany kont Atlassian, historii kanałów Telegram i wpisów rozmów botów zatwierdza w jednej transakcji razem z numerem schematu. Błąd pozostawia bazę w wersji 1 do ponowienia aktualizacji. `migrate --sqlite-status` pozwala sprawdzić tożsamość bez aktualizacji schematu. [Aktualizacja SQLite](../packages/db/src/sqlite-schema/upgrade.ts)
 
@@ -607,6 +609,20 @@ jest opt-in: `0` lub brak = wyłączone. Po upływie ustawionej liczby dni od
 rekordy relacji, deduplikacji i ACK. Przywracanie nie odtwarza wyczyszczonych danych.
 Zależności historii forków i aktywne operacje odraczają kwalifikację;
 szczegóły: [database-retention.md](database-retention.md).
+
+## Automatyzacje
+
+[Schemat 28](../packages/db/src/sqlite-schema/v28-automations.sql) dodaje tabele `automation_flows` i `automation_runs`. Po aktualizacji starszej bazy lub imporcie z PostgreSQL obie tabele są puste.
+
+[Schemat 29](../packages/db/src/sqlite-schema/v29-automation-threads.sql) dodaje `automation_threads`. Gateway zapisuje powiązanie podczas tworzenia wątku w tej samej transakcji. Skrót SHA-256 obejmuje rodzaj źródła, dostawcę i klucz zgłoszenia albo identyfikator repozytorium (w razie braku nazwę) z numerem PR-a. [Odczyt](../apps/gateway/src/store/flow-links.ts) wymaga zgodności właściciela i projektu oraz dokładnie jednego wątku. Uwzględnia wątki zarchiwizowane, pomija usunięte i przeniesione. Powiązanie działa niezależnie od historii uruchomień i usunięcia przepływu. Usunięcie rekordu wątku usuwa też powiązanie. Migracja i import nie odtwarzają powiązań na podstawie treści wiadomości.
+
+[Schemat 30](../packages/db/src/sqlite-schema/v30-automation-scenarios.sql) dodaje `automation_scenarios`. Jeden wiersz przechowuje listę scenariuszy testowych przepływu jako tekst JSON i osobną rewizję listy. Po aktualizacji lub imporcie z PostgreSQL tabela jest pusta. [Repozytorium](../apps/gateway/src/store/automation-scenarios.ts) sprawdza właściciela przepływu także wtedy, gdy lista jest pusta. Przed pierwszym zapisem zwraca `[]` z rewizją 0. Zapis w jednej transakcji sprawdza rewizję listy, zastępuje całą listę i zwiększa jej rewizję, również po usunięciu ostatniego scenariusza. Rewizja definicji, stan i harmonogram przepływu pozostają bez zmian. Usunięcie przepływu usuwa jego scenariusze.
+
+Gateway zapisuje do 100 automatyzacji na właściciela. Zapis definicji zwiększa `revision`, a usunięcie wymaga zgodności rewizji i usuwa też historię. Zmiana samej nazwy zachowuje kursor, stan i termin następnego uruchomienia, nawet jeśli gateway zdążył je zmienić podczas edycji.
+
+[Repozytorium](../apps/gateway/src/store/automations.ts) wybiera do 10 włączonych automatyzacji, których termin już nadszedł, zaczynając od najwcześniejszego. W jednej transakcji sprawdza rewizję definicji i licznik `state_version`, zwiększa licznik, zapisuje kursor, stan i kolejny termin oraz tworzy wpis dla każdego zdarzenia. Ponowna próba z tym samym stanem nie tworzy kolejnych wpisów.
+
+Klucz obcy wiąże uruchomienie z automatyzacją tego samego właściciela. Gateway zachowuje aktywne uruchomienia i 25 ostatnich zakończonych w kolejności startu. Po restarcie oznacza pozostałe wpisy `Running` jako `Interrupted`. [Test aktualizacji i ponownego otwarcia pliku](../packages/db/test/sqlite-schema-upgrade.test.ts)
 
 ## Reprezentacja w SQLite
 
