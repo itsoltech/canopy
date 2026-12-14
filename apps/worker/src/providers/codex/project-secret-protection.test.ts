@@ -60,7 +60,7 @@ const functionCall = (name: string, args: Record<string, string | number>) => ({
 
 function toolSteps(mode: "classic" | "code", payload: string) {
   if (windows) return windowsToolSteps(mode, payload);
-  const read = `cat '${payload.replaceAll("'", "'\\''")}'`;
+  const read = unixRead(payload);
 
   if (mode === "code")
     return [
@@ -86,6 +86,10 @@ function toolSteps(mode: "classic" | "code", payload: string) {
       }),
     () => functionCall("exec_command", { cmd: `${read} >&2; echo "Operation not permitted" >&2; exit 1` }),
   ];
+}
+
+function unixRead(path: string) {
+  return `cat '${path.replaceAll("'", "'\\''")}'`;
 }
 
 function windowsRead(path: string) {
@@ -447,11 +451,9 @@ function fixtureAuth(home: string, upstream: URL, useChatgpt: boolean, account: 
   return `Bearer ${useChatgpt ? token : apiKey}`;
 }
 
-const windowsCodex = windows ? (codex ?? undefined) : undefined;
-
 for (const auth of ["apikey", "chatgpt"] as const)
-  test.skipIf(!windows || !codex)(
-    `Codex native (${auth}) on Windows reads a private project secret file and continues the same session`,
+  test.skipIf(!codex)(
+    `Codex native (${auth}) reads a private project secret file and continues the same session`,
     async () => {
       const dir = temp("canopy-native-project-secret-");
       const cwd = join(dir, "project");
@@ -492,8 +494,12 @@ for (const auth of ["apikey", "chatgpt"] as const)
       const replacements: string[] = [];
       let mark: (() => boolean) | undefined;
 
+      const cmd = windows
+        ? `Write-Output ((${windowsRead(path)}) + ' NATIVE_PUBLIC')`
+        : `${unixRead(path)}; printf ' NATIVE_PUBLIC'`;
+
       const model = mockModel(
-        [() => functionCall("exec_command", { cmd: `Write-Output ((${windowsRead(path)}) + ' NATIVE_PUBLIC')` })],
+        [() => functionCall("exec_command", { cmd })],
         async () => {
           await started.promise;
           files.beginProjectTurn(spec.threadId, turnId);
@@ -511,7 +517,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
         launch: codexAppServerLaunch(
           [profile],
           fixtureEnv(dir),
-          windowsCodex,
+          codex ?? undefined,
           undefined,
           home,
           {},

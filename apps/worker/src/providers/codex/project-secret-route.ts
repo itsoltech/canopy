@@ -14,7 +14,10 @@ type CodexRouteRpc = Pick<CodexAppServer["Service"], "request">;
 const commercialApi = "https://api.openai.com/v1/";
 const governmentApi = "https://gov.api.openai.com/v1/";
 const defaultChatgpt = "https://chatgpt.com/backend-api/";
-const versions = /^[^\s/]+\/(0\.164\.0|0\.172\.0|0\.174\.0)(?:\s|$)/u;
+
+export function verifiedSecretVersion(userAgent: string) {
+  return /^[^\s/]+\/(0\.164\.0|0\.172\.0|0\.174\.0|0\.177\.4)(?:\s|$)/u.exec(userAgent)?.[1];
+}
 
 const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 const optionalBool = Schema.optionalKey(Schema.NullOr(Schema.Boolean));
@@ -129,7 +132,7 @@ function apiKeyRoute(explicit: URL | undefined, version: string): ProtectedRoute
   )
     return undefined;
 
-  // 0.172 and 0.174 choose the default API origin from the key's FedRAMP prefix.
+  // Since 0.172, Codex chooses the default API origin from the key's FedRAMP prefix.
   // The token-free RPCs report the same auth and account type for both kinds of key.
   return {
     mode: "native",
@@ -168,7 +171,7 @@ export async function resolveNativeRouteFromAppServer(
   cwd: string,
   userAgent: string,
 ): Promise<ProtectedRoute | undefined> {
-  const version = versions.exec(userAgent)?.[1];
+  const version = verifiedSecretVersion(userAgent);
 
   if (!version) return undefined;
 
