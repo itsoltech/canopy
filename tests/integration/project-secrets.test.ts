@@ -167,7 +167,7 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     expect((await gw.api.listProjectSecrets({ projectId })).secrets.map(({ name }) => name)).toEqual([secretName]);
   });
 
-  test("describes local project secret availability in CreateThread and refreshes it for existing threads", async () => {
+  test("refreshes secret availability for existing threads and grants side threads independent leases", async () => {
     const project = (await gw.api.createProject({ name: "Secret capability" })).project!;
 
     const workspace = (
@@ -205,7 +205,39 @@ describe.skipIf(!dockerAvailable)("project secrets (gateway ↔ worker)", () => 
     const configured = await start(gw.worker, project.id, workspace.id);
     expect(createFlag(configured.threadId)).toEqual([true]);
     expect(await startFlag(configured.turnId)).toEqual([true]);
+    const parentLease = leaseResult(await request(configured));
+    expect(parentLease.status).toBe("saved");
+
+    const spawned = await gw.worker.callTool({
+      ...configured,
+      tool: "spawn_thread",
+      args: { title: "Helper", prompt: "Use the project secret", notify: false },
+    });
+
+    expect(spawned.isError).toBe(false);
+    const child: { thread_id: string; turn_id: string } = JSON.parse(spawned.content);
+    const side = { threadId: child.thread_id, turnId: child.turn_id };
+    expect(await startFlag(side.turnId)).toEqual([true]);
+    expect(createFlag(side.threadId)).toEqual([true]);
+    await eventually(
+      () => query("SELECT 1 FROM turns WHERE id=$1::uuid AND status='running'", side.turnId),
+      (rows) => rows.length === 1,
+    );
+    expect(await request(side, { retryId: parentLease.request_id })).toMatchObject({
+      isError: true,
+      content: "Project secret request not found in this turn.",
+    });
+    const childLease = leaseResult(await request(side));
+    expect(childLease.status).toBe("saved");
+    expect(childLease.request_id).not.toBe(parentLease.request_id);
+    expect(events).toContainEqual(
+      expect.objectContaining({ ...side, requestId: childLease.request_id, remove: false }),
+    );
+    gw.worker.finish(side.threadId, side.turnId);
+    await removed(childLease.request_id);
+    expect(leaseResult(await request(configured, { retryId: parentLease.request_id })).status).toBe("saved");
     gw.worker.finish(configured.threadId, configured.turnId);
+    await removed(parentLease.request_id);
 
     const scratch = (await gw.api.getOverview({})).projects.find((p) => p.kind === "scratch")!;
     const scratchWorkspace = scratch.workspaces.find((entry) => entry.workerId === gw.workerId)!;

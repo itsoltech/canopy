@@ -1,5 +1,9 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-14, kod źródłowy). Wątki główne i subagenci Canopy mogą
+korzystać z plików sekretów projektu także przy natywnym logowaniu do Codexa
+na Linuksie i macOS. [Wymagania adaptera](codex-adapter.md#sekrety-projektu)
+
 Aktualizacja (2026-12-13, kod źródłowy). [Poświadczenia infrastruktury pul workerów i klucze SSH do klonowania projektów](worker-pool-isolation.md) korzystają z klucza wyprowadzonego z `CANOPY_SECRETS_KEY`. Polecenie `secrets rotate` obejmuje sekrety i loginy projektów. Klucze dostawców infrastruktury wymienia się w **Edit pool** po zakończeniu przydziałów.
 
 Aktualizacja (2026-12-08, kod źródłowy). Gdy połączony worker podczas aktywnej
@@ -44,6 +48,10 @@ projekt i właściciela na podstawie bieżącego wątku. Uruchomienie wątku
 na innym workerze tego samego gatewaya daje mu możliwość złożenia własnej
 prośby. Żaden worker nie dostaje wartości przy starcie wątku ani przy
 wyświetlaniu listy. Wątek poza projektem nie ma dostępu do sekretów projektu.
+
+Subagent utworzony przez `spawn_thread` wywołuje `list_project_secrets` i
+`request_secret` we własnym wątku. Dostaje osobny przydział na czas swojej tury,
+maksymalnie na 15 minut. Identyfikator prośby rodzica nie działa w wątku bocznym.
 
 Zapis w projekcie upoważnia jego wątki do składania takich próśb bez
 ponownego wpisywania wartości przez człowieka. Prywatna dostawa jest związana

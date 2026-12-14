@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-14, kod źródłowy). [Pliki sekretów projektu](#sekrety-projektu)
+działają także przy natywnym logowaniu na Linuksie i macOS, w tym w wątkach
+bocznych Canopy. Adapter obsługuje również Codex CLI 0.177.4.
+
 Status (2026-12-14, kod źródłowy). W [rozmowie na Discordzie](bots.md#kanał-głosowy-discorda) klientem WebRTC jest gateway. Worker uruchamia izolowaną sesję Realtime V3 i przekazuje zmiany uczestników oraz mówców przez `thread/realtime/appendText`. Wymagany jest Codex CLI od 0.177.4.
 
 Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
@@ -452,16 +456,18 @@ Status (2026-12-09, kod źródłowy). Tura po przydziale sekretu jako pliku
 korzysta z tej samej sesji Codexa, dopóki dostępna jest ochrona jej historii.
 
 Codex może udostępnić plik sekretu projektu w wątku z włączoną szyną agentów.
-Obsługiwane są sesje CLIProxyAPI oraz na Windows sesje natywne z kluczem API
-lub logowaniem ChatGPT. Adapter dopuszcza CLI 0.164.0, 0.172.0 i 0.174.0.
+Obsługiwane są sesje CLIProxyAPI oraz sesje natywne z kluczem API
+lub logowaniem ChatGPT. Adapter dopuszcza CLI 0.164.0, 0.172.0, 0.174.0 i 0.177.4.
 Mechanizm wymaga lokalnego `curl` (systemowego `curl.exe` na Windows),
 synchronicznych hooków i bezpośredniego połączenia z loopbackiem.
 Chroniona sesja profilu WebSocket przechodzi na HTTP/SSE po odpowiedzi 426
 z listenera. Pliki projektu są niedostępne między innymi przy niestandardowym
-profilu sandboxa, z natywnymi subagentami i przy natywnym logowaniu poza
-Windows. Zwykłe tury i jednorazowe pliki wątku mają odrębne zasady dostępu.
+profilu sandboxa i przy włączonych natywnych subagentach Codexa.
+Subagent Canopy uruchomiony przez `spawn_thread` ma własną sesję i może
+poprosić o osobny przydział. Zwykłe tury i jednorazowe pliki wątku mają
+odrębne zasady dostępu.
 
-Testy na Windows dla CLI 0.164.0, 0.172.0 i 0.174.0 sprawdzają CLIProxyAPI
+Testy adaptera z rzeczywistym CLI sprawdzają CLIProxyAPI
 oraz oba warianty natywnego logowania z lokalną atrapą modelu. Obejmują odczyt
 i usunięcie pliku, maskowanie wyników oraz zachowanie identyfikatora i kontekstu
 sesji w następnej turze.

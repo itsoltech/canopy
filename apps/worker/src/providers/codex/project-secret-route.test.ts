@@ -9,7 +9,7 @@ type Replies = Partial<Record<keyof CodexMethods, JsonValue | undefined>>;
 type Request = CodexAppServer["Service"]["request"];
 
 const cwd = "/fixture/worktree";
-const versions = ["0.164.0", "0.172.0", "0.174.0"];
+const versions = ["0.164.0", "0.172.0", "0.174.0", "0.177.4"];
 const accountId = "fixture-workspace-id";
 const config = { model_provider: "openai" };
 
@@ -160,7 +160,7 @@ test("API-key routing ignores the environment and marks only newer implicit endp
       upstream: new URL("https://api.openai.com/v1/"),
     });
 
-    for (const version of ["0.172.0", "0.174.0"])
+    for (const version of versions.slice(1))
       expect(await native(apiKey, version)).toEqual({
         mode: "native",
         authMethod: "apikey",
