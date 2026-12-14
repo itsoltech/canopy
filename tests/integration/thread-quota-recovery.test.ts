@@ -6,13 +6,16 @@ import { join } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import {
+  ItemStatus,
   PermissionMode,
   Provider,
   ProviderUsageReportSchema,
   type ProviderUsageWindowSchema,
   TurnEndSource,
   TurnOutcome,
+  type ui,
 } from "@canopy/contracts";
+import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { SqlClient } from "effect/sql";
 import { SERVICE_TIERS_CAPABILITY, WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -392,6 +395,78 @@ async function acceptedBeforeStart(gateway: ScriptedTestGateway, threadId: strin
 
   return original.id;
 }
+
+test("live work after a lost turnStarted clears Starting on the sequence watch", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  const abort = new AbortController();
+
+  try {
+    const threadId = await thread(gateway, "Missing start");
+    const turnId = await acceptedBeforeStart(gateway, threadId);
+    const waiting = await send(gateway, threadId, "Next");
+    let state: ui.ThreadSnapshot | undefined;
+
+    for await (const update of gateway.api.watchThread(
+      { threadId, sequence: true, pageSize: 24 },
+      { signal: abort.signal, timeoutMs: 5000 },
+    )) {
+      state = applyThreadUpdate(state, update);
+
+      if (update.change.case === "snapshot") {
+        expect(state.turns[0]).toMatchObject({ id: turnId, status: "queued", dispatched: true });
+        gateway.worker.emit(threadId, turnId, {
+          case: "itemCompleted",
+          value: {
+            item: {
+              itemId: "compact",
+              status: ItemStatus.COMPLETED,
+              content: { case: "contextCompaction", value: {} },
+            },
+          },
+        });
+        continue;
+      }
+
+      if (update.change.case !== "batch" || !update.change.value.caughtUp) continue;
+      const latest = state.items.at(-1)?.item?.itemId;
+
+      if (latest === "command") break;
+
+      if (latest === "compact") {
+        expect(state.turns[0]?.status).toBe("queued");
+        expect(state.thread?.turnStarting).toBe(true);
+        gateway.worker.emit(threadId, turnId, {
+          case: "itemStarted",
+          value: {
+            item: {
+              itemId: "command",
+              status: ItemStatus.IN_PROGRESS,
+              content: { case: "commandExecution", value: { command: "bun test" } },
+            },
+          },
+        });
+      }
+    }
+
+    expect(state?.items.map((entry) => entry.item?.itemId)).toEqual(["compact", "command"]);
+    expect(state?.turns[0]).toMatchObject({ id: turnId, status: "running" });
+    expect(state?.turns[0]?.startedAt).toBeDefined();
+    expect(state?.thread).toMatchObject({ status: "running", turnStarting: false });
+    expect(state?.turns[1]).toMatchObject({ id: waiting.id, status: "queued", dispatched: false });
+    gateway.worker.emit(threadId, turnId, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[1]?.status === "completed",
+    );
+
+    expect(done.map((row) => row.status)).toEqual(["completed", "completed"]);
+    expect(gateway.worker.inputs.get(threadId)).toEqual(["Next"]);
+  } finally {
+    abort.abort();
+    await gateway.close();
+  }
+}, 15_000);
 
 test("a quota end without turnStarted releases Starting and holds later prompts until reset", async () => {
   let now = Math.floor(Date.now() / 1000) * 1000;

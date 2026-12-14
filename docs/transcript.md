@@ -1,5 +1,9 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-14, kod źródłowy). Gdy po wysłaniu polecenia brakuje zdarzenia
+startu, gateway [rozpoznaje pracę agenta](#5-zapis-po-stronie-gateway) i zmienia
+stan tury z „Starting” na „Working”.
+
 Status (2026-12-13, kod źródłowy). SQLite od wersji schematu 22 współdzieli identyczne obrazy w obrębie wątku i kompresuje surowy JSON dostawcy. Pełny JSON zwraca widok `thread_event_sources`. [Kompresja i odtwarzanie](database-retention.md#kompresja-w-sqlite)
 
 Status (2026-12-12, kod źródłowy). [Wyszukiwanie w projekcie](threads.md#wyszukiwanie-wiadomości-w-projekcie)
@@ -232,6 +236,20 @@ W jednej transakcji per paczka zdarzeń wątku:
 4. dla zdarzeń itemów: `reduceItem` (z `@canopy/domain`) i upsert `thread_items` (`first_seq`, `last_seq`),
 5. aktualizacja `threads.last_seq`, `turns` (status, `first_seq` / `last_seq`, `provider_turn_ref`),
 6. po commicie: `EventAck(journal_seq)` do workera i `NOTIFY` dla subskrybentów UI.
+
+Jeżeli tura nadal ma stan `queued`, a worker zgłosił już pracę agenta, gateway
+może odtworzyć brakujący `turn_started`. Sprawdza, czy dostarczył temu workerowi
+`StartTurn` dla tej samej tury w tym wątku, czy wolno przyjąć start oraz czy
+w wątku nie działa inna tura. Wystarczy `item_started` lub `item_completed`
+wiadomości agenta, rozumowania, polecenia, zmiany pliku, wyszukiwania,
+wywołania narzędzia lub agenta. Samo potwierdzenie komendy, echo wiadomości
+użytkownika, błąd harnessu i kompakcja kontekstu nie wystarczą.
+
+Gateway zapisuje odtworzony start tuż przed wpisem pracy w tej samej transakcji.
+Zdarzenie ma `origin = gateway`, własny `seq` i odwołanie do zdarzenia workera
+w `raw.recovered_from`. Zachowuje kursor dziennika workera. Spóźniony
+`turn_started` może uzupełnić identyfikator tury dostawcy, zachowując czas
+początku i pierwszą sekwencję tury.
 
 Sąsiadujące `item_delta` tego samego itemu, pola i tury pozostają osobnymi wierszami
 dziennika, ale w jednej transakcji reduktor ładuje projekcję raz i zapisuje ją raz.
