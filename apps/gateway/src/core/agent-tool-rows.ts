@@ -1,6 +1,7 @@
 import { workerToolReports } from "../store/agent-tool-reports.ts";
-import { fromJson } from "@bufbuild/protobuf";
-import { AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
+import { AGENT_TOOL_VERSIONS as VERSIONS } from "./agent-tools-validation.ts";
+import { create, fromJson } from "@bufbuild/protobuf";
+import { AgentTool, ui, AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
 import { initialDeviceRevision, readDeviceSharing } from "../store/device-sharing.ts";
 
@@ -13,6 +14,7 @@ export interface AgentToolRow {
   sharing: DeviceSharing;
   revision: string;
   supported: boolean;
+  lockedGrant: string | null;
   epoch: string | null;
   instance: string | null;
 }
@@ -43,6 +45,7 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
             id,
             revision,
             supported: Boolean(supported),
+            lockedGrant: worker.locked_grant,
             epoch,
             instance,
             report,
@@ -52,5 +55,38 @@ export function agentToolRows(userId: string, ids?: readonly string[]) {
         ];
       }),
     );
+  });
+}
+
+export function agentToolView(
+  row: AgentToolRow,
+  tool: AgentToolsReport["tools"][number],
+  online: boolean,
+  supported: boolean,
+  log: string[],
+) {
+  const update = tool.installed && tool.version !== VERSIONS.get(tool.tool);
+  const canInstall = tool.installable && (!tool.installed || !tool.ready || update);
+
+  const blockedReason = !online
+    ? "The worker is offline"
+    : !supported
+      ? "Update this worker to manage automation tools from Canopy"
+      : tool.install?.state === "running"
+        ? "Installing…"
+        : "";
+
+  return create(ui.WorkerAgentToolSchema, {
+    tool,
+    ...(tool.tool === AgentTool.DEVICE && {
+      deviceSharing: row.sharing,
+      sharingRevision: row.revision,
+      remoteDeviceSupported: row.supported,
+    }),
+    ...(tool.tool === AgentTool.DESKTOP && row.lockedGrant !== null && { allowLockedUse: Boolean(row.lockedGrant) }),
+    enabled: row.enabled[String(tool.tool)] === true,
+    action: canInstall && !blockedReason ? (update ? "update" : "install") : "",
+    blockedReason,
+    log,
   });
 }

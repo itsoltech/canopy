@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Item } from "@canopy/contracts";
-  import type { ElevatedInputPermission } from "@canopy/client-state/permission-request";
+  import type { DesktopPermission } from "@canopy/client-state/permission-request";
   import { parseObject, str } from "#lib/shared/json.ts";
   import { structure, structureJson } from "#lib/shared/structure.ts";
   import { languageOfPath } from "#lib/shared/ui/code/languages.ts";
@@ -12,12 +12,12 @@
     toolName,
     requestJson,
     related,
-    elevated,
+    desktop,
   }: {
     toolName: string;
     requestJson: string;
     related: Item | undefined;
-    elevated: ElevatedInputPermission | undefined;
+    desktop: DesktopPermission | undefined;
   } = $props();
 
   const request = $derived(parseObject(requestJson));
@@ -29,13 +29,13 @@
 </script>
 
 <div class="grid gap-2">
-  {#if !elevated && reason}<p class="text-base/6 text-pretty text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
+  {#if !desktop && reason}<p class="text-base/6 text-pretty text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
       {reason}
     </p>{/if}
-  {#if elevated}
+  {#if desktop}
     <p class="text-base/6 wrap-anywhere whitespace-pre-wrap text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
-      {elevated.before}<strong class="font-semibold text-zinc-950 dark:text-white">{elevated.target}</strong
-      >{elevated.after}
+      {desktop.before}<strong class="font-semibold text-zinc-950 dark:text-white">{desktop.target}</strong
+      >{desktop.after}
     </p>
   {:else if command || relatedCommand}
     <!-- Wrapped, never cut off: the person approving must see the whole command. -->

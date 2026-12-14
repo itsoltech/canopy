@@ -11,7 +11,7 @@ import { Switch } from "../../ui/Switch";
 import { useColors, useTypography, weightedFont } from "../../ui/theme";
 import { useWorkerPresence } from "../computers/presence";
 import { AgentToolDefaults } from "./AgentToolDefaults";
-import { AgentToolWorkerRow } from "./AgentToolWorkerRow";
+import { AgentToolWorkerRow, type AgentToolAccess } from "./AgentToolWorkerRow";
 import { useOpenSettingsSection } from "./navigation";
 import { SettingsTopics } from "./SettingsTopics";
 import { ResourceState, useSettingsResource } from "./resource";
@@ -200,11 +200,11 @@ function ToolCard({
 
   const targets = editable.filter(({ worker }) => workerTool(worker, tool)?.enabled === all);
 
-  function enable(entries: ToolWorker[], enabled: boolean) {
+  function setAccess(entries: ToolWorker[], access: AgentToolAccess) {
     void action.run(
       entries,
       async (api, workerId, signal) => {
-        await api.setAgentToolEnabled({ workerId, tool, enabled }, { signal });
+        await api.setAgentToolEnabled({ workerId, tool, ...access }, { signal });
 
         return true;
       },
@@ -244,7 +244,7 @@ function ToolCard({
           value={all}
           mixed={enabled > 0 && !all}
           disabled={action.pending || !targets.length}
-          onChange={(value) => enable(targets, value)}
+          onChange={(enabled) => setAccess(targets, { enabled })}
         />
       </View>
       <Expand open={open} style={{ gap: 16 }}>
@@ -255,7 +255,7 @@ function ToolCard({
             tool={tool}
             name={name}
             busy={action.pending}
-            onEnable={(value) => enable([entry], value)}
+            onAccessChange={(access) => setAccess([entry], access)}
             onInstall={() =>
               void action.run(
                 [entry],

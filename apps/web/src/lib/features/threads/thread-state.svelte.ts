@@ -18,6 +18,7 @@ import { ThreadHistory } from "./history.svelte.ts";
 import { classifyFailure, safeFailureDetail } from "@canopy/domain";
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { isFinished, upsertSchedule } from "#lib/features/schedules/schedules.ts";
+import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
 import { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { lastResult } from "#lib/shared/last-result.ts";
 import { ReplySuggestionsState } from "./reply-suggestions.svelte.ts";
@@ -70,6 +71,8 @@ function endFields(status: string | undefined, finished: TurnFinished) {
 
 export class ThreadState {
   readonly replySuggestions = new ReplySuggestionsState();
+  lockedTurnId = $state("");
+  readonly #locked = new LockedDesktopActivity((id) => (this.lockedTurnId = id));
   readonly previewActivity = new ThreadPreviewActivity();
   #snapshot: ui.ThreadSnapshot | undefined;
   readonly #entryPositions = new Map<string, number>();
@@ -107,7 +110,7 @@ export class ThreadState {
     return this.#connection;
   }
   set connection(value: Connection) {
-    if (value === "error" || value === "reconnecting") this.previewActivity.clear();
+    if (value === "error" || value === "reconnecting") this.clearLiveActivity();
     this.#connection = value;
     this.composerConnection.update(value === "live");
   }
@@ -201,9 +204,15 @@ export class ThreadState {
     return this.#snapshot;
   }
 
+  clearLiveActivity() {
+    this.previewActivity.clear();
+    this.#locked.clear();
+  }
+
   apply(update: ui.ThreadUpdate): void {
     const previous = this.#snapshot;
     this.#snapshot = applyThreadUpdate(previous, update);
+    this.#locked.apply(this.#snapshot, update, previous);
     this.previewActivity.apply(this.#snapshot, update, previous);
 
     if (this.loaded && update.change.case === "batch") {
@@ -325,8 +334,6 @@ export class ThreadState {
         break;
       case "busDelivery":
         this.deliveries = new Map(this.deliveries).set(change.value.callId, change.value);
-        break;
-      default:
         break;
     }
   }
@@ -484,13 +491,13 @@ export class ThreadState {
     const disconnect = this.history.connect(threadId, overviewStatus);
 
     const release = threadCache.onRelease((id) => {
-      if (id === undefined || id === threadId) this.previewActivity.clear();
+      if (id === undefined || id === threadId) this.clearLiveActivity();
     });
 
     return () => {
       disconnect();
       release();
-      this.previewActivity.clear();
+      this.clearLiveActivity();
       this.composerConnection.reset();
     };
   }

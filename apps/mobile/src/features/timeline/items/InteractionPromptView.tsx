@@ -1,18 +1,14 @@
 import { Text, View } from "react-native";
 import { InteractionKind, type InteractionPrompt, type ItemStatus } from "@canopy/contracts";
 import { prettyJson } from "@canopy/domain/format";
-import {
-  desktopInputAttribution,
-  elevatedInputPermission,
-  permissionSubject,
-} from "@canopy/client-state/permission-request";
+import { desktopInputAttribution, desktopPermission, permissionSubject } from "@canopy/client-state/permission-request";
 import { answerText, parseQuestions } from "@canopy/domain/questions";
 import { statusLook } from "@canopy/domain/status-look";
 import { Badge } from "../../../ui/Badge";
 import { RequestHeader } from "../../../ui/RequestHeader";
 import { font, styles, useColors } from "../../../ui/theme";
 import { useTone } from "../../../ui/tone";
-import { ElevatedInputDetails } from "../../threads/ElevatedInputDetails";
+import { DesktopPermissionDetails } from "../../threads/DesktopPermissionDetails";
 import { CodeBlock } from "../CodeBlock";
 import { ItemFrame } from "../ItemFrame";
 import { activityHeader } from "../activity-header";
@@ -26,8 +22,8 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
   const answeredBy = useTimelineThread(prompt.answeredByThreadId);
   const permission = prompt.kind === InteractionKind.PERMISSION;
   const kind = permission ? "Permission" : prompt.kind === InteractionKind.QUESTION ? "Question" : "Form";
-  const elevated = elevatedInputPermission(prompt);
-  const subject = permission ? permissionSubject(prompt.toolName, elevated) : "";
+  const desktop = desktopPermission(prompt);
+  const subject = permission ? permissionSubject(prompt.toolName, desktop) : "";
   const questions = prompt.kind === InteractionKind.QUESTION ? parseQuestions(prompt.requestJson) : [];
   const answers = Object.fromEntries(questions.map((q) => [q.id, answerText(prompt.responseJson, q)]));
   const secret = questions.some((q) => q.secret);
@@ -75,8 +71,8 @@ export function InteractionPromptView({ prompt, status }: { prompt: InteractionP
         </Badge>
       }
     >
-      {elevated ? (
-        <ElevatedInputDetails request={elevated} />
+      {desktop ? (
+        <DesktopPermissionDetails request={desktop} />
       ) : questions.length > 0 ? (
         <View style={{ gap: 8 }}>
           {questions.map((question) => (

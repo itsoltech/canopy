@@ -136,6 +136,7 @@ appear only as the literal name used by an external tool).
 | Check connection | verify access to the infrastructure without starting a worker | probe, dry run |
 | Test worker | start a worker without a project, check its connection and profile, then delete it | smoke test, test provisioning |
 | physical input | permission for Agent Desktop to move the pointer, change window focus and send keystrokes | headed mode, mouse mode |
+| Allow use while locked | permission for Agent Desktop to use supported open apps while a Mac stays locked | unlock access, virtual desktop |
 | computer | a physical machine running Canopy or a worker | machine, host, box, node |
 | device | a phone or tablet paired with Canopy | phone app, client |
 | Access ID | identifier of an individual grant in Settings → Devices when pairing details match | device ID, computer ID |

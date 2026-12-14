@@ -1,5 +1,5 @@
 import { WorkerPools } from "../worker-pools/manager.ts";
-import { loginAuthorized } from "./automation-permissions.ts";
+import { loginAuthorized } from "./automation-leases.ts";
 import { CliImports } from "../imports/index.ts";
 import { WorkspaceCopyJobs } from "../workspace-copy/jobs.ts";
 import { ThreadTransfers } from "../thread-transfers/index.ts";

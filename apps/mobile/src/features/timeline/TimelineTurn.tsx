@@ -34,6 +34,7 @@ export interface TurnContext {
   readonly provider: Provider | undefined;
   /** The thread's instance connects through a proxy: its failures cannot name the user's plan. */
   readonly proxy: boolean;
+  readonly locked?: boolean;
   /** Present only on the actively paused turn. */
   readonly policyReview?: PolicyReview;
   /** Per timeline, so virtual cell remounts retain manual choices without persisting them to disk. */
@@ -262,6 +263,7 @@ function TurnSegment({
         <ThreadScrollItem id={`work:${id}`}>
           <WorkFold
             summary={summary}
+            locked={Boolean(context.locked)}
             starting={turn.status === "queued" && turn.dispatched}
             open={isOpen}
             onToggle={onToggle}

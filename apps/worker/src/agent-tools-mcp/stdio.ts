@@ -10,6 +10,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { abortable, MAX_BYTES, requestDeadline, STDIO_TIMEOUT_MS } from "./protocol.ts";
 import { desktopDefaultApp } from "./desktop-policy.ts";
+import { BACKGROUND, type BackgroundRequest } from "./desktop-background.ts";
 import type { InputChannel } from "./elevated-input.ts";
 import { automationCatalog } from "./policy.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
@@ -26,11 +27,16 @@ export interface LocalAutomationServer {
   readonly env?: Readonly<{ AGENT_BROWSER_SESSION?: string; AGENT_DEVICE_SESSION?: string }>;
   readonly managed?: {
     tools: Tool[];
+    backgroundRequest?(params: AutomationCall): BackgroundRequest;
     catalog?(tools: Tool[]): Tool[];
     call(
       params: AutomationCall,
       signal: AbortSignal,
-      next: (params: AutomationCall, signal: AbortSignal) => Promise<CallToolResult | undefined>,
+      next: (
+        params: AutomationCall,
+        signal: AbortSignal,
+        active?: () => boolean,
+      ) => Promise<CallToolResult | undefined>,
       context?: AutomationContext,
     ): Promise<CallToolResult | undefined>;
   };
@@ -60,6 +66,8 @@ export class AutomationStdio {
   private readonly scope: AutomationScope | undefined;
   private readonly prepare: LocalAutomationServer["prepare"];
   private readonly managed: LocalAutomationServer["managed"];
+  private readonly headless?: AutomationStdio;
+  readonly backgroundRequest: NonNullable<LocalAutomationServer["managed"]>["backgroundRequest"];
 
   constructor(
     server: LocalAutomationServer,
@@ -85,7 +93,27 @@ export class AutomationStdio {
       isolatedEnv["AGENT_DEVICE_SESSION"] = server.env.AGENT_DEVICE_SESSION;
     const configured = server.configure?.(isolatedEnv) ?? server;
     this.managed = configured.managed;
+    this.backgroundRequest = this.managed?.backgroundRequest;
     this.prepare = configured.prepare;
+
+    // Headed clicks try physical input first. Keep background calls on a separate headless transport.
+    if (
+      server.scope?.tool === AgentTool.DESKTOP &&
+      server.args.includes("--headed") &&
+      this.managed?.tools.some((tool) => tool.name === BACKGROUND)
+    ) {
+      this.headless = new AutomationStdio(
+        {
+          command: server.command,
+          name: server.name,
+          scope: server.scope,
+          args: server.args.filter((arg) => arg !== "--headed"),
+          ...(this.prepare && { prepare: this.prepare }),
+        },
+        env,
+      );
+    }
+
     this.transport = new AutomationTransport({
       command: server.command,
       args: [...server.args],
@@ -171,7 +199,8 @@ export class AutomationStdio {
 
   /** Resolve schema-aware fallback targets before gateway authorization and activity publication. */
   async bindDefaults(params: AutomationCall, signal: AbortSignal): Promise<AutomationCall> {
-    if (this.scope?.tool !== AgentTool.DESKTOP || !this.scope.defaults?.desktop?.app) return params;
+    if (params.name === BACKGROUND || this.scope?.tool !== AgentTool.DESKTOP || !this.scope.defaults?.desktop?.app)
+      return params;
     const catalog = await this.listUpstream(signal);
     const tool = catalog.tools.find((item) => item.name === params.name);
 
@@ -185,13 +214,15 @@ export class AutomationStdio {
   ): Promise<CallToolResult | undefined> {
     const requestSignal = AbortSignal.any([signal, this.stopped.signal]);
     requestSignal.throwIfAborted();
+    const upstream = params.name === BACKGROUND && this.headless ? this.headless : this;
 
     if (this.managed)
       return abortable(
         this.managed.call(
           params,
           requestSignal,
-          (nextParams, nextSignal) => this.callUpstream(nextParams, AbortSignal.any([requestSignal, nextSignal])),
+          (nextParams, nextSignal, active) =>
+            upstream.callUpstream(nextParams, AbortSignal.any([requestSignal, nextSignal]), active),
           context,
         ),
         requestSignal,
@@ -200,7 +231,11 @@ export class AutomationStdio {
     return this.callUpstream(params, requestSignal);
   }
 
-  private async callUpstream(params: AutomationCall, signal: AbortSignal): Promise<CallToolResult | undefined> {
+  private async callUpstream(
+    params: AutomationCall,
+    signal: AbortSignal,
+    active?: () => boolean,
+  ): Promise<CallToolResult | undefined> {
     const catalog = await this.listUpstream(signal);
 
     const tool = catalog.tools.find((item) => item.name === params.name);
@@ -209,6 +244,9 @@ export class AutomationStdio {
     signal.throwIfAborted();
     await this.prepare?.(params.name, signal);
     signal.throwIfAborted();
+
+    // Lazy startup and native session preparation may outlast a background approval.
+    if (active && !active()) return undefined;
     const defaultTimeout = this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS;
     const installTimeout = params.name === "install" || params.name === "reinstall" ? this.installTimeoutMs : undefined;
 
@@ -227,7 +265,7 @@ export class AutomationStdio {
 
   private async shutdown(): Promise<void> {
     try {
-      await this.client.close();
+      await Promise.all([this.client.close(), this.headless?.close()]);
     } finally {
       await this.transport.close();
 

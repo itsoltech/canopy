@@ -25,6 +25,7 @@ import { AgentToolCleanup, closeBrowserSession } from "./cleanup.ts";
 import { DeviceAutomation } from "./device-automation.ts";
 import { windowsInput } from "../agent-tools-mcp/windows-input.ts";
 import { DesktopCursors } from "./desktop-cursor.ts";
+import { macSessionReader } from "./mac-session.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import type { DesktopTarget } from "./desktop-window.ts";
 import { browserDefaultsInitializer } from "./browser-defaults.ts";
@@ -59,6 +60,7 @@ export class AgentTools {
     this.#options = options;
     this.#desktopCursors = new DesktopCursors(
       options.desktopPointer ?? new DesktopPointerPresentation(options.dataDir),
+      macSessionReader(options.probe?.platform),
     );
     this.#devices = new DeviceAutomation(
       options.dataDir,

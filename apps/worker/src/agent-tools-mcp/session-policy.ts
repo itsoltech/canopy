@@ -2,6 +2,7 @@ import { AgentTool, type AgentToolSessionDefaults } from "@canopy/contracts";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { ToolCall } from "./protocol.ts";
+import type { BackgroundGrant } from "./desktop-background.ts";
 
 export type AutomationScope = Readonly<{ tool: AgentTool; session: string; defaults?: AgentToolSessionDefaults }>;
 
@@ -11,6 +12,8 @@ export type LoginLease = { ok: true; requestId: string; turnId: string } | { ok:
 
 /** What a managed tool may ask of its thread's current turn. */
 export interface AutomationContext {
+  /** Bound to one explicitly approved Mac app call, turn and WorkerLink. */
+  background?: BackgroundGrant;
   /** Lease a project login for one website. The value then reaches only this worker's memory. */
   leaseLogin?(name: string, origin: string, signal: AbortSignal): Promise<LoginLease>;
 }

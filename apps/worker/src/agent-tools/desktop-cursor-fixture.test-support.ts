@@ -17,6 +17,8 @@ const names = [
   "desktop_press",
   "desktop_get",
   "desktop_list_windows",
+  "desktop_list_apps",
+  "desktop_set_value",
   "desktop_mouse_click",
 ];
 
@@ -48,6 +50,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
   if (!names.includes(name)) throw new Error("Unexpected cursor fixture call");
   appendFileSync(join(dir, "cursor-calls"), name + "\n");
+
+  if (process.argv.includes("--record-background"))
+    appendFileSync(
+      join(dir, "background-calls"),
+      JSON.stringify({ name, args: rpc.params?.["arguments"], headed: process.argv.includes("--headed") }) + "\n",
+    );
 
   if (name === "desktop_cursor_overlay_enable") throw new Error("Unexpected global cursor overlay");
 

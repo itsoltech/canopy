@@ -138,7 +138,7 @@ export function saveToolEnabled(owner: string, workerId: string, tool: AgentTool
     tool === AgentTool.DEVICE
       ? { deviceGrantRevision: crypto.randomUUID() }
       : tool === AgentTool.DESKTOP
-        ? { desktopGrantRevision: crypto.randomUUID() }
+        ? { desktopGrantRevision: crypto.randomUUID(), lockedUseGrant: "" }
         : {};
 
   return SqlClient.SqlClient.use((sql) =>

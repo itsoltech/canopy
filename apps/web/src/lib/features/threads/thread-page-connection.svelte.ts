@@ -91,7 +91,7 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
   $effect(() => {
     if (thread?.deletedAt) void goto("/threads/new");
 
-    if (away || worktreeRemoved || placement.worker?.online === false) view.previewActivity.clear();
+    if (away || worktreeRemoved || placement.worker?.online === false) view.clearLiveActivity();
   });
 
   return {

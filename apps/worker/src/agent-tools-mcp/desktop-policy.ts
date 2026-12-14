@@ -1,5 +1,6 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { BACKGROUND, backgroundArgs } from "./desktop-background.ts";
 import type { ToolCall } from "./protocol.ts";
 import { bindSessionArguments } from "./session-policy.ts";
 
@@ -58,6 +59,14 @@ function bindBatch(args: Call["arguments"], session: string): Call["arguments"] 
 /** Desktop forwards startup globals itself; only supported nested session selectors are rewritten. */
 export function bindDesktopCall(params: Call, session: string): Call {
   if (blockedTools.has(params.name)) throw new Error(SESSION_INSTRUCTIONS);
+
+  if (params.name === BACKGROUND) {
+    const parsed = backgroundArgs.safeParse(params.arguments);
+
+    if (!parsed.success) throw new Error("Use an exact app name and only the arguments for this background action.");
+
+    return { ...params, arguments: parsed.data };
+  }
 
   if (params.name === "desktop_batch") return { ...params, arguments: bindBatch(params.arguments, session) };
 

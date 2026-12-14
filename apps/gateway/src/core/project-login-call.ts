@@ -7,7 +7,7 @@ import { failure, ok } from "./agent-bus-context.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
-import { loginAuthorized } from "./automation-permissions.ts";
+import { loginAuthorized } from "./automation-leases.ts";
 import { ACP_SECRETS_UNAVAILABLE } from "../store/errors.ts";
 
 /** Worker-internal: Agent Browser asks for a login lease. Harnesses cannot call this tool name. */

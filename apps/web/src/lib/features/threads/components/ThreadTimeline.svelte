@@ -264,6 +264,7 @@
               feed?.keep(row.key);
               void workHistory.show(row.key);
             }}
+            lockedTurnId={view.lockedTurnId}
             historyLoading={view.history.loading}
             historyError={view.history.error}
             ontoggle={ontogglehistory}

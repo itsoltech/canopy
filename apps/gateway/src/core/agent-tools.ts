@@ -1,3 +1,4 @@
+import { saveLockedUse } from "../store/desktop-consent.ts";
 import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -27,7 +28,7 @@ import { DeviceInventories, withoutDeviceInventory } from "../device-inventories
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
 import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
-import { agentToolRows, type AgentToolRow } from "./agent-tool-rows.ts";
+import { agentToolRows, agentToolView, type AgentToolRow } from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
 
@@ -43,7 +44,7 @@ export interface AgentToolsOptions {
   readonly instanceId: string;
   readonly link: WorkerLink;
   readonly changed: (workerId: string) => Promise<void>;
-  readonly desktopRevoked: (workerId: string) => void;
+  readonly desktopRevoked: (workerId: string, lockedOnly?: boolean) => void;
   readonly deviceGrantChanged: (workerId: string) => void;
 }
 
@@ -171,6 +172,21 @@ export class AgentTools {
     this.#authorize(row, tool);
   }
 
+  async authorizeLockedUse(connection: WorkerConnection) {
+    const row = await this.#owned(connection.workerId);
+    this.#authorize(row, AgentTool.DESKTOP);
+
+    if (
+      row.lockedGrant === null ||
+      row.instance !== this.#options.instanceId ||
+      connection.registrationEpoch?.toString() !== row.epoch ||
+      this.#connection(row.id) !== connection
+    )
+      throw new ConnectError("Reconnect this Mac to use Agent Desktop.", Code.FailedPrecondition);
+
+    return row.lockedGrant;
+  }
+
   /** Device discovery needs a pinned binary before a target can make doctor ready. */
   async authorizePreview(id: string, tool: AgentTool): Promise<void> {
     if (tool !== AgentTool.DEVICE) return this.authorize(id, tool);
@@ -204,8 +220,6 @@ export class AgentTools {
   }
 
   #view(worker: ui.Worker, row: AgentToolRow, tool: AgentToolsReport["tools"][number]): ui.WorkerAgentTool {
-    const update = tool.installed && tool.version !== VERSIONS.get(tool.tool);
-    const canInstall = tool.installable && (!tool.installed || !tool.ready || update);
     const connection = this.#options.link.connections.get(worker.id);
 
     if (
@@ -216,31 +230,35 @@ export class AgentTools {
     )
       tool.deviceInventory = this.inventories.cached(connection);
 
-    const blockedReason = !worker.online
-      ? "The worker is offline"
-      : !this.#supported(worker.id)
-        ? "Update this worker to manage automation tools from Canopy"
-        : tool.install?.state === "running"
-          ? "Installing…"
-          : "";
-
-    return create(ui.WorkerAgentToolSchema, {
+    return agentToolView(
+      row,
       tool,
-      ...(tool.tool === AgentTool.DEVICE && {
-        deviceSharing: row.sharing,
-        sharingRevision: row.revision,
-        remoteDeviceSupported: row.supported,
-      }),
-      enabled: row.enabled[String(tool.tool)] === true,
-      action: canInstall && !blockedReason ? (update ? "update" : "install") : "",
-      blockedReason,
-      log: this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
-    });
+      worker.online,
+      this.#supported(worker.id),
+      this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
+    );
   }
 
   async setEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse> {
     const row = await this.#owned(workerId(request.workerId));
     validateTool(request.tool);
+
+    if (request.allowLockedUse !== undefined) {
+      if (request.tool !== AgentTool.DESKTOP || request.deviceSharing || request.expectedRevision !== undefined)
+        throw new ConnectError("Choose only the locked use setting for Agent Desktop.", Code.InvalidArgument);
+
+      if (request.allowLockedUse) this.#connection(row.id);
+      const { userId, instanceId } = this.#options;
+      const updated = await this.#run(saveLockedUse(userId, row.id, instanceId, row.epoch, request.allowLockedUse));
+
+      if (!updated.length)
+        throw new ConnectError("Check Agent Desktop access on this Mac and try again.", Code.FailedPrecondition);
+
+      if (!request.allowLockedUse) this.#options.desktopRevoked(row.id, true);
+      await this.#options.changed(row.id);
+
+      return create(ui.WorkerOperationResponseSchema);
+    }
 
     if (request.deviceSharing) return this.#setSharing(row, request);
 

@@ -1,8 +1,8 @@
 import { Text } from "react-native";
-import type { ElevatedInputPermission } from "@canopy/client-state/permission-request";
+import type { DesktopPermission } from "@canopy/client-state/permission-request";
 import { font, styles, useColors } from "../../ui/theme";
 
-export function ElevatedInputDetails({ request }: { request: ElevatedInputPermission }) {
+export function DesktopPermissionDetails({ request }: { request: DesktopPermission }) {
   const c = useColors();
 
   return (

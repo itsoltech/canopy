@@ -1,0 +1,332 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { create } from "@bufbuild/protobuf";
+import { AgentTool, AgentToolResultSchema, type AgentToolCall, ThreadSpecSchema } from "@canopy/contracts";
+import { tempDirs } from "@canopy/testing";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { parseObject, str, type JsonObject, type JsonValue } from "@canopy/domain/json";
+import { DesktopCursors } from "../agent-tools/desktop-cursor.ts";
+import { DesktopPointerPresentation } from "../agent-tools/desktop-pointer.ts";
+import { AgentToolLifecycle } from "../agent-tools/lifecycle.ts";
+import type { MacSessionState } from "../agent-tools/mac-session.ts";
+import { automationMcp } from "../providers/local-automation.ts";
+
+const temporary = tempDirs();
+const app = "Editor";
+const window_id = "w-41";
+const ref_id = "@snap01:e4";
+const owner = { pid: 56, process_instance: "macos-proc-v1:56:41" };
+const target = { ...owner, app_name: app, id: window_id, title: "Test", accessible: true };
+const observed = { app, window: { id: window_id }, snapshot_id: "snap01", tree: { role: "window" } };
+const snapshot = { app, window_id, action: "snapshot" };
+const click = { app, window_id, action: "click", ref_id };
+const unlockedApproval = "desktop-background-approved-v1";
+const lockedApproval = "desktop-background-locked-approved-v1";
+
+interface SessionFixture {
+  turn: string;
+  session: MacSessionState;
+  reply: string;
+  linked: boolean;
+  denied: boolean;
+  onAuthorize?: () => void;
+  onPrepare?: (name: string) => void;
+}
+
+async function fixture(headed = false) {
+  const dir = temporary("canopy-background-");
+  const calls: AgentToolCall[] = [];
+
+  const state: SessionFixture = {
+    turn: "turn",
+    session: "locked",
+    reply: lockedApproval,
+    linked: true,
+    denied: false,
+  };
+
+  const cursors = new DesktopCursors(new DesktopPointerPresentation(dir), () => state.session);
+  const lifecycle = new AgentToolLifecycle();
+  const spec = create(ThreadSpecSchema, { threadId: "thread", localMcpTools: [AgentTool.DESKTOP] });
+
+  const bridge = automationMcp(
+    {
+      localMcpServers: () => [
+        {
+          name: "agent_desktop",
+          command: process.execPath,
+          args: [
+            join(import.meta.dir, "../agent-tools/desktop-cursor-fixture.test-support.ts"),
+            dir,
+            "--record-background",
+            "--session",
+            spec.threadId,
+            ...(headed ? ["--headed"] : []),
+            "mcp",
+          ],
+          scope: { tool: AgentTool.DESKTOP, session: spec.threadId },
+          configure: () => {
+            const config = cursors.configure(spec.threadId, { HOME: dir }, headed, lifecycle);
+
+            return {
+              ...config,
+              prepare: async (name, signal) => {
+                await config.prepare?.(name, signal);
+                state.onPrepare?.(name);
+              },
+            };
+          },
+        },
+      ],
+      callTool: async (call, _signal, admitted) => {
+        calls.push(call);
+        state.onAuthorize?.();
+        admitted?.(
+          () => {},
+          () => state.linked,
+        );
+
+        return create(AgentToolResultSchema, { callId: call.callId, content: state.reply, isError: state.denied });
+      },
+    },
+    spec,
+    () => state.turn,
+  );
+
+  const endpoint = bridge?.servers[0];
+
+  if (!bridge || !endpoint) throw new Error("Missing Desktop bridge");
+  const client = new Client({ name: "Background fixture", version: "1" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.headers } }),
+  );
+
+  const reply = (command: string, data: JsonValue) =>
+    writeFileSync(
+      join(dir, "desktop_" + command.replaceAll("-", "_") + ".json"),
+      JSON.stringify({ ok: true, command, data }),
+    );
+
+  reply("list-apps", { apps: [{ ...owner, presentation: "foreground", name: app, bundle_id: "test.editor" }] });
+  reply("list-windows", [target, { ...target, id: "w-42", pid: 57, title: "Other process" }]);
+  reply("snapshot", observed);
+  reply("click", {});
+  reply("set-value", {});
+  const refs = join(dir, ".agent-desktop", "sessions", spec.threadId, "snapshots", "snap01");
+  mkdirSync(refs, { recursive: true, mode: 0o700 });
+
+  const reference = (id: string, role = "button") =>
+    writeFileSync(
+      join(refs, "refmap.json"),
+      JSON.stringify({
+        inner: {
+          "@e4": {
+            ...owner,
+            role,
+            source_app: app,
+            source_window_id: id,
+            source_surface: "window",
+            name: "Private label",
+            value: "Private value",
+            source_window_title: "Private title",
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
+
+  reference(window_id);
+  const log = join(dir, "background-calls");
+
+  return {
+    client,
+    calls,
+    inputs: () =>
+      calls.map((call) => {
+        const request = parseObject(call.argumentsJson);
+        expect(request).toMatchObject({ name: "desktop_background", tool: AgentTool.DESKTOP });
+
+        return parseObject(str(request["arguments"]));
+      }),
+    state,
+    reply,
+    reference,
+    run: (args: JsonObject) => client.callTool({ name: "desktop_background", arguments: args }),
+    events: () =>
+      existsSync(log)
+        ? readFileSync(log, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line))
+        : [],
+    async close() {
+      await client.close();
+      await bridge.close();
+      cursors.close();
+    },
+  };
+}
+
+test("a locked Mac uses only the approved app and headless Accessibility even in a physical-input thread", async () => {
+  const f = await fixture(true);
+
+  try {
+    expect((await f.client.listTools()).tools.map((tool) => tool.name)).toContain("desktop_background");
+    expect(await f.run({ app, action: "windows" })).toMatchObject({
+      structuredContent: { windows: [{ window_id, title: "Test" }] },
+    });
+    expect(await f.run(snapshot)).toMatchObject({ structuredContent: { data: observed } });
+    expect((await f.run(click)).isError).toBe(false);
+    expect((await f.run(click)).isError).toBe(true);
+    f.reference(window_id, "textfield");
+    await f.run(snapshot);
+    expect((await f.run({ ...click, action: "set_value", value: "Sample" })).isError).toBe(false);
+    const events = f.events();
+    expect(
+      events.filter((event) => !["desktop_list_apps", "desktop_list_windows", "desktop_snapshot"].includes(event.name)),
+    ).toEqual([
+      { name: "desktop_click", args: { ref_id }, headed: false },
+      { name: "desktop_set_value", args: { ref_id, value: "Sample" }, headed: false },
+    ]);
+    expect(events.some((event) => event.headed)).toBe(false);
+    expect(new Set(f.calls.map((call) => call.callId)).size).toBe(5);
+    expect(f.inputs()).toEqual([
+      { app, action: "windows", locked: true },
+      { ...snapshot, locked: true },
+      { ...click, locked: true, controlRole: "button" },
+      { ...snapshot, locked: true },
+      { app, window_id, ref_id, action: "set_value", locked: true, controlRole: "textfield" },
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("background input rejects untrusted metadata and approvals for a different lock state", async () => {
+  const f = await fixture();
+
+  try {
+    await expect(f.run({ ...click, headed: true })).rejects.toThrow("arguments");
+    await expect(f.run({ ...click, action: "press" })).rejects.toThrow("arguments");
+    await expect(f.run({ ...snapshot, locked: false })).rejects.toThrow("arguments");
+    await expect(f.run({ ...click, controlRole: "button" })).rejects.toThrow("arguments");
+
+    for (const status of ["unknown", "off_console"] as const) {
+      f.state.session = status;
+      expect((await f.run(snapshot)).isError).toBe(true);
+    }
+
+    expect(f.calls).toHaveLength(0);
+    f.state.session = "locked";
+    f.state.reply = "allowed";
+    await expect(f.run(snapshot)).rejects.toThrow("denied");
+    f.state.reply = unlockedApproval;
+    await expect(f.run(snapshot)).rejects.toThrow("denied");
+    f.state.reply = lockedApproval;
+    f.state.linked = false;
+    await expect(f.run(snapshot)).rejects.toThrow("denied");
+    f.state.linked = true;
+    f.state.session = "on_console";
+    await expect(f.run(snapshot)).rejects.toThrow("denied");
+    expect(f.events()).toEqual([]);
+    f.state.reply = unlockedApproval;
+    f.reference(window_id, "privatelabel");
+    expect((await f.run(snapshot)).isError).toBe(false);
+    expect((await f.run(click)).isError).toBe(false);
+    expect(f.inputs().slice(-2)).toEqual([
+      { ...snapshot, locked: false },
+      { ...click, locked: false },
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a Mac lock change during authorization or native preparation prevents dispatch", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.state.onAuthorize = () => {
+      f.state.session = "on_console";
+    };
+
+    expect((await f.run(snapshot)).isError).toBe(true);
+    f.state.reply = unlockedApproval;
+    f.state.onAuthorize = () => {
+      f.state.session = "locked";
+    };
+
+    expect((await f.run(snapshot)).isError).toBe(true);
+    expect(f.inputs()).toEqual([
+      { ...snapshot, locked: true },
+      { ...snapshot, locked: false },
+    ]);
+    delete f.state.onAuthorize;
+    f.state.reply = lockedApproval;
+    f.state.onPrepare = () => {
+      f.state.session = "on_console";
+    };
+
+    expect((await f.run(snapshot)).isError).toBe(true);
+    expect(f.events()).toEqual([]);
+    f.state.session = "locked";
+    f.state.onPrepare = (name) => {
+      if (name === "desktop_click") f.state.session = "on_console";
+    };
+
+    expect((await f.run(snapshot)).isError).toBe(false);
+    expect((await f.run(click)).isError).toBe(true);
+    expect(f.events().map((event) => event.name)).not.toContain("desktop_click");
+  } finally {
+    await f.close();
+  }
+});
+
+test("only the exact locked-use refusal tells the agent how the owner can enable access", async () => {
+  const f = await fixture();
+
+  try {
+    f.state.denied = true;
+    f.state.reply = "Locked use is off. Enable Allow use while locked for this Mac in Agent Desktop.";
+    await expect(f.run(snapshot)).rejects.toThrow(
+      "Allow use while locked for this Mac in Agent Desktop. Tell the owner and do not retry.",
+    );
+    f.state.reply += " Other information";
+    await expect(f.run(snapshot)).rejects.toThrow("Local automation denied");
+    expect(f.calls).toHaveLength(2);
+    expect(f.events()).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("background actions reject stale refs, role changes, switched consoles and replaced windows", async () => {
+  const f = await fixture();
+
+  try {
+    expect((await f.run(snapshot)).isError).toBe(false);
+    f.reference("w-98");
+    expect((await f.run(click)).isError).toBe(true);
+    f.reference(window_id);
+    await f.run(snapshot);
+    f.state.onAuthorize = () => f.reference(window_id, "textfield");
+    expect((await f.run(click)).isError).toBe(true);
+    expect(f.inputs().at(-1)).toEqual({ ...click, locked: true, controlRole: "button" });
+    delete f.state.onAuthorize;
+    await f.run(snapshot);
+    f.state.turn = "new-turn";
+    expect((await f.run(click)).isError).toBe(true);
+    await f.run(snapshot);
+    f.state.session = "on_console";
+    f.state.reply = unlockedApproval;
+    expect((await f.run(click)).isError).toBe(true);
+    await f.run(snapshot);
+    f.reply("list-windows", [{ ...target, process_instance: "replaced" }]);
+    expect((await f.run(click)).isError).toBe(true);
+    expect(f.events().map((event) => event.name)).not.toContain("desktop_click");
+  } finally {
+    await f.close();
+  }
+});

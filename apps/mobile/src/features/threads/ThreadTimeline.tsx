@@ -129,12 +129,23 @@ function useTimelineData(state: ThreadState) {
   const earlier =
     pausedId && !review && (snapshot?.historyHasMore || snapshot?.historyItemsHasMore) ? state.history : undefined;
 
-  const contextFor = useMemo(() => {
-    if (!pausedId || !turns) return () => context;
-    const paused = { ...context, policyReview: { text: review, earlier, reports: policyReports(turns) } };
+  const { lockedTurnId } = state;
 
-    return (turn: ui.Turn) => (turn.id === pausedId && !turn.inherited && !turn.rewindId ? paused : context);
-  }, [context, review, earlier, pausedId, turns]);
+  const contextFor = useMemo(() => {
+    const locked = { ...context, locked: true };
+
+    const paused = turns
+      ? { ...context, policyReview: { text: review, earlier, reports: policyReports(turns) } }
+      : context;
+
+    return (turn: ui.Turn) => {
+      if (turn.inherited || turn.rewindId) return context;
+
+      if (turn.id === lockedTurnId) return locked;
+
+      return turn.id === pausedId ? paused : context;
+    };
+  }, [context, review, earlier, pausedId, turns, lockedTurnId]);
 
   return { directory, contextFor, lookup };
 }

@@ -28,6 +28,7 @@
     ontoggle,
     onwork,
     ongroup,
+    lockedTurnId = "",
     onhistory,
     historyLoading = false,
     historyError = "",
@@ -37,6 +38,7 @@
     /** `rowKey`: the toggled header's row, which keeps its place on screen. */
     onwork: (fold: string, rowKey: string) => void;
     ongroup: (key: string, rowKey: string) => void;
+    lockedTurnId?: string;
     onhistory?: () => void;
     historyLoading?: boolean;
     historyError?: string;
@@ -159,7 +161,9 @@
     <Rule class="min-w-8" />
   </div>
 {:else if row.kind === "working"}
-  <p class="pb-3 text-base/6 sm:text-sm/6"><LiveText text="Working…" class="py-1 font-medium" /></p>
+  <p class="pb-3 text-base/6 sm:text-sm/6">
+    <LiveText text={lockedTurnId ? "Working while locked" : "Working…"} class="py-1 font-medium" />
+  </p>
 {:else}
   <div class="pb-3">
     {#if row.steer.shellCommand !== undefined}
@@ -190,7 +194,13 @@
 
 {#snippet body(row: Extract<FeedRow, { kind: "timeline" | "work" | "work-group" | "answer" }>)}
   {#if row.kind === "work"}
-    <WorkFold summary={row.summary} turn={row.turn} open={row.open} ontoggle={() => onwork(row.fold, row.key)} />
+    <WorkFold
+      locked={row.summary.live && !row.history && row.turn.id === lockedTurnId}
+      summary={row.summary}
+      turn={row.turn}
+      open={row.open}
+      ontoggle={() => onwork(row.fold, row.key)}
+    />
   {:else if row.kind === "work-group"}
     <div class={["ml-2 border-l border-zinc-950/10 pl-4 dark:border-white/10", !row.open && "-mb-1 pb-1"]}>
       <WorkGroup

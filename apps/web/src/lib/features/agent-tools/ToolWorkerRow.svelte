@@ -1,11 +1,14 @@
 <script lang="ts">
   import { AgentTool } from "@canopy/contracts";
+  import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Badge from "#lib/shared/ui/Badge.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
   import Switch from "#lib/shared/ui/Switch.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import CodeBlock from "#lib/shared/ui/CodeBlock.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
+  import { workerStatusLabel } from "@canopy/domain/worker-choices";
   import { toolKey, workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
   import type { AgentToolActions } from "./agent-tools.svelte.ts";
   import ToolActionNote from "./ToolActionNote.svelte";
@@ -19,6 +22,7 @@
     busy = false,
   }: { entry: ToolWorker; tool: AgentTool; name: string; actions: AgentToolActions; busy?: boolean } = $props();
 
+  const overview = useOverview();
   const item = $derived(workerTool(entry.worker, tool));
   const info = $derived(item?.tool);
   const key = $derived(toolKey(entry.worker.id, tool));
@@ -52,9 +56,12 @@
   );
 
   let access = $state(false);
+  let lockedUse = $state(false);
 
   $effect(() => {
-    if (!actions.pending[key]) access = item?.enabled ?? false;
+    if (actions.pending[key]) return;
+    access = item?.enabled ?? false;
+    lockedUse = item?.allowLockedUse ?? false;
   });
 </script>
 
@@ -64,7 +71,7 @@
       <p class="font-medium text-zinc-950 dark:text-white"><TruncatedText text={entry.worker.name} /></p>
       <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">
         <TruncatedText
-          text={`${entry.computer} · ${entry.worker.os || "Unknown OS"}${entry.worker.online ? "" : " · Offline"}`}
+          text={`${workerStatusLabel(entry.worker, entry.computer)}${entry.worker.online ? "" : " · Offline"}`}
         />
       </p>
     </div>
@@ -108,6 +115,28 @@
     >
       {info.detail || "Check tool details to finish setup."}
     </p>{/if}
+  {#if tool === AgentTool.DESKTOP && item?.allowLockedUse !== undefined}
+    {@const desktop = item}
+    <SettingsRow
+      title="Allow use while locked"
+      description="Agents can use supported apps you leave open on this Mac."
+      class="max-sm:flex-row max-sm:items-center [&_.settings-row-copy>div>p]:whitespace-normal"
+      flush
+    >
+      {#snippet control()}
+        <Switch
+          name={`agent-tool-locked-use-${key}`}
+          label={`Allow use while locked on ${entry.worker.name}`}
+          bind:checked={lockedUse}
+          disabled={disabled ||
+            overview.connection !== "live" ||
+            !desktop.enabled ||
+            (!entry.worker.online && !desktop.allowLockedUse)}
+          onchange={(value) => void actions.setLockedUse(entry.worker.id, desktop, value)}
+        />
+      {/snippet}
+    </SettingsRow>
+  {/if}
   {#if tool === AgentTool.DEVICE && item}
     <DeviceSharing {entry} {item} {actions} busy={busy || Boolean(actions.pending[key])} />
   {/if}

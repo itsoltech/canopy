@@ -10,7 +10,7 @@ import { coreAnswer } from "./core-interactions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
-import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
+import { ownerDesktopPermission } from "../store/desktop-consent.ts";
 import { permissionChanges, permissionsChanged, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -24,7 +24,7 @@ export async function allowFullAccessPermission(
     interaction.kind !== InteractionKind.PERMISSION ||
     interaction.status !== "pending" ||
     !interaction.turnId ||
-    interaction.toolName === DESKTOP_ELEVATION_PERMISSION
+    (!sandboxedAutomation && ownerDesktopPermission(interaction.toolName))
   )
     return;
 
@@ -52,7 +52,7 @@ export async function allowFullAccessPermission(
     try {
       await coreAnswer(
         core,
-        { userId: thread.owner_user_id },
+        { userId: thread.owner_user_id, turnPermission: interaction.toolName.startsWith("agent-desktop · ") },
         create(ui.AnswerInteractionRequestSchema, { requestId: interaction.requestId, allow: true }),
       );
     } catch (error) {

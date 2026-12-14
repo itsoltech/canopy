@@ -1,12 +1,16 @@
 import { AgentTool, type ui } from "@canopy/contracts";
+import { workerStatusLabel } from "@canopy/domain/worker-choices";
 import { workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
 import { Text } from "react-native";
+import { useOverviewStream } from "../../state/overview-bus";
 import { Button } from "../../ui/components";
 import { Switch } from "../../ui/Switch";
 import { useColors, useTypography } from "../../ui/theme";
-import { SettingsRow } from "./SettingsGroup";
+import { SettingsRow, SettingToggle } from "./SettingsGroup";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { AgentDeviceSharing } from "./AgentDeviceSharing";
+
+export type AgentToolAccess = Pick<ui.SetAgentToolEnabledRequest, "enabled" | "allowLockedUse">;
 
 function installStatus(item: ui.WorkerAgentTool | undefined) {
   const info = item?.tool;
@@ -29,18 +33,19 @@ export function AgentToolWorkerRow({
   tool,
   name,
   busy,
-  onEnable,
+  onAccessChange,
   onInstall,
 }: {
   entry: ToolWorker;
   tool: AgentTool;
   name: string;
   busy: boolean;
-  onEnable: (value: boolean) => void;
+  onAccessChange: (access: AgentToolAccess) => void;
   onInstall: () => void;
 }) {
   const c = useColors();
   const type = useTypography();
+  const { connection } = useOverviewStream();
   const { worker, computer, readOnly } = entry;
   const item = workerTool(worker, tool);
   const info = item?.tool;
@@ -49,7 +54,7 @@ export function AgentToolWorkerRow({
   const details = [info?.detail, info?.path, ...(item?.log ?? []), info?.install?.error].filter(Boolean).join("\n");
   const disabled = busy || !item || !!readOnly;
 
-  const status = [computer, worker.os, !worker.online && "Offline", installStatus(item), info?.version]
+  const status = [workerStatusLabel(worker, computer), !worker.online && "Offline", installStatus(item), info?.version]
     .filter(Boolean)
     .join(" · ");
 
@@ -76,7 +81,7 @@ export function AgentToolWorkerRow({
           label={`Use ${name} on ${worker.name}`}
           value={!!item?.enabled}
           disabled={disabled || (!worker.online && !item?.enabled)}
-          onChange={onEnable}
+          onChange={(enabled) => onAccessChange({ enabled })}
         />
       }
     >
@@ -90,6 +95,15 @@ export function AgentToolWorkerRow({
           onPress={onInstall}
         />
       ) : null}
+      {tool === AgentTool.DESKTOP && item?.allowLockedUse !== undefined && (
+        <SettingToggle
+          title="Allow use while locked"
+          description="Agents can use supported apps you leave open on this Mac."
+          value={item.allowLockedUse}
+          disabled={disabled || connection !== "live" || !item.enabled || (!worker.online && !item.allowLockedUse)}
+          onChange={(allowLockedUse) => onAccessChange({ enabled: item.enabled, allowLockedUse })}
+        />
+      )}
       {tool === AgentTool.DEVICE && item && <AgentDeviceSharing entry={entry} item={item} busy={busy} />}
       {details ? (
         <SettingsDisclosure

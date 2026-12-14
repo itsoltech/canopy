@@ -15,6 +15,7 @@ function metadataKey(change: ui.ThreadUpdate["change"]): string | undefined {
       return `schedule:${change.value.id}`;
     case "event":
       return change.value.event?.body.case === "usageUpdated" ? "usage" : undefined;
+    case "lockedDesktopActivity":
     case "automationActivity":
       return change.value.reportsCompletion ? `activity:start:${change.value.id}` : "automation";
     case "automationActivityFinished":
