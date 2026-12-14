@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-14, kod źródłowy). Pełne CI na Windows sprawdza, czy PowerShell instalatora
+Codex dziedziczy zmienną `OS` z Desktopu. Release powtarza tę kontrolę w zainstalowanym pakiecie,
+gdy rewizje kodu i pakietu są zgodne.
+
 Status (2026-12-14, kod źródłowy). [Binaria gatewaya](#binaria-gateway-i-worker) zawierają moduł DAVE dla głosu na Discordzie.
 
 Status (2026-12-12, kod źródłowy). Gdy bot uruchamia Release przez `workflow_dispatch`,

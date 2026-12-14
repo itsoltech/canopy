@@ -123,6 +123,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows input build failed' }
           $check = Start-Process -FilePath (Join-Path $out.FullName 'CanopyDesktopInput.exe') -ArgumentList 'verify' -PassThru -Wait
           if ($check.ExitCode -ne 3) { throw 'Expected an unsigned helper to reject its signature' }
+      - name: Check the OS inherited by the Codex installer on Windows
+        if: matrix.target == 'windows-x64'
+        run: bun test ./apps/desktop/test/process-recovery.test.ts -t 'the Codex Windows installer receives the OS inherited by Desktop'
       - name: Remote Desktop worker recovers from losing its saved route on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/desktop/test/remote-worker-route.integration.test.ts
