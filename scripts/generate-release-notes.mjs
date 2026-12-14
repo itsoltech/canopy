@@ -1,5 +1,25 @@
+import { execFileSync } from "node:child_process";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import { limitReleaseBody } from "./release-body.mjs";
+
+/** Keep the compare link and the commit list on the same pinned range. */
+export function releaseNotesRange(gitTag, sha) {
+  const log = execFileSync("git", ["log", `refs/tags/${gitTag}..${sha}`, "--format=%H%x00%s"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+  const commits = log
+    .split("\n")
+    .filter(Boolean)
+    .map((record) => {
+      const [hash, message] = record.split("\0");
+
+      return { hash, message };
+    });
+
+  return { lastRelease: { gitTag }, commits };
+}
 
 /** Commit bodies can contain entire PR descriptions. Only headers belong in the release summary. */
 export async function generateReleaseNotes(options, context) {

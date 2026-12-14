@@ -1,5 +1,8 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-14, kod źródłowy). [Notatki wydań](#limit-notatek-i-odzyskiwanie-po-awarii-draftu)
+obejmują też zmiany z pominiętych rezerwacji i nieopublikowanych draftów.
+
 Status (2026-12-14, kod źródłowy). Pełne CI na Windows sprawdza, czy PowerShell instalatora
 Codex dziedziczy zmienną `OS` z Desktopu. Release powtarza tę kontrolę w zainstalowanym pakiecie,
 gdy rewizje kodu i pakietu są zgodne.
@@ -649,6 +652,15 @@ tę rezerwację według procedury poniżej.
 
 ### Limit notatek i odzyskiwanie po awarii draftu
 
+Tag rezerwuje numer wersji nawet wtedy, gdy publikacja się nie uda. Dlatego wrapper
+osobno wybiera początek zakresu notatek i linku porównania. Bierze pod uwagę publiczne
+wydania z historii `EXPECTED_SHA`. Dla nightly stosuje tę samą granicę co przy promocji
+(`nightlyBaseTag`), dla bety wybiera najwyższą opublikowaną betę lub stable, a dla stable
+tylko poprzednie publiczne stable. Jeśli po publicznym nightly.28 zarezerwowano numery
+29–31 bez publikacji, notatki nightly.32 obejmują cały zakres od nightly.28.
+Dotyczy to także rezerwacji wyłącznie dla Mobile. Jeśli w historii nie ma jeszcze
+publicznego wydania, pozostaje dotychczasowy zakres semantic-release.
+
 Notatki zawierają wyłącznie nagłówki commitów, bez opisów PR i treści `BREAKING CHANGE`.
 Sekcje pozostają zgodne z parserem What's new: Features, Bug Fixes i Performance Improvements,
 w tej kolejności. Wersję nadal wyznacza analyzer na pełnych commitach, łącznie z breaking changes.
@@ -661,7 +673,9 @@ z odpowiedzi JSON; nie wypisuje żądania, środowiska procesu ani wartości cre
 
 Przed semantic-release wrapper szuka tagu bieżącego kanału **dokładnie na `EXPECTED_SHA`**.
 Jeśli GitHub Release nie istnieje, wymaga zgodnych notes `semantic-release-<tag>` i odtwarza
-notatki od poprzedniego tagu stable lub tego samego kanału. Dry run zwraca tę samą wersję,
+notatki według tych samych zasad co przy tworzeniu draftu. Zapisany `lastReleaseTag`
+może wskazywać nieopublikowaną rezerwację. Wrapper sprawdza jego obecność w historii,
+ale do notatek używa publicznego wydania, jeśli jest dostępne. Dry run zwraca tę samą wersję,
 tag i kanał z `published=true`, bez zapisów; właściwy job tworzy brakujący draft.
 Nie wywołuje wtedy semantic-release, nie tworzy kolejnego numeru, nie przesuwa tagu ani notes.
 Istniejący draft wznawia publikację bez ponownego POST; wydanie publiczne kończy plan bez

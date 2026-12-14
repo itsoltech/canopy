@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import semanticRelease from "semantic-release";
-import { generateReleaseNotes } from "./generate-release-notes.mjs";
+import { generateReleaseNotes, releaseNotesRange } from "./generate-release-notes.mjs";
 import { analyzeCommits } from "./release-analyzer.mjs";
 import { githubDraft, listGithubReleases } from "./release-draft.mjs";
 import { recoverRelease } from "./release-recovery.mjs";
@@ -68,6 +68,19 @@ function isAncestor(older, newer) {
   throw new Error(`Could not check release ancestry for ${older} and ${newer}`);
 }
 
+function notesPlugin(options, repositoryUrl, notesBaseTag) {
+  return {
+    generateNotes: (_options, context) => {
+      const range =
+        notesBaseTag && notesBaseTag !== context.lastRelease.gitTag
+          ? releaseNotesRange(notesBaseTag, context.nextRelease.gitHead)
+          : {};
+
+      return generateReleaseNotes(options, { ...context, ...range, options: { ...context.options, repositoryUrl } });
+    },
+  };
+}
+
 // semantic-release's push-access probe rejects an older HEAD, including in dry runs. A private
 // mirror gives it the pinned branch while preserving all other branches, tags and channel notes.
 export async function releasePinned({
@@ -100,7 +113,7 @@ export async function releasePinned({
         )
       : undefined;
 
-  const { stableVersion, keepReservation, options } = releaseVersionPolicy({
+  const { stableVersion, keepReservation, notesBaseTag, options } = releaseVersionPolicy({
     branch,
     sha,
     releases,
@@ -132,6 +145,7 @@ export async function releasePinned({
     dryRun,
     releases,
     keepReservation,
+    notesBaseTag,
     repositoryUrl,
     createDraft: async (body) => {
       verifyAncestry(branch);
@@ -175,10 +189,7 @@ export async function releasePinned({
             }
 
             if (Array.isArray(plugin) && plugin[0] === "@semantic-release/release-notes-generator") {
-              return {
-                generateNotes: (_options, context) =>
-                  generateReleaseNotes(plugin[1], { ...context, options: { ...context.options, repositoryUrl } }),
-              };
+              return notesPlugin(plugin[1], repositoryUrl, notesBaseTag);
             }
 
             return plugin;

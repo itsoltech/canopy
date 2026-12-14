@@ -166,6 +166,14 @@ export function releaseVersionPolicy({
   return {
     stableVersion,
     keepReservation,
+    // Unpublished tags still reserve version numbers, but cannot end the public changelog.
+    notesBaseTag:
+      branch === "dev"
+        ? baseTag
+        : latestTag(
+            reachableTags,
+            (tag) => published.has(tag) && (STABLE_TAG.test(tag) || (branch === "next" && BETA_TAG.test(tag))),
+          ),
     options: {
       // Public releases below the floor still delimit the commits eligible for Nightly.
       prereleaseBaseTag: baseTag,
