@@ -274,6 +274,7 @@ export interface DesktopBridge {
   openPreviewWindow?(path: string): Promise<void>;
   /** Progress from Electron for file links downloaded from this window's BFF. */
   onFileDownload?(listener: (event: DesktopFileDownload) => void): () => void;
+  cancelFileDownload?(id: string): void;
   /** Opens untrusted HTML in a separate, network-denied session. Never runs in the app renderer. */
   openAgentHtml?(specJson: string, title: string): Promise<void>;
   /** Prepares a one-use guest for a webview in the calling application window. */

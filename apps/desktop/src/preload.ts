@@ -62,6 +62,7 @@ const bridge: DesktopBridge = {
   },
   openPreviewWindow: (path) => ipcRenderer.invoke("canopy:open-preview-window", path),
   onFileDownload: (listener) => subscribe<DesktopFileDownload>("canopy:file-download", listener),
+  cancelFileDownload: (id) => ipcRenderer.send("canopy:cancel-file-download", id),
   openAgentHtml: (specJson, title) => ipcRenderer.invoke("canopy:agent-html-open", specJson, title),
   mountAgentHtml: (input) => ipcRenderer.invoke("canopy:agent-html-mount", input),
   commandAgentHtml: (id, command) => ipcRenderer.invoke("canopy:agent-html-command", id, command),

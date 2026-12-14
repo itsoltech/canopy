@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatBytes, formatSpan } from "#lib/shared/format.ts";
+  import Button from "#lib/shared/ui/Button.svelte";
   import ProgressBar from "#lib/shared/ui/ProgressBar.svelte";
   import { fileDownloads } from "./file-downloads.svelte.ts";
 
@@ -21,11 +22,18 @@
       <div
         class="t-toast pointer-events-auto grid min-w-0 gap-1 rounded-xl bg-white px-3 py-2.5 text-sm/5 text-zinc-950 shadow-lg ring-1 ring-zinc-950/10 motion-reduce:transition-none dark:bg-zinc-900 dark:text-zinc-100 dark:shadow-none dark:ring-white/10"
       >
-        <p class="truncate font-medium" title={download.filename}>{download.filename}</p>
-        <p role="status" class="wrap-anywhere text-zinc-600 dark:text-zinc-400">
-          <span class="sr-only">{download.filename}. </span>
-          {download.phase === "failed" ? download.message : labels[download.phase]}
-        </p>
+        <div class="flex min-w-0 items-center justify-between gap-3">
+          <div class="grid min-w-0 gap-1">
+            <p class="truncate font-medium" title={download.filename}>{download.filename}</p>
+            <p role="status" class="wrap-anywhere text-zinc-600 dark:text-zinc-400">
+              <span class="sr-only">{download.filename}. </span>
+              {download.phase === "failed" ? download.message : labels[download.phase]}
+            </p>
+          </div>
+          {#if download.cancel}
+            <Button aria-label={`Cancel download of ${download.filename}`} onclick={download.cancel}>Cancel</Button>
+          {/if}
+        </div>
         {#if download.phase === "progressing"}
           {#if download.totalBytes > 0}
             <ProgressBar
