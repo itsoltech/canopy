@@ -8,6 +8,8 @@ import type { TimelineEntry, TimelineNotice, TurnResult } from "./thread-types.t
 export interface ItemNode {
   readonly entry: TimelineEntry;
   readonly children: readonly ItemNode[];
+  /** A standalone utterance paired with its delegated turn for display only. */
+  readonly voiceTranscript?: boolean;
 }
 
 export type TimelineRow =
@@ -20,6 +22,7 @@ export type TimelineRow =
       readonly key: string;
       readonly turn: ui.Turn;
       readonly newDay: boolean;
+      readonly voiceDelegation: boolean;
       readonly number: number;
     }
   /** The turn's input before the provider echoes it as a user_message item. */
@@ -75,6 +78,47 @@ export const isTerminal = (status: string) => TERMINAL.has(status);
 
 type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice });
 
+function matchesSpeech(element: Element | undefined, request: string): element is Element & { node: ItemNode } {
+  if (!element || element.turnId || !("node" in element)) return false;
+  const { content } = element.node.entry.item;
+
+  if (content.case !== "userMessage" || content.value.clientId) return false;
+  const text = content.value.text.trim();
+
+  return Boolean(text) && request.includes(`<input>${text}</input>`);
+}
+
+/** Codex sends a private request and a separate transcript, in either order. Only the latter is a prompt. */
+function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
+  const voiceDelegations = new Set<string>();
+  const hidden = new Set<Element>();
+
+  for (const [index, element] of ordered.entries()) {
+    if (!("node" in element) || !element.turnId) continue;
+    const { turnId, node } = element;
+    const { content } = node.entry.item;
+
+    if (content.case !== "userMessage" || !content.value.text.trimStart().startsWith("<realtime_delegation>")) continue;
+    const turn = turns.get(turnId);
+
+    if (turn?.trigger !== "provider" || turn.inputText || turn.messageText || isSteerMessage(node.entry)) continue;
+    voiceDelegations.add(turnId);
+    hidden.add(element);
+
+    // Keep the transcript's identity for quotes and navigation. Never turn the request itself into speech.
+    for (const at of [index + 1, index - 1]) {
+      const speech = ordered[at];
+
+      if (!matchesSpeech(speech, content.value.text)) continue;
+      const entry = { ...speech.node.entry, turnId };
+      ordered[at] = { ...speech, turnId, node: { ...speech.node, entry, voiceTranscript: true } };
+      break;
+    }
+  }
+
+  return { elements: hidden.size ? ordered.filter((element) => !hidden.has(element)) : ordered, voiceDelegations };
+}
+
 /**
  * Orders work and notices by seq and frames each turn: a start row before its first element (marking a
  * new day) and an end row (status, usage, the last answer) after its last one. Items of other turns or between turns (background
@@ -122,7 +166,7 @@ export function buildTimeline(
     return next;
   };
 
-  const elements: Element[] = [
+  const ordered: Element[] = [
     ...top.map((entry) => ({ seq: entry.firstSeq, turnId: entry.turnId, node: node(entry, new Set()) })),
     ...notices.map((notice) => ({ seq: notice.seq, turnId: notice.turnId, notice })),
   ].sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
@@ -132,6 +176,7 @@ export function buildTimeline(
   turns = orderThreadTurns(turns.filter((t) => !t.withdrawn));
   const position = new Map(turns.map((turn, index) => [turn.id, index]));
   const turnById = new Map(turns.map((t) => [t.id, t]));
+  const { elements, voiceDelegations } = voiceInputs(ordered, turnById);
   const lastIndex = new Map<string, number>();
   elements.forEach((element, index) => element.turnId && lastIndex.set(element.turnId, index));
 
@@ -171,6 +216,7 @@ export function buildTimeline(
       key: `start:${turn.id}`,
       turn,
       newDay: day !== "" && day !== lastDay,
+      voiceDelegation: voiceDelegations.has(turn.id),
       number: number(turn),
     });
 
