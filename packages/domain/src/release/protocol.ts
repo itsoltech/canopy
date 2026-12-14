@@ -18,6 +18,9 @@ export const ACP_THREADS_CAPABILITY = "generic_acp_v1";
 /** Mid-turn steering for Antigravity and steering-capable ACP agents. */
 export const ACP_STEER_CAPABILITY = "acp_steer_v1";
 
+/** Exact-version updates for Canopy-managed automation tools. */
+export const AGENT_TOOL_UPDATES_CAPABILITY = "agent_tool_updates_v1";
+
 /** Worker-scoped updates for configured ACP tools and the native Antigravity CLI. */
 export const ACP_CLI_UPDATES_CAPABILITY = "cli_acp_updates_v1";
 

@@ -3226,7 +3226,7 @@ message CheckCliUpdatesResponse {
 
 message WorkerAgentTool {
   canopy.worker.v1.AgentToolInfo tool = 1;
-  string action = 2; // install | ""
+  string action = 2; // install | update | ""
   string blocked_reason = 3;
   repeated string log = 4;
   bool enabled = 5;
@@ -3235,6 +3235,8 @@ message WorkerAgentTool {
   string sharing_revision = 8;
   // Present for Agent Desktop on Macs that support locked use.
   optional bool allow_locked_use = 9;
+  // Latest npm release for a managed installation, keyed by package name.
+  CliLatest latest = 10;
 }
 
 message SetAgentToolEnabledRequest {

@@ -109,6 +109,10 @@ message AgentToolInfo {
   bool stream = 10;
   AgentToolInstallStatus install = 11;
   DeviceInventory device_inventory = 12;
+  // The selected executable belongs to the worker's private npm prefix.
+  bool managed = 13;
+  // Exact version selected by this worker. Empty on older workers.
+  string active_version = 14;
 }
 
 message AgentToolsReport {
@@ -125,6 +129,8 @@ message InstallAgentTool {
   string install_id = 3;
   // agent-browser: also install Chrome for Testing after npm completes.
   bool install_runtime = 4;
+  // Refuse stale updates even when the target now matches the selected version.
+  bool upgrade_only = 5;
 }
 
 message AgentToolProgress {

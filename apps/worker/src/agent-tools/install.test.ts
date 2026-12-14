@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   AgentTool,
   InstallAgentToolSchema,
+  RunAgentToolSchema,
   AgentToolInstallStatusSchema,
   AgentToolInfoSchema,
   type AgentToolInfo,
@@ -19,13 +20,13 @@ import { executable, fixture } from "./fixtures.test-support.ts";
 const command = (tool = AgentTool.BROWSER, id = "install-test") =>
   create(InstallAgentToolSchema, { tool, installId: id, installRuntime: true });
 
-function installer(f: ReturnType<typeof fixture>, diagnostic = "", brokenVersion = false) {
+function installer(f: ReturnType<typeof fixture>, diagnostic = "", script = f.script) {
   const templates = new Map<string, string>();
 
   for (const tool of [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE]) {
     const name = agentToolSpec(tool).executable;
     const path = join(f.dir, `${name}.template`);
-    executable(path, brokenVersion ? 'console.log("0.0.1");' : f.script(tool));
+    executable(path, script(tool));
     templates.set(name, path);
   }
 
@@ -60,6 +61,238 @@ write("end");
         .map((line) => JSON.parse(line)),
   };
 }
+
+function updateWorker(f: ReturnType<typeof fixture>, tool: AgentTool, platform: NodeJS.Platform = "linux") {
+  const spec = agentToolSpec(tool);
+  const finished = Promise.withResolvers<AgentToolInfo>();
+
+  const manager = new AgentTools({
+    dataDir: f.dir,
+    probe: {
+      which: (name) => (name === "npm" ? join(f.dir, "npm") : name === spec.executable ? f.path(tool) : null),
+      platform,
+    },
+    env: f.env,
+    send(report) {
+      const info = report.tools?.find((item) => item.tool === tool);
+
+      if (info?.install && info.install.state !== "running" && (tool !== AgentTool.DEVICE || info.deviceInventory))
+        finished.resolve(create(AgentToolInfoSchema, info));
+    },
+    progress() {},
+  });
+
+  return {
+    manager,
+    probe: async () => (await manager.probe()).tools?.find((item) => item.tool === tool),
+    async install(version: string, upgradeOnly = true) {
+      await manager.install(
+        create(InstallAgentToolSchema, {
+          tool,
+          version,
+          upgradeOnly,
+          installId: "update",
+          installRuntime: tool === AgentTool.BROWSER,
+        }),
+      );
+
+      return finished.promise;
+    },
+  };
+}
+
+test("Browser updates switch verified prefixes, retain the previous version and repair the selection after restart", async () => {
+  const f = fixture();
+  const tool = AgentTool.BROWSER;
+  const spec = agentToolSpec(tool);
+  const original = executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  const npm = installer(f, "", (id) => f.script(id, "2.0.0"));
+  const worker = updateWorker(f, tool);
+  expect(await worker.probe()).toMatchObject({ managed: true, activeVersion: "0.43.0", path: original });
+
+  const updated = await worker.install("2.0.0");
+  expect(updated).toMatchObject({
+    activeVersion: "2.0.0",
+    version: "2.0.0",
+    ready: true,
+    managed: true,
+    install: { state: "succeeded", targetVersion: "2.0.0" },
+  });
+  expect(updated.path).not.toBe(original);
+  expect(existsSync(original)).toBe(true);
+  expect(npm.calls()[0].args.at(-1)).toBe("agent-browser@2.0.0");
+  expect(worker.manager.localMcpServers([tool])[0]?.command).toBe(updated.path);
+  await worker.manager.close();
+
+  const restarted = updateWorker(f, tool);
+  expect(await restarted.probe()).toMatchObject({ activeVersion: "2.0.0", path: updated.path });
+  const scope = create(RunAgentToolSchema, { tool, session: "test", operation: "snapshot" });
+  expect((await restarted.manager.resolvePreviewScope(scope)).executable).toBe(updated.path);
+  await expect(restarted.install("2.0.0")).rejects.toThrow("newer than 2.0.0");
+  await expect(restarted.install("0.43.0")).rejects.toThrow("newer than 2.0.0");
+
+  rmSync(updated.path);
+  executable(f.path(tool), f.script(tool, "2.0.0"));
+  expect(await restarted.probe()).toMatchObject({ activeVersion: "2.0.0", managed: false, installed: false });
+  expect(await restarted.install("", false)).toMatchObject({ path: updated.path, managed: true, ready: true });
+  expect(npm.calls().at(-1).args.at(-1)).toBe("agent-browser@2.0.0");
+  await restarted.manager.close();
+});
+
+test("a queued update cannot reinstall a version activated by an earlier installer", async () => {
+  const f = fixture();
+  const tool = AgentTool.BROWSER;
+  const spec = agentToolSpec(tool);
+  executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  const npm = installer(f, "", (id) => f.script(id, "0.44.0"));
+  const first = updateWorker(f, tool);
+  const queued = updateWorker(f, tool);
+
+  const [updated, stale] = await Promise.all([first.install("0.44.0"), queued.install("0.44.0")]);
+
+  expect(updated.install?.state).toBe("succeeded");
+  expect(stale.install?.state).toBe("failed");
+  expect(stale.install?.error).toContain("newer than 0.44.0");
+  expect(npm.calls().map((call) => call.event)).toEqual(["start", "end"]);
+  await first.manager.close();
+  await queued.manager.close();
+
+  const repair = updateWorker(f, tool);
+  expect((await repair.install("0.44.0", false)).install?.state).toBe("succeeded");
+  expect(npm.calls().map((call) => call.event)).toEqual(["start", "end", "start", "end"]);
+  await repair.manager.close();
+});
+
+test("a failed browser runtime check leaves the earlier managed selection active after restart", async () => {
+  const f = fixture();
+  const tool = AgentTool.BROWSER;
+  const spec = agentToolSpec(tool);
+  executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  installer(f, "", (id) => f.script(id, "0.45.0"));
+  const worker = updateWorker(f, tool);
+  const previous = await worker.install("0.45.0");
+  expect(previous.install?.state).toBe("succeeded");
+  await worker.manager.close();
+
+  installer(
+    f,
+    "",
+    (id) => `
+if (process.argv.includes("doctor")) { console.log(JSON.stringify({success:false,checks:[{id:"launch",status:"fail",message:"Chrome cannot launch"}]})); process.exit(1); }
+${f.script(id, "0.46.0")}`,
+  );
+  const retry = updateWorker(f, tool);
+  const failed = await retry.install("0.46.0");
+  expect(failed.install).toMatchObject({ state: "failed", targetVersion: "0.46.0" });
+  expect(failed.install?.error).toContain("Chrome cannot launch");
+  expect(failed).toMatchObject({ path: previous.path, activeVersion: "0.45.0", ready: true });
+  await retry.manager.close();
+
+  const restarted = updateWorker(f, tool);
+  expect(await restarted.probe()).toMatchObject({ path: previous.path, activeVersion: "0.45.0", ready: true });
+  await restarted.manager.close();
+});
+
+test("workers refuse PATH updates and non-stable or non-exact versions before spawning npm", async () => {
+  const f = fixture();
+  const tool = AgentTool.BROWSER;
+  installer(f);
+  const worker = updateWorker(f, tool);
+  expect(await worker.probe()).toMatchObject({ managed: false, activeVersion: "0.43.0", ready: true });
+  await expect(worker.install("0.44.0")).rejects.toThrow("own installation");
+  f.state(tool, { version: "0.44.0" });
+  expect(await worker.probe()).toMatchObject({ managed: false, activeVersion: "0.43.0", ready: false });
+
+  const spec = agentToolSpec(tool);
+  f.state(tool, {});
+  executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  expect(await worker.probe()).toMatchObject({ managed: true, ready: true });
+
+  await expect(worker.install("0.44.0", false)).rejects.toThrow("pinned to 0.43.0");
+
+  for (const version of ["", "latest", "^1.0.0", "1.0.0-beta.1", "1.0.0+build", "../1.0.0", "0.41.0"])
+    await expect(worker.install(version)).rejects.toThrow("newer than 0.43.0");
+
+  expect(existsSync(join(f.dir, "npm.jsonl"))).toBe(false);
+  await worker.manager.close();
+});
+
+function deviceInstaller(f: ReturnType<typeof fixture>, failure?: "toolchain" | "inventory") {
+  const evidence = { available: 0, booted: 0, ...(failure === "inventory" && { failures: [{ code: "ADB_ERROR" }] }) };
+
+  const checks = [
+    { id: "device", status: "fail", summary: "No local devices found.", evidence },
+    ...(failure === "toolchain" ? [{ id: "toolchain", status: "fail", summary: "Invalid SDK" }] : []),
+  ];
+
+  installer(
+    f,
+    "",
+    (id) => `
+if (process.argv.includes("doctor")) {
+  console.log(JSON.stringify({success:true,data:{status:"fail",checks:${JSON.stringify(checks)}}})); process.exit(1);
+}
+if (process.argv.at(-1) === "devices") {
+  console.log(JSON.stringify({success:true,data:{devices:[{id:"Pixel_9",name:"Pixel",platform:"android",kind:"emulator"}]}})); process.exit(0);
+}
+if (process.argv.at(-1) === "list") { console.log(JSON.stringify({success:true,data:{sessions:[]}})); process.exit(0); }
+${f.script(id, "0.22.0")}`,
+  );
+}
+
+test("updated Device serves inventory, MCP and Preview before a target is ready after restart", async () => {
+  const f = fixture();
+  const tool = AgentTool.DEVICE;
+  const spec = agentToolSpec(tool);
+  executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  deviceInstaller(f);
+  const worker = updateWorker(f, tool);
+  const updated = await worker.install("0.22.0");
+  expect(updated.install?.state).toBe("succeeded");
+  expect(updated.ready).toBe(false);
+  expect(updated.deviceInventory?.devices[0]?.id).toBe("Pixel_9");
+  await worker.manager.close();
+
+  const restarted = updateWorker(f, tool);
+  const info = await restarted.probe();
+  expect(info).toMatchObject({ activeVersion: "0.22.0", ready: false, managed: true });
+  expect(info?.deviceInventory?.devices?.[0]?.id).toBe("Pixel_9");
+  expect(restarted.manager.localMcpServers([tool], "thread")[0]?.command).toBe(updated.path);
+  const scope = create(RunAgentToolSchema, { tool, session: "thread", operation: "snapshot" });
+  expect((await restarted.manager.resolvePreviewScope(scope)).executable).toBe(updated.path);
+  await expect(restarted.manager.run(scope)).rejects.toThrow("No local devices found.");
+  await restarted.manager.close();
+});
+
+test.each(["toolchain", "inventory"] as const)(
+  "Device updates keep the previous version when %s checks fail",
+  async (failure) => {
+    const f = fixture();
+    const tool = AgentTool.DEVICE;
+    const spec = agentToolSpec(tool);
+    const original = executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+    deviceInstaller(f, failure);
+    const worker = updateWorker(f, tool);
+    const failed = await worker.install("0.22.0");
+    expect(failed).toMatchObject({ activeVersion: "0.21.37", path: original, install: { state: "failed" } });
+    expect(failed.install?.error).toContain(failure === "toolchain" ? "Invalid SDK" : "No local devices found.");
+    await worker.manager.close();
+  },
+);
+
+test("macOS upgrades use the new managed Desktop permission guide before reporting setup required", async () => {
+  const f = fixture();
+  const tool = AgentTool.DESKTOP;
+  const spec = agentToolSpec(tool);
+  executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(tool));
+  f.state(tool, { platform: "macos", denied: true });
+  installer(f, "", (id) => f.script(id, "1.4.0"));
+  const worker = updateWorker(f, tool, "darwin");
+  const info = await worker.install("1.4.0");
+  expect(info).toMatchObject({ activeVersion: "1.4.0", managed: true, ready: false, install: { state: "succeeded" } });
+  expect(f.calls().some((call) => call.args.join(" ") === "permissions --guide")).toBe(true);
+  await worker.manager.close();
+});
 
 test("installs use a managed prefix, exact package version, stripped env and verified browser runtime", async () => {
   const f = fixture();
@@ -247,7 +480,7 @@ test("all AgentTools instances serialize npm recipes sharing their installation 
 
 test("a successful npm exit is rejected when the package version or actual runtime is wrong", async () => {
   const f = fixture();
-  const wrong = installer(f, "", true);
+  const wrong = installer(f, "", () => 'console.log("0.0.1");');
 
   const input: AgentToolInstallInput = {
     command: command(),

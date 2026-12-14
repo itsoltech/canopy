@@ -1,5 +1,6 @@
 import { create, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
 import { AgentTool, ui } from "@canopy/contracts";
+import { agentToolInstallRequest } from "@canopy/domain/release/agent-tools";
 import { HttpError, requestJson } from "#lib/shared/http.ts";
 import { decode, encode } from "#lib/shared/wire.ts";
 
@@ -111,12 +112,13 @@ export class AgentToolActions {
     );
   }
 
-  install(workerId: string, tool: AgentTool) {
-    return this.#request(toolKey(workerId, tool), "install", ui.InstallAgentToolRequestSchema, {
-      workerId,
-      tool,
-      installRuntime: tool === AgentTool.BROWSER,
-    });
+  install(workerId: string, tool: AgentTool, version: string) {
+    return this.#request(
+      toolKey(workerId, tool),
+      "install",
+      ui.InstallAgentToolRequestSchema,
+      agentToolInstallRequest(workerId, tool, version),
+    );
   }
 
   async refresh(workers: ToolWorker[]) {

@@ -37,6 +37,17 @@ export class CliActions {
     if (!item.tool || !request) return;
 
     await this.#run(cliRowKey(worker.id, item.tool), async () => {
+      if ("tool" in request) {
+        await requestJson(
+          "POST",
+          "/api/workers/agent-tools/install",
+          encode(ui.InstallAgentToolRequestSchema, create(ui.InstallAgentToolRequestSchema, request)),
+          30_000,
+        );
+
+        return;
+      }
+
       const response = decode(
         ui.InstallCliResponseSchema,
         await requestJson(

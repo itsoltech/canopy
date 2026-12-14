@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui } from "@canopy/contracts";
+import { agentToolInstallRequest } from "@canopy/domain/release/agent-tools";
 import { agentTools, workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
 import { Pressable, Text, View } from "react-native";
 import { useOverview } from "../../state/overview";
@@ -182,7 +183,7 @@ function ToolCard({
   const items = workers.map(({ worker }) => workerTool(worker, tool));
   const enabled = items.filter((item) => item?.enabled).length;
   const installing = items.filter((item) => item?.tool?.install?.state === "running").length;
-  const failed = items.filter((item) => !item?.tool?.ready && item?.tool?.install?.state === "failed").length;
+  const failed = items.filter((item) => item?.tool?.install?.state === "failed").length;
 
   const summary = [
     `${enabled} of ${workers.length} enabled`,
@@ -256,14 +257,11 @@ function ToolCard({
             name={name}
             busy={action.pending}
             onAccessChange={(access) => setAccess([entry], access)}
-            onInstall={() =>
+            onInstall={(version) =>
               void action.run(
                 [entry],
                 async (api, workerId, signal) => {
-                  await api.installAgentTool(
-                    { workerId, tool, installRuntime: tool === AgentTool.BROWSER },
-                    { signal },
-                  );
+                  await api.installAgentTool(agentToolInstallRequest(workerId, tool, version), { signal });
 
                   return true;
                 },

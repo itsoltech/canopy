@@ -6,7 +6,7 @@ import { AgentTool } from "@canopy/contracts";
 import { searchDirectories, withNodeOnPath } from "../cli-tools/locations.ts";
 import { installEnv } from "../cli-tools/installer.ts";
 import { readHead } from "../cli-tools/managers.ts";
-import type { AgentToolSpec } from "./specs.ts";
+import { agentToolSpec, type AgentToolSpec } from "./specs.ts";
 
 export type ToolEnv = Readonly<Record<string, string | undefined>>;
 
@@ -82,28 +82,34 @@ function windowsBrowserExecutable(root: string): string | undefined {
   return candidates.find((candidate) => executableFile(candidate, "win32"));
 }
 
+export function managedToolPath(dataDir: string, spec: AgentToolSpec, platform: NodeJS.Platform): string {
+  const path = managedExecutable(managedPrefix(dataDir, spec), spec, platform);
+
+  return existsSync(path) ? resolveLauncher(path, spec.executable) : "";
+}
+
 export function toolCandidates(
   spec: AgentToolSpec,
   env: ToolEnv,
   platform: NodeJS.Platform,
   dataDir?: string,
   which?: Which,
-): string[] {
-  const prefix = dataDir && managedPrefix(dataDir, spec);
-  const managed = prefix && managedExecutable(prefix, spec, platform);
+) {
+  const managed = dataDir && managedToolPath(dataDir, spec, platform);
+  const paths = new Set<string>();
 
-  return [
-    ...new Set(
-      [
-        ...(managed && existsSync(managed) ? [managed] : []),
-        ...executablePaths(spec.executable, env, platform, which),
-      ].flatMap((path) => {
-        const resolved = resolveLauncher(path, spec.executable);
+  if (managed) paths.add(managed);
 
-        return resolved ? [resolved] : [];
-      }),
-    ),
-  ];
+  // A managed update never authorizes a different version on PATH.
+  if (spec.version === agentToolSpec(spec.tool).version) {
+    for (const path of executablePaths(spec.executable, env, platform, which)) {
+      const resolved = resolveLauncher(path, spec.executable);
+
+      if (resolved) paths.add(resolved);
+    }
+  }
+
+  return [...paths].map((path) => ({ path, managed: path === managed }));
 }
 
 function managedExecutable(prefix: string, spec: AgentToolSpec, platform: NodeJS.Platform): string {

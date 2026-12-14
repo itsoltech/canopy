@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { agentToolUpdate } from "@canopy/domain/release/agent-tools";
   import { AgentTool } from "@canopy/contracts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import Badge from "#lib/shared/ui/Badge.svelte";
@@ -27,7 +28,7 @@
   const info = $derived(item?.tool);
   const key = $derived(toolKey(entry.worker.id, tool));
   const running = $derived(info?.install?.state === "running");
-  const failed = $derived(!info?.ready && info?.install?.state === "failed");
+  const failed = $derived(info?.install?.state === "failed");
 
   const disabled = $derived(
     busy ||
@@ -38,6 +39,7 @@
   );
 
   const update = $derived(item?.action === "update");
+  const target = $derived(update && info ? agentToolUpdate(info, item?.latest) : "");
 
   const status = $derived(
     running
@@ -92,14 +94,16 @@
     <div class="sm:hidden">
       <Badge tone={running ? "sky" : failed ? "rose" : info?.ready ? "emerald" : "neutral"}>{status}</Badge>
     </div>
-    {#if info?.version}<span class="font-mono tabular-nums">{info.version}</span>{/if}
+    {#if info?.version}<span class="min-w-0 font-mono wrap-anywhere tabular-nums"
+        >{target ? `${info.version} → ${target}` : info.version}</span
+      >{/if}
     {#if (item?.action || running) && !entry.readOnly}
       <Button
         size="sm"
         icon={update ? "arrow-up" : "arrow-down-tray"}
         disabled={disabled || Boolean(item?.blockedReason) || running}
         loading={running || actions.pending[key] === "install"}
-        onclick={() => void actions.install(entry.worker.id, tool)}
+        onclick={() => void actions.install(entry.worker.id, tool, target)}
         >{update ? "Update tool" : failed ? "Retry install" : info?.installed ? "Repair tool" : "Install tool"}</Button
       >
     {/if}

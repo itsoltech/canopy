@@ -62,9 +62,15 @@ export function useCliActions(onChanged?: () => void) {
       const request = cliInstallRequest(worker, item, bulk);
 
       if (request && client && item.tool)
-        return run(cliRowKey(worker.id, item.tool), (signal) =>
-          client.api.installCli(request, { signal, timeoutMs: 70_000 }),
-        );
+        return run(cliRowKey(worker.id, item.tool), async (signal) => {
+          if ("tool" in request) {
+            await client.api.installAgentTool(request, { signal, timeoutMs: 30_000 });
+
+            return { skipped: [] };
+          }
+
+          return client.api.installCli(request, { signal, timeoutMs: 70_000 });
+        });
     },
   };
 }

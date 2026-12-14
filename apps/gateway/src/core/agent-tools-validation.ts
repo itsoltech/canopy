@@ -1,24 +1,20 @@
-import { AgentTool, type RunAgentTool } from "@canopy/contracts";
+import { AgentTool, type RunAgentTool, type AgentToolInfo, type ui } from "@canopy/contracts";
 import { Schema } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-export const AGENT_TOOLS = new Set([AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE]);
+import {
+  activeAgentToolVersion,
+  agentToolPackages as TOOLS,
+  agentToolUpdate,
+  stableAgentToolVersion,
+} from "@canopy/domain/release/agent-tools";
+import { AGENT_TOOL_UPDATES_CAPABILITY } from "@canopy/domain/release/protocol";
 
-export const AGENT_TOOL_VERSIONS = new Map([
-  [AgentTool.BROWSER, "0.43.0"],
-  [AgentTool.DESKTOP, "1.3.1"],
-  [AgentTool.DEVICE, "0.21.37"],
-]);
+export const AGENT_TOOLS = new Set(TOOLS.keys());
 
 export const AGENT_WORKER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPERATIONS = new Set(["open", "snapshot", "screenshot", "click", "fill", "type", "press", "close"]);
 const DEVICE_PLATFORMS = new Set(["ios", "android", "harmonyos", "vega", "macos", "linux", "web", "apple"]);
-
-const TOOLS = new Map([
-  [AgentTool.BROWSER, "agent-browser"],
-  [AgentTool.DESKTOP, "agent-desktop"],
-  [AgentTool.DEVICE, "agent-device"],
-]);
 
 const Arguments = Schema.fromJsonString(
   Schema.Struct({
@@ -50,6 +46,30 @@ export function agentToolWorkerId(value: string): string {
 
 export function validateAgentTool(tool: AgentTool): void {
   if (!AGENT_TOOLS.has(tool)) throw new ConnectError("unknown automation tool", Code.InvalidArgument);
+}
+
+export function validateAgentToolInstall(request: ui.InstallAgentToolRequest) {
+  validateAgentTool(request.tool);
+
+  if (request.version && !stableAgentToolVersion(request.version))
+    throw new ConnectError("invalid tool version", Code.InvalidArgument);
+
+  if (request.installRuntime && request.tool !== AgentTool.BROWSER)
+    throw new ConnectError("invalid automation install options", Code.InvalidArgument);
+}
+
+export function agentToolUpgradeOnly(
+  version: string,
+  tool: AgentToolInfo,
+  latest: ui.CliLatest | undefined,
+  capabilities: readonly string[],
+) {
+  if (!version || (!tool.managed && version === activeAgentToolVersion(tool))) return false;
+
+  if (!capabilities.includes(AGENT_TOOL_UPDATES_CAPABILITY) || version !== agentToolUpdate(tool, latest))
+    throw new ConnectError("Check for updates and select the tool again.", Code.FailedPrecondition);
+
+  return true;
 }
 
 function validateArgument(label: string, value: string): void {

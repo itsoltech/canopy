@@ -3,6 +3,7 @@ import { Keyboard, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
+import { isPreviewReady } from "@canopy/domain/release/agent-tools";
 import { canPreviewSharedDevice } from "@canopy/domain/agent-tool-settings";
 import { useOverview } from "../../state/overview";
 import { FullScreenViewer } from "../../ui/FullScreenViewer";
@@ -44,10 +45,7 @@ function usePreviewSource(
   const target = pinned ?? requested;
   const item = worker?.agentTools.find((entry) => entry.tool?.tool === tool);
 
-  const ready =
-    tool === AgentTool.DEVICE
-      ? item?.tool?.installed && item.tool.version === "0.21.37" && item.tool.install?.state !== "running"
-      : item?.tool?.ready;
+  const ready = isPreviewReady(item?.tool);
 
   const unavailable = offline || !online || !worker?.online;
 

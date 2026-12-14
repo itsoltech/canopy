@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). Worker z `agent_tool_updates_v1` obsługuje
+[aktualizacje narzędzi automatyzacji](#lokalne-narzędzia-automatyzacji).
+Rozszerzenie jest addytywne. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
 Status (2026-12-14, kod źródłowy). [Dostęp do aplikacji w tle na macOS](#dostęp-do-aplikacji-w-tle-na-macos)
 wymaga odpowiedzi gatewaya zgodnej ze stanem sesji i uprawnieniami tury.
 API UI rozszerzono o ustawienie dostępu przy blokadzie i zdarzenie aktywności.
@@ -584,6 +588,13 @@ Worker ogłasza addytywną capability `agent_tools_v1` i wysyła
 diagnostyczno-operacyjnymi: nie trafiają do outboxa ani do ponawialnego zestawu
 komend workera. Postęp instalacji wraca jako `agent_tool_progress`; gateway
 przechowuje tylko ograniczony, zredagowany log do panelu workera.
+
+`AgentToolInfo.managed` (13) identyfikuje binarkę z prywatnego katalogu workera.
+`active_version` (14) wskazuje dokładną wersję wybraną przez worker, a `version`
+jest wynikiem pomiaru. Gateway wysyła `InstallAgentTool.upgrade_only` (5)
+wyłącznie przy capability `agent_tool_updates_v1`, ze sprawdzoną nowszą wersją
+zarządzanego pakietu. Worker ponownie sprawdza cel po uzyskaniu dostępu do
+instalatora. Bez tej flagi obsługuje instalację i naprawę wersji wybranej na workerze.
 
 Przy tworzeniu wątku i przed startem kolejnej tury gateway owner-scoped dobiera
 gotowe narzędzia z grantu workera i wpisuje wyłącznie ich identyfikatory do

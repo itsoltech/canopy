@@ -31,7 +31,14 @@ export class AgentToolDiscoveryCache {
     scope: AgentToolScope = {},
     force = false,
   ): Promise<DiscoveredAgentTool> {
-    const key = JSON.stringify([spec.tool, scope.session ?? "", scope.platform ?? "", scope.deviceId ?? ""]);
+    const key = JSON.stringify([
+      spec.tool,
+      spec.version,
+      scope.session ?? "",
+      scope.platform ?? "",
+      scope.deviceId ?? "",
+    ]);
+
     const cached = this.#entries.get(key);
 
     if (!force && cached && cached.until > Date.now() && cached.identity === identity(cached.found.path))

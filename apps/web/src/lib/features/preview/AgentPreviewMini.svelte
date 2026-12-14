@@ -9,7 +9,7 @@
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { previewScope, previewScopeKey } from "./preview-client.ts";
   import PreviewFrame from "./PreviewFrame.svelte";
-  import { isPreviewReady } from "./preview-readiness.ts";
+  import { isPreviewReady } from "@canopy/domain/release/agent-tools";
   import { PreviewSession } from "./preview-session.svelte.ts";
 
   /**

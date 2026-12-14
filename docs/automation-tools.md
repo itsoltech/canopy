@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-14, kod źródłowy). Agent Browser, Agent Desktop i Agent Device
+zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi).
+Dostępność w wydaniach podają GitHub Releases.
+
 Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
 obejmuje eksperymentalną obsługę otwartych aplikacji przez Accessibility.
 Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje
@@ -139,7 +143,7 @@ automatyczny mini Preview tylko do odczytu pod podsumowaniem.
 
 ## Przypięte narzędzia
 
-| Narzędzie | Wersja | Zakres |
+| Narzędzie | Wersja początkowa | Zakres |
 |---|---:|---|
 | `agent-browser` | `0.43.0` | strony i elementy przeglądarki |
 | `agent-desktop` | `1.3.1` | aplikacje, okna i elementy pulpitu |
@@ -195,11 +199,36 @@ polach `ThreadSpec.agent_tool_defaults` i `StartAgentPreview.agent_tool_defaults
 worker nie otrzymuje ich od modelu i nie odczytuje z ustawień obcego właściciela.
 Brak ustawień zachowuje dotychczasowe zachowanie. Starszy worker pomija nowe pola.
 
+## Aktualizacje narzędzi
+
+W webie, Desktopie i na telefonie **Agent CLIs** obejmuje także zarządzane
+instalacje Agent Browser, Agent Desktop i Agent Device. Właściciel może
+zaktualizować jedno narzędzie, wszystkie jego kopie na dostępnych workerach
+albo wybrać **Update all CLIs**. Lista pokazuje wersję bieżącą i docelową.
+W **Agent tools** można też wybrać **Check tools**, a następnie **Update tool**
+przy wybranym workerze. Aktualizacja zachowuje dotychczasowe ustawienia dostępu.
+
+Gateway sprawdza znacznik `latest` stałego pakietu npm dla każdego narzędzia
+z prywatnego katalogu workera. Korzysta z [harmonogramu CLI](provider-cli.md)
+i sprawdzeń ręcznych. Proponuje wyłącznie nowszą wersję stabilną `X.Y.Z`.
+Po błędzie odczytu zachowuje poprzedni wynik do wglądu i wstrzymuje aktualizację
+do udanego sprawdzenia. Starszy worker bez `agent_tool_updates_v1` nadal
+obsługuje instalację i naprawę swojej wersji. Instalacje systemowe z `PATH`
+pozostają poza listą aktualizacji zarządzanych przez Canopy.
+
+Worker instaluje dokładną wersję w osobnym katalogu. Po sprawdzeniu binarki
+i środowiska atomowo zapisuje wybór w pliku `active-version`. Przy błędzie
+zachowuje poprzednią wersję. Ponowne uruchomienie workera i naprawa korzystają
+z zapisanego wyboru. Na macOS Desktop może wymagać nadania uprawnień.
+Device może przejść na nowe wydanie przed wybraniem celu, jeśli jedynym
+problemem zgłoszonym przez doctor jest potwierdzony brak urządzeń.
+W obu przypadkach narzędzie nadal wymaga przygotowania do pełnej pracy.
+
 ## Wykrywanie, instalacja i gotowość
 
-Worker najpierw wyszukuje istniejącą binarkę w swoim środowisku oraz w swoim
-zarządzanym katalogu danych. **Każda używana binarka musi zgłaszać dokładnie
-przypiętą wersję**. Browser i Desktop wymagają też gotowości. Agent Device
+Worker sprawdza najpierw zarządzany katalog wybranej wersji. Dla wersji
+początkowej uwzględnia też programy z `PATH`. **Każda używana binarka musi
+zgłaszać dokładnie wybraną wersję**. Browser i Desktop wymagają też gotowości. Agent Device
 może odkrywać cele i rezerwować je przed Ready. Jednorazowe `RunAgentTool`
 wymaga Ready dla wszystkich trzech narzędzi.
 Nieprawidłowa wersja znaleziona w PATH nie jest używana ani modyfikowana;
@@ -834,7 +863,7 @@ także przed jej narysowaniem, aby zwolnić transmisję obrazu nowego celu.
 Gateway wyprowadza sesję z właściciela i wątku, wymaga aktualnego grantu
 narzędzia i capability `agent_preview_v1`. Browser i Desktop wymagają Ready.
 Device może otworzyć katalog przed Ready, gdy `agent-device` jest zainstalowany
-w dokładnej wersji `0.21.37`, ma grant i nie trwa jego instalacja. Doctor może
+w wersji wybranej na workerze, ma grant i nie trwa jego instalacja. Doctor może
 nie wskazać gotowości przy kilku urządzeniach lub braku aktywnej sesji, dlatego
 użytkownik wybiera cel w katalogu. Worker sprawdza wybrany backend przy
 odczycie katalogu i rzeczywistych komendach. Z przypiętego Device przed Ready

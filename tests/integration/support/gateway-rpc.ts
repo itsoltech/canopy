@@ -75,6 +75,9 @@ export async function startGatewayRpc(
     ...(cliRegistry && {
       cliLatest: {
         sources: {
+          "agent-browser": cliRegistry.url.href,
+          "agent-desktop": cliRegistry.url.href,
+          "agent-device": cliRegistry.url.href,
           claude: cliRegistry.url.href,
           codex: cliRegistry.url.href,
           grok: cliRegistry.url.href,

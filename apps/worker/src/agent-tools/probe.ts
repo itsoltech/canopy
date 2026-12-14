@@ -7,7 +7,7 @@ import { executablePaths, toolArgv, toolCandidates, toolEnvironment, type ToolEn
 import { preflightAgentTool, type ToolReadiness } from "./preflight.ts";
 import { serializeAgentTool } from "./queue.ts";
 import type { AgentToolScope } from "./scope.ts";
-import { AGENT_TOOL_SPECS, type AgentToolSpec } from "./specs.ts";
+import { AGENT_TOOL_SPECS, agentToolSpec, type AgentToolSpec } from "./specs.ts";
 
 export interface AgentToolProbe {
   readonly platform?: NodeJS.Platform;
@@ -71,6 +71,7 @@ export interface DiscoveredAgentTool extends ToolReadiness {
   readonly spec: AgentToolSpec;
   readonly path: string;
   readonly version: string;
+  readonly managed: boolean;
   readonly installed: boolean;
   readonly installable: boolean;
 }
@@ -99,6 +100,7 @@ async function discover(
     path: "",
     version: "",
     detail: supported ? "Not installed" : "Unsupported operating system or architecture",
+    managed: false,
     installed: false,
     ready: false,
     installable,
@@ -106,7 +108,7 @@ async function discover(
 
   const signal = AbortSignal.timeout(18_000);
 
-  for (const path of paths.slice(0, 8)) {
+  for (const { path, managed } of paths.slice(0, 8)) {
     if (signal.aborted) break;
 
     if (!existsSync(path)) continue;
@@ -125,7 +127,7 @@ async function discover(
       ? { ready: false, detail }
       : await preflightAgentTool(spec, path, env, platform, scope, signal);
 
-    const found = { spec, path, version, ...readiness, installed: true, installable };
+    const found = { spec, path, managed, version, ...readiness, installed: true, installable };
 
     if (found.ready) return found;
 
@@ -136,7 +138,9 @@ async function discover(
 }
 
 export async function discoverAgentTools(provided: AgentToolProbe = {}): Promise<DiscoveredAgentTool[]> {
-  return Promise.all(AGENT_TOOL_SPECS.map((spec) => discoverAgentTool(spec, provided)));
+  return Promise.all(
+    AGENT_TOOL_SPECS.map(({ tool }) => discoverAgentTool(agentToolSpec(tool, provided.dataDir), provided)),
+  );
 }
 
 export function agentToolInfo(found: DiscoveredAgentTool, status?: AgentToolInfo["install"]): AgentToolInfo {
@@ -145,6 +149,8 @@ export function agentToolInfo(found: DiscoveredAgentTool, status?: AgentToolInfo
     packageName: found.spec.packageName,
     path: found.path,
     version: found.version,
+    managed: found.managed,
+    activeVersion: found.spec.version,
     installed: found.installed,
     ready: found.ready && status?.state !== "running",
     installable: found.installable,

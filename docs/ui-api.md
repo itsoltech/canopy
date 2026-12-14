@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-14, kod źródłowy). `WorkerAgentTool.latest` (10) przekazuje wynik sprawdzenia
+wydania npm jako `CliLatest` z nazwą pakietu w `tool_id`.
+Widok [aktualizacji CLI](provider-cli.md) łączy raporty dostawców z zarządzanymi
+narzędziami automatyzacji. Dla tych narzędzi wysyła `InstallAgentTool` z dokładną
+wersją, także w akcji zbiorczej.
+
 Status (2026-12-14, kod źródłowy). Web i Desktop pokazują prośby o dostęp do aplikacji
 w tle na macOS i okien administratora na Windows zgodnie z uprawnieniami tury.
 Właściciel może włączyć [pracę przy blokadzie](automation-tools.md#locked-use-na-macos)

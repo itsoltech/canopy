@@ -10,7 +10,9 @@ import {
   type AgentToolsReport,
 } from "@canopy/contracts";
 import { DEVICE_INVENTORY_PROBE_MS, isShareablePhysicalDevice } from "@canopy/domain/device-inventory";
-import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { agentToolVersionMatches, managedAgentTool } from "@canopy/domain/release/agent-tools";
+import type { CliUpdateChecks } from "./cli-update-checks.ts";
+import { AGENT_TOOL_UPDATES_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
@@ -18,10 +20,11 @@ import type { GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import {
   AGENT_TOOLS as TOOLS,
-  AGENT_TOOL_VERSIONS as VERSIONS,
   AGENT_WORKER_ID as UUID,
   agentToolWorkerId as workerId,
   validateAgentTool as validateTool,
+  validateAgentToolInstall,
+  agentToolUpgradeOnly,
   validateAgentToolOperation as validateOperation,
 } from "./agent-tools-validation.ts";
 import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
@@ -36,12 +39,13 @@ const MAX_TEXT = 512 * 1024;
 const MAX_IMAGE = 4 * 1024 * 1024;
 
 const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
-  Boolean(info?.installed && info.version === VERSIONS.get(AgentTool.DEVICE) && info.install?.state !== "running");
+  Boolean(info && agentToolVersionMatches(info) && info.install?.state !== "running");
 
 export interface AgentToolsOptions {
   readonly run: <A, E>(effect: Effect.Effect<A, E, StoreDatabase>) => Promise<A>;
   readonly userId: string;
   readonly instanceId: string;
+  readonly checks: CliUpdateChecks;
   readonly link: WorkerLink;
   readonly changed: (workerId: string) => Promise<void>;
   readonly desktopRevoked: (workerId: string, lockedOnly?: boolean) => void;
@@ -230,12 +234,15 @@ export class AgentTools {
     )
       tool.deviceInventory = this.inventories.cached(connection);
 
+    const updates = !connection?.isOpen || connection.hello.capabilities.includes(AGENT_TOOL_UPDATES_CAPABILITY);
+
     return agentToolView(
       row,
       tool,
       worker.online,
       this.#supported(worker.id),
       this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
+      updates && managedAgentTool(tool) ? this.#options.checks.agentTool(worker.id, tool.tool) : undefined,
     );
   }
 
@@ -337,7 +344,7 @@ export class AgentTools {
     if (info.install?.state === "running") return;
 
     // Local OS permissions and device SDKs need user setup, rather than reinstalling a pinned binary.
-    if (info.installed && info.version === VERSIONS.get(tool) && (info.ready || tool !== AgentTool.BROWSER)) return;
+    if (agentToolVersionMatches(info) && (info.ready || tool !== AgentTool.BROWSER)) return;
     await this.#install(
       row,
       create(ui.InstallAgentToolRequestSchema, {
@@ -351,13 +358,7 @@ export class AgentTools {
 
   async install(request: ui.InstallAgentToolRequest): Promise<ui.InstallAgentToolResponse> {
     const row = await this.#owned(workerId(request.workerId));
-    validateTool(request.tool);
-
-    if (request.version && !/^\d+\.\d+\.\d+$/.test(request.version))
-      throw new ConnectError("invalid tool version", Code.InvalidArgument);
-
-    if (request.version.length > 64 || (request.installRuntime && request.tool !== AgentTool.BROWSER))
-      throw new ConnectError("invalid automation install options", Code.InvalidArgument);
+    validateAgentToolInstall(request);
     await this.#install(row, request, false);
 
     return create(ui.InstallAgentToolResponseSchema, { started: [row.id] });
@@ -377,12 +378,16 @@ export class AgentTools {
     if (!tool.installable)
       throw new ConnectError(tool.detail || "this tool cannot be installed here", Code.FailedPrecondition);
 
+    const latest = this.#options.checks.agentTool(row.id, request.tool);
+    const upgradeOnly = agentToolUpgradeOnly(request.version, tool, latest, connection.hello.capabilities);
+
     const result = await connection.sendCommand(
       {
         case: "installAgentTool",
         value: {
           tool: request.tool,
           version: request.version,
+          upgradeOnly,
           installId: Bun.randomUUIDv7(),
           installRuntime: request.installRuntime,
         },
@@ -407,6 +412,7 @@ export class AgentTools {
       : [...(await this.#rows()).values()];
 
     const skipped: string[] = [];
+    const managed = new Set<string>();
 
     for (let offset = 0; offset < rows.length; offset += 4) {
       await Promise.all(
@@ -423,11 +429,19 @@ export class AgentTools {
             if (!result.ok || !result.agentTools)
               return void skipped.push(`${row.id}: ${result.errorMessage || "probe failed"}`);
             await this.report(connection, result.agentTools);
+
+            if (result.agentTools.tools.some(managedAgentTool)) managed.add(row.id);
           } catch (cause) {
             skipped.push(`${row.id}: ${ConnectError.from(cause).rawMessage}`);
           }
         }),
       );
+    }
+
+    if (managed.size) {
+      await this.#options.checks.checkAutomation(managed);
+
+      for (const id of managed) await this.#options.changed(id);
     }
 
     return create(ui.RefreshAgentToolsResponseSchema, { skipped });

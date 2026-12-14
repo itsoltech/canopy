@@ -1,4 +1,3 @@
-import { agentToolSpec } from "./specs.ts";
 import { DEVICE_INVENTORY_PROBE_MS } from "@canopy/domain/device-inventory";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -24,7 +23,8 @@ export async function withDeviceInventory(report: ReportInit, read: (signal: Abo
 
   if (
     !device?.installed ||
-    device.version !== agentToolSpec(AgentTool.DEVICE).version ||
+    !device.activeVersion ||
+    device.version !== device.activeVersion ||
     device.install?.state === "running"
   )
     return;
@@ -84,7 +84,7 @@ export function availableAgentTools(
   return new Map(
     (report?.tools ?? []).flatMap((tool) =>
       tool.installed &&
-      (tool.ready || (tool.tool === AgentTool.DEVICE && tool.version === agentToolSpec(AgentTool.DEVICE).version)) &&
+      (tool.ready || (tool.tool === AgentTool.DEVICE && tool.activeVersion && tool.version === tool.activeVersion)) &&
       tool.path &&
       status.get(tool.tool ?? AgentTool.UNSPECIFIED)?.state !== "running"
         ? [[tool.tool, tool.path]]

@@ -11,7 +11,7 @@
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import { PreviewSession } from "./preview-session.svelte.ts";
   import { previewScope, previewScopeKey } from "./preview-client.ts";
-  import { isPreviewReady } from "./preview-readiness.ts";
+  import { isPreviewReady } from "@canopy/domain/release/agent-tools";
   import { openPreviewWindow, previewWindowPath } from "./preview-window.ts";
   import AgentPreviewCanvas from "./AgentPreviewCanvas.svelte";
   import PreviewReport from "./PreviewReport.svelte";

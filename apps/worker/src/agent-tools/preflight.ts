@@ -11,6 +11,7 @@ export interface ToolReadiness {
   readonly ready: boolean;
   readonly detail: string;
   readonly needsMacDesktopPermissions?: boolean;
+  readonly needsDevice?: boolean;
 }
 
 const permission = z.object({ state: z.enum(["granted", "not_required", "denied", "unknown"]) });
@@ -33,8 +34,23 @@ const deviceDoctor = z.object({
   success: z.literal(true),
   data: z.object({
     status: z.enum(["pass", "warn", "fail", "info"]),
-    checks: z.array(z.object({ id: z.string(), status: z.string(), summary: z.string() })),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        status: z.string(),
+        summary: z.string(),
+        evidence: z.json().optional(),
+      }),
+    ),
   }),
+});
+
+// A failed device check can also mean an inventory error. Only a completed, empty scan permits activation.
+const emptyInventory = z.object({
+  available: z.literal(0),
+  booted: z.literal(0),
+  failures: z.array(z.never()).optional(),
+  code: z.never().optional(),
 });
 
 function desktopReady(stdout: string, platform: NodeJS.Platform): ToolReadiness {
@@ -103,12 +119,25 @@ function deviceReady(stdout: string): ToolReadiness {
   const doctor = deviceDoctor.safeParse(JSON.parse(stdout));
 
   if (!doctor.success) return { ready: false, detail: "Device doctor returned an unsupported response" };
-  const failure = doctor.data.data.checks.find((check) => check.status === "fail");
-  const device = doctor.data.data.checks.some((check) => check.id === "device" && check.status === "pass");
+  const { checks, status } = doctor.data.data;
+  const failures = checks.filter((check) => check.status === "fail");
+  const failure = failures.find((check) => check.id !== "device") ?? failures[0];
 
-  if (failure) return { ready: false, detail: failure.summary };
+  if (failure) {
+    const needsDevice =
+      status === "fail" &&
+      failure.id === "device" &&
+      emptyInventory.safeParse(failure.evidence).success &&
+      checks.every(
+        (check) => check === failure || (check.id !== "device" && ["pass", "warn", "info"].includes(check.status)),
+      );
 
-  if (doctor.data.data.status === "fail" || !device)
+    return { ready: false, detail: failure.summary, needsDevice };
+  }
+
+  const device = checks.some((check) => check.id === "device" && check.status === "pass");
+
+  if (status === "fail" || !device)
     return { ready: false, detail: "No usable device was confirmed; run agent-device doctor" };
 
   return { ready: true, detail: "ready" };
@@ -156,6 +185,7 @@ export async function preflightAgentTool(
       detail:
         result.code !== 0 && readiness.ready ? `${spec.label} preflight failed` : redactLine(readiness.detail, secrets),
       ...(result.code === 0 && readiness.needsMacDesktopPermissions && { needsMacDesktopPermissions: true }),
+      ...((result.code === 0 || result.code === 1) && readiness.needsDevice && { needsDevice: true }),
     };
   } catch (error) {
     return {

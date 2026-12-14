@@ -11,8 +11,7 @@
     cliVersion,
     methodLabel,
   } from "@canopy/domain/release/cli-updates";
-  import ProviderIcon from "#lib/features/models/ProviderIcon.svelte";
-  import { providerKeyOf } from "#lib/features/threads/providers.ts";
+  import CliIcon from "./CliIcon.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import SettingsGroup from "#lib/shared/ui/SettingsGroup.svelte";
@@ -100,12 +99,11 @@
 {/snippet}
 
 {#snippet row({ worker, item, tool, key, label, individualOnly }: CliUpdateRow)}
-  {@const provider = providerKeyOf(tool.provider)}
   {@const running = tool.install?.state === "running"}
   {@const individual = individualOnly || (running && !cliSupportsBulkUpdate(item))}
   <div class={["min-w-0", compact ? "py-2" : "px-4 py-3"]} transition:expand={{ instantReduced: true }}>
     <div class="flex items-center gap-2">
-      {#if provider}<ProviderIcon {provider} agentId={tool.agentId} />{/if}
+      <CliIcon {tool} />
       <div class="min-w-0 flex-1">
         <p class={["font-medium wrap-anywhere text-ink", compact ? "text-xs/5" : "text-base/6 sm:text-sm/6"]}>
           {label}
