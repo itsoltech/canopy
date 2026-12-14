@@ -1,5 +1,7 @@
 # Sekrety projektów i wątków
 
+Aktualizacja (2026-12-13, kod źródłowy). [Poświadczenia infrastruktury pul workerów i klucze SSH do klonowania projektów](worker-pool-isolation.md) korzystają z klucza wyprowadzonego z `CANOPY_SECRETS_KEY`. Polecenie `secrets rotate` obejmuje sekrety i loginy projektów. Klucze dostawców infrastruktury wymienia się w **Edit pool** po zakończeniu przydziałów.
+
 Aktualizacja (2026-12-08, kod źródłowy). Gdy połączony worker podczas aktywnej
 tury odmawia dostępu do pliku sekretu projektu z powodu niegotowego filtra
 wyników, karta narzędzia w web, desktopie i mobile wyjaśnia przyczynę.

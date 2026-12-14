@@ -1,5 +1,7 @@
 # Wdrożenie
 
+Status (2026-12-13, kod źródłowy). [Workery na żądanie](worker-pools.md) można skonfigurować w kreatorze w webie i Desktopie. Gateway potrzebuje dostępu do infrastruktury, a dla zewnętrznych adapterów także programów operatora. Plik `CANOPY_WORKER_POOLS` pozostaje opcjonalny. [Przygotowanie Dockera i Boat](worker-pool-drivers.md) · [Adaptery zewnętrzne](worker-pool-templates.md)
+
 Serwer Canopy uruchamia gateway z bazą danych i webem (BFF i SPA). Workery działają na maszynach,
 które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Ten dokument opisuje kod na `dev`; poniższe instrukcje
 pobierania domyślnie wybierają stable. Wersje i kanały: [release.md](release.md). Wszystko pochodzi z

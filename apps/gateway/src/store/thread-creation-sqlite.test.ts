@@ -11,6 +11,8 @@ import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/in
 import { removedBranchCandidates, reserveRemovedBranch, finishRemovedBranch } from "./removed-branch-cleanup.ts";
 import { switchThreadWorktree } from "./thread-worktree-switch.ts";
 import { GatewayStore } from "./store.ts";
+import { busScheduleStore } from "./bus-schedules.ts";
+import { agentPoolOrigin } from "./agent-task-pool.ts";
 import { storeHooksLayer } from "../store-hooks.ts";
 
 const directory = tempDir("canopy-thread-admission-");
@@ -324,6 +326,59 @@ test("worktree switches recheck the running turn, workspace root and prior check
         yield* sql`SELECT count(*) FROM github_detection_jobs WHERE thread_id=${thread.id} AND owner_user_id=${owner}`
           .values,
       ).toEqual([[1]]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+test("pool delegation requires direct owner input and loses its authority when a self-schedule is edited", async () => {
+  const { owner, project, worker, workspace, layer } = setup("scheduled-pool.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* sql`UPDATE workers SET owner_user_id=${owner} WHERE id=${worker}`;
+
+      const caller = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, {
+          projectId: project,
+          workspaceId: workspace,
+          provider: Provider.CODEX,
+        }),
+      );
+
+      const direct = Bun.randomUUIDv7();
+      const run = Bun.randomUUIDv7();
+      const call = Bun.randomUUIDv7();
+      const at = "2026-03-01T10:00:00.000000Z";
+
+      yield* sql`INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, input, status, started_at, first_seq)
+      VALUES (${direct}, ${caller.id}, 1, 'user', ${owner}, '{}', 'running', ${at}, 1)`;
+      expect(yield* agentPoolOrigin(caller, direct)).toBe(false);
+      yield* sql`UPDATE turns SET input='{"humanAuthored":true}' WHERE id=${direct}`;
+      expect(yield* agentPoolOrigin(caller, direct)).toBe(true);
+      const when = new Date(at);
+      const prompt = "Check the build";
+      yield* busScheduleStore(sql).createSchedule({
+        source: { threadId: caller.id, turnId: direct, callId: call, itemId: "test" },
+        tool: "schedule_wakeup",
+        args: { prompt, at: when.toISOString() },
+        schedule: { threadId: caller.id, kind: "once", prompt, runAt: when, nextRunAt: when, hops: 1, timezone: "UTC" },
+      });
+      const [scheduled] = yield* sql<{ id: string }>`SELECT id FROM schedules WHERE created_by_call_id=${call}`;
+      const schedule = scheduled!.id;
+      yield* sql`UPDATE turns SET status='completed',last_seq=2 WHERE id=${direct}`;
+      yield* sql`INSERT INTO turns (id,thread_id,ordinal,trigger,schedule_id,hops,input,status,started_at,first_seq)
+      VALUES(${run},${caller.id},2,'schedule',${schedule},1,'{}','running',${at},3)`;
+      expect(yield* agentPoolOrigin(caller, direct)).toBe(false);
+      expect(yield* agentPoolOrigin(caller, run)).toBe(true);
+      yield* sql`UPDATE turns SET permission_mode='READ_ONLY' WHERE id=${direct}`;
+      expect(yield* agentPoolOrigin(caller, run)).toBe(false);
+      yield* sql`UPDATE turns SET permission_mode='ASK' WHERE id=${direct}`;
+      expect(yield* agentPoolOrigin(caller, run)).toBe(true);
+      yield* sql`UPDATE schedules SET last_edited_by_user_id=${owner},last_edited_at=${at} WHERE id=${schedule}`;
+      expect(yield* agentPoolOrigin(caller, run)).toBe(false);
     }).pipe(Effect.provide(layer)),
   );
 });

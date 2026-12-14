@@ -337,6 +337,9 @@ export class WorkerHost {
    * gateway's outbox and the next process gets it (an error would end e.g. a turn the next process can run).
    */
   async handleCommand(command: Command, link = this.#ctx.state.link): Promise<CommandResultInit | undefined> {
+    // Pool operations belong to the requesting link and never touch thread storage.
+    if (command.kind.case === "dockerPool") return this.#handleCommand(command, link);
+
     // Device command IDs and file bytes never cross a link through a cached result or a pending promise.
     if (command.kind.case === "remoteDevice" || command.kind.case === "deviceArtifact")
       return this.storage.use(() => this.#handleCommand(command, link));

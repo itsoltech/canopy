@@ -19,6 +19,8 @@ export interface ToolSpec {
   serverId?: string;
   /** Account binding at admission, used to authorize later operation reads. */
   connectorAccessRevision?: string;
+  /** Bound by the gateway when planning a pool call. Parked continuations retain it. */
+  poolGrant?: { id: string; branch?: string; gitRevision?: string };
   /** Native GitHub approvals are bound to the grant and account revisions offered to the bot. */
   repositoryAccessRevision?: string;
   serverName?: string;
@@ -176,6 +178,8 @@ export interface PreparedBotTool {
   requireApproval?: boolean;
   /** Gateway-verified exception for this call; an existing card still governs the decision. */
   approvalExempt?: boolean;
+  /** An explicit pool decision applies even to Full access. */
+  poolApproval?: "ask" | "automatic";
   restrictedThreadId?: string;
 }
 

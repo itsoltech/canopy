@@ -145,8 +145,29 @@ export async function settle(stage: string, entry: WorkspaceCopyEntry) {
 /** One durable pass before publishing, instead of an fsync on the critical path of every file. */
 export async function syncFiles(stage: string, entries: Iterable<WorkspaceCopyEntry>) {
   const files = [...entries].filter((e) => !e.directory && !e.symlink);
-  await mapLimit(files, SYNC_CONCURRENCY, async (entry) => {
-    const handle = await open(checkedPath(stage, entry.path), constants.O_RDONLY | constants.O_NOFOLLOW);
+  await syncPaths(
+    stage,
+    files.map((e) => e.path),
+  );
+}
+
+/** Git created these files locally. The transfer manifest contains only the input pack. */
+export async function syncCheckout(stage: string, expected: Set<string>) {
+  const files: string[] = [];
+  const directories: string[] = [];
+  await walk(stage, stage, files, directories);
+
+  if (files.length !== expected.size || files.some((path) => !expected.has(path)))
+    throw copyError("The Git checkout changed during transfer. Retry the clone.");
+  await syncPaths(stage, files);
+
+  for (const directory of directories.reverse()) await syncDirectory(join(stage, directory));
+  await syncDirectory(stage);
+}
+
+async function syncPaths(stage: string, files: readonly string[]) {
+  await mapLimit(files, SYNC_CONCURRENCY, async (path) => {
+    const handle = await open(checkedPath(stage, path), constants.O_RDONLY | constants.O_NOFOLLOW);
 
     try {
       await handle.sync();

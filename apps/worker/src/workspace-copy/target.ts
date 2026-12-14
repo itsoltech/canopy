@@ -6,12 +6,14 @@ import type {
   WorkspaceCopyChunk,
   WorkspaceCopyEntry,
   WorkspaceCopyFinish,
+  WorkspaceCopyPoolCloneFinish,
   WorkspaceCopyPrepare,
 } from "@canopy/contracts";
 import { COPY_FRAME_BYTES, COPY_FRAME_FILES, COPY_IDLE_MS } from "@canopy/domain/workspace-copy";
 import { newDirectory } from "../git/project-sources.ts";
 import { freshGit, git } from "../git/git.ts";
 import { rebuildCopyGitMetadata } from "./git-metadata.ts";
+import { checkoutPoolClone, CLONE_PACK, poolCloneSelection } from "./pool-clone.ts";
 import { copyError, checkedPath, removeReservation, sameIdentity } from "./safety.ts";
 import { CopyReceipts, type CopyReceipt } from "./receipts.ts";
 import { mapLimit } from "./limit.ts";
@@ -54,6 +56,14 @@ export class CopyTargets {
   async prepare(request: WorkspaceCopyPrepare): Promise<{ directory: string; staged: Staged[] }> {
     await this.ready;
     const old = await this.receipts.load(request.token);
+    const poolClone = poolCloneSelection(request);
+
+    if (
+      old &&
+      (old.poolClone !== poolClone ||
+        (poolClone && join(await realpath(request.parentPath), request.name) !== old.target))
+    )
+      throw copyError("The copy destination or transfer type changed. Retry the copy.");
 
     if (old?.state === "committed") {
       if (!(await sameIdentity(old.target, old.stageDev, old.stageIno)))
@@ -68,7 +78,8 @@ export class CopyTargets {
     if (old || this.#sessions.size >= TARGETS)
       throw copyError("A copy is already in progress. Cancel it before retrying.");
     await this.receipts.recover(new Set(this.#sessions.keys()));
-    validateEntries(request.entries, request.bytes);
+
+    if (!poolClone) validateEntries(request.entries, request.bytes);
     const { parent, target } = newDirectory(request.parentPath, request.name);
     const targetInfo = await lstat(target);
 
@@ -85,6 +96,7 @@ export class CopyTargets {
       target,
       stage,
       state: "writing",
+      poolClone,
       digest: "",
       targetDev: targetInfo.dev,
       targetIno: targetInfo.ino,
@@ -118,7 +130,8 @@ export class CopyTargets {
     }
 
     if (this.#sessions.size >= TARGETS) throw copyError("A copy is already in progress. Cancel it before retrying.");
-    validateEntries(request.entries, request.bytes);
+
+    if (!receipt.poolClone) validateEntries(request.entries, request.bytes);
     const staged = await stagedFiles(receipt.stage, new Map(request.entries.map((e) => [e.path, e])));
     await this.receipts.save({ ...receipt, updated: Date.now() });
     await this.#open(receipt, request.entries, staged);
@@ -227,13 +240,23 @@ export class CopyTargets {
     session.done.set(entry.path, hash);
   }
 
-  async finish(request: WorkspaceCopyFinish) {
+  async finish(request: WorkspaceCopyFinish | WorkspaceCopyPoolCloneFinish) {
     await this.ready;
     const session = this.#sessions.get(request.token);
     const receipt = session?.receipt ?? (await this.receipts.load(request.token));
+    const clone = "head" in request ? request : undefined;
+
+    if (receipt && receipt.poolClone !== Boolean(clone)) throw copyError("Unexpected transfer type.");
+
+    // A replay must refer to the same checkout as well as the same transferred bytes.
+    const digest = clone
+      ? createHash("sha256")
+          .update(JSON.stringify([clone.sha256, clone.head, clone.branch, clone.url]))
+          .digest("hex")
+      : request.sha256;
 
     if (receipt?.state === "committed") {
-      if (receipt.digest !== request.sha256) throw copyError("Transfer integrity check failed.");
+      if (receipt.digest !== digest) throw copyError("Transfer integrity check failed.");
 
       if (!(await sameIdentity(receipt.target, receipt.stageDev, receipt.stageIno)))
         throw copyError("The copied directory changed. Choose another destination.");
@@ -254,12 +277,33 @@ export class CopyTargets {
       throw copyError("Transfer integrity check failed. Retry the copy.");
     }
 
-    await this.#publish(session, receipt, request.sha256);
+    if (clone) {
+      try {
+        const hash = session.done.get(CLONE_PACK);
+
+        if (!hash) throw copyError("The Git pack is missing. Retry the clone.");
+        await this.#checkDestination(receipt);
+        // A crash once Git starts must discard the partial checkout instead of resuming it as an input pack.
+        clearTimeout(session.timer);
+        await this.#beginCommit(receipt, digest);
+        await checkoutPoolClone(receipt.stage, clone, hash);
+        await this.#checkDestination(receipt);
+        await this.#publish(receipt);
+      } catch (error) {
+        await this.cancel(request.token);
+        throw error;
+      }
+    } else {
+      await this.#verifyCopy(session, receipt);
+      await this.#checkDestination(receipt);
+      await this.#beginCommit(receipt, digest);
+      await this.#publish(receipt);
+    }
 
     return receipt.target;
   }
 
-  async #publish(session: TargetSession, receipt: CopyReceipt, digest: string) {
+  async #verifyCopy(session: TargetSession, receipt: CopyReceipt) {
     await syncFiles(receipt.stage, session.entries.values());
     await rebuildCopyGitMetadata(receipt.stage, [...session.entries.keys()]);
     const valid = await freshGit(() => git(receipt.stage, ["fsck", "--connectivity-only", "--no-reflogs"]));
@@ -270,7 +314,9 @@ export class CopyTargets {
       .filter((e) => e.directory)
       .sort((a, b) => b.path.length - a.path.length))
       if (!entry.path.startsWith(".git/")) await chmod(checkedPath(receipt.stage, entry.path), entry.mode & 0o777);
+  }
 
+  async #checkDestination(receipt: CopyReceipt) {
     if (
       (await realpath(receipt.parent)) !== receipt.parent ||
       !(await sameIdentity(receipt.target, receipt.targetDev, receipt.targetIno)) ||
@@ -280,10 +326,15 @@ export class CopyTargets {
 
     if ((await readdir(receipt.target)).length)
       throw copyError("The destination is no longer empty. Choose another directory.");
+  }
+
+  async #beginCommit(receipt: CopyReceipt, digest: string) {
     receipt.state = "committing";
     receipt.digest = digest;
     await this.receipts.save(receipt);
+  }
 
+  async #publish(receipt: CopyReceipt) {
     // Windows cannot rename a directory over an existing directory, even when it is empty.
     if (process.platform === "win32") await rmdir(receipt.target);
     await rename(receipt.stage, receipt.target);

@@ -214,6 +214,9 @@ export function statusPhrase<T extends Pick<ToolSpec, "name" | "source" | "serve
 
   switch (tool.name) {
     case "start_thread":
+      if (args["pool_id"] !== undefined)
+        return `Starting a temporary worker for ${label(args["project_name"], "a project")} (charges may apply)`;
+
       return `Starting a thread in ${label(args["project_name"], "a project")}`;
     case "send_message":
       return `Messaging ${label(args["thread_name"], "a thread")}`;
@@ -300,10 +303,12 @@ const legacyTools: ToolSpec[] = [
   ]),
   tool(
     "start_thread",
-    "Start a coding agent on a project's worker. Copy project_id and workspace_id from list_projects. For a fresh scratch directory, project_id may also be scratch. Use the No project workspace ID for the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. model: an id from list_models for that worker and instance; omit it for the default. Permissions come from the owner's settings. Returns immediately; completion arrives as a follow-up.",
+    "Start a coding agent on a project's worker. Copy project_id and workspace_id from list_projects. For a fresh scratch directory, project_id may also be scratch. Use the No project workspace ID for the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. model: an id from list_models for that worker and instance; omit it for the default. Permissions come from the owner's settings. For a temporary worker, copy pool_id, provider and provider_instance from the project’s worker_pools and omit other placement and model settings. For source copy, Canopy copies committed HEAD from workspace_id without local edits. For source ssh, use git_branch from branches or omit it to use the saved branch if allowed. Canopy uses the saved project repository. Check bot_approval, hourly_usd, ttl_minutes, max_task_usd and monthly_usd before starting. Zero limits mean no cap. Charges may apply. Forwarding files can still require approval on automatic pools. Ask the agent to return a patch or publish to an authorized destination before expiry. Completion arrives as a follow-up.",
     {
       project_id: str,
       workspace_id: str,
+      pool_id: str,
+      git_branch: str,
       workspace_mode: { type: "string", enum: ["default", "checkout", "new_worktree", "inherit_parent"] },
       base_ref: str,
       parent_thread_id: str,

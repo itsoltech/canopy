@@ -1,3 +1,4 @@
+import { poolProfileKey, poolWorkerConfig } from "./worker-pool-config.ts";
 import { instanceRows, assignmentRows } from "./instance-rows.ts";
 import { jsonRows } from "../sql-values.ts";
 import { isSqlite, rowLock, databaseNow, uuidSet } from "./storage-sql.ts";
@@ -55,7 +56,7 @@ export function instanceReads(sql: SqlClient.SqlClient) {
 
   const workers = (userId?: string) =>
     sql<WorkerRow>`
-            SELECT w.id, w.name, w.owner_user_id, ${
+            SELECT w.id, w.name, w.owner_user_id, ${poolProfileKey(sql)} AS pool_key, ${
               isSqlite(sql)
                 ? sql`
               json_type(w.capabilities,'$.acpAgents')='true' AS acp_agents,
@@ -114,7 +115,7 @@ export function instanceReads(sql: SqlClient.SqlClient) {
         toUi(
           row,
           rows,
-          workerRows.filter((w) => acceptsInstance(row, w.owner_user_id)),
+          workerRows.filter((w) => w.pool_key === null && acceptsInstance(row, w.owner_user_id)),
           used,
         ),
       );
@@ -212,7 +213,9 @@ export function instanceWrites(sql: SqlClient.SqlClient, secretsKey: Buffer, rea
   const assign = (userId: string, harness: Harness, id: string, allWorkers: boolean, workerIds: readonly string[]) =>
     Effect.gen(function* () {
       const known = new Set(
-        (yield* workers(userId)).filter((w) => harness !== "acp" || w.owner_user_id === userId).map((w) => w.id),
+        (yield* workers(userId))
+          .filter((w) => w.pool_key === null && (harness !== "acp" || w.owner_user_id === userId))
+          .map((w) => w.id),
       );
 
       const selected = workerIds.map((id) => id.toLowerCase());
@@ -268,7 +271,7 @@ export function instanceSync(
         FROM proxies p WHERE i.proxy_id = p.id`;
 
       const configs = yield* sql<ConfigRow>`
-        SELECT c.worker_id,c.config,CAST(c.version AS TEXT) AS version,w.owner_user_id
+        SELECT c.worker_id,c.config,CAST(c.version AS TEXT) AS version,w.owner_user_id, ${poolProfileKey(sql)} AS pool_key
           FROM worker_configs c JOIN workers w ON w.id=c.worker_id
          WHERE w.archived_at IS NULL AND w.revoked_at IS NULL
            ${workerIds ? sql`AND c.worker_id IN (${uuidSet(sql, workerIds)})` : sql``}
@@ -286,27 +289,38 @@ export function instanceSync(
             used.filter((u) => u.worker_id === row.worker_id).map((u) => instanceKey(u.harness, u.id)),
           );
 
-          const profiles = effectiveProfiles(
-            all.filter(
-              (i) =>
-                acceptsInstance(i, row.owner_user_id) &&
-                (!i.created_by || !row.owner_user_id || i.created_by === row.owner_user_id) &&
-                (!i.proxy_owner || !row.owner_user_id || i.proxy_owner === row.owner_user_id),
-            ),
-            rows.filter((a) => a.worker_id === row.worker_id),
-            usedHere,
-          );
+          const pool =
+            row.pool_key !== null ? yield* poolWorkerConfig(sql, row.owner_user_id, row.pool_key) : undefined;
+
+          const profiles =
+            pool?.profiles ??
+            effectiveProfiles(
+              all.filter(
+                (i) =>
+                  acceptsInstance(i, row.owner_user_id) &&
+                  (!i.created_by || !row.owner_user_id || i.created_by === row.owner_user_id) &&
+                  (!i.proxy_owner || !row.owner_user_id || i.proxy_owner === row.owner_user_id),
+              ),
+              rows.filter((a) => a.worker_id === row.worker_id),
+              usedHere,
+            );
 
           const enableAcp = profiles.some((p) => p.providers.includes("PROVIDER_ACP") && !p.disabled);
           const acp = acpProviderConfig(row.config["acp"], enableAcp);
 
           if (
-            canonicalJson(row.config.profiles ?? []) === canonicalJson(profiles) &&
-            canonicalJson(row.config["acp"] ?? null) === canonicalJson(acp ?? null)
+            pool
+              ? canonicalJson(row.config) === canonicalJson({ ...pool, version: String(row.version) })
+              : canonicalJson(row.config.profiles ?? []) === canonicalJson(profiles) &&
+                canonicalJson(row.config["acp"] ?? null) === canonicalJson(acp ?? null)
           )
             continue;
           const next = BigInt(row.version) + 1n;
-          const config = { ...row.config, version: String(next), profiles, acp };
+
+          const config = pool
+            ? { ...pool, version: String(next) }
+            : { ...row.config, version: String(next), profiles, acp };
+
           yield* sql`
                   UPDATE worker_configs SET version = ${next}, config = ${JSON.stringify(config)}, updated_by = ${userId}, updated_at = ${databaseNow(sql)}
                    WHERE worker_id = ${row.worker_id}`;

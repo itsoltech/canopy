@@ -1,3 +1,4 @@
+import { poolWorkerIds } from "../store/worker-pool-config.ts";
 import type { GitHubAccounts } from "../github/index.ts";
 import { SnapshotWriter } from "@canopy/transport";
 import { jsonRows } from "../sql-values.ts";
@@ -25,7 +26,7 @@ import { SqlClient } from "effect/sql";
 import type { CoreRuntime } from "../core/core.ts";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
 import { automaticTags, checkDocument, compose, foreignWorkers, manualTags } from "./composition.ts";
-import { documents, EnvironmentDatabase, revision, workers } from "./database.ts";
+import { acceptsEnvironment, documents, EnvironmentDatabase, revision, workers } from "./database.ts";
 import { putDocument, removeDocument, setTags } from "./mutations.ts";
 import { resolveDrift } from "./drift.ts";
 import { skills, skillVersion } from "./skill-database.ts";
@@ -348,10 +349,7 @@ export class AgentEnvironment {
 
         return yield* sql.withTransaction(
           Effect.gen(function* () {
-            const owned =
-              yield* sql`SELECT id FROM workers WHERE id = ${workerId} AND owner_user_id = ${owner} AND revoked_at IS NULL AND archived_at IS NULL`;
-
-            if (!owned.length) return false;
+            if (!(yield* acceptsEnvironment(owner, workerId))) return false;
             yield* sql`INSERT INTO agent_environments (owner_user_id) VALUES (${owner}) ON CONFLICT DO NOTHING`;
             yield* sql`SELECT revision FROM agent_environments WHERE owner_user_id = ${owner} ${rowLock(sql)}`;
 
@@ -417,7 +415,7 @@ export class AgentEnvironment {
           resolutions = CASE WHEN CAST(${report.revision} AS BIGINT) = CAST(${current} AS BIGINT) THEN '{}' ELSE resolutions END
           FROM workers w JOIN worker_connections c ON c.worker_id=w.id
           WHERE w.id = e.worker_id AND w.id = ${workerId} AND w.owner_user_id = ${owner}
-          AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.epoch = ${registrationEpoch}
+          AND w.revoked_at IS NULL AND w.archived_at IS NULL AND c.epoch = ${registrationEpoch} AND w.id NOT IN (${poolWorkerIds(sql)})
           AND COALESCE(CAST((e.report->>'revision') AS BIGINT), 0) <= ${report.revision} RETURNING CAST(reported_at AS TEXT) AS id`;
 
             return rows[0]?.id;

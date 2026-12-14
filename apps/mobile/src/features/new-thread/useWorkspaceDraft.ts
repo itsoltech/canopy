@@ -17,6 +17,10 @@ interface Picks {
   readonly baseRef?: string;
 }
 
+function checkoutKey(workspace: ui.Workspace) {
+  return JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]);
+}
+
 /**
  * Show the workspace's last Git read immediately. Reopening the composer or picker checks it again while the
  * worker is online. Until you pick, the worktree settings' default mode (project × computer) decides.
@@ -30,7 +34,7 @@ export function useWorkspaceDraft(
   locked: boolean,
 ) {
   const { client, online: connected } = useSession();
-  const workspaceKey = workspace ? JSON.stringify([workspace.id, workspace.workerId, workspace.rootPath]) : "";
+  const workspaceKey = workspace ? checkoutKey(workspace) : "";
   const queryKey = `ListGitRefs:${workspaceKey}`;
   const [picks, setPicks] = useState<Picks>();
   const canRead = Boolean(client && workspace && online);
@@ -84,6 +88,10 @@ export function useWorkspaceDraft(
     canPick,
     canSwitch,
     branchSwitch,
+    // A new worktree would silently drop the local changes copied into this checkout.
+    chooseCheckout(target: ui.Workspace) {
+      setPicks({ workspaceKey: checkoutKey(target), choice: { kind: "checkout" } });
+    },
     loading: waiting && Boolean(supportsWorktrees || workspace?.gitOrigin || knownBranch),
     unavailableReason: worktreeUnavailable
       ? available

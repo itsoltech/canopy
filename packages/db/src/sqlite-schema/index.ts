@@ -31,7 +31,15 @@ import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
 import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
 import sqliteV21 from "./v21-policy-pause.sql" with { type: "text" };
 import sqliteV22 from "./v22-storage.sql" with { type: "text" };
+import poolV23 from "./v23-worker-pools.sql" with { type: "text" };
+import guardsV23 from "./v23-pool-guards.sql" with { type: "text" };
+import sqliteV24 from "./v24-managed-pools.sql" with { type: "text" };
+import sqliteV25 from "./v25-pool-git.sql" with { type: "text" };
+import sqliteV26 from "./v26-pool-automation.sql" with { type: "text" };
+import sqliteV27 from "./v27-pool-boat-bases.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
+
+export const sqliteV23 = [poolV23, guardsV23].join("\n");
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
 
@@ -62,13 +70,17 @@ export {
   sqliteV20,
   sqliteV21,
   sqliteV22,
+  sqliteV24,
+  sqliteV25,
+  sqliteV26,
+  sqliteV27,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 22;
+export const SQLITE_SCHEMA_VERSION = 27;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -104,7 +116,12 @@ const v18 = { ...v17, version: 18, derived: v17.derived + "\n" + sqliteV18 };
 const v19 = { ...v18, version: 19, derived: v18.derived + "\n" + sqliteV19 };
 const v20 = { ...v19, version: 20, derived: v19.derived + "\n" + sqliteV20 };
 const v21 = { ...v20, version: 21, derived: v20.derived + "\n" + sqliteV21 };
-const current = { ...v21, version: SQLITE_SCHEMA_VERSION, derived: v21.derived + "\n" + sqliteV22 };
+const v22 = { ...v21, version: 22, derived: v21.derived + "\n" + sqliteV22 };
+const v23 = { ...v22, version: 23, derived: v22.derived + "\n" + sqliteV23 };
+const v24 = { ...v23, version: 24, derived: v23.derived + "\n" + sqliteV24 };
+const v25 = { ...v24, version: 25, derived: v24.derived + "\n" + sqliteV25 };
+const v26 = { ...v25, version: 26, derived: v25.derived + "\n" + sqliteV26 };
+const current = { ...v26, version: SQLITE_SCHEMA_VERSION, derived: v26.derived + "\n" + sqliteV27 };
 
 const schemas = [
   v1,
@@ -128,6 +145,11 @@ const schemas = [
   v19,
   v20,
   v21,
+  v22,
+  v23,
+  v24,
+  v25,
+  v26,
   current,
 ];
 
@@ -154,6 +176,11 @@ const internal = new Set([
   // Pending interrupts belong to the gateway that issued the worker update.
   "worker_update_interrupts",
   "thread_storage_compaction",
+  "worker_pool_configurations",
+  "worker_pool_boat_bases",
+  "worker_pool_policies",
+  "worker_pool_leases",
+  "worker_pool_intervals",
 ]);
 
 export function isSqliteSchemaInternalTable(name: string) {
@@ -366,6 +393,26 @@ export function createSqliteSchemaV20(db: Database) {
 
 export function createSqliteSchemaV21(db: Database) {
   createSchema(db, v21);
+}
+
+export function createSqliteSchemaV22(db: Database) {
+  createSchema(db, v22);
+}
+
+export function createSqliteSchemaV23(db: Database) {
+  createSchema(db, v23);
+}
+
+export function createSqliteSchemaV24(db: Database) {
+  createSchema(db, v24);
+}
+
+export function createSqliteSchemaV25(db: Database) {
+  createSchema(db, v25);
+}
+
+export function createSqliteSchemaV26(db: Database) {
+  createSchema(db, v26);
 }
 
 export function createSqliteSchemaV12(db: Database) {

@@ -138,6 +138,16 @@ export const busRequestsMethods: BusRequestsMethods = {
 
     if (sourceProblem) return refuse(sourceProblem, call.args);
 
+    if (
+      call.tool === "start_thread" &&
+      call.args.pool_id &&
+      (!connection?.isOpen ||
+        connection.workerId !== calling.worker_id ||
+        !isUuid(supplied.turnId) ||
+        !isUuid(source.callId))
+    )
+      return refuse("A temporary worker requires an active turn on this thread’s worker.", call.args);
+
     const projectLease = call.tool === "request_secret" && !!call.args.project_secret;
 
     if (projectLease && (!supplied.turnId || supplied.turnId !== source.turnId))

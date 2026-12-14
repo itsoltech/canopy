@@ -13,6 +13,7 @@ import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { recordDirectPost } from "../messengers/store-activity.ts";
+import { checkBotPoolCall } from "./task-pools.ts";
 import { requireProtectedApproval } from "./approval-admission.ts";
 
 function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
@@ -46,6 +47,15 @@ function admitPlatformAction(
     const live = yield* core.fenced(turn, owner);
     const saved = yield* authorizedStoredCall(sql, live, call);
     yield* checkBotProjectMutation(sql, live, call, projectScope);
+
+    if (
+      call.tool.source === "platform" &&
+      call.tool.name === "start_thread" &&
+      (call.arguments["pool_id"] !== undefined || saved.arguments["pool_id"] !== undefined)
+    ) {
+      if (!owner) return yield* Effect.fail(new Invalid("Temporary workers require a local project."));
+      yield* checkBotPoolCall(sql, owner, live, call, saved);
+    }
 
     return saved;
   });

@@ -1,3 +1,4 @@
+import { planBotPoolTool } from "./task-pools.ts";
 import { markOwnerContext } from "../messengers/run-context-grant.ts";
 import { authorizeToolOrigin, authorizeStoredTool, sameTool } from "./tool-origin.ts";
 import {
@@ -156,7 +157,8 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
           yield* authorizeToolOrigin(sql, live, tool);
 
           if (tool.ownerAccessRequired) yield* markOwnerContext(sql, live.id);
-          yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments) VALUES (${uuid()}, ${turn.id}, ${callKey}, ${JSON.stringify(tool)}, ${JSON.stringify(args)}) ON CONFLICT(turn_id, call_key) DO NOTHING`;
+          const descriptor = yield* planBotPoolTool(sql, live, tool, args);
+          yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments) VALUES (${uuid()}, ${turn.id}, ${callKey}, ${JSON.stringify(descriptor)}, ${JSON.stringify(args)}) ON CONFLICT(turn_id, call_key) DO NOTHING`;
 
           const [saved] = yield* sql<StoredCall & { has_approval: boolean }>`SELECT c.*,
             EXISTS (SELECT 1 FROM bot_approvals a WHERE a.id=c.id) AS has_approval

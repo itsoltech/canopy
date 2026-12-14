@@ -1,5 +1,16 @@
 # Canopy na iOS i Android
 
+Status gałęzi rozwojowej (2026-12-14). Na sparowanym telefonie właściciel
+może [tworzyć i edytować pule](#zarządzanie-pulami-na-telefonie), konfigurować
+dostawców, automatyczne przygotowanie Boat, host Dockera, limity, dostęp botów i agentów oraz połączenie SSH projektu.
+Przy [przydziale workera](#workery-z-puli) domyślną opcją jest kopia workspace’u.
+Kopia i klonowanie wymagają zgody na przekazanie projektu wybranej puli.
+Zmiana rewizji puli z kreatora wymaga nowego podglądu. Przy zadaniach botów
+i agentów telefon pokazuje źródło żądania, koszt wszystkich uruchomień
+i limit zadania.
+Opis dotyczy kodu źródłowego. Dostępność w wydaniach zależy od wersji
+aplikacji, gatewaya i workera źródłowego.
+
 Status gałęzi rozwojowej (2026-12-14). Po odpowiedzi na pytanie wątku bocznego
 lub po jego wygaśnięciu aplikacja pomija [wycofane powiadomienie dla rodzica](agent-bus.md)
 także w historii zapisanej na telefonie przez starszą wersję. Anulowane powiadomienie
@@ -832,6 +843,181 @@ wyborze użytkownika. Błąd kroku ma widoczny status `Failed`, a szczegóły s�
 wyniku, bez automatycznego ponawiania tworzenia worktree. Błędy odczytu mają do
 5 prób z odstępem do 30 s oraz ręczne `Check delivery`. Jeżeli starszy gateway
 potwierdzi start bez identyfikatora, klient udostępnia `Open threads`.
+
+### Workery z puli
+
+W **New thread** dotknij nazwy workera w kompozytorze, otwórz wybór
+workera i wybierz **Open worker pools**. Opcja pojawia się dla projektu
+z dostępną pulą lub aktywnym przydziałem. Pula należy do gatewaya, z którym
+sparowano telefon. W obu wariantach potrzebny jest workspace zwykłego projektu
+na własnym, stałym workerze tego gatewaya. Aplikacja pomija **No project**, workery
+z puli i workery połączonych komputerów, także gdy lista grupuje projekty
+o tym samym repozytorium.
+
+Arkusz pokazuje parametry puli, profil dostawcy, szacowaną stawkę, limit
+czasu i zasady bezczynności. Domyślnie **Copy workspace** korzysta z katalogu
+**Source workspace** na dostępnym workerze. Kopia obejmuje ostatni commit
+(`HEAD`) tego checkoutu. **Include local changes** dodaje bieżące zmiany
+i nieśledzone pliki z wyjątkiem wykluczeń. Podgląd pokazuje gałąź, skrócony
+SHA commita, liczby plików i ewentualne wykluczenia. Jeśli pula ma włączone
+`runSetup`, sekcja **Project setup** informuje przed zatwierdzeniem, że worker
+uruchomi na kopii skrypt przygotowawczy z obrazu. Wykluczone zmiany pozostają
+na workerze źródłowym. Worker pomija ignorowane pliki i wykryte sekrety w zmianach
+lokalnych. Podejrzenie sekretu w commicie blokuje kopiowanie. Przed wysłaniem
+sprawdź, czy projekt i metadane commita (m.in. autor i opis) nie zawierają
+innych poufnych danych. [Zasady przekazywania projektu](worker-pool-transfer.md)
+
+Zmiana puli, źródła lub zakresu kopii unieważnia podgląd. Po zmianie plików
+na workerze źródłowym wybierz **Refresh preview**. Telefon przekazuje
+do `RequestPoolWorker` niezmienioną rewizję z `PreviewPoolWorkspace` dla
+tego wyboru. Sprawdź hosta, koszt pełnego uruchomienia i zakres plików.
+Worker otrzyma również klucz i sekrety profilu agenta. Potwierdź przekazanie
+kopii wybranej puli i wybierz **Copy and start worker**. Odświeżenie podglądu
+wymaga ponownego potwierdzenia.
+
+**Project source → Clone via SSH** jest dostępne, gdy gateway obsługuje
+`PoolGit`. Jeśli to pierwsze klonowanie, otwórz **Manage SSH settings**.
+Możesz też zacząć w **Settings → Projects → projekt → Workspaces → Manage pools**,
+zanim utworzysz pulę.
+
+1. Wybierz **Generate key**, a następnie **Copy public key**. Dodaj publiczny
+   klucz wdrożeniowy do repozytorium z prawem tylko do odczytu.
+2. Wpisz adres SSH repozytorium i gałąź. Wybierz **Get fingerprint** i porównaj
+   cały odcisk z niezależnym źródłem, np. dokumentacją dostawcy Git.
+   Potwierdź zgodność i wybierz **Check and save**. Zmiana adresu wymaga
+   ponownej weryfikacji. Zapisanego połączenia mogą używać różne pule.
+3. **Replace key** i **Delete key** usuwają poprzedni klucz i konfigurację SSH
+   z Canopy. Usuń również wpis po stronie serwera Git. Po wymianie dodaj nowy
+   klucz i skonfiguruj połączenie ponownie.
+
+**Workspace for results** wskazuje, dokąd mają wrócić wyniki.
+Ten worker może być offline podczas klonowania. Połącz go przed odbiorem wyników.
+
+Po wybraniu SSH telefon zleca gatewayowi sprawdzenie zapisanej gałęzi
+(`PoolGit`, akcja `check`). Porównaj adres repozytorium, gałąź i pełny SHA
+w **Pinned commit**. Gateway pobiera tylko ten commit. Klucz prywatny zostaje
+na gatewayu. Klon pomija lokalne zmiany i niewypchnięte commity. Canopy nie skanuje
+tej kopii pod kątem sekretów i nie wypycha wyników automatycznie. Sprawdź zawartość,
+potwierdź udostępnienie commita wybranej puli i wybierz **Clone and start worker**.
+Telefon pomija podgląd lokalnej kopii. W `RequestPoolWorker` ustawia `gitHead`
+na sprawdzony SHA, `revision` na `checkoutRevision` i `includeChanges` na `false`.
+**Check again** ponawia sprawdzenie i zeruje zgodę, podobnie jak zmiana puli
+lub workspace. Po błędzie aplikacja nie przełącza się samoczynnie na kopiowanie.
+
+W obu wariantach ponowienie tego samego żądania w otwartym podglądzie zachowuje
+`clientRequestId`. Można zamknąć arkusz i wrócić do niego później. Gdy stan to **Ready**, a przegląd
+gatewaya potwierdzi workspace i połączenie workera, **Use worker** wybiera
+przygotowany checkout, także przy domyślnym nowym worktree. Szkic pozostaje
+w kompozytorze do wysłania przez użytkownika.
+
+### Zarządzanie pulami na telefonie
+
+**Settings → Workers → Manage pools** pokazuje pule, limity, szacowane
+koszty i ostatnie przydziały. **Settings → Projects → projekt → Workspaces
+→ Manage pools** zawęża widok do projektu. **Request worker** otwiera
+formularz. Dopiero po zatwierdzeniu kopii lub klonu można uruchomić workera.
+
+Na liście widać stan puli, zajęte miejsca, rezerwę, automatyzację i koszt.
+Dotknij nazwy puli, aby rozwinąć szczegóły. **View workers** pokazuje
+przydziały tej puli. W widoku projektu lista przydziałów dotyczy tylko
+tego projektu, a limit miejsc obejmuje całą pulę. W menu **…** znajdziesz
+**Edit policy**, a dla pul utworzonych w Canopy również **Test worker**
+i **Delete pool**. Aby skonfigurować SSH z listy pul, wybierz projekt
+i otwórz **Manage SSH settings**.
+
+Przy braku stawki godzinowej budżet nie ogranicza kosztów nowych uruchomień.
+Przed zapisem aktywnej puli sprawdź ostrzeżenie o opłatach obok przycisku
+zapisu. W wyłączonej puli włącz **Enable pool** w **Edit policy** przed
+wznowieniem zatrzymanego workera.
+
+Zależnie od stanu można anulować przygotowanie, zatrzymać, wznowić lub
+usunąć workera. Aplikacja prosi o potwierdzenie i pokazuje skutki operacji.
+Usunięcie workera kasuje jego pliki. Zapisz wyniki przed usunięciem.
+
+Wybierz **Add worker pool**. Z widoku projektu kreator wstępnie wybiera
+ten projekt. Dostęp do wszystkich projektów obejmuje też przyszłe projekty.
+Wybierz [środowisko i przygotowany obraz](worker-pools.md#dodanie-puli-w-canopy),
+podaj profil agenta, osiągalny adres gatewaya, limit czasu i politykę.
+Docker i Boat mają wbudowane sterowniki. Dla EC2, Hetzner Cloud, Daytona,
+E2B, Kubernetes i Proxmox operator musi najpierw zainstalować adapter na gatewayu.
+
+Po wybraniu Boat w **Machine setup** wybierz **Automatic** lub **Saved snapshot**.
+W trybie automatycznym [Canopy przygotowuje wzorzec](worker-pool-drivers.md#boat)
+i tworzy z niego kopie. Pierwszy worker wymaga dwóch startów w Boat.
+Starszy gateway obsługuje tylko zapisaną migawkę.
+
+W kroku **Infrastructure** dla Dockera wybierz **Docker host**. Obraz musi
+być dostępny na wybranym hoście. Starsze gatewaye nie pokazują wyboru
+i korzystają z własnego silnika. Na gatewayu z Windows dostępne są
+tylko dwie pierwsze opcje.
+
+- **Gateway** korzysta z silnika Dockera skonfigurowanego na gatewayu.
+- **Existing worker** korzysta ze stałego workera właściciela. Możesz
+  zapisać pulę, gdy worker jest offline. Połącz go przed sprawdzeniem
+  dostępu i uruchomieniem workera z puli.
+- **Remote via SSH** wymaga adresu, portu (domyślnie 22), użytkownika,
+  zweryfikowanego odcisku klucza hosta w formacie OpenSSH `SHA256:…`
+  i niezaszyfrowanego klucza prywatnego OpenSSH lub PEM. Klonowanie
+  projektu przez SSH wymaga osobnego połączenia.
+- **Remote via TLS** wymaga adresu, portu (domyślnie 2376), certyfikatu
+  CA oraz certyfikatu i klucza prywatnego klienta w formacie PEM.
+
+Jako adres podaj nazwę DNS, IPv4 lub IPv6 bez nawiasów i portu.
+Przy edycji nieużywanej puli zmiana trybu, adresu, portu, użytkownika,
+odcisku lub certyfikatu CA wymaga ponownego podania poświadczeń.
+Zmiana trybu usuwa dane wklejone w kreatorze. Zapis po przełączeniu
+na **Gateway** lub **Existing worker** usuwa zapisane poświadczenia hosta.
+Sprawdź host na liście pul, w podsumowaniu i przed potwierdzeniem
+testu lub przygotowania workera.
+
+- Gateway zwraca jedynie nazwy zapisanych poświadczeń. Przy edycji pozostaw
+  pole puste, aby zachować wartość przy niezmienionym połączeniu.
+  Wielowierszowe dane, np. certyfikat CA,
+  wklej przyciskiem z systemowego schowka. Usuń je później ze schowka.
+  Zmiana dostawcy w kreatorze usuwa wprowadzone ustawienia tego dostawcy.
+- W podsumowaniu **Check connection** sprawdza dostęp bez uruchamiania maszyny.
+  Nowa pula pozostaje wyłączona. **Test worker** po potwierdzeniu uruchamia
+  maszynę z kluczem i sekretami profilu, bez projektu. Test może kosztować
+  również w wyłączonej puli. Wynik pozytywny wymaga usunięcia maszyny.
+- W **Edit policy** włącz pulę, ustaw liczbę workerów, rezerwę, bezczynność,
+  zwrot wyników, retencję i budżet miesięczny w USD. Dodatnia rezerwa może
+  uruchomić maszyny od razu po włączeniu puli. Zero w budżecie znosi limit.
+  Przy zerowej stawce gateway nie oszacuje kosztów pracy.
+- W **Pool access** zaznacz **Allow automation**. W kroku **Automation** określ
+  boty, tryb potwierdzania, dostęp agentów, źródło kodu i limit na zadanie.
+  Przy SSH wpisz dokładne nazwy dozwolonych gałęzi. **Manage SSH settings**
+  pozwala ustawić połączenie wybranego projektu bez zamykania kreatora.
+  Zapis SSH dotyczy wszystkich pul projektu i pozostaje ważny także po
+  anulowaniu tworzenia puli. Zasady automatyzacji możesz później
+  zmienić w **Edit policy**. [Uprawnienia i koszty](worker-pools.md#delegowanie-pracy)
+- Przed **Edit pool** lub **Delete pool** wyzeruj rezerwę, zakończ oczekujące
+  żądania, odbierz wyniki i usuń także zatrzymane maszyny. Zmiana dostawcy lub
+  identyfikatora wymaga nowej puli. Jeśli konfiguracja zmieniła się na innym
+  urządzeniu, odśwież listę i ponownie otwórz edytor. W przypadku
+  [szablonów operatora](worker-pool-templates.md) można edytować samą politykę.
+
+Na telefonie **Pool settings** pokazuje, kto może zlecać uruchomienia,
+czy boty pytają o zgodę i jak pula pobiera projekt. Wyłączenie dostępu
+zarówno botom, jak i agentom wyłącza automatyczne żądania. Dla puli
+z włączoną automatyzacją bez osobnych zasad obowiązuje kopia bieżącego
+commita. Agenci mogą zlecać uruchomienia, a boty pytają o zgodę, chyba
+że mają **Full access**.
+
+Przydział pokazuje nazwę bota lub tytuł wątku agenta. Jeśli nazwa albo
+tytuł są niedostępne, telefon pokazuje identyfikator. Przy klonie przez SSH
+widać też gałąź wybraną do zadania i skrót commita. Szacunek dla zadania
+obejmuje wszystkie uruchomienia tego workera. Miesięczny budżet jest wspólny
+dla puli.
+
+Przed **Resume worker** sprawdź kwotę potrzebną na kolejny pełny czas pracy.
+Przy ręcznym wznowieniu zadania przez właściciela obowiązuje aktualny dodatni
+limit zadania, nawet po zmianie uprawnień. Gdy w zasadach nie ma limitu albo
+wynosi on zero, pozostaje limit zapisany przy przydziale. Poprzednie
+uruchomienia nadal wliczają się do limitu.
+
+Telefon sprawdza metody w `GetClientCapabilities` i współdzieli odczyt
+`ListWorkerPools` w obrębie sesji. Otwarty arkusz odświeża stany przejściowe
+na pierwszym planie. Błąd zatrzymuje odświeżanie do ręcznego ponowienia.
 
 ## Szkice i kompozytor
 

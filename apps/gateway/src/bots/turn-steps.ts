@@ -93,8 +93,11 @@ export async function runToolCall(
       if (
         result === undefined &&
         (call.has_approval ||
+          prepared?.poolApproval === "ask" ||
           (!fullAccess && (prepared?.restrictedThreadId || prepared?.requireApproval)) ||
-          (!prepared?.approvalExempt && needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments)))
+          (prepared?.poolApproval !== "automatic" &&
+            !prepared?.approvalExempt &&
+            needsApproval(policyTool, currentConfig.approvalPolicy, call.arguments)))
       ) {
         const question = tool.source === "platform" && tool.name === "ask_user";
 

@@ -3,6 +3,7 @@ import { ui } from "@canopy/contracts";
 import {
   localOnly,
   policyByMethod,
+  poolPolicies,
   serveHere,
   forwardHome,
   workerSetting,
@@ -18,6 +19,7 @@ import {
  * role-specific authorization from the caller's ActorContext.
  */
 export const GATEWAY_RPC_POLICY = {
+  ...poolPolicies,
   getProjectAgentRoles: forwardHome,
   saveProjectAgentRole: forwardHome,
   importProjectAgentRole: forwardHome,

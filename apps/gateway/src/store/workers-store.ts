@@ -11,6 +11,7 @@ import {
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
   FINISH_CHECK_CAPABILITY,
+  DOCKER_POOL_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   THREAD_FILE_REVEAL_CAPABILITY,
@@ -159,6 +160,7 @@ const workerConnected = (sql: SqlClient.SqlClient, workerId: string, instanceId:
         // New project directories and clones (InitRepository, CloneRepository).
         projectSources: hello.capabilities.includes("project_sources"),
         cloneProgress: hello.capabilities.includes(CLONE_PROGRESS_CAPABILITY),
+        dockerPool: hello.capabilities.includes(DOCKER_POOL_CAPABILITY),
         workspaceCopy: hello.capabilities.includes(WORKSPACE_COPY_CAPABILITY),
         // Threads, settings and libraries of the device's CLIs (docs/import.md).
         cliImport: hello.capabilities.includes("cli_import_v1"),

@@ -13,6 +13,7 @@ const receiptSchema = z.object({
   stageDev: z.number(),
   stageIno: z.number(),
   state: z.enum(["writing", "committing", "committed"]),
+  poolClone: z.boolean().default(false),
   digest: z.string().default(""),
   // Last prepare or resume (ms); receipts of older workers have none and are not resumed.
   updated: z.number().default(0),

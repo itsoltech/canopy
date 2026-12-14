@@ -23,6 +23,7 @@ import { ThreadHighlights } from "../files/thread-highlight.ts";
 import { ThreadFilesWatcher } from "../files/thread-watch.ts";
 import { agentToolsCommand } from "./agent-tools-commands.ts";
 import { deviceArtifactCommand } from "../device-artifacts/index.ts";
+import { dockerPoolCommand } from "./docker-pool.ts";
 import { updateTurnPermissions } from "./permission-commands.ts";
 import { SkillInstallers } from "./skill-installers.ts";
 import { runProjectAgentRoles } from "../project-agent-roles/catalog.ts";
@@ -172,6 +173,8 @@ export class CommandHandlers {
   async execute(command: Command, link?: GatewayLink): Promise<CommandOutput> {
     const kind = command.kind;
     this.#checkFileThread(kind);
+
+    if (kind.case === "dockerPool") return dockerPoolCommand(this.ctx.state, link, kind.value);
 
     if (kind.case === "remoteDevice") return { remoteDevice: await this.ctx.remoteDevices.execute(kind.value, link) };
 

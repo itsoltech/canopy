@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-13, kod źródłowy). `start_thread.pool_id` pozwala zlecić [etap planu na tymczasowym workerze](#etap-planu-na-tymczasowym-workerze). Właściciel określa dostęp agentów, źródło projektu, gałęzie SSH i limity kosztów w polityce puli. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Gdy pytanie wątku bocznego zostanie rozstrzygnięte
 lub wygaśnie przed wysłaniem powiadomienia do workera rodzica, gateway wycofuje
 powiadomienie z kolejki (`cancelled`, `withdrawn = consumed`). Oś czasu rodzica
@@ -648,6 +650,58 @@ Narzędzie zwraca ID wątku, tury i miejsca uruchomienia. Domyślnie początkowa
 wysyła raport zwrotny. Agent może też sprawdzić stan przez `get_thread` i kontynuować
 pracę przez `send_message`. Ponowne dostarczenie tego samego wywołania odczytuje
 zapisany wynik. `spawn_thread` obsługuje delegację w drzewie i fork historii.
+
+#### Etap planu na tymczasowym workerze
+
+`list_agents({})` zwraca w `worker_pools` pule dostępne dla bieżącej tury i projektu.
+Właściciel włącza [pulę](worker-pools.md) i automatyzację (`allowAutomation`),
+dopuszcza projekt oraz zezwala na zlecenia agentów (`automation.allowAgents`).
+Pule bez sekcji `automation` zachowują dotychczasowe zasady dla agentów i kopiują
+wyłącznie zatwierdzone pliki. Ustawienie zgód botów nie wpływa na agentów.
+Gateway nie pyta o osobną zgodę na każde zlecenie agenta.
+
+Wpis zawiera ID, nazwę, dostawcę, instancję, źródło (`source`), listę gałęzi
+(`branches`), tryb zgód botów (`bot_approval`), stawkę godzinową i czas życia.
+`max_task_usd` obejmuje szacowany koszt dzierżawy wraz ze wznowieniami.
+`monthly_usd` to wspólny budżet puli. Zero oznacza brak danego limitu.
+Dla płatnej puli z jawną zgodą na zlecenia agentów limit zadania musi pokryć
+pełny czas pracy. Każde wznowienie wymaga zapasu na kolejny pełny okres.
+Agent nie dostaje identyfikatora zgody, adresu repozytorium ani listy dzierżaw.
+
+Przykład dla puli o ID `build`. Użytkownik zleca sprawdzenie ostatniego commita.
+Agent zapisuje etap planu przez `update_tasks`, wywołuje
+`start_thread({ pool_id: "build", title: "Check the build", prompt: "Run the build and report any failures." })`
+i odbiera raport pierwszej tury. Sam wpis na liście zadań niczego nie uruchamia.
+Agent może sprawdzić wynik przez `get_thread`. Lokalny `spawn_thread` zachowuje
+wspólnego workera i workspace z rodzicem. Wątek w puli jest samodzielny,
+więc nie można czekać na niego przez `wait_threads`.
+
+Gateway przyjmuje wywołanie z prywatnego wątku głównego w zwykłym katalogu
+projektu na stałym workerze. Wymaga uprawnień do zapisu, aktywnej tury
+z bezpośrednią wiadomością właściciela albo pobudki tego samego wątku z
+`schedule_wakeup` lub `schedule_recurring` ustawionej podczas takiej tury.
+Edycja harmonogramu odbiera to uprawnienie. Harmonogramy z UI i od botów
+mają wspólne oznaczenie autora, więc nie dają tego uprawnienia. Gateway wyklucza
+też wątki zlecone przez boty, zdalnych rodziców, osobne worktree, profile
+sandboxa i tury z dołączonymi wiadomościami innych agentów. Zlecenia nie przechodzą
+przez połączone komputery. Wątek na tymczasowym workerze nie może zamówić kolejnego.
+
+Przy `pool_id` pomiń pozostałe parametry miejsca, modelu i uprawnień, w tym
+`base_ref` i `permission_mode`. Profil pochodzi z puli. Gateway stosuje
+ograniczenia uprawnień wątku źródłowego i workera docelowego.
+
+- `source: "copy"` kopiuje pliki z `HEAD` bieżącego checkoutu.
+- `source: "ssh"` korzysta z [zapisanej konfiguracji SSH projektu](worker-pool-transfer.md#klonowanie-gałęzi-przez-ssh).
+  Tylko w tym trybie można dodać np. `git_branch: "release/next"`.
+  Nazwa musi dokładnie odpowiadać jednej z dozwolonych gałęzi. Po pominięciu
+  parametru gateway sprawdza, czy na liście jest gałąź zapisana w projekcie.
+
+W obu trybach lokalne zmiany i pliki nieśledzone zostają u źródła. Gateway
+sprawdza uprawnienia przed przygotowaniem źródła i ponownie przy zapisie
+zlecenia z ID wywołania. Na workera czeka poza transakcją. Przy tworzeniu
+wątku ponownie sprawdza pochodzenie tury, zgodę i dzierżawę. Odmowa lub upływ
+czasu nie przenosi zadania na innego workera. W planie uwzględnij sposób
+odebrania zmian, np. poprawkę w raporcie. Raport nie scala zmian z katalogiem źródłowym.
 
 ### Wiadomości między dowolnymi wątkami
 

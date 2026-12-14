@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-13, kod źródłowy). Dzięki `docker_pool_host_v1` gateway może zlecić [obsługę puli Docker](#host-puli-docker) stałemu workerowi. Rozszerzenie zachowuje `WORKER_LINK_PROTOCOL = 1`. Dostępność w kanałach opisują [wydania](release.md).
+
+Status (2026-12-13, kod źródłowy). [Pule workerów](worker-pools.md) dodają operację `WorkspaceCopyOperation.pool_snapshot` oraz wynik `pool_preview`. Przy klonowaniu przez SSH worker docelowy otrzymuje paczkę Git z jednym commitem i kończy operacją `pool_clone_finish` (12). Starszy worker nie opublikuje paczki jako zwykłego workspace’u. Zaktualizuj obraz puli przed użyciem klonowania. Weryfikacja powrotu używa `ThreadTransferInspect.verify_pool_checkout` i `ThreadTransferSummary.checkout_sha256`. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Brak obsługi migawki zatrzymuje eksport, a brak potwierdzenia po powrocie blokuje automatyczne usunięcie.
+
 Status (2026-12-13, kod źródłowy). W API UI pole `Thread.policy_paused_turn_id`
 (1112) wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 Pusta wartość oznacza brak pauzy lub starszy gateway. Format wiadomości workera
@@ -975,6 +979,38 @@ rozpoznaje się po `error.cause.code`, np. `DEPTH_ZERO_SELF_SIGNED_CERT`.
 Klient grpc-js na Node 26 łączący się po IP wymaga `grpc.ssl_target_name_override`
 z nazwą certyfikatu. Peer Node w testach jest bundlowany przez
 `Bun.build({ target: "node" })`, ponieważ wygenerowane TS zawiera enumy wymagające transformacji.
+
+## Host puli Docker
+
+Worker zgłasza `docker_pool_host_v1` w `Hello`. Flaga oznacza obsługę protokołu.
+Gateway wybiera stałego workera właściciela z tą flagą i sprawdza dostęp do
+Dockera osobnym poleceniem `probe`. Starszy worker nie dostaje tych poleceń.
+
+Gateway wysyła `Command.docker_pool` (242) przez bieżące połączenie.
+Worker sprawdza parametry obrazu, limity CPU, pamięci i czasu życia, adres
+HTTPS gatewaya i opcjonalny odcisk certyfikatu. Przyjmuje tylko wymienione
+operacje. Argumenty CLI i polecenia wewnątrz kontenera ustala sterownik.
+Odpowiedź trafia do `CommandResult.docker_pool` (245).
+
+| `action` | `resource` | `DockerPoolResult.value` po sukcesie |
+|---|---|---|
+| `probe` | puste | Potwierdzenie dostępu do silnika i lokalnego obrazu dla Linuksa |
+| `identity` | puste | SHA-256 identyfikatora silnika Docker |
+| `create` | UUID zadania | Nazwa kontenera `canopy-pool-<UUID>` |
+| `inspect` | Nazwa kontenera lub UUID zadania | `running`, `stopped`, `missing` lub `pending` |
+| `enroll`, `setup`, `start`, `stop` | Nazwa kontenera | Pusty ciąg |
+| `destroy` | Nazwa kontenera lub UUID zadania | Pusty ciąg |
+
+Gdy gateway utraci wynik `create`, UUID wystarcza do sprawdzenia i usunięcia
+kontenera. Przy podanym `expected_engine` sterownik przed operacją na zasobie
+porównuje skrót identyfikatora silnika z oczekiwanym. Zmiana silnika kończy
+operację błędem, także przy sprawdzaniu, czy kontener nadal istnieje.
+
+Tylko `enroll` przyjmuje jednorazowy `token`. Sterownik przekazuje go przez
+stdin. Worker zwraca ustalone komunikaty błędów bez wyjścia procesu. Wywołania
+CLI mają limity czasu i mogą działać równolegle. Polecenia i odpowiedzi omijają
+outbox gatewaya oraz dziennik workera. Po zerwaniu połączenia WorkerLink nie
+odtwarza ich na nowym łączu. [Konfiguracja puli](worker-pool-drivers.md#docker)
 
 ## Cykl życia połączenia
 

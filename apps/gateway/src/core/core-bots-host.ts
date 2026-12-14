@@ -23,6 +23,7 @@ import { coreRedeliver } from "./redeliver.ts";
 import { authorizeBotThreadCall, triggerListableSchedules, triggerThreadReads } from "./bot-thread-audience.ts";
 import { authorizeBotProjectCall, currentBotProjectIds } from "./bot-project-access.ts";
 import { conversationFiles } from "./bot-files.ts";
+import { botPoolOrigin } from "../bots/task-pools.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
 import { coreArchiveThread } from "./core-threads.ts";
 import { coreValidateWorkspaceDirectory, planWorkspaceCreation, planWorkspaceUpdate } from "./core-projects.ts";
@@ -119,6 +120,12 @@ export function coreBotPlatformHost(
       coreArchiveThread(core, threadId, archived, reason, authorize),
     inheritedWorkspace: (request, userId, sourceId) => core.worktrees.inheritedWorkspace(request, userId, sourceId),
     overview: () => core.overview(),
+    automationPools: async (turn) => {
+      if (turn.conversation_id || turn.handoff_configuration || turn.exchange_id) return [];
+      const pools = await core.workerPools.automationPools({ kind: "bot", id: turn.bot_id });
+
+      return pools.length && (await core[coreState].actions.run(botPoolOrigin(options.userId, turn))) ? pools : [];
+    },
     listProviderInstances: () => core.listProviderInstances(),
     setInstanceWorker: (request) => core.setInstanceWorker(request),
     setInstanceModels: (request) => core.setInstanceModels(request),

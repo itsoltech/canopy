@@ -304,6 +304,7 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string, pendingOnly = fals
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
               CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
                 WHEN 'answer_interaction' THEN 'Proposed answer' WHEN 'set_canopy_preference' THEN 'Effect'
+                WHEN 'start_thread' THEN CASE WHEN c.arguments->>'pool_id' IS NOT NULL THEN 'Temporary worker' END
                 WHEN 'archive_threads' THEN 'Threads' WHEN 'create_bot_group' THEN 'Members' END END AS prompt_field,
               t.routine_title, rk.kind AS routine_kind,
               CASE WHEN a.kind = 'question' THEN c.arguments -> 'options' END AS options,

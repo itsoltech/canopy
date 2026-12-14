@@ -191,7 +191,7 @@ export async function fileTransferOutput(
   if (command.kind.case === "workspaceCopy") {
     const action = command.kind.value.action;
 
-    if (action.case === "scan") ctx.ops.checkCwd(action.value.rootPath);
+    if (action.case === "scan" || action.case === "poolSnapshot") ctx.ops.checkCwd(action.value.rootPath);
 
     return { workspaceCopy: await copies.execute(command.kind.value) };
   }

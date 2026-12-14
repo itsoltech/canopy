@@ -1,3 +1,4 @@
+import { poolWorkerIds } from "../store/worker-pool-config.ts";
 import { runDatabase } from "../database-runner.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow, rowLock } from "../store/storage-sql.ts";
@@ -18,6 +19,14 @@ export function documents(sql: SqlClient.SqlClient, owner: string) {
   );
 }
 
+/** Pool workers never take part in the owner’s agent environment, even with an explicit worker id. */
+export function acceptsEnvironment(owner: string, workerId: string) {
+  return SqlClient.SqlClient.use(
+    (sql) => sql`SELECT id FROM workers WHERE id=${workerId} AND owner_user_id=${owner}
+    AND revoked_at IS NULL AND archived_at IS NULL AND id NOT IN (${poolWorkerIds(sql)})`,
+  ).pipe(Effect.map((rows) => rows.length > 0));
+}
+
 export function workers(sql: SqlClient.SqlClient, owner: string) {
   return sql<{
     id: string;
@@ -31,7 +40,8 @@ export function workers(sql: SqlClient.SqlClient, owner: string) {
     report_id: string | null;
   }>`SELECT w.id, w.name, e.automatic_tags, e.manual_tags, e.supported, e.skills_supported, e.plugins_supported, e.report, CAST(e.reported_at AS TEXT) AS report_id
      FROM workers w LEFT JOIN worker_environments e ON e.worker_id = w.id
-     WHERE w.owner_user_id = ${owner} AND w.archived_at IS NULL AND w.revoked_at IS NULL ORDER BY w.name, w.id`.pipe(
+     WHERE w.owner_user_id = ${owner} AND w.archived_at IS NULL AND w.revoked_at IS NULL
+       AND w.id NOT IN (${poolWorkerIds(sql)}) ORDER BY w.name, w.id`.pipe(
     Effect.map(jsonRows(sql, "report", "automatic_tags", "manual_tags")),
     Effect.map((rows) =>
       rows.map((w) =>

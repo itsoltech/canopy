@@ -127,6 +127,7 @@ export interface BotPlatformHost {
 
   // The owner's UI operations.
   overview(): Promise<ui.GetOverviewResponse>;
+  automationPools(turn: BotTurn): Promise<ui.WorkerPool[]>;
   listProviderInstances(): Promise<ui.ProviderInstance[]>;
   setInstanceWorker(request: ui.SetInstanceWorkerRequest): Promise<ui.ProviderInstance>;
   setInstanceModels(request: ui.SetInstanceModelsRequest): Promise<ui.ProviderInstance>;

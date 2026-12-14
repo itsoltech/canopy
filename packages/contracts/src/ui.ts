@@ -42,3 +42,5 @@ export * from "./gen/canopy/ui/v1/project_agent_roles_pb.ts";
 export * from "./gen/canopy/ui/v1/domain_services_pb.ts";
 
 export { DOMAIN_SERVICES, gatewayMethodOf, type DomainService } from "./ui-services.ts";
+
+export * from "./gen/canopy/ui/v1/worker_pools_pb.ts";

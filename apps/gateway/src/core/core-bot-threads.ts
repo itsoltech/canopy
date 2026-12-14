@@ -20,6 +20,9 @@ import { conversationFiles, copyConversationFiles, forwardedNotice } from "./bot
 import { forwardingIds } from "../bots/forwarding.ts";
 import { planBotThreadCreation } from "./create-thread.ts";
 import { threadInAudience } from "../bots/store-thread-audience.ts";
+import { requireTaskPool } from "../task-pools.ts";
+import { requiredString } from "../bots/json.ts";
+import { allocateTaskWorkspace } from "./task-pool-placement.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 
 export interface CoreBotThreadsMethods {
@@ -56,7 +59,7 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
   async startBotThread(this: GatewayCore, turn: BotTurn, call: StoredCall, request: ui.CreateThreadRequest) {
     const { actions, options } = this[coreState];
 
-    const plan = async () => {
+    const plan = async (input: ui.CreateThreadRequest) => {
       const source = request.forkThreadId || request.parentThreadId;
       let memoryAudience = await botThreadAudience(this, turn);
 
@@ -77,7 +80,7 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
       const creation = await planBotThreadCreation(
         this,
         create(ui.CreateThreadRequestSchema, {
-          ...request,
+          ...input,
           clientRequestId: call.id,
           initialAttachmentIds: [],
           initialMessage: delegationPrompt(turn, request.initialMessage),
@@ -87,7 +90,7 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
         () => copyConversationFiles(this, turn, call),
       );
 
-      return { ...creation, memoryAudience };
+      return { ...creation, memoryAudience, input };
     };
 
     return actions.workerAction(
@@ -99,12 +102,25 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
 
         if (ids.length) await conversationFiles(this, turn, ids);
 
-        return plan();
+        if (call.tool.name === "start_thread" && call.arguments["pool_id"] !== undefined) {
+          const allocate = await planBotPool(this, turn, call, request);
+
+          return async () => plan(await allocate());
+        }
+
+        const prepared = await plan(request);
+
+        return async () => prepared;
       },
-      (admitted, commit) =>
-        admitted.prepare((start) =>
+      async (prepare, commit) => {
+        const admitted = await prepare();
+
+        return admitted.prepare((start) =>
           commit(async () => {
-            const current = await plan();
+            if (call.tool.name === "start_thread" && call.arguments["pool_id"] !== undefined)
+              await this.workerPools.verifyTask(call.id, admitted.workerId, { kind: "bot", id: turn.bot_id });
+
+            const current = await plan(admitted.input);
 
             if (
               current.memoryAudience !== admitted.memoryAudience ||
@@ -124,7 +140,8 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
               ...(request.forkThreadId && { thread: toJson(ui.ThreadSchema, thread) }),
             };
           }),
-        ),
+        );
+      },
     );
   },
 
@@ -232,3 +249,44 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
     });
   },
 };
+
+async function planBotPool(core: GatewayCore, turn: BotTurn, call: StoredCall, request: ui.CreateThreadRequest) {
+  const actor = { kind: "bot" as const, id: turn.bot_id };
+  const poolId = requiredString(call.arguments, "pool_id", 200);
+  const pool = requireTaskPool(await core.workerPools.automationPools(actor), request.projectId, poolId);
+  const { workspace, project } = await core.worktrees.ownWorkspace(request.workspaceId);
+
+  if (
+    project.id !== request.projectId ||
+    project.archivedAt ||
+    project.kind !== "project" ||
+    request.projectId !== call.arguments["project_id"] ||
+    request.workspaceId !== call.arguments["workspace_id"] ||
+    pool.provider !== call.arguments["provider"] ||
+    pool.provider_instance !== call.arguments["provider_instance"]
+  )
+    throw new InvalidError("The pool or source project changed. Choose a placement again.");
+
+  return async () => {
+    const { placement, model } = await allocateTaskWorkspace(core, pool, workspace, call.id, {
+      ...actor,
+      ...(call.tool.poolGrant?.branch && { branch: call.tool.poolGrant.branch }),
+      recheck: async () => {
+        const { actions, options } = core[coreState];
+
+        const receipt = await actions.transaction(() =>
+          actions.run(BotStore.use((store) => store.admitWorkerAction(turn, call, options.userId))),
+        );
+
+        if (receipt) throw new InvalidError("This worker request already finished.");
+      },
+    });
+
+    return create(ui.CreateThreadRequestSchema, {
+      ...request,
+      workspaceId: placement.workspace.id,
+      workspaceMode: ui.WorkspaceMode.CHECKOUT,
+      model,
+    });
+  };
+}
