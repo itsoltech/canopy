@@ -1,5 +1,12 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-14, kod źródłowy). W webie i Desktopie, gdy Codex przekazuje
+zadanie z [rozmowy głosowej](ui-api.md#tryb-głosowy) do wątku, oś pomija
+techniczny wpis `<realtime_delegation>` i komunikat o zakończeniu pracy w tle.
+Jeśli sąsiednia transkrypcja użytkownika odpowiada treści `<input>`, widok
+pokazuje ją raz, przed pracą agenta. Zachowuje identyfikator wypowiedzi
+do cytowania. Zasada dotyczy także wcześniej zapisanych rozmów.
+
 Status (2026-12-06, kod źródłowy). W aplikacji na iOS i Androida przesunięcie
 wątku w lewo odsłania godziny widocznych wiadomości do chwili puszczenia palca.
 W przeglądarce bez najeżdżania kursorem data i godzina są widoczne pod wiadomością.
