@@ -3,7 +3,7 @@ import type { VoiceConnection } from "@discordjs/voice";
 import { Schema } from "effect";
 import { publicIpv4 } from "../network/public-ipv4.ts";
 import type { AudioOptions, DiscordAudio } from "./voice-media-audio.ts";
-import { voiceDispatch } from "./voice-media-signalling.ts";
+import { voiceDispatch, type EndpointFailure } from "./voice-media-signalling.ts";
 
 interface VoicePayload {
   op: number;
@@ -210,12 +210,12 @@ export function startDiscordMedia(options: MediaOptions) {
     connection = undefined;
   }
 
-  function fail(value: MediaStage = current) {
+  function fail(value: MediaStage = current, reason?: EndpointFailure) {
     if (stopped) return;
     stop();
 
     if (!signal.aborted) {
-      log?.(`failed=${value}`);
+      log?.(reason ? `failed=${value} reason=${reason}` : `failed=${value}`);
       options.failed(messages[value]);
     }
   }
