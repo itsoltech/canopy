@@ -1,5 +1,6 @@
 import { Provider, type CodexVoiceCommand, type ThreadSpec } from "@canopy/contracts";
 import { codexVoice } from "@canopy/domain/codex-voices";
+import { DiscordVoice } from "../bots/discord-voice.ts";
 import type { GatewayLink } from "../gateway-link/index.ts";
 import type { HostContext } from "./host-context.ts";
 import { CommandError } from "./host-types.ts";
@@ -13,10 +14,16 @@ interface Session {
   botId: string;
   claimed: boolean;
   lease: Timer;
+  discord?: DiscordVoice;
 }
 
 export class HostVoice {
   readonly #sessions = new Map<string, Session>();
+  readonly #pending = new Set<Promise<void>>();
+
+  async drain() {
+    await Promise.allSettled(this.#pending);
+  }
 
   close() {
     for (const { call } of this.#sessions.values()) call.close();
@@ -25,7 +32,7 @@ export class HostVoice {
   bot(sessionId: string, botId: string) {
     const session = this.#sessions.get(sessionId);
 
-    if (!session || session.claimed || !botId || session.botId !== botId)
+    if (!session || session.discord || session.claimed || !botId || session.botId !== botId)
       throw new CommandError("VOICE_UNAVAILABLE", "The voice call has ended.", true);
     session.claimed = true;
 
@@ -45,7 +52,15 @@ export class HostVoice {
       return;
     }
 
-    if (action !== "start" || existing) return;
+    if (action === "discord_context") {
+      if (existing?.discord && (!botId || existing.botId === botId)) existing.discord.update(command.discordContext);
+
+      return;
+    }
+
+    const discord = action === "discord_start";
+
+    if ((!discord && action !== "start") || existing) return;
 
     const send = (state: string, answer = "", voice = "", detail = "") => {
       if (ctx.state.link !== link) return;
@@ -60,6 +75,7 @@ export class HostVoice {
     const target = thread?.threadId || botId;
 
     if (
+      (discord && (thread || !sessionId)) ||
       !target ||
       !sdp ||
       ctx.state.closing ||
@@ -77,10 +93,21 @@ export class HostVoice {
 
     const call = new VoiceCall(sessionId, sdp, send, release, codexVoice(command.voice));
     const lease = setTimeout(() => call.close(true), 15000);
-    this.#sessions.set(sessionId, { call, target, botId, claimed: false, lease });
+    const channel = discord ? new DiscordVoice() : undefined;
+    this.#sessions.set(sessionId, { call, target, botId, claimed: false, lease, ...(channel && { discord: channel }) });
     send("connecting");
 
-    if (thread)
+    if (channel) {
+      channel.update(command.discordContext);
+
+      const pending = channel.run(ctx, command, call).then(
+        () => call.close(),
+        () => call.close(true),
+      );
+
+      this.#pending.add(pending);
+      void pending.finally(() => this.#pending.delete(pending));
+    } else if (thread)
       void this.#thread(ctx, thread, call).then(
         () => call.close(),
         () => call.close(true),

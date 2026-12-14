@@ -9,7 +9,7 @@
  * is embedded per target together with its libvips and extracted on first use to a cache
  * directory (CANOPY_NATIVE_DIR, else the user cache dir), keeping sharp's relative layout so its rpath still
  * finds libvips. Other targets' sharp packages come from the npm registry, checked against their integrity.
- * The macOS gateway also embeds a pinned SQLite library compatible with its schema.
+ * The gateway embeds the target's DAVE addon and, on macOS, a pinned SQLite library compatible with its schema.
  * The worker launches agent CLIs installed on its machine.
  *
  * `--web DIR` (a `scripts/build-web.ts` output of the same version) embeds the web into the gateway as one
@@ -23,6 +23,7 @@ import { parseArgs } from "node:util";
 import { currentVersion } from "./version.ts";
 import {
   bunNotices,
+  installedNotice,
   licenseAsset,
   mergeNotices,
   noticesText,
@@ -149,6 +150,32 @@ async function npmPackage(name: string, version: string): Promise<string> {
   rmSync(join(directory, "package.tgz"));
 
   return join(directory, "package");
+}
+
+/** Bun embeds a static .node import in a binary and copies it next to the desktop sidecar. */
+export async function discordVoiceBundle(target: string) {
+  const platform = target.replace("windows", "win32");
+  const suffix = platform.startsWith("linux-") ? "-gnu" : platform.startsWith("win32-") ? "-msvc" : "";
+  const davey = installedNotice("apps/gateway", "@snazzah/davey");
+  const name = `@snazzah/davey-${platform}${suffix}`;
+  const directory = await npmPackage(name, davey.version);
+  const native = packageNotice(directory);
+  const addon = join(directory, `davey.${platform}${suffix}.node`);
+
+  if (native?.name !== name || native.version !== davey.version || !existsSync(addon))
+    throw new Error(`Missing DAVE addon: ${name}@${davey.version}`);
+
+  const plugin: Bun.BunPlugin = {
+    name: "canopy-discord-voice",
+    setup(builder) {
+      // Bypass the loader that probes every platform's optional package on the build host.
+      builder.onResolve({ filter: /^@snazzah\/davey$/ }, () => ({ path: addon }));
+      // prism-media probes this optional package. Voice uses Opus packets directly.
+      builder.onResolve({ filter: /^ffmpeg-static$/ }, ({ path }) => ({ path, external: true }));
+    },
+  };
+
+  return { plugin, notices: [davey, native] };
 }
 
 /** Files of sharp's native build for a target, as [path relative to the extraction root, absolute source]. */
@@ -294,11 +321,10 @@ export async function compile(
   const { files, notices } = await sharpFiles(target);
   const native = sharpLoader(files);
   const sqliteReady = process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0";
+  const gateway = resolve(entry) === join(root, APPS.gateway);
+  const voice = gateway ? await discordVoiceBundle(target) : undefined;
 
-  const sqlite =
-    sqliteReady && resolve(entry) === join(root, APPS.gateway) && isMacSqliteTarget(target)
-      ? await buildMacSqlite(target)
-      : undefined;
+  const sqlite = sqliteReady && gateway && isMacSqliteTarget(target) ? await buildMacSqlite(target) : undefined;
 
   const build = await Bun.build({
     entrypoints: [
@@ -317,7 +343,8 @@ export async function compile(
     compile: { target: `bun-${target}`, outfile },
     plugins: [
       noAgentClis,
-      ...(resolve(entry) === join(root, APPS.gateway) ? [await sqliteReadWorkerPlugin(target)] : []),
+      ...(gateway ? [await sqliteReadWorkerPlugin(target)] : []),
+      ...(voice ? [voice.plugin] : []),
       ...(sqlite ? [macSqlitePlugin({ kind: "embedded", path: sqlite })] : []),
       ...(web ? [embeddedWebPlugin(web)] : []),
       {
@@ -364,6 +391,7 @@ export async function compile(
   const licenses = mergeNotices(
     [bunRuntimeNotice()],
     notices,
+    voice?.notices ?? [],
     sqlite ? [sqliteNotice] : [],
     bunNotices(build),
     web?.notices ?? [],

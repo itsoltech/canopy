@@ -1,5 +1,7 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-14, kod źródłowy). W [rozmowie na Discordzie](bots.md#kanał-głosowy-discorda) klientem WebRTC jest gateway. Worker uruchamia izolowaną sesję Realtime V3 i przekazuje zmiany uczestników oraz mówców przez `thread/realtime/appendText`. Wymagany jest Codex CLI od 0.177.4.
+
 Status (2026-12-12, kod źródłowy). Worker zwalnia treść wejścia ze wzmiankami
 po zapisaniu końcowego echa w dzienniku lub po jednoznacznej odmowie RPC.
 
@@ -315,6 +317,13 @@ Odzyskiwanie nie zgaduje tego pola z bieżących ustawień; brakujące dane moż
 uzupełnić tylko trwały zapis pierwotnej tury.
 
 ## Rozmowy głosowe
+
+Poniższy przebieg dotyczy wątków i prywatnych rozmów. Dla Discorda obowiązują
+[odrębne zasady izolacji](bots-harness.md#rozmowa-głosowa) i
+[sygnalizacji](protocol.md#połączenia-głosowe-codexa). Worker wyłącza
+`flushTranscriptTailOnSessionEnd`. Zmiany kontekstu wysyła po odpowiedzi SDP
+jako `session.context.append` przez CLI. Oczekując na wysłanie, przechowuje tylko
+ostatnią aktualizację. Dane uczestników nie uprawniają do wywołania narzędzi.
 
 [Przewodnik po app-serverze](https://developers.openai.com/codex/app-server/) opisuje sesje i tury.
 Rozmowa korzysta z eksperymentalnego [protokołu Realtime](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server-protocol/src/protocol/v2/realtime.rs)

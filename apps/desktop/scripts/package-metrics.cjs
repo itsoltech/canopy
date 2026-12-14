@@ -74,7 +74,8 @@ function packageMetrics(application, resources, target) {
       sizes.set(entry.size, same);
     }
 
-    const sidecarBudgetMiB = path === "runtime/canopy-gateway.js" ? 8.5 : 8;
+    // The gateway includes WebRTC and the Opus WebAssembly module for Discord voice.
+    const sidecarBudgetMiB = path === "runtime/canopy-gateway.js" ? 10 : 8;
 
     if (bucket === "sidecars" && entry.size > sidecarBudgetMiB * MiB)
       throw new Error(`Sidecar ${path} is ${entry.size} bytes; budget ${sidecarBudgetMiB} MiB on ${target}`);

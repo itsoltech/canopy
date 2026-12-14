@@ -7,7 +7,7 @@ import {
   type ui,
 } from "@canopy/contracts";
 import { codexVoice } from "@canopy/domain/codex-voices";
-import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { CODEX_VOICE_CAPABILITY, DISCORD_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
@@ -16,11 +16,14 @@ import type { WorkerConnection } from "../worker-link/index.ts";
 import { AGENT_WORKER_ID } from "./agent-tools-validation.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
+import { DiscordCall, sameDiscordTarget, type DiscordTarget } from "../messengers/index.ts";
+import { discordDestination, discordRequestValid } from "./discord-voice.ts";
 import type { GatewayCore } from "./core.ts";
 
 interface Destination {
   workerId: string;
   thread?: ThreadSpec;
+  discord?: DiscordTarget;
 }
 
 const unavailable = "Voice mode is unavailable. Check the Codex account and worker connection.";
@@ -46,7 +49,11 @@ export class CodexVoice {
 
   constructor(readonly core: GatewayCore) {}
 
-  async #destination({ threadId, botId }: ui.WatchCodexVoiceRequest): Promise<Destination> {
+  async #destination(request: ui.WatchCodexVoiceRequest): Promise<Destination> {
+    const { threadId, botId } = request;
+
+    if (request.discordRouteId) return discordDestination(this.core, request);
+
     if (botId) return { workerId: await this.core.bots.voiceWorker(botId) };
     const { userId } = this.core[coreState].options;
 
@@ -79,7 +86,13 @@ export class CodexVoice {
     const { botId, threadId, sdp, voice } = request;
     const key = threadId || botId;
 
-    if (Boolean(botId) === Boolean(threadId) || !AGENT_WORKER_ID.test(key) || !validOffer(sdp))
+    const discord = request.discordRouteId || request.discordOwnerId || request.discordChannelId;
+
+    if (
+      Boolean(botId) === Boolean(threadId) ||
+      !AGENT_WORKER_ID.test(key) ||
+      (discord ? !discordRequestValid(request) : !validOffer(sdp))
+    )
       throw new ConnectError("Invalid voice request", Code.InvalidArgument);
 
     if (voice && !codexVoice(voice)) {
@@ -91,12 +104,31 @@ export class CodexVoice {
       return;
     }
 
-    const destination = await this.#destination(request);
+    let destination: Destination;
+
+    try {
+      destination = await this.#destination(request);
+    } catch (error) {
+      if (!discord) throw error;
+      yield create(CodexVoiceEventSchema, {
+        state: "error",
+        detail:
+          error instanceof ConnectError && error.code === Code.PermissionDenied
+            ? "Choose a saved Discord channel and an allowed author."
+            : "Check the Discord connection and the bot’s Codex voice settings.",
+      });
+
+      return;
+    }
+
     const worker = this.core.link.connections.get(destination.workerId);
 
     if (signal.aborted) return;
 
-    if (!worker?.isOpen || !worker.hello.capabilities.includes(CODEX_VOICE_CAPABILITY)) {
+    if (
+      !worker?.isOpen ||
+      !worker.hello.capabilities.includes(discord ? DISCORD_VOICE_CAPABILITY : CODEX_VOICE_CAPABILITY)
+    ) {
       yield create(CodexVoiceEventSchema, {
         state: "error",
         detail: "Connect a worker that supports Codex voice mode.",
@@ -155,6 +187,27 @@ export class CodexVoice {
     let connecting = true;
     let answered = false;
     const deadline = setTimeout(() => fail("Codex took too long to connect. Try again."), 45000);
+
+    const discord =
+      destination.discord &&
+      new DiscordCall(destination.discord, request, {
+        signal: lifetime.signal,
+        fail,
+        ready: () => {
+          clearTimeout(deadline);
+          emit("ready");
+        },
+        context: (discordContext) => {
+          if (lifetime.signal.aborted) return;
+
+          try {
+            worker.send({ case: "codexVoice", value: { sessionId, action: "discord_context", discordContext } });
+          } catch {
+            fail();
+          }
+        },
+      });
+
     worker.voiceWatches.set(sessionId, (event) => {
       if (!event) return fail();
 
@@ -175,12 +228,14 @@ export class CodexVoice {
         connecting = false;
         emit("connecting");
 
-        if (request.botId)
+        if (request.botId && !discord)
           void this.core.bots
             .startVoice(request.botId, worker.workerId, sessionId, lifetime.signal)
             .catch(() => fail("Couldn’t start a voice call. Wait for the bot to finish and try again."));
       } else if (!connecting && !answered && event.state === "answer" && event.sdp && event.sdp.length <= 65536) {
         answered = true;
+
+        if (discord) return discord.answer(event.sdp);
         clearTimeout(deadline);
         emit("answer", "", event.sdp, event.voice === request.voice ? request.voice : "");
       }
@@ -198,6 +253,7 @@ export class CodexVoice {
 
         if (
           this.core.link.connections.get(current.workerId) !== worker ||
+          (destination.discord && !sameDiscordTarget(destination.discord, current.discord)) ||
           (destination.thread && !sameThread(destination.thread, current.thread))
         )
           return fail();
@@ -215,17 +271,17 @@ export class CodexVoice {
     signal.addEventListener("abort", stop, { once: true });
 
     try {
-      worker.send({
-        case: "codexVoice",
-        value: {
-          sessionId,
-          action: "start",
-          sdp: request.sdp,
-          voice: request.voice,
-          botId: request.botId,
-          thread: destination.thread,
-        },
-      });
+      const start = discord
+        ? await discord.offer().catch(() => fail())
+        : {
+            action: "start",
+            sdp: request.sdp,
+            voice: request.voice,
+            thread: destination.thread,
+          };
+
+      if (start && !lifetime.signal.aborted)
+        worker.send({ case: "codexVoice", value: { sessionId, botId: request.botId, ...start } });
       yield* events;
     } finally {
       signal.removeEventListener("abort", stop);

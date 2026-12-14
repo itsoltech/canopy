@@ -1,4 +1,4 @@
-import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { CODEX_VOICE_CAPABILITY, DISCORD_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Invalid } from "../store/errors.ts";
 import { operationHistoryKey } from "../bots/operation-history.ts";
 import { BotHistoryChanged } from "../bots/harness-admission.ts";
@@ -53,7 +53,11 @@ export async function workerJournalWelcome(core: GatewayCore, workerId: string, 
   };
 }
 
-async function pickBotWorker(core: GatewayCore, config: ModelInput["configuration"], voice: boolean): Promise<string> {
+async function pickBotWorker(
+  core: GatewayCore,
+  config: ModelInput["configuration"],
+  voice: false | "private" | "discord",
+): Promise<string> {
   const workers = await coreWorkers(core);
 
   const candidates = workers.filter((w) => {
@@ -65,6 +69,7 @@ async function pickBotWorker(core: GatewayCore, config: ModelInput["configuratio
       ((config.workerId && w.id !== config.workerId) ||
         !link?.isOpen ||
         !capabilities.includes(CODEX_VOICE_CAPABILITY) ||
+        (voice === "discord" && !capabilities.includes(DISCORD_VOICE_CAPABILITY)) ||
         !capabilities.includes("bot_web_v1") ||
         !capabilities.includes("bot_workspace_v1"))
     )
@@ -75,7 +80,13 @@ async function pickBotWorker(core: GatewayCore, config: ModelInput["configuratio
       capabilities.includes("bot_harness_v1") &&
       supportsServiceTier(capabilities, config.serviceTier) &&
       w.providerInstances.some(
-        (i) => i.harness === config.provider && i.id === config.providerInstance && i.enabled && i.available,
+        (i) =>
+          i.harness === config.provider &&
+          i.id === config.providerInstance &&
+          i.enabled &&
+          i.available &&
+          (voice !== "discord" ||
+            (!!config.model && !!i.status?.version && Bun.semver.satisfies(i.status.version, ">=0.177.4"))),
       )
     );
   });
@@ -90,8 +101,8 @@ async function pickBotWorker(core: GatewayCore, config: ModelInput["configuratio
   return candidates[0]?.id || "";
 }
 
-export async function voiceBotWorker(core: GatewayCore, config: ModelInput["configuration"]) {
-  const workerId = await pickBotWorker(core, config, true);
+export async function voiceBotWorker(core: GatewayCore, config: ModelInput["configuration"], discord: boolean) {
+  const workerId = await pickBotWorker(core, config, discord ? "discord" : "private");
 
   if (!workerId) throw new Invalid("Connect a worker that supports Codex voice mode.");
 

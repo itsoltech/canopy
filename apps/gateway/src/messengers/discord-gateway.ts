@@ -12,8 +12,8 @@ import { MessengerError } from "./messenger-error.ts";
 import type { MessengerRunOptions } from "./provider.ts";
 import type { SlackWebSocket } from "./slack-http.ts";
 
-/** Guilds, guild messages, direct messages and message content. */
-const intents = (1 << 0) | (1 << 9) | (1 << 12) | (1 << 15);
+/** Guilds, voice states, guild messages, direct messages and message content. */
+const intents = (1 << 0) | (1 << 7) | (1 << 9) | (1 << 12) | (1 << 15);
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 /** Dispatch events received but not yet ingested on one connection. */
@@ -203,7 +203,10 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
     const aborted = () => finish();
 
     const send = (op: number, d: Schema.Json) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op, d }));
+      if (socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ op, d }));
+
+      return true;
     };
 
     const heartbeat = heartbeats(
@@ -216,6 +219,7 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       settled = true;
       clearTimeout(handshake);
       heartbeat.stop();
+      options.discordPresence?.disconnect();
       options.signal.removeEventListener("abort", aborted);
       socket.onmessage = null;
       socket.onclose = null;
@@ -263,7 +267,14 @@ export function discordGateway(options: DiscordGatewayOptions): Promise<void> {
       else if (frame.op === 9) {
         if (frame.d !== true) state.session = undefined;
         finish(discordError("retryable", "invalid_session", 2000));
-      } else if (frame.op === 0 && frame.t) enqueue(frame.t, frame.d, frame.s ?? null);
+      } else if (frame.op === 0 && frame.t) {
+        if (frame.t === "READY") {
+          if (decodeReady(frame.d)?.user.id === options.botUserId) options.discordPresence?.connected(send, false);
+        } else if (frame.t === "RESUMED") options.discordPresence?.connected(send, true);
+        else options.discordPresence?.dispatch(frame.t, frame.d ?? null);
+        // Keep the ephemeral voice server token out of the text processing queue.
+        enqueue(frame.t, frame.t === "VOICE_SERVER_UPDATE" ? undefined : frame.d, frame.s ?? null);
+      }
     }
 
     function enqueue(type: string, data: Schema.Json | undefined, seq: number | null) {

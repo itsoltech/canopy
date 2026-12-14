@@ -1,9 +1,8 @@
-import { create, fromJsonString } from "@bufbuild/protobuf";
-import { CodexVoiceEventSchema, ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { ui } from "@canopy/contracts";
 import type { CodexVoice } from "@canopy/domain/codex-voices";
 import { VoiceMeter } from "./voice-meter.ts";
-import { encode } from "#lib/shared/wire.ts";
-import { readServerEvents } from "#lib/shared/server-events.ts";
+import { watchCodexVoice } from "./voice-stream.ts";
 
 export type VoiceTarget = { threadId: string; botId?: never } | { botId: string; threadId?: never };
 
@@ -171,30 +170,13 @@ export class VoiceCall {
   }
 
   async #signalOffer(target: VoiceTarget, sdp: string, answer: (sdp: string) => void) {
-    const signal = this.#signal;
-
     const request = create(ui.WatchCodexVoiceRequestSchema, { ...target, sdp, voice: this.voice ?? "" });
 
-    const response = await fetch("/api/voice", {
-      method: "POST",
-      headers: { accept: "text/event-stream", "content-type": "application/json" },
-      body: JSON.stringify(encode(ui.WatchCodexVoiceRequestSchema, request)),
-      signal,
-    });
-
-    if (!response.ok || !response.body) return this.end(connectionFailed);
-
-    await readServerEvents(response.body, signal, {
-      maxEventBytes: 256 * 1024,
-      interrupted,
-      onmessage: (data) => {
-        const event = fromJsonString(CodexVoiceEventSchema, data, { ignoreUnknownFields: true });
-
-        if (event.state === "heartbeat" && this.#connected) this.#watchConnection();
-        else if (event.state === "error") this.end(event.detail || connectionFailed);
-        else if (event.state === "closed") this.end(event.detail || undefined);
-        else if (event.state === "answer") answer(event.sdp);
-      },
+    await watchCodexVoice(request, this.#signal, (event) => {
+      if (event.state === "heartbeat" && this.#connected) this.#watchConnection();
+      else if (event.state === "error") this.end(event.detail || connectionFailed);
+      else if (event.state === "closed") this.end(event.detail || undefined);
+      else if (event.state === "answer") answer(event.sdp);
     });
   }
 }

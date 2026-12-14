@@ -78,6 +78,10 @@ export interface CodexMethods {
   "account/read": { params: v2.GetAccountParams; result: v2.GetAccountResponse };
   "thread/read": { params: v2.ThreadReadParams; result: v2.ThreadReadResponse };
   "thread/realtime/start": { params: v2.ThreadRealtimeStartParams; result: v2.ThreadRealtimeStartResponse };
+  "thread/realtime/appendText": {
+    params: v2.ThreadRealtimeAppendTextParams;
+    result: v2.ThreadRealtimeAppendTextResponse;
+  };
   "thread/realtime/stop": { params: v2.ThreadRealtimeStopParams; result: v2.ThreadRealtimeStopResponse };
   "thread/start": { params: v2.ThreadStartParams; result: v2.ThreadStartResponse };
   "thread/resume": { params: v2.ThreadResumeParams; result: v2.ThreadResumeResponse };
@@ -123,6 +127,7 @@ export interface CodexAppServerOptions {
   readonly launch: CodexAppServerLaunch;
   readonly onServerRequest: ServerRequestHandler;
   readonly processKind?: "probe";
+  readonly cwd?: string;
   readonly clientName?: string;
   readonly clientVersion: string;
 }
@@ -202,6 +207,7 @@ export class CodexAppServer extends Context.Service<
                 (argv) =>
                   Bun.spawn([...argv], {
                     env: options.launch.env,
+                    ...(options.cwd && { cwd: options.cwd }),
                     detached: !options.processKind && process.platform !== "win32",
                     windowsVerbatimArguments: command.windowsVerbatimArguments,
                     stdin: "pipe",
