@@ -1,5 +1,9 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-14, kod źródłowy). Utrata wzorców maskowania po użyciu
+pliku sekretu nie blokuje kolejnej wiadomości ani nie zmienia sesji Codexa.
+Nowy przydział nadal wymaga gotowego filtra. [Wznowienie i ograniczenia ochrony historii](codex-adapter.md#sekrety-projektu)
+
 Status (2026-12-14, kod źródłowy). Wątki główne i subagenci Canopy mogą
 korzystać z plików sekretów projektu także przy natywnym logowaniu do Codexa
 na Linuksie i macOS. [Wymagania adaptera](codex-adapter.md#sekrety-projektu)

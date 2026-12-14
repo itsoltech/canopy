@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -17,6 +18,7 @@ import type { JsonObject } from "@canopy/domain";
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, Schema } from "effect";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Journal } from "../../journal/index.ts";
 import { bindProjectSecretFilter, projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -28,6 +30,25 @@ import { CodexThreads } from "./threads.ts";
 const temp = tempDirs();
 const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
+
+// Windows can keep a Codex home busy briefly after shutdown. Wait for each
+// home here so all four don't share Bun's shorter afterAll timeout.
+async function removeWindowsFixture(dir: string) {
+  if (!windows) return;
+  const deadline = performance.now() + 10_000;
+
+  for (;;) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+
+      return;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EBUSY") || performance.now() >= deadline)
+        throw error;
+      await Bun.sleep(200);
+    }
+  }
+}
 
 if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
   throw new Error("Set CANOPY_LIVE_CODEX_BIN to the verified Codex executable.");
@@ -133,7 +154,7 @@ function windowsToolSteps(mode: "classic" | "code", path: string) {
 function mockModel(
   steps: ReturnType<typeof toolSteps>,
   grant: () => Promise<void>,
-  options: { readonly grantRequest?: number; readonly accountId?: string } = {},
+  options: { readonly grantRequest?: number; readonly accountId?: string; readonly resumeRequest?: number } = {},
 ) {
   const requests: string[] = [];
   const keys: (string | null)[] = [];
@@ -168,7 +189,11 @@ function mockModel(
       accounts.push(request.headers.get("chatgpt-account-id"));
 
       if (i === grantRequest) await grant();
-      const call = steps[i - grantRequest]?.(body);
+
+      const call =
+        i === options.resumeRequest
+          ? functionCall("exec_command", { cmd: "echo AFTER_RESUME_OUTPUT" })
+          : steps[i - grantRequest]?.(body);
 
       const item = call
         ? { ...call, id: `fixture-tool-${i}`, call_id: `call-${i}` }
@@ -227,6 +252,8 @@ for (const mode of ["classic", "code"] as const)
       const turnId = crypto.randomUUID();
       const nextTurnId = crypto.randomUUID();
       const afterRewindId = crypto.randomUUID();
+      const coldId = crypto.randomUUID();
+      const coldEnd = Promise.withResolvers<ThreadEvent>();
       const guard = () => projectSecretGuard(spec.threadId);
       const synthetic = `SYNTHETIC_CODEX_${crypto.randomUUID()}`;
       const files = new ThreadSecretFiles(join(dir, "worker"));
@@ -252,11 +279,15 @@ for (const mode of ["classic", "code"] as const)
       let mark: (() => boolean) | undefined;
       let unbind: (() => void) | undefined;
 
-      const model = mockModel(toolSteps(mode, payload), async () => {
-        await admitted.promise;
-        files.beginProjectTurn(spec.threadId, turnId);
-        expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: payload });
-      });
+      const model = mockModel(
+        toolSteps(mode, payload),
+        async () => {
+          await admitted.promise;
+          files.beginProjectTurn(spec.threadId, turnId);
+          expect(files.apply(delivery, mark)).toMatchObject({ applied: true, file: payload });
+        },
+        { resumeRequest: mode === "classic" ? 8 : 6 },
+      );
 
       const profile = resolveProfiles([
         {
@@ -282,6 +313,8 @@ for (const mode of ["classic", "code"] as const)
         clientVersion: "test",
         profile: () => profile,
         publish: (event) => {
+          if (event.turnId === coldId && event.body.case === "turnFinished") coldEnd.resolve(event);
+
           if (event.turnId === ordinaryTurnId && event.body.case === "turnFinished") ordinary.resolve(event);
 
           if (event.turnId === turnId && event.body.case === "turnStarted") admitted.resolve();
@@ -366,19 +399,6 @@ for (const mode of ["classic", "code"] as const)
 
         expect(finished.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
 
-        if (mode === "code") {
-          const attempts = model.requests.length;
-
-          const cold = CodexThreads.use((threads) =>
-            threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: "Continue after restart." })),
-          );
-
-          await expect(Effect.runPromise(cold.pipe(Effect.provide(layer)))).rejects.toThrow(
-            "Codex cannot resume this session because its project secret protection is unavailable.",
-          );
-          expect(model.requests).toHaveLength(attempts);
-        }
-
         expect(guard().isReady()).toBe(false);
         expect(replacements).toEqual([]);
         expect(model.requests).toHaveLength(mode === "classic" ? 7 : 5);
@@ -401,11 +421,49 @@ for (const mode of ["classic", "code"] as const)
           expect(outputs(model.requests[4])).toContain("[REDACTED] PUBLIC_POLL");
           expect(outputs(model.requests[5])).toContain("[REDACTED]Operation not permitted");
         }
+
+        spec.cwd = expectedCwd;
+
+        if (mode === "code") {
+          // A worker predating replay receipts left a file marker and the native rollout.
+          using db = new Database(join(dir, "journal.db"));
+          expect(db.query("DELETE FROM provider_state WHERE key='projectSecretOutputs'").run().changes).toBe(1);
+        }
+
+        const cold = CodexThreads.use((threads) =>
+          Effect.gen(function* () {
+            yield* threads.startTurn(spec, coldId, create(UserInputSchema, { text: "Continue after restart." }));
+            const event = yield* Effect.promise(() => coldEnd.promise);
+
+            expect(event.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+            expect(guard().isReady()).toBe(true);
+          }),
+        );
+
+        await Effect.runPromise(cold.pipe(Effect.provide(layer), Effect.timeout("20 seconds")));
+        expect(replacements).toEqual([]);
+        expect(model.requests).toHaveLength(mode === "classic" ? 9 : 7);
+        const request = model.requests.at(-1)!;
+
+        expect(model.requests.every((body) => !body.includes(synthetic))).toBe(true);
+        expect(request).toContain("Before the first project secret grant.");
+        expect(request).toContain("Continue the original conversation.");
+        expect(request).toContain(`Fixture answer ${model.requests.length - 2}`);
+        expect(request.match(/Continue after restart\./g)).toHaveLength(1);
+        expect(outputs(request)).toContain("[REDACTED]");
+        expect(outputs(request)).toContain("AFTER_RESUME_OUTPUT");
+
+        if (mode === "classic") {
+          expect(outputs(request)).toContain("PUBLIC_COMPLETE");
+          expect(outputs(request)).toContain("[REDACTED] PUBLIC_START");
+          expect(outputs(request)).toContain("[REDACTED] PUBLIC_POLL");
+        }
       } finally {
         unbind?.();
         files.close();
         admitted.resolve();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
     60_000,
@@ -474,6 +532,8 @@ for (const auth of ["apikey", "chatgpt"] as const)
 
       const turnId = crypto.randomUUID();
       const nextId = crypto.randomUUID();
+      const resumedId = crypto.randomUUID();
+      const resumed = Promise.withResolvers<ThreadEvent>();
       const value = `fixture-${crypto.randomUUID()}`;
 
       const delivery = create(ThreadSecretDeliverySchema, {
@@ -532,6 +592,8 @@ for (const auth of ["apikey", "chatgpt"] as const)
 
           if (event.turnId === nextId && event.body.case === "turnFinished") continued.resolve(event);
 
+          if (event.turnId === resumedId && event.body.case === "turnFinished") resumed.resolve(event);
+
           if (event.body.case === "threadReady" && event.body.value.replacesProviderThreadId)
             replacements.push(event.body.value.replacesProviderThreadId);
         },
@@ -559,8 +621,23 @@ for (const auth of ["apikey", "chatgpt"] as const)
           }).pipe(Effect.provide(layer), Effect.timeout("45 seconds")),
         );
 
+        // The relay can still protect history when new grants are disabled.
+        spec.enableAgentBus = auth === "chatgpt";
+
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const threads = yield* CodexThreads;
+            yield* threads.startTurn(spec, resumedId, create(UserInputSchema, { text: "Resume the native fixture." }));
+            expect((yield* Effect.promise(() => resumed.promise)).body.value).toMatchObject({
+              outcome: TurnOutcome.COMPLETED,
+            });
+            expect(projectSecretGuard(spec.threadId).isReady()).toBe(spec.enableAgentBus);
+          }).pipe(Effect.provide(layer), Effect.timeout("15 seconds")),
+        );
+
         expect(replacements).toEqual([]);
-        expect(model.requests).toHaveLength(3);
+        expect(model.requests).toHaveLength(4);
+        expect(model.requests.at(-1)).toContain("Fixture answer 3");
         expect(model.keys.every((key) => key === expectedAuth)).toBe(true);
         expect(model.accounts.every((id) => id === (auth === "chatgpt" ? account : null))).toBe(true);
         expect(model.requests.some((request) => request.includes(value))).toBe(false);
@@ -570,6 +647,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
         started.resolve();
         files.close();
         await model.stop();
+        await removeWindowsFixture(dir);
       }
     },
     60_000,
