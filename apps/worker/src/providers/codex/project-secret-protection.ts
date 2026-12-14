@@ -4,8 +4,12 @@ import type { Journal } from "../../journal/index.ts";
 import {
   bindProjectSecretFileMasks,
   projectSecretGuard,
+  projectSecretValues,
+  secretPatterns,
+  redactSecretText,
   type ProjectSecretFileMasks,
 } from "../../runtime/project-secret-guard.ts";
+import { projectSecretReplay } from "./project-secret-replay.ts";
 import { isString } from "../json.ts";
 import { codexThreadProvider, type CodexAppServerLaunch } from "./launch.ts";
 import {
@@ -37,7 +41,9 @@ interface ProtectedThread {
   guard: ReturnType<typeof projectSecretGuard>;
   readonly fileMasks: ProjectSecretFileMasks;
   nativeId?: string;
-  marked?: () => Promise<boolean>;
+  journal?: Journal["Service"];
+  readonly threadId: string;
+  replay?: ReturnType<typeof projectSecretReplay>;
   unbindFileMasks?: () => void;
   hookSeen: boolean;
   retired: boolean;
@@ -99,18 +105,23 @@ function admittedUpstream(thread: ProtectedThread, headers: Headers): URL | unde
 }
 
 async function respondToInference(request: Request, endpoint: string, thread: ProtectedThread) {
-  const { nativeId, marked } = thread;
+  const { nativeId, journal, threadId } = thread;
 
   return redactModelRequest(
     request,
     endpoint,
-    async () => {
-      // The worker commits the marker before putting a value on disk.
-      const fileHistory = await marked?.();
+    async (body) => {
+      if (!journal || !nativeId) return;
+      const fileHistory = await Effect.runPromise(journal.hasProjectSecretFileHistory(threadId, nativeId));
 
-      if (thread.nativeId !== nativeId || (fileHistory && !thread.fileMasks.values.size)) return;
+      if (thread.nativeId !== nativeId || thread.retired || thread.accountChanged) return;
+      const patterns = secretPatterns([...projectSecretValues(threadId), ...thread.fileMasks.values]);
+      const redact = (text: string) => redactSecretText(text, patterns);
 
-      return thread.guard.snapshotRedactor(thread.fileMasks.values);
+      if (!fileHistory) return redactCodexJson(body, redact);
+      thread.replay ??= projectSecretReplay(journal, threadId, nativeId, !thread.fileMasks.values.size);
+
+      return redactCodexJson(thread.replay.filter(body, patterns, redact), redact);
     },
     (headers) => {
       if (thread.nativeId !== nativeId) return;
@@ -120,6 +131,7 @@ async function respondToInference(request: Request, endpoint: string, thread: Pr
 
       return upstream;
     },
+    () => thread.replay?.observe?.(),
   );
 }
 
@@ -156,15 +168,16 @@ function startSecretRelay(paths: ReadonlyMap<string, ProtectedThread>, native: R
 function secretRelayTransport(launch: CodexAppServerLaunch, userAgent: string) {
   const inference = launch.httpInference;
   const nativeInference = launch.nativeInference;
-  const client = projectSecretHookClient(launch);
+
+  const client = launch.command.some((argument) => /^hooks[.=]/.test(argument))
+    ? undefined
+    : projectSecretHookClient(launch);
 
   if (
     (!inference && !nativeInference) ||
-    !client ||
     !verifiedSecretVersion(userAgent) ||
     egressProxyConfigured(launch.env) ||
-    egressProxyConfigured(process.env) ||
-    launch.command.some((argument) => /^hooks[.=]/.test(argument))
+    egressProxyConfigured(process.env)
   )
     return undefined;
 
@@ -195,7 +208,8 @@ function protectedSessions() {
   };
 
   function discardFileMasks(thread: ProtectedThread) {
-    sawProjectSecret ||= thread.fileMasks.values.size > 0;
+    sawProjectSecret ||= thread.fileMasks.values.size > 0 || !!thread.replay;
+    delete thread.replay;
     thread.unbindFileMasks?.();
     thread.fileMasks.values.clear();
     thread.fileMasks.paths.clear();
@@ -228,12 +242,13 @@ function protectedSessions() {
 
       thread.hookSeen = false;
       thread.nativeId = nativeId;
-      thread.marked = () => Effect.runPromise(journal.hasProjectSecretFileHistory(threadId, nativeId));
+      thread.journal = journal;
       thread.unbindFileMasks = bindProjectSecretFileMasks(threadId, thread.fileMasks);
       native.set(nativeId, thread);
     },
     install(threadId: string, route: ProtectedRoute, routeKey: string) {
       const thread: ProtectedThread = {
+        threadId,
         path: crypto.randomUUID(),
         route,
         routeKey,
@@ -261,7 +276,7 @@ function protectedSessions() {
         Effect.sync(() => {
           const previous = threads.get(threadId);
 
-          if (!previous?.fileMasks.values.size) return undefined;
+          if (!previous?.fileMasks.values.size && !previous?.replay) return undefined;
           // A replacement gets a distinct relay URL. Keep the old URL and masks until the replacement succeeds.
           threads.delete(threadId);
 
@@ -299,8 +314,7 @@ type SecretTransport = NonNullable<ReturnType<typeof secretRelayTransport>>;
 
 function routeChoice(ctx: ProtectionContext, spec: ThreadSpec, transport: SecretTransport, retained: boolean) {
   if (
-    (!spec.projectSecretsConfigured && !retained) ||
-    !spec.enableAgentBus ||
+    (!retained && (!spec.projectSecretsConfigured || !spec.enableAgentBus || !transport.client)) ||
     spec.sandboxProfile ||
     spec.nativeSubagents
   )
@@ -326,9 +340,6 @@ function sameRoute(previous: ProtectedRoute, next: ProtectedRoute): boolean {
   );
 }
 
-export const protectedHistoryUnavailable =
-  "Codex cannot resume this session because its project secret protection is unavailable. The conversation is still available in Canopy.";
-
 // The hook filters completed tool results. The relay filters intermediate output and replayed history.
 export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userAgent: string) {
   const transport = secretRelayTransport(launch, userAgent);
@@ -341,14 +352,26 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
   const hookUrl = new URL(hookPath, server.url).href;
   let accountGeneration = 0;
 
-  const choose = (ctx: ProtectionContext, spec: ThreadSpec) =>
-    routeChoice(ctx, spec, transport, Boolean(sessions.get(spec.threadId)?.fileMasks.values.size));
+  const choose = (ctx: ProtectionContext, spec: ThreadSpec, fileHistory: boolean) =>
+    routeChoice(ctx, spec, transport, fileHistory || Boolean(sessions.get(spec.threadId)?.fileMasks.values.size));
 
   const keyOf = (spec: ThreadSpec, mode: ProtectedRoute["mode"]) =>
-    JSON.stringify([spec.providerProfileId, spec.cwd, mode, mode === "native" ? accountGeneration : 0]);
+    JSON.stringify([
+      spec.providerProfileId,
+      spec.cwd,
+      spec.enableAgentBus,
+      mode,
+      mode === "native" ? accountGeneration : 0,
+    ]);
 
-  async function config(ctx: ProtectionContext, spec: ThreadSpec, signal: AbortSignal, creating = false) {
-    const choice = choose(ctx, spec);
+  async function config(
+    ctx: ProtectionContext,
+    spec: ThreadSpec,
+    signal: AbortSignal,
+    creating = false,
+    fileHistory = false,
+  ) {
+    const choice = choose(ctx, spec, fileHistory);
 
     if (!choice || sessions.isClosed()) {
       refused.delete(spec.threadId);
@@ -366,7 +389,7 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
 
     // The first OAuth discovery can itself trigger account/updated. Confirm the
     // new generation before creating a thread, without reusing the stale result.
-    if (creating && !signal.aborted && !sessions.isClosed() && key !== keyOf(spec, choice.mode)) {
+    if ((creating || fileHistory) && !signal.aborted && !sessions.isClosed() && key !== keyOf(spec, choice.mode)) {
       key = keyOf(spec, choice.mode);
       resolved = await resolve();
     }
@@ -379,8 +402,6 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
     const keep =
       previous && route && !previous.accountChanged && sameRoute(previous.route, route) ? previous : undefined;
 
-    if (!keep && previous?.fileMasks.values.size) throw new Error(protectedHistoryUnavailable);
-
     if (!route) {
       // Avoid retrying a refused route for every turn. Account changes invalidate the key.
       if (key === keyOf(spec, choice.mode)) refused.set(spec.threadId, key);
@@ -388,12 +409,25 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
       return undefined;
     }
 
-    if (!keep && previous) sessions.release(spec.threadId);
+    if (previous && !keep) previous.guard.reset();
     const thread = keep ?? sessions.install(spec.threadId, route, key);
+
+    if (previous && !keep) {
+      if (fileHistory && previous.nativeId === spec.providerThreadId) {
+        for (const value of previous.fileMasks.values) thread.fileMasks.values.add(value);
+
+        for (const path of previous.fileMasks.paths) thread.fileMasks.paths.add(path);
+
+        if (previous.replay) thread.replay = previous.replay;
+      }
+
+      sessions.release(spec.threadId, previous);
+    }
+
     thread.routeKey = key;
     refused.delete(spec.threadId);
     const relayUrl = new URL(thread.path, server.url).href;
-    const hooks = projectSecretHooks(client, hookUrl, spec.cwd);
+    const hooks = client && spec.enableAgentBus ? projectSecretHooks(client, hookUrl, spec.cwd) : {};
 
     return choice.mode === "native"
       ? { ...hooks, openai_base_url: relayUrl }
@@ -406,19 +440,9 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
 
   return {
     sawProjectSecret: sessions.sawProjectSecret,
-    canContinueFileHistory(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string) {
+    matches(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string, fileHistory: boolean) {
       const thread = sessions.get(spec.threadId);
-
-      return (
-        thread?.nativeId === nativeId &&
-        !thread.accountChanged &&
-        thread.fileMasks.values.size > 0 &&
-        choose(ctx, spec)?.mode === thread.route.mode
-      );
-    },
-    matches(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string) {
-      const thread = sessions.get(spec.threadId);
-      const choice = choose(ctx, spec);
+      const choice = choose(ctx, spec, fileHistory);
 
       if (!choice) return !thread;
       const key = keyOf(spec, choice.mode);

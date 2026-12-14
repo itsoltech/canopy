@@ -1,5 +1,5 @@
 import { zstdDecompressSync } from "node:zlib";
-import type { JsonValue } from "@canopy/domain";
+import type { JsonObject, JsonValue } from "@canopy/domain";
 import { decodeJson, isJsonObject, isString } from "../json.ts";
 
 // The base URL belongs to a single configured inference provider. Never relay an
@@ -136,8 +136,9 @@ function decodeRequestText(
 export async function redactModelRequest(
   request: Request,
   path: string,
-  admit: () => Promise<((text: string) => string) | undefined>,
+  admit: (body: JsonObject) => Promise<JsonValue | undefined>,
   resolveUpstream: (headers: Headers) => URL | undefined,
+  observe: () => TransformStream<Uint8Array, Uint8Array> | undefined,
 ): Promise<Response> {
   if (request.method !== "POST" || !codexModelPath(path)) return new Response(null, { status: 404 });
 
@@ -169,13 +170,13 @@ export async function redactModelRequest(
     if (!isJsonObject(incoming)) return new Response(null, { status: 400 });
 
     const headers = relayHeaders(request.headers);
-    const redact = await admit();
+    const safe = await admit(incoming);
 
-    if (!redact) return new Response(null, { status: 409 });
+    if (!safe) return new Response(null, { status: 409 });
     const upstream = resolveUpstream(headers);
 
     if (!upstream) return new Response(null, { status: 409 });
-    const body = JSON.stringify(redactCodexJson(incoming, redact));
+    const body = JSON.stringify(safe);
     headers.set("accept-encoding", "identity");
     const url = new URL(path, upstream);
     url.search = new URL(request.url).search;
@@ -194,7 +195,9 @@ export async function redactModelRequest(
       return new Response(null, { status: 502 });
     }
 
-    return new Response(response.body, {
+    const tracker = response.ok && path === "responses" && observe();
+
+    return new Response(tracker && response.body ? response.body.pipeThrough(tracker) : response.body, {
       status: response.status,
       headers: relayHeaders(response.headers),
     });

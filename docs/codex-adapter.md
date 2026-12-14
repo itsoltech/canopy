@@ -2,6 +2,9 @@
 
 Status (2026-12-14, kod źródłowy). Po wznowieniu sesji worker może potwierdzić początek tury na podstawie echa wysłanej wiadomości. Wywołania [szyny agentów](agent-bus.md) czekają na publikację początku tej samej tury. Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-14, kod źródłowy). Po użyciu pliku sekretu worker wznawia
+tę samą sesję Codexa także po utracie wzorców maskowania. [Filtrowanie historii](#sekrety-projektu)
+
 Status (2026-12-14, kod źródłowy). [Pliki sekretów projektu](#sekrety-projektu)
 działają także przy natywnym logowaniu na Linuksie i macOS, w tym w wątkach
 bocznych Canopy. Adapter obsługuje również Codex CLI 0.177.4.
@@ -33,8 +36,7 @@ Aktualizacja (2026-12-11, kod źródłowy). Ręczne odświeżenie modeli działa
 W Codex CLI 0.164.0 i 0.177.1 samo `model/list` akceptuje katalog z ostatnich pięciu minut. O pobraniu z sieci decyduje CLI według konfiguracji i dostępu danego konta. Przy błędzie sieci CLI może zwrócić poprzedni katalog. Jeśli sprawdzany plik nadal ma wygasły znacznik czasu, Canopy pokazuje wynik jako niepełny. Test adaptera z lokalnym dostawcą dodaje model podczas aktywnej tury i sprawdza jego odkrycie oraz zakończenie tej samej tury. [Obsługa model/list](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/request_processors/catalog_processor.rs#L308-L322) · [Odczyt katalogu](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/models-manager/src/manager.rs)
 
 Aktualizacja (2026-12-09, kod źródłowy). Codex na Windows obsługuje pliki
-sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu. Kolejna tura
-zachowuje sesję, gdy worker nadal może maskować jej historię.
+sekretów projektu przez CLIProxyAPI i przy natywnym logowaniu.
 [Sekrety projektu](#sekrety-projektu)
 
 Aktualizacja (2026-12-05, kod źródłowy). Wolny katalog pluginów lub aplikacji
@@ -455,8 +457,9 @@ po sprawdzeniu zgody i originu. Tura po takim logowaniu zachowuje identyfikator
 sesji Codexa i poprzednie odpowiedzi, także po restarcie workera. Dotyczy to obu
 profili Codexa. [Loginy projektu](secrets.md#loginy-projektu)
 
-Status (2026-12-09, kod źródłowy). Tura po przydziale sekretu jako pliku
-korzysta z tej samej sesji Codexa, dopóki dostępna jest ochrona jej historii.
+Status (2026-12-14, kod źródłowy). Po przydziale pliku sekretu kolejne tury
+korzystają z tej samej sesji Codexa. Dotyczy to również starszych wątków,
+w których brak wzorców maskowania blokował wznowienie.
 
 Codex może udostępnić plik sekretu projektu w wątku z włączoną szyną agentów.
 Obsługiwane są sesje CLIProxyAPI oraz sesje natywne z kluczem API
@@ -497,10 +500,25 @@ maskowania przed zapisaniem pliku. Zachowuje je w pamięci ochrony danej sesji
 i maskuje też ponownie wysyłaną historię. Plik i dostęp do niego wygasają według
 reguł przydziału.
 
-Gdy worker utraci wzorce potrzebne do kontynuacji, np. po restarcie procesu
-obsługującego Codexa, kolejna tura zgłasza brak ochrony sesji. Canopy zachowuje
-identyfikator i widoczną historię wątku. Starsze markery bez rodzaju przydziału
-podlegają tej samej regule. Podczas odzyskiwania tury z natywnego zapisu
+Po utracie wzorców worker wywołuje `thread/resume` z dotychczasowym
+identyfikatorem. Nie tworzy nowej sesji ani streszczenia rozmowy. Próbuje
+przywrócić filtr żądań także po usunięciu sekretu z projektu i gdy nie może
+zainstalować hooków do nowych przydziałów. Zmiana konta wymaga ponownego
+potwierdzenia trasy. Wzorce dostępne w pamięci przechodzą na nową trasę
+tylko w obrębie tej samej sesji i wątku.
+
+Dla wyników `function_call_output` i `custom_tool_call_output` w polu `input`
+worker zapisuje w lokalnym dzienniku skrót identyfikatora wywołania, skrót
+zamaskowanego wyniku i pozycje zamian. Zapis obejmuje do 1024 wyników na
+sesję, bez wartości sekretu i treści wyników. Po utracie wzorców filtr
+odtwarza zamiany i sprawdza skrót. W razie braku wpisu lub niezgodności
+przekazuje modelowi `[REDACTED]` w miejscu wyniku. Rozpoznaje bieżące
+wywołania po identyfikatorach ze strumienia Responses. Nie zmienia rolloutu.
+
+Gdy trasa modelu nie obsługuje filtra, zwykła tura nadal wznawia sesję.
+Wtedy surowe wyniki z rolloutu mogą trafić do modelu, jeśli program
+wypisał sekret. Nowy plik sekretu nadal wymaga potwierdzenia hooka
+i filtra żądań. Podczas odzyskiwania przerwanej tury z natywnego zapisu
 worker pomija surowe wyniki także w późniejszych turach tej sesji.
 Markery obu rodzajów chronią
 historię przed ponownym użyciem przy forku, rewindzie, transferze wątku

@@ -226,6 +226,26 @@ test.skipIf(!codex)(
 );
 
 test.skipIf(!codex)(
+  "Codex continues a file-marked session when native subagents rule out the secret relay",
+  async () => {
+    const { profile, spec, ask, first, second, markSecret } = fixture();
+    const native = profile("native");
+
+    try {
+      const original = await ask(native, spec, "FIXTURE_BEFORE_FILE");
+      await markSecret(original.providerThreadId);
+      const resumed = await ask(native, { ...original, nativeSubagents: true }, "FIXTURE_WITHOUT_RELAY");
+      expect(resumed.providerThreadId).toBe(original.providerThreadId);
+      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BEFORE_FILE");
+      expect(first.requests.at(-1)).toContain("FIXTURE_WITHOUT_RELAY");
+    } finally {
+      await Promise.all([first.stop(), second.stop()]);
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!codex)(
   "Codex keeps full history when resuming across device login and proxy connections",
   async () => {
     const { profile, spec, ask, first, second } = fixture();

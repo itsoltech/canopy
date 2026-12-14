@@ -12,7 +12,6 @@ import { registerThread } from "./thread-registry.ts";
 import { dynamicTools } from "./dynamic-tools.ts";
 import { assertWarmSandbox, codexSandboxProfile, verifySandboxResponse } from "./sandbox-profile.ts";
 import { importedPath, noRollout, previousRollout, rememberCliHome, unsubscribeThread } from "./thread-path.ts";
-import { protectedHistoryUnavailable } from "./project-secret-protection.ts";
 
 const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
   Effect.gen(function* () {
@@ -28,24 +27,18 @@ const checkProjectSecretHistory = (ctx: CodexThreadContext, threadId: string, na
       });
   });
 
-function checkProjectSecretResume(ctx: CodexThreadContext, spec: ThreadSpec, nativeId: string) {
-  return Effect.gen(function* () {
-    const fileHistory = yield* ctx.journal
-      .hasProjectSecretFileHistory(spec.threadId, nativeId)
-      .pipe(Effect.mapError(fail(spec.threadId, "project secret history")));
+const projectFileHistory = (ctx: CodexThreadContext, threadId: string, nativeId: string) =>
+  ctx.journal
+    .hasProjectSecretFileHistory(threadId, nativeId)
+    .pipe(Effect.mapError(fail(threadId, "project secret history")));
 
-    if (fileHistory && !ctx.projectSecrets?.canContinueFileHistory(ctx, spec, nativeId))
-      return yield* new CodexThreadError({
-        threadId: spec.threadId,
-        operation: "resume",
-        message: protectedHistoryUnavailable,
-      });
-
-    return fileHistory;
-  });
-}
-
-export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operation: string, entry?: Entry) =>
+export const prepareThread = (
+  ctx: CodexThreadContext,
+  spec: ThreadSpec,
+  operation: string,
+  entry?: Entry,
+  fileHistory = false,
+) =>
   Effect.gen(function* () {
     const profile = yield* codexSandboxProfile(ctx, spec);
 
@@ -60,7 +53,7 @@ export const prepareThread = (ctx: CodexThreadContext, spec: ThreadSpec, operati
 
     const protectedConfig = protection
       ? yield* Effect.tryPromise({
-          try: (signal) => protection.config(ctx, spec, signal, operation === "create"),
+          try: (signal) => protection.config(ctx, spec, signal, operation === "create", fileHistory),
           catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
         })
       : undefined;
@@ -94,8 +87,15 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
         message: "A turn is still running",
       });
 
-    const fileHistory = yield* checkProjectSecretResume(ctx, spec, entry.codexId);
-    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(ctx, spec, operation, entry);
+    const fileHistory = yield* projectFileHistory(ctx, spec.threadId, entry.codexId);
+
+    const { params, profile, protectedSession, advisorPolicy } = yield* prepareThread(
+      ctx,
+      spec,
+      operation,
+      entry,
+      fileHistory,
+    );
 
     // 0.164 rejoins subscribed sessions and ignores overrides. Unsubscribe first: an idle
     // session with config overrides is then rebuilt from its durable history, retaining its ID.
@@ -290,13 +290,13 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
     }
 
     const previousId = loaded?.codexId || spec.providerThreadId;
-    const fileHistory = previousId ? yield* checkProjectSecretResume(ctx, spec, previousId) : false;
+    const fileHistory = previousId ? yield* projectFileHistory(ctx, spec.threadId, previousId) : false;
     const moved = loaded && loaded.cwd !== spec.cwd;
 
     if (moved) yield* releaseCodexPlacement(ctx, spec, loaded, fileHistory);
 
     if (loaded && !moved) {
-      if (ctx.projectSecrets && !ctx.projectSecrets.matches(ctx, spec, loaded.codexId))
+      if (ctx.projectSecrets && !ctx.projectSecrets.matches(ctx, spec, loaded.codexId, fileHistory))
         return yield* reconfigureThread(ctx, spec, loaded, "project secrets");
 
       const profile = yield* codexSandboxProfile(ctx, spec);
@@ -313,7 +313,7 @@ function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContex
       });
     }
 
-    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume");
+    const { params, profile, advisorPolicy } = yield* prepareThread(ctx, spec, "resume", undefined, fileHistory);
 
     const resumed = yield* resumeStoredThread(ctx, spec, params, profile, advisorPolicy);
 
