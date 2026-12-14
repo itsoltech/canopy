@@ -54,7 +54,8 @@ Status (2026-12-13, kod źródłowy). Web, Desktop oraz aplikacja na iOS i Andro
 Status (2026-12-12, kod źródłowy). Web i Desktop otwierają wspólną [kolejkę decyzji](execution.md#kolejka-decyzji-właściciela).
 Odczyt oczekujących kart bota jest opcjonalnym rozszerzeniem `GetBot`.
 
-Status (2026-12-12, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
+Status (2026-12-14, kod źródłowy). Web i Desktop pokazują powiązane wątki oraz ich PR-y w [widoku Issues](#widok-issues).
+BFF przekazuje datę utworzenia zgłoszenia na [liście Issues](#lista-issues) w formacie RFC 3339.
 
 Status (2026-12-12, kod źródłowy). Web i Desktop używają [SearchProjectMessages](#wyszukiwanie-wiadomości-projektu)
 dla jednego lokalnego projektu. Na starszym gatewayu wybór zakresu projektu się nie pojawia.
@@ -5312,7 +5313,8 @@ i powtarzalne `refreshSourceId`. Odpowiedź ma dodatkowo `listContractVersion`,
 `selectiveRefresh`), prawdziwe tylko przy wersji 2.
 
 - `items[]` zawiera `canonicalKey`, `key`, `title`, `url`, `description`, `status`
-  (etykieta workflow), `state` (`open`, `closed`, `unknown`), opcjonalne `updatedAt`,
+  (etykieta workflow), `state` (`open`, `closed`, `unknown`), `priority` (pusty tekst,
+  gdy źródło nie podaje priorytetu), opcjonalne `createdAt` i `updatedAt`,
   `assigneeKey`, `assigneeLabel`, `authorKey`, `authorLabel`, `repositoryName`,
   `repositoryKey`, opcjonalne `viewerIsAuthor`, `source`, `otherSources[]`,
   `workspaces[]`, `homeId` i opcjonalne `threadHistory` z [kontraktu ListIssues](protocol.md#lista-zgłoszeń-w-api-ui).

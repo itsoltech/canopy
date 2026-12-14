@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { moduleLists } from "@canopy/contracts";
 import { expect, test } from "bun:test";
 import { Code } from "@connectrpc/connect";
+import { parseObject } from "@canopy/domain/json";
 import {
   MODULE_LIST_HOME,
   OWNER_ISSUE_LIST_CAPABILITY,
@@ -461,7 +462,9 @@ test("v2 module filters exclude linked v1 homes and reject explicitly selecting 
 
   const v2 = await desktop(native);
   const v1 = await desktop(projectPrFixture([9]), [PROJECT_PR_LIST_V2_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY]);
-  const v2Linear = linearMcp([linearRow(2)]);
+  const createdAt = "2026-10-23T12:15:00.123Z";
+  const issue = { ...linearRow(2), createdAt };
+  const v2Linear = linearMcp([issue]);
   const v1Linear = linearMcp([linearRow(9)]);
   const session = new ModuleListSession();
   const api = origin.gateway.api;
@@ -499,6 +502,7 @@ test("v2 module filters exclude linked v1 homes and reject explicitly selecting 
 
     const filteredPrs = await prs({ reviewStatus: "approved" });
     const filteredIssues = await issues({ provider: "linear" });
+    expect(parseObject(JSON.stringify(filteredIssues))).toMatchObject({ items: [{ key: "LIN-2", createdAt }] });
     expect(filteredPrs.items.map(({ number, homeId }) => [number, homeId])).toEqual([[2, v2.homeId]]);
     expect(filteredIssues.items.map(({ key, homeId }) => [key, homeId])).toEqual([["LIN-2", v2.homeId]]);
     expect(filteredIssues.sources.map(({ homeId, source }) => [homeId, source?.provider])).toEqual([

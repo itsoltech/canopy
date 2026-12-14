@@ -1,6 +1,7 @@
 import { connectors, type ui } from "@canopy/contracts";
 import { OWNER_ISSUE_LIST_CAPABILITY, OWNER_ISSUE_LIST_V2_CAPABILITY, splitId } from "@canopy/domain/computers";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import type { JsonBody } from "#lib/shared/http.ts";
 import { encode } from "#lib/shared/wire.ts";
 import { messageFields, sourceStateJson, timestampJson } from "./module-list-json.ts";
 import { moduleHomeJson, moduleHomeRefresh, moduleListHomes } from "./module-list-homes.ts";
@@ -112,11 +113,12 @@ export async function listIssues(
     listContractVersion: result.listContractVersion,
     availableRepositories: result.availableRepositories,
     capabilities: { author: upgraded, provider: upgraded, repository: upgraded, selectiveRefresh: upgraded },
-  };
+  } satisfies JsonBody;
 }
 
 function issueJson(message: connectors.IssueListItem) {
-  const { source, otherSources, workspaces, updatedAt, viewerIsAuthor, threadHistory, ...row } = messageFields(message);
+  const { source, otherSources, workspaces, createdAt, updatedAt, viewerIsAuthor, threadHistory, ...row } =
+    messageFields(message);
 
   return {
     ...row,
@@ -129,6 +131,7 @@ function issueJson(message: connectors.IssueListItem) {
 
       return { ...fields, ...(workspace && { workspace: messageFields(workspace) }) };
     }),
+    ...(createdAt && { createdAt: timestampJson(createdAt) }),
     ...(updatedAt && { updatedAt: timestampJson(updatedAt) }),
   };
 }
