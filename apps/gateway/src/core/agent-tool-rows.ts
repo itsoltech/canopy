@@ -1,5 +1,5 @@
 import { workerToolReports } from "../store/agent-tool-reports.ts";
-import { AGENT_TOOL_VERSIONS as VERSIONS } from "./agent-tools-validation.ts";
+import { agentToolUpdate, agentToolVersionMatches } from "@canopy/domain/release/agent-tools";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { AgentTool, ui, AgentToolsReportSchema, type AgentToolsReport, type DeviceSharing } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -64,8 +64,9 @@ export function agentToolView(
   online: boolean,
   supported: boolean,
   log: string[],
+  latest?: ui.CliLatest,
 ) {
-  const update = tool.installed && tool.version !== VERSIONS.get(tool.tool);
+  const update = (tool.installed && !agentToolVersionMatches(tool)) || agentToolUpdate(tool, latest);
   const canInstall = tool.installable && (!tool.installed || !tool.ready || update);
 
   const blockedReason = !online
@@ -84,6 +85,7 @@ export function agentToolView(
       remoteDeviceSupported: row.supported,
     }),
     ...(tool.tool === AgentTool.DESKTOP && row.lockedGrant !== null && { allowLockedUse: Boolean(row.lockedGrant) }),
+    latest,
     enabled: row.enabled[String(tool.tool)] === true,
     action: canInstall && !blockedReason ? (update ? "update" : "install") : "",
     blockedReason,

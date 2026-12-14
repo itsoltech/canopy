@@ -1,4 +1,7 @@
-import { CliInstallMethod, Provider, type CliTool, type ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { agentTools } from "../agent-tool-settings.ts";
+import { agentToolInstallRequest, agentToolUpdate, managedAgentTool } from "./agent-tools.ts";
+import { CliInstallMethod, Provider, type CliTool, ui } from "@canopy/contracts";
 import { acpAgentBrand } from "../acp-agents.ts";
 import { parsePiAcpVersion, reachedAcpVersion } from "../acp-agent-versions.ts";
 import { harnessName } from "../harnesses.ts";
@@ -28,6 +31,7 @@ const methods = new Map([
   [CliInstallMethod.OTHER, "Other install"],
   [CliInstallMethod.NOT_INSTALLED, "Not installed"],
   [CliInstallMethod.UV, "uv"],
+  [CliInstallMethod.AGENT_TOOL, "Installed by Canopy"],
   [CliInstallMethod.ACP_REGISTRY, "Installed by Canopy"],
 ]);
 
@@ -88,6 +92,15 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
   )
     return undefined;
 
+  if (tool.method === CliInstallMethod.AGENT_TOOL) {
+    const target = worker.agentTools.find(({ tool: info }) => info && managedAgentTool(info) === tool.toolId);
+    const version = target?.tool && agentToolUpdate(target.tool, target.latest);
+
+    if (!target?.tool || target.action !== "update" || !version || version !== item.latest?.version) return undefined;
+
+    return agentToolInstallRequest(worker.id, target.tool.tool, version);
+  }
+
   return {
     workerId: worker.id,
     provider: tool.provider,
@@ -100,9 +113,48 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
   };
 }
 
+/** The same inventory drives per-worker details, update badges and bulk actions on every client. */
+export function cliInventory(worker: ui.Worker): ui.WorkerCliTool[] {
+  const automation = worker.agentTools.flatMap(({ tool, latest, action, blockedReason, log }) => {
+    const toolId = tool && managedAgentTool(tool);
+    const label = agentTools.find((entry) => entry.tool === tool?.tool)?.name;
+
+    if (!tool || !toolId || !label) return [];
+    const updateAvailable = !!agentToolUpdate(tool, latest);
+    const install = tool.install;
+
+    return create(ui.WorkerCliToolSchema, {
+      tool: {
+        toolId,
+        label,
+        method: CliInstallMethod.AGENT_TOOL,
+        version: tool.version,
+        path: tool.path,
+        installable: tool.installable,
+        install: install && {
+          installId: install.installId,
+          targetVersion: install.targetVersion,
+          state: install.state,
+          error: install.error,
+          startedAt: install.startedAt,
+          finishedAt: install.finishedAt,
+        },
+      },
+      latest,
+      updateAvailable,
+      action: updateAvailable && action === "update" ? "update" : "",
+      upgradeOnlySupported: true,
+      blockedReason,
+      log,
+    });
+  });
+
+  return [...worker.cliTools, ...automation];
+}
+
 /** Offline reports stay in the worker inventory, outside update summaries and their badges. */
 export const cliUpdateCount = (worker: ui.Worker): number =>
-  worker.online ? worker.cliTools.filter((item) => item.action === "update").length : 0;
+  worker.online ? cliInventory(worker).filter((item) => item.action === "update").length : 0;
 
 export const hasCliUpdates = (workers: readonly ui.Worker[]): boolean =>
   workers.some((worker) => cliUpdateCount(worker) > 0);
@@ -112,7 +164,7 @@ export function cliUpdateRows(workers: readonly ui.Worker[]) {
   return workers
     .filter((worker) => worker.online)
     .flatMap((worker) =>
-      worker.cliTools.flatMap((item) => {
+      cliInventory(worker).flatMap((item) => {
         const tool = item.tool;
 
         if (!tool || (tool.provider === Provider.ACP && !worker.nodeId && !worker.owned)) return [];
@@ -163,11 +215,14 @@ export function cliProductGroups(rows: readonly CliUpdateRow[], blocked?: (worke
 
   for (const row of rows) {
     const { tool, worker, item } = row;
-    const key = JSON.stringify([tool.provider, tool.agentId]);
+    const automation = tool.method === CliInstallMethod.AGENT_TOOL;
+    const key = JSON.stringify([tool.provider, automation ? tool.toolId : tool.agentId]);
     let group = groups.get(key);
 
     if (!group) {
-      const name = acpAgentBrand(tool.agentId)?.name || tool.agentId || cliLabel(tool.provider);
+      const name = automation
+        ? tool.label
+        : acpAgentBrand(tool.agentId)?.name || tool.agentId || cliLabel(tool.provider);
 
       if (names.has(name)) ambiguous.add(name);
       names.add(name);

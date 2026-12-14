@@ -60,7 +60,7 @@ export function fixture() {
   const state = (tool: AgentTool, value: FixtureState) =>
     writeFileSync(join(states, `${agentToolSpec(tool).executable}.json`), JSON.stringify(value));
 
-  const script = (tool: AgentTool): string => {
+  const script = (tool: AgentTool, version?: string): string => {
     const spec = agentToolSpec(tool);
 
     return `
@@ -72,7 +72,7 @@ const record = event => appendFileSync(${JSON.stringify(log)}, JSON.stringify({ 
 record("start");
 if (state.delay) await new Promise(resolve => setTimeout(resolve, state.delay));
 record("end");
-if (args.includes("--version")) { console.log(name + " " + (state.version ?? ${JSON.stringify(spec.version)})); process.exit(0); }
+if (args.includes("--version")) { console.log(name + " " + (state.version ?? ${JSON.stringify(version ?? spec.version)})); process.exit(0); }
 if (args[0] === "install") { console.log("runtime installed"); process.exit(0); }
 if (name === "agent-desktop" && args.join(" ") === "permissions --guide") {
   if (state.failPermissionGuide) process.exit(1);

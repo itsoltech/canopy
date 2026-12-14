@@ -1,4 +1,5 @@
 import { AgentTool, type ui } from "@canopy/contracts";
+import { agentToolUpdate } from "@canopy/domain/release/agent-tools";
 import { workerStatusLabel } from "@canopy/domain/worker-choices";
 import { workerTool, type ToolWorker } from "@canopy/domain/agent-tool-settings";
 import { Text } from "react-native";
@@ -19,7 +20,7 @@ function installStatus(item: ui.WorkerAgentTool | undefined) {
 
   if (info.install?.state === "running") return "Installing…";
 
-  if (!info.ready && info.install?.state === "failed") return "Install failed";
+  if (info.install?.state === "failed") return "Install failed";
 
   if (item?.action === "update") return "Update available";
 
@@ -41,7 +42,7 @@ export function AgentToolWorkerRow({
   name: string;
   busy: boolean;
   onAccessChange: (access: AgentToolAccess) => void;
-  onInstall: () => void;
+  onInstall: (version: string) => void;
 }) {
   const c = useColors();
   const type = useTypography();
@@ -54,7 +55,14 @@ export function AgentToolWorkerRow({
   const details = [info?.detail, info?.path, ...(item?.log ?? []), info?.install?.error].filter(Boolean).join("\n");
   const disabled = busy || !item || !!readOnly;
 
-  const status = [workerStatusLabel(worker, computer), !worker.online && "Offline", installStatus(item), info?.version]
+  const target = info && item?.action === "update" ? agentToolUpdate(info, item.latest) : "";
+
+  const status = [
+    workerStatusLabel(worker, computer),
+    !worker.online && "Offline",
+    installStatus(item),
+    target ? `${info?.version} → ${target}` : info?.version,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -92,7 +100,7 @@ export function AgentToolWorkerRow({
           title={installLabel}
           busy={running}
           disabled={disabled || !worker.online || !!item?.blockedReason}
-          onPress={onInstall}
+          onPress={() => onInstall(target)}
         />
       ) : null}
       {tool === AgentTool.DESKTOP && item?.allowLockedUse !== undefined && (

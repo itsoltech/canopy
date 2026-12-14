@@ -2306,6 +2306,8 @@ enum CliInstallMethod {
   CLI_INSTALL_METHOD_ACP_REGISTRY = 13;
   // The executable belongs to an installed uv tool.
   CLI_INSTALL_METHOD_UV = 14;
+  // An automation CLI in the worker's private npm prefix.
+  CLI_INSTALL_METHOD_AGENT_TOOL = 15;
 }
 
 // Inna kopia tego samego CLI znaleziona na urządzeniu (worker jej nie używa).

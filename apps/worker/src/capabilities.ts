@@ -13,6 +13,7 @@ import {
   DESKTOP_LOCKED_USE_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  AGENT_TOOL_UPDATES_CAPABILITY,
   BOT_CONVERSATION_RECOVERY_CAPABILITY,
   BOT_OPERATION_RECOVERY_CAPABILITY,
   BOT_PROJECT_ROOMS_CAPABILITY,
@@ -121,6 +122,7 @@ export function workerCapabilities(options: { localWorker: boolean; fullAccess: 
     CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
     // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
     "agent_tools_v1",
+    AGENT_TOOL_UPDATES_CAPABILITY,
     LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
     ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
     REMOTE_DEVICE_CAPABILITY,

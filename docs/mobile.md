@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-14, kod źródłowy). W **App updates** i **Agent CLIs** na iOS i Androidzie
+właściciel może aktualizować [Agent Browser, Agent Desktop i Agent Device](automation-tools.md#aktualizacje-narzędzi)
+pojedynczo lub razem z pozostałymi CLI. Preview urządzeń sprawdza wersję wybraną na workerze.
+
 Status gałęzi rozwojowej (2026-12-14). Na iOS i Androidzie prośby o dostęp do aplikacji
 w tle na Macu i okien administratora na Windows zależą od trybu uprawnień tury.
 Z telefonu można włączyć [pracę przy blokadzie](automation-tools.md#locked-use-na-macos)

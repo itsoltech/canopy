@@ -45,7 +45,7 @@
     workers.filter(({ worker }) => {
       const info = workerTool(worker, tool)?.tool;
 
-      return actions.errors[toolKey(worker.id, tool)] || (!info?.ready && info?.install?.state === "failed");
+      return actions.errors[toolKey(worker.id, tool)] || info?.install?.state === "failed";
     }).length,
   );
 

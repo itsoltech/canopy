@@ -155,6 +155,7 @@
     "./release/notes": "./src/release/notes.ts",
     "./release/note-range": "./src/release/note-range.ts",
     "./release/http": "./src/release/http.ts",
+    "./release/agent-tools": "./src/release/agent-tools.ts",
     "./release/cli-updates": "./src/release/cli-updates.ts",
     "./release/update-actions": "./src/release/update-actions.ts",
     "./release/update-plan": "./src/release/update-plan.ts",

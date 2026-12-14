@@ -2,9 +2,9 @@ import { AgentTool } from "@canopy/contracts";
 import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
-import { agentToolVersion, type AgentToolProbe } from "./probe.ts";
+import { agentToolVersion, reportedAgentToolVersion, type AgentToolProbe } from "./probe.ts";
 import { toolArgv, toolCandidates, toolEnvironment } from "./paths.ts";
-import { AGENT_TOOL_SPECS, type AgentToolSpec } from "./specs.ts";
+import { AGENT_TOOL_SPECS, agentToolSpec, type AgentToolSpec } from "./specs.ts";
 import { serializeAgentTool } from "./queue.ts";
 
 const envelope = z.object({
@@ -17,7 +17,8 @@ const envelope = z.object({
     .optional(),
 });
 
-async function cleanupCommand(spec: AgentToolSpec, probe: AgentToolProbe) {
+async function cleanupCommand(tool: AgentTool, probe: AgentToolProbe) {
+  const spec = agentToolSpec(tool, probe.dataDir);
   const source = probe.env ?? process.env;
   const env = toolEnvironment(source);
   const candidates = toolCandidates(spec, source, probe.platform ?? process.platform, probe.dataDir, probe.which);
@@ -25,10 +26,11 @@ async function cleanupCommand(spec: AgentToolSpec, probe: AgentToolProbe) {
   if (!candidates.length) return;
   let executable = "";
 
-  for (const candidate of candidates.slice(0, 8)) {
-    const version = await (probe.version?.(candidate) ?? agentToolVersion(spec, candidate, source));
+  for (const { path: candidate } of candidates.slice(0, 8)) {
+    const version = await (probe.version?.(candidate) ??
+      agentToolVersion(spec, candidate, source, undefined, probe.platform));
 
-    if ("line" in version && version.line.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] === spec.version) {
+    if ("line" in version && reportedAgentToolVersion(version.line) === spec.version) {
       executable = candidate;
       break;
     }
@@ -95,7 +97,7 @@ async function activeSessions(tool: AgentTool, command: CleanupCommand, requeste
 
 async function closeSessions(spec: AgentToolSpec, requested: Set<string>, probe: AgentToolProbe) {
   const failures = new Map<string, Error>();
-  const command = await cleanupCommand(spec, probe);
+  const command = await cleanupCommand(spec.tool, probe);
 
   if (!command) return failures;
 
@@ -124,10 +126,9 @@ async function closeSessions(spec: AgentToolSpec, requested: Set<string>, probe:
  * survive unnoticed. Throws when Agent Browser cannot confirm it.
  */
 export async function closeBrowserSession(probe: AgentToolProbe, session: string): Promise<void> {
-  const spec = AGENT_TOOL_SPECS.find((candidate) => candidate.tool === AgentTool.BROWSER);
-  const command = spec && (await cleanupCommand(spec, probe));
+  const command = await cleanupCommand(AgentTool.BROWSER, probe);
 
-  if (!spec || !command) throw new Error("Agent Browser is unavailable, so its sessions cannot be closed.");
+  if (!command) throw new Error("Agent Browser is unavailable, so its sessions cannot be closed.");
 
   const running = async () =>
     [...(await activeSessions(AgentTool.BROWSER, command, new Set([session])))].includes(session);

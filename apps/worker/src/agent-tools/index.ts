@@ -13,9 +13,9 @@ import { installEnv, redactLine } from "../cli-tools/installer.ts";
 import { agentToolInfo, agentToolPlatformSupported, type AgentToolProbe } from "./probe.ts";
 import { AGENT_TOOL_SPECS, agentToolSpec } from "./specs.ts";
 import { runAgentToolOperation } from "./operations.ts";
-import { executablePaths, resolveLauncher, toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
+import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
 import { agentToolOperationArgs, validateAgentToolCommand } from "./argv.ts";
-import { installAgentTool } from "./install.ts";
+import { installAgentTool, prepareAgentToolInstall, type AgentToolInstallInput } from "./install.ts";
 import { agentToolSession } from "./scope.ts";
 import { forgetSessionLogins, sessionMarked } from "./browser-logins.ts";
 import { closeLoginBrowsers, configureBrowserLogins, loginAccess } from "./browser-login-sessions.ts";
@@ -55,6 +55,7 @@ export class AgentTools {
   readonly #desktopCursors: DesktopCursors;
   readonly #cleanup = new AgentToolCleanup(() => this.#probeOptions());
   #last: ReportInit | undefined;
+  #installRevision = 0;
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
@@ -83,11 +84,17 @@ export class AgentTools {
   }
 
   async report(): Promise<ReportInit> {
+    const revision = this.#installRevision;
     this.#devices.inventory.clearCache();
 
     const found = await Promise.all(
-      AGENT_TOOL_SPECS.map((spec) => this.#cache.discover(spec, this.#probeOptions(), {}, true)),
+      AGENT_TOOL_SPECS.map(({ tool }) =>
+        this.#cache.discover(agentToolSpec(tool, this.#options.dataDir), this.#probeOptions(), {}, true),
+      ),
     );
+
+    // A concurrent install can finish while another tool is still being probed.
+    if (revision !== this.#installRevision) return this.report();
 
     const report: ReportInit = {
       tools: found.map((item) => agentToolInfo(item, this.#status.get(item.spec.tool))),
@@ -227,38 +234,23 @@ export class AgentTools {
   }
 
   async install(command: InstallAgentTool): Promise<void> {
-    const spec = agentToolSpec(command.tool);
-    const probe = this.#probeOptions();
-    const env = probe.env ?? process.env;
-    const platform = probe.platform ?? process.platform;
-
     if (this.#installing.has(command.tool))
-      throw new AgentToolRefused("AGENT_TOOL_INSTALL_RUNNING", `${spec.label} is already being installed`);
-
-    if (command.version && command.version !== spec.version)
-      throw new AgentToolRefused("INVALID_VERSION", `${spec.label} is pinned to ${spec.version}`);
-
-    if (!command.installId) throw new AgentToolRefused("INVALID_COMMAND", "install_id missing");
-
-    if (!agentToolPlatformSupported(platform, probe.arch ?? process.arch))
       throw new AgentToolRefused(
-        "UNSUPPORTED_PLATFORM",
-        "Automation tools are not supported on this operating system or architecture",
+        "AGENT_TOOL_INSTALL_RUNNING",
+        `${agentToolSpec(command.tool).label} is already being installed`,
       );
-    const npmPath = executablePaths("npm", env, platform, probe.which)[0];
-    const npm = npmPath ? resolveLauncher(npmPath, "npm") : "";
 
-    if (!npm) throw new AgentToolRefused("NPM_NOT_FOUND", "npm is required to install automation tools");
+    const input = prepareAgentToolInstall(command, this.#options, this.#last);
     this.#status.set(
       command.tool,
       create(AgentToolInstallStatusSchema, {
         installId: command.installId,
         state: "running",
-        targetVersion: spec.version,
+        targetVersion: input.spec.version,
         startedAt: timestampNow(),
       }),
     );
-    const task = this.#runInstall(command, npm, env, platform);
+    const task = this.#runInstall(input);
     this.#installing.set(command.tool, task);
     void task.then(
       () => this.#installing.delete(command.tool),
@@ -281,7 +273,8 @@ export class AgentTools {
     }
   }
 
-  async #runInstall(command: InstallAgentTool, npm: string, env: ToolEnv, platform: NodeJS.Platform): Promise<void> {
+  async #runInstall(input: Omit<AgentToolInstallInput, "emit">): Promise<void> {
+    const { command, env } = input;
     const status = this.#status.get(command.tool);
 
     if (!status) return;
@@ -289,12 +282,7 @@ export class AgentTools {
 
     try {
       await installAgentTool({
-        command,
-        npm,
-        spec: agentToolSpec(command.tool),
-        dataDir: this.#options.dataDir,
-        env,
-        platform,
+        ...input,
         emit: (line) =>
           deliver(() => this.#options.progress({ installId: command.installId, tool: command.tool, lines: [line] })),
       });
@@ -308,7 +296,10 @@ export class AgentTools {
     }
 
     status.finishedAt = timestampNow();
+    this.#installRevision++;
     this.#cache.invalidate(command.tool);
+
+    if (command.tool === AgentTool.DEVICE) this.#devices.inventory.invalidate();
     await deliver(() => this.report().then(() => undefined));
   }
 
@@ -354,7 +345,7 @@ export class AgentTools {
   }
 
   async #run(command: RunAgentTool): Promise<Awaited<ReturnType<typeof runAgentToolOperation>>> {
-    const spec = agentToolSpec(command.tool);
+    const spec = agentToolSpec(command.tool, this.#options.dataDir);
     agentToolOperationArgs(command, "screenshot.png");
 
     if (this.#installing.has(command.tool))
@@ -421,7 +412,7 @@ export class AgentTools {
       scope.tool === AgentTool.DESKTOP && !scope.app && !scope.windowId ? defaults?.desktop?.app : undefined;
 
     validateAgentToolCommand(desktopDefaultApp ? { ...scope, app: desktopDefaultApp } : scope);
-    const spec = agentToolSpec(scope.tool);
+    const spec = agentToolSpec(scope.tool, this.#options.dataDir);
 
     if (this.#installing.has(scope.tool))
       throw new AgentToolRefused("AGENT_TOOL_INSTALL_RUNNING", `${spec.label} is being installed`);

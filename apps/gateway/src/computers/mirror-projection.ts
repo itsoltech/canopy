@@ -218,6 +218,7 @@ export function safeOverview(value: ui.GetOverviewResponse): ui.GetOverviewRespo
       agentTools: w.agentTools.map((item) => ({
         tool: item.tool && withoutDeviceInventory(item.tool),
         enabled: item.enabled,
+        latest: item.latest,
         action: item.action,
         blockedReason: item.blockedReason,
         // Installation output is live UI state and must not become durable mirror history.

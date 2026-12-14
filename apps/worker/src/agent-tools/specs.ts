@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { isAgentToolUpgrade } from "@canopy/domain/release/agent-tools";
 import { AgentTool } from "@canopy/contracts";
 
 export interface AgentToolSpec {
@@ -47,13 +51,40 @@ export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = [
 export const specOf = (tool: AgentTool): AgentToolSpec | undefined =>
   AGENT_TOOL_SPECS.find((item) => item.tool === tool);
 
-export const agentToolSpec = (tool: AgentTool): AgentToolSpec => {
+const selectionPath = (dataDir: string, spec: AgentToolSpec) =>
+  join(dataDir, "agent-tools", spec.executable, "active-version");
+
+export const agentToolSpec = (tool: AgentTool, dataDir?: string): AgentToolSpec => {
   const spec = specOf(tool);
 
   if (!spec) throw new Error("unknown automation tool");
 
+  if (!dataDir) return spec;
+
+  try {
+    const version = readFileSync(selectionPath(dataDir, spec), "utf8");
+
+    // Only a validated selection may enter a path. Unfinished npm prefixes are never selected by scanning.
+    if (isAgentToolUpgrade(spec.version, version)) return { ...spec, version };
+  } catch {
+    // Existing installations without a selection use the shipped version.
+  }
+
   return spec;
 };
+
+export function selectAgentToolVersion(dataDir: string, spec: AgentToolSpec): void {
+  const path = selectionPath(dataDir, spec);
+  const staging = path + "." + randomUUID();
+
+  try {
+    writeFileSync(staging, spec.version, { flag: "wx", mode: 0o600 });
+    renameSync(staging, path);
+  } catch (error) {
+    rmSync(staging, { force: true });
+    throw error;
+  }
+}
 
 export const operationNames = new Set(["open", "snapshot", "screenshot", "click", "fill", "type", "press", "close"]);
 
