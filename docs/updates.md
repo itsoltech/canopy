@@ -7,7 +7,9 @@ po starcie. Limit 90 sekund na potwierdzenie gotowości binarki pozostaje bez zm
 
 Status (2026-12-14, kod źródłowy). W webie, Desktopie i na telefonie licznik aktualizacji CLI
 oraz **Update all CLIs** obejmują [Agent Browser, Agent Desktop i Agent Device](automation-tools.md#aktualizacje-narzędzi)
-zainstalowane przez Canopy. Automatyczna aktualizacja samego Canopy pozostawia te narzędzia bez zmian.
+zainstalowane przez Canopy i włączone na danym workerze. Po wyłączeniu narzędzia
+z listy znika też błąd poprzedniej aktualizacji. Automatyczna aktualizacja samego Canopy
+pozostawia te narzędzia bez zmian.
 
 Status (2026-12-13, kod źródłowy). W webie, Desktopie i na telefonie podsumowanie i wskaźniki [aktualizacji CLI](provider-cli.md) pomijają zapisane raporty workerów offline. W popoverze **Updates** odnośnik **View CLIs by worker** prowadzi do listy workerów z ich systemami i stanem połączenia.
 

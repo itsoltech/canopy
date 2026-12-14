@@ -1,7 +1,8 @@
 # Narzędzia automatyzacji agentów
 
 Status (2026-12-14, kod źródłowy). Agent Browser, Agent Desktop i Agent Device
-zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi).
+zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi)
+tylko na workerach, na których są włączone.
 Dostępność w wydaniach podają GitHub Releases.
 
 Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
@@ -202,11 +203,13 @@ Brak ustawień zachowuje dotychczasowe zachowanie. Starszy worker pomija nowe po
 ## Aktualizacje narzędzi
 
 W webie, Desktopie i na telefonie **Agent CLIs** obejmuje także zarządzane
-instalacje Agent Browser, Agent Desktop i Agent Device. Właściciel może
+instalacje Agent Browser, Agent Desktop i Agent Device włączone na danym workerze. Właściciel może
 zaktualizować jedno narzędzie, wszystkie jego kopie na dostępnych workerach
 albo wybrać **Update all CLIs**. Lista pokazuje wersję bieżącą i docelową.
 W **Agent tools** można też wybrać **Check tools**, a następnie **Update tool**
-przy wybranym workerze. Aktualizacja zachowuje dotychczasowe ustawienia dostępu.
+przy wybranym workerze. Po wyłączeniu narzędzia w **Agent tools** nadal widać
+zainstalowaną wersję. Wersja docelowa, przycisk aktualizacji i błąd poprzedniej
+aktualizacji wraz z logiem pozostają ukryte do ponownego włączenia narzędzia.
 
 Gateway sprawdza znacznik `latest` stałego pakietu npm dla każdego narzędzia
 z prywatnego katalogu workera. Korzysta z [harmonogramu CLI](provider-cli.md)

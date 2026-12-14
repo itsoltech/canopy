@@ -2,7 +2,7 @@
 
 Status (2026-12-14, kod źródłowy). [Narzędzia automatyzacji](automation-tools.md#aktualizacje-narzędzi)
 zainstalowane przez Canopy korzystają z harmonogramu i ręcznych sprawdzeń Agent CLIs.
-Właściciel może je aktualizować pojedynczo lub razem z CLI dostawców.
+Na workerach, na których są włączone, można je aktualizować pojedynczo lub razem z CLI dostawców.
 
 Stan kodu na 2026-12-13. Podsumowania i liczniki aktualizacji CLI obejmują tylko workery online. Ostatni raport odłączonego workera pozostaje w jego szczegółach. Dostępność w wydaniach zależy od promocji opisanych w [release.md](release.md).
 

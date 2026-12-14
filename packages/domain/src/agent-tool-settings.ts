@@ -12,6 +12,7 @@ import {
   type RemoteDeviceTarget,
   type ui,
 } from "@canopy/contracts";
+import { activeAgentToolVersion, agentToolVersionMatches } from "./release/agent-tools.ts";
 import { isShareablePhysicalDevice } from "./device-inventory.ts";
 
 /** Normalize only this tool so unrelated saves do not interrupt an editor. */
@@ -53,8 +54,26 @@ export type ToolWorker = { worker: ui.Worker; computer: string; readOnly: string
 
 export const toolKey = (workerId: string, tool: AgentTool) => `${workerId}/${tool}`;
 
-export const workerTool = (worker: ui.Worker, tool: AgentTool) =>
-  worker.agentTools.find((item) => item.tool?.tool === tool);
+/** Keep the worker report intact so enabling access restores the last check immediately. */
+export function workerTool(worker: ui.Worker, tool: AgentTool): ui.WorkerAgentTool | undefined {
+  const item = worker.agentTools.find((entry) => entry.tool?.tool === tool);
+
+  if (!item?.tool || item.enabled) return item;
+
+  const info = item.tool;
+  // The gateway also uses "update" for a repair of a mismatched binary.
+  const repair = info.installed && !agentToolVersionMatches(info);
+
+  const failedUpdate =
+    info.installed && info.install?.state === "failed" && info.install.targetVersion !== activeAgentToolVersion(info);
+
+  return {
+    ...item,
+    latest: undefined,
+    action: item.action === "update" ? (repair ? "install" : "") : item.action,
+    ...(failedUpdate && { tool: { ...info, install: undefined }, log: [] }),
+  };
+}
 
 export function canPreviewSharedDevice(
   source: ui.Worker | undefined,

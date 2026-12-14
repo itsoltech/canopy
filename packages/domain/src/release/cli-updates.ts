@@ -96,7 +96,8 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
     const target = worker.agentTools.find(({ tool: info }) => info && managedAgentTool(info) === tool.toolId);
     const version = target?.tool && agentToolUpdate(target.tool, target.latest);
 
-    if (!target?.tool || target.action !== "update" || !version || version !== item.latest?.version) return undefined;
+    if (!target?.enabled || !target.tool || target.action !== "update" || !version || version !== item.latest?.version)
+      return undefined;
 
     return agentToolInstallRequest(worker.id, target.tool.tool, version);
   }
@@ -115,7 +116,8 @@ export function cliInstallRequest(worker: ui.Worker, item: ui.WorkerCliTool, bul
 
 /** The same inventory drives per-worker details, update badges and bulk actions on every client. */
 export function cliInventory(worker: ui.Worker): ui.WorkerCliTool[] {
-  const automation = worker.agentTools.flatMap(({ tool, latest, action, blockedReason, log }) => {
+  const automation = worker.agentTools.flatMap(({ enabled, tool, latest, action, blockedReason, log }) => {
+    if (!enabled) return [];
     const toolId = tool && managedAgentTool(tool);
     const label = agentTools.find((entry) => entry.tool === tool?.tool)?.name;
 
