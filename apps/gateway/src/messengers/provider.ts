@@ -1,3 +1,4 @@
+import type { DiscordPresence } from "./discord-presence.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { MessengerError } from "./messenger-error.ts";
 import type { SlackTransport } from "./slack-http.ts";
@@ -32,6 +33,7 @@ export interface MessengerIdentity {
 export type MessengerStatus = "connecting" | "connected" | "retrying";
 
 export interface MessengerRunOptions {
+  discordPresence?: DiscordPresence;
   accountId: string;
   credentials: MessengerCredentials;
   botUserId: string;

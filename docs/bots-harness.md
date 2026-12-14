@@ -1,5 +1,7 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-14, kod źródłowy). [Discord voice](bots.md#kanał-głosowy-discorda) korzysta z osobnego, tymczasowego procesu Codexa.
+
 Status gałęzi rozwojowej (2026-12-12). Prywatny bot Codex może prowadzić [rozmowę głosową](#rozmowa-głosowa).
 
 Status (2026-12-12, kod źródłowy). Bot Codex odbiera nagrania z wiadomości i wyników MCP, jeśli model przyjmuje dźwięk. Przy włączonym **Files** może też analizować fragmenty nagrań z bieżącej wiadomości. [Obsługa nagrań](#obsługa-nagrań)
@@ -136,6 +138,14 @@ modelu głosowego trafiają instrukcje bota i zasady prowadzenia rozmowy.
 Worker sumuje zużycie ich tur i przekazuje ukończone wypowiedzi do historii prywatnego czatu.
 Jeśli Codex zgłosi problem z zapisem końcówki rozmowy, następna tura odbuduje kontekst
 z historii zachowanej w gatewayu.
+
+Na [kanale głosowym Discorda](bots.md#kanał-głosowy-discorda) worker uruchamia
+osobny app-server w tymczasowym katalogu z logowaniem wybranej instancji.
+Sprawdza wersję CLI, dostawcę, model bez zastępstwa, tryb tylko do odczytu,
+brak sieci w piaskownicy oraz ulotny wątek bez ścieżki zapisu. Wyłącza lokalne
+narzędzia, generowanie obrazów, wyszukiwanie i MCP. Nie uruchamia tury właściciela
+ani nie wznawia wątku prywatnego. Również delegacja wykonana przez samą usługę
+Realtime trafia do tego izolowanego wątku. Po zakończeniu worker usuwa katalog.
 
 ## Obsługa nagrań
 

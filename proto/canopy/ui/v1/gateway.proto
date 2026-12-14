@@ -3267,6 +3267,10 @@ message WatchCodexVoiceRequest {
   string bot_id = 2;
   string sdp = 3;
   string voice = 4; // Optional Codex voice. Empty keeps the default for this session.
+  // All three plus bot_id instead of a client SDP offer. The gateway owns audio.
+  string discord_route_id = 5;
+  string discord_channel_id = 6;
+  string discord_owner_id = 7;
 }
 
 message WatchAgentPreviewRequest {

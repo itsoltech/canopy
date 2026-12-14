@@ -1,5 +1,7 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-14, kod źródłowy). [Binaria gatewaya](#binaria-gateway-i-worker) zawierają moduł DAVE dla głosu na Discordzie.
+
 Status (2026-12-12, kod źródłowy). Gdy bot uruchamia Release przez `workflow_dispatch`,
 ostatni job przekazuje numer przebiegu do [Mobile release](#wydania-aplikacji-mobilnej).
 Po pełnym nightly lub becie zleca też Release fallback sprawdzenie promocji po okresie obserwacji.
@@ -203,6 +205,9 @@ bez kompresji. Zawartość:
 
 - cały JavaScript zbundlowany; migracje SQL to importy tekstowe (`packages/db`), kontrakty proto
   to wygenerowany TS — nic nie jest czytane z dysku w runtime,
+- gateway osadza moduł natywny `@snazzah/davey` dla systemu i architektury celu.
+  Skrypt sprawdza integralność pobieranych pakietów npm i dołącza informacje o licencjach.
+  [Desktop](desktop.md#limity-rozmiaru-pakietu) umieszcza moduł obok skryptu gatewaya,
 - **sharp** osadzony razem z libvips dla danego celu. Przy starcie pliki
   trafiają do `CANOPY_NATIVE_DIR`, domyślnie `~/.cache/canopy/native/<hash>` (macOS
   `~/Library/Caches/…`, Windows `%LOCALAPPDATA%\canopy\native`), z układem katalogów

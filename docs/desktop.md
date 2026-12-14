@@ -5,6 +5,8 @@ pozwala włączyć dostęp do obsługiwanych, otwartych aplikacji przy blokadzie
 Maca. Wątek pokazuje **Working while locked** bez mini Preview.
 Funkcja jest eksperymentalna i wymaga dostępu przez macOS Accessibility.
 
+Status (2026-12-14, kod źródłowy). Lokalny gateway obsługuje [rozmowy na Discordzie](bots.md#kanał-głosowy-discorda) i zawiera moduł DAVE. [Limit skryptu gatewaya](#limity-rozmiaru-pakietu) wynosi 10 MiB.
+
 Status (2026-12-12, kod źródłowy). Na obu architekturach macOS podpis aplikacji
 i frameworka obejmuje [statyczne zasoby web i pakiety danych Electrona](#podpisywanie-macos-i-gatekeeper)
 bez osobnego wywołania `codesign` dla każdego z tych plików.
@@ -95,7 +97,7 @@ Status (2026-12-02, kod źródłowy). Na macOS i Windows osobny widget pluginu m
 
 Status (2026-12-01). Na gałęzi rozwojowej Desktop po odświeżeniu listy botów usuwa z prywatnej pamięci podręcznej rozmowy i wymiany ze starej sesji podsumowanego bota. Spóźniony zapis z drugiego okna przechodzi tę samą kontrolę sesji.
 
-Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. Podczas pakowania limit rozmiaru sidecara wynosi 8,5 MiB na wszystkich platformach. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
+Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zachowuje nazwy funkcji oraz klas. [Limity rozmiaru pakietu](#limity-rozmiaru-pakietu)
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
 Paczki macOS dostarczają własną bibliotekę SQLite obok Bun, z obsługą zapytań i FTS5 wymaganych przez gateway.
@@ -1232,6 +1234,7 @@ Układ zasobów jest taki sam dla każdego celu (`.exe` wyłącznie przy Bun na 
 resources/runtime/
   canopy-controller.js
   canopy-gateway.js
+  davey.<platforma>-<hash>.node  # szyfrowanie rozmów Discorda
   canopy-worker.js
   canopy-web.js             # handler web (UI + BFF) ładowany przez kontroler, bez osobnego procesu
   bun[.exe]
@@ -1312,7 +1315,7 @@ testowego kontrolera. Produkcyjne środowisko i konfiguracja UI nie mają takieg
 
 Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
-Plik `runtime/canopy-gateway.js` ma limit 8,5 MiB na wszystkich platformach.
+Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
 Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
 `package-sizes-<target>.json` powstaje jako artefakt CI, poza źródłami.
 Guard odrzuca też app node_modules, asar.unpacked, dołączoną bazę/CLI, nieoczekiwane
@@ -1446,7 +1449,7 @@ mikrofonu (`NSMicrophoneUsageDescription`). Skrypt `verify-macos.cjs` sprawdza o
 oraz uprawnienia aplikacji i środowiska Bun po podpisaniu.
 `afterPack` wykrywa po nagłówku wszystkie Mach-O w
 `Contents/Resources/runtime` i przekazuje je do `mac.binaries` przed podpisaniem:
-Bun oraz natywne moduły sharp/libvips. Usługi JS, PG i CLI nie dodają kolejnych
+Bun oraz natywne moduły sharp/libvips i DAVE. Usługi JS, PG i CLI nie dodają kolejnych
 kopii runtime do aplikacji. Symlinki wskazują na podpisane pliki; rozszerzenie i bit executable
 nie decydują o wykryciu. Nic nie jest zmieniane po podpisaniu.
 

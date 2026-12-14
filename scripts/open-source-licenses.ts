@@ -57,7 +57,7 @@ function resolvedPackage(from: string, name: string): string | undefined {
   }
 }
 
-const noticeName = /(?:^|\.)(?:licen[cs]es?|copying|copyright|(?:third[-_ ]party[-_ ])?notices?|ofl)(?:$|[._-])/i;
+const noticeName = /(?:^|\.)(?:(?:third[-_ ]party[-_ ])?(?:licen[cs]es?|notices?)|copying|copyright|ofl)(?:$|[._-])/i;
 const outputDirectories = new Set(["dist", "build", "lib"]);
 
 function noticeFiles(directory: string, bucket = "", inNotices = false): string[] {

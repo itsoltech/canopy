@@ -288,7 +288,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (goals.handle(id, request.method, params)) continue;
 
   if (request.method === "initialize") {
-    const version = process.env["PROFILE_PROBE"] === "voice-0.173" ? "0.173.0" : "0.177.3";
+    const version = process.env["PROFILE_PROBE"] === "voice-0.173" ? "0.173.0" : "0.177.4";
     send({ id, result: { userAgent: `canopy-worker/${version} (Linux)` } });
   } else if (request.method === "thread/realtime/start" || request.method === "thread/realtime/stop")
     instanceCodexVoice(id, request.method, params, send, notify);
@@ -403,7 +403,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({
       id,
       result: {
-        thread: { id: session, path: null },
+        thread: { id: session, path: null, ephemeral: params.ephemeral },
+        model: params.model,
+        modelProvider: params.modelProvider,
         approvalPolicy: params.approvalPolicy,
         sandbox: {
           type,

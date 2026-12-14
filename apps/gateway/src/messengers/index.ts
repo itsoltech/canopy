@@ -14,3 +14,5 @@ export { MessengerError } from "./messenger-error.ts";
 export { invalidMessengerTokens } from "./account-tokens.ts";
 
 export { messengerProvider, type MessengerProvider } from "./provider.ts";
+
+export { DiscordCall, sameDiscordTarget, type DiscordTarget } from "./discord-call.ts";

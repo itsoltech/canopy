@@ -1,3 +1,4 @@
+import { DiscordPresence } from "./discord-presence.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -38,6 +39,7 @@ async function sendReply(
 
 /** One leased incoming connection and its serial outgoing queue. */
 export class MessengerAccountSession {
+  readonly discordPresence?: DiscordPresence;
   readonly abort = new AbortController();
   readonly signature: string;
   readonly #task: Promise<void>;
@@ -54,6 +56,8 @@ export class MessengerAccountSession {
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
   ) {
+    if (account.provider === "discord")
+      this.discordPresence = new DiscordPresence(account.externalId.slice("discord:".length));
     this.signature = credentialKey(credentials);
     this.#adapter = messengerAdapter(account.provider);
     this.#credentials = credentials;
@@ -101,6 +105,7 @@ export class MessengerAccountSession {
 
     await this.#adapter.run(
       {
+        ...(this.discordPresence && { discordPresence: this.discordPresence }),
         accountId: this.account.id,
         credentials,
         botUserId: identity.botUserId,

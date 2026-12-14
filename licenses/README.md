@@ -18,6 +18,9 @@ source revision.
 | `@react-native/js-polyfills@0.88.1`, `@react-native/normalize-colors@0.88.1`, `@react-native/virtualized-lists@0.88.1` | — | `c30b7f86850d47422637a64c70508e7411dbd8ea` | [React Native repository MIT license](https://github.com/facebook/react-native/blob/c30b7f86850d47422637a64c70508e7411dbd8ea/LICENSE) |
 | `metro-runtime@0.87.1` | — | `c7597f88c3e5b2a0d5e5915dfed2413aadcdfcce` | [Metro repository MIT license](https://github.com/facebook/metro/blob/c7597f88c3e5b2a0d5e5915dfed2413aadcdfcce/LICENSE) |
 | libvips | `v8.18.7` | `24ad4d042940e6bf99a68871ba886ca8847c9c82` | [Upstream LGPL text](https://github.com/libvips/libvips/blob/24ad4d042940e6bf99a68871ba886ca8847c9c82/LICENSE), selected by the libvips version in sharp's native packages. |
+| `@snazzah/davey@0.1.12` | — | `a1e2e741bea06bc3b7167a5c3792844b8975993c` | [MIT license](https://github.com/Snazzah/davey/blob/a1e2e741bea06bc3b7167a5c3792844b8975993c/LICENSE) for DAVE and its platform-specific native packages. |
+| `werift@0.29.4` | `v0.29.4` | `9d821491371cfac409bce57d607f5481d2bc3407` | [MIT license](https://github.com/shinyoshiaki/werift-webrtc/blob/9d821491371cfac409bce57d607f5481d2bc3407/LICENSE) for werift. The package supplies the separate libwebrtc notices. |
+| libopus in `libopus-wasm@0.5.1` | `v1.6.1` | `22244de5a79bd1d6d623c32e72bf1954b56235be` | [Opus license and patent references](https://github.com/xiph/opus/blob/22244de5a79bd1d6d623c32e72bf1954b56235be/COPYING) for the embedded WebAssembly module. The package supplies the wrapper's MIT license. |
 
 KaTeX's 60 distributed TTF, WOFF and WOFF2 font files match the tagged
 source files byte for byte. The copyright notice and 12 Reserved Font
