@@ -17,10 +17,15 @@ export class ThreadAdmissions {
     return current;
   }
 
-  async start<A>(threadId: string, run: (current: () => boolean) => Promise<A>, stopVoice?: () => void): Promise<A> {
-    // Voice holds admission while Codex can autonomously delegate. A new command first hangs up.
+  start<A>(threadId: string, run: (current: () => boolean) => Promise<A>, stopVoice?: () => void): Promise<A> {
     this.#stopVoice.get(threadId)?.();
 
+    return this.enqueue(threadId, run, stopVoice);
+  }
+
+  // Voice holds admission while Codex can autonomously delegate. Inputs that need a native turn
+  // wait for the caller to hang up. Lifecycle operations can still stop the call immediately.
+  async enqueue<A>(threadId: string, run: (current: () => boolean) => Promise<A>, stopVoice?: () => void): Promise<A> {
     if (stopVoice) this.#stopVoice.set(threadId, stopVoice);
     const current = this.current(threadId);
     const previous = this.#tails.get(threadId) ?? Promise.resolve();

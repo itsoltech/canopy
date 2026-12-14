@@ -1,4 +1,4 @@
-import { confirmsVoicePermissions } from "./permissions.ts";
+import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { hasCodexSessionHistory } from "./session-state.ts";
 import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
 import type { v2 } from "@canopy/codex-protocol";
@@ -116,7 +116,10 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       yield* verifySandboxResponse(ctx, spec, profile, resumed);
       Object.assign(entry, ctx.mediaForModel?.(resumed.model || spec.model));
       entry.advisorPolicy = advisorPolicy;
-      entry.voicePermissionsConfirmed = !!profile || confirmsVoicePermissions(spec.permissionMode, resumed);
+
+      if (profile || confirmsVoicePermissions(spec.permissionMode, resumed)) entry.voicePolicy = voicePolicy(spec);
+      else delete entry.voicePolicy;
+      entry.voicePolicyOverridden = false;
       entry.builtinReadScope = localReadScope(spec.cwd, resumed);
       delete entry.advisorReadTurn;
 

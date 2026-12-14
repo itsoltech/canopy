@@ -15,7 +15,7 @@ import { turnError } from "../../../apps/worker/src/providers/codex/fixtures/pro
 import { codexLimits, completeLedgerCommand, usageProbe } from "./provider-usage.ts";
 import { instanceCodexGoals } from "./instance-codex-goals.ts";
 import { instanceCodexLogin } from "./instance-codex-login.ts";
-import { instanceCodexVoice } from "./instance-codex-voice.ts";
+import { instanceCodexVoice, nextVoiceQuestion } from "./instance-codex-voice.ts";
 import { startUpdateBackgroundJobs } from "./instance-codex-update-background.ts";
 
 let usagePercent = 20;
@@ -283,6 +283,17 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (request.id === undefined) continue;
   const { id, params } = request;
 
+  if (id === "voice-platform-question") {
+    recordInput("codex", [{ type: "platform_reply", text: request.result.contentItems[0].text }]);
+    continue;
+  }
+
+  if (id === "voice-question") {
+    nextVoiceQuestion(send);
+    recordInput("codex", [{ type: "voice_reply", text: JSON.stringify(request.result) }]);
+    continue;
+  }
+
   if (login?.handle(id, request.method, request.result ?? params ?? {})) continue;
 
   if (goals.handle(id, request.method, params)) continue;
@@ -290,7 +301,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (request.method === "initialize") {
     const version = process.env["PROFILE_PROBE"] === "voice-0.173" ? "0.173.0" : "0.177.4";
     send({ id, result: { userAgent: `canopy-worker/${version} (Linux)` } });
-  } else if (request.method === "thread/realtime/start" || request.method === "thread/realtime/stop")
+  } else if (
+    request.method === "thread/realtime/start" ||
+    request.method === "thread/realtime/stop" ||
+    request.method === "thread/realtime/appendText" ||
+    request.method === "thread/realtime/appendSpeech"
+  )
     instanceCodexVoice(id, request.method, params, send, notify);
   else if (request.method === "account/read" && quotaFixture)
     send({ id, result: { account: { type: "chatgpt", email: "codex@example.test", planType: "plus" } } });

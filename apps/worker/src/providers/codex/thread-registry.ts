@@ -1,4 +1,4 @@
-import { confirmsVoicePermissions } from "./permissions.ts";
+import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { localReadScope } from "./advisor-permissions.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { Mention, ThreadSpec } from "@canopy/contracts";
@@ -60,7 +60,9 @@ export function registerThread(
 
   const entry: Entry = {
     advisorPolicy,
-    voicePermissionsConfirmed: !!sandboxProfile || confirmsVoicePermissions(spec.permissionMode, response),
+    ...((sandboxProfile || confirmsVoicePermissions(spec.permissionMode, response)) && {
+      voicePolicy: voicePolicy(spec),
+    }),
     builtinReadScope: localReadScope(spec.cwd, response),
     // A native goal can start a turn after loading the session, before any platform turn/start.
     ...ctx.mediaForModel?.(response.model || spec.model),

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { clone, create, equals } from "@bufbuild/protobuf";
   import { type PermissionMode, Provider, ui } from "@canopy/contracts";
+  import { canSendDuringVoice } from "@canopy/client-state/composer-voice";
+  import type { VoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
   import DraftActions from "#lib/features/drafts/DraftActions.svelte";
   import DraftMoveNotice from "#lib/features/drafts/DraftMoveNotice.svelte";
@@ -91,7 +93,7 @@
     class: className,
   }: QueuedComposerProps & {
     thread: ui.Thread;
-    voice: { button: Snippet<[boolean]>; bar: Snippet };
+    voice: { button: Snippet<[boolean]>; bar: Snippet; session: VoiceSession | undefined };
     saved: WebComposerDraft;
     permissions: Snippet<[boolean]>;
     savingPermissions: boolean;
@@ -369,6 +371,7 @@
 
     const sentOverride = { ...override };
     const sentTarget = target;
+    const session = voice.session?.state === "idle" ? undefined : voice.session;
     const threadId = thread.id;
     const sentQuotes = trimmed.quotes ?? [];
 
@@ -381,14 +384,7 @@
 
     const sameInput =
       !pending ||
-      equals(
-        ui.SendMessageRequestSchema,
-        pending,
-        create(ui.SendMessageRequestSchema, {
-          ...pending,
-          ...outgoing,
-        }),
-      );
+      equals(ui.SendMessageRequestSchema, pending, create(ui.SendMessageRequestSchema, { ...pending, ...outgoing }));
 
     const sentContent = sameInput ? clone(ui.ComposerDraftContentSchema, composer.content()) : undefined;
     const attempt = new AbortController();
@@ -420,6 +416,8 @@
           sentTarget && create(ui.SwitchThreadProviderRequestSchema, { ...sentTarget, message: request }),
         );
       }
+
+      if (session && (composer.pending?.target || !canSendDuringVoice(thread, request))) session.close();
 
       const response = await sendComposerMessage(request, composer.pending?.target, signal, () => {
         waiting = true;

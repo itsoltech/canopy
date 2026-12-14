@@ -213,7 +213,10 @@ export class CodexRuntimes {
 
         return prepareImportedCodexResume(manifest, privateHome, spec.providerThreadId, provider);
       },
-      publish: (event) => this.ctx.ops.publish(event),
+      publish: (event) => {
+        this.ctx.ops.publish(event);
+        this.ctx.state.voice.thread(event.threadId)?.observe(event);
+      },
       log: (message) => this.ctx.ops.log(message),
       allowProviderTurn: () => !this.ctx.state.updateNativeTurnFence,
       onActivitySettled: () => {

@@ -75,6 +75,17 @@ function mapNotification(entry: Entry, next: ServerNotification): ThreadEventIni
     const { turnId, item } = next.params;
     const bound = entry.activeTurns.get(turnId);
 
+    // When voice joins a command, Codex echoes speech as a private steering
+    // envelope on that turn. Its separate transcript is the visible message.
+    if (
+      bound?.command &&
+      item.type === "userMessage" &&
+      !item.clientId &&
+      item.content[0]?.type === "text" &&
+      item.content[0].text.trimStart().startsWith("<realtime_delegation>")
+    )
+      return [];
+
     // Only the original input echoed on the native turn returned by turn/start proves this command ran.
     if (
       item.type === "userMessage" &&
@@ -321,7 +332,7 @@ function voiceTranscript({ role, text }: v2.ThreadRealtimeTranscriptDoneNotifica
     status: ItemStatus.COMPLETED,
     content:
       role === "user"
-        ? { case: "userMessage" as const, value: { text } }
+        ? { case: "userMessage" as const, value: { text, voiceTranscript: true } }
         : { case: "agentMessage" as const, value: { text } },
   };
 

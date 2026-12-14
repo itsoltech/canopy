@@ -1,12 +1,19 @@
-import { memo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { useAnimatedProps, useAnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useFrameCallback,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import type { RTCPeerConnection } from "react-native-webrtc";
+import { useAppActive } from "../../ui/active";
 import { useForegroundInterval } from "../../ui/interval";
-import { motion, useReducedMotion, useTween } from "../../ui/motion";
+import { motion, useReducedMotion } from "../../ui/motion";
 
-const sampleIntervalMs = 250;
+const sampleIntervalMs = 125;
 const micColors = ["#00c8b3", "#00bfea", "#4783ff"] as const;
 const replyColors = ["#886bff", "#b35bff", "#f062bc"] as const;
 const quietColors = ["#8594a7", "#8594a7", "#8594a7"] as const;
@@ -15,6 +22,9 @@ const bothColors = [micColors[0], replyColors[0], "#c85bf8"] as const;
 type Colors = readonly [string, string, string];
 
 const silence = { mic: 0, reply: 0 };
+const still = { level: 0, phase: 0 };
+
+type Wave = SharedValue<typeof still>;
 
 // Only the microphone and the received track. Outbound RTP would count the microphone twice.
 async function readLevels(peer: RTCPeerConnection) {
@@ -33,35 +43,107 @@ async function readLevels(peer: RTCPeerConnection) {
   return levels;
 }
 
+// The level follows speech quickly and falls away more slowly between syllables.
+// Time drives the wave even when WebRTC reports the same level twice.
+function advance(wave: Wave, target: number, elapsed: number) {
+  "worklet";
+  const previous = wave.get();
+
+  if (!target && !previous.level) return;
+  const responseMs = target > previous.level ? 50 : 100;
+  const level = target + (previous.level - target) * Math.exp(-elapsed / responseMs);
+  const phase = (previous.phase + elapsed / motion.medium) % (2 * Math.PI);
+  wave.set(level < 0.01 ? still : { level, phase });
+}
+
+function useChannel(enabled: boolean, reduced: boolean) {
+  const wave = useSharedValue(still);
+  const target = useSharedValue(0);
+  const lastSound = useRef(-Infinity);
+  const [speaking, setSpeaking] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) lastSound.current = -Infinity;
+
+    if (!enabled || reduced || !speaking) {
+      target.set(0);
+      wave.set(still);
+    }
+  }, [enabled, reduced, speaking, target, wave]);
+
+  function sample(level: number) {
+    const now = performance.now();
+
+    // Hold the label and frame clock across short gaps while the actual signal decays.
+    if (enabled && level) lastSound.current = now;
+    const audible = enabled && now - lastSound.current < motion.medium;
+
+    if (enabled && !reduced && (speaking || audible)) target.set(level);
+
+    if (audible !== speaking) setSpeaking(audible);
+  }
+
+  return { wave, target, speaking: enabled && speaking, sample };
+}
+
 export function useVoiceLevels(peer: RTCPeerConnection | undefined, muted: boolean) {
   const reduced = useReducedMotion();
-  const [levels, setLevels] = useState(silence);
+  const enabled = useAppActive() && Boolean(peer);
   const reading = useRef(false);
+  const { wave: mic, target: input, speaking: local, sample: sampleMic } = useChannel(enabled && !muted, reduced);
+  const { wave: reply, target: output, speaking: remote, sample: sampleReply } = useChannel(enabled, reduced);
+
+  const frames = useFrameCallback(
+    useCallback(
+      ({ timeSincePreviousFrame }) => {
+        "worklet";
+        const elapsed = Math.min(timeSincePreviousFrame ?? 16, 50);
+        advance(mic, input.get(), elapsed);
+        advance(reply, output.get(), elapsed);
+      },
+      [mic, reply, input, output],
+    ),
+    false,
+  );
+
+  useEffect(() => {
+    frames.setActive(!reduced && (local || remote));
+  }, [frames, reduced, local, remote]);
+
+  // A read can finish after muting, switching peers or leaving the call.
+  const receive = useRef<(source: RTCPeerConnection, levels: typeof silence) => void>(undefined);
+
+  useLayoutEffect(() => {
+    receive.current = (source, levels) => {
+      if (source !== peer || source.connectionState === "closed") return;
+      sampleMic(levels.mic);
+      sampleReply(levels.reply);
+    };
+
+    return () => {
+      receive.current = undefined;
+    };
+  });
 
   useForegroundInterval(
     () => {
       if (!peer || reading.current) return;
       reading.current = true;
       void readLevels(peer)
-        .then(({ mic, reply }) => {
-          if (peer.connectionState === "closed") return;
-          setLevels(mic || reply ? { mic, reply } : silence);
-        })
-        .catch(() => setLevels(silence))
+        .catch(() => silence)
+        .then((levels) => receive.current?.(peer, levels))
         .finally(() => {
           reading.current = false;
         });
     },
-    sampleIntervalMs,
+    reduced ? sampleIntervalMs * 2 : sampleIntervalMs,
     Boolean(peer),
   );
 
-  const mic = muted ? 0 : levels.mic;
-  const reply = levels.reply;
-  const colors = reply ? (mic ? bothColors : replyColors) : muted ? quietColors : micColors;
-  const speaker = reply ? (mic ? "Both" : "Codex") : mic ? "You" : muted ? "Mic muted" : "Listening";
+  const colors = remote ? (local ? bothColors : replyColors) : muted ? quietColors : micColors;
+  const speaker = remote ? (local ? "Both" : "Codex") : local ? "You" : muted ? "Mic muted" : "Listening";
 
-  return { mic: reduced ? 0 : mic, reply: reduced ? 0 : reply, colors, speaker, reduced };
+  return { mic, reply, colors, speaker, reduced };
 }
 
 type Levels = ReturnType<typeof useVoiceLevels>;
@@ -79,8 +161,7 @@ function Tint({ id, colors, fade = false }: { id: string; colors: Colors; fade?:
 }
 
 export function VoiceGlow({ colors, mic, reply, width, height }: Levels & { width: number; height: number }) {
-  const opacity = useTween(0.52 + Math.max(mic, reply) * 0.48);
-  const glow = useAnimatedStyle(() => ({ opacity: opacity.get() }));
+  const glow = useAnimatedStyle(() => ({ opacity: 0.52 + Math.max(mic.get().level, reply.get().level) * 0.48 }));
 
   return (
     <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, glow]}>
@@ -104,43 +185,65 @@ export function VoiceGlow({ colors, mic, reply, width, height }: Levels & { widt
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-// Each channel draws one path. Ease between measured samples on the UI thread, with no idle frame loop.
-function Ribbon({ level, reply = false }: { level: number; reply?: boolean }) {
-  const amplitude = useTween(level, { duration: motion.quick });
-  const phase = useTween(level * 4);
+// Join adjacent samples at their midpoints so the curve keeps a continuous tangent.
+// The return contour travels in the opposite direction and closes the translucent ribbon.
+function contour(height: number, phase: number, back: boolean) {
+  "worklet";
+  let path = "";
+  let previous = 22;
+  let x = back ? 120 : 0;
+  const step = back ? -6 : 6;
+
+  for (let i = 1; i <= 20; i++) {
+    const t = i / 10 - 1;
+    const taper = (1 - t * t) ** 2;
+    const y = 22 + height * taper * Math.sin(phase + t * (back ? 11 : 8));
+    path += `Q${x} ${Math.round(previous * 10) / 10} ${x + step / 2} ${Math.round((previous + y) * 5) / 10}`;
+    x += step;
+    previous = y;
+  }
+
+  return `${path}Q${x} 22 ${x} 22`;
+}
+
+function Ribbon({ wave, reply = false }: { wave: Wave; reply?: boolean }) {
+  const tint = reply ? "url(#reply)" : "url(#mic)";
 
   const props = useAnimatedProps(() => {
-    const height = amplitude.get() * (reply ? -1 : 1);
-    const shift = Math.sin(phase.get()) * 8;
-    let d = "";
+    const { level, phase } = wave.get();
 
-    for (let i = 0; i < 7; i++) {
-      const t = i / 6;
-      const a = height * (30 - 40 * t);
-      const b = height * (10 + 26 * t);
-      d += `M0 22 C16 22 18 ${22 + a} ${36 + shift} 22 S${55 + shift} ${22 - b} 68 22 S88 22 100 22`;
-    }
+    if (!level) return { d: "M0 22", opacity: 0 };
+    const angle = reply ? 2 - phase : phase;
+    const offset = reply ? -1.4 : 1.4;
+    const d = `M0 22${contour(level * 20, angle, false)}${contour(level * 14, angle + offset, true)}Z`;
 
-    return { d, opacity: Math.min(1, Math.abs(height) * 8) };
+    return { d, opacity: Math.min(1, level * 4.5) ** 2 };
   });
 
   return (
-    <AnimatedPath animatedProps={props} stroke={reply ? "url(#reply)" : "url(#mic)"} strokeWidth={1.1} fill="none" />
+    <AnimatedPath
+      animatedProps={props}
+      stroke={tint}
+      strokeWidth={1.15}
+      strokeLinejoin="round"
+      fill={tint}
+      fillOpacity={0.19}
+    />
   );
 }
 
 export const VoiceWave = memo(function VoiceWave({ mic, reply, colors, reduced }: Levels) {
   return (
     <View pointerEvents="none" style={{ flex: 1, minWidth: 0, height: 44 }}>
-      <Svg width="100%" height="100%" viewBox="0 0 100 44" preserveAspectRatio="none">
+      <Svg width="100%" height="100%" viewBox="0 0 120 44" preserveAspectRatio="none">
         <Defs>
           <Tint id="line" colors={colors} fade />
           <Tint id="mic" colors={micColors} fade />
           <Tint id="reply" colors={replyColors} fade />
         </Defs>
-        <Path d="M0 22H100" stroke="url(#line)" opacity={0.6} />
-        {!reduced && <Ribbon level={mic} />}
-        {!reduced && <Ribbon level={reply} reply />}
+        <Rect y={21.5} width={120} height={1} fill="url(#line)" opacity={0.5} />
+        {!reduced && <Ribbon wave={mic} />}
+        {!reduced && <Ribbon wave={reply} reply />}
       </Svg>
     </View>
   );

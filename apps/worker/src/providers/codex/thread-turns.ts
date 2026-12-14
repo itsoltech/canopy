@@ -144,6 +144,11 @@ export function threadTurns(
 
       const media = ctx.mediaForModel?.(chosen.model ?? "");
 
+      // Codex keeps turn overrides. Only an accepted turn can restore the verified mode.
+      const overridesPolicy = (settings?.permissionMode || spec.permissionMode) !== entry.voicePolicy?.permissionMode;
+
+      if (overridesPolicy) entry.voicePolicyOverridden = true;
+
       const response = yield* codex
         .request("turn/start", {
           threadId: entry.codexId,
@@ -167,6 +172,7 @@ export function threadTurns(
               if (advisorScope && entry.builtinReadScope && "sandboxPolicy" in chosen && response.turn.id)
                 entry.advisorReadTurn = { ...advisorScope, nativeId: response.turn.id };
               Object.assign(entry, media);
+              entry.voicePolicyOverridden = overridesPolicy;
               entry.serviceTier = chosen.serviceTier;
               const codexTurn = response.turn.id;
               entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);

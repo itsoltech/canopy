@@ -1,8 +1,11 @@
 import { create } from "@bufbuild/protobuf";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { matchesSpeech, voiceDelegation } from "@canopy/client-state/voice-transcript";
 import { ui } from "@canopy/contracts";
 import { dayKey } from "@canopy/domain/format";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
 import { waitingTurn } from "@canopy/domain/queue";
+import { isStandaloneMessage, timelineRowKey, type TimelineRow } from "./timeline-entries";
 
 /** Older snapshots lack the withdrawal marker on cancelled, unsent requests to the parent. */
 export function turnWithdrawal(turn: ui.Turn) {
@@ -21,6 +24,7 @@ export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
   const sequences = new Map<string, bigint>();
 
   for (const entry of snapshot?.items ?? []) {
+    if (isStandaloneMessage(entry)) continue;
     const key = `${entry.fromThreadId}:${entry.turnId}`;
     const previous = sequences.get(key);
 
@@ -29,6 +33,7 @@ export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
 
   // Provider-origin events can arrive before a turn update. Keep those entries visible.
   for (const item of snapshot?.items ?? []) {
+    if (isStandaloneMessage(item)) continue;
     const key = `${item.fromThreadId}:${item.turnId}`;
 
     if (!known.has(key)) {
@@ -56,19 +61,34 @@ export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
   return turns;
 }
 
-/** The new-day flag of each turn: it starts a calendar day the turns before it did not (web: buildTimeline). */
-export function newDays(turns: readonly ui.Turn[]): ReadonlySet<ui.Turn> {
-  const days = new Set<ui.Turn>();
+/** Show a new day before the first turn's prompt, including a separately recorded voice prompt. */
+export function newDays(
+  rows: readonly TimelineRow[],
+  entries: ReadonlyMap<string, readonly ui.TimelineItem[]>,
+): ReadonlyMap<TimelineRow, Timestamp> {
+  const days = new Map<TimelineRow, Timestamp>();
   let last = "";
 
-  for (const turn of turns) {
+  for (const [index, turn] of rows.entries()) {
+    if ("item" in turn) continue;
     const at = turn.startedAt ?? turn.queuedAt;
 
     if (!at) continue;
     const day = dayKey(at);
 
-    if (day !== last) days.add(turn);
+    if (day === last) continue;
     last = day;
+    const previous = rows[index - 1];
+    const request = voiceDelegation(turn, entries.get(timelineRowKey(turn))?.[0]?.item);
+
+    const spoken =
+      request &&
+      previous &&
+      "item" in previous &&
+      previous.fromThreadId === turn.fromThreadId &&
+      matchesSpeech(request, previous.item);
+
+    days.set(spoken ? previous : turn, at);
   }
 
   return days;

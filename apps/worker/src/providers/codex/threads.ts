@@ -306,21 +306,29 @@ function threadVoice(
 
       if (
         previous &&
-        (runningTurn(previous) || previous.mapper.backgroundTasks.length || previous.codexId !== spec.providerThreadId)
+        (previous.pendingTurns.size ||
+          previous.codexId !== spec.providerThreadId ||
+          (previous.activeTurns.size > 0 && previous.cwd !== spec.cwd) ||
+          (!previous.activeTurns.size && previous.mapper.backgroundTasks.length))
       )
         return yield* Effect.fail(new Error("Finish the current task before starting a voice call."));
       const loaded = yield* sessions.ensureLoaded(spec);
 
       if (call.signal.aborted) return;
-      // A prior turn can have changed model and permissions. Restore the thread's current policy.
-      const entry = previous === loaded ? yield* sessions.reconfigure(spec, loaded) : loaded;
+      // Reconfiguring unsubscribes from the native thread. Keep an active turn attached
+      // and use its verified policy. Restore the current thread settings when idle.
+      const joining = previous === loaded && loaded.activeTurns.size > 0;
+      const entry = previous === loaded && !joining ? yield* sessions.reconfigure(spec, loaded) : loaded;
 
       if (
         call.signal.aborted ||
         ctx.byPlatform.get(spec.threadId) !== entry ||
         entry.sandboxProfileInvalid ||
-        !entry.voicePermissionsConfirmed ||
-        runningTurn(entry)
+        entry.voicePolicyOverridden ||
+        entry.voicePolicy?.permissionMode !== spec.permissionMode ||
+        entry.voicePolicy.providerBindingId !== spec.providerBindingId ||
+        entry.voicePolicy.providerProfileId !== spec.providerProfileId ||
+        (!joining && runningTurn(entry))
       )
         return;
       yield* call.run(ctx.codex, entry.codexId);

@@ -1,15 +1,25 @@
 # Generowanie tytułów wątków
 
+Status (2026-12-14, kod źródłowy). W nowej [rozmowie głosowej Codexa](codex-adapter.md#rozmowy-głosowe)
+gateway zleca generowanie tytułu po zapisaniu pierwszej niepustej wypowiedzi użytkownika.
+Nie trzeba wysyłać wiadomości tekstowej ani czekać na rozpoczęcie zadania przez agenta.
+
 Status (2026-11-24). W wątkach Antigravity można generować tytuły przez inną instancję wybraną w Text generation. Przy ustawieniu automatycznym wątek zachowuje tytuł z pierwszej wiadomości. Dostępność w kanałach zależy od [promocji wydania](release.md).
 
 Wszystkie wywołania modeli do generowania tekstu przechodzą przez oficjalne harnessy na workerze: Claude Agent SDK, Codex app-server albo Grok CLI przez ACP. Canopy nie wysyła bezpośrednich żądań inferencji HTTP. Grok obsługuje zarówno natywny login, jak i instancję proxy; CLIProxyAPI jest wyłącznie konfiguracją procesu CLI. [Adapter Grok](grok-adapter.md).
 
 Ta sama ścieżka (`coreGenerateText`, ustawienia Text generation, harness na workerze) nazywa gałęzie nowych
-worktree w trybie `SEMANTIC`: zaraz po utworzeniu i po kolejnych turach, dopóki model odpowiada `unclear`,
-najwyżej 3 razy. Instrukcje tytułów z Advanced nie są dołączane do promptu gałęzi. Szczegóły i reguły zmiany
+worktree w trybie `SEMANTIC`. Po pierwszej wiadomości, kolejnych turach lub wypowiedziach głosowych
+gateway może podjąć łącznie do 3 prób. Instrukcje tytułów z Advanced nie są dołączane do promptu gałęzi. Szczegóły i reguły zmiany
 nazwy: [worktrees.md](worktrees.md#nazwy-gałęzi).
 
 Tytuł powstaje asynchronicznie po pierwszej wiadomości użytkownika albo pierwszym celu nowego wątku. Gateway wysyła nietrwałą komendę `GenerateText` do połączonego workera z wybraną instancją dostawcy; preferuje worker wątku. Zwykła tura nie czeka na odpowiedź modelu. Wynik aktualizuje istniejące strumienie wątku i overview.
+
+W trybie głosowym worker oznacza końcową transkrypcję użytkownika polem
+[`UserMessage.voice_transcript`](protocol.md#połączenia-głosowe-codexa).
+Odpowiedź asystenta i techniczna wiadomość z delegacją zadania nie uruchamiają
+generowania tytułu. Dołączenie do istniejącej rozmowy zachowuje tytuły nadane
+przez użytkownika lub model.
 
 ## Ustawienia i model domyślny
 
@@ -61,6 +71,7 @@ Prompt zawiera ograniczony tekst użytkownika, nazwy załączników, references 
 
 ## Weryfikacja
 
+- `tests/integration/codex-voice.test.ts` sprawdza aktualizację tytułu i zmianę nazwy gałęzi w Git po doprecyzowaniu głosowego polecenia, przed pierwszą turą agenta.
 - `apps/worker/src/providers/generate-text.test.ts`: zgodność konfiguracji Codexa i request bez narzędzi.
 - `apps/worker/src/providers/grok/generate-text.test.ts`: fake ACP, izolacja native/proxy, odmowy, limity, timeout handshake/promptu, anulowanie i sprzątanie procesów; lokalny endpoint przechwytuje request rzeczywistego Grok CLI i sprawdza pustą listę narzędzi, bez płatnej inferencji.
 - `tests/integration/thread-titles.test.ts`: scripted worker, asynchroniczna generacja, strumienie, rename, explicit title, regeneracja, ustawienia i błędy.

@@ -1,4 +1,5 @@
 import type { ui } from "@canopy/contracts";
+import { matchesSpeech, voiceDelegation } from "@canopy/client-state/voice-transcript";
 import { dayKey } from "@canopy/domain/format";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
 import { isProgressPhase } from "@canopy/domain/work-fold";
@@ -78,16 +79,6 @@ export const isTerminal = (status: string) => TERMINAL.has(status);
 
 type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice });
 
-function matchesSpeech(element: Element | undefined, request: string): element is Element & { node: ItemNode } {
-  if (!element || element.turnId || !("node" in element)) return false;
-  const { content } = element.node.entry.item;
-
-  if (content.case !== "userMessage" || content.value.clientId) return false;
-  const text = content.value.text.trim();
-
-  return Boolean(text) && request.includes(`<input>${text}</input>`);
-}
-
 /** Codex sends a private request and a separate transcript, in either order. Only the latter is a prompt. */
 function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
   const voiceDelegations = new Set<string>();
@@ -96,12 +87,9 @@ function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
   for (const [index, element] of ordered.entries()) {
     if (!("node" in element) || !element.turnId) continue;
     const { turnId, node } = element;
-    const { content } = node.entry.item;
+    const request = voiceDelegation(turns.get(turnId), node.entry.item);
 
-    if (content.case !== "userMessage" || !content.value.text.trimStart().startsWith("<realtime_delegation>")) continue;
-    const turn = turns.get(turnId);
-
-    if (turn?.trigger !== "provider" || turn.inputText || turn.messageText || isSteerMessage(node.entry)) continue;
+    if (!request) continue;
     voiceDelegations.add(turnId);
     hidden.add(element);
 
@@ -109,7 +97,7 @@ function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
     for (const at of [index + 1, index - 1]) {
       const speech = ordered[at];
 
-      if (!matchesSpeech(speech, content.value.text)) continue;
+      if (!speech || speech.turnId || !("node" in speech) || !matchesSpeech(request, speech.node.entry.item)) continue;
       const entry = { ...speech.node.entry, turnId };
       ordered[at] = { ...speech, turnId, node: { ...speech.node, entry, voiceTranscript: true } };
       break;

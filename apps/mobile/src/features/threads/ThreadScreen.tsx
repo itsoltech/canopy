@@ -27,6 +27,7 @@ import { useComputerHome } from "../computers/presence";
 import { splitId } from "@canopy/domain/computers";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
 import { visibleTurns } from "./thread-turns";
+import type { TimelineRow } from "./timeline-entries";
 import { compactThreadComposerHeight, threadComposerHeight } from "../composer/geometry";
 import { ThreadRequests } from "./ThreadRequests";
 import { useComposerConnection } from "./useComposerConnection";
@@ -112,7 +113,7 @@ function useThreadState(id: string) {
   const screenDraftKey = useSyncExternalStore(draft.subscribe, draft.screenStateKey);
   const hasDraft = screenDraftKey.startsWith("1:");
 
-  const following = useFollowingList<ui.Turn>(
+  const following = useFollowingList<TimelineRow>(
     true,
     hasDraft ? threadComposerHeight : compactThreadComposerHeight,
     creation?.preparationAnchor?.distance,

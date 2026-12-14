@@ -1,6 +1,6 @@
 # Zwijanie pracy na osi wątku
 
-Status (2026-12-14, kod źródłowy). W webie i Desktopie, gdy Codex przekazuje
+Status (2026-12-14, kod źródłowy). W webie, Desktopie, na iOS i Androidzie, gdy Codex przekazuje
 zadanie z [rozmowy głosowej](ui-api.md#tryb-głosowy) do wątku, oś pomija
 techniczny wpis `<realtime_delegation>` i komunikat o zakończeniu pracy w tle.
 Jeśli sąsiednia transkrypcja użytkownika odpowiada treści `<input>`, widok

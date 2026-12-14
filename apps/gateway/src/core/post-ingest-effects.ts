@@ -7,6 +7,8 @@ import { coreDeliver } from "./core-commands.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { corePublishSteer } from "./core-messages.ts";
+import { coreAutoTitle } from "./core-titles.ts";
+import { titleContext } from "./thread-titles.ts";
 import { coreSettle, publishStoredEvent } from "./core-work-loop.ts";
 import type { GatewayCore } from "./core.ts";
 import { settleTurnPermissions } from "./live-turn-permissions.ts";
@@ -73,8 +75,16 @@ async function threadEffects(
 ): Promise<void> {
   let touched = false;
   let goal = false;
+  let speech = "";
 
   for (const stored of events) {
+    // Speech can arrive before, during or without a delegated turn. Only use the finalized transcript.
+    const { body, turnId } = stored.event;
+    const item = body.case === "itemCompleted" && !turnId ? body.value.item : undefined;
+
+    if (!speech && !item?.parentItemId && item?.content.case === "userMessage" && item.content.value.voiceTranscript)
+      speech = titleContext({ text: item.content.value.text });
+
     if (stored.initialGoal) void coreDeliver(core, workerId, stored.initialGoal);
     const interaction = stored.interaction;
 
@@ -96,11 +106,11 @@ async function threadEffects(
   const finished = events.flatMap(({ event }) => (event.body.case === "turnFinished" ? [event] : []));
 
   // A turn ended: what it left open is closed (the worker's own reconciliation came before its turn_finished).
-  if (finished.length) {
-    await steps.run(() => coreSettle(core, threadId, SETTLE_TURN_ENDED, { publishThread: false }));
-    // A provisional branch name may be named now that the turn says more about the work.
-    core.worktrees.nameBranchAfterTurn(threadId);
-  }
+  if (finished.length) await steps.run(() => coreSettle(core, threadId, SETTLE_TURN_ENDED, { publishThread: false }));
+
+  if (speech) coreAutoTitle(core, threadId, speech);
+
+  if (finished.length || speech) core.worktrees.nameBranchFromConversation(threadId);
 
   if (touched) {
     await steps.run(() => coreBroadcastThread(core, threadId));

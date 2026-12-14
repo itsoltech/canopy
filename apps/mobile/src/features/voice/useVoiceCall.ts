@@ -54,6 +54,7 @@ export function useVoiceCall(kind: "thread" | "bot", id: string | undefined) {
     start,
     close,
     toggleMute: () => call.current?.toggleMute(),
+    setSpeaker: (enabled: boolean) => void call.current?.setSpeaker(enabled),
   };
 }
 

@@ -44,6 +44,7 @@ export async function corePublishInteraction(
   interaction: ui.Interaction,
   record?: Pick<StoredEvent, "seq" | "event">,
 ): Promise<void> {
+  hostContext.voice.refreshQuestions(interaction.threadId);
   hostContext.hub.publishThread(
     interaction.threadId,
     create(ui.ThreadUpdateSchema, { change: { case: "interaction", value: interaction } }),

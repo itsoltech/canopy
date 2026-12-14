@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-14, kod źródłowy). W webie, Desktopie, na iOS i Androidzie
+można rozpocząć rozmowę w trakcie pracy agenta Codex.
+Na iOS i Androidzie oś wątku pokazuje wypowiedzi
+obu stron [rozmowy głosowej](#tryb-głosowy) poza sekcją pracy agenta, także po
+ponownym otwarciu wątku. W wyszukiwarce wątku można przejść do własnej wypowiedzi.
+
 Status (2026-12-14, kod źródłowy). Web i Desktop udostępniają [Automations](#automations)
 w szynie nawigacji. [iOS i Android](mobile.md#automations) korzystają z tych samych przepływów. Edytor pozwala dodawać kroki bezpośrednio na grafie i [testować szkic](#testowanie-przepływu) na danych z JSON, integracji lub zapisanych scenariuszy.
 Przepływy reagują na zdarzenia zgłoszeń, pull requestów i tur
@@ -3228,7 +3234,10 @@ po uzyskaniu zgody i powrocie na pierwszy plan. Po odmowie **Open settings**
 otwiera ustawienia systemowe aplikacji. Powrót z ustawień nie uruchamia
 połączenia. Ponownie wybierz mikrofon w kompozytorze.
 
-Poczekaj na zakończenie bieżącego zadania. Jeśli szkic ma inne uprawnienia niż wątek, wybierz
+W wątku Codexa można włączyć głos w trakcie pracy agenta i zakończyć rozmowę
+bez zatrzymywania zadania. Jeśli tura korzysta z innych uprawnień niż wątek
+lub rozmawiasz z botem, poczekaj na zakończenie zadania.
+Jeśli szkic ma inne uprawnienia niż wątek, wybierz
 tryb uprawnień dla wątku. Po połączeniu w kompozytorze widać czas rozmowy i źródło dźwięku.
 **You** oznacza mikrofon, **Codex** odpowiedź agenta lub bota, a **Both** oba źródła
 jednocześnie. Mikrofonowi odpowiada turkusowa fala, a odpowiedzi Codexa fioletowa. Gdy zapada cisza,
@@ -3241,13 +3250,28 @@ ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmo
 bez wizualizacji poziomów. Na telefonie poziomy pochodzą z lokalnych statystyk
 WebRTC. Przy ograniczonym ruchu zamiast fal widać etykiety, czas i statyczną poświatę.
 
+W wątku zakończone wypowiedzi użytkownika i Codexa trafiają na oś jako
+`user_message` i `agent_message` bez `turn_id`. Web, Desktop, iOS i Android
+pokazują je jako osobne wiadomości, również przed pierwszym zadaniem.
+Gdy Codex zleca pracę agentowi, widok pomija techniczny wpis
+`<realtime_delegation>`. Pasującą sąsiednią wypowiedź użytkownika pokazuje
+raz, przed zadaniem, z oryginalnym identyfikatorem do cytowania.
+
 Jeśli po odpowiedzi SDP usługa zwróci HTTP 504 przy otwieraniu WebSocketu,
 gateway informuje o przekroczeniu czasu. Po błędzie na tym etapie na telefonie
 można wybrać **Retry call**, gdy wątek lub bot znów jest dostępny. Telefon sprawdza
 zgodę i uprawnienia, tworzy nową ofertę WebRTC i zachowuje wyciszenie mikrofonu.
 
-Wyjście z rozmowy zwalnia mikrofon. Wysłanie nowej tury tekstowej w wątku kończy połączenie,
-a w prywatnym czacie bota wiadomość czeka w kolejce. Wypowiedzi obu stron zostają w historii.
+W wątku Codexa powiadomienia z pull requestów i kolejne wiadomości tekstowe
+trafiają do kontekstu rozmowy. Gdy agent zada pytanie, wypowiedz nazwę opcji,
+powiedz np. „Opcja dwa” lub „Option two” albo zacznij własną odpowiedź
+od „Odpowiedź” lub „Answer”. Przy kilku pytaniach odpowiadaj po kolei. Zgody na działania i pola poufne obsłuż w panelu wątku.
+Jeśli wysyłasz wiadomość wymagającą osobnej tury, np. z załącznikiem lub zmianą
+uprawnień, kompozytor kończy rozmowę.
+[Jak worker przekazuje pytania](codex-adapter.md#rozmowy-głosowe)
+
+Wyjście z rozmowy zwalnia mikrofon. W prywatnym czacie bota wiadomość czeka
+w kolejce. Wypowiedzi obu stron zostają w historii.
 Na telefonie przejście aplikacji do tła kończy rozmowę. Wznowienie aplikacji
 nie włącza mikrofonu.
 

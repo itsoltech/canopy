@@ -440,7 +440,7 @@ async function commandFailed(
       if (threadId && !settled) await hostContext.pump(threadId);
 
       // The request still says what the work is, also when its turn did not start.
-      hostContext.worktrees.nameBranchAfterTurn(threadId);
+      hostContext.worktrees.nameBranchFromConversation(threadId);
 
       // A Claude /goal turn: the goal shows why it did not start.
       if (await coreGoals(hostContext, (s) => s.turnFailed(turnId, `${result.errorCode}: ${reason}`)))

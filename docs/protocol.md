@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-14, kod źródłowy). [Sesja głosowa wątku Codexa](#połączenia-głosowe-codexa)
+przenosi pytania i wypowiedzi użytkownika przez rozszerzone ramki sygnalizacyjne.
+Transkrypcja w historii wątku pozwala automatycznie nadać tytuł i nazwę gałęzi.
+Zmiana jest addytywna. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+
 Status (2026-12-14, kod źródłowy). [Automatyzacje w API UI](#automatyzacje-w-api-ui)
 dodają siedem metod do `GatewayService`, w tym odczyt danych z integracji
 oraz odczyt i zapis scenariuszy testowych. Lista zgłoszeń przekazuje także
@@ -1301,6 +1306,21 @@ przenosi `start` z ofertą SDP i opcjonalnym polem `voice` z żądania, `heartbe
 Gateway nie zapisuje ich w kolejce poleceń. Trwałe polecenie prywatnej rozmowy bota `RunBotTurn`
 wiąże turę z połączeniem przez `voice_session_id`. Worker przyjmie je tylko raz
 dla aktywnej sesji tego bota na tym samym łączu.
+
+Po odpowiedzi SDP gateway może wysłać akcję `question` z treścią
+`question_context` i losowym `question_token` ważnym dla jednego pytania
+w tej sesji. Pusty token zamyka pytanie. Worker zwraca `question_reply`
+z tokenem i końcową transkrypcją wypowiedzi użytkownika. Gateway nie przekazuje
+tych ramek klientowi. Sam wybiera oczekujące pytanie, sprawdza sesję i token,
+a odpowiedź zapisuje przez zwykły mechanizm interakcji. Boty i Discord
+nie korzystają z tych pól. Starszy worker pomija nieznaną akcję, a starszy
+gateway nie wysyła pytań. Nadal można odpowiadać w panelu wątku.
+
+W historii wątku worker oznacza końcową transkrypcję użytkownika polem
+`UserMessage.voice_transcript` w zdarzeniu `item_completed` bez identyfikatora tury.
+Po zapisie gateway może zlecić [nadanie tytułu](thread-titles.md) i
+[nazwy gałęzi](worktrees.md#nazwy-gałęzi). Starsze workery nie wysyłają
+oznaczenia, więc ich transkrypcje nie uruchamiają generowania nazw.
 
 Flaga `codex_voice_v1` potwierdza obsługę sygnalizacji przez workera. Dostęp do
 [Realtime V3](codex-adapter.md#rozmowy-głosowe) zależy od konta i wybranej instancji.

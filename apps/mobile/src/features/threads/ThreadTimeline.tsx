@@ -14,7 +14,8 @@ import type { useFloatingComposer } from "../composer/useFloatingComposer";
 import { TimelineDirectoryProvider, type TimelineDirectory } from "../timeline/directory";
 import { TimelineTurn, type TurnContext } from "../timeline/TimelineTurn";
 import { newDays } from "./thread-turns";
-import { TimelineEntries } from "./timeline-entries";
+import { TimelineEntries, timelineRowKey, timelineRows, type TimelineRow } from "./timeline-entries";
+import { StandaloneMessageView } from "../timeline/TimelineBodyRow";
 import type { ThreadState } from "./ThreadScreen";
 import { mobileFeedLayout } from "../settings/client-diagnostics";
 import {
@@ -23,7 +24,7 @@ import {
   ThreadScrollTarget,
   ThreadScrollHighlight,
 } from "../../ui/thread-scroll-items";
-import { scrollTurnKey, useThreadScrollMemory } from "./useThreadScrollMemory";
+import { useThreadScrollMemory } from "./useThreadScrollMemory";
 import { useProjectMessageJump } from "./project-message-jump";
 import { useThreadHistoryScroll } from "./useThreadHistoryScroll";
 import { RewindGroup, useRewindTimeline } from "./rewind-timeline";
@@ -138,8 +139,8 @@ function useTimelineData(state: ThreadState) {
       ? { ...context, policyReview: { text: review, earlier, reports: policyReports(turns) } }
       : context;
 
-    return (turn: ui.Turn) => {
-      if (turn.inherited || turn.rewindId) return context;
+    return (turn: TimelineRow) => {
+      if ("item" in turn || turn.inherited || turn.rewindId) return context;
 
       if (turn.id === lockedTurnId) return locked;
 
@@ -153,7 +154,7 @@ function useTimelineData(state: ThreadState) {
 /** Native anchoring/follow-state changes may update the list wrapper without rendering unchanged turns. */
 const TimelineCell = memo(
   function TimelineCell({
-    turn,
+    row,
     entries,
     notices,
     steers,
@@ -165,36 +166,40 @@ const TimelineCell = memo(
     highlight,
     entering,
   }: {
-    turn: ui.Turn;
+    row: TimelineRow;
     entries: readonly ui.TimelineItem[];
     notices: readonly (ui.ThreadNotice & NoticeState)[];
     steers: readonly ui.Steer[];
     tasks: ReadonlyMap<string, Item>;
     context: TurnContext;
     directory: TimelineDirectory;
-    newDay: boolean;
+    newDay: ui.Turn["startedAt"];
     historical: boolean;
     highlight: string | undefined;
     entering: ReturnType<typeof useMotion>["rise"]["entering"];
   }) {
-    const sourceId = turn.fromThreadId || directory.currentId;
+    const sourceId = row.fromThreadId || directory.currentId;
     const cellDirectory = useMemo(() => ({ ...directory, sourceId }), [directory, sourceId]);
 
     return (
       <ArrivingCell entering={entering}>
         <TimelineDirectoryProvider value={cellDirectory}>
-          <ThreadScrollParent.Provider value={scrollTurnKey(turn)}>
+          <ThreadScrollParent.Provider value={timelineRowKey(row)}>
             <ThreadScrollHighlight.Provider value={highlight}>
-              <TimelineTurn
-                turn={turn}
-                entries={entries}
-                notices={notices}
-                steers={steers}
-                tasks={tasks}
-                context={context}
-                newDay={newDay}
-                historical={historical}
-              />
+              {"item" in row ? (
+                <StandaloneMessageView row={row} newDay={newDay} />
+              ) : (
+                <TimelineTurn
+                  turn={row}
+                  entries={entries}
+                  notices={notices}
+                  steers={steers}
+                  tasks={tasks}
+                  context={context}
+                  newDay={Boolean(newDay)}
+                  historical={historical}
+                />
+              )}
             </ThreadScrollHighlight.Provider>
           </ThreadScrollParent.Provider>
         </TimelineDirectoryProvider>
@@ -203,7 +208,7 @@ const TimelineCell = memo(
   },
   // Entrance presets only apply on mount; consuming an arrival must not render settled history again.
   (before, after) =>
-    before.turn === after.turn &&
+    before.row === after.row &&
     before.entries === after.entries &&
     before.notices === after.notices &&
     before.steers === after.steers &&
@@ -221,7 +226,7 @@ function releasePreparation(creation: ThreadState["creation"]) {
   if (creation) creation.preparationAnchor = undefined;
 }
 
-function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<ui.Turn>>) {
+function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<TimelineRow>>) {
   const { turns, following, snapshot } = state;
   // Voice-only threads have no prompt to stage. Speech can arrive before any numbered turn.
   const creation = state.creation && hasInitialMessage(state.creation) ? state.creation : undefined;
@@ -237,7 +242,16 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const { directory, contextFor, lookup } = useTimelineData(state);
   const anchor = useFeedAnchor(following);
   const rewind = useRewindTimeline(turns);
-  const latestFirst = useMemo(() => (staging ? [] : [...rewind.shown].reverse()), [rewind.shown, staging]);
+
+  const [entryIndex] = useState(() => new TimelineEntries());
+  const entries = useMemo(() => entryIndex.build(snapshot?.items ?? EMPTY_ENTRIES), [entryIndex, snapshot?.items]);
+
+  const { latestFirst, days } = useMemo(() => {
+    const rows = staging ? [] : [...timelineRows(rewind.shown, snapshot?.items ?? EMPTY_ENTRIES)];
+    const days = newDays(rows, entries);
+
+    return { latestFirst: rows.reverse(), days };
+  }, [rewind.shown, snapshot?.items, staging, entries]);
 
   const memory = useThreadScrollMemory(
     state.id,
@@ -265,11 +279,8 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     return () => releasePreparation(creation);
   }, [creation, initial, jump.pending]);
 
-  const turnKeys = useMemo(() => latestFirst.map(scrollTurnKey), [latestFirst]);
-  const arrival = useArrivals(turnKeys, Boolean(snapshot), { newestFirst: true });
-  const days = useMemo(() => newDays(rewind.shown), [rewind.shown]);
-  const [entryIndex] = useState(() => new TimelineEntries());
-  const entries = useMemo(() => entryIndex.build(snapshot?.items ?? []), [entryIndex, snapshot?.items]);
+  const rowKeys = useMemo(() => latestFirst.map(timelineRowKey), [latestFirst]);
+  const arrival = useArrivals(rowKeys, Boolean(snapshot), { newestFirst: true });
 
   // Platform notes about CI checks are not messages waiting to join the turn.
   const steering = useMemo(
@@ -303,7 +314,7 @@ export function ThreadTimeline({
   composer,
 }: {
   state: ThreadState;
-  composer: ReturnType<typeof useFloatingComposer<ui.Turn>>;
+  composer: ReturnType<typeof useFloatingComposer<TimelineRow>>;
 }) {
   const { turns, following, snapshot, creation } = state;
   const model = useTimelineListModel(state, composer);
@@ -334,23 +345,34 @@ export function ThreadTimeline({
   const listStyle = useMemo(() => [styles.fill, { opacity: model.visible ? 1 : 0 }], [model.visible]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: ui.Turn; index: number }) => (
-      <RewindGroup turn={item} turns={turns} rewind={rewind} actions={state.rewind} readOnly={directory.readOnly}>
+    ({ item, index }: { item: TimelineRow; index: number }) => {
+      const key = timelineRowKey(item);
+      const turn = "item" in item ? undefined : item;
+
+      const cell = (
         <TimelineCell
-          turn={item}
-          entries={entries.get(scrollTurnKey(item)) ?? EMPTY_ENTRIES}
-          notices={lookup.noticesFor(item.id)}
+          row={item}
+          entries={entries.get(key) ?? EMPTY_ENTRIES}
+          notices={lookup.noticesFor(turn?.id ?? "")}
           steers={lookup.steers}
           tasks={lookup.tasks}
           context={contextFor(item)}
           directory={directory}
-          newDay={days.has(item)}
+          newDay={days.get(item)}
           historical={index !== 0}
-          highlight={highlight?.parent === scrollTurnKey(item) ? highlight.row : undefined}
-          entering={creation && item.ordinal === 1 ? undefined : arrival(scrollTurnKey(item))}
+          highlight={highlight?.parent === key ? highlight.row : undefined}
+          entering={creation && turn?.ordinal === 1 ? undefined : arrival(key)}
         />
-      </RewindGroup>
-    ),
+      );
+
+      return turn ? (
+        <RewindGroup turn={turn} turns={turns} rewind={rewind} actions={state.rewind} readOnly={directory.readOnly}>
+          {cell}
+        </RewindGroup>
+      ) : (
+        cell
+      );
+    },
     [turns, rewind, state.rewind, directory, entries, lookup, contextFor, days, creation, arrival, highlight],
   );
 
@@ -363,12 +385,12 @@ export function ThreadTimeline({
         history={state.history}
         hasSnapshot={Boolean(snapshot)}
         hasThread={Boolean(snapshot?.thread)}
-        hasTurns={turns.length > 0}
+        hasTurns={model.latestFirst.length > 0}
         archived={state.archived}
         staging={Boolean(staging)}
       />
     ),
-    [snapshot, state.history, turns.length, state.archived, staging],
+    [snapshot, state.history, model.latestFirst.length, state.archived, staging],
   );
 
   const listHeader = useMemo(
@@ -400,7 +422,7 @@ export function ThreadTimeline({
                 onLayout={handleLayout}
                 onContentSizeChange={handleContentSizeChange}
                 data={model.latestFirst}
-                keyExtractor={scrollTurnKey}
+                keyExtractor={timelineRowKey}
                 style={listStyle}
                 contentContainerStyle={model.contentStyle}
                 maintainVisibleContentPosition={preparation.maintainVisibleContentPosition}

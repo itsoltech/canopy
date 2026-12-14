@@ -1,5 +1,10 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-14, kod źródłowy). [Rozmowa głosowa w wątku](#rozmowy-głosowe)
+może rozpocząć się w trakcie pracy agenta. Przyjmuje powiadomienia i odpowiedzi
+na pytania bez rozłączania WebRTC. Pierwsza wypowiedź użytkownika w nowym
+wątku uruchamia [automatyczne nadawanie nazw](thread-titles.md).
+
 Status (2026-12-14, kod źródłowy). Po wznowieniu sesji worker może potwierdzić początek tury na podstawie echa wysłanej wiadomości. Wywołania [szyny agentów](agent-bus.md) czekają na publikację początku tej samej tury. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Po użyciu pliku sekretu worker wznawia
@@ -356,10 +361,12 @@ Przy nieznanej wersji CLI oraz od wersji 0.174 klient pomija wybór bez kasowani
   Klient nie wysyła `session.update` przez kanał danych WebRTC. W Realtime V3
   próba zmiany głosu po starcie kończy rozmowę błędem `immutable_field_update`.
 
-1. Worker ładuje wątek w wybranej instancji Codexa. Przed rozmową odświeża ustawienia
-   otwartej sesji, bo poprzednia tura mogła używać innych uprawnień. Sprawdza politykę
-   zatwierdzania i piaskownicę zwróconą przez Codexa. Obowiązuje zapisany tryb wątku
-   lub jego zweryfikowany profil piaskownicy.
+1. Worker może dołączyć rozmowę do trwającej tury bez wywołania `thread/resume`.
+   Sprawdza przypisanie sesji, instancję, katalog roboczy i zweryfikowane uprawnienia.
+   Jeśli tura ma inny tryb uprawnień niż wątek, worker odmawia połączenia.
+   Przy bezczynnym wątku odświeża ustawienia otwartej sesji, bo poprzednia tura
+   mogła używać innych uprawnień. Sprawdza politykę zatwierdzania i piaskownicę
+   zwróconą przez Codexa lub zweryfikowany profil piaskownicy.
 2. Worker przekazuje ofertę klienta przez `thread/realtime/start` z `outputModality: "audio"`
    i transportem `webrtc`. Odpowiedź `thread/realtime/sdp` wraca do klienta.
    WebRTC przenosi dźwięk bezpośrednio między klientem i usługą. App-server wybiera model
@@ -378,11 +385,27 @@ Przy nieznanej wersji CLI oraz od wersji 0.174 klient pomija wybór bez kasowani
    Codex sam uruchamia te tury. W wątku Canopy widać ich narzędzia, pytania o zgodę i wyniki.
    [Bot](bots-harness.md#rozmowa-głosowa) korzysta z własnej izolowanej sesji.
 4. Zdarzenia `thread/realtime/transcript/done` tworzą w historii osobne wypowiedzi
-   użytkownika i asystenta. Canopy nie nagrywa rozmowy. Worker pomija surowe zdarzenia
+   użytkownika i asystenta. Worker oznacza wypowiedzi użytkownika polem
+   `UserMessage.voice_transcript`, żeby gateway mógł nadać tytuł i nazwę
+   gałęzi także bez delegowania zadania. Gdy Codex przekazuje polecenie głosowe do już trwającej
+   tury tekstowej, worker pomija techniczne echo `<realtime_delegation>` bez identyfikatora
+   wiadomości klienta. Canopy nie nagrywa rozmowy. Worker pomija surowe zdarzenia
    Realtime w dzienniku. Przy rozłączeniu wywołuje `thread/realtime/stop` i czeka do 4 s
    na `thread/realtime/closed`. Opcja `flushTranscriptTailOnSessionEnd` pozwala Codexowi
    dopisać końcówkę rozmowy. Po braku potwierdzenia zamknięcia ponowne połączenie
    z tym samym identyfikatorem sesji wymaga nowego procesu app-servera.
+
+Tekstowe aktualizacje wątku, w tym powiadomienia o konfliktach i wynikach CI,
+trafiają do kontekstu Realtime przez `thread/realtime/appendText`. Nie żądają
+wypowiedzi ani nie otwierają nowego połączenia. W trakcie pracy agent dostaje
+też wiadomość przez `turn/steer`. Worker przekazuje ją do rozmowy po potwierdzeniu
+odbioru przez Codexa. Jeśli aktualizacja wymaga osobnej tury, np. ma załączniki,
+czeka na koniec połączenia.
+
+Pytania dla użytkownika z `ask_user` i `request_user_input` trafiają pojedynczo
+do sesji wątku przez `thread/realtime/appendSpeech`, żeby model mógł je
+wypowiedzieć. Gateway dopasowuje odpowiedź tylko do bieżącego pytania.
+Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
 
 [Obsługa w interfejsie](ui-api.md#tryb-głosowy) · [Sygnalizacja i czas życia połączenia](protocol.md#połączenia-głosowe-codexa)
 

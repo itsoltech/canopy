@@ -2,6 +2,7 @@ import { TurnFindings } from "../bot-rooms/ThreadFinishFindings";
 import { useContext, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Item, Provider, ui } from "@canopy/contracts";
+import { voiceDelegation } from "@canopy/client-state/voice-transcript";
 import {
   foldId,
   isPublishedReply,
@@ -157,12 +158,13 @@ export function TimelineTurn({
 
   const results = useMemo(() => replyResults(allBody, ended), [allBody, ended]);
   const hasInput = Boolean(turn.inputText || turn.messageText || turn.attachments.length || turn.quotes.length);
+  const voice = turn.trigger === "provider" && entries.some(({ item }) => voiceDelegation(turn, item));
   const answerText = replies.answerText;
 
   return (
     <ReplyMessageContext.Provider value={replies.context}>
       <View style={{ gap: 12, paddingBottom: 12 }}>
-        <TurnStart turn={turn} newDay={newDay} />
+        <TurnStart turn={turn} newDay={newDay} voice={voice} />
         {modelChanges.map((row) => (
           <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
         ))}

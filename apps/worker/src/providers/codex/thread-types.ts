@@ -101,7 +101,8 @@ export interface Entry {
   serviceTier: string;
   readonly sandboxProfile: SandboxEvidence | undefined;
   sandboxProfileInvalid?: boolean;
-  voicePermissionsConfirmed?: boolean;
+  voicePolicyOverridden?: boolean;
+  voicePolicy?: Pick<ThreadSpec, "providerBindingId" | "providerProfileId" | "permissionMode">;
   readonly platformId: string;
   readonly cwd: string;
   readonly codexId: string;
