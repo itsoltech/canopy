@@ -5,6 +5,11 @@ zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narz�
 tylko na workerach, na których są włączone.
 Dostępność w wydaniach podają GitHub Releases.
 
+Status gałęzi rozwojowej (2026-12-14). W webie i Desktopie strzałka
+[kursora agenta](#kursor-agenta) ma około 16 px wysokości w mini Preview
+i 24 px w panelu Preview oraz osobnym oknie. Cień i pierścień kliknięcia
+skalują się razem ze strzałką.
+
 Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
 obejmuje eksperymentalną obsługę otwartych aplikacji przez Accessibility.
 Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje

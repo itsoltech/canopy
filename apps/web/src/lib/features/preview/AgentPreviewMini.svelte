@@ -248,6 +248,7 @@
           {#key frame.agentObservation && !frame.targetId ? frame : frame.targetId}
             <PreviewFrame
               {frame}
+              cursorScale={0.4}
               aria-label={lastImage
                 ? `Last ${name} view`
                 : frame.agentObservation
