@@ -2,15 +2,6 @@ import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import type { AppRoutes } from "./app-routes.ts";
 import { windowContents } from "./window-message.ts";
 
-export function trackAppRoutes(target: BrowserWindow, routes: AppRoutes): BrowserWindow {
-  const contents = target.webContents;
-  contents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) routes.loading(contents);
-  });
-
-  return target;
-}
-
 export function showAppRoute(
   routes: AppRoutes,
   path: string,

@@ -1,5 +1,9 @@
 # Konektory Canopy
 
+Status (2026-12-14, kod źródłowy). Po powrocie z przeglądarki Canopy Desktop
+odbiera kod OAuth bez ręcznego wklejania, również na już otwartej stronie
+Connectors. [Stały redirect OAuth](#stały-redirect-oauth)
+
 Status (2026-12-14, kod źródłowy). Gateway sprawdza [zdarzenia zgłoszeń w Automations](#zdarzenia-zgłoszeń-w-automations)
 na kontach z dostępem do wybranego projektu. Sprawdzenie grantu odnosi się do
 konkretnego projektu także w zapytaniu pobierającym wiele projektów.
