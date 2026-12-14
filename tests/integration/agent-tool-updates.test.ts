@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { AgentTool } from "@canopy/contracts";
+import { workerTool } from "@canopy/domain/agent-tool-settings";
 import { AGENT_TOOL_UPDATES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { cliInstallRequest, cliProductGroups, cliUpdateCount, cliUpdateRows } from "@canopy/domain/release/cli-updates";
 import { isPreviewReady } from "@canopy/domain/release/agent-tools";
@@ -70,7 +71,12 @@ async function checkUpdates(
   });
 
   const browser = info(AgentTool.BROWSER, "0.43.0");
-  const desktop = info(AgentTool.DESKTOP, "1.3.1");
+
+  const desktop = {
+    ...info(AgentTool.DESKTOP, "1.3.1"),
+    install: { installId: "previous", state: "failed", targetVersion: "1.3.2", error: "Update failed" },
+  };
+
   const device = info(AgentTool.DEVICE, "0.21.37");
   worker.handlers.set("probeAgentTools", (_command, reply) =>
     reply(true, { agentTools: { tools: [browser, desktop, device] } }),
@@ -81,11 +87,31 @@ async function checkUpdates(
 
   versions.set("/browser", "0.44.0");
   await api.checkCliUpdates({});
+  const disabled = await view();
+  expect(cliUpdateCount(disabled)).toBe(0);
+  expect(cliUpdateRows([disabled])).toEqual([]);
+  const settings = workerTool(disabled, AgentTool.DESKTOP);
+  expect(settings?.tool?.version).toBe("1.3.1");
+  expect(settings?.action).toBe("");
+  expect(settings?.latest).toBeUndefined();
+  expect(settings?.tool?.install).toBeUndefined();
+
+  for (const tool of [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE])
+    await api.setAgentToolEnabled({ workerId, tool, enabled: true });
+
   const current = await view();
+  expect(workerTool(current, AgentTool.DESKTOP)?.tool?.install?.error).toBe("Update failed");
   expect(cliUpdateCount(current)).toBe(3);
   const rows = cliUpdateRows([current]);
   const targets = cliProductGroups(rows).flatMap((group) => group.targets);
   expect(targets.map((row) => row.label)).toEqual(["Agent Browser", "Agent Desktop", "Agent Device"]);
+
+  await api.setAgentToolEnabled({ workerId, tool: AgentTool.DESKTOP, enabled: false });
+  const partial = await view();
+  expect(cliUpdateRows([partial]).map((row) => row.label)).toEqual(["Agent Browser", "Agent Device"]);
+  expect(cliInstallRequest(partial, targets[1]!.item)).toBeUndefined();
+  expect(cliInstallRequest(partial, targets[1]!.item, true)).toBeUndefined();
+  await api.setAgentToolEnabled({ workerId, tool: AgentTool.DESKTOP, enabled: true });
 
   for (const { worker, item } of targets) {
     const request = cliInstallRequest(worker, item, true);
@@ -100,7 +126,7 @@ async function checkUpdates(
     { tool: AgentTool.DESKTOP, version: "1.3.2", installRuntime: false, upgradeOnly: true },
     { tool: AgentTool.DEVICE, version: "0.22.0", installRuntime: false, upgradeOnly: true },
   ]);
-  expect((await view()).agentTools.map((item) => item.enabled)).toEqual([false, false, false]);
+  expect((await view()).agentTools.map((item) => item.enabled)).toEqual([true, true, true]);
 
   versions.set("/browser", "");
   versions.set("/desktop", "1.4.0-beta.1");
@@ -115,6 +141,10 @@ async function checkUpdates(
   expect(await failure(update(AgentTool.BROWSER, "0.44.0"))).toContain("Check for updates");
   expect(await failure(update(AgentTool.DEVICE, "0.20.0"))).toContain("Check for updates");
 
+  for (const tool of [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE])
+    await api.setAgentToolEnabled({ workerId, tool, enabled: false });
+
+  expect(cliUpdateRows([await view()])).toEqual([]);
   const upgraded = info(AgentTool.DEVICE, "0.22.0");
   worker.link.send({
     case: "agentToolsReport",
