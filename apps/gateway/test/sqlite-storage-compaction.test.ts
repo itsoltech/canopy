@@ -7,7 +7,8 @@ import { SqlClient } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDir } from "@canopy/testing";
 import { createSqliteSchema, createSqliteSchemaV21 } from "../../../packages/db/src/sqlite-schema/index.ts";
-import { upgradeSqliteSchema } from "../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { upgradeSqliteFile } from "../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { canonicalUuid } from "../../../packages/db/src/sqlite-schema/json.ts";
 import { compactStorage } from "../src/maintenance/storage-compaction.ts";
 import { pruneStorage } from "../src/maintenance/storage.ts";
 
@@ -64,7 +65,17 @@ test("v21 resumes storage migration after restart and keeps the original event, 
   legacyReplication(db, thread, owner, data);
   event(db, thread, large, 9007199254740993n);
   event(db, thread, small, 9007199254740994n);
-  upgradeSqliteSchema(db);
+  // All three history tables check thread_id. A STRICT ALTER ADD revalidates
+  // every row, including its whole JSON payload, before startup can finish.
+  let visits = 0;
+  db.function("canopy_uuid", { deterministic: true }, (id: string) => {
+    if (id === thread) visits++;
+
+    return canonicalUuid.test(id);
+  });
+  await upgradeSqliteFile(db);
+  expect(visits).toBe(0);
+  expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
   expect(db.query("SELECT raw IS NOT NULL FROM thread_events").values()).toEqual([[1], [1]]);
   expect(await step(file, randomUUID())).toBe(false);
   expect(await step(file, owner)).toBe(true);

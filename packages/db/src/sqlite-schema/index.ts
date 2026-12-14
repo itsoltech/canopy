@@ -30,7 +30,8 @@ import sqliteV18 from "./v18-show-model.sql" with { type: "text" };
 import sqliteV19 from "./v19-worker-update.sql" with { type: "text" };
 import sqliteV20 from "./v20-issue-thread-mentions.sql" with { type: "text" };
 import sqliteV21 from "./v21-policy-pause.sql" with { type: "text" };
-import sqliteV22 from "./v22-storage.sql" with { type: "text" };
+import storageColumns from "./v22-columns.sql" with { type: "text" };
+import storageObjects from "./v22-storage.sql" with { type: "text" };
 import poolV23 from "./v23-worker-pools.sql" with { type: "text" };
 import guardsV23 from "./v23-pool-guards.sql" with { type: "text" };
 import sqliteV24 from "./v24-managed-pools.sql" with { type: "text" };
@@ -38,6 +39,8 @@ import sqliteV25 from "./v25-pool-git.sql" with { type: "text" };
 import sqliteV26 from "./v26-pool-automation.sql" with { type: "text" };
 import sqliteV27 from "./v27-pool-boat-bases.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
+
+export const sqliteV22 = [storageColumns, storageObjects].join("\n");
 
 export const sqliteV23 = [poolV23, guardsV23].join("\n");
 
@@ -69,7 +72,6 @@ export {
   sqliteV19,
   sqliteV20,
   sqliteV21,
-  sqliteV22,
   sqliteV24,
   sqliteV25,
   sqliteV26,
@@ -231,6 +233,27 @@ function expectedSchema(schema: Schema, complete: boolean) {
   manifests.set(key, manifest);
 
   return manifest;
+}
+
+/** Both definitions come from executing the original migrations on empty SQLite databases. */
+export function storageTableDefinitions() {
+  const before = expectedSchema(v21, true);
+  const after = expectedSchema(v22, true);
+
+  return ["thread_events", "thread_replication_content", "thread_replication_journal"].map((name) => {
+    const source = before.get(name)?.sql;
+    const target = after.get(name)?.sql;
+
+    if (!source || !target) throw new Error("Missing SQLite storage table definition");
+
+    const columns =
+      name === "thread_events" ? "raw_storage BLOB, raw_bytes INTEGER, raw_images TEXT" : "original_bytes INTEGER";
+
+    if (source.replace(",\n  CONSTRAINT", ", " + columns + ",\n  CONSTRAINT") !== target)
+      throw new Error("Unexpected SQLite storage column layout");
+
+    return { name, source, target };
+  });
 }
 
 function assertObjects(db: Database, schema: Schema, complete: boolean) {

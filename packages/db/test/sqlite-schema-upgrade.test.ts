@@ -15,6 +15,7 @@ import {
   createSqliteSchemaV18,
   createSqliteSchemaV19,
   createSqliteSchemaV20,
+  createSqliteSchemaV21,
   createSqliteSchemaV22,
   createSqliteSchemaV23,
   createSqliteSchemaV24,
@@ -23,7 +24,7 @@ import {
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
 } from "../src/sqlite-schema/index.ts";
-import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { sqliteArchiveVersion, upgradeSqliteFile, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
@@ -518,6 +519,28 @@ test("v19 indexes retained issue chips once per message and follows queue and st
   expect(rows()).toHaveLength(1);
   db.exec("UPDATE turns SET status='cancelled' WHERE status='queued'");
   expect(rows()).toEqual([]);
+});
+
+test("a failed v22 queue backfill rolls back the storage columns and retries after reopening", async () => {
+  const path = join(directory("canopy-storage-retry-"), "gateway.sqlite");
+  {
+    using db = new Database(path, { create: true });
+    db.exec("PRAGMA journal_mode=WAL");
+    createSqliteSchemaV21(db);
+    recoveryQueue(db, "failed");
+    // Make the queue INSERT fail after installing all three table definitions.
+    db.exec("CREATE TEMP TABLE thread_storage_compaction(thread_id TEXT,ready_at TEXT)");
+    await expect(upgradeSqliteFile(db)).rejects.toThrow("no column named event_seq");
+    expect(db.query("PRAGMA writable_schema").values()).toEqual([[0]]);
+    expect(sqliteArchiveVersion(db)).toBe(21);
+  }
+
+  using db = new Database(path, { readwrite: true });
+  expect(sqliteArchiveVersion(db)).toBe(21);
+  await upgradeSqliteFile(db);
+  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+  expect(db.query("SELECT event_seq FROM thread_storage_compaction").values()).toEqual([[0]]);
+  expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
 });
 
 test("upgrading a v22 gateway keeps queued work and prevents duplicate pool claims", () => {

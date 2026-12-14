@@ -1,10 +1,3 @@
--- Adding nullable columns keeps the upgrade independent of transcript size.
-ALTER TABLE thread_events ADD COLUMN raw_storage BLOB;
-ALTER TABLE thread_events ADD COLUMN raw_bytes INTEGER;
-ALTER TABLE thread_events ADD COLUMN raw_images TEXT;
-ALTER TABLE thread_replication_content ADD COLUMN original_bytes INTEGER;
-ALTER TABLE thread_replication_journal ADD COLUMN original_bytes INTEGER;
-
 -- Only references issued for this thread can supply bytes. Restore the exact
 -- stored JSON before applying the existing, event-local payload substitutions.
 CREATE VIEW thread_event_storage AS
