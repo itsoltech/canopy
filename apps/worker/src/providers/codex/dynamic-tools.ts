@@ -1,7 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import type { v2 } from "@canopy/codex-protocol";
 import { AgentToolCallSchema, InteractionKind, InteractionRequestSchema, type ThreadSpec } from "@canopy/contracts";
-import { agentBusToolSpecs, agentBusToolsFor, isPlatformServer, PLATFORM_SERVER, viewImageSpec } from "@canopy/domain";
+import {
+  agentBusToolSpecs,
+  agentBusToolsFor,
+  isAgentBusTool,
+  isPlatformServer,
+  PLATFORM_SERVER,
+  viewImageSpec,
+} from "@canopy/domain";
 import { isMediaTool, type MediaPart } from "../../media/index.ts";
 import { Schema } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
@@ -9,6 +16,7 @@ import type { JsonObject } from "@canopy/domain";
 import { toolCallId } from "../tool-call-id.ts";
 import type { ServerRequestHandler } from "./app-server.ts";
 import { RpcError } from "./rpc.ts";
+import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
 
 import type { CodexThreadContext, Entry } from "./thread-types.ts";
 
@@ -105,10 +113,8 @@ function approvalDetails(detail: typeof ApprovalDetails.Type): JsonObject {
   return { ...(detail.command && { command: detail.command }), ...(reason && { reason }) };
 }
 
-const unconfirmedSpawnTurn = {
-  contentItems: [
-    { type: "inputText", text: "Canopy could not confirm the turn for this subagent. Try again in an active turn." },
-  ],
+const unconfirmedTurn = {
+  contentItems: [{ type: "inputText", text: UNCONFIRMED_TURN }],
   success: false,
 } satisfies v2.DynamicToolCallResponse;
 
@@ -249,11 +255,11 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
         const connectorAccountId =
           mcpSpecs.get(entry.platformId)?.connectorTools.find((tool) => tool.name === call.tool)?.accountId ?? "";
 
-        const delegates = call.tool === "spawn_thread" && !connectorAccountId;
+        const busCall = !connectorAccountId && isAgentBusTool(call.tool);
 
-        const turnId = delegates ? await entry.turnStartPublication.wait(call.turnId) : entry.platformTurn(call.turnId);
+        const turnId = busCall ? await entry.turnStartPublication.wait(call.turnId) : entry.platformTurn(call.turnId);
 
-        if (delegates && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedSpawnTurn;
+        if (busCall && (!turnId || byCodex.get(call.threadId) !== entry)) return unconfirmedTurn;
 
         const result = await options.callTool(
           create(AgentToolCallSchema, {
