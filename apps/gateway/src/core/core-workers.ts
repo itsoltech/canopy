@@ -22,7 +22,7 @@ import { WorkerIngestQueue } from "./worker-ingest-queue.ts";
 import { syncWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
 import { offerWorkerStorage, completeWorkerStorage } from "./worker-storage.ts";
 import { handleWorkerToolCall } from "./worker-tool-call.ts";
-import { expireLocalAutomationLeases, finishLocalAutomation } from "./automation-permissions.ts";
+import { expireLocalAutomationLeases, finishLocalAutomation } from "./automation-leases.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
 import { coreIngest } from "./worker-ingest.ts";
 

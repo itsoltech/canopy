@@ -8,7 +8,7 @@ import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
-import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-permissions.ts";
+import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-leases.ts";
 import { watchSequenceThread } from "../../apps/gateway/src/core/sequence-thread-watch.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { configComputer, pairConfig } from "./support/config-sync.ts";

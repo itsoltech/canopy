@@ -1,4 +1,4 @@
-import { revokeDesktopInput } from "./automation-permissions.ts";
+import { revokeDesktopInput } from "./automation-leases.ts";
 import { AgentTools } from "./agent-tools.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { coreBroadcastWorkers } from "./core-broadcast.ts";

@@ -13,7 +13,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { enableDesktop, desktopAction, desktopSideThread } from "./support/desktop-automation.ts";
 import { fakeConnector } from "./support/connector.ts";
-import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-permissions.ts";
+import { expireLocalAutomationLeases } from "../../apps/gateway/src/core/automation-leases.ts";
 import { busState } from "../../apps/gateway/src/core/agent-bus-context.ts";
 import { checkScope, readScope } from "../../apps/gateway/src/remote-devices/access.ts";
 import { eventually, failure, startTestGateway, type CommandHandler, type TestGateway } from "./support/gateway.ts";
