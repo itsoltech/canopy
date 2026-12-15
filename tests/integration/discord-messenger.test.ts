@@ -4,6 +4,8 @@ import { Schema } from "effect";
 import { discordAdapter } from "../../apps/gateway/src/messengers/discord.ts";
 import { sendDirectDiscordPost } from "../../apps/gateway/src/messengers/discord-text.ts";
 import { DiscordChannels, discordEvent } from "../../apps/gateway/src/messengers/discord-events.ts";
+import type { DiscordInvitation } from "../../apps/gateway/src/messengers/discord-invitation.ts";
+import type { MessengerRunOptions } from "../../apps/gateway/src/messengers/provider.ts";
 import type { MessengerEvent } from "../../apps/gateway/src/messengers/types.ts";
 import {
   discordBot,
@@ -34,7 +36,11 @@ function fixture(options?: Parameters<typeof discordMessengerFixture>[0]) {
   return value;
 }
 
-function run(f: ReturnType<typeof fixture>, onEvent: (event: MessengerEvent) => Promise<void>) {
+function run(
+  f: ReturnType<typeof fixture>,
+  onEvent: (event: MessengerEvent) => Promise<void>,
+  options: Pick<MessengerRunOptions, "onDiscordJoin" | "log"> = {},
+) {
   const controller = new AbortController();
   const statuses: string[] = [];
 
@@ -44,6 +50,7 @@ function run(f: ReturnType<typeof fixture>, onEvent: (event: MessengerEvent) => 
       credentials,
       botUserId: discordBot,
       transport: f.transport,
+      ...options,
       onEvent,
       onStatus: async (status) => {
         statuses.push(status);
@@ -331,5 +338,300 @@ describe("Discord inbound files", () => {
 
     expect(foreign).toMatchObject({ kind: "configuration", code: "invalid_file_url" });
     expect(requests).toHaveLength(1);
+  });
+});
+
+const dm = "800000000000000001";
+const guild = "500000000000000001";
+const interactionToken = "fixture.interaction.token";
+
+function joinFixture() {
+  const f = fixture({ heartbeatIntervalMs: 50 });
+  const requests: { method: string; path: string; authorized: boolean; body: Schema.Json }[] = [];
+  const logs: string[] = [];
+  const text: string[] = [];
+  const joins: DiscordInvitation[] = [];
+
+  f.transport.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const path = new URL(request.url).pathname.slice("/api/v10/".length);
+
+    if (request.method === "GET" || path.startsWith("channels/")) return fetch(request);
+    const body = Schema.decodeUnknownSync(Schema.Json)(await request.json());
+
+    requests.push({ path, method: request.method, authorized: request.headers.has("authorization"), body });
+
+    if (path === "users/@me/channels") return Response.json({ id: dm, type: 1 });
+
+    if (path.startsWith("interactions/")) return new Response(null, { status: path.includes("/refused/") ? 400 : 204 });
+
+    return Response.json({});
+  };
+
+  function start(reply: (request: DiscordInvitation) => Promise<string>) {
+    return run(
+      f,
+      async (event) => {
+        text.push(event.text);
+      },
+      {
+        onDiscordJoin: async (request) => {
+          joins.push(request);
+
+          return reply(request);
+        },
+        log: (line) => logs.push(line),
+      },
+    );
+  }
+
+  return { f, requests, joins, logs, text, start };
+}
+
+function snowflake(sent: number, sequence = 0) {
+  return String((BigInt(sent - 1420070400000) << 22n) + BigInt(sequence));
+}
+
+function interaction(id: string) {
+  return {
+    id,
+    application_id: discordBot,
+    type: 2,
+    token: interactionToken,
+    user: { id: author },
+    data: { name: "join-channel", type: 1 },
+  };
+}
+
+describe("Discord voice invitations", () => {
+  test("only the live account upserts the command and privately defers it while voice connects", async () => {
+    const { f, requests, joins, logs, text, start } = joinFixture();
+    await discordAdapter.validate(credentials, AbortSignal.timeout(3000), f.transport);
+    expect(requests).toEqual([]);
+
+    const result = Promise.withResolvers<string>();
+    const statuses = start(() => result.promise);
+    await until(() => statuses.includes("connected") && requests.length > 0);
+    expect(requests).toMatchObject([
+      {
+        method: "POST",
+        path: `applications/${discordBot}/commands`,
+        authorized: true,
+        body: {
+          name: "join-channel",
+          type: 1,
+          options: [{ name: "bot", type: 3, required: false }],
+        },
+      },
+    ]);
+
+    const sent = Date.now();
+    const id = snowflake(sent);
+    const { user, ...command } = interaction(id);
+
+    const guildCommand = {
+      ...command,
+      guild_id: guild,
+      member: { user },
+      data: { ...command.data, options: [{ name: "bot", type: 3, value: "Spruce" }] },
+    };
+
+    f.dispatch("INTERACTION_CREATE", guildCommand);
+    f.dispatch("INTERACTION_CREATE", guildCommand);
+    const seq = f.dispatch("MESSAGE_CREATE", message("600000000000000034"));
+
+    try {
+      await until(() => joins.length > 0 && f.heartbeats.at(-1) === seq);
+      expect(joins).toEqual([{ userId: author, sent, guildId: guild, botName: "Spruce" }]);
+      expect(text).toEqual(["hello"]);
+      expect(requests.slice(1)).toEqual([
+        {
+          path: `interactions/${id}/${interactionToken}/callback`,
+          method: "POST",
+          authorized: false,
+          body: { type: 5, data: { flags: 64 } },
+        },
+      ]);
+    } finally {
+      result.resolve("Joined.");
+    }
+
+    await until(() => requests.length === 3);
+    expect(requests[2]).toEqual({
+      path: `webhooks/${discordBot}/${interactionToken}/messages/@original`,
+      method: "PATCH",
+      authorized: false,
+      body: { content: "Joined.", allowed_mentions: { parse: [] } },
+    });
+    expect(logs.join(" ")).not.toContain(interactionToken);
+    expect(f.sent).toEqual([]);
+  });
+
+  test("rejects foreign, stale, malformed or unacknowledged commands before starting voice", async () => {
+    const { f, requests, joins, logs, start } = joinFixture();
+    const statuses = start(async () => "");
+    await until(() => statuses.includes("connected") && requests.length > 0);
+
+    const sent = Date.now();
+    let sequence = 0;
+    const fresh = () => interaction(snowflake(sent, ++sequence));
+
+    for (const invalid of [
+      { ...fresh(), application_id: author },
+      { ...fresh(), type: 3 },
+      { ...fresh(), guild_id: guild },
+      { ...fresh(), user: { id: author, bot: true } },
+      { ...fresh(), data: { name: "other", type: 1 } },
+      { ...fresh(), data: { name: "join-channel", type: 1, options: [{ name: "bot", type: 6, value: author }] } },
+      interaction(snowflake(sent - 120_000)),
+      interaction(snowflake(sent + 120_000)),
+    ])
+      f.dispatch("INTERACTION_CREATE", invalid);
+
+    const rejected = fresh();
+    f.dispatch("INTERACTION_CREATE", { ...rejected, token: "refused" });
+    await until(() => logs.includes("stage=discord_join_failed"));
+    expect(joins).toEqual([]);
+    expect(requests.slice(1).map((r) => r.path)).toEqual([`interactions/${rejected.id}/refused/callback`]);
+
+    f.dispatch("INTERACTION_CREATE", fresh());
+    await until(() => requests.length === 4);
+    expect(joins).toEqual([{ userId: author, sent }]);
+    expect(requests[3]?.body).toMatchObject({ content: expect.stringContaining("linked Discord user") });
+    expect(logs.join(" ")).not.toContain(interactionToken);
+    expect(f.sent).toEqual([]);
+  });
+
+  test("resuming the gateway keeps invitation claims and accepts new commands without another upsert", async () => {
+    const { f, requests, joins } = joinFixture();
+    let fail = true;
+
+    const statuses = run(
+      f,
+      async () => {
+        if (!fail) return;
+        fail = false;
+
+        throw new Error("lease lost");
+      },
+      {
+        onDiscordJoin: async (request) => {
+          joins.push(request);
+
+          return "Joined.";
+        },
+      },
+    );
+
+    await until(() => statuses.includes("connected"));
+    const sent = Date.now();
+    const command = interaction(snowflake(sent));
+    f.dispatch("INTERACTION_CREATE", command);
+    await until(() => requests.length === 3);
+    f.dispatch("MESSAGE_CREATE", message("600000000000000099"));
+    await until(() => statuses.filter((s) => s === "connected").length === 2);
+    f.dispatch("INTERACTION_CREATE", command);
+
+    const seq = f.dispatch("MESSAGE_CREATE", {
+      ...direct(snowflake(sent, 1), dm),
+      author: { id: author, username: "Ada" },
+      content: "/join-channel",
+    });
+
+    await until(() => f.heartbeats.at(-1) === seq && f.sent.length > 0);
+    expect(joins).toEqual([
+      { userId: author, sent },
+      { userId: author, sent },
+    ]);
+    expect(requests).toHaveLength(3);
+  });
+
+  test("replies, forwards and undirected guild messages keep their ordinary text routing", async () => {
+    const { f, joins, text, start } = joinFixture();
+    const statuses = start(async () => "");
+    await until(() => statuses.includes("connected"));
+    const sent = Date.now();
+    const content = "join me on discord";
+    const authorData = { id: author, username: "Ada" };
+
+    const inGuild = message(snowflake(sent), {
+      content,
+      author: authorData,
+      mentions: [{ id: discordBot }],
+    });
+
+    f.dispatch("MESSAGE_CREATE", inGuild);
+    f.dispatch("MESSAGE_CREATE", {
+      ...inGuild,
+      id: snowflake(sent, 1),
+      type: 19,
+      message_reference: { message_id: "700000000000000001" },
+      referenced_message: { author: { id: discordBot } },
+    });
+
+    const addressed = `<@${discordBot}> ${content}`;
+    f.dispatch("MESSAGE_CREATE", { ...inGuild, id: snowflake(sent, 2), type: 19, content: addressed });
+    f.dispatch("MESSAGE_CREATE", {
+      ...direct(snowflake(sent, 3), dm),
+      author: authorData,
+      content,
+      message_reference: { type: 1, message_id: "700000000000000002" },
+      message_snapshots: [{ message: { content } }],
+    });
+    f.dispatch("MESSAGE_CREATE", {
+      ...direct(snowflake(sent, 4), dm),
+      author: authorData,
+      content,
+      attachments: [{ url: "https://cdn.discordapp.com/attachments/200000000000000001/900000000000000001/voice.txt" }],
+    });
+    f.dispatch("MESSAGE_CREATE", message(snowflake(sent, 5)));
+    await until(() => text.at(-1) === "hello");
+    expect(text).toEqual([content, content, addressed, content, content, "hello"]);
+    expect(joins).toEqual([]);
+  });
+
+  test("only new DMs and explicit mentions can invite, with private feedback only for the linked user", async () => {
+    const { f, requests, joins, text, start } = joinFixture();
+    const statuses = start(async ({ userId }) => (userId === author ? "Joined." : ""));
+    await until(() => statuses.includes("connected"));
+
+    const sent = Date.now();
+    const user = { id: author, username: "Ada" };
+
+    const invite = {
+      ...direct(snowflake(sent), dm),
+      author: user,
+      content: "dolacz do mnie na discord",
+    };
+
+    f.dispatch("MESSAGE_UPDATE", { ...invite, id: snowflake(sent, 1), edited_timestamp: new Date().toISOString() });
+    f.dispatch("MESSAGE_CREATE", { ...invite, id: snowflake(sent, 2), webhook_id: author });
+    f.dispatch("MESSAGE_CREATE", { ...invite, id: snowflake(sent, 3), author: { ...user, bot: true } });
+    f.dispatch("MESSAGE_CREATE", { ...invite, id: snowflake(sent - 120_000) });
+    f.dispatch("MESSAGE_CREATE", { ...invite, id: snowflake(sent, 5), author: { ...user, id: guild } });
+    f.dispatch("MESSAGE_CREATE", invite);
+    f.dispatch("MESSAGE_CREATE", invite);
+
+    f.dispatch(
+      "MESSAGE_CREATE",
+      message(snowflake(sent, 6), {
+        author: user,
+        content: `<@!${discordBot}> join me on discord`,
+        mentions: [{ id: discordBot }],
+      }),
+    );
+
+    f.dispatch("MESSAGE_CREATE", { ...invite, id: snowflake(sent, 7), content: "How do I use /join-channel?" });
+    await until(() => f.sent.length === 2 && text.length > 0);
+
+    expect(joins).toEqual([
+      { userId: guild, sent },
+      { userId: author, sent },
+      { userId: author, sent, guildId: guild },
+    ]);
+    expect(text).toEqual(["How do I use /join-channel?"]);
+    expect(requests.find((r) => r.path === "users/@me/channels")?.body).toEqual({ recipient_id: author });
+    expect(f.sent.map((entry) => entry.channel)).toEqual([dm, dm]);
+    expect(f.sent[0]?.body).toEqual({ content: "Joined.", allowed_mentions: { parse: [] } });
   });
 });

@@ -10,7 +10,7 @@ const RateLimit = Schema.Struct({ retry_after: Schema.optional(Schema.Number) })
 export type DiscordBody = typeof Schema.JsonObject.Type;
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH";
   body?: DiscordBody | FormData;
   /** A write is never retried: an unknown outcome must stay distinguishable from a refusal. */
   write?: boolean;
@@ -25,10 +25,10 @@ async function retryAfter(response: Response) {
   return Math.min(3_600_000, Math.max(1000, Math.ceil((parsed?.retry_after ?? 5) * 1000)));
 }
 
-/** Calls the REST API as the bot. Provider bodies and the token are never logged or returned in errors. */
+/** Interaction callbacks authenticate by URL alone. Keep paths, tokens and provider bodies out of errors. */
 export async function discordRequest(
   path: string,
-  token: string,
+  token: string | undefined,
   signal: AbortSignal | undefined,
   transport: MessengerTransport | undefined,
   options: RequestOptions = {},
@@ -45,7 +45,7 @@ export async function discordRequest(
       {
         method: options.method ?? "GET",
         headers: {
-          Authorization: `Bot ${token}`,
+          ...(token !== undefined && { Authorization: `Bot ${token}` }),
           "User-Agent": "DiscordBot (canopy, 1)",
           // Multipart uploads let fetch set the boundary in their content type.
           ...(options.body && !(options.body instanceof FormData) && { "Content-Type": "application/json" }),
@@ -72,6 +72,9 @@ export async function discordRequest(
 
   if (!response.ok)
     throw write ? discordError("unknown_write", "provider_error") : discordError("retryable", "provider_error", 5000);
+
+  // Discord acknowledges a deferred interaction without a response body.
+  if (token === undefined && response.status === 204) return null;
 
   // A non-JSON response has no Discord error envelope.
   const body = Option.getOrUndefined(Schema.decodeUnknownOption(Schema.Json)(await response.json().catch(() => null)));

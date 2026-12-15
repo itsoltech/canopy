@@ -15,4 +15,8 @@ export { invalidMessengerTokens } from "./account-tokens.ts";
 
 export { messengerProvider, type MessengerProvider } from "./provider.ts";
 
+export type { DiscordPresence } from "./discord-presence.ts";
+
+export { isDiscordInvitation, type DiscordInvitation } from "./discord-invitation.ts";
+
 export { DiscordCall, sameDiscordTarget, type DiscordTarget } from "./discord-call.ts";

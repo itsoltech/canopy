@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-15, kod źródłowy). Gateway utrzymuje [połączenie głosowe Discorda](#połączenia-głosowe-codexa) niezależnie od klienta. Rozszerzenie `ManageDiscordAccess` nie zmienia ramek WorkerLink ani wersji `WORKER_LINK_PROTOCOL`.
+
 Status (2026-12-14, kod źródłowy). Stały worker z `docker_pool_tailscale_v1` obsługuje [Tailscale dla pul Docker](worker-pools.md#tailscale-dla-pul). Przejściowe zapytanie `DockerPoolOperation` zawiera tryb `tailscale` i tylko dla `enroll` lub `start` jednorazowy `tailscale_key`. Gateway sprawdza tę deklarację przed wysłaniem zapytania. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 Status (2026-12-14, kod źródłowy). [Sesja głosowa wątku Codexa](#połączenia-głosowe-codexa)
@@ -1342,7 +1344,9 @@ odnawia dzierżawę workera i wysyła do klienta `heartbeat`. Worker zamyka rozm
 po 15 s bez odnowienia. Zamknięcie strumienia, utrata łącza lub zmiana przypisania
 kończy rozmowę. Ponowne połączenie wymaga nowej oferty.
 
-Dla [Discorda](bots.md#kanał-głosowy-discorda) klient przesyła `bot_id`, `discord_account_id` (8),
+Dla [Discorda](bots.md#kanał-głosowy-discorda) gateway po zaproszeniu lub akcji
+[`join`](ui-api.md#tryb-głosowy) sam prowadzi strumień sygnalizacji. Korzysta z tych
+samych pól co klient wywołujący bezpośrednio `WatchCodexVoice`, czyli `bot_id`, `discord_account_id` (8),
 `discord_channel_id` i `discord_owner_id`. Starszy klient wskazuje konto przez `discord_route_id`
 zamiast `discord_account_id`. Gateway sprawdza wtedy także kanał i autora zapisanej trasy.
 W obu przypadkach wymagane jest [powiązanie konta właściciela](ui-api.md#tryb-głosowy)
@@ -1354,8 +1358,10 @@ przekazuje do UI stan `ready`. Każda aktualizacja `discord_context` zastępuje
 poprzedni zestaw osób udostępniających głos i wskazówki o mówcach. Nazwy i tymczasowe
 oznaczenia uczestników trafiają do modelu dopiero po uzyskaniu zgody. Worker nie przyjmie tej sesji jako celu
 `RunBotTurn`. Dźwięk płynie między Discordem, gatewayem i usługą głosową poza
-WorkerLink. Token Discorda pozostaje w gatewayu. Dzierżawa sesji i zasady
-rozłączania są takie same jak w połączeniach prywatnych.
+WorkerLink. Token Discorda pozostaje w gatewayu. Gateway odnawia dzierżawę
+po zamknięciu panelu. Kończy ją m.in. po `leave`, wyjściu właściciela z kanału,
+wycofaniu zgody lub utracie połączenia. Bezpośrednie wywołanie `WatchCodexVoice`
+przez starszego klienta nadal wiąże rozmowę z czasem życia strumienia klienta.
 
 [Szczegóły adaptera Codex](codex-adapter.md#rozmowy-głosowe) · [Kolejka bota](bots.md#rozmowa-głosowa-z-botem-codex)
 

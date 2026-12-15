@@ -4,6 +4,7 @@ import { bots, ui } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
 import { connectorGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
+import { sendBotInput } from "./discord-access.ts";
 import { actorUserId } from "./actor.ts";
 import { PLAIN } from "./routed-context.ts";
 import { Invalid } from "../store/errors.ts";
@@ -187,10 +188,8 @@ function botInputHandlers(
         }),
       ),
 
-    sendBotMessage: (r) =>
-      guard(async () =>
-        create(bots.SendBotMessageResponseSchema, { turnId: await core.bots.send(r, await core.attachmentLimits) }),
-      ),
+    sendBotMessage: (r, context) =>
+      guard(async () => create(bots.SendBotMessageResponseSchema, { turnId: await sendBotInput(core, r, context) })),
 
     summarizeBotConversation: (r, context) =>
       guard(async () =>

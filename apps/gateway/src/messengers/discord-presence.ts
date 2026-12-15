@@ -46,6 +46,7 @@ function participant(entry: typeof state.Type, entered: number, info = entry.mem
     name: clean(info?.nick || info?.user?.global_name || info?.user?.username),
     bot: info?.user?.bot ?? false,
     entered,
+    withdrawn: 0,
   };
 }
 
@@ -118,14 +119,23 @@ export class DiscordPresence {
     this.#listener?.end();
   }
 
-  rooms(ownerId: string) {
+  rooms(ownerId: string, guildId?: string, sent = Infinity) {
     if (!this.#send) return [];
 
     return [...this.#guilds.values()].flatMap((guild) => {
+      if (guildId && guild.id !== guildId) return [];
       const user = guild.users.get(ownerId);
       const channel = user?.channel;
 
-      if (!user || user.bot || !channel || !guild.channels.has(channel)) return [];
+      if (
+        !user ||
+        user.entered > sent ||
+        user.withdrawn >= sent ||
+        user.bot ||
+        !channel ||
+        !guild.channels.has(channel)
+      )
+        return [];
 
       return [{ id: channel, name: guild.channels.get(channel) || channel, server: guild.name }];
     });
@@ -158,6 +168,16 @@ export class DiscordPresence {
     return { channels, users: [...people.values()] };
   }
 
+  // An invitation can still be waiting on Discord's acknowledgement or the owner lookup.
+  withdraw(userId: string, channelId?: string, guildId?: string) {
+    for (const guild of this.#guilds.values()) {
+      if (guildId && guild.id !== guildId) continue;
+      const user = guild.users.get(userId);
+
+      if (user && (!channelId || channelId === user.channel)) user.withdrawn = this.now();
+    }
+  }
+
   message(data: Schema.Json) {
     const message = discordAuthor(data);
 
@@ -178,6 +198,8 @@ export class DiscordPresence {
 
     if (!guild) this.link.prove(command, person);
     const listener = this.#listener;
+
+    if (command.toLowerCase() === "canopy voice off") this.withdraw(person.id, guild ? channel : undefined, guild);
 
     if (!listener || (guild && (current !== listener.guild || channel !== listener.channelId))) return;
     const user = listener.guild.users.get(person.id);
@@ -293,6 +315,7 @@ export class DiscordPresence {
         const updated =
           previous && !entry.member ? { ...previous, channel: entry.channel_id, entered } : participant(entry, entered);
 
+        if (previous?.channel === entry.channel_id) updated.withdrawn = previous.withdrawn;
         current.users.set(entry.user_id, updated);
       } else current.users.delete(entry.user_id);
 

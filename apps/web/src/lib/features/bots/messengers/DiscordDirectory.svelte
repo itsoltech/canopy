@@ -34,7 +34,7 @@
     error = "";
 
     try {
-      directory = await discordAccess(accountId, "directory");
+      directory = await discordAccess(accountId, { action: "directory" });
 
       if (!directory.connected) error = "The bot has no Discord connection. Reconnect it or enter IDs.";
     } catch {

@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-15, kod źródłowy). Gateway utrzymuje [rozmowę na Discordzie](#kanał-głosowy-discorda) po zamknięciu ustawień. Właściciel może przywołać bota poleceniem `/join-channel` lub wiadomością w Canopy albo na Discordzie. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Gateway zachowuje numeryczną ścieżkę przydzieloną przez Discorda podczas [łączenia głosu](#kanał-głosowy-discorda). W razie odrzucenia przydziału log podaje kategorię błędu bez wartości pól. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Web i Desktop wykrywają [kanał głosowy Discorda](#kanał-głosowy-discorda) po powiązaniu konta właściciela. Uczestnicy włączają przekazywanie głosu do Codexa na czas rozmowy. Trasy tekstowe zachowują własne uprawnienia. Dostępność w kanałach zależy od [wydania](release.md).
@@ -680,17 +682,42 @@ Kolejne połączenie wymaga nowego wywołania przez właściciela.
 3. Sprawdź nazwę użytkownika w Canopy. Wybierz **Confirm link** tylko dla własnego konta.
    **Start over** unieważnia poprzednią próbę. Powiązanie dotyczy wszystkich botów Canopy
    używających tego samego konta Discord Bot. **Unlink** usuwa je i kończy aktywną rozmowę.
-4. Wejdź na kanał głosowy. Po powrocie do Canopy sprawdź nazwę serwera i kanału.
-   Możesz odświeżyć stan. Przy kilku kanałach wybierz jeden. Poinformuj wszystkich,
-   że osoby na kanale słyszą odpowiedzi bota i że Codex przetwarza głos i nazwę
-   każdej osoby, która włączy udostępnianie. **Join my channel** włącza udostępnianie właściciela.
+4. Wejdź na kanał głosowy. Poinformuj wszystkich, że osoby na kanale słyszą
+   odpowiedzi bota i że Codex przetwarza głos i nazwę każdej osoby, która włączy
+   udostępnianie. Zaproszenie bota włącza udostępnianie Twojego głosu na czas rozmowy.
+   Możesz go zaprosić na kilka sposobów.
+   - Na Discordzie użyj `/join-channel`. Na serwerze bot szuka Cię tylko na tym serwerze.
+     W razie potrzeby wpisz nazwę bota Canopy w opcji `bot`. Odpowiedź widzisz tylko Ty.
+   - Napisz do bota „Dołącz do mnie na Discordzie” w prywatnym czacie Canopy
+     na komputerze bota lub w DM na Discordzie. Na kanale tekstowym Discorda
+     dodaj wzmiankę o bocie na początku albo końcu prośby. Bot odpowie w DM.
+   - W ustawieniach bota w Canopy sprawdź nazwę serwera i kanału. Przy kilku
+     kanałach wybierz jeden i naciśnij **Join my channel**.
 5. Każdy inny uczestnik może wysłać `canopy voice on` na czacie tego kanału głosowego
    lub w prywatnej wiadomości do bota w czasie rozmowy. Wysłanie `canopy voice off`
    zatrzymuje udostępnianie. Wyjście z kanału także cofa zgodę. Po powrocie lub przy
    kolejnej rozmowie trzeba ponownie ją wyrazić. Liczą się nowe wiadomości od użytkowników.
    Edycje, boty i webhooki nie mogą wyrazić zgody. Polecenia nie uruchamiają tury tekstowej.
-6. Właściciel kończy rozmowę przyciskiem **Leave channel**, poleceniem `canopy voice off`,
-   wyjściem z kanału lub zamknięciem panelu. Przełączenie okna do Discorda zachowuje rozmowę.
+6. Właściciel kończy rozmowę przyciskiem **Leave channel**, poleceniem `canopy voice off`
+   albo wyjściem z kanału. Możesz zamknąć ustawienia lub kartę przeglądarki.
+   Po ponownym otwarciu panel pokazuje też połączenie rozpoczęte na Discordzie.
+   Gateway i worker muszą działać przez całą rozmowę.
+
+Gateway rejestruje globalne polecenie `/join-channel` po nawiązaniu nowej sesji Discorda.
+Aktualizuje polecenie o tej nazwie, pozostałe pozostawia bez zmian. Jeśli polecenia
+nie widać, sprawdź zakres `applications.commands` i uprawnienie **Use Application Commands**.
+Gdy polecenie nie wskazuje bota, gateway wybiera jedynego bota Codex. Przy kilku
+wybiera jedynego z trasą na tym koncie. Jeśli nadal nie ma jednoznacznego wyboru,
+poprosi o nazwę. Przy kilku możliwych kanałach lub kontach Discord Bot wybierz
+konkretne połączenie w ustawieniach.
+
+Gateway rozpoznaje samodzielne prośby po polsku (także bez polskich znaków)
+i po angielsku, np. „Join me on Discord”. W Canopy obsługuje je bez wywoływania
+modelu tekstowego. Zapisuje prośbę i wynik w czacie. Powtórzenie tego samego
+`client_request_id` nie ponawia połączenia. Cytaty, załączniki, przekazane wiadomości,
+edycje i polecenia z historii nie dają zgody. Na Discordzie gateway przyjmuje
+tylko świeże zaproszenia od powiązanego użytkownika. Nie wysyła ich do kolejki
+tekstowej ani nie wykonuje ponownie po wznowieniu połączenia.
 
 Trasa wiadomości nie jest potrzebna. Aktualizacja zachowuje zapisane trasy, ale przed
 pierwszą rozmową trzeba powiązać własne konto. Ani dodanie autora do trasy, ani obecność

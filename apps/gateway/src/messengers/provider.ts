@@ -1,3 +1,4 @@
+import type { DiscordInvitation } from "./discord-invitation.ts";
 import type { DiscordPresence } from "./discord-presence.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { MessengerError } from "./messenger-error.ts";
@@ -34,6 +35,7 @@ export type MessengerStatus = "connecting" | "connected" | "retrying";
 
 export interface MessengerRunOptions {
   discordPresence?: DiscordPresence;
+  onDiscordJoin?: (input: DiscordInvitation) => Promise<string>;
   accountId: string;
   credentials: MessengerCredentials;
   botUserId: string;
