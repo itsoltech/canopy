@@ -7,7 +7,7 @@ import { FeedBuilder, type FeedInput } from "../../apps/web/src/lib/features/thr
 import { longThreadSnapshot, streamingTurn } from "../../apps/web/src/lib/features/threads/dev/fixture.ts";
 import { turnBody } from "../../apps/mobile/src/features/timeline/turn-plan.ts";
 import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
-import { TimelineEntries } from "../../apps/mobile/src/features/threads/timeline-entries.ts";
+import { TimelineEntries, timelineRows } from "../../apps/mobile/src/features/threads/timeline-entries.ts";
 import { PersistentThreadCache, type ThreadCacheStorage } from "../../apps/mobile/src/storage/thread-cache.ts";
 import { ClientMeasurements } from "@canopy/domain/diagnostics";
 
@@ -106,9 +106,10 @@ await measure("mobile visible turns", () => {
 });
 
 const groups = new TimelineEntries();
-const beforeGroups = groups.build(snapshot.items);
+const { parents } = timelineRows(visibleTurns(snapshot), snapshot.items);
+const beforeGroups = groups.build(snapshot.items, parents);
 const changed = snapshot.items.with(snapshot.items.length - 1, { ...snapshot.items[snapshot.items.length - 1]! });
-const afterGroups = groups.build(changed);
+const afterGroups = groups.build(changed, parents);
 
 console.info(
   JSON.stringify({
@@ -119,8 +120,8 @@ console.info(
 );
 
 await measure("mobile turn grouping / streaming item", () => {
-  groups.build(changed);
-  groups.build(snapshot.items);
+  groups.build(changed, parents);
+  groups.build(snapshot.items, parents);
 });
 
 const entries = snapshot.items.filter((entry) => entry.turnId === snapshot.turns[0]?.id);
