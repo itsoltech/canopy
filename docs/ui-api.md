@@ -4877,7 +4877,11 @@ zdarzenie startu i późniejszy snapshot mogą nie podawać trybu tury.
 Przy braku trybu („Unknown”) picker nie zaznacza żadnej opcji. Wybór Ask first
 nadal wysyła żądanie zmiany tej tury. Full access wymaga potwierdzenia.
 
-Opis podaje domyślny tryb wątku. „Next” pokazuje tryb następnej wiadomości,
+W panelu modelu i przy oczekującej zgodzie osobny tekst „Thread default”
+pochodzi z `Thread.permission_mode` również po ponownym otwarciu wątku.
+Zmiana na żywo nie zapisuje tej wartości. Służy do tego polecenie **Permissions…**
+w palecie poleceń. Tura uruchomiona przez gateway bez własnego trybu (np. po wyniku CI)
+korzysta z domyślnych uprawnień wątku. „Next” pokazuje tryb następnej wiadomości,
 jeśli różni się od bieżącego albo bieżący jest nieznany, także przed pierwszym
 zapisem przez `UpdateThread`. Po takim zapisie ponowny wybór bieżącego trybu
 może ustawić wyjątek dla następnej wiadomości. Sam odczyt widoku niczego nie zapisuje.

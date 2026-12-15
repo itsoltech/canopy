@@ -1,8 +1,7 @@
 # Projekty, wątki i wątki boczne
 
-Status (2026-12-15, kod źródłowy). Web i Desktop pokazują osobno uprawnienia
-działającej tury Claude i następnej wiadomości przy różnych trybach lub braku
-informacji o bieżącym trybie. [Szczegóły](ui-api.md#wybory-następnej-tury)
+Status (2026-12-15, kod źródłowy). W webie i Desktopie panel modelu Claude
+pokazuje domyślne uprawnienia wątku niezależnie od trybu bieżącej tury i szkicu. [Szczegóły](ui-api.md#wybory-następnej-tury)
 
 Status (2026-12-13, kod źródłowy). iOS i Android obsługują plan dnia,
 wyszukiwanie wiadomości projektu, rozpoczynanie pracy ze zgłoszenia i PR-u
@@ -314,10 +313,16 @@ Full access w pickerze i w domyślnych wątków potwierdza dialog „Turn on ful
 Po jawnym zapisie domyślnego trybu wątku nowa wiadomość bez wyboru w szkicu dziedziczy
 zapisany tryb. Tryb widoczny w historii pozostaje trybem tamtej tury. Kompozytor może
 wybrać inny tryb pojedynczej wiadomości, a steer korzysta z uprawnień działającej tury.
-Picker Claude pokazuje domyślny tryb wątku w opisie. Przy różnych trybach
-„Now” oznacza działającą turę, a „Next” następną wiadomość do kolejki.
-„Unknown” oznacza, że Canopy nie zna trybu tej tury, np. po wznowieniu pracy
-przez Claude po zakończeniu zadania w tle. Prośby o zgodę pozostają aktywne.
+
+W otwartym wątku Claude paleta poleceń (domyślnie ⌘K na Macu, Ctrl+K na pozostałych
+komputerach) → **Permissions…** pozwala zapisać tryb dla nowych tur. Wybór **Full access**
+wymaga potwierdzenia **Turn on full access**. Nie zmienia to działającej tury.
+W panelu modelu i przy oczekującej zgodzie „Thread default” pokazuje to ustawienie.
+Wybór trybu w samym panelu modelu dotyczy wiadomości, a przy zmianie na żywo
+także działającej tury Claude. „Now” oznacza tę turę, a „Next” następną wiadomość
+do kolejki. „Unknown” przy „Now” oznacza brak informacji o trybie tej tury,
+np. gdy Claude sam wznawia pracę po zadaniu w tle. Prośby o zgodę pozostają aktywne.
+
 Subagent uruchamiany narzędziem dziedziczy tryb właściciela, także Full access.
 W web/desktop Settings → Threads → Sandbox and subagents → Subagents pozwala wybrać **Same as parent** (domyślnie) lub stały tryb,
 który nie przekroczy uprawnień rodzica. Gateway zapisuje rozstrzygnięty tryb na dziecku;

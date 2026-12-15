@@ -51,7 +51,12 @@ export class ComposerPermissionsState {
   get sandboxProfile() {
     return this.#thread.sandboxProfile?.profile;
   }
-  get threadDefault() {
+  get claudeDefault() {
+    const thread = this.#thread;
+
+    return thread.provider === Provider.CLAUDE ? observedPermission(thread.permissionMode) : undefined;
+  }
+  get #codexDefault() {
     const thread = this.#thread;
 
     return thread.provider === Provider.CODEX ? permissionKey(thread.permissionMode) : undefined;
@@ -59,7 +64,7 @@ export class ComposerPermissionsState {
   #changesDefault(next: PermissionModeKey) {
     return (
       !this.#thread.permissionModeSelected ||
-      next !== this.threadDefault ||
+      next !== this.#codexDefault ||
       this.context().saved.choices.permissionMode !== undefined
     );
   }
@@ -68,12 +73,12 @@ export class ComposerPermissionsState {
   }
   get confirmFullAccess() {
     return Boolean(
-      (this.threadDefault && this.#changesDefault("FULL_ACCESS")) ||
+      (this.#codexDefault && this.#changesDefault("FULL_ACCESS")) ||
       (this.#canRepeatMode && this.value === "FULL_ACCESS"),
     );
   }
   get locked() {
-    return this.busy || Boolean(this.threadDefault && this.context().saved.locked);
+    return this.busy || Boolean(this.#codexDefault && this.context().saved.locked);
   }
   get messageMode() {
     const { saved } = this.context();
@@ -106,28 +111,37 @@ export class ComposerPermissionsState {
 
     return this.#messageValue;
   }
-  get scope(): "message" | "next" | undefined {
+  get scope(): "message" | "now" | "next" | undefined {
     const { running, runningTurn } = this.context();
 
-    if (this.liveTurnId) return undefined;
+    if (this.liveTurnId) return "now";
 
     if (
-      (this.threadDefault || this.#thread.permissionModeSelected) &&
+      (this.#codexDefault || this.#thread.permissionModeSelected) &&
       this.value !== permissionKey(this.#thread.permissionMode)
     )
       return "message";
 
-    if (running && (!this.threadDefault || runningTurn?.permissionMode !== PermissionMode[this.#messageValue]))
+    if (this.claudeDefault && !this.sandboxProfile) return "next";
+
+    if (running && (!this.#codexDefault || runningTurn?.permissionMode !== PermissionMode[this.#messageValue]))
       return "next";
 
     return undefined;
   }
   get explanation() {
+    const hint = this.#scopeHint;
+
+    return hint && this.claudeDefault && !this.sandboxProfile
+      ? `${hint} To change the thread default, open “Permissions…” in the command palette.`
+      : hint;
+  }
+  get #scopeHint() {
     const profile = this.sandboxProfile;
 
     if (profile) return `This thread uses “${profile.name}”.`;
 
-    if (this.threadDefault) {
+    if (this.#codexDefault) {
       const description =
         this.scope === "message"
           ? `The thread uses ${permissionLabel(this.#thread.permissionMode)}. Choose a mode to set it for future turns.`
@@ -141,8 +155,6 @@ export class ComposerPermissionsState {
     if (this.liveTurnId) {
       const approvals = "Full access also allows pending permissions. Other modes keep pending shell approvals.";
 
-      const saved = `The thread default is ${permissionLabel(this.#thread.permissionMode)}.`;
-
       const action =
         this.value === "UNKNOWN"
           ? "Canopy can’t verify this turn’s permissions. Choose a mode for this turn and your next queued message."
@@ -150,8 +162,10 @@ export class ComposerPermissionsState {
             ? "Pick the current mode again to use it for your next queued message."
             : "Changes apply to this turn and your next queued message.";
 
-      return `${saved} ${action} ${approvals}`;
+      return `${action} ${approvals}`;
     }
+
+    if (this.claudeDefault && !this.context().running) return "Choose permissions for your next message.";
 
     if (this.scope === "message")
       return this.context().running
@@ -198,7 +212,7 @@ export class ComposerPermissionsState {
     const { thread, saved, onturn } = this.context();
     this.error = "";
 
-    if (this.threadDefault) {
+    if (this.#codexDefault) {
       if (this.#changesDefault(next)) await this.#saveDefault(next);
 
       return;

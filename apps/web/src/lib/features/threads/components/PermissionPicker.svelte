@@ -58,7 +58,7 @@
     disabled?: boolean;
     /** A bound sandbox profile is managed in the thread permissions dialog. */
     fixed?: boolean;
-    scope?: "message" | "next" | undefined;
+    scope?: "message" | "now" | "next" | undefined;
     nextTurnMode?: PermissionModeKey | undefined;
     confirmFullAccess?: boolean;
     /** Let a shared composer own the confirmation across picker instances. */
@@ -102,11 +102,13 @@
   const selection = $derived(
     nextTurnMode
       ? `Now: ${modeName(value)} · Next: ${modeName(nextTurnMode)}`
-      : scope === "message"
-        ? `This message: ${modeName(value)}`
-        : scope === "next"
-          ? `Next turn: ${modeName(value)}`
-          : modeName(value),
+      : scope === "now"
+        ? `Now: ${modeName(value)}`
+        : scope === "message"
+          ? `This message: ${modeName(value)}`
+          : scope === "next"
+            ? `Next turn: ${modeName(value)}`
+            : modeName(value),
   );
 
   const label = $derived(`Permissions: ${selection}`);
@@ -147,7 +149,7 @@
     ]}
     aria-label={label}
     chevronClass={sandboxSelected ? "shrink-0 @max-[24rem]/context:hidden" : "shrink-0"}
-    title={nextTurnMode || sandboxSelected
+    title={nextTurnMode || scope || sandboxSelected
       ? label
       : savedFullAuto
         ? savedFullAutoDescription
