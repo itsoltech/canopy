@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-15, kod źródłowy). Web i Desktop pokazują osobno uprawnienia
+działającej tury Claude i następnej wiadomości przy różnych trybach lub braku
+informacji o bieżącym trybie. [Szczegóły](ui-api.md#wybory-następnej-tury)
+
 Status (2026-12-13, kod źródłowy). iOS i Android obsługują plan dnia,
 wyszukiwanie wiadomości projektu, rozpoczynanie pracy ze zgłoszenia i PR-u
 oraz powrót do powiązanych wątków przez [menu Tools](mobile.md).
@@ -310,8 +314,10 @@ Full access w pickerze i w domyślnych wątków potwierdza dialog „Turn on ful
 Po jawnym zapisie domyślnego trybu wątku nowa wiadomość bez wyboru w szkicu dziedziczy
 zapisany tryb. Tryb widoczny w historii pozostaje trybem tamtej tury. Kompozytor może
 wybrać inny tryb pojedynczej wiadomości, a steer korzysta z uprawnień działającej tury.
-Picker Claude podczas zmiany uprawnień na żywo pokazuje osobno tryb działającej tury
-i oczekiwany tryb kolejnej wiadomości, gdy te tryby się różnią po jawnym zapisie ustawienia wątku.
+Picker Claude pokazuje domyślny tryb wątku w opisie. Przy różnych trybach
+„Now” oznacza działającą turę, a „Next” następną wiadomość do kolejki.
+„Unknown” oznacza, że Canopy nie zna trybu tej tury, np. po wznowieniu pracy
+przez Claude po zakończeniu zadania w tle. Prośby o zgodę pozostają aktywne.
 Subagent uruchamiany narzędziem dziedziczy tryb właściciela, także Full access.
 W web/desktop Settings → Threads → Sandbox and subagents → Subagents pozwala wybrać **Same as parent** (domyślnie) lub stały tryb,
 który nie przekroczy uprawnień rodzica. Gateway zapisuje rozstrzygnięty tryb na dziecku;

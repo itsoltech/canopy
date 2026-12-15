@@ -19,6 +19,7 @@
     permissionLook,
     permissionModes,
     savedFullAutoDescription,
+    type PermissionDisplayMode,
     type PermissionModeKey,
   } from "../labels.ts";
   import { defaultSandboxProfile, nativeWindowsSandboxMode } from "../sandbox-profiles.ts";
@@ -48,7 +49,7 @@
     compact = false,
     class: className,
   }: {
-    value: PermissionModeKey;
+    value: PermissionDisplayMode;
     provider?: Provider | undefined;
     onselect: (mode: PermissionModeKey) => void;
     /** false hides Full auto for a selected worker without a sandbox. */
@@ -87,7 +88,7 @@
     FULL_ACCESS: "shield-off",
   } as const;
 
-  const modeName = (mode: PermissionModeKey) =>
+  const modeName = (mode: PermissionDisplayMode) =>
     mode === "FULL_AUTO" ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}` : permissionLabel(mode);
 
   const sandboxModeNote = $derived(

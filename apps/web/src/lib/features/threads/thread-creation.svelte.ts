@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { goto } from "$app/navigation";
+import { permissionModes, type PermissionDisplayMode } from "./labels.ts";
 import { newThreadVoice } from "./new-thread-voice.svelte.ts";
 import { draftDelivery } from "#lib/features/drafts/api.ts";
 import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
@@ -49,6 +50,7 @@ export const startingPath = (id: string) => `/threads/starting/${encodeURICompon
 export class ThreadCreation {
   readonly at = timestampFromMs(Date.now());
   readonly model: string;
+  readonly permissionMode: PermissionDisplayMode;
   scroll: ThreadScrollPosition = { mode: "anchor", key: "creation:start", offset: -8 };
   handoff = $state(false);
   capture: (() => void) | undefined;
@@ -75,6 +77,9 @@ export class ThreadCreation {
     const pending = draft?.pendingForm ? new URLSearchParams(draft.pendingForm) : undefined;
     const encoded = pending?.get("composerContent") ?? form?.get("composerContent");
     this.model = pending?.get("model") ?? String(form?.get("model") ?? "");
+    // The form includes inherited permissions. The draft only carries explicit choices.
+    const mode = pending ? pending.get("permissionMode") : form?.get("permissionMode");
+    this.permissionMode = permissionModes.find((option) => option.value === mode)?.value ?? "UNKNOWN";
     this.content = encoded ? fromJsonString(ui.ComposerDraftContentSchema, String(encoded)) : draft?.outgoing();
     this.snapshot = {
       requestId,

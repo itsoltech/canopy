@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { permissionLabel, permissionLook, type PermissionModeKey } from "#lib/features/threads/labels.ts";
+  import { permissionLabel, permissionLook, type PermissionDisplayMode } from "#lib/features/threads/labels.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { effectiveEffort, type ModelOption } from "./catalog.ts";
   import EffortPicker from "./EffortPicker.svelte";
@@ -61,7 +61,7 @@
     /** Put the model, effort, speed and permissions in one composer panel. */
     unified?: boolean;
     permissions?: Snippet | undefined;
-    permissionMode?: PermissionModeKey | undefined;
+    permissionMode?: PermissionDisplayMode | undefined;
     /** More pills in the same container (such as the advisor), so they collapse with these. */
     after?: Snippet;
     class?: ClassValue;

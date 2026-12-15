@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-15, kod źródłowy). Web i Desktop rozróżniają brak informacji
+o uprawnieniach działającej tury Claude i jawny tryb Ask first.
+[Wybory następnej tury](#wybory-następnej-tury) opisują też widok podczas tworzenia wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). W webie, Desktopie, na iOS i Androidzie
 można rozpocząć rozmowę w trakcie pracy agenta Codex.
 Na iOS i Androidzie oś wątku pokazuje wypowiedzi
@@ -4815,6 +4820,10 @@ Wyszukiwarka i Restore device defaults dzielą jeden pasek.
 
 ## Wybory następnej tury
 
+Podczas tworzenia wątku web i Desktop pokazują tryb z wysłanego formularza
+(na czas ponowienia z jego zapisanej kopii). Obejmuje on także tryb odziedziczony,
+który nie musi występować w szkicu. Bez formularza widok przygotowania pokazuje „Unknown”.
+
 `Thread.last_user_turn_choices` zawiera model, wysiłek, tryb uprawnień, id i czas
 utworzenia (`created_at`, z `Turn.queued_at`) ostatniej własnej tury użytkownika. Gateway odczytuje je z `turns`, także poza aktualną stroną
 historii. Pomija tury agentów i dostawcy, polecenia shell, odziedziczone tury forka
@@ -4863,9 +4872,15 @@ z capability `claude_live_permissions_v1` (`Worker.claude_live_permissions`)
 pokazuje rzeczywisty `Turn.permission_mode`, zachowuje poprzedni wybór do
 potwierdzenia zmiany i zapisuje nowy wybór szkicu dopiero po sukcesie. Kontrolka
 pozostaje dostępna także przy oczekującej zgodzie. Pytania do użytkownika nie
-są automatycznie rozstrzygane. Po jawnym zapisie trybu wątku picker Claude pokazuje
-osobno uprawnienia kolejnej tury, jeśli różnią się od uprawnień tury w toku.
-Ponowny wybór trybu bieżącej tury zapisuje wyjątek dla następnej wiadomości.
+są automatycznie rozstrzygane. Gdy Claude sam podejmuje pracę po zadaniu w tle,
+zdarzenie startu i późniejszy snapshot mogą nie podawać trybu tury.
+Przy braku trybu („Unknown”) picker nie zaznacza żadnej opcji. Wybór Ask first
+nadal wysyła żądanie zmiany tej tury. Full access wymaga potwierdzenia.
+
+Opis podaje domyślny tryb wątku. „Next” pokazuje tryb następnej wiadomości,
+jeśli różni się od bieżącego albo bieżący jest nieznany, także przed pierwszym
+zapisem przez `UpdateThread`. Po takim zapisie ponowny wybór bieżącego trybu
+może ustawić wyjątek dla następnej wiadomości. Sam odczyt widoku niczego nie zapisuje.
 Gdy picker pokazuje wyjątek zamiast uprawnień
 działającej tury, web/desktop oznacza go „This message”. Dla Groka i workerów
 Claude bez tej capability wybór kompozytora obowiązuje od następnej tury.

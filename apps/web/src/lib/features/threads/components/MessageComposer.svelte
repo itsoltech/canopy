@@ -25,7 +25,7 @@
   import { interruptThread, type Delivery } from "../api.ts";
   import { sendComposerMessage } from "../send-composer-message.ts";
   import { confirmComposerSend } from "#lib/features/drafts/pending-message.ts";
-  import { providerLabel, type PermissionModeKey } from "../labels.ts";
+  import { providerLabel, type PermissionDisplayMode } from "../labels.ts";
   import type { QueuedComposerProps } from "../queued-composer-edit.ts";
   import QueuedMessageComposer from "./QueuedMessageComposer.svelte";
   import ComposerBox from "./ComposerBox.svelte";
@@ -98,7 +98,7 @@
     permissions: Snippet<[boolean]>;
     savingPermissions: boolean;
     permissionMode: PermissionMode;
-    permissionDisplayMode: PermissionModeKey;
+    permissionDisplayMode: PermissionDisplayMode;
     worker: ui.Worker | undefined;
     running: boolean;
     recoveryQueued: boolean;
