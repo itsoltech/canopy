@@ -298,12 +298,22 @@ test("linked read_thread pins a full message to the home transcript revision", a
   const b = home()();
 
   try {
-    await a.computers.start();
-    await b.computers.start();
+    for (const { computers } of [a, b]) {
+      // Cursor reads use normal link timing. The fixture's fast reconnect clock expires after 400 ms.
+      delete computers.options.heartbeatMs;
+      await computers.start();
+    }
+
     const peer = b.computers.hello().nodeId;
+    const origin = a.computers.hello().nodeId;
     const pairing = await a.computers.createPairing(false);
     await b.computers.pair(a.computers.addresses[0]!, pairing.code, false);
-    expect(await eventually(async () => a.computers.reachable().includes(peer), Boolean)).toBe(true);
+    expect(
+      await eventually(
+        async () => a.computers.reachable().includes(peer) && b.computers.reachable().includes(origin),
+        Boolean,
+      ),
+    ).toBe(true);
     const caller = await offlineThread(a.store);
     const target = await offlineThread(b.store);
     const text = "a".repeat(8192) + "📎";
