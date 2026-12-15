@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AppState, type FlatListProps } from "react-native";
 import { useFocusEffect } from "expo-router";
 import {
@@ -54,10 +54,24 @@ function measureVisibleAnchor(
   }
 }
 
+/** Speech may have moved from a standalone cell into a turn since the last visit. */
+function useInitialPosition(id: string, parents: ReadonlyMap<string, string>) {
+  const preferences = useDevicePreferences();
+  const [saved] = useState(() => preferences.readThreadScroll(id));
+  const parent = saved?.mode === "anchor" && saved.parent ? parents.get(saved.parent) : undefined;
+
+  return useMemo(() => {
+    if (!parent || saved?.mode !== "anchor" || !saved.parent) return saved;
+
+    return { ...saved, parent, key: parent + saved.key.slice(saved.parent.length) };
+  }, [saved, parent]);
+}
+
 /** Restore only the already loaded window. Native list measurement retries are bounded, never history reads. */
 export function useThreadScrollMemory(
   id: string,
   rows: readonly TimelineRow[],
+  parents: ReadonlyMap<string, string>,
   loaded: boolean,
   following: ReturnType<typeof useFollowingList<TimelineRow>>,
   onScroll: ScrollHandlerProcessed,
@@ -70,7 +84,7 @@ export function useThreadScrollMemory(
     latest.current = { preferences, rows, loaded, following, readHistory, preparingReader };
   });
   const [items] = useState(() => new Map<string, ScrollItem>());
-  const [initial] = useState(() => preferences.readThreadScroll(id));
+  const initial = useInitialPosition(id, parents);
   const [positioned, setPositioned] = useState(false);
   const done = useRef(false);
   const retries = useRef(0);

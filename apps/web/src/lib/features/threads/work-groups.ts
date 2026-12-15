@@ -1,3 +1,4 @@
+import { restoreSpeechOrder } from "./voice-order.ts";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus } from "@canopy/contracts";
 import type { ui } from "@canopy/contracts";
@@ -256,7 +257,7 @@ export function foldTurns(
     if (end) out.push({ kind: "row", row: end, work: false });
   }
 
-  return out;
+  return restoreSpeechOrder(out);
 }
 
 /** A segment's leading steers (as the conversation shows them), its fold, the open fold's rows and its answer slot. */

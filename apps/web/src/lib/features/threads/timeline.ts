@@ -83,15 +83,21 @@ type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice:
 function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
   const voiceDelegations = new Set<string>();
   const hidden = new Set<Element>();
+  const started = new Set<string>();
 
   for (const [index, element] of ordered.entries()) {
     if (!("node" in element) || !element.turnId) continue;
     const { turnId, node } = element;
+    const first = !started.has(turnId);
+    started.add(turnId);
     const request = voiceDelegation(turns.get(turnId), node.entry.item);
 
     if (!request) continue;
     voiceDelegations.add(turnId);
     hidden.add(element);
+
+    // Later requests stay in sequence even when the page containing the initial request is missing.
+    if (!first) continue;
 
     // Keep the transcript's identity for quotes and navigation. Never turn the request itself into speech.
     for (const at of [index + 1, index - 1]) {

@@ -244,18 +244,20 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const rewind = useRewindTimeline(turns);
 
   const [entryIndex] = useState(() => new TimelineEntries());
-  const entries = useMemo(() => entryIndex.build(snapshot?.items ?? EMPTY_ENTRIES), [entryIndex, snapshot?.items]);
 
-  const { latestFirst, days } = useMemo(() => {
-    const rows = staging ? [] : [...timelineRows(rewind.shown, snapshot?.items ?? EMPTY_ENTRIES)];
+  const { latestFirst, days, entries, parents } = useMemo(() => {
+    const items = snapshot?.items ?? EMPTY_ENTRIES;
+    const { rows, parents } = timelineRows(rewind.shown, items);
+    const entries = entryIndex.build(items, parents);
     const days = newDays(rows, entries);
 
-    return { latestFirst: rows.reverse(), days };
-  }, [rewind.shown, snapshot?.items, staging, entries]);
+    return { latestFirst: staging ? [] : [...rows].reverse(), days, entries, parents };
+  }, [rewind.shown, snapshot?.items, staging, entryIndex]);
 
   const memory = useThreadScrollMemory(
     state.id,
     latestFirst,
+    parents,
     Boolean(snapshot && !staging),
     following,
     composer.listProps.onScroll,
@@ -263,7 +265,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     Boolean(creation?.preparationAnchor),
   );
 
-  const jump = useProjectMessageJump(state, latestFirst, memory, composer.restoreReading);
+  const jump = useProjectMessageJump(state, latestFirst, parents, memory, composer.restoreReading);
   useThreadSeen(state, memory.positioned && !jump.pending);
 
   const onScroll = useThreadHistoryScroll(memory.onScroll, () => {

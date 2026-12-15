@@ -1,5 +1,5 @@
 import { TurnFindings } from "../bot-rooms/ThreadFinishFindings";
-import { useContext, useLayoutEffect, useMemo, useState } from "react";
+import { Fragment, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { Item, Provider, ui } from "@canopy/contracts";
 import { voiceDelegation } from "@canopy/client-state/voice-transcript";
@@ -22,7 +22,8 @@ import { TurnStart } from "./TurnStart";
 import { segmentsOf, summarize, timestampMs, turnBody, type BodyRow } from "./turn-plan";
 import { WorkFold } from "./WorkFold";
 import { QuoteItem } from "../quotes/QuoteAction";
-import { BodyRowView } from "./TimelineBodyRow";
+import { turnSpeech, workParts, type SpeechBefore } from "./turn-speech";
+import { BodyRowView, SpeechMessage } from "./TimelineBodyRow";
 import { WorkRail } from "./WorkRail";
 import { TimelineDisclosure } from "./TimelineDisclosure";
 import { useWorkThreadTitles } from "./work-thread-titles";
@@ -96,7 +97,7 @@ function revealFold(
  */
 export function TimelineTurn({
   turn,
-  entries,
+  entries: items,
   notices,
   steers,
   tasks,
@@ -115,6 +116,7 @@ export function TimelineTurn({
 }) {
   const { workFold, values } = useDevicePreferences();
   const target = useThreadScrollTarget();
+  const { entries, before } = useMemo(() => turnSpeech(items), [items]);
   const threadTitle = useWorkThreadTitles(entries);
   const replies = useTurnReplySuggestions(turn, entries);
 
@@ -178,7 +180,7 @@ export function TimelineTurn({
         {segments.map((segment, index) => (
           <TurnSegment
             key={foldId(turn.id, index)}
-            {...{ turn, body, segments, segment, index, steers, tasks, context, ended, threadTitle }}
+            {...{ turn, body, segments, segment, index, steers, tasks, context, ended, threadTitle, before }}
             isOpen={open(index)}
             expandedTools={values.workToolCalls === "expanded"}
             onToggle={() => {
@@ -218,6 +220,7 @@ function TurnSegment({
   context,
   ended,
   threadTitle,
+  before,
   isOpen,
   expandedTools,
   onToggle,
@@ -232,6 +235,7 @@ function TurnSegment({
   context: TurnContext;
   ended: boolean;
   threadTitle: (id: string) => string | undefined;
+  before: SpeechBefore;
   isOpen: boolean;
   expandedTools: boolean;
   onToggle: () => void;
@@ -239,6 +243,15 @@ function TurnSegment({
   const id = foldId(turn.id, index);
   const answer = segment.answer >= 0 ? body[segment.answer] : undefined;
   const work = body.slice(segment.start + segment.inputs, segment.end).filter((row) => row !== answer);
+
+  const message = (row: BodyRow) => (
+    <Fragment key={row.key}>
+      {before.get(row.key)?.map((speech) => (
+        <SpeechMessage key={speech.item.itemId} row={speech} />
+      ))}
+      <BodyRowView row={row} steers={steers} ended={ended} />
+    </Fragment>
+  );
 
   const summary = summarize(
     work,
@@ -258,9 +271,7 @@ function TurnSegment({
 
   return (
     <View style={{ gap: 12 }}>
-      {body.slice(segment.start, segment.start + segment.inputs).map((row) => (
-        <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
-      ))}
+      {body.slice(segment.start, segment.start + segment.inputs).map(message)}
       <View>
         <ThreadScrollItem id={`work:${id}`}>
           <WorkFold
@@ -271,19 +282,27 @@ function TurnSegment({
             onToggle={onToggle}
           />
         </ThreadScrollItem>
-        <TimelineDisclosure open={isOpen && work.length > 0}>
-          <WorkRail
-            threadTitle={threadTitle}
-            work={work}
-            steers={steers}
-            ended={ended}
-            expanded={expandedTools}
-            choices={context.groupChoices}
-          />
-        </TimelineDisclosure>
+        {workParts(work, before).map((part) =>
+          "item" in part ? (
+            <View key={part.item.itemId} style={{ paddingTop: 12 }}>
+              <SpeechMessage row={part} />
+            </View>
+          ) : (
+            <TimelineDisclosure key={part[0]?.key} open={isOpen}>
+              <WorkRail
+                threadTitle={threadTitle}
+                work={part}
+                steers={steers}
+                ended={ended}
+                expanded={expandedTools}
+                choices={context.groupChoices}
+              />
+            </TimelineDisclosure>
+          ),
+        )}
       </View>
       {/* Out of the fold the answer mounts anew, so it fades in where it lands (web: the answer slot). */}
-      {answer && <BodyRowView row={answer} steers={steers} ended={ended} />}
+      {answer && message(answer)}
     </View>
   );
 }

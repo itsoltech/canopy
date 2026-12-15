@@ -22,10 +22,16 @@ export function StandaloneMessageView({ row, newDay }: { row: StandaloneMessage;
   return (
     <View style={styles.standalone}>
       {newDay && <TurnDay date={new Date(Number(newDay.seconds) * 1000)} />}
-      <ThreadScrollItem id={`item:${row.item.itemId}`}>
-        <ItemView node={{ item: row.item, firstSeq: row.firstSeq, completedAt: row.completedAt, children: [] }} />
-      </ThreadScrollItem>
+      <SpeechMessage row={row} />
     </View>
+  );
+}
+
+export function SpeechMessage({ row }: { row: StandaloneMessage }) {
+  return (
+    <ThreadScrollItem id={`item:${row.item.itemId}`}>
+      <ItemView node={{ item: row.item, firstSeq: row.firstSeq, completedAt: row.completedAt, children: [] }} />
+    </ThreadScrollItem>
   );
 }
 

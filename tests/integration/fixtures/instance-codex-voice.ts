@@ -172,6 +172,7 @@ export function instanceCodexVoice(
       item: { id: crypto.randomUUID(), type: "userMessage", content: [{ type: "text", text, text_elements: [] }] },
     });
     notify("thread/realtime/transcript/done", { threadId, role: "user", text: "Check my tasks" });
+    notify("thread/realtime/transcript/done", { threadId, role: "assistant", text: "Checking now" });
   }
 
   if (process.env["PROFILE_PROBE"] === "voice-questions") {

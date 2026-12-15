@@ -13,6 +13,7 @@ import {
 } from "@canopy/contracts";
 import { CODEX_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { tempDir } from "@canopy/testing";
+import { turnSpeech } from "../../apps/mobile/src/features/timeline/turn-speech.ts";
 import { newDays, visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
 import {
   TimelineEntries,
@@ -64,15 +65,26 @@ function messages(snapshot: ui.ThreadSnapshot) {
 }
 
 function mobileTimeline(snapshot: ui.ThreadSnapshot) {
-  const rows = timelineRows(visibleTurns(snapshot), snapshot.items);
+  const { rows, parents } = timelineRows(visibleTurns(snapshot), snapshot.items);
   expect(new Set(rows.map(timelineRowKey)).size).toBe(rows.length);
-  const days = newDays(rows, new TimelineEntries().build(snapshot.items));
+  const groups = new TimelineEntries().build(snapshot.items, parents);
+  const days = newDays(rows, groups);
   expect([...days.keys()]).toMatchObject([
     { item: { content: { case: "userMessage", value: { text: "Check my tasks" } } } },
   ]);
 
   return rows.map((row) => {
-    if (!("item" in row)) return row.trigger;
+    if (!("item" in row)) {
+      const { entries, before } = turnSpeech(groups.get(timelineRowKey(row)) ?? []);
+      const answer = entries.find(({ item }) => item?.content.case === "agentMessage")?.item;
+      expect(answer?.content).toMatchObject({ case: "agentMessage", value: { text: "Delegated task result" } });
+      expect(before.get(`item:${answer?.itemId}`)).toMatchObject([
+        { item: { content: { case: "agentMessage", value: { text: "Checking now" } } } },
+      ]);
+
+      return row.trigger;
+    }
+
     const { content } = row.item;
 
     return content.case === "userMessage" || content.case === "agentMessage"
@@ -161,6 +173,7 @@ test("Codex voice keeps native delegations in the thread and stops the same sess
         ["", "agentMessage", "Hello"],
         [thread.state.turns[0]!.id, "userMessage", expect.stringContaining("<realtime_delegation>")],
         ["", "userMessage", "Check my tasks"],
+        ["", "agentMessage", "Checking now"],
         [thread.state.turns[0]!.id, "agentMessage", "Delegated task result"],
         ["", "agentMessage", "One task left"],
         ["", "userMessage", "Thank you"],

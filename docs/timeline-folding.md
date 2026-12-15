@@ -1,11 +1,20 @@
 # Zwijanie pracy na osi wątku
 
-Status (2026-12-14, kod źródłowy). W webie, Desktopie, na iOS i Androidzie, gdy Codex przekazuje
+Status (2026-12-15, kod źródłowy). Web, Desktop, iOS i Android pokazują
+transkrypcję rozmowy i tekst agenta w kolejności pierwszego zapisu wiadomości
+(`first_seq`) w danym wątku. Jeśli w czasie pracy agenta rozmowa trwa dalej,
+wcześniejsze wypowiedzi widać nad późniejszą odpowiedzią tekstową. Rozwinięcie
+pracy pokazuje także komentarze agenta w ich miejscu między wypowiedziami.
+Zwinięcie pracy pozostawia transkrypcję widoczną. Wypowiedzi po odpowiedzi
+pozostają za stopką tury. Dostępność w kanałach zależy od [wydania](release.md).
+
+Gdy Codex przekazuje
 zadanie z [rozmowy głosowej](ui-api.md#tryb-głosowy) do wątku, oś pomija
 techniczny wpis `<realtime_delegation>` i komunikat o zakończeniu pracy w tle.
 Jeśli sąsiednia transkrypcja użytkownika odpowiada treści `<input>`, widok
 pokazuje ją raz, przed pracą agenta. Zachowuje identyfikator wypowiedzi
-do cytowania. Zasada dotyczy także wcześniej zapisanych rozmów.
+do cytowania. Kolejne polecenia głosowe w tej samej turze zachowują swoje
+miejsce w rozmowie. Zasady dotyczą także wcześniej zapisanych rozmów.
 
 Status (2026-12-06, kod źródłowy). W aplikacji na iOS i Androida przesunięcie
 wątku w lewo odsłania godziny widocznych wiadomości do chwili puszczenia palca.

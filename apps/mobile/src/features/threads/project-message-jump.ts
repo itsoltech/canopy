@@ -68,31 +68,40 @@ function useDestination(id: string) {
   return { target, setTarget };
 }
 
-function locate(target: Destination, snapshot: ui.ThreadSnapshot, rows: readonly TimelineRow[]) {
+function locate(
+  target: Destination,
+  snapshot: ui.ThreadSnapshot,
+  rows: readonly TimelineRow[],
+  parents: ReadonlyMap<string, string>,
+) {
   const { turnId, threadId, sourceThreadId, itemId } = target;
   const matches = (turn: ui.Turn) => turn.id === turnId && (turn.fromThreadId || threadId) === sourceThreadId;
 
   // A persistent background item can create a placeholder before its real turn's page has arrived.
   if (turnId && !snapshot.turns.some(matches)) return;
 
+  const item =
+    itemId &&
+    snapshot.items.find(
+      (entry) =>
+        entry.turnId === turnId && (entry.fromThreadId || threadId) === sourceThreadId && entry.item?.itemId === itemId,
+    );
+
+  if (itemId && !item) return;
+  const speechParent = !turnId && item && parents.get(`${item.fromThreadId}:item:${itemId}`);
+
   const index = rows.findIndex((entry) =>
     "item" in entry
       ? !turnId && entry.item.itemId === itemId && (entry.fromThreadId || threadId) === sourceThreadId
-      : Boolean(turnId) && matches(entry) && !entry.rewindId && !entry.withdrawn && entry.status !== "queued",
+      : speechParent
+        ? timelineRowKey(entry) === speechParent
+        : Boolean(turnId) && matches(entry) && !entry.rewindId && !entry.withdrawn && entry.status !== "queued",
   );
 
   const match = rows[index];
 
   if (!match) return;
 
-  if (
-    itemId &&
-    !snapshot.items.some(
-      (entry) =>
-        entry.turnId === turnId && (entry.fromThreadId || threadId) === sourceThreadId && entry.item?.itemId === itemId,
-    )
-  )
-    return;
   const row = itemId ? `item:${itemId}` : "input";
   const parent = timelineRowKey(match);
 
@@ -103,13 +112,14 @@ function locate(target: Destination, snapshot: ui.ThreadSnapshot, rows: readonly
 export function useProjectMessageJump(
   state: ThreadState,
   rows: readonly TimelineRow[],
+  parents: ReadonlyMap<string, string>,
   memory: Memory,
   readHistory: () => void,
 ) {
   const { target, setTarget } = useDestination(state.id);
   const { snapshot, history, following, stream, threadVisible } = state;
   const ready = stream.connection === "live" && memory.positioned && threadVisible;
-  const found = target && ready && snapshot ? locate(target, snapshot, rows) : undefined;
+  const found = target && ready && snapshot ? locate(target, snapshot, rows, parents) : undefined;
   const [marked, setMarked] = useState<{ parent: string; row: string }>();
   const cancel = useCallback(() => setTarget(undefined), [setTarget]);
 
