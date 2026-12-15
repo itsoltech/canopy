@@ -6,6 +6,7 @@ import { AgentToolResultSchema, ui, type AgentToolCall, type AgentToolResult } f
 import { type AgentBusArgs, type AgentBusCall, type SpawnInstance, type SpawnTarget } from "@canopy/domain";
 import { Predicate, Schema, type Effect } from "effect";
 import type { WorkerConnection } from "../worker-link/index.ts";
+import type { MessageFileTransfer } from "../store/image-publications.ts";
 import type { ThreadMediaRequest } from "../store/image-gallery.ts";
 import type { ThreadAgentRoleSnapshot } from "../store/thread-agent-role.ts";
 import {
@@ -80,6 +81,13 @@ export interface BusHost {
     source: CallSource,
     args: AgentBusArgs["request_secret"],
     connection?: WorkerConnection,
+  ): Promise<JsonValue>;
+  transferMessageFiles(
+    source: CallSource,
+    caller: ThreadRow,
+    paths: readonly string[],
+    hash: string,
+    commit: (transfer: MessageFileTransfer) => Promise<JsonValue>,
   ): Promise<JsonValue>;
   publishMedia(source: CallSource, caller: ThreadRow, request: ThreadMediaRequest): Promise<JsonValue>;
   proposePlugin(
@@ -179,12 +187,12 @@ export function targetsOf(call: AgentBusCall): string[] {
   switch (call.tool) {
     case "send_message":
     case "get_thread":
-    case "read_thread":
     case "interrupt_thread":
     case "close_thread":
       return [call.args.thread_id];
     case "wait_threads":
       return [...call.args.thread_ids];
+    case "read_thread":
     case "schedule_wakeup":
     case "schedule_recurring":
     case "list_background_tasks":

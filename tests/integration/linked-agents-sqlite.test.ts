@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { copyFile } from "node:fs/promises";
 import { create } from "@bufbuild/protobuf";
-import { bots, ui, computerLink as link } from "@canopy/contracts";
+import { AgentToolCallSchema, bots, ui, computerLink as link } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { qualifyId, REMOTE_BOTS, REMOTE_THREADS } from "@canopy/domain/computers";
 import { tempDir } from "@canopy/testing";
@@ -292,6 +292,61 @@ test("pinned SQLite homes admit a linked bot turn for its owner and replay the s
     await Promise.all([a.close(), b.close()]);
   }
 }, 30000);
+
+test("linked read_thread pins a full message to the home transcript revision", async () => {
+  const a = home()();
+  const b = home()();
+
+  try {
+    await a.computers.start();
+    await b.computers.start();
+    const peer = b.computers.hello().nodeId;
+    const pairing = await a.computers.createPairing(false);
+    await b.computers.pair(a.computers.addresses[0]!, pairing.code, false);
+    expect(await eventually(async () => a.computers.reachable().includes(peer), Boolean)).toBe(true);
+    const caller = await offlineThread(a.store);
+    const target = await offlineThread(b.store);
+    const text = "a".repeat(8192) + "📎";
+    await b.store.query(
+      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+       VALUES($1,$2,'agent_message','in_progress',$3,9007199254740993,9007199254740993)`,
+      [target, crypto.randomUUID(), JSON.stringify({ agentMessage: { text } })],
+    );
+
+    const read = async (message_cursor?: string, after_seq?: string) =>
+      a.core.bus.handle(
+        create(AgentToolCallSchema, {
+          callId: crypto.randomUUID(),
+          threadId: caller,
+          toolName: "read_thread",
+          argumentsJson: JSON.stringify({ thread_id: qualifyId(target, peer), message_cursor, after_seq }),
+        }),
+      );
+
+    const transcript = await read();
+    expect(transcript.isError, transcript.content).toBe(false);
+    const { entries, nextSeq } = JSON.parse(transcript.resultJson);
+    expect(nextSeq).toBe("9007199254740993");
+    expect(entries[0].seq).toBe(nextSeq);
+    expect(JSON.parse((await read(undefined, nextSeq)).resultJson).entries).toEqual([]);
+    const cursor = entries[0].message_cursor;
+    const first = await read(cursor);
+    expect(first.isError, first.content).toBe(false);
+    const page = JSON.parse(first.resultJson);
+    expect(page.text).toBe("a".repeat(8192));
+    expect(JSON.parse((await read(page.next_cursor)).resultJson)).toEqual({ text: "📎", next_cursor: null });
+
+    await b.store.query(
+      "UPDATE thread_items SET last_seq=last_seq+1, status='completed', content=$1 WHERE thread_id=$2",
+      [JSON.stringify({ agentMessage: { text: text + "new" } }), target],
+    );
+    const stale = await read(page.next_cursor);
+    expect(stale.isError).toBe(true);
+    expect(stale.content).toContain("Message unavailable");
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+}, 15000);
 
 test("the opt-in covers a linked bot exchange and its authenticated return but excludes a linked thread send", async () => {
   const a = home()();

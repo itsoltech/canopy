@@ -1,10 +1,11 @@
 import { create, fromJsonString, toJson, type JsonValue } from "@bufbuild/protobuf";
 
 import { computerLink as link, ui } from "@canopy/contracts";
+import { decodeAgentBusCall } from "@canopy/domain";
 
 import { nodeRef, qualifyId } from "@canopy/domain/computers";
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import { AgentBusStore } from "../store/index.ts";
 
@@ -194,16 +195,18 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
 
       if (call.operation === "get_thread")
         return { ...(await this.scope.run(AgentBusStore.use((s) => s.summary(target)))) };
-      const afterSeq = Number(args["after_seq"] ?? 0);
-      const limit = Number(args["limit"] ?? 50);
+      const { target: _target, sender_name: _sender, ...options } = args;
+      const decoded = decodeAgentBusCall("read_thread", JSON.stringify({ ...options, thread_id: target }));
 
-      if (!Number.isSafeInteger(afterSeq) || afterSeq < 0 || !Number.isInteger(limit) || limit < 1 || limit > 200)
-        return fail("Invalid transcript range");
+      if (Result.isFailure(decoded) || decoded.success.tool !== "read_thread") return fail("Invalid transcript range");
+      const { message_cursor, after_seq, limit, view } = decoded.success.args;
+
+      if (message_cursor) return this.scope.run(AgentBusStore.use((s) => s.readMessagePage(target, message_cursor)));
 
       return (
         await this.scope.run(
           AgentBusStore.use((s) =>
-            s.readThread({ threadId: target, afterSeq, limit, view: args["view"] === "items" ? "items" : "messages" }),
+            s.readThread({ threadId: target, afterSeq: after_seq ?? 0, limit: limit ?? 50, view: view ?? "messages" }),
           ),
         )
       ).result;

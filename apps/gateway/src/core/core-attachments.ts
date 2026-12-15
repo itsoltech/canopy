@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { type WorkerConnection } from "../worker-link/index.ts";
 import { attachmentPath, attachmentsNote, formatSize, orderAttachments, withAttachmentsNote } from "@canopy/domain";
 import { AttachmentRejected, prepareAttachment } from "../attachments/prepare.ts";
-import { AttachmentStore, toUiAttachment, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
+import { AttachmentStore, toUiAttachment, storedAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { NotFound } from "../store/index.ts";
 import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInputJson } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -37,22 +37,6 @@ export function attachmentsInput(
   );
 
   return { text: withAttachmentsNote(note, message), note, message, attachments: ordered };
-}
-
-function storedUpload(row: AttachmentRow, path: string): StoredAttachment {
-  return {
-    id: row.id,
-    name: row.name,
-    mimeType: row.mime_type,
-    kind: row.kind,
-    sizeBytes: Number(row.size_bytes),
-    ...(row.width && { width: row.width }),
-    ...(row.height && { height: row.height }),
-    sha256: row.sha256,
-    hasThumbnail: row.thumb_sha256 !== null,
-    ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
-    path,
-  };
 }
 
 /** Resolve uploads owned by the sender alongside files retained from this queued turn's stored input. */
@@ -100,7 +84,7 @@ export async function coreMessageAttachments(
         files.map((file) =>
           "path" in file
             ? file
-            : storedUpload(file, attachmentPath(destination!.root, destination!.os, threadId, file.id, file.name)),
+            : storedAttachment(file, attachmentPath(destination!.root, destination!.os, threadId, file.id, file.name)),
         ),
         message,
         mentions,

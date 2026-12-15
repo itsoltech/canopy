@@ -110,6 +110,9 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
   ): Promise<JsonValue | undefined> {
     this.redirect(call.args);
 
+    if (call.tool === "send_message" && call.args.files && splitId(call.args.thread_id).node)
+      return fail("Files can only be sent to threads on this gateway. Choose a local thread or send text only.");
+
     if (caller.memory_audience) requireLocalAudienceTarget(call, caller);
 
     if (call.tool === "message_delegating_bot" && caller.remote_parent_kind === "bot") {
@@ -233,11 +236,7 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
       return sendLinkedThreadMessage(this, node, actor, request.callId, caller, call.args);
 
     if (call.tool === "get_thread" || call.tool === "read_thread")
-      return this.call(node, call.tool, actor, request.callId, {
-        target: splitId(call.args.thread_id).id,
-        ...call.args,
-        thread_id: splitId(call.args.thread_id).id,
-      });
+      return readLinkedThread(this, node, actor, request.callId, call, splitId(ref).id);
 
     if (call.tool === "answer_interaction")
       return this.call(node, "answer", actor, request.callId, {
@@ -323,6 +322,26 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     }
   },
 };
+
+async function readLinkedThread(
+  host: LinkedAgents,
+  node: string,
+  actor: Actor,
+  callId: string,
+  call: Extract<AgentBusCall, { tool: "get_thread" | "read_thread" }>,
+  target: string,
+) {
+  const result = await host.call(node, call.tool, actor, callId, { ...call.args, target, thread_id: target });
+
+  if (call.tool !== "read_thread" || !call.args.message_cursor) return result;
+  // Older homes ignore message_cursor and return the first transcript page.
+  const { text, next_cursor } = record(result);
+
+  if (!Predicate.isString(text) || !(next_cursor === null || Predicate.isString(next_cursor)))
+    return fail("Update Canopy on the linked computer to read full messages.");
+
+  return { text, next_cursor };
+}
 
 async function acceptLinkedCall(
   host: LinkedAgents,

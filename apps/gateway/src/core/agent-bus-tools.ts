@@ -22,6 +22,8 @@ import { busRead } from "./agent-bus-reads.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { QUESTION_TIMEOUT_MS } from "../store/questions.ts";
 import { findCanopySettings } from "../settings-guide.ts";
+import { createHash } from "node:crypto";
+import type { MessageFileTransfer } from "../store/image-publications.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 
 /** A created schedule is announced to the UI before the agent hears back. */
@@ -98,14 +100,8 @@ export async function busExecute(
     case "message_delegating_bot":
       return hostContext[busState].host.messageDelegatingBot(source, caller, call.args);
 
-    case "send_message": {
-      const sent = await store((s) => s.send({ source, caller, args: call.args, hops }));
-
-      if (sent.turn) await hostContext[busState].host.queued(call.args.thread_id, sent.turn);
-      else await hostContext[busState].host.steered(sent.steerId);
-
-      return sent.result;
-    }
+    case "send_message":
+      return sendAgentMessage(hostContext[busState].host, source, caller, call.args, hops);
 
     case "wait_threads":
       return busWait(hostContext, source, call.args);
@@ -177,6 +173,30 @@ export async function busExecute(
     case "cancel_pr_watch":
       return await hostContext[busState].host.prChecks(call, source, caller, hops);
   }
+}
+
+function sendAgentMessage(
+  host: BusHost,
+  source: CallSource,
+  caller: ThreadRow,
+  args: AgentBusArgs["send_message"],
+  hops: number,
+) {
+  const send = async (transfer?: MessageFileTransfer) => {
+    const sent = await host.run(
+      AgentBusStore.use((s) => s.send({ source, caller, args, hops, ...(transfer && { transfer }) })),
+    );
+
+    if (sent.turn) await host.queued(args.thread_id, sent.turn);
+    else await host.steered(sent.steerId);
+
+    return sent.result;
+  };
+
+  if (!args.files) return send();
+  const hash = createHash("sha256").update(JSON.stringify(args)).digest("hex");
+
+  return host.transferMessageFiles(source, caller, args.files, hash, send);
 }
 
 async function spawnSideThread(

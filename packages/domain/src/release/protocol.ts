@@ -153,6 +153,9 @@ export const THREAD_FILES_WATCH_CAPABILITY = "thread_files_watch_v1";
 /** Durable image replies, with bounded thread-scoped exports; additive to protocol 1. */
 export const THREAD_IMAGE_REPLIES_CAPABILITY = "thread_image_replies_v1";
 
+/** The existing workspace export command accepts the full configurable attachment size. */
+export const THREAD_FILE_EXPORT_CAPABILITY = "thread_file_export_v1";
+
 /** Interactive visuals: render_visual on the worker, GetVisual and the visual item on gateways and clients. */
 export const THREAD_VISUALS_CAPABILITY = "thread_visuals_v1";
 export const THREAD_HTML_CAPABILITY = "thread_html_v1";

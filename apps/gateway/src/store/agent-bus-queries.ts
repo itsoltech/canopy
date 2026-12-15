@@ -1,3 +1,4 @@
+import { messageCursor } from "./bus-transcript.ts";
 import { jsonRows } from "../sql-values.ts";
 import { isUuid } from "./uuid.ts";
 import { threadRows } from "./thread-record.ts";
@@ -96,15 +97,17 @@ export const busHops = (sql: SqlClient.SqlClient, source: Pick<CallSource, "thre
          ORDER BY p.ordinal DESC LIMIT 1)
      WHERE u.id = ${turnRef(sql, source)}`.pipe(Effect.map((rows) => rows[0]?.hops ?? 0));
 
-export const lastMessage = (sql: SqlClient.SqlClient, threadId: string, turnId?: string, skipEmpty = false) =>
-  sql<{ text: string | null }>`
-    SELECT content->'agentMessage'->>'text' AS text FROM thread_items
+const lastMessageItem = (sql: SqlClient.SqlClient, threadId: string, turnId: string, skipEmpty = false) =>
+  sql<{ item_id: string; first_seq: string; last_seq: string; text: string | null }>`
+    SELECT item_id, CAST(first_seq AS TEXT) AS first_seq, CAST(last_seq AS TEXT) AS last_seq,
+      content->'agentMessage'->>'text' AS text FROM thread_items
      WHERE thread_id = ${threadId} AND type = 'agent_message'
        ${skipEmpty ? sql`AND content->'agentMessage'->>'text' ${isSqlite(sql) ? sql`REGEXP ${"\\S"}` : sql`~ '[^[:space:]]'`}` : sql``}
        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id=thread_items.turn_id AND u.rewind_id IS NOT NULL)
-       ${turnId ? sql`AND turn_id = ${turnId}` : sql``} ORDER BY first_seq DESC LIMIT 1`.pipe(
-    Effect.map((rows) => rows[0]?.text ?? ""),
-  );
+       AND turn_id = ${turnId} ORDER BY thread_items.first_seq DESC LIMIT 1`.pipe(Effect.map((rows) => rows[0]));
+
+export const lastMessage = (sql: SqlClient.SqlClient, threadId: string, turnId: string) =>
+  lastMessageItem(sql, threadId, turnId).pipe(Effect.map((item) => item?.text ?? ""));
 
 export const summary = (sql: SqlClient.SqlClient, threadId: string): Fx<ThreadSummary> =>
   Effect.gen(function* () {
@@ -150,6 +153,8 @@ export const summary = (sql: SqlClient.SqlClient, threadId: string): Fx<ThreadSu
       SELECT id, status, error, error_source, interrupt_reason, interrupt_source FROM turns
        WHERE thread_id = ${row.id} AND rewind_id IS NULL AND status IN ('completed', 'interrupted', 'failed', 'cancelled') ORDER BY ordinal DESC LIMIT 1`)[0];
 
+    const last = ended && (yield* lastMessageItem(sql, row.id, ended.id, ended.status === "failed"));
+
     const reason = Match.value(ended?.status).pipe(
       Match.when("failed", () =>
         [ended?.error_source, reportFailureReason(ended?.error ?? null)].filter(Boolean).join(": "),
@@ -186,7 +191,8 @@ export const summary = (sql: SqlClient.SqlClient, threadId: string): Fx<ThreadSu
           ...(reason && { reason: truncate(reason, 1_000).toWellFormed() }),
         },
       }),
-      last_message: ended ? truncate(yield* lastMessage(sql, row.id, ended.id, ended.status === "failed"), 4_000) : "",
+      last_message: truncate(last?.text ?? "", 4_000),
+      ...(last?.text && last.text.length > 4_000 && { last_message_cursor: messageCursor(row.id, last, 0) }),
     };
   });
 

@@ -24,8 +24,8 @@ export const waitingForMessage = (sql: SqlClient.SqlClient, recipient: string, t
     AND c.tool = 'wait_threads' AND c.status = 'requested' AND ${isSqlite(sql) ? sql`canopy_json_has(c.arguments->'thread_ids',${sender})` : sql`c.arguments->'thread_ids' ? ${sender}`}
     AND ${waitDeadline(sql)} > ${databaseNow(sql)} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
-/** Inputs already admitted to a turn cannot be recalled, including StartTurn in the outbox. */
-const unentered = `NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered')
+/** Only unentered text can be recalled. Files require worker delivery even when the recipient reads the text. */
+const unentered = `c.arguments->'files' IS NULL AND NOT EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered')
   AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id = c.target_turn_id AND
     (u.status <> 'queued' OR EXISTS (SELECT 1 FROM worker_commands w WHERE w.turn_id = u.id
       AND w.kind = 'startTurn' AND w.status IN ('pending', 'delivered', 'completed'))))`;
@@ -89,7 +89,7 @@ export const deduplicateMessageReport = (
       FROM agent_bus_calls c
       WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.source_thread_id = ${child}
         AND c.source_turn_id = ${turnId} AND c.target_thread_id = ${recipient}
-        AND c.arguments->>'prompt' = ${text} AND c.message_consumed IS DISTINCT FROM 'deduplicated'`;
+        AND c.arguments->'files' IS NULL AND c.arguments->>'prompt' = ${text} AND c.message_consumed IS DISTINCT FROM 'deduplicated'`;
 
     if (matching.length === 0) return false;
     // An observed or entered explicit message wins. Otherwise keep the richer completion report.

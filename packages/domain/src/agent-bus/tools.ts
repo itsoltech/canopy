@@ -4,6 +4,7 @@ import { BACKGROUND_TASK_TOOLS } from "./background-tasks.ts";
 import { PR_CHECK_TOOLS } from "./pr-checks.ts";
 import { TASK_TOOLS } from "./tasks.ts";
 import { isEntityId } from "../computers.ts";
+import { MAX_ATTACHMENT_COUNT } from "../attachments/files.ts";
 import { IMAGE_REPLY_LIMITS, IMAGE_TOOLS } from "./images.ts";
 import { showModel } from "./model.ts";
 import { SECRET_TOOLS, requestSecretProblem } from "./secrets.ts";
@@ -60,10 +61,18 @@ export const SendMessage = Schema.Struct({
     }),
   ),
   prompt: Prompt.annotate({ description: "Follow-up message for the target thread." }),
+  files: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4096)))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(MAX_ATTACHMENT_COUNT))
+      .annotate({
+        description:
+          "Regular files inside your workspace, in order. Works across workers on the same gateway. Use files for patches and large results instead of pasting Base64. The owner's attachment limits apply to file size, message size and file count.",
+      }),
+  ),
   delivery: Schema.optionalKey(
     Schema.Literals(["queue", "steer"]).annotate({
       description:
-        "Defaults to steer for a running parent/ancestor or subagent, otherwise queue. Use steer for clarifications to ongoing work; queue explicitly requests a separate next turn. A steer that cannot join falls back to queue. A waiting recipient receives it through wait_threads.",
+        "Defaults to steer for a running parent/ancestor or subagent, otherwise queue. Use steer for clarifications to ongoing work; queue explicitly requests a separate next turn. A steer that cannot join falls back to queue. A waiting recipient receives text-only messages through wait_threads.",
     }),
   ),
   notify: Schema.optionalKey(Notify),
@@ -84,8 +93,25 @@ export const WaitThreads = Schema.Struct({
 export const GetThread = Schema.Struct({ thread_id: AnyThreadId });
 
 export const ReadThread = Schema.Struct({
-  thread_id: AnyThreadId,
-  after_seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  thread_id: Schema.optionalKey(
+    AnyThreadId.annotate({
+      description: "Omit for your own messages. For another thread, include its computer suffix if present.",
+    }),
+  ),
+  message_cursor: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description:
+        "Use a truncated entry's message_cursor to read from the start, then pass each next_cursor here. Keep the same thread_id and omit view, limit and after_seq.",
+    }),
+  ),
+  after_seq: Schema.optionalKey(
+    Schema.Union([
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+      Schema.String.check(
+        Schema.makeFilter((value) => /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n),
+      ),
+    ]).annotate({ description: "Pass nextSeq unchanged. Large sequence numbers are decimal strings." }),
+  ),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   view: Schema.optionalKey(
     Schema.Literals(["messages", "items"]).annotate({
@@ -247,7 +273,7 @@ export const AGENT_BUS_TOOLS = {
     description:
       "Send a message to another thread's agent, as the user would: a subagent you spawned, your parent, a sibling, or any other thread " +
       "of the user (find it with list_threads scope all, or one the user mentioned). queue runs it as the target's next turn, steer joins " +
-      "its running turn. A running parent/ancestor or subagent defaults to steer; a waiting recipient receives it in wait_threads. " +
+      "its running turn. A running parent/ancestor or subagent defaults to steer; a waiting recipient receives text in wait_threads. Files arrive with a turn or steer. " +
       "Clarifications belong in the running turn; reserve queue for a separate task. Do not send acknowledgments or requests to finalize work already reported. " +
       "The target sees your thread as sender; with notify you get its reply when that turn ends.\n\n" +
       SUBAGENT_REPORTING_RULES,
@@ -259,7 +285,7 @@ export const AGENT_BUS_TOOLS = {
     description:
       "Wait for subagents (side threads) to finish their current work: until any (default) or all are done, bounded by timeout_seconds. " +
       "Returns each thread's status, last turn's outcome and final message (reported automatically). Returns early for questions or messages " +
-      "from a waited-on thread; messages are included in messages and consumed without another input. Call again to keep waiting.",
+      "from a waited-on thread. Text-only messages are consumed without another input. Pass last_message_cursor to read_thread as message_cursor for the full reply. Call again to keep waiting.",
     args: WaitThreads,
     mutates: false,
   }),
@@ -267,14 +293,15 @@ export const AGENT_BUS_TOOLS = {
     name: "get_thread",
     description:
       "Status of a thread (yours, in your tree or any other of the user's): running or queued work, pending questions, provider, model and " +
-      "permissions, last turn's outcome and final message. Also returns and consumes pending messages addressed to you from that thread in messages.",
+      "permissions, last turn's outcome and final message. Pass last_message_cursor to read_thread as message_cursor for the full reply. Also returns and consumes pending text-only messages from that thread.",
     args: GetThread,
     mutates: false,
   }),
   read_thread: define({
     name: "read_thread",
     description:
-      "Read part of a thread's transcript. Pending messages addressed to you that the page covers are included in messages and consumed.",
+      "Read your own user and agent messages, or another thread's transcript. Continue with after_seq set to nextSeq until entries is empty. Reading another thread consumes only the pending text messages returned in messages. " +
+      "For the full text of a truncated user or agent message, follow message_cursor and concatenate text pages without separators until next_cursor is null. These reads consume nothing.",
     args: ReadThread,
     mutates: false,
   }),
@@ -401,7 +428,17 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
   // SAFETY: `decoded` came from AGENT_BUS_TOOLS[name].args, and AgentBusArgs[name] is that schema's Type.
   const call = { tool: name, args: decoded.success } as AgentBusCall;
 
+  if (call.tool === "send_message" && call.args.files) {
+    if (call.args.target_kind === "bot") return Result.fail("Files can only be sent to a thread.");
+
+    if (new Set(call.args.files).size !== call.args.files.length) return Result.fail("Attach each file once.");
+  }
+
   const problem =
+    (call.tool === "read_thread" &&
+      call.args.message_cursor !== undefined &&
+      (call.args.after_seq !== undefined || call.args.limit !== undefined || call.args.view !== undefined) &&
+      "Omit view, limit and after_seq when using message_cursor.") ||
     (call.tool === "ask_user" && questionsProblem(call.args.questions)) ||
     (call.tool === "request_secret" && requestSecretProblem(call.args)) ||
     (call.tool === "render_visual" && renderVisualProblem(call.args)) ||
