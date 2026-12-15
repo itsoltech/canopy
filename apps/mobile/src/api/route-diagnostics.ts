@@ -25,6 +25,7 @@ export interface RouteSnapshot {
   /** Completed probes only; request failures and a new race never mix with this result. */
   lastRace?: readonly RouteResult[] | undefined;
   active?: string | undefined;
+  manualAddress?: string | undefined;
   pending: boolean;
   retryAt?: number | undefined;
 }
@@ -96,8 +97,9 @@ export class RouteDiagnostics {
   #snapshot: RouteSnapshot;
   readonly #listeners = new Set<() => void>();
 
-  constructor(addresses: string[]) {
+  constructor(addresses: string[], manualAddress?: string) {
     this.#snapshot = {
+      manualAddress,
       routes: addresses.map((address) => ({ address, kind: routeKind(address), outcome: "unchecked" })),
       pending: false,
     };
@@ -145,12 +147,16 @@ export class RouteDiagnostics {
     return result;
   }
 
-  reset(addresses: string[], active?: string) {
+  reset(addresses: string[], active?: string, manualAddress?: string) {
     this.update({
       active,
+      manualAddress,
       pending: false,
       retryAt: undefined,
-      lastRace: this.#snapshot.lastRace?.filter((route) => addresses.includes(route.address)),
+      lastRace:
+        manualAddress === this.#snapshot.manualAddress
+          ? this.#snapshot.lastRace?.filter((route) => addresses.includes(route.address))
+          : undefined,
       routes: addresses.map((address) => {
         const previous = this.#snapshot.routes.find((route) => route.address === address);
 
@@ -171,7 +177,7 @@ export function connectionReport(snapshot: RouteSnapshot) {
     `Route in use: ${snapshot.active ? new URL(snapshot.active).host : "None"}`,
     ...snapshot.routes.map(
       (route) =>
-        `${route.kind} · ${new URL(route.address).host}: ${routeOutcome(route)}${route.phase === "request" ? " (request)" : ""}${route.checkedAt ? ` · ${new Date(route.checkedAt).toISOString()}` : ""}`,
+        `${route.kind} · ${new URL(route.address).host}${snapshot.manualAddress === route.address ? " (manual)" : ""}: ${routeOutcome(route)}${route.phase === "request" ? " (request)" : ""}${route.checkedAt ? ` · ${new Date(route.checkedAt).toISOString()}` : ""}`,
     ),
   ].join("\n");
 }

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-15, kod źródłowy). Gdy sparowany telefon nie może połączyć się
+z gatewayem, nadal można otworzyć ustawienia, [sprawdzić trasy i zmienić adres](#zmiana-adresu-gatewaya-na-telefonie).
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Na sparowanym telefonie można testować przepływy
 w [Automations](#automations) na danych z JSON i z projektu. Web, Desktop i aplikacja
 mobilna współdzielą przepływy i scenariusze na tym samym gatewayu. Dostępność
@@ -1626,7 +1630,7 @@ Błędy transportu niosą natywną domenę i kod, bez adresu: na iOS `NSURLError
 klasę wyjątku i jego przyczyny (`SSLHandshakeException / CertPathValidatorException`). Aplikacja
 dopisuje kod w nawiasie do komunikatu przy parowaniu i w „Cannot reach this computer securely”
 po nieudanym probe. Kod ostatniego błędu streamu („Last error: …”) pokazuje arkusz statusu połączenia
-(stopka listy lub „Details” w banerze). Każda trasa ma osobny wynik: rodzaj i skrócony adres,
+(stopka listy lub „Details” w banerze). Każda trasa ma osobny wynik: rodzaj i pełną nazwę hosta lub IP z niestandardowym portem,
 „DNS failed”, „Timed out after N ms”, „TLS pin mismatch”, „Connection refused” albo „OK in N ms”.
 „In use” oznacza wybraną trasę. „Copy details” kopiuje pełne adresy, wyniki i czas sprawdzenia;
 nie kopiuje tokenu, pinu ani danych żądań. Wyniki pozostają tylko w pamięci aplikacji.
@@ -1700,8 +1704,9 @@ na ekran ponownego parowania. Nowe urządzenia mają `pairing_version=2`.
 `OverviewUpdate.mobile_routes` (764) ogłasza nowe adresy i nazwy hostów. Telefon zapisuje
 je wyłącznie przy zgodnym pinie. Nie ponawia RPC po wysłaniu, aby nie dublować komend.
 
-Wybór trasy (`src/api/routes.ts`, `route-selector.ts`, `route-race.ts`): handshake TLS bez HTTP sprawdza najpierw IP
-Tailscale, potem ostatni sukces i pozostałe adresy; trasy, które zawiodły w ostatnich 10 s, idą na koniec.
+Wybór trasy (`src/api/routes.ts`, `route-selector.ts`, `route-race.ts`). Handshake TLS bez HTTP sprawdza
+najpierw ręcznie podany adres, jeśli jest zapisany, potem IP Tailscale, ostatni sukces i pozostałe adresy.
+Trasy, które zawiodły w ostatnich 10 s, idą na koniec.
 MagicDNS nie jest potrzebny, gdy działa IP tailnetu. Kolejna próba startuje 250 ms po poprzedniej albo
 od razu po jej błędzie; wygrywa pierwsza ze zgodnym pinem. Szybka próba trwa maksymalnie 2 s,
 a po timeoucie ta sama trasa dostaje jeszcze 8 s na obudzenie tunelu VPN lub radia. Błąd DNS,
@@ -1742,10 +1747,35 @@ zeruje jego backoff. Zmiany natywnego probe i puli wymagają nowego builda iOS/A
 Po zmianie portu zapisuje nowe trasy również z odpowiedzi `UpdateNetworkAccess`, nawet
 bez strumienia overview. Usuwa nieaktualną ostatnią trasę; restart telefonu korzysta
 z nowych adresów, zachowując ten sam pin i token urządzenia.
-Bez żadnej znanej działającej trasy potrzebny jest wspólny VPN lub nowy QR — sama aplikacja
-nie zapewnia relaya ani przejścia przez NAT.
+
+### Zmiana adresu gatewaya na telefonie
+
+Dotknij komunikatu o utracie połączenia, statusu w stopce listy albo wybierz
+**Settings → Devices → Show connection details**. Te wejścia działają także bez sieci.
+W **Routes** sprawdź adresy i wyniki ostatnich prób. Jeśli na liście są tylko adresy
+LAN, telefon podpowiada połączenie z siecią gatewaya lub podanie innego adresu.
+Sam timeout nie rozstrzyga, czy brakuje trasy, czy komputer nie odpowiada.
+
+Wybierz **Edit address** i wpisz adres HTTPS tego samego gatewaya z opcjonalnym portem,
+bez ścieżki, parametrów i danych logowania. **Save and reconnect** zapisuje adres w SecureStore,
+resetuje wybór trasy i wznawia subskrypcje, także w czasie oczekiwania na planowy restart.
+Bez sieci **Save address** zapisuje zmianę na czas powrotu łączności.
+Adres **Manual** pozostaje na telefonie po restarcie i po ogłoszeniu nowych tras.
+Telefon zachowuje adresy automatyczne. Gdy adres ręczny jest też na liście automatycznej,
+telefon traktuje go jako jedną trasę. **Use automatic routes** usuwa ręczny wybór.
+
+Edycja nie zmienia konfiguracji nasłuchu, tokenu ani przypiętego certyfikatu.
+Telefon wysyła żądanie dopiero po sprawdzeniu certyfikatu. Potrzebuje osiągalnej trasy
+do gatewaya, np. przez wspólny VPN. Po zmianie certyfikatu trzeba ponownie sparować telefon.
 
 ### Stany połączenia i ponawianie
+
+Status (2026-12-15, kod źródłowy). Przy starcie błąd odczytu `GetClientCapabilities`
+lub brak łączności odblokowuje lokalną nawigację. Kolejne próby sprawdzenia migracji
+serwera w tle nie zamykają ustawień ani edytora adresu. Gdy brakuje zapisanej listy
+modułów, pomocniczy odczyt `GetSettings` ma limit 12 s. Zapisana lub właśnie odebrana
+informacja o wymaganej migracji nadal blokuje zwykłą nawigację do potwierdzenia.
+Na tym ekranie **Show connection details** pozwala sprawdzić trasy i poprawić adres.
 
 Status (2026-12-07, kod źródłowy). Pod nagłówkiem widać jeden komunikat o połączeniu
 lub zaplanowanej aktualizacji. Ma nieprzezroczyste tło, także nad przewijaną rozmową.
@@ -1802,9 +1832,9 @@ Anulowanie pojedynczego wywołania nie przerywa wspólnego wyścigu. Reset trans
 i odgradza spóźnione wyniki. Żadne RPC, które mogło dotrzeć do gatewaya, nie jest odtwarzane.
 
 Arkusz pokazuje aktywność wyłącznie w zarezerwowanym wierszu „Retrying in N s” / „Retrying…”.
-Opis, ostatni błąd, wiersze tras i przyciski mają stałe sloty; długa lista tras przewija się.
+Opis, ostatni błąd i trasy przewijają się razem. Długie adresy zajmują kilka wierszy. Przyciski pozostają widoczne.
 Każda trasa zachowuje ostatni wynik i czas sprawdzenia podczas kolejnego probe, a mały
-wskaźnik obok oznacza sprawdzanie. Nagłówek „Routes” pozostaje stały. Ruch wskaźników
+wskaźnik obok oznacza sprawdzanie. Nagłówek „Routes” przypina się przy przewijaniu. Ruch wskaźników
 respektuje ograniczenie animacji. Retry nie zamyka arkusza ani go nie montuje ponownie,
 również gdy otwarto go z banera i połączenie właśnie wróciło.
 Dłuższa niedostępność gatewaya pojawia się przy decyzji `unavailable` i znika po sukcesie.

@@ -19,6 +19,7 @@ export class RouteSelector {
   #chosen: SelectedRoute | undefined;
   #racing: Promise<SelectedRoute> | undefined;
   #controller = new AbortController();
+  #manualAddress: string | undefined;
   #lastAddress: string | undefined;
   #tailscale: string[];
   #unsaved: boolean;
@@ -32,15 +33,17 @@ export class RouteSelector {
   ) {
     this.addresses = normalizedRoutes(saved.addresses);
     this.#tailscale = detectedTailnetRoutes(saved, this.addresses);
-    this.#lastAddress = this.addresses.includes(saved.lastAddress ?? "") ? saved.lastAddress : undefined;
+    this.#manualAddress = saved.manualAddress && gatewayOrigin(saved.manualAddress);
+    this.#lastAddress = this.#candidates().includes(saved.lastAddress ?? "") ? saved.lastAddress : undefined;
     this.#unsaved = saved.addresses.join() !== this.addresses.join() || this.#lastAddress !== saved.lastAddress;
-    this.diagnostics = new RouteDiagnostics(this.addresses);
+    this.diagnostics = new RouteDiagnostics(this.#candidates(), this.#manualAddress);
   }
 
   connection() {
     return {
       fingerprint: this.saved.fingerprint,
       addresses: this.addresses,
+      manualAddress: this.#manualAddress,
       detectedTailscaleAddresses: this.#tailscale,
       ...(this.#lastAddress && { lastAddress: this.#lastAddress }),
     };
@@ -101,9 +104,22 @@ export class RouteSelector {
     });
   }
 
+  #candidates(addresses = this.addresses) {
+    return this.#manualAddress ? [...new Set([this.#manualAddress, ...addresses])] : addresses;
+  }
+
+  setManualAddress(address: string | undefined) {
+    this.#manualAddress = address === undefined ? undefined : gatewayOrigin(address);
+    // An explicit edit also releases a planned restart's preference for the old route.
+    this.#lastAddress = undefined;
+    this.reset();
+  }
+
   order() {
     const rank = (address: string) => {
       if ((this.failed.get(address) ?? 0) > Date.now()) return 4;
+
+      if (address === this.#manualAddress) return -1;
 
       // Avoid dependency on phone DNS when an equally pinned tailnet IP is available.
       if (routeKind(address) === "Tailscale" && !new URL(address).hostname.endsWith(".ts.net")) return 0;
@@ -111,7 +127,7 @@ export class RouteSelector {
       return address === this.#lastAddress ? 1 : 2;
     };
 
-    return [...this.addresses].sort((a, b) => rank(a) - rank(b));
+    return [...this.#candidates()].sort((a, b) => rank(a) - rank(b));
   }
 
   /** Headers and stream chunks/heartbeats are health evidence only for the still-current selection. */
@@ -157,7 +173,7 @@ export class RouteSelector {
 
     if (addresses.join() === this.addresses.join()) return metadataChanged;
 
-    if (!this.#chosen || !addresses.includes(this.#chosen.address)) {
+    if (!this.#chosen || !this.#candidates(addresses).includes(this.#chosen.address)) {
       this.reset(addresses);
 
       return true;
@@ -165,7 +181,7 @@ export class RouteSelector {
 
     // An unrelated interface or hostname changed; keep the working connection and its streams.
     this.addresses = addresses;
-    this.diagnostics.reset(addresses, this.#chosen.address);
+    this.diagnostics.reset(this.#candidates(), this.#chosen.address, this.#manualAddress);
 
     return true;
   }
@@ -181,8 +197,10 @@ export class RouteSelector {
     this.failed.clear();
     this.addresses = addresses;
 
-    if (!addresses.includes(this.#lastAddress ?? "")) this.#lastAddress = undefined;
-    this.diagnostics.reset(addresses);
+    const candidates = this.#candidates();
+
+    if (!candidates.includes(this.#lastAddress ?? "")) this.#lastAddress = undefined;
+    this.diagnostics.reset(candidates, undefined, this.#manualAddress);
     this.transport.reset();
   }
 }

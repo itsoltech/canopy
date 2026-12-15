@@ -266,10 +266,11 @@ function SidebarThreadsPane({
   const c = useColors("sidebar-list");
   const { projects, workers, loaded, query, projectId, setProjectId, stream, queries } = state;
   const navigation = useSidebarThreads(queries.threads);
+  const disconnected = ["offline", "unavailable", "error"].includes(stream.connection);
 
   const empty = useMemo(
     () =>
-      !loaded ? (
+      !loaded && !disconnected ? (
         <ListSkeleton lines={3} />
       ) : (
         <View style={{ alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
@@ -278,7 +279,7 @@ function SidebarThreadsPane({
               ? "No threads in the selected projects."
               : query
                 ? `No thread matches “${query}”.`
-                : stream.connection === "unavailable"
+                : disconnected
                   ? "Threads appear when the gateway connects."
                   : "No threads yet. Select New thread above to start one."}
           </Text>
@@ -298,7 +299,7 @@ function SidebarThreadsPane({
           )}
         </View>
       ),
-    [loaded, c.muted, projectId, query, stream.connection, setProjectId, workers, openSettingsSection],
+    [loaded, c.muted, projectId, query, disconnected, setProjectId, workers, openSettingsSection],
   );
 
   return (

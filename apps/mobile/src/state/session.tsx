@@ -186,7 +186,7 @@ function useSessionState() {
   const network = useNetworkState();
 
   const client = usePairedClient(session, persistence, setError);
-  const networkChanges = useSessionConnections(client, setActive);
+  const networkChanges = useSessionConnections(client, setActive, persistence, session?.deviceId);
   const { epoch } = networkChanges;
   // A private tailnet gateway may be reachable even when public internet probes fail.
   const online = network.isConnected !== false;
