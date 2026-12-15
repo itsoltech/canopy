@@ -406,11 +406,13 @@ test("irrelevant selectors and selector controls are refused before spawning", a
 
 test("polling reuses readiness, failures invalidate it and explicit refresh forces a new check", async () => {
   const f = fixture();
+  // Keep one doctor call per cache miss even on hosts with a second, system Chrome installation.
+  const chrome = executable(join(f.dir, "chrome"), "");
 
   const manager = new AgentTools({
     dataDir: f.dir,
     probe: { which: f.which, platform: "linux" },
-    env: f.env,
+    env: { ...f.env, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
     send: () => {},
     progress: () => {},
   });
