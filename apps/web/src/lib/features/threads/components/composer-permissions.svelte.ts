@@ -4,7 +4,14 @@ import { codexMessagePermission, composerMessagePermission } from "@canopy/clien
 import type { WebComposerDraft } from "#lib/features/drafts/state.svelte.ts";
 import { HttpError } from "#lib/shared/http.ts";
 import { updateThread, updateTurnPermissions } from "../api.ts";
-import { fullAutoAvailable, permissionKey, permissionLabel, type PermissionModeKey } from "../labels.ts";
+import {
+  fullAutoAvailable,
+  observedPermission,
+  permissionKey,
+  permissionLabel,
+  type PermissionDisplayMode,
+  type PermissionModeKey,
+} from "../labels.ts";
 
 interface Context {
   thread: ui.Thread;
@@ -20,7 +27,7 @@ export class ComposerPermissionsState {
   busy = $state(false);
   error = $state("");
   #confirmed = $state.raw<{ source: ui.Thread; updated: ui.Thread }>();
-  #previous = $state<PermissionModeKey>();
+  #previous = $state.raw<{ turnId: string; mode: PermissionDisplayMode }>();
   constructor(private readonly context: () => Context) {}
 
   get #thread() {
@@ -44,7 +51,12 @@ export class ComposerPermissionsState {
   get sandboxProfile() {
     return this.#thread.sandboxProfile?.profile;
   }
-  get threadDefault() {
+  get claudeDefault() {
+    const thread = this.#thread;
+
+    return thread.provider === Provider.CLAUDE ? observedPermission(thread.permissionMode) : undefined;
+  }
+  get #codexDefault() {
     const thread = this.#thread;
 
     return thread.provider === Provider.CODEX ? permissionKey(thread.permissionMode) : undefined;
@@ -52,18 +64,21 @@ export class ComposerPermissionsState {
   #changesDefault(next: PermissionModeKey) {
     return (
       !this.#thread.permissionModeSelected ||
-      next !== this.threadDefault ||
+      next !== this.#codexDefault ||
       this.context().saved.choices.permissionMode !== undefined
     );
   }
+  get #canRepeatMode() {
+    return this.#thread.permissionModeSelected && this.nextTurnMode !== undefined;
+  }
   get confirmFullAccess() {
     return Boolean(
-      (this.threadDefault && this.#changesDefault("FULL_ACCESS")) ||
-      (this.nextTurnMode && this.value === "FULL_ACCESS"),
+      (this.#codexDefault && this.#changesDefault("FULL_ACCESS")) ||
+      (this.#canRepeatMode && this.value === "FULL_ACCESS"),
     );
   }
   get locked() {
-    return this.busy || Boolean(this.threadDefault && this.context().saved.locked);
+    return this.busy || Boolean(this.#codexDefault && this.context().saved.locked);
   }
   get messageMode() {
     const { saved } = this.context();
@@ -78,42 +93,55 @@ export class ComposerPermissionsState {
 
     return supportsThreadPermission(this.provider, mode) ? mode : PermissionMode.ASK;
   }
-  get value(): PermissionModeKey {
-    const { runningTurn } = this.context();
-
-    if (this.#previous) return this.#previous;
-
-    if (this.liveTurnId && runningTurn) return permissionKey(runningTurn.permissionMode);
-
+  get #messageValue() {
     return permissionKey(this.messageMode || this.#thread.permissionMode);
   }
-  get nextTurnMode(): PermissionModeKey | undefined {
-    if (!this.liveTurnId || !this.#thread.permissionModeSelected) return undefined;
-    const next = permissionKey(this.messageMode || this.#thread.permissionMode);
+  get value(): PermissionDisplayMode {
+    const { runningTurn } = this.context();
 
-    return next === this.value ? undefined : next;
+    if (!this.liveTurnId || !runningTurn) return this.#messageValue;
+
+    if (this.#previous?.turnId === runningTurn.id) return this.#previous.mode;
+
+    // Claude can start a follow-up without a gateway command or a reported mode.
+    return observedPermission(runningTurn.permissionMode);
   }
-  get scope(): "message" | "next" | undefined {
+  get nextTurnMode(): PermissionModeKey | undefined {
+    if (!this.liveTurnId || this.#messageValue === this.value) return undefined;
+
+    return this.#messageValue;
+  }
+  get scope(): "message" | "now" | "next" | undefined {
     const { running, runningTurn } = this.context();
 
-    if (this.liveTurnId) return undefined;
+    if (this.liveTurnId) return "now";
 
     if (
-      (this.threadDefault || this.#thread.permissionModeSelected) &&
+      (this.#codexDefault || this.#thread.permissionModeSelected) &&
       this.value !== permissionKey(this.#thread.permissionMode)
     )
       return "message";
 
-    if (running && (!this.threadDefault || runningTurn?.permissionMode !== PermissionMode[this.value])) return "next";
+    if (this.claudeDefault && !this.sandboxProfile) return "next";
+
+    if (running && (!this.#codexDefault || runningTurn?.permissionMode !== PermissionMode[this.#messageValue]))
+      return "next";
 
     return undefined;
   }
   get explanation() {
+    const hint = this.#scopeHint;
+
+    return hint && this.claudeDefault && !this.sandboxProfile
+      ? `${hint} To change the thread default, open “Permissions…” in the command palette.`
+      : hint;
+  }
+  get #scopeHint() {
     const profile = this.sandboxProfile;
 
     if (profile) return `This thread uses “${profile.name}”.`;
 
-    if (this.threadDefault) {
+    if (this.#codexDefault) {
       const description =
         this.scope === "message"
           ? `The thread uses ${permissionLabel(this.#thread.permissionMode)}. Choose a mode to set it for future turns.`
@@ -127,12 +155,17 @@ export class ComposerPermissionsState {
     if (this.liveTurnId) {
       const approvals = "Full access also allows pending permissions. Other modes keep pending shell approvals.";
 
-      if (!this.#thread.permissionModeSelected) return `Applies to this turn and future messages. ${approvals}`;
+      const action =
+        this.value === "UNKNOWN"
+          ? "Canopy can’t verify this turn’s permissions. Choose a mode for this turn and your next queued message."
+          : this.#canRepeatMode
+            ? "Pick the current mode again to use it for your next queued message."
+            : "Changes apply to this turn and your next queued message.";
 
-      if (this.nextTurnMode) return `Pick the current mode again to use it for your next queued message. ${approvals}`;
-
-      return `Changes apply to this turn and your next queued message. ${approvals}`;
+      return `${action} ${approvals}`;
     }
+
+    if (this.claudeDefault && !this.context().running) return "Choose permissions for your next message.";
 
     if (this.scope === "message")
       return this.context().running
@@ -179,7 +212,7 @@ export class ComposerPermissionsState {
     const { thread, saved, onturn } = this.context();
     this.error = "";
 
-    if (this.threadDefault) {
+    if (this.#codexDefault) {
       if (this.#changesDefault(next)) await this.#saveDefault(next);
 
       return;
@@ -187,14 +220,14 @@ export class ComposerPermissionsState {
 
     const turnId = this.liveTurnId;
 
-    if (!turnId || (next === this.value && this.nextTurnMode)) {
+    if (!turnId || (next === this.value && this.#canRepeatMode)) {
       saved.choices = { ...saved.choices, permissionMode: PermissionMode[next] };
 
       return;
     }
 
     if (next === this.value) return;
-    this.#previous = this.value;
+    this.#previous = { turnId, mode: this.value };
     this.busy = true;
 
     try {

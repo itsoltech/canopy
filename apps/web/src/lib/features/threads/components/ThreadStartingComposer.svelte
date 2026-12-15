@@ -3,7 +3,7 @@
   import { newThreadVoice } from "../new-thread-voice.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { MentionSources } from "#lib/features/mentions/sources.svelte.ts";
-  import { fullAutoAvailable, permissionKey } from "../labels.ts";
+  import { fullAutoAvailable } from "../labels.ts";
   import ComposerBox from "./ComposerBox.svelte";
   import ComposerContextRow from "./ComposerContextRow.svelte";
   import PermissionPicker from "./PermissionPicker.svelte";
@@ -45,7 +45,7 @@
             {#snippet permissionControl()}<PermissionPicker
                 disabled
                 provider={job.content?.provider}
-                value={permissionKey(job.content?.permissionMode ?? 0)}
+                value={job.permissionMode}
                 fullAuto={fullAutoAvailable(job.content?.provider, worker?.os)}
                 onselect={() => {}}
               />{/snippet}

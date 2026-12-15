@@ -29,6 +29,9 @@ export const permissionModes = [
 
 export type PermissionModeKey = (typeof permissionModes)[number]["value"];
 
+/** Missing observations are never a selectable or sendable permission mode. */
+export type PermissionDisplayMode = PermissionModeKey | "UNKNOWN";
+
 /** A placement can leave Full auto availability unknown until it selects a worker. */
 export function fullAutoAvailable(provider: Provider | undefined, os: string | undefined): boolean | undefined {
   if (!provider) return undefined;
@@ -71,14 +74,21 @@ export function permissionDescription(
 export const isPermissionModeName = (name: string): name is keyof typeof PermissionMode =>
   Object.hasOwn(PermissionMode, name) && !/^\d+$/.test(name);
 
-/** The mode's key; unspecified (and unknown) = ASK, as the worker treats it. */
+export function observedPermission(mode: PermissionMode): PermissionDisplayMode {
+  return permissionModes.find((m) => PermissionMode[m.value] === mode)?.value ?? "UNKNOWN";
+}
+
+/** Unspecified thread defaults use Ask first. A running turn may have no reported mode. */
 export function permissionKey(mode: PermissionMode): PermissionModeKey {
-  return permissionModes.find((m) => PermissionMode[m.value] === mode)?.value ?? "ASK";
+  const key = observedPermission(mode);
+
+  return key === "UNKNOWN" ? "ASK" : key;
 }
 
 const isModeKey = (mode: PermissionMode | PermissionModeKey): mode is PermissionModeKey => typeof mode === "string";
 
-export function permissionLabel(mode: PermissionMode | PermissionModeKey): string {
+export function permissionLabel(mode: PermissionMode | PermissionDisplayMode): string {
+  if (mode === "UNKNOWN") return "Unknown";
   const key = isModeKey(mode) ? mode : permissionKey(mode);
 
   return permissionModes.find((m) => m.value === key)?.label ?? "Ask first";
@@ -114,10 +124,18 @@ export interface PermissionLook {
  * a crossed-out shield and rose text.
  */
 export function permissionLook(
-  mode: PermissionMode | PermissionModeKey,
+  mode: PermissionMode | PermissionDisplayMode,
   fullAuto?: boolean,
   provider?: Provider,
 ): PermissionLook {
+  if (mode === "UNKNOWN")
+    return {
+      icon: "question-mark-circle",
+      tone: "neutral",
+      iconClass: "text-muted",
+      textClass: "text-muted",
+    };
+
   if (isFullAccess(mode))
     return {
       icon: "shield-off",

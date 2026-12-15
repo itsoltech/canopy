@@ -19,6 +19,7 @@
     permissionLook,
     permissionModes,
     savedFullAutoDescription,
+    type PermissionDisplayMode,
     type PermissionModeKey,
   } from "../labels.ts";
   import { defaultSandboxProfile, nativeWindowsSandboxMode } from "../sandbox-profiles.ts";
@@ -48,7 +49,7 @@
     compact = false,
     class: className,
   }: {
-    value: PermissionModeKey;
+    value: PermissionDisplayMode;
     provider?: Provider | undefined;
     onselect: (mode: PermissionModeKey) => void;
     /** false hides Full auto for a selected worker without a sandbox. */
@@ -57,7 +58,7 @@
     disabled?: boolean;
     /** A bound sandbox profile is managed in the thread permissions dialog. */
     fixed?: boolean;
-    scope?: "message" | "next" | undefined;
+    scope?: "message" | "now" | "next" | undefined;
     nextTurnMode?: PermissionModeKey | undefined;
     confirmFullAccess?: boolean;
     /** Let a shared composer own the confirmation across picker instances. */
@@ -87,7 +88,7 @@
     FULL_ACCESS: "shield-off",
   } as const;
 
-  const modeName = (mode: PermissionModeKey) =>
+  const modeName = (mode: PermissionDisplayMode) =>
     mode === "FULL_AUTO" ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}` : permissionLabel(mode);
 
   const sandboxModeNote = $derived(
@@ -101,11 +102,13 @@
   const selection = $derived(
     nextTurnMode
       ? `Now: ${modeName(value)} · Next: ${modeName(nextTurnMode)}`
-      : scope === "message"
-        ? `This message: ${modeName(value)}`
-        : scope === "next"
-          ? `Next turn: ${modeName(value)}`
-          : modeName(value),
+      : scope === "now"
+        ? `Now: ${modeName(value)}`
+        : scope === "message"
+          ? `This message: ${modeName(value)}`
+          : scope === "next"
+            ? `Next turn: ${modeName(value)}`
+            : modeName(value),
   );
 
   const label = $derived(`Permissions: ${selection}`);
@@ -146,7 +149,7 @@
     ]}
     aria-label={label}
     chevronClass={sandboxSelected ? "shrink-0 @max-[24rem]/context:hidden" : "shrink-0"}
-    title={nextTurnMode || sandboxSelected
+    title={nextTurnMode || scope || sandboxSelected
       ? label
       : savedFullAuto
         ? savedFullAutoDescription
