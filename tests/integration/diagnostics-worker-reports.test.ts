@@ -49,6 +49,11 @@ describe.skipIf(!dockerAvailable)("worker reports across real gRPC and persisted
 
   test("deduplicates the same batch, rejects unknown series and strips unknown protobuf payloads", async () => {
     const value = report(1n);
+    value.hostResources = create(ui.WorkerHostResourcesSchema, {
+      cpuPercent: 0,
+      memory: { availableBytes: 4_000_000_000n, totalBytes: 16_000_000_000n },
+      disk: { availableBytes: 100_000_000_000n, totalBytes: 1_000_000_000_000n },
+    });
     // A future/hostile string field must not survive the numeric-only boundary.
     value.measures[0] = fromBinary(
       ui.DiagnosticsMeasureAggregateSchema,
@@ -82,6 +87,13 @@ describe.skipIf(!dockerAvailable)("worker reports across real gRPC and persisted
     await gateway.api.getClientCapabilities({});
     expect(link!.watermark.sequence).toBe(1n);
     expect(gateway.worker.link.welcome.workerDiagnosticsV1).toBe(true);
+    const overview = await gateway.api.getDiagnostics({ workerResourcesOnly: true });
+    expect(overview.computers[0]?.links[0]?.measures).toEqual([]);
+    const host = overview.computers[0]?.links.find((row) => row.targetId === gateway.workerId)?.hostResources;
+    expect(host?.cpuPercent).toBe(0);
+    expect(host?.memory?.availableBytes).toBe(4_000_000_000n);
+    expect(host?.disk?.availableBytes).toBe(100_000_000_000n);
+    expect(host?.disk?.totalBytes).toBe(1_000_000_000_000n);
     const view = await gateway.api.getComputerDiagnostics({});
     expect(view.links.find((row) => row.targetId === gateway.workerId)?.measuresSupported).toBe(true);
   });
@@ -243,6 +255,28 @@ describe.skipIf(!dockerAvailable)("worker reports across real gRPC and persisted
       [40n, 600],
     ]);
     expect(merged[0]!.observations[1]!.freshness).toBe("Last known finding");
+  });
+
+  test("drops invalid host readings independently and preserves a full disk", async () => {
+    const batch = report(98n);
+    batch.hostResources = create(ui.WorkerHostResourcesSchema, {
+      cpuPercent: Number.NaN,
+      memory: { availableBytes: 123n, totalBytes: 122n },
+      disk: { availableBytes: 0n, totalBytes: 12_000_000_000n },
+    });
+    gateway.worker.link.send({ case: "diagnostics", value: batch });
+
+    const received = await eventually(
+      async () => gateway.core.diagnostics.links.get(`worker:${gateway.workerId}`)?.watermark.sequence,
+      (sequence) => sequence === 98n,
+    );
+
+    expect(received).toBe(98n);
+    const view = await gateway.api.getComputerDiagnostics({});
+    const host = view.links.find((row) => row.targetId === gateway.workerId)?.hostResources;
+    expect(host?.cpuPercent).toBeUndefined();
+    expect(host?.memory).toBeUndefined();
+    expect(host?.disk?.availableBytes).toBe(0n);
   });
 
   test("counter reports stay inside their batch when the worker clock advances during drain", async () => {

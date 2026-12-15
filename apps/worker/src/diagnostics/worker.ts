@@ -103,6 +103,7 @@ export class WorkerDiagnostics {
   async #disk(dataDir: string) {
     try {
       const fs = await statfs(dataDir);
+      this.measurements.host.disk(fs.bavail * fs.bsize, fs.blocks * fs.bsize);
 
       const files = await Promise.all(
         ["journal.db", "journal.db-wal", "journal.db-shm"].map((name) =>
@@ -117,7 +118,7 @@ export class WorkerDiagnostics {
         files.reduce((sum, file) => sum + (file?.size ?? 0), 0),
       );
     } catch {
-      /* Unsupported or inaccessible storage stays unmeasured. */
+      this.measurements.host.clearDisk();
     }
   }
 
@@ -163,6 +164,7 @@ export class WorkerDiagnostics {
     this.#timer = undefined;
     this.enabled = false;
     this.#storage?.close();
+    this.measurements.host.clearDisk();
     this.turns.active.clear();
     this.#sent.clear();
     this.measurements.reset();

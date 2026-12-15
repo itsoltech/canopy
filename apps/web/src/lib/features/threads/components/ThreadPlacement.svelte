@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorkerResources from "#lib/features/workers/WorkerResources.svelte";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { placementPath, threadCheckoutKey } from "@canopy/domain/git-heads";
@@ -55,6 +56,7 @@
         <StatusDot tone={worker?.online ? "emerald" : "neutral"} />{worker?.online ? osLabel(worker.os) : "Offline"}
       </div>{/snippet}
   </PanelRow>
+  {#if worker}<WorkerResources {worker} view="thread" class="px-2 pb-1" />{/if}
   <DropdownMenu label={thread.worktree ? "Worktree actions" : "Directory actions"} placement="bottom-start">
     {#snippet trigger(props)}<button
         type="button"

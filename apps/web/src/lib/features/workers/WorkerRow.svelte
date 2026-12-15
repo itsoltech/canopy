@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorkerResources from "#lib/features/workers/WorkerResources.svelte";
   import type { ui } from "@canopy/contracts";
   import SettingsCard from "#lib/shared/ui/SettingsCard.svelte";
   import SettingsRow from "#lib/shared/ui/SettingsRow.svelte";
@@ -32,6 +33,7 @@
   >
     {#if route}<p class="text-sm/5 text-pretty break-words text-zinc-500 dark:text-zinc-400">{route}</p>{/if}
     <div class="mt-1"><WorkerStatusBadges {worker} {linked} /></div>
+    {#if !linked?.away}<WorkerResources {worker} class="mt-1.5" />{/if}
   </SettingsRow>
   <WorkerActions {worker} {setup} {linked} {onchanged} class="shrink-0 px-2" />
 </SettingsCard>

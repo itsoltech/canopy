@@ -56,6 +56,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     c = await startTestGateway({
       role: "desktop",
       diagnostics: true,
+      worker: { hello: { capabilities: ["diagnostics_v1", "worker_diagnostics_v1"] } },
       diagnosticsStorage: { roots: () => [{ path: storageDirectory, category: "data" }] },
     });
 
@@ -201,6 +202,29 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     }
 
     expect(denied).toBe(true);
+
+    const resources = async () =>
+      (await a.api.getDiagnostics({ workerResourcesOnly: true })).computers.find((row) => row.computerId === target());
+
+    c.worker.link.send({
+      case: "diagnostics",
+      value: create(ui.WorkerLinkDiagnosticsSchema, {
+        session: crypto.randomUUID(),
+        sequence: 1n,
+        startMs: BigInt(Date.now()),
+        endMs: BigInt(Date.now()),
+        rtt: {},
+        jitter: {},
+        workerMeasuresSupported: true,
+        hostResources: { cpuPercent: 37 },
+      }),
+    });
+    await ready(async () =>
+      (await c.api.getComputerDiagnostics({})).links.some(
+        (row) => row.targetId === c.workerId && row.hostResources?.cpuPercent === 37,
+      ),
+    );
+    expect(await resources()).toBeUndefined();
     await c.api.setDiagnosticsGrant({ originComputerId: nodes[0]!.hello().nodeId, enabled: true });
     const received: ui.ComputerDiagnostics[] = [];
 
@@ -228,6 +252,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     await ready(async () =>
       (await diagnostics()).computers.some((computer) => computer.computerId === target() && computer.sampledAtMs > 0n),
     );
+    expect((await resources())?.links.find((row) => row.targetId === c.workerId)?.hostResources?.cpuPercent).toBe(37);
     await c.api.setDiagnosticsGrant({ originComputerId: nodes[0]!.hello().nodeId, enabled: false });
     await ready(
       () =>
@@ -235,6 +260,7 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
           (entry) => entry.value.computerId === target() && entry.value.sampledAtMs > 0n,
         ),
     );
+    expect(await resources()).toBeUndefined();
     expect((await a.api.getComputerDiagnostics({ computerId: target() })).calls).toEqual([]);
   });
 

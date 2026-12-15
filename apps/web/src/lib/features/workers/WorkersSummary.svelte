@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorkerResources from "#lib/features/workers/WorkerResources.svelte";
   import { workerChoices } from "@canopy/domain/worker-choices";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -21,7 +22,7 @@
   );
 
   const rowClass =
-    "flex min-h-10 items-center gap-2 rounded-md px-2 text-base/6 sm:min-h-7 sm:text-sm/5 pointer-coarse:min-h-11";
+    "grid min-h-10 min-w-0 grid-cols-1 content-center rounded-md px-2 py-1 text-base/6 sm:min-h-7 sm:text-sm/5 pointer-coarse:min-h-11";
 </script>
 
 <div class="grid min-w-0 gap-2 p-3">
@@ -31,14 +32,18 @@
       {#each choices as choice (choice.worker.id)}
         <li class="min-w-0">
           {#snippet content()}
-            <StatusDot tone={choice.online ? "emerald" : "neutral"} />
-            <TruncatedText text={choice.worker.name} class="font-medium" />
-            {#if choice.duplicate}<TruncatedText
-                text={choice.computer}
-                class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400"
-              />{/if}
-            <span class="ml-auto shrink-0 text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400">{choice.status}</span
-            >
+            <div class="flex min-w-0 items-center gap-2">
+              <StatusDot tone={choice.online ? "emerald" : "neutral"} />
+              <TruncatedText text={choice.worker.name} class="font-medium" />
+              {#if choice.duplicate}<TruncatedText
+                  text={choice.computer}
+                  class="text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400"
+                />{/if}
+              <span class="ml-auto shrink-0 text-sm/5 text-zinc-500 sm:text-xs/4 dark:text-zinc-400"
+                >{choice.status}</span
+              >
+            </div>
+            <WorkerResources worker={choice.worker} view="compact" class="pl-3.5" />
           {/snippet}
           {#if canManage}
             <a
