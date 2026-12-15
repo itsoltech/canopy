@@ -12,6 +12,8 @@ import { abortable, MAX_BYTES, requestDeadline, STDIO_TIMEOUT_MS } from "./proto
 import { desktopDefaultApp } from "./desktop-policy.ts";
 import { BACKGROUND, type BackgroundRequest } from "./desktop-background.ts";
 import type { InputChannel } from "./elevated-input.ts";
+import { nativeBrowserCall } from "./browser-policy.ts";
+import { configureBrowser, type BrowserLaunch } from "../agent-tools/browser-launch.ts";
 import { automationCatalog } from "./policy.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 
@@ -20,6 +22,7 @@ export interface LocalAutomationServer {
   command: string;
   args: readonly string[];
   readonly scope?: AutomationScope;
+  readonly browserLaunch?: BrowserLaunch;
   readonly openInput?: ((hwnd: string) => InputChannel) | undefined;
   /** Bind native session state access to the same environment that the child actually receives. */
   readonly configure?: (env: Readonly<Record<string, string>>) => Pick<LocalAutomationServer, "prepare" | "managed">;
@@ -64,6 +67,7 @@ export class AutomationStdio {
   private catalog: Promise<{ tools: Tool[] }> | undefined;
   private closing: Promise<void> | undefined;
   private readonly scope: AutomationScope | undefined;
+  private readonly browserLaunch: BrowserLaunch | undefined;
   private readonly prepare: LocalAutomationServer["prepare"];
   private readonly managed: LocalAutomationServer["managed"];
   private readonly headless?: AutomationStdio;
@@ -91,6 +95,10 @@ export class AutomationStdio {
 
     if (server.env?.AGENT_DEVICE_SESSION !== undefined)
       isolatedEnv["AGENT_DEVICE_SESSION"] = server.env.AGENT_DEVICE_SESSION;
+    const launch = server.browserLaunch;
+    this.browserLaunch = launch;
+
+    if (launch) configureBrowser(isolatedEnv, launch);
     const configured = server.configure?.(isolatedEnv) ?? server;
     this.managed = configured.managed;
     this.backgroundRequest = this.managed?.backgroundRequest;
@@ -250,10 +258,17 @@ export class AutomationStdio {
     const defaultTimeout = this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS;
     const installTimeout = params.name === "install" || params.name === "reinstall" ? this.installTimeoutMs : undefined;
 
-    return this.client.request({ method: "tools/call", params }, CallToolResultSchema, {
+    const headed = Boolean(this.browserLaunch && this.browserLaunch.mode !== "headless");
+    const native = this.scope?.tool === AgentTool.BROWSER ? nativeBrowserCall(params, headed) : params;
+
+    const result = await this.client.request({ method: "tools/call", params: native }, CallToolResultSchema, {
       signal,
       timeout: installTimeout ?? defaultTimeout,
     });
+
+    if (params.name === "agent_browser_close" && !result.isError) this.browserLaunch?.release();
+
+    return result;
   }
 
   close(): Promise<void> {

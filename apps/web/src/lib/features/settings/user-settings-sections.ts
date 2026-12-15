@@ -1,6 +1,7 @@
 import { create, equals } from "@bufbuild/protobuf";
 import {
   AgentToolSessionDefaultsSchema,
+  BrowserSessionDefaultsSchema,
   DesktopSessionDefaultsSchema,
   SandboxProfileSchema,
   type AgentToolSessionDefaults,
@@ -67,6 +68,24 @@ export function patchAgentToolDefaults(
   change: AgentToolSessionDefaults,
   baseline: AgentToolSessionDefaults,
 ): AgentToolSessionDefaults {
+  const browser = change.browser;
+  const previous = baseline.browser;
+
+  if (browser && previous) {
+    const resized =
+      browser.viewportWidth !== previous.viewportWidth || browser.viewportHeight !== previous.viewportHeight;
+
+    return {
+      ...current,
+      browser: create(BrowserSessionDefaultsSchema, {
+        viewportWidth: resized ? browser.viewportWidth : current.browser?.viewportWidth,
+        viewportHeight: resized ? browser.viewportHeight : current.browser?.viewportHeight,
+        colorScheme: browser.colorScheme === previous.colorScheme ? current.browser?.colorScheme : browser.colorScheme,
+        showWindow: browser.showWindow === previous.showWindow ? current.browser?.showWindow : browser.showWindow,
+      }),
+    };
+  }
+
   const desktop = change.desktop;
   const before = baseline.desktop;
 

@@ -24,6 +24,8 @@ message BrowserSessionDefaults {
   optional uint32 viewport_width = 1;
   optional uint32 viewport_height = 2;
   string color_scheme = 3; // empty | light | dark | no-preference
+  // Owner opt-in to show the thread browser on the worker desktop.
+  bool show_window = 4;
 }
 
 message DesktopSessionDefaults {
@@ -152,6 +154,8 @@ message RunAgentTool {
   string app = 7;
   string window_id = 8;
   string device_id = 9;
+  // Filled by the gateway from the owner’s Agent Browser session defaults.
+  bool show_browser_window = 10;
 }
 
 message AgentToolOutput {

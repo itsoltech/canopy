@@ -16,6 +16,8 @@ import { AGENT_TOOL_UPDATES_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import type { WorkerConnection, WorkerLink } from "../worker-link/index.ts";
+import { coreSettings } from "./core-settings.ts";
+import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import {
@@ -26,6 +28,7 @@ import {
   validateAgentToolInstall,
   agentToolUpgradeOnly,
   validateAgentToolOperation as validateOperation,
+  validateAgentToolOutput,
 } from "./agent-tools-validation.ts";
 import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
@@ -34,9 +37,6 @@ import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 import { agentToolRows, agentToolView, type AgentToolRow } from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
-
-const MAX_TEXT = 512 * 1024;
-const MAX_IMAGE = 4 * 1024 * 1024;
 
 const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
   Boolean(info && agentToolVersionMatches(info) && info.install?.state !== "running");
@@ -467,15 +467,7 @@ export class AgentTools {
       );
     const output = result.agentTool;
 
-    if (
-      output.operation !== operation.operation ||
-      Buffer.byteLength(output.text) > MAX_TEXT ||
-      output.data.byteLength > MAX_IMAGE
-    )
-      throw new ConnectError("automation output is invalid or exceeds the size limit", Code.ResourceExhausted);
-
-    if (output.data.byteLength && (operation.operation !== "screenshot" || output.mimeType !== "image/png"))
-      throw new ConnectError("invalid automation image output", Code.FailedPrecondition);
+    validateAgentToolOutput(operation.operation, output);
 
     return create(ui.RunAgentToolResponseSchema, { result: output });
   }
@@ -495,8 +487,15 @@ export const coreAgentToolsMethods: CoreAgentToolsMethods = {
   refreshAgentTools(this: GatewayCore, request) {
     return this.agentTools.refresh(request);
   },
-  runAgentTool(this: GatewayCore, request) {
-    return this.agentTools.run(request);
+  async runAgentTool(this: GatewayCore, request) {
+    if (request.operation?.tool !== AgentTool.BROWSER) return this.agentTools.run(request);
+
+    const settings = await coreSettings(this, (s) => s.user(this[coreState].options.userId));
+
+    return this.agentTools.run({
+      ...request,
+      operation: { ...request.operation, showBrowserWindow: settings.agentToolDefaults?.browser?.showWindow ?? false },
+    });
   },
   setAgentToolEnabled(this: GatewayCore, request) {
     return this.agentTools.setEnabled(request);

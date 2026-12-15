@@ -280,7 +280,7 @@ export class BrowserLogins {
     const clicked = await next(
       {
         name: "agent_browser_click",
-        arguments: { session: this.session, selector: field.selector, extraArgs: ["--headed", "false"] },
+        arguments: { session: this.session, selector: field.selector },
       },
       signal,
     );

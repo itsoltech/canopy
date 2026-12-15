@@ -1,3 +1,4 @@
+import { browserFlags } from "./browser-launch.ts";
 import type { JsonValue } from "@canopy/domain";
 import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
@@ -24,7 +25,7 @@ export function browserCommand(cli: string, env: ToolEnv, session: string): Brow
   return async (args, signal) => {
     const result = await runProcess(
       {
-        argv: toolArgv(cli, ["--session", session, "--headed", "false", "--json", ...args], env),
+        argv: toolArgv(cli, ["--session", session, ...browserFlags(env), "--json", ...args], env),
         env,
         signal,
         timeoutMs: 3_000,

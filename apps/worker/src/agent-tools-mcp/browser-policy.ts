@@ -74,12 +74,29 @@ export function fillCodeRequest(args: z.infer<typeof ToolCall>["arguments"]) {
 }
 
 const headedTools = new Set(["agent_browser_open", "agent_browser_doctor"]);
-const pinnedFlags = new Set(["--session", "--namespace", "--headed", "--all"]);
+
+const pinnedFlags = new Set([
+  "--session",
+  "--namespace",
+  "--headed",
+  "--all",
+  "--args",
+  "--executable-path",
+  "--config",
+  "--profile",
+  "--cdp",
+  "--auto-connect",
+  "--engine",
+  "--provider",
+  "-p",
+  "--relaunch",
+  "--",
+]);
 
 const POLICY_INSTRUCTIONS =
-  "This is a hard Canopy boundary: this thread's browser session is fixed and headless. Do not bypass it through shell or CLI commands, CDP, another browser, or repeated override attempts. Tabs share this session's login state. If the task needs separate browser sessions for different users, explain this limitation to the user; separate Canopy threads are required.";
+  "This is a hard Canopy boundary: this thread's browser session and display mode are fixed. Do not bypass it through shell or CLI commands, CDP, another browser, or repeated override attempts. Tabs share this session's login state. If the task needs separate browser sessions for different users, explain this limitation to the user; separate Canopy threads are required.";
 
-/** The browser and its preview must stay in the same thread session without opening an OS window. */
+/** The browser and its preview must stay in the same thread session with the display mode selected by the owner. */
 export function bindBrowserCall(params: z.infer<typeof ToolCall>): z.infer<typeof ToolCall> {
   if (params.name === browserBasicAuth) {
     if (!basicAuthRequest(params.arguments))
@@ -111,7 +128,7 @@ export function bindBrowserCall(params: z.infer<typeof ToolCall>): z.infer<typeo
 
   if (args.namespace) throw new Error(`${POLICY_INSTRUCTIONS} Omit namespace and continue in this thread.`);
 
-  if (args.headed) throw new Error(`${POLICY_INSTRUCTIONS} Omit headed and continue headless.`);
+  if (args.headed) throw new Error(`${POLICY_INSTRUCTIONS} Omit headed.`);
 
   if (args.all) throw new Error(`${POLICY_INSTRUCTIONS} Close only this thread's session; omit all.`);
 
@@ -124,20 +141,23 @@ export function bindBrowserCall(params: z.infer<typeof ToolCall>): z.infer<typeo
 
   for (const argument of args.extraArgs ?? []) {
     if (pinnedFlags.has(argument.split("=", 1)[0] ?? ""))
-      throw new Error(`${POLICY_INSTRUCTIONS} Remove session, namespace, headed and all flags from extraArgs.`);
+      throw new Error(`${POLICY_INSTRUCTIONS} Remove session and launch options from extraArgs.`);
   }
 
   const { headed: _headed, ...argumentsWithoutHeaded } = params.arguments;
-  const bound = argumentsWithoutHeaded;
 
-  // In 0.43 all tools accept shared extraArgs, but only open and doctor accept headed.
-  // An environment false cannot override a headed:true CLI config; an explicit flag can.
-  return {
-    ...params,
-    arguments: headedTools.has(params.name)
-      ? { ...bound, headed: false }
-      : { ...bound, extraArgs: [...(args.extraArgs ?? []), "--headed", "false"] },
-  };
+  return { ...params, arguments: argumentsWithoutHeaded };
+}
+
+/** Apply the worker's launch mode at the native boundary, including login and Basic Auth subcalls. */
+export function nativeBrowserCall(params: z.infer<typeof ToolCall>, headed: boolean): z.infer<typeof ToolCall> {
+  const args = params.arguments;
+
+  // Only open and doctor support headed directly. A false environment value cannot override a headed CLI config.
+  if (headedTools.has(params.name)) return { ...params, arguments: { ...args, headed } };
+  const extra = browserArguments.parse(args).extraArgs ?? [];
+
+  return { ...params, arguments: { ...args, extraArgs: [...extra, "--headed", String(headed)] } };
 }
 
 export function browserCatalog(tools: Tool[]): Tool[] {
@@ -150,7 +170,7 @@ export function browserCatalog(tools: Tool[]): Tool[] {
         type: "boolean",
         enum: [false],
         default: false,
-        description: "Browser Preview runs headless. Keep false or omit.",
+        description: "Canopy manages the browser window. Omit this option.",
       };
 
     if (Object.hasOwn(properties, "all"))
@@ -170,10 +190,15 @@ export function browserCatalog(tools: Tool[]): Tool[] {
       ? ` If a dialog opens, use ${browserDialogStatus}, ${browserDialogAccept}, or ${browserDialogDismiss} before continuing.`
       : "";
 
+    const verification =
+      tool.name === "agent_browser_open"
+        ? " If the site requires human verification, keep the tab open and ask the user to complete it in Browser Preview. After confirmation, take a fresh snapshot in the same tab."
+        : "";
+
     return [
       {
         ...tool,
-        description: `${tool.description ?? ""}${dialogHint}\n${POLICY_INSTRUCTIONS} Omit session, namespace and headed launch flags.`,
+        description: `${tool.description ?? ""}${dialogHint}${verification}\n${POLICY_INSTRUCTIONS} Omit session, namespace and headed launch flags.`,
         inputSchema: { ...tool.inputSchema, properties },
       },
     ];

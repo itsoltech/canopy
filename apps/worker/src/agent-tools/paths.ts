@@ -16,7 +16,7 @@ export function managedPrefix(dataDir: string, spec: AgentToolSpec): string {
   return join(dataDir, "agent-tools", spec.executable, spec.version);
 }
 
-const executableFile = (path: string, platform: NodeJS.Platform): boolean => {
+export const executableFile = (path: string, platform: NodeJS.Platform): boolean => {
   try {
     const stat = statSync(path);
 

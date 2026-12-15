@@ -81,6 +81,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       "agentToolDefaults.browser.viewportWidth": null,
       "agentToolDefaults.browser.viewportHeight": null,
       "agentToolDefaults.browser.colorScheme": "",
+      "agentToolDefaults.browser.showWindow": false,
       "agentToolDefaults.desktop.app": "",
       "agentToolDefaults.desktop.allowPhysicalInput": false,
       "agentToolDefaults.device.platform": "",

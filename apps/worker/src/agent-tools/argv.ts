@@ -1,4 +1,5 @@
 import { AgentTool, type RunAgentTool } from "@canopy/contracts";
+import type { BrowserLaunch } from "./browser-launch.ts";
 import { operationNames, safeArgument } from "./specs.ts";
 import { agentToolScopeArgs } from "./scope.ts";
 
@@ -51,13 +52,14 @@ export function validateAgentToolCommand(command: RunAgentTool): void {
     throw new Error("Device operations do not accept a window ID");
 }
 
-function browserArgs(command: RunAgentTool, screenshotPath: string): string[] {
+function browserArgs(command: RunAgentTool, screenshotPath: string, mode?: BrowserLaunch["mode"]): string[] {
   const { operation, target, value } = command;
 
   const prefix = [
     "--json",
     ...agentToolScopeArgs(command.tool, command),
-    ...(operation === "open" ? ["--headed", "false"] : []),
+    "--headed",
+    String(mode === "virtual" || mode === "window"),
     operation,
   ];
 
@@ -151,10 +153,14 @@ function deviceArgs(command: RunAgentTool, screenshotPath: string): string[] {
 }
 
 /** Each adapter owns its fixed CLI grammar. User values never become flags or command names. */
-export function agentToolOperationArgs(command: RunAgentTool, screenshotPath: string): string[] {
+export function agentToolOperationArgs(
+  command: RunAgentTool,
+  screenshotPath: string,
+  mode?: BrowserLaunch["mode"],
+): string[] {
   validateAgentToolCommand(command);
 
-  if (command.tool === AgentTool.BROWSER) return browserArgs(command, screenshotPath);
+  if (command.tool === AgentTool.BROWSER) return browserArgs(command, screenshotPath, mode);
 
   if (command.tool === AgentTool.DESKTOP) return desktopArgs(command, screenshotPath);
 

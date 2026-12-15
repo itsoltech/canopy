@@ -1,3 +1,4 @@
+import { browserFlags, type BrowserLaunch } from "./browser-launch.ts";
 import type { BrowserSessionDefaults } from "@canopy/contracts";
 import { runProcess } from "@canopy/process-governor";
 import { z } from "zod";
@@ -20,12 +21,16 @@ export function browserDefaultsInitializer(
   env: ToolEnv,
   session: string,
   defaults: BrowserSessionDefaults | undefined,
+  launch: BrowserLaunch,
 ): (tool: string, signal: AbortSignal) => Promise<void> {
   return async (tool, signal) => {
+    if (passiveTools.has(tool)) return;
+    signal.throwIfAborted();
+    launch.activate();
+
     if (
       !defaults ||
-      (!defaults.colorScheme && defaults.viewportWidth === undefined && defaults.viewportHeight === undefined) ||
-      passiveTools.has(tool)
+      (!defaults.colorScheme && defaults.viewportWidth === undefined && defaults.viewportHeight === undefined)
     )
       return;
 
@@ -35,7 +40,7 @@ export function browserDefaultsInitializer(
       const command = async (args: string[]) => {
         const output = await runProcess(
           {
-            argv: toolArgv(executable, ["--json", "--session", session, "--headed", "false", ...args], env),
+            argv: toolArgv(executable, ["--json", "--session", session, ...browserFlags(env), ...args], env),
             env,
             signal,
             timeoutMs: 60_000,
@@ -57,7 +62,7 @@ export function browserDefaultsInitializer(
       const color = defaults.colorScheme ? ["--color-scheme", defaults.colorScheme] : [];
       const dimensions = defaults.viewportWidth !== undefined && defaults.viewportHeight !== undefined;
 
-      // The viewport command launches headless with the selected media before the requested navigation.
+      // The viewport command launches the browser with the selected media before the requested navigation.
       await command([
         ...color,
         ...(dimensions

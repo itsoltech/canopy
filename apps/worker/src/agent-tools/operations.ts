@@ -6,6 +6,7 @@ import { z } from "zod";
 import { AgentToolOutputSchema, type AgentToolOutput, type RunAgentTool } from "@canopy/contracts";
 import { runProcess } from "@canopy/process-governor";
 import { installEnv } from "../cli-tools/installer.ts";
+import { configureBrowser, type BrowserLaunch } from "./browser-launch.ts";
 import { agentToolSpec } from "./specs.ts";
 import { agentToolOperationArgs } from "./argv.ts";
 import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
@@ -29,6 +30,7 @@ export function runAgentToolOperation(
   executable: string,
   env: ToolEnv = process.env,
   beforeExecute?: () => void,
+  launch?: BrowserLaunch,
 ): Promise<AgentToolOutput> {
   // Validate before queuing or starting a process, including flags hidden in target/value.
   agentToolOperationArgs(command, "screenshot.png");
@@ -38,21 +40,30 @@ export function runAgentToolOperation(
     () => {
       beforeExecute?.();
 
-      return execute(command, executable, env);
+      if (command.operation !== "close") launch?.activate();
+
+      return execute(command, executable, env, launch);
     },
     2_500,
   );
 }
 
-async function execute(command: RunAgentTool, executable: string, sourceEnv: ToolEnv): Promise<AgentToolOutput> {
+async function execute(
+  command: RunAgentTool,
+  executable: string,
+  sourceEnv: ToolEnv,
+  launch?: BrowserLaunch,
+): Promise<AgentToolOutput> {
   const spec = agentToolSpec(command.tool);
   const workDir = mkdtempSync(join(tmpdir(), "canopy-agent-tool-"));
   const screenshotPath = join(workDir, "screenshot.png");
   const { secrets } = installEnv(sourceEnv);
   const env = toolEnvironment(sourceEnv);
 
+  if (launch) configureBrowser(env, launch);
+
   try {
-    const args = agentToolOperationArgs(command, screenshotPath);
+    const args = agentToolOperationArgs(command, screenshotPath, launch?.mode);
 
     const input = {
       argv: toolArgv(executable, args, env),
@@ -68,6 +79,8 @@ async function execute(command: RunAgentTool, executable: string, sourceEnv: Too
 
     if (result.code !== 0 || failedEnvelope(result.stdout))
       throw new Error(output.text || `${spec.label} exited with code ${result.code}`);
+
+    if (command.operation === "close") launch?.release();
 
     return create(AgentToolOutputSchema, {
       operation: command.operation,

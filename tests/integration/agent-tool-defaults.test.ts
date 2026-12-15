@@ -9,7 +9,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 const defaults = create(AgentToolSessionDefaultsSchema, {
-  browser: { viewportWidth: 1440, viewportHeight: 900, colorScheme: "dark" },
+  browser: { viewportWidth: 1440, viewportHeight: 900, colorScheme: "dark", showWindow: true },
   desktop: { app: "Canopy", allowPhysicalInput: true },
   device: { platform: "ios", allowBoot: false, acquireTimeoutSeconds: 120 },
 });

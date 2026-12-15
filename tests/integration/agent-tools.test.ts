@@ -457,10 +457,12 @@ describe.skipIf(!dockerAvailable)("automation owner grants and transient gateway
     ];
 
     for (const operation of operations) {
-      await gateway.api.runAgentTool({ workerId: gateway.workerId, operation });
+      // An API caller cannot opt into a visible window on behalf of the owner.
+      const requested = operation.tool === AgentTool.BROWSER ? { ...operation, showBrowserWindow: true } : operation;
+      await gateway.api.runAgentTool({ workerId: gateway.workerId, operation: requested });
       const sent = automation(gateway.worker).at(-1);
       expect(sent?.case).toBe("runAgentTool");
-      expect(sent?.case === "runAgentTool" && sent.value).toMatchObject(operation);
+      expect(sent?.case === "runAgentTool" && sent.value).toMatchObject({ ...operation, showBrowserWindow: false });
     }
 
     const before = automation(gateway.worker).length;

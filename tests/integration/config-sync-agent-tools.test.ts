@@ -20,7 +20,7 @@ describe.skipIf(!dockerAvailable)("agent-tool defaults across linked computers",
   test("propagates nested values, explicit false and resets to absent optional fields", async () => {
     await a.update({
       agentToolDefaults: {
-        browser: { viewportWidth: 1280, viewportHeight: 800, colorScheme: "dark" },
+        browser: { viewportWidth: 1280, viewportHeight: 800, colorScheme: "dark", showWindow: true },
         desktop: { app: "Canopy", allowPhysicalInput: true },
         device: { platform: "apple", allowBoot: false, acquireTimeoutSeconds: 30 },
       },
@@ -35,7 +35,12 @@ describe.skipIf(!dockerAvailable)("agent-tool defaults across linked computers",
       20_000,
     );
 
-    expect(saved?.browser).toMatchObject({ viewportWidth: 1280, viewportHeight: 800, colorScheme: "dark" });
+    expect(saved?.browser).toMatchObject({
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      colorScheme: "dark",
+      showWindow: true,
+    });
     expect(saved?.device).toMatchObject({ platform: "apple", allowBoot: false, acquireTimeoutSeconds: 30 });
     expect(saved?.desktop).toMatchObject({ app: "Canopy", allowPhysicalInput: true });
     await a.update({ agentToolDefaults: {} });
@@ -50,7 +55,7 @@ describe.skipIf(!dockerAvailable)("agent-tool defaults across linked computers",
       20_000,
     );
 
-    expect(reset?.browser).toMatchObject({ colorScheme: "" });
+    expect(reset?.browser).toMatchObject({ colorScheme: "", showWindow: false });
     expect(reset?.browser?.viewportHeight).toBeUndefined();
     expect(reset?.device?.platform).toBe("");
     expect(reset?.device?.acquireTimeoutSeconds).toBeUndefined();

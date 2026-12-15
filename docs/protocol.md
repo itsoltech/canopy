@@ -477,8 +477,11 @@ pominięty i zachowuje start z lokalnej bazy.
 
 ## Domyślne ustawienia narzędzi agentów
 
-Status (2026-11-25): ustawienia i wybór trybu fizycznego Desktop są zaimplementowane
-w kodzie; dostępność nightly/beta/stable wynika z promocji wydań ([release.md](release.md)).
+Status (2026-12-15, kod źródłowy). `BrowserSessionDefaults.show_window` (4)
+pozwala właścicielowi włączyć okno Chrome na pulpicie workera. Domyślna wartość
+to `false`. Dla operacji jednorazowych gateway wpisuje ustawienie właściciela
+do `RunAgentTool.show_browser_window` (10), nadpisując wartość z żądania klienta.
+Dostępność nightly/beta/stable wynika z promocji wydań ([release.md](release.md)).
 
 Addytywne `ThreadSpec.agent_tool_defaults` (522) i
 `StartAgentPreview.agent_tool_defaults` (5) przenoszą `AgentToolSessionDefaults`

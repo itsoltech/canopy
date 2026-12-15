@@ -268,7 +268,7 @@ export class BrowserMcp implements Managed {
 
     const navigation = {
       name: openTool,
-      arguments: { session: this.session, headed: false, url: request.url.href },
+      arguments: { session: this.session, url: request.url.href },
     };
 
     // Launch Chrome first, so a login is protected in the browser that receives it.

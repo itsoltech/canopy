@@ -19,6 +19,7 @@ function formValues(defaults: AgentToolSessionDefaults) {
     width,
     height,
     scheme: browser?.colorScheme ?? "",
+    showWindow: browser?.showWindow ?? false,
     app: defaults.desktop?.app ?? "",
     allowPhysicalInput: defaults.desktop?.allowPhysicalInput ?? false,
     platform: defaults.device?.platform ?? "",
@@ -40,6 +41,7 @@ function inputValue(tool: AgentTool, values: FormValues) {
       value: create(AgentToolSessionDefaultsSchema, {
         browser: {
           colorScheme: values.scheme,
+          showWindow: values.showWindow,
           ...(values.viewport && { viewportWidth: Number(dimensions[0]), viewportHeight: Number(dimensions[1]) }),
         },
       }),
@@ -176,6 +178,13 @@ function DefaultsFields({
             options={pageAppearances}
             disabled={disabled}
             onChange={(scheme) => change({ scheme })}
+          />
+          <SettingToggle
+            title="Show Chrome window"
+            description="On workers with a graphical desktop, Chrome can take focus when a new session starts."
+            value={values.showWindow}
+            disabled={disabled}
+            onChange={(showWindow) => change({ showWindow })}
           />
         </>
       )}
