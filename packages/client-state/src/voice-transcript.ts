@@ -22,3 +22,24 @@ export function matchesSpeech(request: string, item: Item | undefined): boolean 
 
   return Boolean(text) && request.includes(`<input>${text}</input>`);
 }
+
+type TranscriptEntry = Pick<ui.TimelineItem, "turnId" | "item">;
+
+export function isStandaloneMessage<T extends TranscriptEntry>(entry: T): entry is T & { item: Item; turnId: "" } {
+  const { item } = entry;
+
+  if (entry.turnId || !item || item.parentItemId) return false;
+  const { content } = item;
+
+  return content.case === "agentMessage" || (content.case === "userMessage" && !content.value.clientId);
+}
+
+/** Only visible conversation moves speech into a turn. A late tool update must not pull it backwards. */
+export function isTurnMessage({ turnId, item }: TranscriptEntry): boolean {
+  if (!turnId || !item || item.parentItemId) return false;
+  const { content } = item;
+
+  if (content.case === "agentMessage") return Boolean(content.value.text.trim());
+
+  return content.case === "userMessage" && Boolean(content.value.clientId) && content.value.clientId !== turnId;
+}

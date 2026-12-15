@@ -7,8 +7,9 @@ o uprawnieniach działającej tury Claude i jawny tryb Ask first.
 [Wybory następnej tury](#wybory-następnej-tury) opisują też widok podczas tworzenia wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-14, kod źródłowy). W webie, Desktopie, na iOS i Androidzie
-można rozpocząć rozmowę w trakcie pracy agenta Codex.
+Status (2026-12-15, kod źródłowy). W webie, Desktopie, na iOS i Androidzie
+można rozpocząć rozmowę w trakcie pracy agenta Codex. [Oś wątku](timeline-folding.md)
+zachowuje kolejność wypowiedzi głosowych i odpowiedzi tekstowych agenta.
 Na iOS i Androidzie oś wątku pokazuje wypowiedzi
 obu stron [rozmowy głosowej](#tryb-głosowy) poza sekcją pracy agenta, także po
 ponownym otwarciu wątku. W wyszukiwarce wątku można przejść do własnej wypowiedzi.
@@ -3276,6 +3277,8 @@ pokazują je jako osobne wiadomości, również przed pierwszym zadaniem.
 Gdy Codex zleca pracę agentowi, widok pomija techniczny wpis
 `<realtime_delegation>`. Pasującą sąsiednią wypowiedź użytkownika pokazuje
 raz, przed zadaniem, z oryginalnym identyfikatorem do cytowania.
+Wypowiedzi zarejestrowane w trakcie zadania pozostają przed późniejszą
+odpowiedzią agenta, również po ponownym otwarciu wątku.
 
 Jeśli po odpowiedzi SDP usługa zwróci HTTP 504 przy otwieraniu WebSocketu,
 gateway informuje o przekroczeniu czasu. Po błędzie na tym etapie na telefonie

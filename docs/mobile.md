@@ -37,13 +37,14 @@ lub po jego wygaśnięciu aplikacja pomija [wycofane powiadomienie dla rodzica](
 także w historii zapisanej na telefonie przez starszą wersję. Anulowane powiadomienie
 nie zasłania już ostatniej aktywności pracującego wątku.
 
-Status (2026-12-14, kod źródłowy). W [trybie głosowym](ui-api.md#tryb-głosowy)
+Status (2026-12-15, kod źródłowy). W [trybie głosowym](ui-api.md#tryb-głosowy)
 na iOS i Androidzie przełącznik **Speaker** włącza głośnik telefonu podczas rozmowy
 z Codexem. Wymaga nowego buildu aplikacji z modułem `CanopySpeakerphone`.
 Rozmowę w wątku można zacząć w trakcie pracy Codexa, jeśli uprawnienia tury
 są zgodne z ustawieniami wątku. Rozłączenie nie przerywa tej pracy.
-Transkrypcje wypowiedzi użytkownika i Codexa pojawiają się w kolejności rozmowy
-poza zwijanymi szczegółami pracy agenta.
+[Oś wątku](timeline-folding.md) zachowuje kolejność transkrypcji i odpowiedzi
+tekstowych agenta. Wypowiedzi pozostają widoczne po zwinięciu szczegółów pracy
+i można do nich przejść z wyników wyszukiwania.
 Aplikacja wygładza zmiany głośności między próbkami WebRTC. Animacja fal
 mikrofonu i odpowiedzi Codexa działa w rytmie odświeżania ekranu. Po włączeniu
 ograniczenia ruchu pozostają etykiety, czas rozmowy i statyczna poświata.

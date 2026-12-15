@@ -1,25 +1,26 @@
 import type { Item, ui } from "@canopy/contracts";
-import { matchesSpeech, voiceDelegation } from "@canopy/client-state/voice-transcript";
+import {
+  isStandaloneMessage,
+  isTurnMessage,
+  matchesSpeech,
+  voiceDelegation,
+} from "@canopy/client-state/voice-transcript";
 
 export type StandaloneMessage = ui.TimelineItem & { item: Item };
 
 export type TimelineRow = ui.Turn | StandaloneMessage;
 
-export function isStandaloneMessage(entry: ui.TimelineItem): entry is StandaloneMessage {
-  const { item } = entry;
-
-  if (entry.turnId || !item || item.parentItemId) return false;
-  const { content } = item;
-
-  return content.case === "agentMessage" || (content.case === "userMessage" && !content.value.clientId);
-}
+export { isStandaloneMessage };
 
 export const timelineRowKey = (row: TimelineRow) =>
   `${row.fromThreadId}:${"item" in row ? `item:${row.item.itemId}` : row.id}`;
 
 /** Keep turn order, interleaving standalone speech by the sequence of its own source thread. */
-export function timelineRows(turns: readonly ui.Turn[], items: readonly ui.TimelineItem[]): readonly TimelineRow[] {
-  if (!items.some(isStandaloneMessage)) return turns;
+export function timelineRows(turns: readonly ui.Turn[], items: readonly ui.TimelineItem[]) {
+  const parents = new Map<string, string>();
+
+  if (!items.some(isStandaloneMessage)) return { rows: turns, parents };
+  const lastMessage = new Map<string, bigint>();
   const bySource = new Map<string, ui.Turn[]>();
   const byId = new Map(turns.map((turn) => [timelineRowKey(turn), turn]));
   const messages = new Map<string, StandaloneMessage[]>();
@@ -44,6 +45,8 @@ export function timelineRows(turns: readonly ui.Turn[], items: readonly ui.Timel
     }
 
     const key = `${fromThreadId}:${turnId}`;
+
+    if (isTurnMessage(entry)) lastMessage.set(key, firstSeq);
 
     if (positions.has(key)) continue;
     const request = voiceDelegation(byId.get(key), entry.item);
@@ -87,19 +90,41 @@ export function timelineRows(turns: readonly ui.Turn[], items: readonly ui.Timel
     rows.push(...speech.slice(messageIndex), ...group.slice(turnIndex));
   }
 
-  return rows;
+  // A turn occupies one virtual cell. Only speech overtaken by a later message
+  // needs to render inside that cell. Keep a trailing conversation independently virtualized.
+  let previous: ui.Turn | undefined;
+
+  const visible = rows.filter((row) => {
+    if (!("item" in row)) {
+      previous = row;
+
+      return true;
+    }
+
+    if (!previous || previous.rewindId || previous.fromThreadId !== row.fromThreadId) return true;
+    const key = timelineRowKey(previous);
+    const end = lastMessage.get(key);
+
+    if (end === undefined || row.firstSeq >= end) return true;
+    parents.set(timelineRowKey(row), key);
+
+    return false;
+  });
+
+  return { rows: visible, parents };
 }
 
 /** The loaded window only; unchanged turns retain their entries when another turn streams. */
 export class TimelineEntries {
   #groups = new Map<string, readonly ui.TimelineItem[]>();
 
-  build(items: readonly ui.TimelineItem[]) {
+  build(items: readonly ui.TimelineItem[], parents: ReadonlyMap<string, string>) {
     const groups = new Map<string, ui.TimelineItem[]>();
 
     for (const item of items) {
-      if (isStandaloneMessage(item)) continue;
-      const key = `${item.fromThreadId}:${item.turnId}`;
+      const key = isStandaloneMessage(item) ? parents.get(timelineRowKey(item)) : `${item.fromThreadId}:${item.turnId}`;
+
+      if (!key) continue;
       const group = groups.get(key);
 
       if (group) group.push(item);
