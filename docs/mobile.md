@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-15, kod źródłowy). W ustawieniach Agent Browser na telefonie
+można włączyć **Show Chrome window** dla nowych sesji na pulpicie workera.
+[Tryby przeglądarki](automation-tools.md#domyślne-ustawienia-sesji) · [Wydania](release.md)
+
 Status (2026-12-15, kod źródłowy). Gdy sparowany telefon nie może połączyć się
 z gatewayem, nadal można otworzyć ustawienia, [sprawdzić trasy i zmienić adres](#zmiana-adresu-gatewaya-na-telefonie).
 Dostępność w nightly, beta i stable zależy od [wydania](release.md).

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AgentTool, RunAgentToolSchema } from "@canopy/contracts";
+import { AgentTool, AgentToolSessionDefaultsSchema, RunAgentToolSchema } from "@canopy/contracts";
 import sharp from "sharp";
 import { AgentTools } from "./index.ts";
 import { agentToolInfo, discoverAgentTool, discoverAgentTools } from "./probe.ts";
@@ -154,8 +154,14 @@ test("CLI-specific operations preserve text literally and use correct desktop/de
       command: request(browser, "open", "https://example.test"),
       args: ["--json", "--headed", "false", "open", "https://example.test"],
     },
-    { command: request(browser, "fill", "@e2", literal), args: ["--json", "fill", "@e2", "--", literal] },
-    { command: request(browser, "type", "#field", literal), args: ["--json", "type", "#field", "--", literal] },
+    {
+      command: request(browser, "fill", "@e2", literal),
+      args: ["--json", "--headed", "false", "fill", "@e2", "--", literal],
+    },
+    {
+      command: request(browser, "type", "#field", literal),
+      args: ["--json", "--headed", "false", "type", "#field", "--", literal],
+    },
     { command: request(desktop, "type", "@s123:e2", literal), args: ["type", "--", "@s123:e2", literal] },
     { command: request(desktop, "fill", "@s123:e2", literal), args: ["set-value", "--", "@s123:e2", literal] },
     { command: request(desktop, "press", "Text Editor", "cmd+a"), args: ["press", "--app=Text Editor", "--", "cmd+a"] },
@@ -317,7 +323,7 @@ test("explicit sessions and selectors map to supported CLI arguments and UI/MCP 
   const readBrowser = create(RunAgentToolSchema, { tool: browser, operation: "snapshot", session });
   const result = await manager.run(readBrowser);
 
-  expect(JSON.parse(result.text).data).toEqual(["--json", "--session", session, "snapshot"]);
+  expect(JSON.parse(result.text).data).toEqual(["--json", "--session", session, "--headed", "true", "snapshot"]);
   expect(manager.localMcpServers([browser], session)[0]?.args).toEqual([
     "--session",
     session,
@@ -452,4 +458,72 @@ test("an operation that expires waiting for the shared CLI is never executed lat
   await first;
 
   expect(f.calls().map((call) => call.event)).toEqual(["start", "end"]);
+});
+
+test("Browser keeps the worker desktop private and only opens a window for a newly opted-in session", async () => {
+  const f = fixture();
+  const env = { ...f.env, DISPLAY: ":42", WAYLAND_DISPLAY: "wayland-fixture", AGENT_BROWSER_HEADED: "1" };
+
+  const manager = new AgentTools({
+    dataDir: f.dir,
+    env,
+    probe: { which: f.which, platform: "linux" },
+    send: () => {},
+    progress: () => {},
+  });
+
+  const preview = (session: string, showWindow: boolean) =>
+    manager.resolvePreviewScope(
+      create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session }),
+      create(AgentToolSessionDefaultsSchema, { browser: { showWindow } }),
+    );
+
+  try {
+    const hidden = await preview("background", false);
+    expect(hidden.env["DISPLAY"]).toBeUndefined();
+    expect(hidden.env["WAYLAND_DISPLAY"]).toBeUndefined();
+    expect(hidden.env["XAUTHORITY"]).toBeUndefined();
+    expect(hidden.env["AGENT_BROWSER_ARGS"]).toContain("--ozone-platform=headless");
+    expect((await preview("background", true)).env["DISPLAY"]).toBe(":42");
+    await hidden.initializeBrowser?.("agent_browser_open", AbortSignal.timeout(2000));
+    expect((await preview("background", true)).env["DISPLAY"]).toBeUndefined();
+    await manager.run(create(RunAgentToolSchema, { tool: browser, operation: "close", session: "background" }));
+    expect((await preview("background", true)).env["DISPLAY"]).toBe(":42");
+    const visible = await preview("foreground", true);
+    expect(visible.env["DISPLAY"]).toBe(":42");
+    expect(visible.env["AGENT_BROWSER_ARGS"]).toBeUndefined();
+    expect(visible.env["AGENT_BROWSER_HEADED"]).toBe("1");
+  } finally {
+    await manager.close();
+  }
+});
+
+test("Chrome is selected only after a successful launch check and the managed runtime remains a fallback", async () => {
+  const f = fixture();
+  const chrome = executable(join(f.dir, "Google", "Chrome", "Application", "chrome.exe"), "");
+  const env = { ...f.env, LOCALAPPDATA: f.dir };
+  const probe = { env, platform: "win32" as const, which: f.which };
+  const discover = () => discoverAgentTool(agentToolSpec(browser), probe);
+  expect((await discover()).browserExecutable).toBe(chrome);
+  executable(
+    f.path(browser),
+    `
+    if (process.argv.includes("doctor") && process.env.AGENT_BROWSER_EXECUTABLE_PATH) {
+      console.log(JSON.stringify({success:false,checks:[{id:"launch.launch",status:"fail",message:"Cannot start"}]}));
+      process.exit(1);
+    }
+    ${f.script(browser)}
+  `,
+  );
+  const fallback = await discover();
+  expect(fallback.ready).toBe(true);
+  expect(fallback.browserExecutable).toBeUndefined();
+
+  const explicit = await discoverAgentTool(agentToolSpec(browser), {
+    ...probe,
+    env: { ...env, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
+  });
+
+  expect(explicit.ready).toBe(false);
+  expect(explicit.detail).toContain("Cannot start");
 });

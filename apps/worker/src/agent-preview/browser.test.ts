@@ -570,7 +570,7 @@ test("disconnected browser previews allow explicit navigation and leave external
     expect(f.currentUrl()).toBe(url);
     expect(f.calls()).toEqual([
       ["stream", "status"],
-      ["open", url, "--headed", "false"],
+      ["open", url],
     ]);
     f.send(JSON.stringify({ type: "frame", seq: 1, data: "AAAA", metadata: { deviceWidth: 8193, deviceHeight: 1 } }));
     await until(() => f.updates.some((update) => update.state === "error"));

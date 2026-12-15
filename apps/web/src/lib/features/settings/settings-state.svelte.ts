@@ -137,12 +137,14 @@ export class SettingsState {
     change: AgentToolSessionDefaults,
     baseline: AgentToolSessionDefaults,
   ): Promise<boolean> {
-    const enablingInput = change.desktop?.allowPhysicalInput === true && baseline.desktop?.allowPhysicalInput !== true;
+    const enablingAccess =
+      (change.desktop?.allowPhysicalInput === true && baseline.desktop?.allowPhysicalInput !== true) ||
+      (change.browser?.showWindow === true && baseline.browser?.showWindow !== true);
 
     const patch = (current: AgentToolSessionDefaults) => patchAgentToolDefaults(current, change, baseline);
 
-    // A conflict can include a revocation. Enabling physical input requires a fresh Save in that case.
-    await this.#writeUser("agentToolDefaults", patch, enablingInput);
+    // A conflict can include a revocation. Opening a window or enabling physical input requires a fresh Save in that case.
+    await this.#writeUser("agentToolDefaults", patch, enablingAccess);
     const saved = this.#server.user.agentToolDefaults ?? create(AgentToolSessionDefaultsSchema);
 
     return equals(AgentToolSessionDefaultsSchema, saved, patch(saved));

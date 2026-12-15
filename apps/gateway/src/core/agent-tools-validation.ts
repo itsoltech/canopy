@@ -1,4 +1,4 @@
-import { AgentTool, type RunAgentTool, type AgentToolInfo, type ui } from "@canopy/contracts";
+import { AgentTool, type RunAgentTool, type AgentToolOutput, type AgentToolInfo, type ui } from "@canopy/contracts";
 import { Schema } from "effect";
 import { Code, ConnectError } from "@connectrpc/connect";
 
@@ -142,4 +142,15 @@ export function validateAgentToolOperation(operation: RunAgentTool): void {
       "device IDs require an explicit Apple, Android, HarmonyOS or Vega platform",
       Code.InvalidArgument,
     );
+}
+
+const MAX_TEXT = 512 * 1024;
+const MAX_IMAGE = 4 * 1024 * 1024;
+
+export function validateAgentToolOutput(operation: string, output: AgentToolOutput): void {
+  if (output.operation !== operation || Buffer.byteLength(output.text) > MAX_TEXT || output.data.byteLength > MAX_IMAGE)
+    throw new ConnectError("automation output is invalid or exceeds the size limit", Code.ResourceExhausted);
+
+  if (output.data.byteLength && (operation !== "screenshot" || output.mimeType !== "image/png"))
+    throw new ConnectError("invalid automation image output", Code.FailedPrecondition);
 }

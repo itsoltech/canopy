@@ -18,7 +18,7 @@ import { agentToolOperationArgs, validateAgentToolCommand } from "./argv.ts";
 import { installAgentTool, prepareAgentToolInstall, type AgentToolInstallInput } from "./install.ts";
 import { agentToolSession } from "./scope.ts";
 import { forgetSessionLogins, sessionMarked } from "./browser-logins.ts";
-import { closeLoginBrowsers, configureBrowserLogins, loginAccess } from "./browser-login-sessions.ts";
+import { closeLoginBrowsers, configureBrowserLogins } from "./browser-login-sessions.ts";
 import { AgentToolDiscoveryCache } from "./cache.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
 import { AgentToolCleanup, closeBrowserSession } from "./cleanup.ts";
@@ -28,8 +28,9 @@ import { DesktopCursors } from "./desktop-cursor.ts";
 import { macSessionReader } from "./mac-session.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import type { DesktopTarget } from "./desktop-window.ts";
+import { BrowserLaunches, configureBrowser } from "./browser-launch.ts";
 import { browserDefaultsInitializer } from "./browser-defaults.ts";
-import { BrowserMcp } from "./browser-mcp.ts";
+import { browserServer } from "./browser-server.ts";
 
 import {
   AgentToolRefused,
@@ -56,6 +57,8 @@ export class AgentTools {
   readonly #cleanup = new AgentToolCleanup(() => this.#probeOptions());
   #last: ReportInit | undefined;
   #installRevision = 0;
+  #browserExecutable: string | undefined;
+  readonly #browsers = new BrowserLaunches(() => this.#probeOptions());
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
@@ -95,6 +98,8 @@ export class AgentTools {
 
     // A concurrent install can finish while another tool is still being probed.
     if (revision !== this.#installRevision) return this.report();
+
+    this.#browserExecutable = found.find((item) => item.spec.tool === AgentTool.BROWSER)?.browserExecutable;
 
     const report: ReportInit = {
       tools: found.map((item) => agentToolInfo(item, this.#status.get(item.spec.tool))),
@@ -179,9 +184,6 @@ export class AgentTools {
           env,
         );
 
-        const readSecret = this.#options.readManualSecret;
-        const logins = threadId ? loginAccess(this.#options.projectLogins, threadId) : undefined;
-
         return command
           ? [
               {
@@ -197,29 +199,18 @@ export class AgentTools {
                 command,
                 args,
                 ...(session && { scope: { tool, session, ...(defaults && { defaults }) } }),
-                ...(session &&
+                ...(threadId &&
                   tool === AgentTool.BROWSER &&
-                  threadId && {
-                    prepare: browserDefaultsInitializer(path, env, session, defaults?.browser),
-                    configure: (nativeEnv: ToolEnv) => ({
-                      prepare: browserDefaultsInitializer(path, nativeEnv, session, defaults?.browser),
-                      managed: new BrowserMcp(
-                        path,
-                        nativeEnv,
-                        session,
-                        readSecret && ((id) => readSecret(threadId, id)),
-                        logins,
-                        allowSecrets,
-                      ),
-                    }),
-                  }),
-                ...(session &&
-                  tool !== AgentTool.DESKTOP && {
-                    env:
-                      tool === AgentTool.BROWSER
-                        ? { AGENT_BROWSER_SESSION: session }
-                        : { AGENT_DEVICE_SESSION: session },
-                  }),
+                  browserServer(
+                    this.#options,
+                    path,
+                    env,
+                    threadId,
+                    this.#browsers.resolve(session, this.#browserExecutable, defaults?.browser?.showWindow),
+                    defaults?.browser,
+                    allowSecrets,
+                  )),
+                ...(session && tool === AgentTool.DEVICE && { env: { AGENT_DEVICE_SESSION: session } }),
               },
             ]
           : [];
@@ -328,6 +319,7 @@ export class AgentTools {
 
         // A browser that held login values must be confirmed closed before its masking state goes.
         if (sessionMarked(session)) await closeBrowserSession(this.#probeOptions(), session);
+        this.#browsers.release(session);
         forgetSessionLogins(session);
         await this.#devices.release(threadId);
       }
@@ -366,9 +358,22 @@ export class AgentTools {
           AbortSignal.timeout(5_000),
         );
 
+      const launch =
+        command.tool === AgentTool.BROWSER
+          ? this.#browsers.resolve(
+              agentToolSession(command.session),
+              found.browserExecutable,
+              command.showBrowserWindow,
+            )
+          : undefined;
+
       const run = () =>
-        runAgentToolOperation(command, found.path, this.#probeOptions().env ?? process.env, () =>
-          this.#lifecycle.assertOpen(command.session),
+        runAgentToolOperation(
+          command,
+          found.path,
+          this.#probeOptions().env ?? process.env,
+          () => this.#lifecycle.assertOpen(command.session),
+          launch,
         );
 
       return command.tool === AgentTool.DEVICE
@@ -434,8 +439,15 @@ export class AgentTools {
     const source = this.#probeOptions().env ?? process.env;
     const { secrets } = installEnv(source);
 
-    const env = toolEnvironment(source);
+    const env: NodeJS.ProcessEnv = toolEnvironment(source);
     const session = agentToolSession(scope.session);
+
+    const launch =
+      scope.tool === AgentTool.BROWSER
+        ? this.#browsers.resolve(session, found.browserExecutable, defaults?.browser?.showWindow)
+        : undefined;
+
+    if (launch) configureBrowser(env, launch);
 
     return {
       ...(scope.tool === AgentTool.DESKTOP && {
@@ -457,8 +469,8 @@ export class AgentTools {
       }),
       useDevice: <T>(signal: AbortSignal, work: () => Promise<T>) =>
         this.#devices.use(scope, signal, work, defaults?.device),
-      ...(scope.tool === AgentTool.BROWSER && {
-        initializeBrowser: browserDefaultsInitializer(found.path, env, session, defaults?.browser),
+      ...(launch && {
+        initializeBrowser: browserDefaultsInitializer(found.path, env, session, defaults?.browser, launch),
       }),
       executable: found.path,
       env,

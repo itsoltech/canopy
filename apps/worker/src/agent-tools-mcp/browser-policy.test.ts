@@ -51,6 +51,10 @@ test("browser MCP rejects foreign sessions and headed overrides before authorizi
     { extraArgs: ["--namespace", "demo"] },
     { extraArgs: ["--namespace=demo"] },
     { extraArgs: ["--headed"] },
+    { extraArgs: ["--args", "--ozone-platform=x11"] },
+    { extraArgs: ["--profile=Default"] },
+    { extraArgs: ["--config", "override.json"] },
+    { extraArgs: ["--executable-path", "another-browser"] },
     { extraArgs: ["--headed=true"] },
     { extraArgs: "--headed" },
     { all: true },
@@ -126,7 +130,8 @@ test("browser MCP catalog and SDK calls share the pinned session and explicit he
       const result = toolReply.parse(await client.callTool(call));
       const actual = forwarded.parse(JSON.parse(result.content[0]!.text));
       expect(actual.arguments).toEqual(expected[index]!);
-      expect(JSON.parse(f.authorized[index]!)).toEqual(actual.arguments);
+      const { headed: _headed, ...input } = call.arguments;
+      expect(JSON.parse(f.authorized[index]!)).toEqual({ ...input, session });
     }
 
     expect(

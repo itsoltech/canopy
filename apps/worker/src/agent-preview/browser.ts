@@ -348,7 +348,7 @@ class BrowserPreview implements PreviewBackend {
 
       if (url !== "about:blank" && !["http:", "https:"].includes(new URL(url).protocol))
         throw new Error("Choose an HTTP or HTTPS preview URL");
-      await runtime.command(["open", url, "--headed", "false"]);
+      await runtime.command(["open", url]);
     } else if (input.kind === "tab") {
       const tabId = z.string().min(1).max(128).parse(input.text);
       const target = this.#metadata.targets?.find((entry) => entry.id === tabId);

@@ -57,7 +57,7 @@ test("authorized browser calls initialize once and preserve session choices acro
       "--session",
       f.spec.threadId,
       "--headed",
-      "false",
+      "true",
       "--color-scheme",
       "dark",
       "set",
@@ -104,7 +104,7 @@ test("Preview waits passively and applies browser defaults before explicit navig
     await runtime.command(["session", "info"]);
     expect(f.state().launched).toBe(false);
     expect(f.events().filter((event) => event.args?.includes("viewport"))).toHaveLength(0);
-    await runtime.command(["open", "https://example.test", "--headed", "false"]);
+    await runtime.command(["open", "https://example.test"]);
     expect(f.state()).toEqual({ launched: true, width: 1440, height: 900 });
     const cli = f.events().filter((event) => event.kind === "cli");
     expect(cli.findIndex((event) => event.args?.includes("viewport"))).toBeLessThan(

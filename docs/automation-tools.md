@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-15, kod źródłowy). Agent Browser preferuje zainstalowany Chrome.
+Domyślnie działa w tle. Właściciel może [włączyć okno Chrome](#domyślne-ustawienia-sesji)
+na pulpicie workera. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Agent Browser, Agent Desktop i Agent Device
 zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi)
 tylko na workerach, na których są włączone.
@@ -114,7 +118,7 @@ trzy narzędzia mają stałą belkę zamknięcia i możliwość ukrycia kontrole
 Aktualizacja (2026-11-25): mobilny Preview ma lokalny zoom dwoma palcami i tryb
 Inspect preview do przeglądania obrazu jednym palcem. Dolny pasek grupuje źródło,
 nawigację oraz otwierane na żądanie pola adresu i tekstu.
-Browser MCP pozostaje w sesji wątku i działa headless;
+Browser MCP pozostaje w sesji wątku i domyślnie działa w tle.
 Browser, Desktop i Device mają wspólną kontrolę sesji wątku przed autoryzacją,
 obejmującą także sesje w krokach batch. Desktop nie udostępnia tworzenia obcej
 sesji, globalnego GC sesji ani wykonania na gościu sandbox poza zakresem Preview.
@@ -185,6 +189,13 @@ ani nie rozpoczynają instalacji.
   autoryzowanym użyciem przeglądarki. Odczyt katalogu MCP i bierne Preview nie otwierają
   przeglądarki. Istniejąca sesja zachowuje wymiary i wygląd, także po odtworzeniu bridge’a
   lub restarcie workera; ręczna zmiana w Preview i późniejsze wybory agenta pozostają.
+  **Show Chrome window** jest domyślnie wyłączone. Włączenie pozwala pokazać
+  przeglądarkę na pulpicie workera z sesją graficzną. Okno może przejąć fokus
+  i pokazać treść stron osobom przy komputerze. Ustawienie dotyczy nowych sesji.
+  Przy pierwszym aktywnym użyciu worker zapamiętuje tryb i wybraną przeglądarkę
+  do zamknięcia sesji lub zwolnienia zasobów wątku. Samo otwarcie Preview
+  nie utrwala wyboru. Po zmianie ustawień najprościej zacząć nowy wątek.
+  Zamknięcie bieżącej sesji przeglądarki usuwa jej karty.
 - **Desktop:** domyślna aplikacja dla wywołań, które obsługują argument `app`
   i nie wskazują jawnie aplikacji, okna ani referencji elementu. Preview używa jej
   jako początkowego filtra celu, zachowując jawny wybór okna. Rozmiar pochodzi
@@ -287,7 +298,11 @@ Gotowość jest raportowana przez `agent-tools` na podstawie rzeczywistego stanu
 runtime'u:
 
 - `agent-browser doctor --offline --json` musi potwierdzić udane uruchomienie
-  przeglądarki;
+  przeglądarki. Na Linuksie, macOS i Windows worker najpierw sprawdza Chrome
+  Stable w standardowym miejscu instalacji. Jeśli go brakuje lub próba się nie
+  powiedzie, korzysta z wyboru CLI, w tym z Chrome for Testing. Jawna ścieżka
+  `AGENT_BROWSER_EXECUTABLE_PATH` lub własny plik konfiguracji mają pierwszeństwo.
+  Test CLI działa w trybie headless i nie sprawdza dostępu do pulpitu;
 - `agent-desktop status` musi potwierdzić właściwy system, sesję graficzną
   i Accessibility. Na macOS musi także potwierdzić Screen Recording (albo stan
   `not_required`); na Linuksie i Windows pole może mieć stan `unknown`, ponieważ
@@ -616,11 +631,25 @@ więc klucze modelu i klucze proxy nie są przekazywane do `agent-browser`,
 modelu.
 
 Browser MCP jest przypięty do sesji wyprowadzonej z id wątku. Bridge odrzuca
-nadpisanie `session`, `namespace` lub headed przez agenta, a do każdego
-wywołania, które może uruchomić przeglądarkę, dodaje jawne `--headed false`;
-`open` i `doctor` używają odpowiednio `headed: false`. Dzięki temu lokalna
-konfiguracja `agent-browser` nie otwiera zwykłego okna na pulpicie użytkownika,
-a aktywność agenta pozostaje widoczna w Preview tego samego wątku.
+nadpisanie sesji, trybu okna, profilu i parametrów uruchomienia przez agenta.
+Po autoryzacji worker ustawia `headed` dla `open` i `doctor`, a dla pozostałych
+wywołań dodaje `--headed` z wybraną wartością. Tego samego trybu używają
+Preview, logowanie i operacje jednorazowe. Canopy nie otwiera osobistego
+profilu Chrome w celu przeniesienia logowania.
+
+Na Linuksie w tle domyślnie działa pełny Chrome na prywatnym ekranie Ozone.
+Proces nie dostaje adresu serwera X11 ani Wayland. Bez sesji graficznej
+worker używa tego ekranu również po włączeniu **Show Chrome window**.
+Własna konfiguracja CLI, ograniczenia domen lub własny wybór platformy
+graficznej mogą wyłączyć ekran wirtualny. Wtedy oraz na macOS i Windows
+tryb w tle używa Chrome headless. Dla pełnego Chrome worker zachowuje
+godzinny limit bezczynności, o ile środowisko nie określa innego.
+
+Strona nadal może rozpoznać automatyzację i wymagać potwierdzenia przez
+człowieka. Opis `agent_browser_open` zaleca agentowi pozostawienie karty
+otwartej i poproszenie właściciela o weryfikację w interaktywnym Browser
+Preview. Po potwierdzeniu agent odczytuje bieżący stan tej samej karty.
+
 Agent Browser wysyła zdarzenia myszy bezpośrednio do strony w sesji wątku,
 która ma własne karty i stan logowania. Kliknięcie elementu przez agenta
 z użyciem selektora lub referencji zachowuje fokus i położenie wskaźnika
@@ -843,7 +872,7 @@ pozwala przejąć cudzego celu.
 Samo otwarcie Browser Preview nie uruchamia przeglądarki ani nie nawiguje.
 Bez działającej przeglądarki sesji podgląd czeka na agenta; użytkownik może ją
 uruchomić jawną nawigacją przez pole adresu interaktywnego panelu. Ta nawigacja
-oraz jednorazowe `RunAgentTool.open` także uruchamiają Browser headless.
+oraz jednorazowe `RunAgentTool.open` korzystają z trybu sesji wątku.
 
 Desktop Preview traktuje nieprawidłową geometrię z `list-windows`, w tym zerową
 szerokość lub wysokość, jako brak współrzędnych danego okna. Zrzuty nadal są

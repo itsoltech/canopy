@@ -3,6 +3,7 @@ import { Match } from "effect";
 import { AgentTool } from "@canopy/contracts";
 import { ProcessTimeoutError, runProcess } from "@canopy/process-governor";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
+import { systemChrome } from "./browser-launch.ts";
 import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
 import type { AgentToolSpec } from "./specs.ts";
 import { agentToolScopeArgs, type AgentToolScope } from "./scope.ts";
@@ -10,6 +11,7 @@ import { agentToolScopeArgs, type AgentToolScope } from "./scope.ts";
 export interface ToolReadiness {
   readonly ready: boolean;
   readonly detail: string;
+  readonly browserExecutable?: string;
   readonly needsMacDesktopPermissions?: boolean;
   readonly needsDevice?: boolean;
 }
@@ -150,6 +152,32 @@ export async function preflightAgentTool(
   sourceEnv: ToolEnv,
   platform: NodeJS.Platform,
   scope: AgentToolScope = {},
+  signal?: AbortSignal,
+): Promise<ToolReadiness> {
+  const chrome = spec.tool === AgentTool.BROWSER && systemChrome(sourceEnv, platform);
+
+  if (chrome) {
+    const preferred = await checkRuntime(
+      spec,
+      path,
+      { ...sourceEnv, AGENT_BROWSER_EXECUTABLE_PATH: chrome },
+      platform,
+      scope,
+      signal,
+    );
+
+    if (preferred.ready) return { ...preferred, browserExecutable: chrome };
+  }
+
+  return checkRuntime(spec, path, sourceEnv, platform, scope, signal);
+}
+
+async function checkRuntime(
+  spec: AgentToolSpec,
+  path: string,
+  sourceEnv: ToolEnv,
+  platform: NodeJS.Platform,
+  scope: AgentToolScope,
   signal?: AbortSignal,
 ): Promise<ToolReadiness> {
   const args =
