@@ -1,5 +1,11 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-15, kod źródłowy). Wątki na workerach jednego gatewaya mogą
+[przekazywać pliki](#pliki-między-wątkami) przez `send_message` z limitami
+załączników ustawionymi przez właściciela. Agent może też
+pobrać cały tekst długiej wiadomości stronami w `read_thread`.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Worker czeka na publikację początku tury Codexa przed przekazaniem wywołań szyny przez narzędzia dynamiczne i lokalny MCP. [Adapter Codexa](codex-adapter.md) potrafi odtworzyć brakujący początek po potwierdzeniu wejścia. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). `start_thread.pool_id` pozwala zlecić [etap planu na tymczasowym workerze](#etap-planu-na-tymczasowym-workerze). Właściciel określa dostęp agentów, źródło projektu, gałęzie SSH i limity kosztów w polityce puli. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
@@ -263,7 +269,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `list_agents` | ✓ | ✓ | dostępne projekty, workspace’y i workery oraz instancje dostawców z modelami i wysiłkami; opcjonalne filtry `project` i `worker` |
 | `spawn_thread` | ✓ | | subagent = nowy wątek boczny: `title`, `prompt`, `role?`, `instructions?`, `provider?`, `model?`, `effort?`, `fork?`, `notify?`, `interactions?` (`parent` domyślnie, `human`), `workspace_mode?` i `base_ref?`; zwraca od razu `thread_id`, `turn_id` i ustawienia dziecka (`provider`, `model`, `effort`, `permission_mode`) |
 | `start_thread` | ✓ | | samodzielny wątek z pierwszą turą w wybranym projekcie i na wybranym workerze. [Argumenty i raport](#uruchamianie-samodzielnych-wątków) |
-| `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?` |
+| `send_message` | ✓ | ✓ | wiadomość do wątku z drzewa albo dowolnego wątku właściciela: `delivery` `queue`/`steer`, `notify?`, [`files?`](#pliki-między-wątkami) |
 | `message_delegating_bot` | tylko w wątku bota | tylko w wątku bota | Wiadomość do bota, który uruchomił wątek, z opcjonalnymi `attachment_paths` w tej samej instancji gatewaya. Automatyczny wynik obserwowanej tury przesyła tekst. |
 | `wait_threads` | ✓ | ✓ | czekanie na wątki (`any`/`all`, ≤ 300 s, ponawialne); zwraca status i wynik ostatniej tury każdego, wcześniej także pytania lub skierowane do wywołującego wiadomości (`messages`) |
 | `read_provider_history` | ✓ | ✓ | Własny wątek do punktu przełączenia. Filtry `query`, `turn_id`, `item_id`, limit tekstu `max_text_bytes` i stronicowanie przez `next_cursor`. Wyszukiwanie przegląda ograniczoną liczbę wpisów na stronę. Pusta strona z kursorem oznacza, że wyszukiwanie można kontynuować. Każdy odczyt ponownie sprawdza widoczność po cofnięciu. Oczekujące raporty i wiadomości pozostają w kolejce. |
@@ -722,6 +728,43 @@ Agent może napisać do **dowolnego wątku tego samego właściciela**, jak czł
 
 Na żywo: `tests/integration/platform-subagents.live.test.ts` — Codex (`gpt-6.1-sol`) i Claude na prośbę „użyj subagenta” wołają `spawn_thread`, dziecko jest wątkiem bocznym widocznym w UI API, jego wynik wraca do rodzica; brak natywnych narzędzi subagentów.
 
+#### Pliki między wątkami
+
+Agent zapisuje wynik w swoim katalogu roboczym i podaje ścieżki w kolejności
+odbioru. Tak wygląda wywołanie `send_message` z patchem i raportem.
+
+```json
+{
+  "thread_id": "018ef040-c102-7429-9602-836ffaeecc47",
+  "prompt": "Apply the patch and verify the results against the report.",
+  "files": ["changes.patch", "results.json"]
+}
+```
+
+Pliki mogą trafić na innego workera tego samego gatewaya. Gateway sprawdza
+właściciela i zakres rozmowy przed eksportem oraz przy zapisie. Wysyłka do bota
+lub do wątku na innym gatewayu kończy się odmową całej wiadomości.
+Bot zlecający ma własną ścieżkę `message_delegating_bot.attachment_paths`.
+
+Worker eksportuje tylko wskazane zwykłe pliki z katalogu roboczego wątku.
+Przy każdym wysłaniu gateway odczytuje [limity załączników właściciela](ui-api.md#załączniki).
+Domyślnie można wysłać 10 plików po maksymalnie 40 MiB, łącznie do 100 MiB
+na wiadomość. Suma obejmuje rozmiary po normalizacji. Pliki nie zużywają
+budżetu publikacji obrazów i filmów w turze. Starszy worker nadawcy
+[obsługuje eksport do 20 MiB na plik](protocol.md#trwałe-odpowiedzi-obrazami).
+
+Gateway sprawdza SHA-256 i stosuje zasady zwykłych załączników, w tym odrzucanie programów
+i normalizację zdjęć. W jednej transakcji zapisuje komplet załączników,
+powiązanie z turą lub steerem i wynik z `attachment_count`. Ponowienie tego
+samego wywołania zwraca zapisany wynik. Worker odbiorcy pobiera pliki przed
+przekazaniem wiadomości dostawcy. W tekście agent dostaje ścieżki na swojej
+maszynie. Treść patcha nie zajmuje miejsca w wiadomości.
+
+Tylko worker może dostarczyć wiadomość z plikami. Odczyt tekstu przez
+`get_thread`, `read_thread` lub `wait_threads` oraz raport o identycznej treści
+nie wycofują takiej wiadomości. Gdy steer nie wejdzie do tury, załączniki
+przechodzą z wiadomością do kolejki.
+
 ### Asynchroniczność
 
 Podczas [pauzy po odmowie dostawcy](execution.md#pauza-po-odrzuceniu-prośby)
@@ -730,16 +773,16 @@ przed wznowieniem. Raport dołączony do nowej wiadomości właściciela nie uru
 dodatkowej tury.
 
 - `send_message` bez `delivery`: do rodzica/przodka lub potomka z trwającą turą — steer; do bezczynnego celu, rodzeństwa lub innego drzewa — kolejka. Jawne `delivery: "queue"` zachowuje kolejkę; jawne `"steer"` próbuje wejść do aktywnej tury niezależnie od relacji. Odmowa albo koniec tury zachowuje istniejący fallback kolejki. Doprecyzowanie nie jest tracone, jeśli nie zdąży wejść do tury.
-- Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).
+- Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość bez plików wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).
 - Raport zakończenia także pozostaje `pending`, gdy rodzic ma aktywne oczekiwanie na ten wątek. Oczekiwanie odbiera go przez podsumowanie; po wygaśnięciu lub przerwaniu oczekiwania zwykłe dostarczenie wznawia `sweep`.
 - `spawn_thread` i `send_message` nie blokują. Wynik przychodzi jako **powiadomienie** (`notify`, domyślnie włączone): po zakończeniu wskazanej tury docelowej gateway wstrzykuje raport do trwającej tury wywołującego jako steer platformy z oznaczeniem nadawcy (wątku docelowego). Korzysta ze ścieżki `SteerTurn` i fallbacku notatek platformy opisanej w [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania). Bez trwającej tury albo gdy steer nie wejdzie (odmowa dostawcy, tura skończyła się wcześniej), powstaje tura `trigger = agent_bus`. Raport zawiera status i ostatnią wiadomość **tej tury docelowej**, a nie późniejszej tury tego wątku. Przeskoki pozostają takie same: `hops` wywołania + 1 (zarówno steer, jak i jego fallback).
-- `wait_threads` jest dla orkiestracji synchronicznej i jest **ograniczone w czasie oraz ponawialne**. Claude SDK ma twardy limit czasu wywołania narzędzia MCP, a limit narzędzi dynamicznych Codexa nie jest udokumentowany. Zwraca wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`; `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa dla każdego oczekiwanego wątku drzewa, również rodzeństwa.
+- `wait_threads` jest dla orkiestracji synchronicznej i jest **ograniczone w czasie oraz ponawialne**. Claude SDK ma twardy limit czasu wywołania narzędzia MCP, a limit narzędzi dynamicznych Codexa nie jest udokumentowany. Zwraca wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość tekstową bez plików. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`; `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa dla każdego oczekiwanego wątku drzewa, również rodzeństwa.
 
 #### Kiedy wynik został już odebrany
 
 Zapis pomyślnego wywołania odczytu zużywa niedostarczone powiadomienia **tego samego wywołującego i dokładnie odczytanej tury docelowej**. Samo sprawdzenie aktywnego wątku nie wystarcza. Stany końcowe to `completed`, `interrupted`, `failed`, `cancelled`.
 
-1. `get_thread`: zwrócone `last_turn.turn_id` wskazuje zakończoną turę, a `last_message` zawiera jej wynik (skrót do 4000 znaków; pusty tekst, gdy tura nie miała wiadomości). Nowa tura w toku nie zmienia przypisania wyniku do `last_turn`. Status powiadomienia: `consumed_by_read`.
+1. `get_thread`: zwrócone `last_turn.turn_id` wskazuje zakończoną turę, a `last_message` zawiera jej wynik (skrót do 4000 znaków; pusty tekst, gdy tura nie miała wiadomości). Przy skróceniu wyniku agent przekazuje `last_message_cursor` do `read_thread` jako `message_cursor` z tym samym `thread_id`. Nowa tura w toku nie zmienia przypisania wyniku do `last_turn`. Status powiadomienia: `consumed_by_read`.
 2. `wait_threads`: ta sama reguła dla każdego faktycznie zwróconego podsumowania, także przy `any`, timeout lub `done: false`. Nie zużywa raportu aktywnej tury tylko dlatego, że wątek czeka na rodzica. Status: `consumed_by_wait`.
 3. `read_thread`, oba widoki (`messages`, `items`): zwrócona strona musi zawierać ostatni item `agent_message` zakończonej tury docelowej, czyli jej wynik lub jego skrót. Strona ze starszą wiadomością, samymi narzędziami, z zakresem `after_seq` za wynikiem lub pustym zakresem nie wystarcza. Tury bez wiadomości można odebrać przez podsumowanie. Status: `consumed_by_read`.
 4. `interrupt_thread` i `close_thread`: zanim gateway przerwie cel, wygasza oczekujące raporty wywołującego o tym celu jako `superseded`, także gdy cel jeszcze działa. `list_threads` ani odczyt przez UI nie zużywa raportów.
@@ -1093,3 +1136,39 @@ Ustalone (2026-11-01):
 Otwarte:
 
 1. Domyślne wartości limitów (patrz sekcja 6).
+
+## 11. Pełny tekst długich wiadomości w `read_thread`
+
+Status (2026-12-15, kod źródłowy). Agent może ponownie odczytać wiadomości użytkownika
+i własne odpowiedzi przez `read_thread({})` lub z identyfikatorem swojego wątku.
+We własnym wątku działa tylko widok `messages`. Widok `items` i pozostałe ograniczenia
+adresowania własnego wątku pozostają bez zmian. Do odczytu innego wątku właściciela
+potrzebny jest jego `thread_id`, razem z sufiksem komputera, jeśli występuje.
+
+1. Zwykła strona zawiera podglądy do 8000 jednostek UTF-16 na pole tekstowe.
+   Łączny budżet wpisów w `entries` to 64 KiB. Kolejną stronę pobiera się przez
+   `after_seq` równe zwróconemu `nextSeq`, aż do pustej strony. Numery przekraczające
+   zakres bezpiecznych liczb całkowitych JavaScript są tekstem dziesiętnym.
+   Należy je przekazać bez konwersji na liczbę. Jeśli metadane
+   pojedynczego wpisu nie mieszczą się na stronie, gateway oznacza go
+   `metadata_omitted` i zachowuje podgląd tekstu wiadomości.
+2. Jeśli `userMessage.text` lub `agentMessage.text` jest skrócony, wpis zawiera
+   `truncated: true`, `message_cursor` i instrukcję `read_more`. Kursor wskazuje
+   **początek** pełnego tekstu. Z podsumowania wątku można też użyć
+   `last_message_cursor`, gdy `last_message` przekracza limit podglądu 4000 jednostek.
+3. Wywołaj `read_thread({thread_id, message_cursor})`. Dla własnego wątku możesz
+   pominąć `thread_id`. Pomiń `view`, `limit` i `after_seq`. Każdy wynik zawiera
+   `text` (do 8192 bajtów UTF-8, bez rozcinania punktów kodowych) oraz `next_cursor`.
+   Przekazuj `next_cursor` jako `message_cursor` aż do wartości `null`. Połącz pola
+   `text` bez podglądu, separatorów i usuwania białych znaków.
+
+Kursor wskazuje konkretną wersję wpisu również po restarcie gatewaya. Gateway ponownie
+sprawdza uprawnienia i widoczność tury przy każdym odczycie strony tekstu, także przy
+ponowieniu tego samego `call_id`. Po zmianie wpisu w trakcie generowania pobierz
+świeży podgląd i zacznij od nowego kursora. Cofnięcie tury ukrywa jej wiadomości.
+Dla połączonego komputera odczyt wykonuje gateway wątku, który musi obsługiwać kursory.
+Odczyt własnego wątku i pobieranie stron tekstu nie zużywają wiadomości ani raportów.
+Zwykły odczyt innego wątku uwzględnia tylko wpisy zwrócone na danej stronie.
+Na pełne wiadomości oczekujące w `messages` gateway przeznacza osobno 640 KiB.
+Jeśli część się nie zmieściła, `messages_pending` podaje ich liczbę. Pozostają
+w kolejce i można je odebrać przez ponowny odczyt tego samego zakresu.

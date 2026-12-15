@@ -411,24 +411,38 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
         item: {
           itemId: "early",
           status: ItemStatus.COMPLETED,
-          content: { case: "agentMessage", value: { text: "working" } },
+          content: { case: "agentMessage", value: { text: "\u0001".repeat(8001) } },
         },
       },
     });
     gw.worker.handlers.set("steerTurn", (_value, reply) => reply(true));
 
     try {
-      gw.worker.finish(pair.childId, pair.childTurn, "final result");
-      await eventually(
+      const final = "界".repeat(8001);
+      gw.worker.finish(pair.childId, pair.childTurn, final);
+
+      const [steer] = await eventually(
         () => steers(pair.callId),
         (rows) => rows[0]?.status === "accepted",
       );
 
-      const page = json(
-        await call(pair.parentId, pair.parentTurn, "read_thread", { thread_id: pair.childId, limit: 1 }),
-      );
+      expect(steer?.status).toBe("accepted");
+
+      // The escaped preview and final message do not fit in the same page.
+      const page = json(await call(pair.parentId, pair.parentTurn, "read_thread", { thread_id: pair.childId }));
 
       expect(page.entries).toHaveLength(1);
+      expect((await notification(pair.callId)).notify_status).toBe("steering");
+      const own = json(await call(pair.childId, pair.childTurn, "read_thread", { after_seq: page.nextSeq }));
+
+      const first = json(
+        await call(pair.parentId, pair.parentTurn, "read_thread", {
+          thread_id: pair.childId,
+          message_cursor: own.entries[0].message_cursor,
+        }),
+      );
+
+      expect(first.text).toBe(final.slice(0, 2730));
       expect((await notification(pair.callId)).notify_status).toBe("steering");
       json(
         await call(pair.parentId, pair.parentTurn, "read_thread", {

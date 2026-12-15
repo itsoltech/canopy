@@ -34,6 +34,7 @@ import type { GatewayCore } from "./core.ts";
 import type { WorktreeHost } from "../worktrees/index.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { publishThreadVisual } from "./visual-publication.ts";
+import { transferMessageFiles } from "./thread-file-transfer.ts";
 import { publishThreadMedia } from "./image-publication.ts";
 import { publishThreadPluginProposal } from "./thread-plugin-proposal.ts";
 import { importImageReply } from "./image-markdown.ts";
@@ -170,6 +171,8 @@ export function createCoreBus(core: GatewayCore): AgentBus {
       return result;
     },
     requestSecret: (source, args, connection) => core.secrets.request(source, args, connection),
+    transferMessageFiles: (source, caller, paths, hash, commit) =>
+      transferMessageFiles(core, source, caller, paths, hash, commit),
     publishMedia: (source, caller, request) => publishThreadMedia(core, source, caller, request),
     proposePlugin: (source, caller, args, connection) =>
       publishThreadPluginProposal(core, source, caller, args, connection),

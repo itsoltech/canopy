@@ -13,13 +13,14 @@ export interface AttachmentLimits {
   readonly maxFiles: number;
 }
 
+export const MAX_ATTACHMENT_COUNT = 100;
 export const MAX_ATTACHMENT_FILE_MIB = 40;
 export const MAX_ATTACHMENT_FILE_BYTES = MAX_ATTACHMENT_FILE_MIB * 1024 ** 2;
 
 // Leave room for protobuf fields surrounding the file bytes.
 export const MAX_ATTACHMENT_RPC_BYTES = MAX_ATTACHMENT_FILE_BYTES + 2 * 1024 ** 2;
 
-/** Larger uploads by the owner do not implicitly increase agent and connector transfer budgets. */
+/** Media publications and connector tools have separate defaults from thread messages. */
 export const DEFAULT_PUBLICATION_LIMITS: AttachmentLimits = {
   maxFileBytes: 20 * 1024 ** 2,
   maxMessageBytes: 50 * 1024 ** 2,
@@ -113,7 +114,11 @@ export interface NotedAttachment {
  * (turn-origin.ts, "Full text the agent received"). The agent decides what to do with the files. `numbered`: the
  * user placed files in the text; each line says "Attachment N", the number of its "[Attachment N: name]" marker.
  */
-export function attachmentsNote(attachments: readonly NotedAttachment[], numbered = false): string {
+export function attachmentsNote(
+  attachments: readonly NotedAttachment[],
+  numbered = false,
+  sender: "user" | "agent" = "user",
+): string {
   const count = attachments.length === 1 ? "a file" : `${attachments.length} files`;
   const images = attachments.some((a) => a.kind === "image");
   const video = attachments.some((a) => a.kind === "video");
@@ -141,7 +146,7 @@ export function attachmentsNote(attachments: readonly NotedAttachment[], numbere
   });
 
   return [
-    `[canopy] The user attached ${count} to this message, saved on this machine.${numbered ? " Each [Attachment N: name] in the message marks where the user put that file." : ""} Read ${attachments.length === 1 ? "it" : "them"} as needed.${tools.length ? ` If available, use ${tools.join(", ")}.` : ""}`,
+    `[canopy] The ${sender} attached ${count} to this message, saved on this machine.${numbered ? " Each [Attachment N: name] in the message marks where the user put that file." : ""} Read ${attachments.length === 1 ? "it" : "them"} as needed.${tools.length ? ` If available, use ${tools.join(", ")}.` : ""}`,
     ...lines,
     ...(attachments.some((a) => /github-pr-\d+-[a-f0-9]{12}\.md$/.test(a.path))
       ? [

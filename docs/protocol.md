@@ -773,6 +773,22 @@ Obsługiwane wejście i ograniczenia backendów: [automation-tools.md](automatio
 
 ### Trwałe odpowiedzi obrazami
 
+Status (2026-12-15, kod źródłowy). [Pliki między wątkami](agent-bus.md#pliki-między-wątkami)
+korzystają z eksportu z katalogu roboczego. Worker z `thread_file_export_v1`
+obsługuje pełny limit pliku właściciela w `ExportThreadImage`. Dla workera,
+który ogłasza tylko `thread_image_replies_v1`, gateway ogranicza żądanie
+do 20 MiB na plik. Format komend i wersja `WORKER_LINK_PROTOCOL` pozostają
+bez zmian. Dostępność według [release.md](release.md).
+
+Dla `send_message.files` gateway stosuje limity liczby plików, rozmiaru pliku
+i rozmiaru wiadomości właściciela. Rezerwacja na 300 s zajmuje jedno miejsce
+transferu i obejmuje jeden plik naraz. Eksport pojedynczego pliku trwa do 60 s.
+Przy wielu plikach gateway odkłada je kolejno w prywatnym pliku tymczasowym.
+W jednej transakcji zwalnia rezerwację, zapisuje wynik i wiąże wszystkie
+załączniki z turą odbiorcy. Pliki nie wchodzą do limitów publikacji mediów
+na turę. Worker odbiorcy pobiera je przez
+`FetchBlob` dla `StartTurn` albo `SteerTurn`.
+
 Aktualizacja (2026-11-28): `message_delegating_bot` używa tego samego
 ograniczonego eksportu bajtów dla jawnie wybranych plików z workspace’u. Gateway
 nie dopuszcza dodatkowych katalogów i wiąże pliki z kolejką bota w tej samej
@@ -789,8 +805,9 @@ Addytywna capability `thread_image_replies_v1` dopuszcza nietrwałe
 zamrożone `update/v1` nie zmienia się. Starszy worker dostaje jawną odmowę
 „Update this computer to show images in Canopy.”, bez wysłania nieznanej komendy.
 
-Gateway sprawdza ownera, przypięcie workera i aktywną turę. Rezerwuje budżet
-przed alokacją: 1 transfer na wątek, 2 na worker, 100 plików / 200 MiB na turę.
+Gateway sprawdza właściciela, przypięcie workera i aktywną turę. Dopuszcza
+1 transfer na wątek i 2 na workera. Przy publikacji mediów rezerwuje budżet
+przed alokacją. W turze można opublikować do 100 plików o łącznym rozmiarze 200 MiB.
 Wywołanie obejmuje 1–10 obrazów, maks. 20 MiB na plik i 50 MiB łącznie;
 niższe limity załączników właściciela mają pierwszeństwo. Liczymy większy
 z rozmiarów wejścia i wyniku normalizacji. Rezerwacja ma lease 60 s i token

@@ -3,8 +3,6 @@ import type { bots } from "@canopy/contracts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import type { ConversationContext } from "../messengers/types.ts";
 import type { BotConversationAccess } from "./conversation-access-key.ts";
-import type { PreparedAttachment } from "../attachments/prepare.ts";
-import type { ImageLease, ImagePublication } from "../store/image-publications.ts";
 
 /** Stored on the call and returned to the model as JSON; `JSON.stringify` drops undefined members. */
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
@@ -193,10 +191,4 @@ export interface McpConnection {
   headers: Record<string, string>;
 }
 
-/** Files read from a thread's worker for a bot message; the message commits their reservation. */
-export interface ThreadFileTransfer {
-  input: ImagePublication;
-  lease: ImageLease;
-  files: readonly PreparedAttachment[];
-  chargedBytes: number;
-}
+export type { ThreadFileTransfer } from "../store/image-publications.ts";

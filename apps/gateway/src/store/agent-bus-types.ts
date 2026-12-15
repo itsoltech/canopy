@@ -63,6 +63,7 @@ export interface ThreadSummary {
   readonly last_turn?: { readonly turn_id: string; readonly status: string; readonly reason?: string };
   /** The latest finished turn's final message: a subagent's result (never output from a newer running turn). */
   readonly last_message: string;
+  readonly last_message_cursor?: string;
 }
 
 /** Thread settings keep the contract's enum key (ASK, READ_ONLY, ...); the bus speaks lower case. */
@@ -149,6 +150,7 @@ export interface FiredSchedule {
 export interface TurnInput {
   readonly note: string;
   readonly message: string;
+  readonly attachments?: TurnRow["input"]["attachments"];
   readonly permissionCeiling?: SpawnPermissionMode;
 }
 
@@ -157,6 +159,7 @@ export function inputJson(input: TurnInput): string {
     text: input.message ? `${input.note}\n\n${input.message}` : input.note,
     note: input.note,
     message: input.message,
+    attachments: input.attachments,
     ...(input.permissionCeiling && { permissionCeiling: input.permissionCeiling }),
   });
 }
@@ -225,15 +228,26 @@ export function toUiSchedule(row: ScheduleRow): ui.Schedule {
 }
 
 export function truncate(text: string, max: number, totalLength = text.length): string {
-  return totalLength <= max ? text : `${text.slice(0, max)}… [${totalLength - max} more characters]`;
+  if (totalLength <= max) return text;
+  const end = max > 0 && /[\uD800-\uDBFF]/.test(text[max - 1] ?? "") ? max - 1 : max;
+
+  return `${text.slice(0, end)}… [${totalLength - end} more characters]`;
 }
+
+export const TRANSCRIPT_PREVIEW_LIMIT = 8_000;
 
 export function truncateJson(value: Record<string, JsonValue>): Record<string, JsonValue> {
   const entries = (object: Record<string, JsonValue>) =>
     Object.fromEntries(Object.entries(object).map(([k, x]) => [k, cut(x)]));
 
   const cut = (v: JsonValue): JsonValue =>
-    Predicate.isString(v) ? truncate(v, 8_000) : Array.isArray(v) ? v.map(cut) : Predicate.isObject(v) ? entries(v) : v;
+    Predicate.isString(v)
+      ? truncate(v, TRANSCRIPT_PREVIEW_LIMIT)
+      : Array.isArray(v)
+        ? v.map(cut)
+        : Predicate.isObject(v)
+          ? entries(v)
+          : v;
 
   return entries(value);
 }

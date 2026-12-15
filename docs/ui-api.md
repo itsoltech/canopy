@@ -2,6 +2,10 @@
 
 Status (2026-12-15, kod źródłowy). Web i Desktop używają `GET /api/diagnostics?resources=workers` do odczytu [zasobów workerów](diagnostics.md#zasoby-komputera-workera). `GetDiagnostics` z `worker_resources_only=true` zwraca w `DiagnosticsLink.host_resources` tylko bieżące odczyty, bez obliczania okien historii. Pierwszy komputer to lokalny gateway, kolejne to dostępne połączone komputery z pomiarami. Klient łączy lokalny identyfikator workera z identyfikatorem jego komputera. Starszy gateway może zwrócić zwykły przegląd bez nowych pól.
 
+Status (2026-12-15, kod źródłowy). [Pliki między wątkami](agent-bus.md#pliki-między-wątkami)
+podlegają tym samym limitom załączników co wiadomości właściciela.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). [Discord voice](#tryb-głosowy) w webie i Desktopie obsługuje połączenia utrzymywane przez gateway. Po zamknięciu ustawień można wrócić do trwającej rozmowy. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Web i Desktop rozróżniają brak informacji
@@ -3389,8 +3393,9 @@ Pliki dołączone do wiadomości (obrazy, zrzuty ekranu, tekst, kod, PDF, archiw
 | `GetSettingsResponse.attachment_limits` (110) | `max_file_bytes`, `max_message_bytes`, `max_files` |
 
 Limity: Settings → Network access → Attachments; domyślnie 40 MiB na plik, 100 MiB na wiadomość i 10 plików.
-Wartości zapisane przez właściciela mają pierwszeństwo. Domyślne limity
-publikacji przez agenta i transferów narzędzi konektorów pozostają na poziomie
+Wartości zapisane przez właściciela mają pierwszeństwo. Te same trzy limity
+obowiązują przy wysyłaniu plików przez `send_message` między wątkami.
+Domyślne limity publikacji mediów i transferów narzędzi konektorów pozostają na poziomie
 20 MiB na plik i 50 MiB na wiadomość. Narzędzia `show_images` i `show_video`
 mają dodatkowo własne [limity publikacji](protocol.md#trwałe-odpowiedzi-obrazami).
 `UserSettings.attachment_limits` i `UpdateUserSettingsRequest.attachment_limits` (**701**) zapisują je

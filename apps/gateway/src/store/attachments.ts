@@ -60,8 +60,16 @@ export interface StoredAttachment {
   readonly path: string;
 }
 
+export const workerAttachmentRoot = (sql: SqlClient.SqlClient, workerId: string) =>
+  sql<{ root: string | null; os: string | null }>`
+    SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}`.pipe(
+    Effect.map((rows) => ({ root: rows[0]?.root ?? "", os: rows[0]?.os ?? "" })),
+  );
+
 /** A bot message keeps its attachments without a worker path. */
-export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
+export const storedBotImage = (row: AttachmentRow) => storedAttachment(row, "");
+
+export const storedAttachment = (row: AttachmentRow, path: string): StoredAttachment => ({
   id: row.id,
   name: row.name,
   mimeType: row.mime_type,
@@ -72,7 +80,7 @@ export const storedBotImage = (row: AttachmentRow): StoredAttachment => ({
   sha256: row.sha256,
   hasThumbnail: row.thumb_sha256 !== null,
   ...(row.duration_ms && { durationMs: Number(row.duration_ms) }),
-  path: "",
+  path,
 });
 
 export interface NewAttachment {
@@ -302,11 +310,7 @@ export class AttachmentStore extends Context.Service<
               )
             : Effect.fail(new NotFound("attachment not found")),
 
-        workerRoot: (workerId) =>
-          sql<{ root: string | null; os: string | null }>`
-            SELECT capabilities->>'attachmentsRoot' AS root, os FROM workers WHERE id = ${workerId}`.pipe(
-            Effect.map((rows) => ({ root: rows[0]?.root ?? "", os: rows[0]?.os ?? "" })),
-          ),
+        workerRoot: (workerId) => workerAttachmentRoot(sql, workerId),
       });
 
       return queryMethods("attachments.store", store);

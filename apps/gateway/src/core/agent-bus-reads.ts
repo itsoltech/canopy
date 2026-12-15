@@ -5,6 +5,10 @@ import { AgentBusStore, type CallSource } from "../store/index.ts";
 import { busState } from "./agent-bus-context.ts";
 import type { AgentBus } from "./agent-bus.ts";
 
+export const readsWithoutObservation = (call: AgentBusCall, callerId: string) =>
+  call.tool === "read_thread" &&
+  (call.args.message_cursor !== undefined || (call.args.thread_id ?? callerId) === callerId);
+
 export const busRead = (
   host: AgentBus,
   source: CallSource,
@@ -24,14 +28,28 @@ export const busRead = (
             return result;
           }
 
-          const { result, observedTurnIds } = yield* s.readThread({
-            recipient: source.threadId,
-            threadId: call.args.thread_id,
+          const threadId = call.args.thread_id ?? source.threadId;
+
+          const range = {
+            threadId,
             afterSeq: call.args.after_seq ?? 0,
             limit: call.args.limit ?? 50,
             view: call.args.view ?? "messages",
-          });
+          };
 
+          if (readsWithoutObservation(call, source.threadId)) {
+            const page =
+              call.args.message_cursor !== undefined
+                ? yield* s.readMessagePage(threadId, call.args.message_cursor)
+                : (yield* s.readThread(range)).result;
+
+            // Audit the call, but recheck visibility on replay instead of caching the text.
+            yield* s.recordCall({ source, tool: call.tool, args: call.args, ok: true, observedTurnIds: [] });
+
+            return page;
+          }
+
+          const { result, observedTurnIds } = yield* s.readThread({ ...range, recipient: source.threadId });
           yield* s.recordCall({ source, tool: call.tool, args: call.args, ok: true, result, observedTurnIds });
 
           return result;

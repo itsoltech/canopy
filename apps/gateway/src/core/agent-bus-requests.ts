@@ -37,6 +37,7 @@ import {
 } from "./agent-bus-context.ts";
 import type { AgentBus } from "./agent-bus.ts";
 import { busExecute } from "./agent-bus-tools.ts";
+import { readsWithoutObservation } from "./agent-bus-reads.ts";
 import { busCancel } from "./agent-bus-cancellation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { sourceToolRefusal } from "./source-tool-refusal.ts";
@@ -248,7 +249,10 @@ async function executeCall(
       );
     }
 
-    if (["get_thread", "read_thread", "wait_threads", "interrupt_thread", "close_thread"].includes(call.tool))
+    if (
+      !readsWithoutObservation(call, source.threadId) &&
+      ["get_thread", "read_thread", "wait_threads", "interrupt_thread", "close_thread"].includes(call.tool)
+    )
       await host.inputsChanged(source.threadId);
 
     return ok(callId, result);
@@ -258,6 +262,7 @@ async function executeCall(
 
     if (
       !projectLease &&
+      !readsWithoutObservation(call, source.threadId) &&
       call.tool !== "read_provider_history" &&
       again?.status === "completed" &&
       again.source_thread_id === calling.id &&
@@ -289,6 +294,9 @@ async function previousCallResult(host: BusHost, threadId: string, callId: strin
   }
 
   if (stored.status === "requested" || stored.tool === "read_provider_history") return;
+
+  // Own transcripts and message pages have no stored result. Reauthorize and read the current, visible revision.
+  if (stored.tool === "read_thread" && stored.status === "completed" && stored.result === null) return;
 
   if (stored.status === "completed" && ["ask_user", "request_secret"].includes(stored.tool)) return;
 
@@ -325,7 +333,14 @@ async function runLinkedTool(
     if (result === undefined) return;
     await host.run(
       AgentBusStore.use((s) =>
-        s.recordCall({ source, tool: call.tool, args: call.args, ok: true, result, observedTurnIds: [] }),
+        s.recordCall({
+          source,
+          tool: call.tool,
+          args: call.args,
+          ok: true,
+          ...(!readsWithoutObservation(call, source.threadId) && { result }),
+          observedTurnIds: [],
+        }),
       ),
     );
 

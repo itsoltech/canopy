@@ -221,7 +221,11 @@ export function authorizeBusCall(
 
     case "get_thread":
     case "read_thread": {
-      const target = sameOwner(facts, call.args.thread_id);
+      const id = call.args.thread_id ?? caller.id;
+
+      if (call.tool === "read_thread" && id === caller.id)
+        return call.args.view === "items" ? deny("Use the messages view to read your own thread.") : allow;
+      const target = sameOwner(facts, id);
 
       return Result.isFailure(target) ? deny(target.failure) : allow;
     }

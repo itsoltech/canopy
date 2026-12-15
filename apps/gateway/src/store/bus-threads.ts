@@ -1,3 +1,5 @@
+import { sendBusMessage } from "./bus-send.ts";
+import type { MessageFileTransfer } from "./image-publications.ts";
 import { checkCheckoutAvailable } from "./checkout-commands.ts";
 import { databaseNow, rowLock, uuidSet, isSqlite } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
@@ -12,20 +14,13 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import { Invalid, type ThreadRow, type TurnRow } from "./store.ts";
+import { previewEntries, readMessagePage, transcriptMessages, transcriptSequence } from "./bus-transcript.ts";
 import { finishedTurn } from "./notification-observation.ts";
-import { pendingMessages, waitingForMessage, type BusMessage } from "./bus-messages.ts";
+import { pendingMessages, type BusMessage } from "./bus-messages.ts";
 import { isJsonObject } from "@canopy/domain/json";
 
-import {
-  busPermissionMode,
-  inputJson,
-  truncateJson,
-  type CallSource,
-  type Fx,
-  type ThreadSummary,
-  type TurnInput,
-} from "./agent-bus-types.ts";
-import { insertCall, node, queueTurn, summary, thread } from "./agent-bus-queries.ts";
+import { busPermissionMode, type CallSource, type Fx, type ThreadSummary, type TurnInput } from "./agent-bus-types.ts";
+import { insertCall, queueTurn, summary, thread } from "./agent-bus-queries.ts";
 import { stopThreadResources } from "./thread-cleanup.ts";
 import { commandEnqueue } from "./outbox.ts";
 import { subagentPermission } from "./automated-permissions.ts";
@@ -54,13 +49,14 @@ export interface BusThreadStore {
     role?: ThreadAgentRoleSnapshot;
   }): Fx<{ thread: ThreadRow; turn: TurnRow; result: JsonValue }>;
   /**
-   * Running ancestors and descendants default to steer; an active wait receives the message through its result.
-   * Explicit queue and other targets queue a turn. Unentered inputs can be consumed by a result read.
+   * Running ancestors and descendants default to steer; an active wait receives text-only messages through its result.
+   * Explicit queue and other targets queue a turn. A result read can consume unentered text, but files always require worker delivery.
    */
   send(input: {
     source: CallSource;
     caller: ThreadRow;
     args: AgentBusArgs["send_message"];
+    transfer?: MessageFileTransfer;
     hops: number;
   }): Fx<
     { turn: TurnRow; result: JsonValue; steerId?: undefined } | { turn?: undefined; steerId: string; result: JsonValue }
@@ -76,13 +72,17 @@ export interface BusThreadStore {
     scope: "children" | "tree" | "all",
     options?: { query?: string; limit?: number },
   ): Fx<ThreadSummary[]>;
+  readMessagePage(threadId: string, cursor: string): Fx<{ text: string; next_cursor: string | null }>;
   readThread(input: {
     recipient?: string;
     threadId: string;
-    afterSeq: number;
+    afterSeq: number | string;
     limit: number;
     view: "messages" | "items";
-  }): Fx<{ result: { entries: JsonValue[]; nextSeq: number; messages: JsonValue[] }; observedTurnIds: string[] }>;
+  }): Fx<{
+    result: { entries: JsonValue[]; nextSeq: number | string; messages: JsonValue[]; messages_pending?: number };
+    observedTurnIds: string[];
+  }>;
   /** The thread could not be created: its queued turns fail (so callers waiting on them hear back). */
   failQueuedTurns(threadId: string, reason: string): Fx<ReadonlyArray<string>>;
   /** Archives a thread, cancels its queued turns, its schedules and pending notifications about it. */
@@ -205,102 +205,13 @@ const spawn = (
     }),
   );
 
-const send = (sql: SqlClient.SqlClient, { source, caller, args, hops }: Parameters<BusThreadStore["send"]>[0]) =>
-  sql.withTransaction(
-    Effect.gen(function* () {
-      if (!(yield* lockedOwnerModule(sql, caller.owner_user_id, "threads")))
-        return yield* Effect.fail(new Invalid(moduleDisabledMessage("threads")));
-      yield* sql`SELECT id FROM threads WHERE id = ${args.thread_id} ${rowLock(sql)}`;
-      const notify = args.notify ?? true;
-      yield* insertCall(sql, { source, tool: "send_message", args, status: "completed", hops, notify });
-      // From another tree (any thread of the same owner, like the user writing there): the target learns who wrote.
-      const target = yield* thread(sql, args.thread_id);
-      const outside = target.root_thread_id !== caller.root_thread_id;
-      const ancestor = node(caller).ancestorIds.includes(target.id);
-      const descendant = node(target).ancestorIds.includes(caller.id);
-
-      const running = (yield* sql<{ id: string }>`SELECT id FROM turns
-        WHERE thread_id = ${target.id} AND status = 'running' LIMIT 1`)[0];
-
-      const waiting = running && (yield* waitingForMessage(sql, target.id, running.id, caller.id));
-
-      const steer =
-        running &&
-        !waiting &&
-        !threadSandbox(target) &&
-        (args.delivery === "steer" || ((ancestor || descendant) && args.delivery !== "queue"));
-
-      const input: TurnInput = {
-        note:
-          `[canopy] Message from the thread "${caller.title}" (thread_id: ${caller.id})` +
-          (outside
-            ? `, an agent outside your thread tree${notify ? "; your final message of this turn is reported back to it" : ""}`
-            : "") +
-          `, sent at ${new Date().toISOString()}${running && !steer ? ", queued while your previous turn was running" : ""}:`,
-        message: args.prompt,
-      };
-
-      if (steer) {
-        // The call reports the turn once the message is in it (Ingest binds target_turn_id), or the turn it
-        // falls back to.
-        const steerId = Bun.randomUUIDv7();
-        yield* sql`
-              INSERT INTO turn_steers (id, thread_id, turn_id, input, agent_call_id, hops)
-              VALUES (${steerId}, ${target.id}, ${running.id}, ${inputJson(input)}, ${source.callId}, ${hops})`;
-
-        const result = {
-          thread_id: target.id,
-          turn_id: running.id,
-          delivery: "steer",
-          note: "The message joins the turn that is running now. If that turn ends first, it runs as the next turn instead.",
-        };
-
-        yield* sql`
-              UPDATE agent_bus_calls SET target_thread_id = ${target.id}, result = ${JSON.stringify(result)}
-               WHERE id = ${source.callId}`;
-
-        return { steerId, result };
-      }
-
-      const turn = yield* queueTurn(sql, {
-        threadId: target.id,
-        input,
-        trigger: "agent_bus",
-        callId: source.callId,
-        hops,
-      });
-
-      const result = {
-        thread_id: target.id,
-        turn_id: turn.id,
-        ...(waiting
-          ? {
-              delivery: "queue",
-              note: "The waiting thread receives this message through wait_threads; otherwise it remains queued.",
-            }
-          : args.delivery === "steer" && {
-              delivery: "queue",
-              note: threadSandbox(target)
-                ? "Messages for a thread with a sandbox profile run in its next turn."
-                : "No turn is running there: the message runs as the next turn.",
-            }),
-      };
-
-      yield* sql`
-            UPDATE agent_bus_calls SET target_thread_id = ${target.id}, target_turn_id = ${turn.id}, result = ${JSON.stringify(result)}
-             WHERE id = ${source.callId}`;
-
-      return { turn, result };
-    }),
-  );
-
 export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
   const store: BusThreadStore = {
     spawnPermission: (source, caller, requested, workerId) =>
       sql.withTransaction(subagentPermission(sql, source, caller, requested, workerId)),
     spawn: (input) => spawn(sql, input),
 
-    send: (input) => send(sql, input),
+    send: (input) => sendBusMessage(sql, input),
 
     summary: (threadId) => summary(sql, threadId),
     messages: (recipient, senders) => pendingMessages(sql, recipient, senders),
@@ -337,19 +248,22 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
         return yield* Effect.forEach(rows, (r) => summary(sql, r.id));
       }),
 
+    readMessagePage: (threadId, cursor) => readMessagePage(sql, threadId, cursor),
     readThread: ({ recipient, threadId, afterSeq, limit, view }) =>
       Effect.gen(function* () {
         // A streamed item may finish after a later item. Page in the same sequence domain as afterSeq.
-        const rows = yield* sql<{
+        const candidates = yield* sql<{
           type: string;
           content: Record<string, JsonValue>;
-          last_seq: bigint;
+          first_seq: string;
+          last_seq: string;
           turn_id: string | null;
           turn_status: string | null;
           final: boolean;
           item_id: string;
         }>`
-              SELECT i.item_id, i.type, i.content, i.last_seq, i.turn_id, u.status AS turn_status,
+              SELECT i.item_id, i.type, i.content, CAST(i.first_seq AS TEXT) AS first_seq,
+                     CAST(i.last_seq AS TEXT) AS last_seq, i.turn_id, u.status AS turn_status,
                      i.type = 'agent_message' AND NOT EXISTS (
                        SELECT 1 FROM thread_items later WHERE later.thread_id = i.thread_id AND later.turn_id = i.turn_id
                          AND later.type = 'agent_message' AND later.first_seq > i.first_seq) AS final
@@ -359,12 +273,8 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
                  AND (${view} = 'items' OR i.type IN ('user_message', 'agent_message'))
                ORDER BY i.last_seq LIMIT ${limit}`.pipe(Effect.map(jsonRows(sql, "content")));
 
-        const entries = rows.map((r): JsonValue => {
-          const { itemId: _id, status: _status, ...content } = r.content;
-
-          return { seq: Number(r.last_seq), type: r.type, ...truncateJson(content) };
-        });
-
+        const entries = previewEntries(threadId, candidates);
+        const rows = candidates.slice(0, entries.length);
         const messages = recipient ? yield* pendingMessages(sql, recipient, [threadId]) : [];
 
         const covered = yield* sql<{ id: string; source_item_id: string | null }>`SELECT id, source_item_id
@@ -388,8 +298,8 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
         return {
           result: {
             entries,
-            nextSeq: rows.length > 0 ? Number(rows[rows.length - 1]!.last_seq) : afterSeq,
-            messages: observed.map((message) => ({ ...message })),
+            nextSeq: rows.length > 0 ? transcriptSequence(rows[rows.length - 1]!.last_seq) : afterSeq,
+            ...transcriptMessages(observed),
           },
           observedTurnIds: rows.flatMap((r) =>
             r.final && r.turn_id && finishedTurn(r.turn_status ?? "") ? [r.turn_id] : [],
