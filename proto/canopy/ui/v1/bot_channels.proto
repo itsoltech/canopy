@@ -71,8 +71,12 @@ message DiscordChoice {
 }
 message ManageDiscordAccessRequest {
   string account_id = 1;
-  string action = 2; // status | directory | begin | confirm | unlink
+  string action = 2; // status | directory | begin | confirm | unlink | join | leave
   string candidate_id = 3; // confirm only, must match a pending DM proof
+  string bot_id = 4; // join and leave
+  string channel_id = 5; // join
+  string owner_id = 6; // join, must still be the linked user
+  string call_id = 7; // leave, must match the active call
 }
 message ManageDiscordAccessResponse {
   DiscordChoice owner = 1;
@@ -83,4 +87,10 @@ message ManageDiscordAccessResponse {
   repeated DiscordChoice users = 6; // directory only
   bool connected = 7;
   bool pending = 8;
+  bool voice_control_available = 9;
+  string call_id = 10; // only while connecting or ready
+  string call_bot_id = 11;
+  string call_channel_id = 12;
+  string call_state = 13; // connecting | ready | error
+  string call_detail = 14;
 }

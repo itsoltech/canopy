@@ -51,7 +51,7 @@ export class MessengerAccountSession {
 
   constructor(
     private readonly runtime: Pick<MessengerRuntime, "owner" | "run" | "enabled" | "now">,
-    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment">,
+    private readonly host: Pick<MessengerHost, "transport" | "log" | "readAttachment" | "joinDiscord">,
     readonly account: MessengerAccount,
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
@@ -95,7 +95,8 @@ export class MessengerAccountSession {
 
   async #connect(credentials: MessengerCredentials): Promise<void> {
     await this.status("connecting");
-    const { log, transport } = this.host;
+    const { log, transport, joinDiscord } = this.host;
+    const presence = this.discordPresence;
     const identity = await this.#adapter.validate(credentials, this.abort.signal, transport);
 
     if (identity.externalId !== this.account.externalId) throw new Error("Messenger identity changed");
@@ -105,7 +106,11 @@ export class MessengerAccountSession {
 
     await this.#adapter.run(
       {
-        ...(this.discordPresence && { discordPresence: this.discordPresence }),
+        ...(presence && { discordPresence: presence }),
+        ...(presence &&
+          joinDiscord && {
+            onDiscordJoin: (input) => joinDiscord(this.account.id, presence, input),
+          }),
         accountId: this.account.id,
         credentials,
         botUserId: identity.botUserId,

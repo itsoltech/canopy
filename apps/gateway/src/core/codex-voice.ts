@@ -18,6 +18,7 @@ import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { DiscordCall, sameDiscordTarget, type DiscordTarget } from "../messengers/index.ts";
 import { discordDestination, discordRequestValid, linkRequired } from "./discord-voice.ts";
+import { DiscordSessions } from "./discord-sessions.ts";
 import { VoiceQuestions } from "./voice-questions.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -46,6 +47,7 @@ function sameThread(initial: ThreadSpec, current?: ThreadSpec) {
 
 /** One stream owns both the transient offer and the lease on its exact WorkerLink. */
 export class CodexVoice {
+  readonly discord: DiscordSessions;
   readonly #active = new Set<string>();
   readonly #questions = new Map<string, VoiceQuestions>();
 
@@ -56,7 +58,9 @@ export class CodexVoice {
       .catch(() => {});
   }
 
-  constructor(readonly core: GatewayCore) {}
+  constructor(readonly core: GatewayCore) {
+    this.discord = new DiscordSessions(core);
+  }
 
   async #destination(request: ui.WatchCodexVoiceRequest): Promise<Destination> {
     const { threadId, botId } = request;
@@ -90,7 +94,11 @@ export class CodexVoice {
     );
   }
 
-  async *watch(input: ui.WatchCodexVoiceRequest, signal: AbortSignal): AsyncIterable<CodexVoiceEvent> {
+  async *watch(
+    input: ui.WatchCodexVoiceRequest,
+    signal: AbortSignal,
+    current?: () => boolean,
+  ): AsyncIterable<CodexVoiceEvent> {
     const request = { ...input, threadId: input.threadId.toLowerCase(), botId: input.botId.toLowerCase() };
     const { botId, threadId, sdp, voice } = request;
     const key = threadId || botId;
@@ -133,7 +141,7 @@ export class CodexVoice {
 
     const worker = this.core.link.connections.get(destination.workerId);
 
-    if (signal.aborted) return;
+    if (signal.aborted || (current && !current())) return;
 
     if (
       !worker?.isOpen ||

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-15, kod źródłowy). [Discord voice](#tryb-głosowy) w webie i Desktopie obsługuje połączenia utrzymywane przez gateway. Po zamknięciu ustawień można wrócić do trwającej rozmowy. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Web i Desktop rozróżniają brak informacji
 o uprawnieniach działającej tury Claude i jawny tryb Ask first.
 [Wybory następnej tury](#wybory-następnej-tury) opisują też widok podczas tworzenia wątku.
@@ -3206,8 +3208,14 @@ Weryfikacja wygasa po pięciu minutach lub po utracie sesji Discorda. `unlink`
 odwołuje powiązanie. Akcja `directory` zwraca do 2000 kanałów i 1000 znanych osób
 dla edytora tras. Lista nie nadaje uprawnień. Starszy gateway zachowuje wybór ID z trasy.
 
-**Join my channel** otwiera strumień `POST /api/voice` bez dostępu do mikrofonu
-urządzenia. Zamknięcie panelu lub wyjście z widoku kończy strumień.
+Przy `voice_control_available` przycisk **Join my channel** wysyła akcję `join`
+z `bot_id`, `owner_id` i `channel_id`. Gateway utrzymuje połączenie niezależnie
+od panelu. Akcja `status` zwraca `call_bot_id`, `call_channel_id`, `call_state`
+(`connecting`, `ready`, `error` lub puste), opis błędu `call_detail` i podczas
+połączenia `call_id`. Dotyczy to także [zaproszeń z czatu i Discorda](bots.md#kanał-głosowy-discorda).
+**Leave channel** wysyła `leave` z `bot_id` i `call_id`, dzięki czemu stary widok
+nie zakończy kolejnej rozmowy. Starszy gateway bez tej flagi wymaga otwartego
+strumienia `POST /api/voice`. Żaden tryb Discorda nie korzysta z mikrofonu urządzenia przez Canopy.
 [Pola żądania i zdarzenia](protocol.md#połączenia-głosowe-codexa)
 
 Jeżeli wybrana instancja na workerze zgłasza Codex CLI od 0.164 do 0.173, przed rozmową

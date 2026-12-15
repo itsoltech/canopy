@@ -59,6 +59,7 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
     instanceId: options.instanceId,
     runtime: options.runtime,
     transport: options.messengerTransport,
+    joinDiscord: (accountId, presence, input) => core.voice.discord.invite(accountId, presence, input),
     log: options.log,
     now: () => options.botClock?.() ?? new Date(),
     readAttachment: async (sha256) =>

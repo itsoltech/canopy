@@ -1,4 +1,4 @@
-import { Provider, TurnEndSource, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
+import { type bots, Provider, TurnEndSource, TurnOutcome, type ThreadEvent } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid } from "../store/errors.ts";
@@ -24,6 +24,35 @@ export function botVoiceStore(sql: SqlClient.SqlClient, core: BotCore) {
 
   return {
     voiceConfig,
+    // A standalone owner invitation is a control message. Commit the deduplication
+    // key and take it out of the model queue together, before starting any audio.
+    discordInvitation: (owner: string, request: bots.SendBotMessageRequest) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const input = yield* core.submitInput(owner, request.botId, request.text, request.clientRequestId, {
+            draftRevision: request.draftRevision,
+          });
+
+          if (input.created)
+            yield* sql`UPDATE bot_turns SET status='completed', finished_at=${databaseNow(sql)} WHERE id=${input.id}`;
+
+          return input;
+        }),
+      ),
+    discordReply: (owner: string, botId: string, turnId: string, text: string) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* core.active(owner, botId, true);
+
+          const inserted =
+            yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text)
+            SELECT ${Bun.randomUUIDv7()},bot_id,id,'answer',bot_id,'user','message',${text} FROM bot_turns
+            WHERE id=${turnId} AND bot_id=${botId} AND status='completed' AND conversation_id IS NULL
+            ON CONFLICT(turn_id,message_key) DO NOTHING RETURNING id`;
+
+          if (inserted.length) yield* core.changed(botId);
+        }),
+      ),
     enqueueVoice: (owner: string, botId: string, workerId: string, turnId: string, signal: AbortSignal) =>
       sql.withTransaction(
         Effect.gen(function* () {
