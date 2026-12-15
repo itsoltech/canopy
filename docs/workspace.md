@@ -1,5 +1,7 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-15, kod źródłowy). W webie i Desktopie **Thread details** pokazuje pod nazwą workera obciążenie CPU, zajętą pamięć RAM i wolne miejsce na dysku z danymi workera. Odczyty widać w rozwiniętej karcie, podglądzie i arkuszu wąskiego widoku. Na pasku bocznym panel **Workers** pozwala porównać maszyny. [Zakres i aktualność pomiarów](diagnostics.md#zasoby-komputera-workera)
+
 Status (2026-12-14, kod źródłowy). W Desktopie można anulować pobieranie
 pojedynczego pliku z rozmowy.
 

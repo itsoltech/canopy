@@ -12,6 +12,12 @@ export const GET: RequestHandler = async ({ url }) => {
   const computerId = url.searchParams.get("computer");
   const headers = { "cache-control": "no-store" };
 
+  if (url.searchParams.get("resources") === "workers") {
+    const resources = await call((api) => api.getDiagnostics({ workerResourcesOnly: true }));
+
+    return json(encode(ui.DiagnosticsSnapshotSchema, resources), { headers });
+  }
+
   if (computerId)
     return json(
       encode(

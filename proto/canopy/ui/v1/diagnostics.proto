@@ -90,6 +90,7 @@ message DiagnosticsCoverage {
   int64 end_ms = 2;
 }
 message DiagnosticsRequest {
+  bool worker_resources_only = 2; // Current readings only, without history or process metrics.
   uint32 window_minutes = 1; // 1, 15, 60 or 1440; default 15
 }
 message ComputerDiagnosticsRequest {
@@ -165,6 +166,18 @@ message DiagnosticsLink {
   bool measures_supported = 12;
   uint64 dropped_samples = 13;
   DiagnosticsStorage storage = 14;
+  WorkerHostResources host_resources = 15;
+}
+// Current host readings, separate from process CPU and RSS in historical measures.
+message WorkerHostResources {
+  optional double cpu_percent = 1; // All logical CPUs together are 100%.
+  HostCapacity memory = 2;
+  HostCapacity disk = 3; // Filesystem containing the worker data directory.
+  double sample_age_ms = 4; // Age of the report, advanced by gateways.
+}
+message HostCapacity {
+  uint64 available_bytes = 1;
+  uint64 total_bytes = 2;
 }
 // Current Canopy-owned file sizes. No paths or filenames cross the source boundary.
 message DiagnosticsStorage {
@@ -435,4 +448,5 @@ message WorkerLinkDiagnostics {
   bool worker_measures_supported = 9;
   uint64 dropped_samples = 10;
   DiagnosticsStorage storage = 11;
+  WorkerHostResources host_resources = 12;
 }

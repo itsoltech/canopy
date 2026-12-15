@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-15, kod źródłowy). Web i Desktop pokazują [zasoby komputera workera](#zasoby-komputera-workera) w podsumowaniu wątku, w panelu Workers i w ustawieniach workerów. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Katalog diagnostyki mieści 720 deskryptorów, w tym zapis ustawień Tailscale dla pul. Budżet pamięci kolektora pozostaje bez zmian.
 
 Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę puli odczytu SQLite, pisarza oraz wątku kosztownych odczytów. Zlicza odczyty przerwane po przekroczeniu budżetu czasu.
@@ -36,6 +38,29 @@ Powiązane: [architektura](architecture.md), [protokół](protocol.md), [UI API]
 [mobile](mobile.md), [trwałość](durability.md), [dostęp sieciowy](network-access.md),
 [wydajność klientów](client-performance.md), [wydajność DB](database-performance.md),
 [retencja DB](database-retention.md), [process governor](process-governor.md).
+
+## Zasoby komputera workera
+
+W **Thread details** i **Settings → Workers** widać bieżące wartości. Panel
+**Workers** na bocznym pasku pokazuje skrót procentowy dla każdej maszyny.
+Przy 10% lub mniej wolnego miejsca interfejs wyróżnia wynik. Ten próg nie zmienia
+reguł diagnostycznych ani nie uruchamia powiadomień.
+
+- **CPU** to udział czasu pracy wszystkich procesorów logicznych między raportami
+  (razem 100%). **RAM** to pamięć całkowita pomniejszona o dostępną według systemu.
+  Pomiary dotyczą zasobów widocznych w systemie workera. W kontenerze mogą obejmować
+  hosta. Historyczne CPU i RSS w Diagnostics nadal dotyczą procesu.
+- **Disk** pokazuje procent i liczbę bajtów dostępnych dla workera oraz pojemność
+  systemu plików jego katalogu danych. Katalog projektu może leżeć na innym dysku.
+  Worker wykorzystuje dotychczasowe `statfs` co 60 s. Nie wysyła ścieżki.
+- Raport co 30 s zawiera ostatni odczyt dysku sprzed najwyżej 65 s. Gateway wiąże
+  próbkę z bieżącym połączeniem, pomija błędne wartości i nie zapisuje tych pól
+  w historii ani w trwałym cache połączonych komputerów. Odczyt przez pośrednika
+  wymaga `diagnostics_read`. Wiek raportu uwzględnia pobyt w pamięci pośrednich
+  odbiorców. Raport starszy niż 90 s przestaje być aktualny.
+- Widoczne wiersze współdzielą [odczyt](ui-api.md) co 15 s. Kreska oznacza brak
+  aktualnego pomiaru, także przy starszej wersji lub braku dostępu. Przy workerze
+  offline interfejs ukrywa wartości.
 
 ## 1. Decyzje i granice
 

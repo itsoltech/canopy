@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorkerResources from "#lib/features/workers/WorkerResources.svelte";
   import type { ui } from "@canopy/contracts";
   import type { EnvironmentState } from "#lib/features/agent-environment/environment-state.svelte.ts";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
@@ -30,6 +31,9 @@
   const readOnly = $derived(linked?.readOnly ?? "");
 </script>
 
+{#if worker.online && !linked?.away}
+  <WorkerResources {worker} view="details" />
+{/if}
 {#if readOnly}<Alert title={readOnly}>These are the last saved settings.</Alert>{/if}
 <SettingsTopics
   label="Worker details"

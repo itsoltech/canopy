@@ -12,6 +12,7 @@ import {
   sanitizeStorage,
 } from "@canopy/domain/diagnostics";
 import { RPC_METHODS, LINKED_METHODS, COMMAND_METHODS } from "./registry.ts";
+import { hostResources } from "./worker-report.ts";
 import { LIMIT_REASONS } from "./losses.ts";
 
 const methods = new Map(
@@ -161,6 +162,7 @@ export function sanitizeSnapshot(value: ui.ComputerDiagnostics) {
 
   for (const link of value.links) {
     link.measures = measures(link.measures, link.kind === "worker" ? WORKER_METRIC_IDS : SYNC_METRIC_IDS);
+    link.hostResources = link.kind === "worker" && link.online ? hostResources(link.hostResources) : undefined;
     link.storage =
       link.kind === "worker" && ["worker", "desktop"].includes(link.storage?.component ?? "")
         ? sanitizeStorage(link.storage)

@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-15, kod źródłowy). Web i Desktop używają `GET /api/diagnostics?resources=workers` do odczytu [zasobów workerów](diagnostics.md#zasoby-komputera-workera). `GetDiagnostics` z `worker_resources_only=true` zwraca w `DiagnosticsLink.host_resources` tylko bieżące odczyty, bez obliczania okien historii. Pierwszy komputer to lokalny gateway, kolejne to dostępne połączone komputery z pomiarami. Klient łączy lokalny identyfikator workera z identyfikatorem jego komputera. Starszy gateway może zwrócić zwykły przegląd bez nowych pól.
+
 Status (2026-12-15, kod źródłowy). [Discord voice](#tryb-głosowy) w webie i Desktopie obsługuje połączenia utrzymywane przez gateway. Po zamknięciu ustawień można wrócić do trwającej rozmowy. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Web i Desktop rozróżniają brak informacji

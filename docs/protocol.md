@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-15, kod źródłowy). Opcjonalne pole `WorkerLinkDiagnostics.host_resources` przenosi [bieżące pomiary komputera workera](diagnostics.md#zasoby-komputera-workera) przy wynegocjowanym `worker_diagnostics_v1`. Starszy odbiorca pomija pole. Identyfikatory serii i wersja `WORKER_LINK_PROTOCOL` pozostają bez zmian.
+
 Status (2026-12-15, kod źródłowy). Gateway utrzymuje [połączenie głosowe Discorda](#połączenia-głosowe-codexa) niezależnie od klienta. Rozszerzenie `ManageDiscordAccess` nie zmienia ramek WorkerLink ani wersji `WORKER_LINK_PROTOCOL`.
 
 Status (2026-12-14, kod źródłowy). Stały worker z `docker_pool_tailscale_v1` obsługuje [Tailscale dla pul Docker](worker-pools.md#tailscale-dla-pul). Przejściowe zapytanie `DockerPoolOperation` zawiera tryb `tailscale` i tylko dla `enroll` lub `start` jednorazowy `tailscale_key`. Gateway sprawdza tę deklarację przed wysłaniem zapytania. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.

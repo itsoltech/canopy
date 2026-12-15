@@ -306,7 +306,14 @@ export class DiagnosticsPeers {
       ).values(),
     ]
       .slice(0, 32)
-      .map((value) => create(ui.ComputerDiagnosticsSchema, { ...value, calls: [], tracing: undefined }));
+      .map((value) =>
+        create(ui.ComputerDiagnosticsSchema, {
+          ...value,
+          calls: [],
+          tracing: undefined,
+          links: value.links.map((link) => create(ui.DiagnosticsLinkSchema, { ...link, hostResources: undefined })),
+        }),
+      );
   }
 
   close() {
