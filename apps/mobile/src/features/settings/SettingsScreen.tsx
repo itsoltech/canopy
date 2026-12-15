@@ -79,7 +79,7 @@ export default function SettingsScreen() {
   const notices = (
     <>
       {device.error ? <Notice error>{device.error}</Notice> : null}
-      {settings.error && section !== "appearance" ? (
+      {settings.error && section !== "appearance" && section !== "mobile" ? (
         <View style={{ gap: 8 }}>
           <Notice error>{settings.error}</Notice>
           <Button title="Retry settings" onPress={() => void settings.reload()} />

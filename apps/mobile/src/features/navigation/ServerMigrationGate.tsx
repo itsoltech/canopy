@@ -17,6 +17,7 @@ export function ServerMigrationGate({ children }: { children: ReactNode }) {
   const route = useRouteStatus();
   const reachable = Boolean(route.active);
   const [checked, setChecked] = useState(false);
+  const [cached, setCached] = useState(!online);
   const [failure, setFailure] = useState<"read" | "accept">();
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -114,19 +115,19 @@ export function ServerMigrationGate({ children }: { children: ReactNode }) {
     }
   }
 
-  // Cached screens remain available offline unless this pairing already has a pending notice.
-  const offline = !online || (!reachable && route.retryAt !== undefined);
+  // A new route race clears retryAt. Never tear down the offline workspace while rechecking.
+  if (!cached && (!online || route.retryAt !== undefined || connection === "unavailable")) setCached(true);
 
-  if (!client || (!notice && (checked || offline))) return children;
+  if (!client || (!notice && (checked || cached || failure))) return children;
 
-  if (!notice && !failure) return <ListSkeleton />;
+  if (!notice) return <ListSkeleton />;
 
   return (
     <ServerMigrationScreen
       notice={notice}
       busy={saving}
       ackFailed={failure === "accept"}
-      onPress={notice ? accept : () => setAttempt((n) => n + 1)}
+      onPress={() => void accept()}
     />
   );
 }

@@ -153,11 +153,17 @@ describe("phone route selection", () => {
     await expect(client.api.getOverview({})).rejects.toThrow();
     expect(requests).toBe(before);
 
+    // A user can correct the address even before a planned restart window expires.
+    const edited = routedMobileClient({ connection: client.connection(), transport });
+    edited.setManualAddress(alive);
+    await edited.api.getOverview({});
+    expect(edited.diagnostics.snapshot().active).toBe(alive);
+
     // Expiry resumes the ordinary route race. An expired checkpoint also does not survive a phone restart.
     try {
       setSystemTime(new Date(Number(announcement.startedAtMs) + announcement.windowMs + 1));
       await client.api.getOverview({});
-      expect(requests).toBe(before + 1);
+      expect(requests).toBe(before + 2);
       expect(client.connection().lastAddress).toBe(alive);
       const restored = routedMobileClient({ connection: client.connection(), transport });
       restored.departure.receive(announcement);
@@ -180,7 +186,7 @@ describe("phone route selection", () => {
     expect(client.departure.snapshot()?.state).toBe("succeeded");
     expect(client.departure.snapshot()?.id).toBe(next.id);
     await client.api.getOverview({});
-    expect(requests).toBe(before + 2);
+    expect(requests).toBe(before + 3);
   });
 
   test("a running target version retires a pending restart even when later subscriptions replay it", async () => {
@@ -508,13 +514,40 @@ describe("phone route selection", () => {
     expect(client.connection().lastAddress).toBeUndefined();
   });
 
-  test("a pin mismatch and refusal identify their routes without retrying the pin", async () => {
+  test("a manual address recovers a dead pairing, survives announcements and restart, and can be removed", async () => {
+    const { transport, probes } = counted();
+    const client = routedMobileClient({ connection: { fingerprint, addresses: [refused] }, transport });
+    await expect(client.api.getOverview({})).rejects.toThrow("Cannot reach");
+    expect(() => client.setManualAddress("http://gateway.invalid")).toThrow("HTTPS");
+    expect(() => client.setManualAddress("https://gateway.invalid/private")).toThrow("HTTPS");
+
+    client.setManualAddress(alive + "/");
+    await client.api.getOverview({});
+    expect(probes.get(refused)).toBe(1);
+    expect(client.diagnostics.snapshot().active).toBe(alive);
+    client.update({ fingerprint, addresses: [quiet, refused] });
+    expect(client.diagnostics.snapshot().active).toBe(alive);
+
+    const saved = client.connection();
+    expect(saved.addresses).toEqual([quiet, refused]);
+    expect(saved.manualAddress).toBe(alive);
+    const restarted = routedMobileClient({ connection: saved, transport });
+    await restarted.api.getOverview({});
+    expect(restarted.diagnostics.snapshot().active).toBe(alive);
+    expect(probes.get(quiet)).toBeUndefined();
+
+    restarted.setManualAddress(undefined);
+    expect(restarted.connection().lastAddress).toBeUndefined();
+    expect(restarted.diagnostics.snapshot().routes.map((route) => route.address)).toEqual([quiet, refused]);
+  });
+
+  test("a pin mismatch on a manual address falls back to the paired routes without retrying the pin", async () => {
     const wrong = "https://changed.invalid:23456";
     const real = nodePinnedTransport();
     let pinChecks = 0;
 
     const client = routedMobileClient({
-      connection: { fingerprint, addresses: [wrong, refused, alive] },
+      connection: { fingerprint, addresses: [refused, alive], manualAddress: wrong },
       transport: {
         ...real,
         probe(route, pin, signal, timeoutMs) {

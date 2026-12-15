@@ -3,6 +3,8 @@ import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
+import { ShowConnection } from "../navigation/ConnectionStatus";
+import { useRouteStatus } from "../../state/route-status";
 import { useSession } from "../../state/session";
 import { Button, Notice, Sheet } from "../../ui/components";
 import { QrCode } from "../../ui/QrCode";
@@ -96,24 +98,41 @@ export function DeviceSettings() {
   const state = useDeviceSettings();
 
   return (
-    <ResourceState resource={state.resource}>
-      <SettingsTopics
-        topics={[
-          { id: "pairing", label: "Pairing", content: <DevicePairing state={state} /> },
-          {
-            id: "device-access",
-            label: "Device access",
-            content: (
-              <>
-                <PairedDevices state={state} />
-                <ThisPhone state={state} />
-              </>
-            ),
-          },
-        ]}
+    <>
+      <PhoneGateway />
+      <ResourceState resource={state.resource}>
+        <SettingsTopics
+          topics={[
+            { id: "pairing", label: "Pairing", content: <DevicePairing state={state} /> },
+            {
+              id: "device-access",
+              label: "Device access",
+              content: (
+                <>
+                  <PairedDevices state={state} />
+                  <ThisPhone state={state} />
+                </>
+              ),
+            },
+          ]}
+        />
+        <PairingInvitation state={state} />
+      </ResourceState>
+    </>
+  );
+}
+
+function PhoneGateway() {
+  const { active, manualAddress, routes } = useRouteStatus();
+
+  return (
+    <SettingsGroup title="Gateway">
+      <SettingsRow
+        title={active ? "Connected address" : "Saved address"}
+        description={active ?? manualAddress ?? routes[0]?.address}
+        control={<ShowConnection />}
       />
-      <PairingInvitation state={state} />
-    </ResourceState>
+    </SettingsGroup>
   );
 }
 
@@ -272,11 +291,10 @@ function ThisPhone({ state }: { state: ReturnType<typeof useDeviceSettings> }) {
 
   return (
     <SettingsGroup title="This phone">
-      <SettingsValue title="Gateway" value={session?.gatewayUrl} />
       <SettingsValue
         title="Device name"
         value={session?.deviceName}
-        description="To change gateway or device name, unpair and pair again."
+        description="To pair with another gateway or change the device name, unpair and pair again."
       />
       <SettingsRow
         title="Unpair this phone"

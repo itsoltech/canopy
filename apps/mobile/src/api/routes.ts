@@ -20,6 +20,8 @@ export interface MobileConnection {
   addresses: string[];
   detectedTailscaleAddresses?: string[];
   lastAddress?: string;
+  /** Local to this pairing. Gateway announcements only replace addresses. */
+  manualAddress?: string | undefined;
   departure?: string | undefined;
 }
 
@@ -123,6 +125,7 @@ export function routedMobileClient(options: {
     diagnostics: selector.diagnostics,
     departure,
     update,
+    setManualAddress: (address: string | undefined) => selector.setManualAddress(address),
     reset: () => selector.reset(),
   };
 }
