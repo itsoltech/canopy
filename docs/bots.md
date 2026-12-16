@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-16, kod źródłowy). W [rozmowie z botem](#wspólna-rozmowa-i-adres-odpowiedzi) karty ze Slacka, Telegrama i Discorda pokazują dostępne nazwy nadawców i kanałów. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Bot dostaje [powód ograniczenia wyboru narzędzi](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
 Przy zadaniu z komunikatora instrukcja rozróżnia to ograniczenie i dostęp wątku do sekretów projektu. Dostępność zależy od [wydania](release.md).
 
@@ -989,12 +991,24 @@ W web, desktop i na telefonie wpis z komunikatora jest domyślnie zwinięty do j
 obramowanego wiersza: ikona komunikatora, autor (przy wysłanej odpowiedzi
 „Sent to Telegram”) i pierwszy wiersz treści, a bez tekstu liczba załączników
 lub linków. Kliknięcie lub dotknięcie rozwija wpis. Rozwinięty ma nagłówek np. „From Telegram”
-lub „Sent to Telegram”. Kanał, wątek i inne zapisane szczegóły mieszczą się
-pod nim, a załączniki są w tym samym obramowaniu co treść. Wyszukiwanie
+lub „Sent to Telegram”. Pod nim widać nadawcę, konto i kanał, np. „Ana Ruiz · Studio · #general”.
+W odpowiedzi widać konto i miejsce dostarczenia. Rozmowa prywatna ma oznaczenie
+„Direct message”. Karta pomija techniczny identyfikator wątku. Jeśli brakuje
+nazwy osoby lub kanału, pozostaje odpowiedni identyfikator.
+Załączniki są w tym samym obramowaniu co treść. Wyszukiwanie
 w przeglądarce rozwija pasujący wpis, a stan rozwinięcia przetrwa przewinięcie
 osi.
 Treść przychodząca i wychodząca używa tej samej typografii.
 Prywatne powiadomienie wysłane do właściciela w Canopy nadal ma formę dymku.
+
+Telegram przekazuje tytuł czatu i nazwę autora. Discord podaje pseudonim na serwerze,
+nazwę wyświetlaną lub login oraz nazwę kanału nadrzędnego dla wątków. Po zapisaniu
+wiadomości ze Slacka gateway odczytuje profil i nazwę kanału w tle przez
+`users.info` i `conversations.info`. Wymaga to odpowiednio `users:read` oraz
+`channels:read` lub `groups:read`. Brak tych uprawnień nie wstrzymuje odbioru.
+Gateway zapisuje [nazwy lokalnie](data-model.md). Po ponownym odczycie historii
+może je pokazać także przy starszych wiadomościach z tego samego kanału.
+Uprawnienia i adresy odpowiedzi nadal wynikają z identyfikatorów.
 
 Na wiadomość z aplikacji bot odpowiada w Canopy. Przy trasie `reply`
 odpowiada w źródłowym kanale, wątku lub DM komunikatora. Przy trasie `notify`

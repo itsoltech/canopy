@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { messengerHeader } from "@canopy/domain/bot-chat";
 import { Provider, type ui } from "@canopy/contracts";
 import { eventually } from "./support/gateway.ts";
 import { botTestDatabases, harnessBotsFor } from "./support/harness-bots.ts";
@@ -11,6 +12,7 @@ async function refusedMessage(
   slack: ReturnType<typeof slackMessengerFixture>,
   botId: string,
   advance: () => void,
+  named: boolean,
 ) {
   slack.refuseNextSend("msg_too_long");
   slack.emit("event-refused", "<@UAPP> a reply that Slack rejects", "300.1", "300.1");
@@ -50,7 +52,9 @@ async function refusedMessage(
       senderId: botId,
       recipientId: "channel",
       text: "FIXTURE_OK",
-      messengerLabel: "Slack · Fixture Slack · channel CGENERAL · thread 400.1",
+      messengerLabel: named
+        ? "Slack · Fixture Slack · #general · thread 400.1"
+        : "Slack · Fixture Slack · channel CGENERAL · thread 400.1",
     }),
   );
 }
@@ -89,7 +93,8 @@ async function changedInstructions(
 test.each(botTestDatabases)(
   "[%s] Socket Mode buffers messages, steers a live harness and resumes the same provider conversation across sources",
   async (database) => {
-    const slack = slackMessengerFixture();
+    const names = Promise.withResolvers<void>();
+    const slack = slackMessengerFixture("channel", names.promise);
     let clockOffset = 0;
 
     const f = await harnessBotsFor(database, {
@@ -201,6 +206,28 @@ test.each(botTestDatabases)(
       expect(initialSessions).toHaveLength(2);
       expect(new Set(initialSessions).size).toBe(1);
 
+      const page = (cursor: string) => f.gw.core.bots.run((s) => s.conversation(f.gw.userId, bot.id, cursor));
+      const firstPage = await page("");
+      expect(firstPage.messages.find((m) => m.senderId === "channel")?.messengerLabel).toBe(
+        "UOWNER · Slack · Fixture Slack · channel CGENERAL · thread 100.1",
+      );
+      names.resolve();
+
+      if (database === "sqlite") {
+        const update = await eventually(
+          () => page(firstPage.cursor),
+          (delta) => delta.messages.some((m) => m.messengerLabel.includes("#general")),
+        );
+
+        expect(update.delta).toBe(true);
+        const label = update.messages.find((m) => m.senderId === "channel")?.messengerLabel;
+        expect(messengerHeader("received", label)).toMatchObject({
+          author: "Ana Ruiz",
+          context: "Ana Ruiz · Fixture Slack · #general",
+        });
+        expect(initial).not.toContain("Ana Ruiz");
+      }
+
       const active = await f.read(bot.id);
       const listed = async () => (await f.gw.api.listBots({})).bots.find((row) => row.id === bot.id);
 
@@ -284,9 +311,15 @@ test.each(botTestDatabases)(
       expect(separate).toContain("a separate question");
       expect(separate).toContain('"thread_id":"200.1"');
       expect(new Set(sharedSessions()).size).toBe(1);
-      await refusedMessage(f, slack, bot.id, () => {
-        clockOffset += 4000;
-      });
+      await refusedMessage(
+        f,
+        slack,
+        bot.id,
+        () => {
+          clockOffset += 4000;
+        },
+        database === "sqlite",
+      );
 
       slack.emit("event-revoked", "<@UAPP> HOLD:revoked another active request", "500.1", "500.1");
       expect(await eventually(async () => slack.acknowledged.has("event-revoked"), Boolean)).toBe(true);
@@ -311,6 +344,7 @@ test.each(botTestDatabases)(
 
       expect(stopped && settled(stopped.status)).toBe(true);
     } finally {
+      names.resolve();
       await f.close();
       await slack.close();
     }

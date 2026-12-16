@@ -1,3 +1,4 @@
+import { namedMessengerMessages } from "../messengers/display-names.ts";
 import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
 import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { create } from "@bufbuild/protobuf";
@@ -79,7 +80,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             );
 
           const hasMore = !!limit && rows.length > limit;
-          const messages = hasMore ? rows.slice(1) : rows;
+          const messages = yield* namedMessengerMessages(sql, user, id, hasMore ? rows.slice(1) : rows);
 
           const tail = messages.at(-1);
 
