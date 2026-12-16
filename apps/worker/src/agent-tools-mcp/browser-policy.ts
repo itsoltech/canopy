@@ -208,6 +208,26 @@ export function nativeBrowserCall(params: z.infer<typeof ToolCall>, headed: bool
   return { ...params, arguments: { ...args, extraArgs: [...extra, "--headed", String(headed)] } };
 }
 
+// The upstream open schema advertises launch flags that browser-only sessions must reject.
+// The bridge supplies the session and launch mode after the model chooses the destination.
+export function browserOnlyCatalog(tools: Tool[]): Tool[] {
+  return tools.map((tool) => {
+    if (tool.name !== "agent_browser_open") return tool;
+
+    return {
+      ...tool,
+      description:
+        "Open the requested HTTP or HTTPS URL in this thread's fixed browser. For sign-in use the exact approved HTTPS page. Take a snapshot before signing in. Ask the owner to handle human verification in Browser Preview.",
+      inputSchema: {
+        type: "object",
+        properties: { url: { type: "string" }, timeoutMs: { type: "integer", minimum: 1 } },
+        required: ["url"],
+        additionalProperties: false,
+      },
+    };
+  });
+}
+
 export function browserCatalog(tools: Tool[]): Tool[] {
   return tools.flatMap((tool) => {
     if (tool.name === "agent_browser_window_new") return [];

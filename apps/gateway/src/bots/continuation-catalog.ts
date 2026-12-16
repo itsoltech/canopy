@@ -18,8 +18,12 @@ export function continuationCatalog(owner: string, turn: BotTurn, tools: ToolSpe
     const sql = yield* SqlClient.SqlClient;
     const vault = yield* vaultDecision(sql, owner, turn);
 
-    if (vault !== undefined)
-      return restrict(tools, (tool) => privateVault && !!vault && vaultDecisionTool(vault, tool));
+    if (vault !== undefined) {
+      const scoped = restrict(tools, (tool) => privateVault && !!vault && vaultDecisionTool(vault, tool));
+      const login = vault?.operation === "login" && vault.worker && scoped.tools.some((t) => t.name === "start_thread");
+
+      return login ? { ...scoped, loginGrantId: vault.id } : scoped;
+    }
 
     const account = yield* connectorReadScope(sql, turn, owner);
 

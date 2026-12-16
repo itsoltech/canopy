@@ -3,6 +3,11 @@
 Status (2026-12-16, kod źródłowy). Na iOS i Androidzie kompozytor odpowiedzi na pytania obsługuje pliki oraz cytaty z pytania i wcześniejszych wiadomości.
 Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-16, kod źródłowy). Jeśli bot nie może wznowić sesji po
+decyzji właściciela, czat potwierdza jej zapis i prosi o nową wiadomość.
+Dotyczy to także [podłączania konta przez OAuth](#podłączanie-konta-w-czacie-bota).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Podgląd modeli 3MF w WebView pokazuje
 [tacki i profil druku](workspace.md#tacki-i-profil-druku-3mf) z projektu.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -3944,6 +3949,12 @@ OAuth, formularz informuje, że będą z niej korzystać wszystkie konta tego ty
 
 Po podłączeniu karta pokazuje **Connected**. Poświadczenia i kod powrotu
 trafiają bezpośrednio do gatewaya. Aplikacja nie wysyła wiadomości do bota.
+
+Jeśli bot nie może wznowić sesji po zapisaniu decyzji, wyślij nową wiadomość,
+aby kontynuować na podstawie historii czatu. Nie musisz ponownie wypełniać
+karty. Tak jak [web i Desktop](ui-api.md#łączenie-konta-z-rozmowy-z-botem),
+telefon rozpoznaje też starsze wpisy tego błędu i ukrywa **Retry** oraz
+**Change model or worker**.
 
 ### Wklejanie i upuszczanie
 

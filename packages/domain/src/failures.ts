@@ -11,6 +11,7 @@ export const FAILURE_CODES = [
   "stream_cut_off",
   "process_exit",
   "configuration",
+  "vault_session_missing",
   "connection_changed",
   "tool_approval",
   "provider_disabled",

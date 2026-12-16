@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { packedBotTools, readCommand, type StoredCommand } from "@canopy/db/stored-command";
-import { Provider } from "@canopy/contracts";
+import { fromBinary } from "@bufbuild/protobuf";
+import { Provider, ThreadEventSchema } from "@canopy/contracts";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -130,12 +131,160 @@ test.each([Provider.CODEX, Provider.CLAUDE, Provider.GROK])(
       expect(state.request?.status).toBe("declined");
       const chat = await f.settled(botId);
       expect(chat.working).toBe(false);
+      expect(chat.messages.at(-1)).toMatchObject({
+        failed: true,
+        errorSource: "platform",
+        errorCode: "vault_session_missing",
+      });
       expect(chat.messages.at(-1)?.text).toContain("couldn’t resume its session");
       expect(turns()).toHaveLength(1);
       await f.send(botId, "PROBE_CONTEXT Continue from the chat history");
       expect((await f.settled(botId)).messages.at(-1)?.text).toBe("FIXTURE_OK");
       expect(turns()).toHaveLength(2);
       expect(botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.prompt).toContain("The owner declined.");
+    } finally {
+      await f.close();
+    }
+  },
+  30_000,
+);
+
+async function completeDelegation(f: Awaited<ReturnType<typeof harnessBotsFor>>, botId: string) {
+  const { projectId, workspaceId } = await f.thread(Provider.CODEX);
+  const title = "Independent diagnostics";
+  await f.tool(botId, "start_thread", {
+    project_id: projectId,
+    workspace_id: workspaceId,
+    provider: "codex",
+    provider_instance: "native",
+    model: "fixture-model",
+    title,
+    prompt: "Check queue",
+  });
+  await f.settled(botId);
+  const thread = (await f.gw.api.listThreads({ projectId })).threads.find((t) => t.title === title);
+
+  if (!thread) throw new Error("Missing delegated thread");
+  await f.waitForThreadReport(botId, thread.id);
+}
+
+test.each(["receipt", "delegation", "history", "changed receipt", "missing transcript"] as const)(
+  "a login grant after an unrelated task checks the private session (%s)",
+  async (kind) => {
+    const f = await harnessBotsFor("sqlite");
+    const { api } = f.gw;
+
+    try {
+      const { id: botId } = await f.add(Provider.CODEX, f.workerId, "full_access");
+      const sessions = () => f.records().filter((r) => r.event === "turn" && r.home.includes(`/bots/${botId}/`));
+      const context = () => botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+      const origin = "https://reviews.example";
+      const purpose = "PROBE_CONTEXT PROBE_LOGIN Check the PR filters without changes";
+
+      const withReceipt = kind === "receipt" || kind === "changed receipt" || kind === "delegation";
+
+      if (withReceipt) {
+        if (kind === "delegation") await completeDelegation(f, botId);
+        else {
+          await f.tool(botId, "schedule_wakeup", {
+            prompt: "Check queue",
+            run_at: new Date(Date.now() + 3600_000).toISOString(),
+          });
+          await f.settled(botId);
+        }
+
+        const first = sessions().at(-1);
+
+        if (!first) throw new Error("Missing session after the first task");
+        rmSync(join(first.home, "..", "session.json"));
+      }
+
+      await f.tool(botId, "request_vault_access", {
+        origin,
+        fields: ["username", "password"],
+        operation: "login",
+        purpose,
+      });
+      const requestId = (await f.settled(botId)).messages.find((m) => m.vaultRequestId)?.vaultRequestId;
+
+      if (!requestId) throw new Error("Missing login card");
+
+      if (withReceipt) expect(context().prompt).toContain('"kind":"bot_operations"');
+
+      if (kind === "delegation") expect(context().prompt).toContain("target_turn_id");
+      const review = JSON.stringify({ id: requestId, decision: "unrelated" });
+      await f.send(
+        botId,
+        `${kind === "history" ? "PROBE_REVIEW_AFTER_HISTORY" : "PROBE_REVIEW"} Independent report
+TOOL:review_pending_requests
+ARGS:${review}`,
+      );
+      await f.settled(botId);
+      const prior = sessions().at(-1);
+
+      if (!prior?.session) throw new Error("Missing session after review");
+      const before = prior.session;
+      const turns = sessions().length;
+
+      if (kind === "missing transcript") rmSync(join(prior.home, "sessions", before + ".json"));
+
+      if (kind === "changed receipt")
+        expect(
+          await f.query("UPDATE bot_wakeups SET cancelled=true WHERE bot_id=$1 RETURNING id", [botId]),
+        ).toHaveLength(1);
+      const values = { username: crypto.randomUUID(), password: crypto.randomUUID() };
+      const decision = { botId, requestId, action: "save_login_grant", kind: "login", name: "Reviews", origin, values };
+      const state = await api.updatePersonalVault(decision);
+      expect(state.request?.status).toBe("granted");
+      const chat = await f.settled(botId);
+
+      if (kind === "missing transcript" || kind === "changed receipt") {
+        expect(chat.messages.at(-1)).toMatchObject({
+          failed: true,
+          errorSource: "platform",
+          errorCode: "vault_session_missing",
+        });
+        expect(sessions()).toHaveLength(turns);
+
+        return;
+      }
+
+      const answer = chat.messages.at(-1)?.text ?? "";
+      expect(answer.includes(values.username) || answer.includes(values.password)).toBe(false);
+      expect(answer).toContain(requestId);
+      expect(answer).toContain(origin);
+      expect(sessions()).toHaveLength(turns + 1);
+
+      const events = await f.query<{ payload: Uint8Array }>(
+        "SELECT e.payload FROM bot_harness_events e JOIN bot_turns t ON t.id=e.turn_id WHERE t.bot_id=$1 AND t.client_request_id=$2",
+        [botId, "vault:" + requestId],
+      );
+
+      const notices = events.flatMap(({ payload }) => {
+        const { body } = fromBinary(ThreadEventSchema, payload);
+
+        return body.case === "notice" && body.value.code === "bot_session" ? [body.value.dataJson] : [];
+      });
+
+      if (withReceipt) {
+        expect(sessions().at(-1)?.session).toBe(before);
+        expect(notices).toEqual([JSON.stringify({ provider: "codex", mode: "resumed", reason: "compatible" })]);
+      } else {
+        expect(sessions().at(-1)?.session).not.toBe(before);
+        expect(notices).toEqual([JSON.stringify({ provider: "codex", mode: "rebuilt", reason: "history_read" })]);
+      }
+
+      expect(context().prompt).toContain("Vault request " + requestId);
+      expect(context().prompt).toContain(purpose);
+      expect(context().prompt).not.toContain('"kind":"bot_operations"');
+      expect(context().names).toContain("start_thread");
+      expect(context().names).not.toContain("read_bot_operation");
+      expect(context().names).not.toContain("send_message");
+      expect(context().prompt.includes(values.username) || context().prompt.includes(values.password)).toBe(false);
+      const count = sessions().length;
+      await expect(api.updatePersonalVault(decision)).rejects.toThrow("no longer pending");
+      await f.settled(botId);
+      expect(sessions()).toHaveLength(count);
     } finally {
       await f.close();
     }

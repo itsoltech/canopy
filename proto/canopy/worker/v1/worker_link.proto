@@ -1371,6 +1371,8 @@ message BotConversationSession {
   repeated ConnectorTool withheld_tools = 8;
   // A tool-free browser report may rebuild from authorized history if the native session is gone.
   bool browser_report = 9;
+  // Only for a current private login decision on its approved worker. Never an authorization to use a tool.
+  BotLoginContinuation login_continuation = 10;
 }
 
 message SteerBotTurn {
@@ -2899,4 +2901,10 @@ message DockerPoolOperation {
 
 message DockerPoolResult {
   string value = 1;
+}
+
+message BotLoginContinuation {
+  string grant_id = 1;
+  // Revalidate earlier receipts without exposing operation data in the restricted turn.
+  repeated string operation_fingerprints = 2;
 }

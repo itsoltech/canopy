@@ -1,3 +1,5 @@
+import { operationRecordFingerprints } from "@canopy/domain/bot-operation-history";
+import { operationHistoryKey } from "./operation-history.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
 import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { Effect } from "effect";
@@ -98,7 +100,6 @@ function receipt(row: ReceiptRow) {
   };
 }
 
-/** Filter at the durable records before applying either page ordering or the recovery budget. */
 export function operationRows(
   sql: SqlClient.SqlClient,
   owner: string,
@@ -106,11 +107,31 @@ export function operationRows(
   page: OperationPage,
   ownerAccess = false,
 ) {
+  return receiptRows(sql, owner, turn, page, ownerAccess, "history");
+}
+
+/** Filter at the durable records before applying either page ordering or the recovery budget. */
+function receiptRows(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  turn: OperationTurn,
+  page: OperationPage,
+  ownerAccess: boolean,
+  projection: "history" | "login",
+) {
   return Effect.gen(function* () {
     const projects = yield* readBotProjectIds(sql, owner, turn.bot_id);
 
     if (!(yield* operationReader(sql, owner, turn, projects, ownerAccess)).length) return [];
     const rebuild = !page.operationId && !page.turnId;
+
+    // A login checks the same private delegation IDs the owner session already saw.
+    // Only the hashes leave this store in that mode. Normal reads still require owner input.
+    const includeTarget =
+      projection === "login"
+        ? sql`true`
+        : sql`EXISTS (SELECT 1 FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id
+          WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND ${ownerBotInput(sql)})`;
 
     const matchesId = (column: "c.id" | "o.id") =>
       page.operationId
@@ -143,9 +164,7 @@ export function operationRows(
           w.target_thread_id AS thread_id,u.status AS work,
           CASE WHEN w.target_steer_id IS NULL AND th.memory_audience='' AND t.conversation_id IS NULL
             AND u.bot_call_id=c.id AND c.result->>'turn_id'=CAST(u.id AS TEXT)
-            AND EXISTS (SELECT 1 FROM bot_turns t JOIN bot_messages m ON m.turn_id=t.id
-              WHERE t.id=${turn.id} AND t.bot_id=${turn.bot_id} AND ${ownerBotInput(sql)})
-            THEN u.id END AS target_turn_id,
+            AND ${includeTarget} THEN u.id END AS target_turn_id,
           CASE WHEN callback_outbound.status='sent' THEN 'delivered_to_conversation'
             WHEN callback.status='completed' THEN 'processed_by_bot'
             WHEN callback.id IS NOT NULL THEN 'queued_for_bot' END AS report,
@@ -238,11 +257,21 @@ export function readBotOperations(owner: string, turn: BotTurn, page: OperationP
   );
 }
 
-export const operationRecoveryText = (sql: SqlClient.SqlClient, owner: string, turn: OperationTurn) =>
-  operationRows(sql, owner, turn, { limit: 8 }).pipe(
+export const operationRecovery = (
+  sql: SqlClient.SqlClient,
+  owner: string,
+  turn: OperationTurn,
+  projection: "history" | "login",
+) =>
+  receiptRows(sql, owner, turn, { limit: 8 }, false, projection).pipe(
     Effect.map((rows) => (rows.length ? JSON.stringify(rows.slice(0, 8)) : "")),
     Effect.catchIf(
       (e) => e instanceof Invalid,
       () => Effect.succeed(""),
     ),
+    Effect.map((text) => ({
+      key: operationHistoryKey(text),
+      text: projection === "history" ? text : "",
+      fingerprints: projection === "login" ? operationRecordFingerprints(text) : [],
+    })),
   );

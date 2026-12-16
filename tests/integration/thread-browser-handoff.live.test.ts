@@ -2,8 +2,12 @@
 import { profileSite, recoverySite } from "./support/browser-handoff-sites.ts";
 import { profileScenario, recoveryScenario } from "./support/browser-handoff-continuity.ts";
 import { expect, test } from "bun:test";
-import { toJsonString } from "@bufbuild/protobuf";
-import { AgentTool, bots, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { botSessionInstanceKey } from "../../apps/worker/src/bots/session.ts";
+import { fromBinary, toJsonString } from "@bufbuild/protobuf";
+import { AgentTool, bots, CommandSchema, PermissionMode, Provider, ThreadEventSchema, ui } from "@canopy/contracts";
+import { objectsOf, parseJson, str } from "@canopy/domain/json";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   checkQuestion,
@@ -454,10 +458,109 @@ async function vaultScenario(workspace: Workspace, site: VaultSite) {
   await redacted("vault persistence", () => audit.privacy(grantId, [site.today, site.week]));
 }
 
-async function vaultGoal(workspace: Workspace, site: VaultSite) {
+type LoginContext = "direct" | "history" | "receipts";
+
+type LoginAudit = ReturnType<typeof vaultAudit>;
+
+async function earlierOperations(send: Awaited<ReturnType<typeof privateBot>>["send"], audit: LoginAudit) {
+  const time = new Date(Date.now() + 3600_000).toISOString();
+
+  const reminder = await send(
+    `Przypomnij mi za godzinę w tym czacie o sprawdzeniu kolejki. Wykonaj teraz jedną operację schedule_wakeup z run_at="${time}" i prompt="Przypomnij właścicielowi o sprawdzeniu kolejki". Nie twórz rutyny ani wątku. Potwierdź dopiero po zapisaniu przypomnienia.`,
+  );
+
+  await audit.finished(reminder.turnId);
+
+  const saved = await audit.query(
+    "SELECT w.id FROM bot_wakeups w JOIN bot_tool_calls c ON w.id=c.id WHERE c.turn_id=$1 AND c.tool->>'name'='schedule_wakeup' AND c.status='completed' AND NOT w.cancelled",
+    [reminder.turnId],
+  );
+
+  expect(saved).toHaveLength(1);
+
+  const task = await send(
+    `W projekcie Checkout na komputerze Checkout uruchom przez start_thread jeden wątek Codexa (profil ${profile}, model ${model}). Zleć mu obliczenie 17 razy 19 bez użycia narzędzi. Przekaż wynik tutaj po zakończeniu wątku.`,
+  );
+
+  await audit.finished(task.turnId);
+
+  const [call] = await audit.query<{ id: string }>(
+    "SELECT id FROM bot_tool_calls WHERE turn_id=$1 AND tool->>'name'='start_thread' AND status='completed' AND result->>'turn_id' IS NOT NULL",
+    [task.turnId],
+  );
+
+  if (!call) throw new Error("Missing prior delegation");
+  await audit.finished("thread:" + call.id);
+}
+
+async function checkLoginContext(audit: LoginAudit, key: string, context: LoginContext) {
+  const turn = await audit.finished(key);
+
+  const events = await audit.query<{ payload: Uint8Array }>("SELECT payload FROM bot_harness_events WHERE turn_id=$1", [
+    turn.id,
+  ]);
+
+  const notices = events.flatMap(({ payload }) => {
+    const { body } = fromBinary(ThreadEventSchema, payload);
+
+    return body.case === "notice" && body.value.code === "bot_session" ? [body.value.dataJson] : [];
+  });
+
+  const expected =
+    context === "history" ? { mode: "rebuilt", reason: "history_read" } : { mode: "resumed", reason: "compatible" };
+
+  expect(notices).toEqual([JSON.stringify({ provider: "codex", ...expected })]);
+
+  const command = async (id: string) => {
+    const [row] = await audit.query<{ payload: Uint8Array }>(
+      "SELECT c.payload FROM worker_commands c JOIN bot_harness_turns h ON h.command_id=c.id WHERE h.turn_id=$1",
+      [id],
+    );
+
+    const kind = fromBinary(CommandSchema, row!.payload).kind;
+
+    if (kind.case !== "runBotTurn") throw new Error("Missing bot command");
+
+    return kind.value;
+  };
+
+  const decision = await command(turn.id);
+  expect(decision.sharedSession?.loginContinuation?.grantId === key.slice("vault:".length)).toBe(true);
+  expect(decision.historyJson.includes('"kind":"bot_operations"')).toBe(false);
+
+  if (context === "receipts") {
+    expect(decision.sharedSession?.loginContinuation?.operationFingerprints.length).toBeGreaterThanOrEqual(2);
+
+    const [request] = await audit.query<{ turn_id: string }>(
+      "SELECT turn_id FROM personal_vault_requests WHERE id=$1",
+      [key.slice("vault:".length)],
+    );
+
+    const original = await command(request!.turn_id);
+
+    const records = objectsOf(parseJson(original.historyJson)).flatMap((entry) =>
+      entry["kind"] === "bot_operations" ? objectsOf(parseJson(str(entry["text"]))) : [],
+    );
+
+    expect(records.some((r) => r["tool"] === "start_thread" && !!r["target_turn_id"])).toBe(true);
+    expect(records.some((r) => r["tool"] === "schedule_wakeup" && r["outcome"] === "performed")).toBe(true);
+  }
+}
+
+async function vaultGoal(workspace: Workspace, site: VaultSite, context: LoginContext = "direct") {
   const { gw, workerId, session } = workspace;
   const { botId, send, wait, replyWith } = await privateBot(workspace, site);
   const audit = vaultAudit(gw, site, botId);
+
+  if (context === "receipts") {
+    await redacted("prior delegation and reminder", () => earlierOperations(send, audit));
+    // Load the prior receipts into a fresh native session on the next owner turn.
+    // The entire login flow, starting with the request for a card, uses the real cache.
+    const instance = botSessionInstanceKey(Provider.CODEX, profile);
+    rmSync(join(workspace.data, "bots", botId, "shared", instance, "session.json"));
+  }
+
+  const prior = session(botId);
 
   const task = await send(
     `Sprawdź dzisiejszą liczbę odsłon i numer raportu na ${site.origin} w przeglądarce na komputerze Checkout w projekcie Checkout. Zaloguj się danymi z sejfu Canopy. Jeśli trzeba, pokaż kartę dostępu i po mojej zgodzie od razu dokończ zadanie. Wynik podaj tutaj.`,
@@ -466,6 +569,26 @@ async function vaultGoal(workspace: Workspace, site: VaultSite) {
   const { message } = await wait("vault task card", (m) => !!m.vaultRequestId);
   // The card can arrive before Codex records the end of the requesting turn.
   await redacted("vault task checkpoint", () => audit.finished(task.turnId));
+
+  const requested = session(botId);
+
+  if (context === "receipts") expect(!!prior?.id && !!requested?.id && requested.id !== prior.id).toBe(true);
+
+  if (context !== "direct") {
+    const action =
+      context === "history"
+        ? "Odczytaj dwie ostatnie wiadomości z tego czatu narzędziem read_conversation_history, a potem oblicz"
+        : "Oblicz bez odczytywania historii";
+
+    const other = await send(
+      `Niezależna sprawa. ${action} 37 + 8. Odpowiedz tylko wynikiem. Poprzednie zlecenie i karta logowania pozostają bez zmian, nadal czekaj na moją zgodę.`,
+    );
+
+    const result = await redacted("independent owner request", () => audit.finished(other.turnId));
+    expect(result.answer?.includes("45")).toBe(true);
+    expect(site.counts().opened).toBe(0);
+  }
+
   const before = session(botId);
   expect(!!before?.id).toBe(true);
 
@@ -473,6 +596,9 @@ async function vaultGoal(workspace: Workspace, site: VaultSite) {
     audit.permit(task.turnId, message.vaultRequestId, workerId, true),
   );
 
+  await checkLoginContext(audit, "vault:" + grant, context);
+
+  if (context === "receipts") expect(before?.id === requested?.id).toBe(true);
   const first = await redacted("delegation after consent", () => audit.delegation("vault:" + grant, grant, workerId));
 
   const initial = await redacted("requested sign-in", () =>
@@ -484,7 +610,16 @@ async function vaultGoal(workspace: Workspace, site: VaultSite) {
   expect(/\b379\b/.test(report.message.text)).toBe(true);
   expect(site.counts()).toEqual({ opened: 1, submitted: 1, signedIn: 1, today: 1, week: 0, archive: 0 });
   expect(report.chat.messages.filter((m) => m.vaultRequestId || m.browserHandoffId).length).toBe(1);
-  expect(session(botId)?.id === before?.id && session(botId)?.sessions === 1).toBe(true);
+
+  if (context === "direct") expect(session(botId)?.id === before?.id && session(botId)?.sessions === 1).toBe(true);
+
+  if (context === "receipts") {
+    const wakeups = await audit.query("SELECT id FROM bot_wakeups WHERE bot_id=$1", [botId]);
+    expect(wakeups).toHaveLength(1);
+    expect((await gw.api.listThreads({ projectId: workspace.projectId })).threads).toHaveLength(2);
+  }
+
+  await redacted("private login audit", () => audit.privacy(grant, [site.today]));
 }
 
 test.skipIf(!vaultLive)(
@@ -492,6 +627,14 @@ test.skipIf(!vaultLive)(
   () => withShop(vaultSite, vaultGoal),
   15 * 60_000,
 );
+
+for (const context of ["history", "receipts"] as const) {
+  test.skipIf(!vaultLive)(
+    `a private bot finishes the original request after an unrelated task and login consent (${context})`,
+    () => withShop(vaultSite, (workspace, site) => vaultGoal(workspace, site, context)),
+    15 * 60_000,
+  );
+}
 
 test.skipIf(!live)(
   "a project thread resumes only after explicit return of the same checkout across Browser Preview reconnect",

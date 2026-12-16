@@ -265,6 +265,10 @@ async function fixture() {
 
   const open = async () => {
     const { tools } = await stdio.list(signal());
+    const schema = tools.find((tool) => tool.name === "agent_browser_open")?.inputSchema;
+    expect(schema?.required).toEqual(["url"]);
+    expect(schema?.["additionalProperties"]).toBe(false);
+    expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(["timeoutMs", "url"]);
 
     for (const name of [signIn, "agent_browser_vault_restore", "agent_browser_vault_fill"])
       expect(tools.some((tool) => tool.name === name)).toBe(true);

@@ -9,6 +9,8 @@ Dostępność w wydaniach podają GitHub Releases.
 Status (2026-12-16, kod źródłowy). W izolowanej przeglądarce bot może użyć
 [loginu i profilu z sejfu](secrets.md#sejf-osobisty-botów), a w bezpiecznych
 warunkach także odzyskać logowanie. Właściciel sprawdza i wysyła formularz adresowy.
+W tej sesji katalog narzędzi wymaga adresu strony przy otwieraniu przeglądarki
+i pomija niedostępne opcje uruchamiania.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Agent Browser preferuje zainstalowany Chrome.
@@ -756,6 +758,10 @@ Własna konfiguracja CLI, ograniczenia domen lub własny wybór platformy
 graficznej mogą wyłączyć ekran wirtualny. Wtedy oraz na macOS i Windows
 tryb w tle używa Chrome headless. Dla pełnego Chrome worker zachowuje
 godzinny limit bezczynności, o ile środowisko nie określa innego.
+
+W izolowanym wątku przeglądarki schemat `agent_browser_open` przekazany
+modelowi wymaga `url` i dopuszcza opcjonalne `timeoutMs`. Sesję i tryb okna
+ustala worker. Worker i gateway nadal niezależnie weryfikują argumenty.
 
 Strona nadal może rozpoznać automatyzację i wymagać potwierdzenia przez
 człowieka. Opis `agent_browser_open` zaleca agentowi pozostawienie karty

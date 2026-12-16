@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
   basicAuthRequest,
+  browserOnlyCatalog,
   vaultRequest,
   browserVaultFill,
   browserVaultRestore,
@@ -95,6 +96,7 @@ interface Watch {
 
 export class BrowserMcp implements Managed {
   readonly tools;
+  readonly catalog?: NonNullable<Managed["catalog"]>;
   #active: Watch | undefined;
   readonly #access: BrowserLoginAccess | undefined;
   readonly #command: BrowserCommand;
@@ -112,6 +114,8 @@ export class BrowserMcp implements Managed {
   ) {
     this.#access = logins;
     this.#command = browserCommand(cli, env, session);
+
+    if (browserOnly) this.catalog = browserOnlyCatalog;
 
     if (browserOnly && !allowSecrets && logins) this.#vault = env;
     this.tools = [

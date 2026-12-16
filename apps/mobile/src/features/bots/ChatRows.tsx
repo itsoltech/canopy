@@ -8,6 +8,7 @@ import {
   type ParticipantView,
 } from "@canopy/domain/bot-chat";
 import { ProviderProfileKind } from "@canopy/contracts";
+import { botFailureNotice } from "@canopy/client-state/failure-presentation";
 import type { IconName } from "@canopy/ui/icons";
 import { useKnownBot } from "../../state/bot-list";
 import { useOverview } from "../../state/overview";
@@ -139,6 +140,7 @@ export function ChatErrorLine({
 }) {
   const bot = useKnownBot(error.botId);
   const { workers } = useOverview();
+  const notice = botFailureNotice(error, sender?.name);
   const config = bot?.configuration;
 
   // Through a proxy, auth and limit failures belong to the proxy, not the user's login or plan (web: ChatErrorLine).
@@ -151,14 +153,15 @@ export function ChatErrorLine({
   return (
     <View style={{ gap: 8 }}>
       <FailureNotice
-        heading={`${sender?.name ?? "The bot"} couldn't reply`}
+        heading={notice.heading}
+        classification={notice.classification}
         proxy={proxy}
         message={error.detail}
         code={error.code}
         source={error.source}
         authHint="Sign in to the provider on the bot's worker using this instance's CLI home, then retry."
       />
-      <BotFailureActions botId={error.botId} retryable={error.retryable} disabled={readOnly} />
+      {notice.showActions && <BotFailureActions botId={error.botId} retryable={error.retryable} disabled={readOnly} />}
     </View>
   );
 }

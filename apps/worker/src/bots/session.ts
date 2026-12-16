@@ -116,7 +116,11 @@ export function botSession(
 function nativeSession(input: RunBotTurn, sessionPath: string) {
   const shared = input.sharedSession;
 
-  const { saved, key, permissions, operations, room, reason, compatible } = sessionCache(input, sessionPath);
+  const { saved, key, permissions, operations, room, reason, rebuildLogin, compatible } = sessionCache(
+    input,
+    sessionPath,
+  );
+
   const pending = new Set<string>();
 
   let currentId = compatible?.id ?? "";
@@ -152,6 +156,7 @@ function nativeSession(input: RunBotTurn, sessionPath: string) {
   return {
     id: currentId,
     reason,
+    rebuildLogin,
     roomDelta: room?.delta,
     permissionNotice: saved?.cursor === shared?.parentCursor ? permissionNotice(saved?.permissions, permissions) : "",
     save(id: string, resumed = id === compatible?.id) {

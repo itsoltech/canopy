@@ -1,7 +1,7 @@
 import { roomSessionPrefix } from "./room-session.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { operationHistoryFingerprints } from "@canopy/domain/bot-operation-history";
 import type { RunBotTurn } from "@canopy/contracts";
 
@@ -170,14 +170,30 @@ function cacheReason(
 
   if (saved.pending?.length) return "pending_input";
 
-  if (saved.invalidated) return saved.invalidated;
+  const shared = input.sharedSession;
+  const login = shared?.loginContinuation;
 
-  if (!saved.id) return "no_local_session";
+  const approvedLogin =
+    !!login?.grantId &&
+    !room &&
+    !input.conversationId &&
+    !shared?.browserReport &&
+    !!current &&
+    !!withheldTools(input).length &&
+    input.tools.some((t) => t.name === "start_thread" && !t.accountId);
 
-  if (saved.suppliedOperations?.some((fingerprint) => !operations.has(fingerprint))) return "operation_changed";
+  // Only a completed private session deliberately retired by the worker can be rebuilt
+  // for this grant. A missing transcript or an incomplete turn still requires the owner.
+  if (saved.invalidated && !approvedLogin) return saved.invalidated;
+
+  if (!saved.id && !saved.invalidated) return "no_local_session";
+
+  const matches = (fingerprint: string) =>
+    operations.has(fingerprint) || (approvedLogin && login.operationFingerprints.includes(fingerprint));
+
+  if (saved.suppliedOperations?.some((fingerprint) => !matches(fingerprint))) return "operation_changed";
 
   if (room && !room.continued) return "history_changed";
-  const shared = input.sharedSession;
 
   if (shared) {
     if (saved.restrictedSource !== undefined && saved.restrictedSource !== input.conversationId)
@@ -200,6 +216,12 @@ function cacheReason(
 
   if (saved.key !== key && !permissionsCompatible(saved, current)) return "configuration_changed";
 
+  if (saved.invalidated) {
+    if (saved.id || !permissionsCompatible(saved, current)) return "configuration_changed";
+
+    return { loginRebuild: saved.invalidated };
+  }
+
   return "compatible";
 }
 
@@ -209,7 +231,18 @@ export function sessionCache(input: RunBotTurn, path: string) {
   const permissions = permissionSnapshot(input);
   const operations = new Set(operationHistoryFingerprints(input.historyJson));
   const room = roomSessionPrefix(input, saved?.cursor);
-  const reason = cacheReason(input, saved, key, permissions, operations, room);
+  const decision = cacheReason(input, saved, key, permissions, operations, room);
+  const rebuildLogin = !Predicate.isString(decision);
+  const reason = rebuildLogin ? decision.loginRebuild : decision;
 
-  return { saved, key, permissions, operations, room, reason, compatible: reason === "compatible" ? saved : undefined };
+  return {
+    saved,
+    key,
+    permissions,
+    operations,
+    room,
+    reason,
+    rebuildLogin,
+    compatible: reason === "compatible" ? saved : undefined,
+  };
 }
