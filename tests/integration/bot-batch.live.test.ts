@@ -255,7 +255,13 @@ live(
     try {
       await run(stack, service);
     } finally {
-      await redacted("shutdown", () => stack.close().finally(service.close));
+      await redacted("shutdown", async () => {
+        try {
+          await stack.close();
+        } finally {
+          await service.close();
+        }
+      });
     }
   },
   900_000,

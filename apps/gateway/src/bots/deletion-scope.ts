@@ -39,16 +39,16 @@ export function deletionScope(sql: SqlClient.SqlClient, botId: string, id: strin
     const targets = uuidSet(sql, ids);
 
     const pending = yield* sql<{ kind: string; ref: string }>`
-      SELECT 'goal' AS kind, id AS ref FROM goals WHERE thread_id IN (${targets})
+      SELECT 'goal' AS kind, CAST(id AS TEXT) AS ref FROM goals WHERE thread_id IN (${targets})
         AND (status='active' OR (status='paused' AND resume_after_module_enable))
-      UNION ALL SELECT 'watch', id FROM pr_check_watches WHERE thread_id IN (${targets}) AND status='active'
-      UNION ALL SELECT 'report', id FROM agent_bus_calls WHERE notify_status='pending'
+      UNION ALL SELECT 'watch', CAST(id AS TEXT) FROM pr_check_watches WHERE thread_id IN (${targets}) AND status='active'
+      UNION ALL SELECT 'report', CAST(id AS TEXT) FROM agent_bus_calls WHERE notify_status='pending'
         AND (source_thread_id IN (${targets}) OR target_thread_id IN (${targets}))
-      UNION ALL SELECT 'request', id FROM interaction_requests WHERE thread_id IN (${targets})
+      UNION ALL SELECT 'request', CAST(id AS TEXT) FROM interaction_requests WHERE thread_id IN (${targets})
         AND (status='pending' OR answer_delivery IN ('pending','consumed'))
       UNION ALL SELECT 'background', thread_id||':'||item_id FROM background_task_notes
         WHERE thread_id IN (${targets}) AND status IN ('waiting','steering')
-      UNION ALL SELECT 'secret', id FROM thread_secrets WHERE thread_id IN (${targets}) AND status IN ('pending','saved')
+      UNION ALL SELECT 'secret', CAST(id AS TEXT) FROM thread_secrets WHERE thread_id IN (${targets}) AND status IN ('pending','saved')
       ORDER BY kind,ref`;
 
     const fingerprint = createHash("sha256")
