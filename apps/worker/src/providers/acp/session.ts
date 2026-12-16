@@ -21,6 +21,7 @@ export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
     chosen,
     spec.cwd,
     spec.enableAgentBus,
+    spec.enableWorktreeSwitch,
     spec.depth,
     spec.enableMemory,
     advisorEnabled(spec),

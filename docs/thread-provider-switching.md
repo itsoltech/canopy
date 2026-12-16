@@ -1,5 +1,7 @@
 # Zmiana profilu lub dostawcy w wątku
 
+Status (2026-12-16, kod źródłowy). [Zmiana worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) w Groku, Antigravity i profilach ACP korzysta z przekazywania historii na tym samym profilu. Gateway przygotowuje nową sesję, gdy do kolejki wykonania trafia pierwsza tura po zmianie katalogu. Dostępność zależy od [wydania](release.md).
+
 Status (2026-11-28). Web, desktop i mobile umożliwiają zmianę wykonawcy w istniejącym wątku. Dostępność w danym wydaniu zależy od wersji klienta, gatewaya i workera. [Kanały wydań](release.md)
 
 W selektorze modelu można wybrać inny profil tego samego dostawcy albo innego dostawcę dostępnego na workerze. Wybór zapisuje się w szkicu. Wysłanie wiadomości zatwierdza go i tworzy turę w tym samym wątku Canopy. Katalog roboczy, niezacommitowane pliki, kolejka i widoczny transkrypt pozostają do dyspozycji użytkownika. Nazwa profilu rozróżnia także dwie instancje z identycznym modelem. W czynnym wątku zmiana czeka na swoją kolej.

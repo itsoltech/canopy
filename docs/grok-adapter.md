@@ -1,5 +1,7 @@
 # Adapter Grok
 
+Status (2026-12-16, kod źródłowy). Po [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) worker używa `session/new` w katalogu docelowym. Grok dostaje historię wątku z Canopy. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-11-28). Po turze ACP worker zapamiętuje tożsamość, długość
 i skrót końcówki pliku historii. Przy zmianie instancji sprawdza ten zapis,
 `cwd`, id sesji, format i ochronę sekretów. Do prywatnego katalogu celu kopiuje

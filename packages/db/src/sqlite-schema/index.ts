@@ -46,6 +46,7 @@ import sqliteV32 from "./v32-pool-network.sql" with { type: "text" };
 import sqliteV33 from "./v33-personal-vault.sql" with { type: "text" };
 import sqliteV34 from "./v34-connector-batches.sql" with { type: "text" };
 import sqliteV35 from "./v35-messenger-names.sql" with { type: "text" };
+import sqliteV36 from "./v36-project-switch.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -92,13 +93,14 @@ export {
   sqliteV33,
   sqliteV34,
   sqliteV35,
+  sqliteV36,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 35;
+export const SQLITE_SCHEMA_VERSION = 36;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -148,7 +150,8 @@ const v32 = { ...v31, version: 32, derived: v31.derived + "\n" + sqliteV32 };
 
 const v33 = { ...v32, version: 33, derived: v32.derived + "\n" + sqliteV33 };
 const v34 = { ...v33, version: 34, derived: v33.derived + "\n" + sqliteV34 };
-const current = { ...v34, version: SQLITE_SCHEMA_VERSION, derived: v34.derived + "\n" + sqliteV35 };
+const v35 = { ...v34, version: 35, derived: v34.derived + "\n" + sqliteV35 };
+const current = { ...v35, version: SQLITE_SCHEMA_VERSION, derived: v35.derived + "\n" + sqliteV36 };
 
 const schemas = [
   v1,
@@ -185,6 +188,7 @@ const schemas = [
   v32,
   v33,
   v34,
+  v35,
   current,
 ];
 
@@ -450,17 +454,11 @@ export function createSqliteSchemaV27(db: Database) {
   createSchema(db, v27);
 }
 
-export function createSqliteSchemaV28(db: Database) {
-  createSchema(db, v28);
-}
+export const createSqliteSchemaV28 = (db: Database) => createSchema(db, v28);
 
-export function createSqliteSchemaV29(db: Database) {
-  createSchema(db, v29);
-}
+export const createSqliteSchemaV29 = (db: Database) => createSchema(db, v29);
 
-export function createSqliteSchemaV30(db: Database) {
-  createSchema(db, v30);
-}
+export const createSqliteSchemaV30 = (db: Database) => createSchema(db, v30);
 
 export const createSqliteSchemaV31 = (db: Database) => createSchema(db, v31);
 
@@ -469,6 +467,8 @@ export const createSqliteSchemaV32 = (db: Database) => createSchema(db, v32);
 export const createSqliteSchemaV33 = (db: Database) => createSchema(db, v33);
 
 export const createSqliteSchemaV34 = (db: Database) => createSchema(db, v34);
+
+export const createSqliteSchemaV35 = (db: Database) => createSchema(db, v35);
 
 export function createSqliteSchemaV12(db: Database) {
   createSchema(db, v12);

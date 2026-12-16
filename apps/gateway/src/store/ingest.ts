@@ -52,6 +52,7 @@ export interface StoredEvent {
   readonly event: ThreadEvent;
   readonly interaction?: ui.Interaction;
   readonly initialGoal?: Command | undefined;
+  readonly projectTurnId?: string | undefined;
   readonly advisorFollowupTurnId?: string | undefined;
   readonly quotaTurnIds?: readonly string[] | undefined;
 }
@@ -107,6 +108,7 @@ function appendWorkerEffects(
   ownerId: string,
   applied: AppliedEvent,
   derive: boolean,
+  projectTurnId?: string,
 ) {
   return Effect.gen(function* () {
     const { threadId } = event;
@@ -116,7 +118,7 @@ function appendWorkerEffects(
       yield* StoreHooks.use((h) => h.enqueueThreadFinish(sql, ownerId, event.turnId));
 
     if (!derive || (event.body.case !== "itemCompleted" && applied?.trigger !== "advisor_review")) {
-      stored.push({ threadId, seq, event, quotaTurnIds, initialGoal: applied?.initialGoal });
+      stored.push({ threadId, seq, event, projectTurnId, quotaTurnIds, initialGoal: applied?.initialGoal });
 
       return seq;
     }
@@ -212,7 +214,8 @@ export const ingestThread = (
           ? yield* quarantineEvent(sql, workerId, journalId, originals[index]!, rejection.code, rejection.reason)
           : storageEvent(incoming);
 
-        const { event: sourceEvent, start } = yield* resolveTurn(sql, threadId, source, !suppressed, recovery);
+        const resolved = yield* resolveTurn(sql, threadId, source, !suppressed, recovery);
+        const { event: sourceEvent, start, projectTurnId } = resolved;
 
         if (start) {
           yield* flushDeltaRun;
@@ -276,6 +279,7 @@ export const ingestThread = (
           thread.owner_user_id,
           applied,
           !suppressed && origin === "worker",
+          projectTurnId,
         );
 
         if (rejection) outcomes.push({ threadId, kind: "quarantined", reason: rejection.reason, count: 1 });

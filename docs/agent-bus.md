@@ -1,5 +1,7 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-16, kod źródłowy). `switch_worktree` działa w wątkach Codexa, Claude, Groka, Antigravity i konfigurowalnych agentów ACP. Gdy zadanie właściciela jednoznacznie dotyczy innego projektu, agent może [zmienić projekt własnego wątku](worktrees.md#zmiana-projektu-przez-agenta). W prywatnym wątku `list_agents` podaje też `current_worker_id` i `current_workspace_id`. Agent wybiera `workspace_id` na tym samym workerze i przekazuje go do `switch_worktree` razem z `continuation` oraz `branch` albo `path`. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Właściciel może dołączać pliki do odpowiedzi na `ask_user` i cytować fragmenty rozmowy.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -162,7 +164,7 @@ dostępność nightly/beta/stable według
 
 Grok CLI ma ten sam zestaw narzędzi przez lokalny HTTP MCP przekazany w ACP `session/new` / `session/load`. Gateway nadal wykonuje i autoryzuje wywołania; instancję wybiera się jako `grok/<id>`, także w `spawn_thread` z Claude/Codex i w przeciwnym kierunku. [Adapter i ograniczenia](grok-adapter.md).
 
-Szyna działa dla Codexa i Claude; Claude korzysta z serwera MCP w procesie workera
+Agenci ACP korzystają z lokalnego mostu MCP workera. Claude korzysta z serwera MCP w procesie workera
 ([claude-adapter.md](claude-adapter.md#szyna-agentów)):
 
 [Connectors](connectors.md) współdzielą transport `AgentToolCall/AgentToolResult`.

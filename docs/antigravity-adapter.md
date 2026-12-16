@@ -1,5 +1,7 @@
 # Antigravity CLI przez ACP
 
+Status (2026-12-16, kod źródłowy). Po [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) Antigravity otrzymuje historię wątku z Canopy w nowej sesji ACP w katalogu docelowym. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-07, kod źródłowy). Synchronizacja skilli CLI urządzenia
 rozpoznaje migrację Antigravity CLI 1.5+ do `~/.gemini/config/skills` (zarówno po
 symlinku `~/.gemini/antigravity-cli/skills -> ~/.gemini/config/skills`, jak i po

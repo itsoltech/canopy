@@ -1,8 +1,10 @@
+import { finishProjectSwitch } from "./finish-project-switch.ts";
+import { isSqlite } from "./storage-sql.ts";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { ThreadEventSchema, TurnOrigin, type ThreadEvent } from "@canopy/contracts";
 import { Effect } from "effect";
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, SqlError } from "effect/sql";
 import { ensureTurn } from "./ingest-events.ts";
 import { ingestEventFence } from "./module-ingest.ts";
 
@@ -70,7 +72,7 @@ export function resolveTurn(
   event: ThreadEvent,
   admit: boolean,
   recovery?: { owner: string; workerId: string },
-) {
+): Effect.Effect<{ event: ThreadEvent; start: ThreadEvent | undefined; projectTurnId?: string }, SqlError.SqlError> {
   return Effect.gen(function* () {
     const { turnId } = event;
 
@@ -86,6 +88,9 @@ export function resolveTurn(
       WHERE id = ${turnId} AND thread_id = ${threadId}`;
 
     if (!turn) return { event: create(ThreadEventSchema, { ...event, turnId: "" }), start: undefined };
+
+    if (admit && recovery && turn.status === "running" && event.body.case === "turnFinished" && isSqlite(sql))
+      return { ...(yield* finishProjectSwitch(sql, event, recovery)), start: undefined };
 
     const start =
       admit && recovery && turn.status === "queued" && event.threadId === threadId

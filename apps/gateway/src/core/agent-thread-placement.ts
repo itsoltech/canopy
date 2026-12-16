@@ -213,6 +213,8 @@ export async function agentThreadCatalog(
   const pools = !worker && !project ? await agentTaskPools(core, caller) : [];
 
   return {
+    ...(!caller.memory_audience &&
+      caller.worker_id && { current_worker_id: caller.worker_id, current_workspace_id: caller.workspace_id }),
     ...(pools.length && { worker_pools: pools }),
     projects: groups.map(({ choice, destinations }) => ({
       project_id: choice.projectIds.find((id) => key(id) === key(project ?? "")) ?? choice.id,

@@ -48,6 +48,7 @@ interface WorktreeFixtureOptions {
   botModel?: BotModel;
   /** Optional executable provider stand-in for observing harness creation. */
   codexFixture?: URL;
+  acpFixtures?: { grok: string; antigravity: string };
   role?: "desktop" | "server";
   diagnostics?: boolean;
   log?: (message: string) => void;
@@ -103,6 +104,10 @@ async function createWorktreeFixture<G extends ScriptedTestGateway>(
         {
           codex: { enabled: true, executablePath: executable },
           claude: { enabled: false },
+          ...(options.acpFixtures && {
+            grok: { enabled: true, executablePath: options.acpFixtures.grok },
+            antigravity: { enabled: true, executablePath: options.acpFixtures.antigravity },
+          }),
         },
         gw.userId,
       ),
@@ -115,7 +120,15 @@ async function createWorktreeFixture<G extends ScriptedTestGateway>(
       runtime,
       dataDir: data,
       clientVersion: "test",
-      deviceHomes: { codex: home, claude: join(dir, "claude") },
+      deviceHomes: { codex: home, claude: join(dir, "claude"), grok: join(dir, "grok"), antigravity: join(dir, "agy") },
+      ...(options.acpFixtures && {
+        probe: {
+          which: () => null,
+          version: (path) => (path === options.acpFixtures?.antigravity ? "1.5.22" : "1.0.70"),
+          realDirectory: (path) => path,
+          login: () => "fixture login",
+        },
+      }),
       ...(worktreeRoots && { worktreeRoots }),
     });
 
