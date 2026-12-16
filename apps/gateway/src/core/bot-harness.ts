@@ -1,6 +1,5 @@
 import { CODEX_VOICE_CAPABILITY, DISCORD_VOICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Invalid } from "../store/errors.ts";
-import { operationHistoryKey } from "../bots/operation-history.ts";
 import { BotHistoryChanged } from "../bots/harness-admission.ts";
 import { SUPERSEDED, TriggerSuperseded } from "../bots/trigger-current.ts";
 import { create, fromJson } from "@bufbuild/protobuf";
@@ -157,7 +156,7 @@ function harnessReply(job: HarnessTurnRow): ModelReply {
 
   if (job.error_code === "vault_session_missing")
     throw new ProviderFailure(
-      "configuration",
+      "vault_session_missing",
       "Canopy saved your decision, but the bot couldn’t resume its session. Send a message to continue from chat history.",
       "platform",
     );
@@ -196,12 +195,22 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
   const messages = await withSlackBotInput(core, input, workerId, turn);
   const conversation = input.conversation;
 
-  const operationText =
-    input.sharedConversation && input.tools.some((t) => t.name === "read_bot_operation")
-      ? await core.bots.run((s) => s.operationRecoveryText(core[coreState].options.userId, turn))
-      : "";
+  const canRead = input.tools.some((t) => t.name === "read_bot_operation");
+  const checkReceipts = input.loginGrantId && input.withheldTools?.some((t) => t.name === "read_bot_operation");
 
-  const images = await botImageInput(core, turn, workerId, messages, conversation, operationText);
+  const receipts =
+    input.sharedConversation && (canRead || checkReceipts)
+      ? await core.bots.run((s) =>
+          s.operationRecovery(core[coreState].options.userId, turn, input.loginGrantId ? "login" : "history"),
+        )
+      : undefined;
+
+  // A restricted login can validate receipts already in the session, never bring them into a new prompt.
+  const images = await botImageInput(core, turn, workerId, messages, conversation, receipts?.text ?? "");
+
+  const loginContinuation = input.loginGrantId
+    ? { grantId: input.loginGrantId, operationFingerprints: receipts?.fingerprints ?? [] }
+    : undefined;
 
   if (
     (images.attachments.length || images.historyAttachments.length) &&
@@ -220,7 +229,8 @@ async function botTurnInput(core: GatewayCore, input: ModelInput, workerId: stri
 
   return {
     images,
-    operationKey: operationHistoryKey(operationText),
+    operationKey: receipts?.key ?? "",
+    loginContinuation,
     messages,
     conversation,
     sourceAttachments: turn.conversation_id
@@ -375,7 +385,7 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
     await readyToDispatch(core, input, workerId, turn);
     await run((s) => s.assignWorker(core[coreState].options.userId, turn.bot_id, workerId));
 
-    const { images, messages, sourceAttachments, conversation, operationKey } = await botTurnInput(
+    const { images, messages, sourceAttachments, conversation, operationKey, loginContinuation } = await botTurnInput(
       core,
       input,
       workerId,
@@ -414,7 +424,11 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               ...session,
               ...(session.sharedSession &&
                 input.withheldTools && {
-                  sharedSession: { ...session.sharedSession, withheldTools: harnessTools(input.withheldTools) },
+                  sharedSession: {
+                    ...session.sharedSession,
+                    withheldTools: harnessTools(input.withheldTools),
+                    ...(loginContinuation && { loginContinuation }),
+                  },
                 }),
               memoryContext: [input.handoffContext, memory].filter(Boolean).join("\n\n"),
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.

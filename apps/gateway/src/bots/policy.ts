@@ -47,7 +47,7 @@ export async function turnCatalog(
   config: bots.BotConfiguration,
   turn: BotTurn,
   memory: BotMemoryAccess,
-): Promise<{ tools: ToolSpec[]; withheldTools?: ToolSpec[] }> {
+): Promise<{ tools: ToolSpec[]; withheldTools?: ToolSpec[]; loginGrantId?: string }> {
   if (turn.handoff_configuration || turn.reaction_input) return { tools: [] };
 
   if (memory.browserReport) {

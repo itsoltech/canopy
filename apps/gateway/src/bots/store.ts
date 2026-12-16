@@ -1,6 +1,6 @@
 import { batchStore } from "./store-batch.ts";
 import { currentOwnerAccess, lostContext, markOwnerContext } from "../messengers/run-context-grant.ts";
-import { operationRecoveryText } from "./store-operations.ts";
+import { operationRecovery } from "./store-operations.ts";
 import { uuidSet } from "./storage.ts";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
@@ -76,8 +76,8 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     memoryAccess: (owner: string, turn: import("./types.ts").BotTurn) => botMemoryAccess(sql, owner, turn),
     slackTurnContext: (owner: string, turn: import("./types.ts").BotTurn, includeBackground = true) =>
       slackTurnContext(sql, owner, turn, includeBackground),
-    operationRecoveryText: (owner: string, turn: import("./types.ts").BotTurn) =>
-      operationRecoveryText(sql, owner, turn),
+    operationRecovery: (owner: string, turn: BotTurn, projection: "history" | "login") =>
+      operationRecovery(sql, owner, turn, projection),
     conversationContext: (turn: import("./types.ts").BotTurn) => conversationContext(sql, turn),
     originEnabled: core.originEnabled,
     checkThreadFileRecipient: (owner: string, source: CallSource) => checkThreadFileRecipient(sql, owner, source),

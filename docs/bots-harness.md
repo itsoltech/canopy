@@ -2,7 +2,7 @@
 
 Status (2026-12-16, kod źródłowy). Prywatny raport z wątku używającego loginu lub profilu sejfu zachowuje sesję bota. Model w turze raportu nie ma narzędzi wykonawczych.
 
-Status (2026-12-15, kod źródłowy). [Decyzja w sejfie](bots.md#sejf-osobisty) wymaga wznowienia istniejącej sesji prywatnej. [Testy z rzeczywistym modelem](#testy) sprawdzają identyfikator dostawcy i treść dalszej rozmowy.
+Status (2026-12-16, kod źródłowy). Po [zgodzie na logowanie](bots.md#sejf-osobisty) worker może odtworzyć kontekst z historii, gdy sam zakończył sesję po odczycie dodatkowych danych. [Testy z rzeczywistym modelem](#testy) sprawdzają identyfikator dostawcy i treść dalszej rozmowy. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). [Testy z rzeczywistym modelem](#testy) obejmują zmianę decyzji po podsumowaniu rozmowy bota, utratę sesji, kompakcję kontekstu zwykłego wątku Codexa i [przejęcie przeglądarki](automation-tools.md#przejęcie-przeglądarki-przez-właściciela) z wątku oraz z prywatnego czatu bota. Obejmują też działania w zalogowanej sesji po dwóch przekazaniach sterowania.
 
@@ -405,8 +405,19 @@ jedno `start_thread` ograniczone do przyznanego wpisu i workera. Przy odbiorze
 raportu i końcowego powiadomienia z takiej delegacji gateway sprawdza pochodzenie
 wiadomości i przekazuje katalog tylko do porównania uprawnień sesji.
 Po cofnięciu uprawnienia ponowny odczyt danych z witryny jest niedostępny.
-Jeśli nie ma zgodnej sesji lub dostawca jej nie wznowi, worker wstrzymuje
-kontynuację. Właściciel widzi błąd i może wysłać kolejną wiadomość, żeby
+
+Przy aktualnej zgodzie na logowanie na wskazanym workerze gateway ponownie
+sprawdza uprawnienia i oblicza skróty dostępnych potwierdzeń operacji.
+Worker porównuje je z potwierdzeniami przekazanymi wcześniej do sesji.
+Treść potwierdzeń nie trafia do nowego polecenia. Jeśli worker celowo zakończył
+sesję po odczycie historii, operacji lub załącznika, może rozpocząć nową
+z dozwoloną historią i pierwotnym zadaniem. Wymaga to zakończonej tury,
+zgodnego kursora, źródła, uprawnień i potwierdzeń. Ta możliwość dotyczy
+wyłącznie zgody na logowanie.
+
+Jeśli kontrola się nie powiedzie, brakuje zapisu sesji albo dostawca nie
+wznowi istniejącej sesji, worker wstrzymuje kontynuację. Właściciel widzi
+komunikat o zapisanej decyzji i może wysłać kolejną wiadomość, żeby
 kontynuować z historii. Samo użycie sejfu nie wymusza podsumowania.
 Jawne podsumowanie obejmuje także zweryfikowane prywatne decyzje i raporty.
 Gateway zachowuje identyfikatory workera i uprawnienia przy utworzeniu wątku,
@@ -792,7 +803,7 @@ jest zewnętrzny. Wymagają `CANOPY_LIVE=1`, `CANOPY_LIVE_CLIPROXYAPI_URL`,
 | `CANOPY_LIVE_BOT_RECEIPTS=1` | `bun test tests/integration/bot-receipts.live.test.ts` | Stan rezerwacji i potwierdzenie płatności u usługodawcy. |
 | `CANOPY_LIVE_BOT_TOPICS=1` | `bun test tests/integration/bot-{owner-goals,vault}.live.test.ts` | Zmiana tematu i odwołanie zadania przed decyzją o dostępie. |
 | `CANOPY_LIVE_BOT_STOP=1` | `bun test tests/integration/bot-stop.live.test.ts` | Wybór właściwego zlecenia i zmiana zdania. Model prowadzi bota, a testowy worker utrzymuje aktywne zadania. |
-| `CANOPY_LIVE_BROWSER_VAULT=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zgoda na samo logowanie i wznowienie zlecenia, jedno logowanie do lokalnego serwisu HTTPS, kolejne raporty, cofnięcie dostępu i ochrona danych. Wymaga środowiska Browser jak przy przejęciu. |
+| `CANOPY_LIVE_BROWSER_VAULT=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zgoda na samo logowanie i wznowienie zlecenia także po zmianie tematu, odczycie historii lub wcześniejszej delegacji i przypomnieniu, jedno logowanie do lokalnego serwisu HTTPS, kolejne raporty, cofnięcie dostępu i ochrona danych. Wymaga środowiska Browser jak przy przejęciu. |
 | `CANOPY_LIVE_VAULT=1` | `bun test tests/integration/bot-vault.live.test.ts` | Identyfikator sesji Codexa, poprawki w kilku tematach, odmowa płatności, automatyczny odczyt po zgodzie, cofnięcie dostępu i izolacja wartości. W scenariuszu płatności właściciel potwierdza w wiadomości, że publiczny link otwiera to samo zamówienie w osobnej przeglądarce bez logowania. Transport Plausible zwraca dane testowe. |
 | `CANOPY_LIVE_OWNER_GOALS=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | Jednoznaczny i niejednoznaczny cel, negacja, konfiguracja MCP, odczyt po logowaniu i powrót do wyniku dwukrokowej automatyzacji z czatu bota |
 | `CANOPY_LIVE_OWNER_LONG=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | 16 tur w jednej rozmowie, trzy tematy, korekty, odwołanie zamiaru, podsumowanie historii i restart bez natywnej sesji |

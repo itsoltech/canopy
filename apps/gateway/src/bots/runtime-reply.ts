@@ -43,7 +43,7 @@ export async function botModelContext(
 
   const row = await runtime.run((s) => s.owned(options.userId, turn.bot_id));
   const config = botConfiguration(row);
-  const { tools, withheldTools } = await turnCatalog(options, config, turn, access);
+  const { tools, withheldTools, loginGrantId } = await turnCatalog(options, config, turn, access);
 
   // Rebuild agent messages and unverified continuations without any private history or saved native tool results.
   // Triggers get their verified skill tools but only their event batch as conversation history.
@@ -107,6 +107,7 @@ export async function botModelContext(
       ownerAccess: access.ownerAccess,
       tools,
       ...(withheldTools && { withheldTools }),
+      ...(loginGrantId && { loginGrantId }),
       turn,
       isolatedInput,
       sharedConversation,

@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). Opcjonalne pole `BotConversationSession.login_continuation` (10) przenosi identyfikator zgody oraz skróty SHA-256 dostępnych potwierdzeń operacji. Gateway sprawdza je ponownie przed wysłaniem do zatwierdzonego workera. Pole służy wyłącznie do [weryfikacji sesji](bots-harness.md#wznowienie-sesji). Wywołania nadal ogranicza `RunBotTurn.tools`. Starszy worker pomija pole i zachowuje wymóg wznowienia sesji. Starszy gateway nie wysyła pola, więc worker również wymaga wznowienia. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
 jest osobną zgodą workera w UI API. WorkerLink nadal przenosi wynik w `ThreadSpec`.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -8,7 +10,7 @@ Status (2026-12-16, kod źródłowy). `VaultGrant.browser_worker_id` (7) wskazuj
 
 Status (2026-12-15, kod źródłowy). Opcjonalne pole `WorkerLinkDiagnostics.host_resources` przenosi [bieżące pomiary komputera workera](diagnostics.md#zasoby-komputera-workera) przy wynegocjowanym `worker_diagnostics_v1`. Starszy odbiorca pomija pole. Identyfikatory serii i wersja `WORKER_LINK_PROTOCOL` pozostają bez zmian.
 
-Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku) wymaga capability workera `agent_browser_handoff_v3`. `BotConversationSession.browser_report` (9) oznacza prywatny raport bota po zwrocie sterowania lub z wątku z loginem sejfu. Gateway wysyła pusty katalog wykonawczy, a `withheld_tools` służy wyłącznie do porównania uprawnień sesji. Dla delegacji Browser gateway wymaga dodatkowo `browser_only_v3` i ustawia `ThreadSpec.browser_only` (524). Worker wyłącza wyszukiwanie w sieci dla raportu. Przy utracie sesji może odtworzyć raport z dostępnej historii. Wymóg zachowania sesji przy decyzjach sejfu pozostaje w mocy. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku) wymaga capability workera `agent_browser_handoff_v3`. `BotConversationSession.browser_report` (9) oznacza prywatny raport bota po zwrocie sterowania lub z wątku z loginem sejfu. Gateway wysyła pusty katalog wykonawczy, a `withheld_tools` służy wyłącznie do porównania uprawnień sesji. Dla delegacji Browser gateway wymaga dodatkowo `browser_only_v3` i ustawia `ThreadSpec.browser_only` (524). Worker wyłącza wyszukiwanie w sieci dla raportu. Przy utracie sesji może odtworzyć raport z dostępnej historii. Decyzje sejfu mają osobne warunki wznowienia opisane powyżej. `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 Status (2026-12-15, kod źródłowy). [Sejf osobisty](bots.md#sejf-osobisty) dodaje `GetPersonalVault` i `UpdatePersonalVault` do lokalnego API właściciela oraz identyfikator karty w zdarzeniu rozmowy. W `BotConversationSession.withheld_tools` (8) gateway przesyła workerowi aktualne opisy narzędzi ukrytych na czas prywatnej kontynuacji. Służą wyłącznie do porównania uprawnień sesji. Do wywołań dopuszczony jest tylko katalog `RunBotTurn.tools`. Kontynuacja wymaga `bot_vault_resume_v1`. Starszy worker wymaga aktualizacji przed wznowieniem. Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 

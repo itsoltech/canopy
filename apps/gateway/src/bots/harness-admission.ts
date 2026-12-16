@@ -2,8 +2,7 @@ import { browserReportTurn } from "./browser-report.ts";
 import { connectorReadScope } from "./connector-continuation.ts";
 import type { ContinuationTurn } from "./pending-source.ts";
 import { vaultDecision, vaultSessionTurn } from "./vault-continuation.ts";
-import { operationRecoveryText } from "./store-operations.ts";
-import { operationHistoryKey } from "./operation-history.ts";
+import { operationRecovery } from "./store-operations.ts";
 import { markOwnerContext } from "../messengers/run-context-grant.ts";
 import { uuidSet, rowLock, jsonObjectFunction, databaseNow } from "./storage.ts";
 import { Provider, type RunBotTurn } from "@canopy/contracts";
@@ -76,8 +75,8 @@ function currentVoice(sql: SqlClient.SqlClient, input: RunBotTurn) {
 export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, input: RunBotTurn, handoff: boolean) {
   return Effect.gen(function* () {
     const [turn] = yield* sql<
-      AdmissionTurn & ContinuationTurn & { owner: string }
-    >`SELECT t.id,t.bot_id,t.hops,t.client_request_id,t.input,t.handoff_configuration,t.conversation_id,b.owner_user_id AS owner FROM bot_harness_turns h
+      AdmissionTurn & ContinuationTurn & { owner: string; worker_id: string }
+    >`SELECT t.id,t.bot_id,t.hops,t.client_request_id,t.input,t.handoff_configuration,t.conversation_id,b.owner_user_id AS owner,h.worker_id FROM bot_harness_turns h
       JOIN bot_turns t ON t.id=h.turn_id AND t.bot_id=h.bot_id JOIN bots b ON b.id=t.bot_id
       WHERE h.command_id=${commandId}`;
 
@@ -105,10 +104,19 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
       : sql`(${sharedBotTurn(sql)} OR ${vaultSessionTurn(sql)})`;
 
     // The owner can change instructions while a claimed turn waits for its worker.
+    const login = input.sharedSession?.loginContinuation;
+    const vault = turn.hops === 1 ? yield* vaultDecision(sql, turn.owner, turn) : undefined;
+
     const current =
-      turn.hops !== 1 ||
-      ((yield* connectorReadScope(sql, turn, turn.owner)) !== "" &&
-        (yield* vaultDecision(sql, turn.owner, turn)) !== null);
+      vault !== null &&
+      (turn.hops !== 1 || (yield* connectorReadScope(sql, turn, turn.owner)) !== "") &&
+      (!login ||
+        (ownerContext &&
+          !input.conversationId &&
+          vault?.operation === "login" &&
+          vault.status === "granted" &&
+          vault.worker === turn.worker_id &&
+          vault.id === login.grantId));
 
     const valid = !current
       ? false
@@ -119,13 +127,16 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
     const accessKey = checksAccess ? yield* botConversationAccessKey(sql, turn.owner, turn.bot_id) : "";
     const ownerKey = ownerContext ? ownerContextKey(accessKey) : "";
 
-    const operationKey =
+    const receipts =
       valid && input.configurationKey.includes("/operations/")
-        ? operationHistoryKey(yield* operationRecoveryText(sql, turn.owner, turn))
-        : "";
+        ? yield* operationRecovery(sql, turn.owner, turn, login ? "login" : "history")
+        : undefined;
+
+    const operationKey = receipts?.key ?? "";
 
     if (
       valid &&
+      (!login || JSON.stringify(login.operationFingerprints) === JSON.stringify(receipts?.fingerprints ?? [])) &&
       (!input.voiceSessionId || (ownerContext && (yield* currentVoice(sql, input)))) &&
       (!ownerContext || input.configurationKey.startsWith(ownerKey)) &&
       (!input.sharedSession ||

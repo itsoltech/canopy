@@ -98,6 +98,7 @@ export interface ModelInput {
   messages: ModelMessage[];
   tools: ToolSpec[];
   withheldTools?: ToolSpec[];
+  loginGrantId?: string;
   signal: AbortSignal;
 }
 

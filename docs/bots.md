@@ -1,12 +1,14 @@
 # Boty
 
+Status (2026-12-16, kod źródłowy). Po zgodzie na logowanie bot może kontynuować zadanie, gdy wcześniej odczytał historię lub otrzymał potwierdzenia innych operacji. [Warunki wznowienia](bots-harness.md#wznowienie-sesji). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Worker sprawdza [izolację przeglądarki](#zakres-izolacji) niezależnie od numeru wersji Codex CLI. W prywatnym czacie bot dostaje wcześniejszą odpowiedź właściciela, gdy wątek ponawia ten sam zestaw pytań w ramach zlecenia. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Bot może wypełniać formularze i [zalogować się przez sejf](#sejf-osobisty), wrócić do tej samej przeglądarki, kontynuować niezależne zadanie po decyzji właściciela i zatrzymać wskazaną delegację. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Właściciel może [przejąć przeglądarkę wątku](#przejęcie-przeglądarki-wątku) z karty w prywatnym czacie z lokalnym botem. Nowa delegacja Browser działa w osobnej sesji Codexa z ograniczonym zestawem narzędzi. Po zwrocie agent może kontynuować zlecenie w tej samej witrynie. Bot uwzględnia w raporcie poprawki z tego czatu. Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-15, kod źródłowy). [Sejf osobisty](#sejf-osobisty) pozwala nadać botowi stały dostęp do wybranych pól dla konkretnej witryny. Po decyzji bot wraca do tej samej sesji. Płatność wykonuje właściciel. Dostępność w kanałach zależy od [wydania](release.md).
+Status (2026-12-15, kod źródłowy). [Sejf osobisty](#sejf-osobisty) pozwala nadać botowi stały dostęp do wybranych pól dla konkretnej witryny. Płatność wykonuje właściciel. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Przy [jednoznacznym poleceniu właściciela](#jednoznaczne-polecenie-właściciela) bot może usunąć wskazany lokalny wątek albo dodać konektor bez ponownego pytania. Może też [wybrać komputer do zadania](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze). Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -744,6 +746,9 @@ dostęp, cofnąć uprawnienie albo usunąć wpis wraz z uprawnieniami.
    ustalenia. Bot może odczytać dozwolone statystyki lub rozpocząć jedno zlecone
    zadanie w przeglądarce z przyznanym loginem albo profilem. Sama prośba o zapisanie dostępu
    nie zleca logowania. Odmowa lub zgłoszenie płatności nie otwierają innych wpisów.
+   **Sign-in allowed** potwierdza zapisanie zgody. Jeżeli Canopy nie może wznowić
+   rozmowy, wyślij w tym czacie nową wiadomość z nazwą zadania i prośbą o użycie
+   zapisanej zgody. Nie podawaj ponownie danych logowania.
 5. Gdy zmienisz zdanie, wskaż zadanie do zatrzymania. Bot używa `cancel_delegation`
    z identyfikatorem wątku i tury. Oczekująca karta może zostać anulowana.
    Wysłanie żądania przerwania do workera nie potwierdza jeszcze zatrzymania.

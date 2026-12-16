@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). Gdy po decyzji właściciela bot nie może
+wznowić sesji, web i Desktop potwierdzają zapis decyzji i proszą o nową
+wiadomość, aby bot mógł skorzystać z historii czatu. Dotyczy to także
+[łączenia konta przez OAuth](#łączenie-konta-z-rozmowy-z-botem).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Web i Desktop pokazują [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
 przy każdym workerze w **Worker access → Agent Desktop**.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -1817,6 +1823,13 @@ pozwala podać je ponownie, a po utracie łączności z Canopy ponowić test.
 Po teście, także nieudanym, po powrocie do otwartego formularza lub zdarzeniu
 `connectorsChanged` klient odświeża katalog bota. Przy OAuth wystarcza wynik
 wymiany kodu widoczny w katalogu.
+
+Jeśli po zapisaniu decyzji gateway zgłosi błąd platformy `vault_session_missing`,
+czat kieruje właściciela do wysłania nowej wiadomości. Właściciel nie musi
+ponownie wypełniać karty. Przy tym błędzie czat nie pokazuje **Retry** ani
+skrótów do konfiguracji. W starszych wpisach z kodem `configuration` klient
+rozpoznaje ten przypadek wyłącznie po źródle `platform` i pełnej treści
+dawnego komunikatu. **Show details** zachowuje oryginalny kod i opis.
 
 ## Połączone komputery: zdalne wątki
 

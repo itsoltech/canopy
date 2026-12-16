@@ -8,6 +8,10 @@ const fingerprint = (text: string) => createHash("sha256").update(text).digest("
 
 export const operationHistoryEntry = (text: string) => ({ kind, role: "tool", text });
 
+export function operationRecordFingerprints(text: string) {
+  return text ? rows(text).map((row) => fingerprint(JSON.stringify(row))) : [];
+}
+
 export function withoutOperationHistory(historyJson: string) {
   return JSON.stringify(rows(historyJson).filter((entry) => entry["kind"] !== kind));
 }
@@ -18,7 +22,7 @@ export function operationHistoryFingerprints(historyJson: string) {
 
   try {
     return rows(historyJson).flatMap((entry) =>
-      entry["kind"] === kind ? rows(payload(entry["text"])).map((row) => fingerprint(JSON.stringify(row))) : [],
+      entry["kind"] === kind ? operationRecordFingerprints(payload(entry["text"])) : [],
     );
   } catch {
     // Preserve legacy opaque history. Without individual record identities, any change

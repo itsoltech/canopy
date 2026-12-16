@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import { Provider, ProviderProfileKind } from "@canopy/contracts";
+  import { botFailureNotice } from "@canopy/client-state/failure-presentation";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import FailureNotice from "#lib/features/failures/FailureNotice.svelte";
   import { botList } from "../bot-list.svelte.ts";
@@ -24,6 +25,7 @@
     class?: ClassValue;
   } = $props();
 
+  const notice = $derived(botFailureNotice(error, sender?.name));
   const config = $derived(botList.list.find((bot) => bot.id === error.botId)?.configuration);
   const overview = useOverview();
   const worker = $derived(overview.worker(config?.workerId ?? ""));
@@ -41,9 +43,10 @@
   );
 </script>
 
-<div class={["min-w-0 pl-9", className]}>
+<div class={["min-w-0 pl-9 wrap-anywhere", className]}>
   <FailureNotice
-    heading={`${sender?.name ?? "The bot"} couldn't reply`}
+    heading={notice.heading}
+    classification={notice.classification}
     message={error.detail}
     code={error.code}
     source={error.source}
@@ -52,8 +55,8 @@
     authHint={`Sign in to ${config ? Provider[config.provider] : "the provider"} on ${worker?.name ?? "the bot's worker"} using this instance's CLI home, then retry.`}
     {providerHref}
     {retrying}
-    onretry={error.retryable ? onretry : undefined}
-    {onchangemodel}
-    {onchangeworker}
+    onretry={notice.showActions && error.retryable ? onretry : undefined}
+    onchangemodel={notice.showActions ? onchangemodel : undefined}
+    onchangeworker={notice.showActions ? onchangeworker : undefined}
   />
 </div>
