@@ -1004,6 +1004,8 @@ message Thread {
   string policy_paused_turn_id = 1112;
   // Created by a bot, agent, schedule or automation. Independent of who started the latest turn.
   bool started_automatically = 1113;
+  // Independent start_thread only. Does not confer parent permissions or cascade archival.
+  string started_by_thread_id = 1114;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;
