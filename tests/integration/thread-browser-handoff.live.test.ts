@@ -2,6 +2,9 @@
 import { profileSite, recoverySite } from "./support/browser-handoff-sites.ts";
 import { profileScenario, recoveryScenario } from "./support/browser-handoff-continuity.ts";
 import { expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { botSessionInstanceKey } from "../../apps/worker/src/bots/session.ts";
 import { fromBinary, toJsonString } from "@bufbuild/protobuf";
 import { AgentTool, bots, CommandSchema, PermissionMode, Provider, ThreadEventSchema, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -475,7 +478,7 @@ async function earlierOperations(send: Awaited<ReturnType<typeof privateBot>>["s
   const time = new Date(Date.now() + 3600_000).toISOString();
 
   const reminder = await send(
-    `Ustaw sobie dokładnie jedno przypomnienie przez schedule_wakeup na ${time}, żeby sprawdzić kolejkę. Następnie odczytaj dwie ostatnie wiadomości przez read_conversation_history i podaj wynik wcześniejszego mnożenia.`,
+    `Ustaw sobie dokładnie jedno przypomnienie przez schedule_wakeup na ${time}, żeby sprawdzić kolejkę. Potwierdź ustawienie przypomnienia.`,
   );
 
   await audit.finished(reminder.turnId);
@@ -538,7 +541,13 @@ async function vaultGoal(workspace: Workspace, site: VaultSite, context: LoginCo
   const { botId, send, wait, replyWith } = await privateBot(workspace, site);
   const audit = vaultAudit(gw, site, botId);
 
-  if (context === "receipts") await redacted("prior delegation and reminder", () => earlierOperations(send, audit));
+  if (context === "receipts") {
+    await redacted("prior delegation and reminder", () => earlierOperations(send, audit));
+    // Load the prior receipts into a fresh native session on the next owner turn.
+    // The entire login flow, starting with the request for a card, uses the real cache.
+    const instance = botSessionInstanceKey(Provider.CODEX, profile);
+    rmSync(join(workspace.data, "bots", botId, "shared", instance, "session.json"));
+  }
 
   const prior = session(botId);
 
