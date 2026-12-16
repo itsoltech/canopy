@@ -1,5 +1,8 @@
 # Boty
 
+Status (2026-12-16, kod źródłowy). Bot dostaje [powód ograniczenia wyboru narzędzi](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
+Przy zadaniu z komunikatora instrukcja rozróżnia to ograniczenie i dostęp wątku do sekretów projektu. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Po zgodzie na logowanie bot może kontynuować zadanie, gdy wcześniej odczytał historię lub otrzymał potwierdzenia innych operacji. [Warunki wznowienia](bots-harness.md#wznowienie-sesji). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Worker sprawdza [izolację przeglądarki](#zakres-izolacji) niezależnie od numeru wersji Codex CLI. W prywatnym czacie bot dostaje wcześniejszą odpowiedź właściciela, gdy wątek ponawia ten sam zestaw pytań w ramach zlecenia. Dostępność zależy od [wydania](release.md).
@@ -639,6 +642,15 @@ Na połączonych komputerach oba gatewaye sprawdzają dostęp dla wiadomości, p
 i raportów między botem i wątkiem. Szczegóły w [opisie szyny agentów](agent-bus.md).
 
 ## Przejęcie przeglądarki wątku
+
+Przy zadaniu z komunikatora, np. ze Slacka, bot może otrzymać w `list_workers`
+pole `automation_blocked` zamiast stanu Browser. Ograniczenie dotyczy wyboru
+narzędzia przez bota w tej turze. Zwykły wątek projektu sprawdza własne
+narzędzia oraz [loginy projektu](secrets.md#loginy-projektu). Odmowa wydania
+pliku sekretu jest osobnym zdarzeniem. Jeśli test wymaga prywatnego logowania,
+bot powinien wskazać właścicielowi w Canopy, który krok pozostał do sprawdzenia.
+Właściciel może zlecić ten krok w prywatnym czacie z botem. Nie przekazuj
+profilu przeglądarki, plików cookie ani hasła w rozmowie.
 
 Jeśli logowanie, CAPTCHA lub koszyk wymagają otwartej sesji, bot zleca pracę przez
 `start_thread` z `worker_id` i `required_agent_tool="browser"`. Agent otwiera stronę

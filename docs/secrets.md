@@ -1,5 +1,9 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-16, kod źródłowy). [Dostęp do plików sekretów w Codexie](codex-adapter.md#sekrety-projektu)
+wymaga potwierdzenia działania filtra w bieżącej turze. Worker nie wymaga
+konkretnego numeru wydania CLI. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Właściciel widzi historię użycia sejfu. Wypełnianie profilu i [logowanie z sejfu](#sejf-osobisty-botów) wymagają osobnych zgód na użycie danych na wybranym workerze.
 
 Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#wpisanie-przez-właściciela-w-preview) obejmuje sprawdzenie formularzy i ogranicza odczyt oraz działania po zwrocie. [Sejf osobisty botów](#sejf-osobisty-botów) działa lokalnie z SQLite od schematu 33. Dostępność w kanałach zależy od [wydania](release.md).
@@ -555,7 +559,7 @@ ją w tekście przeznaczonym dla modelu. Worker sprawdza gotowość w sesji,
 która prosi o przydział. W Claude i Groku wynik może podmienić synchroniczny
 hook. W obsługiwanych profilach Codexa worker dodatkowo filtruje żądania
 Responses, ponieważ częściowe wyjście polecenia może poprzedzać hook końcowy.
-Zakres obsługi zależy od wersji CLI, transportu i uprawnień wątku.
+Zakres obsługi zależy od funkcji CLI, transportu i uprawnień wątku.
 [Claude](claude-adapter.md#maskowanie-sekretów-w-wynikach-narzędzi),
 [Grok](grok-adapter.md), [Codex](codex-adapter.md).
 

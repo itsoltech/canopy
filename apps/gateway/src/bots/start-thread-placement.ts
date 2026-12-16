@@ -97,9 +97,14 @@ export async function resolveBotThreadPlacement(
       throw new Invalid("Browser tasks require Codex on a worker connected to this gateway.");
     const access = await automationAccess(host, turn);
 
-    if (!access) throw new Invalid("Selecting an automation tool requires owner permissions for this run.");
+    if ("blocked" in access)
+      throw new Invalid(
+        access.blocked === "owner_permissions_required"
+          ? "Selecting an automation tool requires owner permissions for this run."
+          : "Selecting an automation tool requires a connection to Threads.",
+      );
 
-    if (access === "read_only") throw new Invalid("Read-only threads cannot use automation tools.");
+    if (access.mode === "read_only") throw new Invalid("Read-only threads cannot use automation tools.");
   }
 
   const overview = splitId(workspaceKey).node

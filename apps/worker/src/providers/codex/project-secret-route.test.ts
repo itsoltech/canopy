@@ -9,7 +9,7 @@ type Replies = Partial<Record<keyof CodexMethods, JsonValue | undefined>>;
 type Request = CodexAppServer["Service"]["request"];
 
 const cwd = "/fixture/worktree";
-const versions = ["0.164.0", "0.172.0", "0.174.0", "0.177.4"];
+const versions = ["0.164.0", "0.172.0", "0.175.0", "0.178.0", "999.0.0-preview", "unknown"];
 const accountId = "fixture-workspace-id";
 const config = { model_provider: "openai" };
 
@@ -81,7 +81,7 @@ test("native routing reads the effective cwd config and binds verified OAuth to 
   ]);
 });
 
-test("every supported version refuses OAuth when workspace routing is absent, restricted or unreadable", async () => {
+test("OAuth requires workspace routing even for an unfamiliar CLI version", async () => {
   const incomplete = { requiresOpenaiAuth: true, account: oauthAccount.account };
   const effective = { config: { ...config, openai_base_url: "https://eu.chatgpt.com/backend-api/codex" } };
 
@@ -194,7 +194,6 @@ test("API-key routing accepts explicit known endpoints declared by Codex and req
 
   expect(await native({ ...apiKey, "config/read": effective, "account/read": undefined })).toBeUndefined();
   expect(await native({ ...apiKey, "config/read": effective, "account/read": oauthAccount })).toBeUndefined();
-  expect(await native({ ...apiKey, "config/read": effective }, "0.175.0")).toBeUndefined();
 
   for (const openai_base_url of [
     "",

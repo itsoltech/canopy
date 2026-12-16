@@ -15,15 +15,16 @@ import { codexThreadProvider, type CodexAppServerLaunch } from "./launch.ts";
 import {
   codexModelPath,
   codexResponsesHttpFallback,
+  filteredTurn,
   proxyNativeModelsRequest,
   redactCodexJson,
   redactModelRequest,
+  responsesBody,
 } from "./project-secret-transport.ts";
 import { projectSecretHookClient, projectSecretHooks } from "./project-secret-hooks.ts";
 import {
   resolveNativeRouteFromAppServer,
   resolveProxyProtectedRoute,
-  verifiedSecretVersion,
   type ProtectedRoute,
 } from "./project-secret-route.ts";
 import type { CodexThreadContext } from "./thread-types.ts";
@@ -46,6 +47,7 @@ interface ProtectedThread {
   replay?: ReturnType<typeof projectSecretReplay>;
   unbindFileMasks?: () => void;
   hookSeen: boolean;
+  turn: ReturnType<typeof filteredTurn>;
   retired: boolean;
   accountChanged: boolean;
 }
@@ -105,16 +107,23 @@ function admittedUpstream(thread: ProtectedThread, headers: Headers): URL | unde
 }
 
 async function respondToInference(request: Request, endpoint: string, thread: ProtectedThread) {
-  const { nativeId, journal, threadId } = thread;
+  const { nativeId, journal, threadId, guard } = thread;
 
   return redactModelRequest(
     request,
     endpoint,
     async (body) => {
-      if (!journal || !nativeId) return;
+      if (!journal || !nativeId || thread.guard !== guard) return;
+
+      if (endpoint === "responses" && (request.headers.get("thread-id") !== nativeId || !responsesBody(body))) {
+        guard.reset();
+
+        return;
+      }
+
       const fileHistory = await Effect.runPromise(journal.hasProjectSecretFileHistory(threadId, nativeId));
 
-      if (thread.nativeId !== nativeId || thread.retired || thread.accountChanged) return;
+      if (thread.nativeId !== nativeId || thread.retired || thread.accountChanged || thread.guard !== guard) return;
       const patterns = secretPatterns([...projectSecretValues(threadId), ...thread.fileMasks.values]);
       const redact = (text: string) => redactSecretText(text, patterns);
 
@@ -124,10 +133,10 @@ async function respondToInference(request: Request, endpoint: string, thread: Pr
       return redactCodexJson(thread.replay.filter(body, patterns, redact), redact);
     },
     (headers) => {
-      if (thread.nativeId !== nativeId) return;
+      if (thread.nativeId !== nativeId || thread.guard !== guard) return;
       const upstream = admittedUpstream(thread, headers);
 
-      if (upstream && endpoint === "responses" && thread.hookSeen) thread.guard.ready();
+      if (upstream && endpoint === "responses" && thread.hookSeen && thread.turn.observe(headers)) guard.ready();
 
       return upstream;
     },
@@ -165,7 +174,7 @@ function startSecretRelay(paths: ReadonlyMap<string, ProtectedThread>, native: R
   return { server, hookPath };
 }
 
-function secretRelayTransport(launch: CodexAppServerLaunch, userAgent: string) {
+function secretRelayTransport(launch: CodexAppServerLaunch) {
   const inference = launch.httpInference;
   const nativeInference = launch.nativeInference;
 
@@ -173,12 +182,7 @@ function secretRelayTransport(launch: CodexAppServerLaunch, userAgent: string) {
     ? undefined
     : projectSecretHookClient(launch);
 
-  if (
-    (!inference && !nativeInference) ||
-    !verifiedSecretVersion(userAgent) ||
-    egressProxyConfigured(launch.env) ||
-    egressProxyConfigured(process.env)
-  )
+  if ((!inference && !nativeInference) || egressProxyConfigured(launch.env) || egressProxyConfigured(process.env))
     return undefined;
 
   return { inference, nativeInference, client };
@@ -241,6 +245,7 @@ function protectedSessions() {
       }
 
       thread.hookSeen = false;
+      thread.turn = filteredTurn();
       thread.nativeId = nativeId;
       thread.journal = journal;
       thread.unbindFileMasks = bindProjectSecretFileMasks(threadId, thread.fileMasks);
@@ -255,6 +260,7 @@ function protectedSessions() {
         guard: projectSecretGuard(threadId),
         fileMasks: { values: new Set<string>(), paths: new Set<string>() },
         hookSeen: false,
+        turn: filteredTurn(),
         retired: false,
         accountChanged: false,
       };
@@ -270,6 +276,7 @@ function protectedSessions() {
       if (!thread) return;
       thread.guard.reset();
       thread.hookSeen = false;
+      thread.turn = filteredTurn();
     },
     replaceRoute<A, E, R>(threadId: string, run: Effect.Effect<A, E, R>) {
       return Effect.acquireUseRelease(
@@ -342,7 +349,7 @@ function sameRoute(previous: ProtectedRoute, next: ProtectedRoute): boolean {
 
 // The hook filters completed tool results. The relay filters intermediate output and replayed history.
 export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userAgent: string) {
-  const transport = secretRelayTransport(launch, userAgent);
+  const transport = secretRelayTransport(launch);
 
   if (!transport) return undefined;
   const { client } = transport;
@@ -452,6 +459,15 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
         : refused.get(spec.threadId) === key;
     },
     config,
+    // Keep masks and the session hook, but never reuse a previous turn's proof of routing.
+    beginTurn(threadId: string, nativeId: string, turnId: string) {
+      const thread = sessions.get(threadId);
+
+      if (!thread || thread.nativeId !== nativeId || thread.accountChanged) return;
+      thread.guard.reset();
+
+      if (thread.turn.begin(turnId) && thread.hookSeen) thread.guard.ready();
+    },
     bind: sessions.bind,
     reset: sessions.reset,
     replaceRoute: sessions.replaceRoute,
