@@ -284,6 +284,11 @@ export interface DesktopBridge {
   onAgentHtml?(listener: (event: DesktopHtmlEvent) => void): () => void;
   /** Read-only family enumeration; main validates the application origin and main frame. */
   listFonts?(): Promise<string[]>;
+  /** Open a copy of the original 3MF project in a locally installed slicer. */
+  slicers?: {
+    list(): Promise<Array<{ id: string; name: string }>>;
+    open(id: string, filename: string, bytes: Uint8Array): Promise<void>;
+  };
   history?: {
     generation?(): Promise<string>;
     read(key: string): Promise<{ generation: string; bytes?: Uint8Array }>;
