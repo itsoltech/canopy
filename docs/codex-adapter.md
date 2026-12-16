@@ -2,8 +2,9 @@
 
 Status (2026-12-16, kod źródłowy). [Izolowane sesje przeglądarki bota](#izolacja-sesji-przeglądarki)
 działają z każdą wersją Codex CLI, która potwierdzi wymaganą konfigurację,
-politykę i katalog narzędzi. Kontrola wersji dla [plików sekretów projektu](#sekrety-projektu)
-jest osobna. Dostępność zależy od [wydania](release.md).
+politykę i katalog narzędzi. Przy [plikach sekretów projektu](#sekrety-projektu)
+worker sprawdza działanie ochrony w każdej turze. Oba mechanizmy działają
+bez listy dozwolonych wersji CLI. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). [Rozmowa głosowa w wątku](#rozmowy-głosowe)
 może rozpocząć się w trakcie pracy agenta. Przyjmuje powiadomienia i odpowiedzi
@@ -528,7 +529,7 @@ w których brak wzorców maskowania blokował wznowienie.
 
 Codex może udostępnić plik sekretu projektu w wątku z włączoną szyną agentów.
 Obsługiwane są sesje CLIProxyAPI oraz sesje natywne z kluczem API
-lub logowaniem ChatGPT. Adapter dopuszcza CLI 0.164.0, 0.172.0, 0.174.0 i 0.177.4.
+lub logowaniem ChatGPT. Sam numer wydania CLI nie decyduje o dostępie do pliku.
 Mechanizm wymaga lokalnego `curl` (systemowego `curl.exe` na Windows),
 synchronicznych hooków i bezpośredniego połączenia z loopbackiem.
 Chroniona sesja profilu WebSocket przechodzi na HTTP/SSE po odpowiedzi 426
@@ -544,16 +545,27 @@ i usunięcie pliku, maskowanie wyników oraz zachowanie identyfikatora i konteks
 sesji w następnej turze.
 
 Worker dodaje wyłącznie w ustawieniach danej sesji dwa hooki z jawnie
-przypiętymi odciskami. Potwierdza wykonanie `SessionStart` i przejście
-pierwszego żądania inferencji przez prywatny listener na loopbackie przed
-udostępnieniem pliku. `PostToolUse` zastępuje ukończony wynik przez
+przypiętymi odciskami. Do wydania pliku potrzebne są potwierdzenie wykonania
+`SessionStart` w tej sesji oraz przejście żądania Responses przez prywatny
+listener na loopbackie w bieżącej turze. Przy zdarzeniu `turn/started` worker
+zeruje gotowość filtra, zachowując wzorce maskowania i identyfikator sesji.
+Listener przy każdym żądaniu `responses` porównuje nagłówek `thread-id`
+z identyfikatorem sesji Codexa i sprawdza model oraz format listy `input`.
+Przy niezgodności zatrzymuje żądanie przed wysłaniem do dostawcy.
+Worker porównuje także `turn_id` z nagłówka `x-codex-turn-metadata`
+z identyfikatorem tury podanym przez app-server. Żądanie bez identyfikatora
+lub spóźnione żądanie poprzedniej tury nie otwiera dostępu do pliku.
+
+`PostToolUse` zastępuje ukończony wynik przez
 `decision: block` z zamaskowaną treścią. Codex pomija ten hook dla części
 wyników podczas działania `exec_command` i `write_stdin` oraz dla pewnych
 błędów. Listener dlatego sprawdza także żądania do modelu, w tym wyniki
 trybu kodu, i przepuszcza rozpoznane żądania JSON inferencji.
 W profilu natywnym listener obsługuje również odczyt katalogu modeli.
 Worker potwierdza trasę na podstawie konfiguracji, polityk i stanu konta
-z app-servera. Dla logowania ChatGPT sprawdza też identyfikator konta
+z app-servera. Przy domyślnym adresie API rozpoznaje starszy sposób wyboru
+adresu sprzed CLI 0.172.0. Dla nowszych i nierozpoznanych wersji uwzględnia
+prefiks klucza FedRAMP. Dla logowania ChatGPT sprawdza też identyfikator konta
 w przekazywanym żądaniu. Zmiana konta unieważnia dotychczasową trasę
 przed następnym użyciem. Ruch związany z logowaniem biegnie poza listenerem.
 

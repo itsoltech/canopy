@@ -13,16 +13,18 @@ import type { BotTurn } from "../types.ts";
 export async function automationAccess(
   host: BotPlatformHost,
   turn: BotTurn,
-): Promise<"allowed" | "read_only" | undefined> {
+): Promise<{ mode: "allowed" | "read_only" } | { blocked: "owner_permissions_required" | "threads_unavailable" }> {
   const access = await host.bots.run((s) => s.memoryAccess(host.userId, turn));
 
-  if (!access.ownerAccess || !(await host.actions.run(botThreadConnectionEnabled(host.userId)))) return;
+  if (!access.ownerAccess) return { blocked: "owner_permissions_required" };
+
+  if (!(await host.actions.run(botThreadConnectionEnabled(host.userId)))) return { blocked: "threads_unavailable" };
   const bot = await host.bots.get(turn.bot_id);
   const defaults = await host.actions.run(SettingsStore.use((s) => s.user(host.userId)));
 
-  return botThreadPermission(bot.configuration!, defaults.threadDefaults?.permissionMode) === PermissionMode.READ_ONLY
-    ? "read_only"
-    : "allowed";
+  const permission = botThreadPermission(bot.configuration!, defaults.threadDefaults?.permissionMode);
+
+  return { mode: permission === PermissionMode.READ_ONLY ? "read_only" : "allowed" };
 }
 
 /** Only return fixed states. Tool reports may contain paths, logs and device identifiers. */
@@ -67,7 +69,7 @@ export const workerTools = [
     async ({ host, turn }) => {
       const { workers, projects } = await host.linkedAgents.overview();
       const access = await automationAccess(host, turn);
-      const scope = access && (await host.currentProjectIds(turn));
+      const scope = "mode" in access ? await host.currentProjectIds(turn) : [];
 
       const targets = new Set(
         projects
@@ -84,9 +86,9 @@ export const workerTools = [
           online: w.online,
           os: w.os,
           hostname: w.hostname,
-          ...(access && {
-            agent_tools: workerAgentTools(w, targets.has(w.id) ? access : "no_workspace"),
-          }),
+          ...("mode" in access
+            ? { agent_tools: workerAgentTools(w, targets.has(w.id) ? access.mode : "no_workspace") }
+            : { automation_blocked: access.blocked }),
           provider_instances: w.providerInstances.map((i) => ({
             id: i.id,
             label: i.label,

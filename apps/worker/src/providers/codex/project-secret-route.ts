@@ -15,10 +15,6 @@ const commercialApi = "https://api.openai.com/v1/";
 const governmentApi = "https://gov.api.openai.com/v1/";
 const defaultChatgpt = "https://chatgpt.com/backend-api/";
 
-export function verifiedSecretVersion(userAgent: string) {
-  return /^[^\s/]+\/(0\.164\.0|0\.172\.0|0\.174\.0|0\.177\.4)(?:\s|$)/u.exec(userAgent)?.[1];
-}
-
 const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 const optionalBool = Schema.optionalKey(Schema.NullOr(Schema.Boolean));
 const optionalJson = Schema.optionalKey(Schema.Json);
@@ -123,7 +119,7 @@ function chatgptOrigin(url: URL) {
   );
 }
 
-function apiKeyRoute(explicit: URL | undefined, version: string): ProtectedRoute | undefined {
+function apiKeyRoute(explicit: URL | undefined, userAgent: string): ProtectedRoute | undefined {
   if (
     explicit &&
     explicit.href !== commercialApi &&
@@ -134,11 +130,15 @@ function apiKeyRoute(explicit: URL | undefined, version: string): ProtectedRoute
 
   // Since 0.172, Codex chooses the default API origin from the key's FedRAMP prefix.
   // The token-free RPCs report the same auth and account type for both kinds of key.
+  // An unfamiliar banner must never send a government key to the commercial endpoint.
+  const version = /^[^\s/]+\/(\d+\.\d+\.\d+)(?:[-+\s]|$)/u.exec(userAgent)?.[1];
+  const legacyDefault = version && Bun.semver.satisfies(version, "<0.172.0");
+
   return {
     mode: "native",
     authMethod: "apikey",
     upstream: explicit ?? new URL(commercialApi),
-    ...(!explicit && version !== "0.164.0" && { apiKeyDefault: true }),
+    ...(!explicit && !legacyDefault && { apiKeyDefault: true }),
   };
 }
 
@@ -171,10 +171,6 @@ export async function resolveNativeRouteFromAppServer(
   cwd: string,
   userAgent: string,
 ): Promise<ProtectedRoute | undefined> {
-  const version = verifiedSecretVersion(userAgent);
-
-  if (!version) return undefined;
-
   try {
     return await Effect.runPromise(
       Effect.gen(function* () {
@@ -223,10 +219,9 @@ export async function resolveNativeRouteFromAppServer(
         if (status.authMethod === "apikey") {
           if (account.account.type !== "apiKey" || account.workspaceRouting !== null) return undefined;
 
-          return apiKeyRoute(explicit, version);
+          return apiKeyRoute(explicit, userAgent);
         }
 
-        // All verified versions, including 0.164.0, report workspaceRouting.
         // Bootstrap config alone cannot establish the OAuth destination or account ID.
         if (account.account.type !== "chatgpt" || !account.workspaceRouting) return undefined;
         const { backendOrigin, chatgptAccountId } = account.workspaceRouting;

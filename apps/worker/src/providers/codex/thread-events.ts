@@ -209,6 +209,8 @@ export function threadEvents(ctx: CodexThreadContext) {
           }
 
           if (event.body.case === "itemCompleted") itemJournaled(entry, next, event.body.value.item);
+
+          if (start) ctx.projectSecrets?.beginTurn(entry.platformId, entry.codexId, start);
           options.publish(event);
 
           if (start) entry.turnStartPublication.published(start, event.turnId);

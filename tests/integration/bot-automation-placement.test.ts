@@ -2,7 +2,8 @@ import { AGENT_BROWSER_HANDOFF_CAPABILITY, BROWSER_ONLY_CAPABILITY } from "@cano
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentTool, PermissionMode, Provider } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, type ScriptedTestGateway, type ScriptedWorker } from "./support/gateway.ts";
@@ -300,6 +301,106 @@ describe("bot automation on another worker", () => {
     });
   }, 15_000);
 
+  test("Slack sees a turn restriction even when the owner's Browser is ready on the same worker", async () => {
+    const bot = await add("Preview", "full_access");
+    const owner = gw.userId;
+    const now = new Date();
+    const results: string[] = [];
+
+    await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: true });
+
+    try {
+      expect(await invoke(bot.id, "list_workers")).toContainEqual(
+        expect.objectContaining({ id: macId, agent_tools: expect.objectContaining({ browser: "ready" }) }),
+      );
+      model = async (input) => {
+        const last = input.messages.at(-1)!;
+
+        if (last.role !== "tool") return tool("list_workers");
+        results.push(last.text);
+
+        return reply("Checked");
+      };
+
+      await gw.runtime.runPromise(
+        MessengerStore.use((store) =>
+          Effect.gen(function* () {
+            const account = yield* store.saveAccount(owner, {
+              name: "Preview",
+              externalId: "TPREVIEW",
+              appToken: "xapp-fixture",
+              botToken: "xoxb-fixture",
+            });
+
+            yield* store.saveRoute(owner, {
+              accountId: account.id,
+              botId: bot.id,
+              channelIds: ["CPREVIEW"],
+              userIds: ["UTEST"],
+              directMessages: false,
+              mentions: true,
+              observe: false,
+              delivery: "notify",
+              instructions: "",
+            });
+            const lease = yield* store.claimAccount(owner, account.id, "preview", now);
+
+            if (!lease) throw new Error("Missing Slack lease");
+            yield* store.ingest(
+              owner,
+              {
+                id: "preview",
+                accountId: account.id,
+                channelId: "CPREVIEW",
+                authorId: "UTEST",
+                threadId: "100.1",
+                messageId: "100.1",
+                timestamp: "100.1",
+                text: "Check preview access",
+                mention: true,
+                direct: false,
+              },
+              lease,
+              now,
+            );
+            yield* store.dispatch(owner, new Date(now.getTime() + 4000));
+          }),
+        ),
+      );
+      await gw.core.bots.tick();
+      const result = await eventually(async () => results[0], Boolean);
+      expect(result).toBeDefined();
+      expect(decode(result!)).toContainEqual(
+        expect.objectContaining({ id: macId, automation_blocked: "owner_permissions_required" }),
+      );
+      expect(result).not.toContain("agent_tools");
+      expect(result).not.toContain("private diagnostic");
+      expect(await eventually(async () => gw.core.bots.idle, Boolean)).toBe(true);
+    } finally {
+      await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });
+    }
+  }, 15_000);
+
+  test("a private owner turn distinguishes disabled Threads from missing automation grants", async () => {
+    const bot = await add("Without threads");
+
+    const modules = async (enabled: string[]) =>
+      gw.api.updateUserSettings({
+        expectedVersion: (await gw.api.getSettings({})).user!.version,
+        modules: { enabled },
+      });
+
+    await modules(["bots"]);
+
+    try {
+      const workers = await invoke(bot.id, "list_workers");
+      expect(workers).toContainEqual(expect.objectContaining({ id: macId, automation_blocked: "threads_unavailable" }));
+      expect(JSON.stringify(workers)).not.toContain("agent_tools");
+    } finally {
+      await modules(["threads", "bots"]);
+    }
+  }, 15_000);
+
   test("a message from another bot cannot discover grants or probe a target through start_thread", async () => {
     const caller = await add("Caller");
     const recipient = await add("Recipient", "full_access");
@@ -326,6 +427,7 @@ describe("bot automation on another worker", () => {
       ),
     ).toBe(2);
     expect(results[0]).toContain(macId);
+    expect(results[0]).toContain("owner_permissions_required");
     expect(results[0]).not.toContain("agent_tools");
     expect(results[1]).toContain("requires owner permissions");
     expect(await eventually(async () => gw.core.bots.idle, Boolean)).toBe(true);

@@ -1,10 +1,42 @@
 import { zstdDecompressSync } from "node:zlib";
+import { Option, Schema } from "effect";
 import type { JsonObject, JsonValue } from "@canopy/domain";
 import { decodeJson, isJsonObject, isString } from "../json.ts";
 
 // The base URL belongs to a single configured inference provider. Never relay an
 // arbitrary path, follow an upstream redirect, or send an unparsed model body.
 const inferencePaths = new Set(["responses", "responses/compact", "memories/trace_summarize"]);
+
+export const responsesBody = Schema.is(
+  Schema.Struct({
+    model: Schema.NonEmptyString,
+    input: Schema.Array(Schema.Struct({ type: Schema.NonEmptyString })),
+  }),
+);
+
+const turnMetadata = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ turn_id: Schema.NonEmptyString })),
+);
+
+// The provider request may reach the relay before the app-server publishes turn/started.
+// Only the same turn observed on both channels can unlock a file lease.
+export function filteredTurn() {
+  let active: string | undefined;
+  let routed: string | undefined;
+
+  return {
+    begin(turn: string) {
+      active = turn;
+
+      return active === routed;
+    },
+    observe(headers: Headers) {
+      routed = Option.getOrUndefined(turnMetadata(headers.get("x-codex-turn-metadata")))?.turn_id;
+
+      return routed !== undefined && active === routed;
+    },
+  };
+}
 
 const MAX_COMPRESSED_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_JSON_BODY_BYTES = 64 * 1024 * 1024;

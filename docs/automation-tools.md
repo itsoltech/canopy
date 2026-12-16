@@ -1,5 +1,8 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-16, kod źródłowy). Przy [wyborze komputera](#zlecenie-bota-na-wskazanym-komputerze)
+bot otrzymuje powód ukrycia stanu narzędzi w danej turze. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Właściciel włącza [Allow physical input](#grant-workera-i-uprawnienia-tury)
 osobno dla każdego workera. Na macOS po włączeniu tej zgody
 Agent Desktop zaczyna zwykłe akcje na kontrolkach w tle. Gdy np. otwarcie menu
@@ -463,7 +466,10 @@ brak gotowości. `no_workspace` i `read_only` wskazują odpowiednio brak
 dostępnego workspace’u i ograniczenie uprawnień wątków bota.
 Wynik pomija ścieżki narzędzi, logi, szczegóły diagnostyczne i listę urządzeń.
 Tura bez uprawnień właściciela nie dostaje pola `agent_tools` i nie może
-użyć tej pary argumentów do sprawdzania dostępu.
+użyć tej pary argumentów do sprawdzania dostępu. Wtedy `list_workers` zwraca
+`automation_blocked: "owner_permissions_required"`. W turze właściciela bez
+połączenia z modułem Threads zwraca `automation_blocked: "threads_unavailable"`.
+W obu przypadkach stan narzędzi na komputerze pozostaje nieznany.
 
 ## Locked use na macOS
 
