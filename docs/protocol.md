@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). [Browser Preview](#interaktywny-podgląd-wątku)
+obsługuje zamykanie kart przez `close-tab`. Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Pole `RewindThread.before_provider_turn_ref` (12)
 i capability `thread_rewind_before_v1` pozwalają potwierdzić granicę przed
 zatrzymaną wiadomością Claude. Dostępność zależy od [wydania](release.md).
@@ -737,6 +742,14 @@ W tekście odpowiedzi MCP na zdalną rezerwację, instalację i otwarcie aplikac
 `WatchAgentPreviewRequest.remote_device` sygnalizuje obsługę współdzielonych urządzeń. Jawny wybór wskazuje `device_worker_id`, a wznowienie konkretnego podglądu może wskazać `device_lease_id`. Cel i zdarzenie Preview niosą identyfikatory wykonawcy i rezerwacji. W `ThreadAutomationActivity` pole `worker_id` wciąż oznacza workera wątku. Dodatkowe `executor_worker_id` i `device_lease_id` pozwalają mini Preview rozpoznać urządzenie obsługujące tę operację.
 
 ### Interaktywny podgląd wątku
+
+**Zamykanie kart Browser (2026-12-16).** Worker ustawia `AgentPreviewTarget.can_close_tab` (10),
+gdy karta ma stały identyfikator i jest otwarta jeszcze inna karta. Bez tej flagi
+klient pomija przycisk zamykania, także przy starszym workerze.
+Gateway przyjmuje `AgentPreviewInput.kind = close-tab` tylko w Browser Preview.
+Pole `text` przenosi identyfikator karty z listy. W kolejce sesji worker porównuje
+go z bieżącym podglądem i wynikiem `tab list`. Pomija brakującą lub ostatnią kartę.
+Zamknięcie karty podczas przejęcia pozostawia narzędzia wstrzymane.
 
 **Przejęcie przeglądarki (2026-12-15).** Klient łączy się bezpośrednio z gatewayem wątku. Worker może działać na innym komputerze. Połączenie przez inny gateway jest wyłączone. W `WatchAgentPreviewRequest.browser_handoff_id` (9) właściciel podaje identyfikator oczekującej [prośby o przejęcie](agent-bus.md#pytania-platformy-ask_user-i-get_answers) lub `manual` dla ręcznego sterowania z Preview. Puste pole zachowuje dotychczasowe działanie. Gateway sprawdza aktualny grant Browser, połączenie z workerem i powiązanie prośby z wątkiem. Do workera trafia `StartAgentPreview.browser_handoff_id` (8). Klient może udostępnić sterowanie dopiero po otrzymaniu zgodnego `AgentPreviewEvent.browser_handoff_id` (21) w stanie `ready` lub `frame`. Brak potwierdzenia oznacza, że nie wolno wprowadzać prywatnych danych.
 

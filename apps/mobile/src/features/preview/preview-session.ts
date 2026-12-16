@@ -11,7 +11,7 @@ import {
 } from "@canopy/contracts";
 import type { mobileClient } from "../../api/client";
 import { PreviewInputQueue } from "./preview-input";
-import { confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
+import { CLOSE_TAB_FAILED, confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 
 type PreviewApi = Pick<ReturnType<typeof mobileClient>["api"], "watchAgentPreview" | "sendAgentPreviewInput">;
 
@@ -257,7 +257,7 @@ export class NativePreviewSession {
         snapshot.uri = undefined;
       }
 
-      if (event.detail && !this.handoffId) {
+      if (event.detail && (!this.handoffId || event.detail === CLOSE_TAB_FAILED)) {
         clearTimeout(this.#noticeTimer);
         snapshot.notice = event.detail;
         this.#noticeTimer = setTimeout(() => {

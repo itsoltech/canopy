@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { create } from "@bufbuild/protobuf";
-  import { AgentPreviewInputSchema, AgentTool } from "@canopy/contracts";
+  import { CLOSE_TAB_FAILED } from "@canopy/domain/agent-tool-settings";
+  import { AgentTool } from "@canopy/contracts";
   import { onDestroy, untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -77,8 +77,8 @@
         <BrowserTabs
           targets={session.targets}
           targetId={session.targetId}
-          {enabled}
-          onselect={(tab) => session.input(create(AgentPreviewInputSchema, { kind: "tab", text: tab.id }))}
+          enabled={!session.returning}
+          oninput={(input) => session.input(input)}
         />
         <IconButton
           icon={fit === "fit" ? "arrows-pointing-out" : "arrows-pointing-in"}
@@ -87,7 +87,7 @@
           onclick={() => (fit = fit === "fit" ? "actual" : "fit")}
         />
       {/if}
-      <IconButton icon="x-mark" label="Close" disabled={session.returning} onclick={() => (open = false)} />
+      <IconButton icon="x-mark" label="Close preview" disabled={session.returning} onclick={() => (open = false)} />
     </div>
     {#if session.state === "error"}
       <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto p-5 text-center">
@@ -98,6 +98,7 @@
       {#key session.previewId}
         <AgentPreviewCanvas
           event={session.frame}
+          notice={session.notice === CLOSE_TAB_FAILED ? CLOSE_TAB_FAILED : ""}
           previewId={session.previewId}
           {enabled}
           browser
@@ -123,8 +124,12 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           {#if session.returnBlocked}
             <p role="alert" class="min-w-0 flex-1 basis-64 text-sm/5 text-pretty text-rose-700 dark:text-rose-400">
-              Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try
-              again.
+              Canopy couldn’t verify that private fields are clear.
+              {#if session.targets.some((target) => target.canCloseTab)}
+                Finish or clear private forms, or close unused tabs from the tab list. Then try again.
+              {:else}
+                Finish or clear private forms in every tab, then try again.
+              {/if}
             </p>
           {:else}
             <p class="min-w-0 flex-1 basis-64 text-sm/5">Finish or clear private forms before you return control.</p>

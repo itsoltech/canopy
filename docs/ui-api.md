@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). Web i Desktop pozwalają zamykać karty w Browser Preview
+i po [przejęciu sterowania](#przejęcie-sterowania-przeglądarką).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Gateway przekazuje pochodzenie wątku w metadanych
 listy. Web, Desktop, iOS i Android używają go do grupowania w sekcji [Not started by you](threads.md#not-started-by-you).
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2233,8 +2237,11 @@ Jeżeli worker wykryje wypełnione prywatne pola lub nie zdoła ich sprawdzić,
 wysyła `return-blocked` bez obrazu, z `browser_returned=false`. Dla trwającej
 próby zwrotu i zgodnych `browser_handoff_id` oraz `preview_id` klient kończy
 oczekiwanie na potwierdzenie. Zachowuje obraz, sterowanie i otwarte pytanie.
-Właściciel może dokończyć lub wyczyścić formularze we wszystkich kartach
-i ponowić **Return control**. Ponowienie usuwa ostrzeżenie.
+Właściciel może dokończyć lub wyczyścić formularze we wszystkich kartach.
+Przy kilku kartach przycisk z ich liczbą otwiera listę. **Close tab** przy nazwie
+zamyka wybraną kartę, a **Close preview** w nagłówku zamyka cały podgląd.
+Po sprawdzeniu aktywnej strony można ponowić **Return control**.
+Ponowienie usuwa ostrzeżenie.
 
 Zamknięcie okna, rozłączenie i anulowanie prośby nie zdejmują blokady.
 Właściciel może ponownie otworzyć prośbę. **Return control** wysyła osobne

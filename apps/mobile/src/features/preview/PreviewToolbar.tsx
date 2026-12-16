@@ -8,6 +8,7 @@ import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { Segmented } from "../../ui/Segmented";
 import { styles, useColors } from "../../ui/theme";
+import { CloseBrowserTab } from "./CloseBrowserTab";
 import { PreviewEditor, type PreviewEditorKind } from "./PreviewEditor";
 import { previewCommands, sendPreviewInputs } from "./preview-commands";
 import type { useAgentPreview } from "./useAgentPreview";
@@ -119,6 +120,9 @@ export function PreviewToolbar({
               value: entry.id,
               label: entry.label,
               description: entry.platform || entry.app,
+              accessory: browser && live && (
+                <CloseBrowserTab target={entry} input={preview.input} onClose={closeSheet} />
+              ),
               disabled: !live,
             })),
           },

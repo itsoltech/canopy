@@ -195,12 +195,6 @@
     target = undefined;
   }
 
-  function chooseTarget(value: AgentPreviewTarget): void {
-    if (tool === AgentTool.BROWSER) {
-      session.input(create(AgentPreviewInputSchema, { kind: "tab", text: value.id }));
-    } else target = value;
-  }
-
   async function move(): Promise<void> {
     const selected = session.targets.find((entry) => entry.id === session.targetId) ?? target;
 
@@ -258,7 +252,7 @@
         targetId={session.targetId || target?.id || ""}
         enabled={tool === AgentTool.DEVICE ? interactive : live}
         oninput={(input) => session.input(input)}
-        onselect={chooseTarget}
+        onselect={(value) => (target = value)}
         {projectId}
         bind:focusAddress
         class={[

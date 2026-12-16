@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-16, kod źródłowy). W [podglądzie Browser](#podgląd-automatyzacji-i-limity-kont)
+na iOS i Androidzie można zamknąć wybraną kartę, także podczas przejęcia sterowania.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). iOS i Android obsługują zwijaną sekcję
 [Not started by you](threads.md#not-started-by-you) na liście wątków.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -1472,7 +1476,11 @@ dokończ lub wyczyść prywatne formularze i wybierz **Return control**.
 Jeśli w polach zostały prywatne dane lub worker nie może tego sprawdzić,
 zwrot zostaje zablokowany (`return-blocked`). Właściciel nadal steruje
 przeglądarką w tym samym podglądzie. Sprawdź formularze we wszystkich
-kartach, dokończ je lub wyczyść i ponownie wybierz **Return control**.
+kartach, dokończ je lub wyczyść. Zbędną kartę możesz zamknąć przez
+**Choose browser tab → Close tab** przy jej nazwie. W zwykłym podglądzie
+ta sama akcja jest na liście **Preview source**. Ostatnia karta pozostaje
+otwarta. Aby oddać sterowanie, sprawdź aktywną stronę i ponownie wybierz
+**Return control**.
 
 Po zwrocie narzędzia Browser udostępniają agentowi przefiltrowany tekst
 widoczny na stronie. W tej samej witrynie agent może otwierać widoczne linki,

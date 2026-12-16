@@ -1,3 +1,4 @@
+import { BROWSER_TAB_ID } from "@canopy/domain/agent-tool-settings";
 import { create, equals, toBinary } from "@bufbuild/protobuf";
 import {
   AgentPreviewEventSchema,
@@ -30,6 +31,7 @@ const INPUTS = new Set([
   "return-browser",
   "resize",
   "tab",
+  "close-tab",
   // The owner enters a project login field; the gateway replaces it with the value for the worker.
   "login",
 ]);
@@ -140,6 +142,8 @@ export function validatePreviewInputs(inputs: AgentPreviewInput[]): void {
       throw invalid("Return browser control separately from other input.");
 
     if (input.kind === "resize" && (!input.width || !input.height)) throw invalid("Invalid preview viewport");
+
+    if (input.kind === "close-tab" && !BROWSER_TAB_ID.test(input.text)) throw invalid("Choose an open browser tab.");
 
     if (input.kind === "login" && (!LOGIN_FIELDS.has(input.key) || !PROJECT_SECRET_NAME_PATTERN.test(input.text)))
       throw invalid("Choose a project login and one of its fields");

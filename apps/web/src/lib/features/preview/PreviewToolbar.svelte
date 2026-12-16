@@ -112,7 +112,7 @@
       />
       <span class="sr-only" role="status">{addressError}</span>
     </form>
-    <BrowserTabs {targets} {targetId} {enabled} {onselect} />
+    <BrowserTabs {targets} {targetId} {enabled} {oninput} />
     {#if projectId}<PreviewLoginMenu {projectId} {url} {enabled} {oninput} />{/if}
   {:else}
     <div class="flex min-w-0 flex-1 [&_[role=combobox]]:max-w-full">

@@ -149,6 +149,7 @@ test("a blocked return survives newer preview updates, leaves the request open a
     expect(blocked.data.byteLength).toBe(0);
     expect((await stream.next()).value).toMatchObject({ state: "ready", targetId: "new" });
     expect(await turns(gw, threadId)).toHaveLength(1);
+    await gw.api.sendAgentPreviewInput({ threadId, previewId, inputs: [{ kind: "close-tab", text: "t2" }] });
     await gw.api.sendAgentPreviewInput({ threadId, previewId, inputs: [{ kind: "key-down", key: "Tab" }] });
     await gw.api.sendAgentPreviewInput(input);
 
@@ -157,10 +158,10 @@ test("a blocked return survives newer preview updates, leaves the request open a
         gw.worker.previewCommands.flatMap(({ kind }) =>
           kind.case === "input" && kind.value.previewId === previewId ? kind.value.inputs.map((i) => i.kind) : [],
         ),
-      (kinds) => kinds.length >= 3,
+      (kinds) => kinds.length >= 4,
     );
 
-    expect(sent).toEqual(["return-browser", "key-down", "return-browser"]);
+    expect(sent).toEqual(["return-browser", "close-tab", "key-down", "return-browser"]);
     gw.worker.link.send({ case: "agentPreview", value: { ...control, state: "closed", browserReturned: true } });
     expect((await stream.next()).value).toMatchObject({ ...control, state: "closed", browserReturned: true });
     expect((await stream.next()).done).toBe(true);
