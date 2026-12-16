@@ -1,6 +1,7 @@
 # Protokół gateway ↔ worker
 
 Status (2026-12-16, kod źródłowy). WorkerLink przekazuje [pliki dołączone do odpowiedzi na pytania](#pliki-w-odpowiedziach-na-pytania) przez dodatkowe pola i capability `question_attachments_v1`.
+Gateway pomija powtórną wysyłkę decyzji podjętej w trakcie publikowania prośby.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
@@ -1334,6 +1335,11 @@ Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files
 3. Gateway zapisuje `interaction_requests`, dodaje item `interaction_prompt` na oś czasu i powiadamia UI.
 4. Użytkownik odpowiada. Gateway wysyła `InteractionResponse`.
 5. Worker zwraca odpowiedź dostawcy (Codex: `accept` / `acceptForSession` / `decline` / `cancel`).
+
+Jeśli w chwili rejestracji prośba nadal czeka na decyzję, odpowiedź wysyła kod
+zapisujący tę decyzję. Dotyczy to też automatycznej zgody w trybie Full access.
+Po publikacji prośby gateway odsyła z bazy tylko decyzję znaną już przy rejestracji
+lub potwierdzenie wygaśnięcia prośby albo zatrzymania delegacji.
 
 Zgody, pytania i formularze nie mają własnego terminu odpowiedzi: czekają do decyzji albo zakończenia tury lub zatrzymania wątku. Samo zerwanie połączenia z gateway nie oznacza odmowy ani wygaśnięcia, dopóki tura nadal działa na workerze. Po `Welcome` ten sam proces workera ponownie wysyła oczekujące interakcje z tym samym `request_id`; gateway zachowuje jeden item na osi czasu. Odpowiedź zapisana w gateway podczas rozłączenia lub utracona w drodze jest odsyłana z bazy po ponowieniu prośby, a worker przekazuje ją dostawcy tylko raz. Szczegóły: [execution.md](execution.md#6-interakcje-z-użytkownikiem).
 

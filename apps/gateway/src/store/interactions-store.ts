@@ -61,6 +61,7 @@ export interface InteractionStore {
         threadId: string;
         answer: ui.AnswerInteractionRequest;
         attachments?: StoredAnswerAttachment[];
+        cancelledByGateway?: boolean;
         answeredAt?: number;
         automatic?: boolean;
       }
@@ -95,6 +96,7 @@ function interactionAnswer(
       if (row.stopped || row.status === "expired")
         return {
           threadId: row.thread_id,
+          cancelledByGateway: true,
           answer: create(ui.AnswerInteractionRequestSchema, { requestId, cancelled: true }),
         };
 

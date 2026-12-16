@@ -1,6 +1,7 @@
 /** Owner-only live changes cross the UI RPC, worker link, ordered journal and gateway authorization. */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create, fromJson } from "@bufbuild/protobuf";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { AgentTool, InteractionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import {
@@ -245,6 +246,19 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
       gate.restore();
       await switching;
     }
+  });
+
+  test("Full access sends one live decision and acknowledges an expired request on the same link", async () => {
+    const scope = await running(PermissionMode.FULL_ACCESS);
+    const request = { ...scope, kind: InteractionKind.PERMISSION, toolName: "Bash", requestJson: "{}" };
+    const requestId = crypto.randomUUID();
+    const expired = crypto.randomUUID();
+    gw.worker.ask({ ...request, requestId });
+    // The next response on the ordered link also confirms the first request finished processing.
+    gw.worker.ask({ ...request, requestId: expired, expiresAt: timestampFromMs(1) });
+    const ack = await eventually(async () => gw.worker.interactionResponses.get(expired), Boolean);
+    expect(ack).toMatchObject({ cancelled: true, allow: false });
+    expect(gw.worker.interactionAnswers.filter((r) => r.requestId === requestId)).toEqual([{ requestId, allow: true }]);
   });
 
   test("Full auto never autoapproves a previously unconfined native Bash request", async () => {
