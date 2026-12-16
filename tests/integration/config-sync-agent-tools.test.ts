@@ -31,7 +31,7 @@ describe.skipIf(!dockerAvailable)("agent-tool defaults across linked computers",
       (value) =>
         value?.browser?.viewportWidth === 1280 &&
         value?.device?.allowBoot === false &&
-        value?.desktop?.allowPhysicalInput === true,
+        value?.desktop?.app === "Canopy",
       20_000,
     );
 
@@ -42,7 +42,7 @@ describe.skipIf(!dockerAvailable)("agent-tool defaults across linked computers",
       showWindow: true,
     });
     expect(saved?.device).toMatchObject({ platform: "apple", allowBoot: false, acquireTimeoutSeconds: 30 });
-    expect(saved?.desktop).toMatchObject({ app: "Canopy", allowPhysicalInput: true });
+    expect(saved?.desktop).toMatchObject({ app: "Canopy", allowPhysicalInput: false });
     await a.update({ agentToolDefaults: {} });
 
     const reset = await eventually(

@@ -20,7 +20,15 @@ import {
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import { AgentTool, CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
+import {
+  AgentTool,
+  DesktopSessionDefaultsSchema,
+  AgentToolSessionDefaultsSchema,
+  CommandResultSchema,
+  CommandSchema,
+  type Command,
+  type CommandResult,
+} from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
 import { Cause, Effect, Exit } from "effect";
 import { turnNotRunning, type WorkerConnection } from "../worker-link/index.ts";
@@ -401,11 +409,25 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
   if (restrictRoomWorkspaceTools(command.kind, spec, thread)) return;
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;
   spec.connectorTools = await core.connectors.tools(thread.owner_user_id, { projectId: thread.project_id, workerId });
-  [spec.localMcpTools, spec.remoteDeviceTools] = await Promise.all([
-    core.agentTools.readyTools(workerId),
+
+  const [access, remote, settings] = await Promise.all([
+    core.agentTools.turnAccess(workerId),
     hasDeviceSharing(core, workerId, thread.project_id),
+    coreSettings(core, (s) => s.user(thread.owner_user_id)),
   ]);
-  spec.agentToolDefaults = (await coreSettings(core, (s) => s.user(thread.owner_user_id))).agentToolDefaults;
+
+  spec.localMcpTools = access.tools;
+  spec.remoteDeviceTools = remote;
+  const defaults = settings.agentToolDefaults;
+  spec.agentToolDefaults = defaults;
+
+  if (access.physicalInput) {
+    const desktop = defaults?.desktop ?? create(DesktopSessionDefaultsSchema);
+    spec.agentToolDefaults = {
+      ...(defaults ?? create(AgentToolSessionDefaultsSchema)),
+      desktop: { ...desktop, allowPhysicalInput: true },
+    };
+  }
 }
 
 async function commandFailed(

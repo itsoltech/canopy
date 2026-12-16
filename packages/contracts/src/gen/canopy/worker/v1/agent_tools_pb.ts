@@ -89,7 +89,7 @@ export type DesktopSessionDefaults = Message<"canopy.worker.v1.DesktopSessionDef
   app: string;
 
   /**
-   * Owner opt-in for headed Agent Desktop MCP in subsequent turns.
+   * Effective grant for the target worker. Ignored in account settings.
    *
    * @generated from field: bool allow_physical_input = 2;
    */

@@ -91,14 +91,12 @@ export function patchAgentToolDefaults(
 
   if (!desktop || !before) return { ...current, ...change };
 
-  const allowPhysicalInput =
-    desktop.allowPhysicalInput === before.allowPhysicalInput ? undefined : desktop.allowPhysicalInput;
-
   return {
     ...current,
     desktop: create(DesktopSessionDefaultsSchema, {
       app: desktop.app === before.app ? current.desktop?.app : desktop.app,
-      allowPhysicalInput: allowPhysicalInput ?? current.desktop?.allowPhysicalInput,
+      // Older gateways still return an account permission. Never change it when editing the app.
+      allowPhysicalInput: current.desktop?.allowPhysicalInput,
     }),
   };
 }

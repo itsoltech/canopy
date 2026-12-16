@@ -1,5 +1,6 @@
 import {
   toUser,
+  accountToolDefaults,
   toProject,
   threadDefaults,
   type SettingsRow as Row,
@@ -341,7 +342,7 @@ export class SettingsStore extends Context.Service<
                   providerLimits: toJson(ui.ProviderLimitsSettingsSchema, providerLimits),
                 }),
                 ...(agentToolDefaults && {
-                  agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, agentToolDefaults),
+                  agentToolDefaults: toJson(AgentToolSessionDefaultsSchema, accountToolDefaults(agentToolDefaults)),
                 }),
                 ...(sandboxProfiles && { sandboxProfiles: toJson(ui.SandboxProfilesSchema, sandboxProfiles) }),
               };

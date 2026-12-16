@@ -81,12 +81,17 @@ export class AgentToolActions {
     });
   }
 
-  setLockedUse(workerId: string, item: ui.WorkerAgentTool, allowLockedUse: boolean) {
+  setDesktopPermission(
+    workerId: string,
+    item: ui.WorkerAgentTool,
+    field: "allowPhysicalInput" | "allowLockedUse",
+    value: boolean,
+  ) {
     return this.#request(toolKey(workerId, AgentTool.DESKTOP), "enable", ui.SetAgentToolEnabledRequestSchema, {
       workerId,
       tool: AgentTool.DESKTOP,
       enabled: item.enabled,
-      allowLockedUse,
+      [field]: value,
     });
   }
 

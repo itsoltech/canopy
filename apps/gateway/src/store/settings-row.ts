@@ -1,6 +1,6 @@
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { AgentToolSessionDefaultsSchema, ui } from "@canopy/contracts";
+import { AgentToolSessionDefaultsSchema, type AgentToolSessionDefaults, ui } from "@canopy/contracts";
 import { moduleSettings, type StoredModuleState } from "./module-transitions.ts";
 
 export interface SettingsRow {
@@ -56,6 +56,13 @@ const composer = (stored: Stored) =>
     ? fromJson(ui.ComposerSettingsSchema, stored.composer, { ignoreUnknownFields: true })
     : create(ui.ComposerSettingsSchema, {});
 
+/** The same protobuf also carries the effective worker grant. Never inherit it from an account. */
+export function accountToolDefaults(defaults: AgentToolSessionDefaults): AgentToolSessionDefaults {
+  if (!defaults.desktop?.allowPhysicalInput) return defaults;
+
+  return { ...defaults, desktop: { ...defaults.desktop, allowPhysicalInput: false } };
+}
+
 export const toUser = (row: SettingsRow | undefined) => {
   const stored = row?.settings ?? {};
 
@@ -65,9 +72,11 @@ export const toUser = (row: SettingsRow | undefined) => {
     timezone: stored.timezone ?? "",
     appearance: appearance(stored),
     threadDefaults: threadDefaults(stored),
-    agentToolDefaults: fromJson(AgentToolSessionDefaultsSchema, stored.agentToolDefaults ?? {}, {
-      ignoreUnknownFields: true,
-    }),
+    agentToolDefaults: accountToolDefaults(
+      fromJson(AgentToolSessionDefaultsSchema, stored.agentToolDefaults ?? {}, {
+        ignoreUnknownFields: true,
+      }),
+    ),
     ...(stored.sandboxProfiles && {
       sandboxProfiles: fromJson(ui.SandboxProfilesSchema, stored.sandboxProfiles, { ignoreUnknownFields: true }),
     }),

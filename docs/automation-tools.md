@@ -1,5 +1,11 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-16, kod źródłowy). Właściciel włącza [Allow physical input](#grant-workera-i-uprawnienia-tury)
+osobno dla każdego workera. Na macOS po włączeniu tej zgody
+Agent Desktop zaczyna zwykłe akcje na kontrolkach w tle. Gdy np. otwarcie menu
+wymaga fokusu, worker może użyć [pierwszego planu dla jednej akcji](#wspólny-bridge-mcp-na-workerze).
+Dostępność w wydaniach podają GitHub Releases.
+
 Status (2026-12-16, kod źródłowy). W izolowanej przeglądarce bot może użyć
 [loginu i profilu z sejfu](secrets.md#sejf-osobisty-botów), a w bezpiecznych
 warunkach także odzyskać logowanie. Właściciel sprawdza i wysyła formularz adresowy.
@@ -94,9 +100,6 @@ na pulpicie workera i w podglądzie wybranego okna. Automatyczny mini Preview
 pokazuje zrzut otrzymany przez agenta, a podczas pracy w oknie może odświeżać
 obraz do 12 razy na sekundę również przy wyłączonym kursorze. Katalog narzędzi informuje
 agenta, kiedy kliknięcie może poruszyć wskaźnikiem użytkownika. [Kursor agenta](#kursor-agenta)
-
-Aktualizacja (2026-11-25). **Allow physical input** pozwala właścicielowi włączyć
-sterowanie wskaźnikiem w Agent Desktop w kolejnych turach na workerach z grantem.
 
 Aktualizacja (2026-11-25). Instalacja i naprawa Agent Desktop na macOS otwierają
 kreator brakujących uprawnień na komputerze workera.
@@ -208,10 +211,7 @@ ani nie rozpoczynają instalacji.
   i nie wskazują jawnie aplikacji, okna ani referencji elementu. Preview używa jej
   jako początkowego filtra celu, zachowując jawny wybór okna. Rozmiar pochodzi
   z rzeczywistego okna lub ekranu; ustawienie nie zmienia rozdzielczości monitora.
-  **Allow physical input** jest domyślnie wyłączone. Po zapisaniu włączenia
-  Agent Desktop może poruszać wskaźnikiem, zmieniać fokus i wysyłać klawisze na
-  workerach, którym użytkownik udzielił dostępu do narzędzia. Zmiana wchodzi w
-  życie od kolejnej tury. Grant i uprawnienia tury obowiązują przy każdym wywołaniu.
+  Zgodę na fizyczne sterowanie ustawia się w [Worker access](#grant-workera-i-uprawnienia-tury).
 - **Device:** preferowana platforma (dowolna, iOS, Android lub Apple), zgoda na
   uruchamianie skonfigurowanych emulatorów/symulatorów (domyślnie tak) i oczekiwanie
   na urządzenie 1–240 s (domyślnie 60 s). Jawny cel agenta ma pierwszeństwo,
@@ -337,6 +337,19 @@ Każde narzędzie ma osobny, jawny przełącznik dostępu przy workerze w Settin
 Agent tools. Domyślnie jest wyłączony. Sama obecność lub gotowość binarki nie daje
 agentowi dostępu. Grant jest zapisany dla konkretnego workera i właściciela;
 wyłączenie go usuwa narzędzie z kolejnych `ThreadSpec`.
+
+W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
+Przy wybranym workerze włącz dostęp do narzędzia, a następnie **Allow physical input**.
+Od kolejnej tury agent może poruszać wskaźnikiem, zmieniać fokus i wysyłać
+klawisze na tym komputerze. Na Macu może np. otworzyć listę na pierwszym planie
+i wrócić do pracy w tle przy wyborze opcji. Zmiana nie przerywa bieżącej tury.
+
+Każdy worker zaczyna z wyłączoną zgodą, również po aktualizacji z wersji
+z globalnym przełącznikiem. Ani zbiorczy dostęp do Agent Desktop, ani synchronizacja
+ustawień nie nadają tej zgody. Włączenie wymaga połączenia z workerem, wyłączenie
+działa również offline. Wyłączenie Agent Desktop usuwa obie dodatkowe zgody
+na tym workerze, w tym zgodę na pracę przy blokadzie, jeśli jest dostępna.
+Starszy gateway bez obsługi indywidualnej zgody nie udostępnia przełącznika.
 
 Gateway dołącza do wątku gotowe i przyznane identyfikatory narzędzi. Device jest
 wyjątkiem od gotowości celu: przyznana, zainstalowana binarka w przypiętej wersji,
@@ -653,15 +666,28 @@ worker dodaje także opcjonalne `AGENT_BROWSER_SESSION` w descriptor env.
 Desktop przekazuje startupowe `--session` przez `forwarded_globals` i nie wymaga
 dodatkowego env. Worker uruchamia MCP Desktop z `--headed` wyłącznie wtedy, gdy
 ustawienia właściciela w `ThreadSpec` jawnie zezwalają na fizyczne sterowanie.
-Bez tego trybu `mouse-click` zwraca `POLICY_DENIED`, a kliknięcie przez `ref_id`
-korzysta z akcji dostępności elementu. W trybie `--headed` na macOS Agent Desktop
-1.3.1 przy zwykłym `click(ref_id)` próbuje najpierw fizycznego kliknięcia.
-Może wysunąć wskazane okno i poruszyć systemową myszą. Wybór `window_id` przy
-snapshocie wskazuje źródło referencji. Kliknięcie po współrzędnych ekranu
-trafia w okno widoczne w tym miejscu. Bridge nie ponawia odmowy ani nie zmienia
-trybu w reakcji na wywołanie. W trakcie tury agent nie może ustawić `--headed`
-w argumencie pojedynczego wywołania. Ręczne sterowanie w Preview jest niezależne
-od ustawienia dostępnego agentowi. MCP Desktop nie obsługuje pola `session`
+Bez tej zgody kliknięcie po współrzędnych ekranu jest zablokowane.
+
+Na macOS nawet przy włączonym **Allow physical input** worker zaczyna w tle
+pojedyncze akcje na kwalifikowanej referencji `@snapshot_id:eN`. Dotyczy to
+kliknięcia, rozwijania i zwijania listy, wyboru opcji, zmiany zaznaczenia,
+edycji, ustawienia fokusu kontrolki i przewijania. Gdy Agent Desktop zwróci
+`POLICY_DENIED` z `foreground_effect: true`, potwierdzi brak wysłania akcji
+(`not_delivered`) i bezpieczną możliwość jej powtórzenia bez nowego odczytu,
+worker może raz wysłać tę samą operację z `--headed`. Korzysta z tej samej sesji,
+referencji i autoryzacji. Sprawdza ponownie aktywność tury, połączenie z gatewayem
+i stan konsoli Maca. Niepewny wynik, timeout lub brak tych danych wykluczają
+ponowienie. `desktop_background` zawsze pozostaje w tle.
+
+Każda kolejna taka akcja znów zaczyna się w tle. Okno może pozostać na wierzchu,
+a wskaźnik w miejscu kliknięcia. Worker nie wymusza zmiany aktywnego okna,
+która mogłaby zamknąć otwarte menu. Agent powinien sprawdzić wynik w nowym
+odczycie tego samego okna. Sam tekst w polu wyszukiwania nie potwierdza wyboru.
+Paczki i jawne operacje fizyczne zachowują tryb wynikający z ustawień właściciela.
+Wybór `window_id` przy snapshocie wskazuje źródło referencji. Kliknięcie po
+współrzędnych ekranu trafia w okno widoczne w tym miejscu. Agent nie może ustawić
+`--headed` w argumencie pojedynczego wywołania. Ręczne sterowanie w Preview jest
+niezależne od ustawienia dostępnego agentowi. MCP Desktop nie obsługuje pola `session`
 w zwykłych wywołaniach, więc bridge nie dodaje go do argumentów upstream.
 Przypina jednak `session`
 każdego wpisu w `desktop_batch.commands_json` i `id` operacji `session end`,

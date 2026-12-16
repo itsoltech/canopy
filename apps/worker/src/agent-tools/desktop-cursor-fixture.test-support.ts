@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { objectOf, parseObject, str, type JsonValue } from "@canopy/domain/json";
@@ -59,7 +59,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
   if (name === "desktop_cursor_overlay_enable") throw new Error("Unexpected global cursor overlay");
 
-  const envelope = parseObject(readFileSync(join(dir, name + ".json"), "utf8"));
+  const headed = join(dir, name + ".headed.json");
+  const path = process.argv.includes("--headed") && existsSync(headed) ? headed : join(dir, name + ".json");
+  const envelope = parseObject(readFileSync(path, "utf8"));
   const data = { ...objectOf(envelope["data"]) };
   const encoded = str(data["data"]);
   const mimeType = data["format"] === "png" ? "image/png" : "image/jpeg";

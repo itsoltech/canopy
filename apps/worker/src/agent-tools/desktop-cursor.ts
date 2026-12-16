@@ -165,6 +165,7 @@ export class DesktopCursors {
       prepare: async () => assertOpen(),
       managed: {
         tools: read ? [desktopSessionState, backgroundTool] : [],
+        ...(read && headed && { canForeground: () => read() === "on_console" }),
         ...(background && { backgroundRequest: (params: AutomationCall) => background.request(params) }),
         catalog: desktopPointerCatalog,
         call: (params, signal, next, context) =>

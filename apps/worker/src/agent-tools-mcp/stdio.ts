@@ -9,7 +9,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { abortable, MAX_BYTES, requestDeadline, STDIO_TIMEOUT_MS } from "./protocol.ts";
-import { desktopDefaultApp } from "./desktop-policy.ts";
+import { desktopDispatch, desktopDefaultApp, needsDesktopForeground } from "./desktop-policy.ts";
 import { BACKGROUND, type BackgroundRequest } from "./desktop-background.ts";
 import type { InputChannel } from "./elevated-input.ts";
 import { nativeBrowserCall } from "./browser-policy.ts";
@@ -30,6 +30,7 @@ export interface LocalAutomationServer {
   readonly env?: Readonly<{ AGENT_BROWSER_SESSION?: string; AGENT_DEVICE_SESSION?: string }>;
   readonly managed?: {
     tools: Tool[];
+    canForeground?(): boolean;
     backgroundRequest?(params: AutomationCall): BackgroundRequest;
     catalog?(tools: Tool[]): Tool[];
     call(
@@ -104,7 +105,7 @@ export class AutomationStdio {
     this.backgroundRequest = this.managed?.backgroundRequest;
     this.prepare = configured.prepare;
 
-    // Headed clicks try physical input first. Keep background calls on a separate headless transport.
+    // Both transports use the same fixed session. Mode is chosen per action, never toggled globally.
     if (
       server.scope?.tool === AgentTool.DESKTOP &&
       server.args.includes("--headed") &&
@@ -222,15 +223,38 @@ export class AutomationStdio {
   ): Promise<CallToolResult | undefined> {
     const requestSignal = AbortSignal.any([signal, this.stopped.signal]);
     requestSignal.throwIfAborted();
-    const upstream = params.name === BACKGROUND && this.headless ? this.headless : this;
+    const mode = this.headless ? desktopDispatch(params) : "default";
+    const upstream = mode === "default" ? this : (this.headless ?? this);
 
     if (this.managed)
       return abortable(
         this.managed.call(
           params,
           requestSignal,
-          (nextParams, nextSignal, active) =>
-            upstream.callUpstream(nextParams, AbortSignal.any([requestSignal, nextSignal]), active),
+          async (nextParams, nextSignal, active) => {
+            const dispatch = AbortSignal.any([requestSignal, nextSignal]);
+            const result = await upstream.callUpstream(nextParams, dispatch, active);
+
+            // Only the original authorized ref action can use the foreground. Never replay a
+            // batch, cursor observation or a native step inside desktop_background.
+            if (
+              mode !== "backgroundFirst" ||
+              nextParams !== params ||
+              !result ||
+              !needsDesktopForeground(params, result)
+            )
+              return result;
+
+            const allowed = () =>
+              !dispatch.aborted &&
+              (!active || active()) &&
+              !!context?.desktopLive?.() &&
+              !!this.managed?.canForeground?.();
+
+            if (!allowed()) return result;
+
+            return (await this.callUpstream(params, dispatch, allowed)) ?? result;
+          },
           context,
         ),
         requestSignal,
