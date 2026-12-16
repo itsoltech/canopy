@@ -1,7 +1,14 @@
 import { ensureScratchDirectory } from "./scratch.ts";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AdvisorReviewDeliverySchema, PermissionMode, Provider, type Command, type StartTurn } from "@canopy/contracts";
+import {
+  AdvisorReviewDeliverySchema,
+  PermissionMode,
+  Provider,
+  type Command,
+  type ThreadSpec,
+  type StartTurn,
+} from "@canopy/contracts";
 import { browserUnavailable, requireBrowserBinding, threadGroup } from "./browser-only.ts";
 import { browserTextOnly, isContinuationInput } from "@canopy/domain";
 import { Context, Effect } from "effect";
@@ -123,6 +130,13 @@ export class ThreadCommands {
     });
   }
 
+  async #assignTurnWorkspace(spec: ThreadSpec) {
+    const previousCwd = this.ctx.state.cwds.get(spec.threadId);
+    this.ctx.ops.assignThreadWorkspace(spec);
+
+    if (previousCwd && previousCwd !== spec.cwd) await this.ctx.ops.rebindFileWatch(spec.threadId, spec.cwd);
+  }
+
   async #startTurn(
     kind: Extract<Command["kind"], { case: "startTurn" }>,
     commandId: string,
@@ -163,7 +177,7 @@ export class ThreadCommands {
 
     if (reportOnly) requireAdvisorReadOnly(spec, this.ctx.state.config?.nativeTools);
     requireThreadPermission(this.ctx, spec, mode);
-    this.ctx.ops.assignThreadWorkspace(spec);
+    await this.#assignTurnWorkspace(spec);
 
     const request = legacy
       ? {

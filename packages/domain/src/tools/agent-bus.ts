@@ -178,6 +178,16 @@ export function busLook(
 
   if (!look) return { title: humanizeToolName(tool), icon: "sparkles" };
 
+  if (tool === "switch_worktree" && args["workspace_id"]) {
+    const title = refused
+      ? "Tried to switch projects"
+      : running
+        ? "Preparing to switch projects"
+        : "Prepared a project switch";
+
+    return { title, icon: look.icon };
+  }
+
   if (refused) return { title: `Tried to ${look.tried}`, icon: look.icon };
 
   // The call returned a terminal result.
@@ -227,6 +237,8 @@ export function busWorkLabel(
   argumentsJson: string,
   threadTitle?: (id: string) => string | undefined,
 ): string {
+  if (tool === "switch_worktree" && parseObject(argumentsJson)["workspace_id"]) return "Preparing to switch projects";
+
   if (tool === "wait_threads") {
     const threads = listOf(parseObject(argumentsJson)["thread_ids"]).filter(isString).filter(Boolean);
 
@@ -440,18 +452,7 @@ export function deliveryOf(args: JsonObject, result: JsonObject): string {
   return done === "steer" ? "Joins the turn that is running now" : "Runs as the next turn";
 }
 
-/** Show the requested destination until the gateway returns the worktree bound to this thread. */
-export function worktreeSwitchFacts(args: JsonObject, result: JsonObject): string[] {
-  const cwd = str(result["cwd"]);
-  const branch = str(result["branch"]);
-  const detached = str(result["detached_commit"]);
-
-  if (cwd)
-    return [detached ? `Detached at ${detached}` : branch && `Branch ${branch}`, cwd, "The next turn starts here"];
-  const requested = str(args["branch"]);
-
-  return [requested ? `New branch ${requested}` : str(args["path"])];
-}
+export { worktreeSwitchFacts } from "./worktree-switch.ts";
 
 /**
  * list_agents rows: the provider instances a thread can run on ({provider: "claude/native", name, models: [{id, name,

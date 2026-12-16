@@ -144,7 +144,7 @@ async function threadEffects(
 
 /** One stored event's own effects; returns whether the thread header or its goal changed. */
 async function eventEffects(core: GatewayCore, steps: EffectSteps, stored: StoredEvent) {
-  const { threadId, event, advisorFollowupTurnId } = stored;
+  const { threadId, event, projectTurnId, advisorFollowupTurnId } = stored;
   const body = event.body;
   let touched = false;
 
@@ -166,6 +166,8 @@ async function eventEffects(core: GatewayCore, steps: EffectSteps, stored: Store
     await steps.run(() => core.github.detection.request(threadId));
 
   if (body.case === "shellInputPrepared") await steps.run(() => publishShellInput(core, threadId, body.value.inputId));
+
+  if (projectTurnId) await steps.run(() => coreBroadcastTurn(core, threadId, projectTurnId));
 
   if (advisorFollowupTurnId) await steps.run(() => coreBroadcastTurn(core, threadId, advisorFollowupTurnId));
 

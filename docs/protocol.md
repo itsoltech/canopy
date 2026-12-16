@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). Po [zmianie katalogu](#katalog-kolejnej-tury) w ACP gateway przygotowuje sesję na tym samym profilu i przekazuje historię w pierwszej turze. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Pole `RewindThread.before_provider_turn_ref` (12)
 i capability `thread_rewind_before_v1` pozwalają potwierdzić granicę przed
 zatrzymaną wiadomością Claude. Dostępność zależy od [wydania](release.md).
@@ -261,6 +263,12 @@ Status (2026-11-24): worker ogłasza `thread_worktree_switch_v1`. Gateway udost�
 Kolejny `StartTurn` przekazuje docelowy cwd. Raporty `ThreadGitHead` zawierają katalog, którego dotyczył
 odczyt. Gateway sprawdza go przy zapisie HEAD, również gdy raport przyszedł już po przełączeniu.
 Po przełączeniu dalsze komendy sesji wymagają zgodnego workera także przy ponownej dostawie.
+Dla Groka, Antigravity i konfigurowalnego ACP gateway wymaga również `thread_provider_switch_v1`.
+Przed pierwszym `StartTurn` po zmianie katalogu wysyła `PrepareThreadProvider` z docelowym
+katalogiem, tym samym profilem i `allow_native=false`. Po potwierdzeniu nowego ID sesji
+przekazuje historię przez `StartTurn.prior_context`. Gateway porównuje numer początku tury,
+która zmieniła katalog, z granicą historii zatwierdzonej sesji. Nieudana próba przygotowania
+nie przesuwa tej granicy.
 Szczegóły opisuje [zmiana worktree przez agenta](worktrees.md#zmiana-worktree-przez-agenta).
 
 ## Dostawa sekretu projektu

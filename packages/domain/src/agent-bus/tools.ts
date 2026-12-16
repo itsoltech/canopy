@@ -228,7 +228,7 @@ export const AGENT_BUS_TOOLS = {
   list_agents: define({
     name: "list_agents",
     description:
-      "Find projects, workers and configured workspaces for start_thread. Lists provider instances, models, reasoning efforts and speeds for the current or selected worker. " +
+      "Find projects, workers and configured workspaces for start_thread and switch_worktree. Lists provider instances, models, reasoning efforts and speeds for the current or selected worker. " +
       "Use spawn_thread for side delegation and start_thread for independent tasks. Call without filters for worker_pools available to this turn, including their source, allowed branches, rates and spending limits. Also lists linked computers by machine name, their projects, workspaces, workers and bots. " +
       "Remote operations fail immediately if their computer is unreachable or needs an update.",
     args: ListAgents,

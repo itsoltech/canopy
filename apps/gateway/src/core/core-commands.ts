@@ -396,8 +396,19 @@ async function resumeAfterUnload(core: GatewayCore, threadId: string): Promise<v
 }
 
 async function prepareThreadTools(core: GatewayCore, workerId: string, command: Command): Promise<void> {
-  if (command.kind.case !== "createThread" && command.kind.case !== "startTurn") return;
-  const spec = commandThreadSpec(command);
+  const kind = command.kind;
+
+  if (kind.case !== "createThread" && kind.case !== "startTurn" && kind.case !== "prepareThreadProvider") return;
+
+  // A worktree change prepares the same profile. Opening it with a different MCP catalog would
+  // immediately require session/load, which some ACP programs do not implement.
+  if (
+    kind.case === "prepareThreadProvider" &&
+    (kind.value.source?.provider !== kind.value.target?.provider ||
+      kind.value.source?.providerProfileId !== kind.value.target?.providerProfileId)
+  )
+    return;
+  const spec = kind.case === "prepareThreadProvider" ? kind.value.target : commandThreadSpec(command);
 
   if (!spec) return;
   const thread = await coreRun(core, (s) => s.thread(spec.threadId));
@@ -409,7 +420,12 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
     return;
   }
 
-  if (restrictRoomWorkspaceTools(command.kind, spec, thread)) return;
+  if (
+    kind.case === "prepareThreadProvider"
+      ? thread.memory_audience?.startsWith("room:")
+      : restrictRoomWorkspaceTools(kind, spec, thread)
+  )
+    return;
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;
   spec.connectorTools = await core.connectors.tools(thread.owner_user_id, { projectId: thread.project_id, workerId });
 

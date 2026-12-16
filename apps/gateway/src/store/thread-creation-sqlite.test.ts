@@ -7,9 +7,10 @@ import { tempDir } from "@canopy/testing";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
+import { createSqliteSchema, createSqliteSchemaV34 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { removedBranchCandidates, reserveRemovedBranch, finishRemovedBranch } from "./removed-branch-cleanup.ts";
-import { switchThreadWorktree } from "./thread-worktree-switch.ts";
+import { lockThreadWorktreeSource, switchThreadWorktree } from "./thread-worktree-switch.ts";
 import { GatewayStore } from "./store.ts";
 import { busScheduleStore } from "./bus-schedules.ts";
 import { agentPoolOrigin } from "./agent-task-pool.ts";
@@ -17,7 +18,7 @@ import { storeHooksLayer } from "../store-hooks.ts";
 
 const directory = tempDir("canopy-thread-admission-");
 
-function setup(name: string) {
+function setup(name: string, createSchema = createSqliteSchema) {
   const file = join(directory, name);
 
   const owner = Bun.randomUUIDv7(),
@@ -28,7 +29,7 @@ function setup(name: string) {
 
   {
     using db = new Database(file, { create: true });
-    createSqliteSchema(db);
+    createSchema(db);
     const user = db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?,'User','user')");
     user.run(owner, owner);
     user.run(other, other);
@@ -43,6 +44,8 @@ function setup(name: string) {
       project,
       worker,
     );
+
+    if (createSchema !== createSqliteSchema) upgradeSqliteSchema(db);
   }
 
   const layer = GatewayStore.layer(Buffer.alloc(32)).pipe(
@@ -259,6 +262,83 @@ test("worktree removal and sidebar moves respect thread ownership after a lifecy
         create(CommandResultSchema, { ok: true, worktreeBranchDeleted: true }),
       );
       expect(yield* removedBranchCandidates(owner, project, worker)).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+test("upgrading v34 keeps project placement private and requires a prepared switch during the owner's turn", async () => {
+  const { owner, other, project, worker, workspace, layer } = setup("project-switch.sqlite", createSqliteSchemaV34);
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const thread = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, {
+          projectId: project,
+          workspaceId: workspace,
+          provider: Provider.CODEX,
+          initialMessage: "Change projects",
+        }),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+
+      yield* sql`UPDATE threads SET provider_thread_id='session',status='running' WHERE id=${thread.id}`;
+
+      const [turn] = yield* sql<{ id: string }>`UPDATE turns SET started_at=queued_at,status='running',first_seq=1
+        WHERE thread_id=${thread.id} RETURNING id`;
+
+      const source = {
+        owner,
+        workerId: worker,
+        threadId: thread.id,
+        turnId: turn!.id,
+        expectedCwd: "/repo",
+        expectedWorktreeId: null,
+      };
+
+      const makeTarget = (user: string, name: string) =>
+        Effect.gen(function* () {
+          const target = yield* store.createProject(user, name, Bun.randomUUIDv7());
+
+          return yield* store.createWorkspace({
+            projectId: target.id,
+            workerId: worker,
+            rootPath: "/" + name,
+            label: name,
+          });
+        });
+
+      const foreign = yield* makeTarget(other, "Foreign");
+      const own = yield* makeTarget(owner, "Own");
+
+      expect(
+        (yield* Effect.flip(lockThreadWorktreeSource({ ...source, projectWorkspaceId: foreign.id }))).message,
+      ).toContain("on this worker");
+      const input = { ...source, projectWorkspaceId: own.id };
+
+      expect((yield* lockThreadWorktreeSource(input)).id).toBe(thread.id);
+
+      // The transaction's worktree privilege alone cannot change projects without a matching durable call.
+      const refused = yield* Effect.flip(
+        switchThreadWorktree({
+          ...input,
+          destinationProjectId: own.projectId,
+          expectedWorkspaceRoot: "/Own",
+          expectedDestinationCwd: "/Own",
+          destinationWorktreeId: null,
+        }),
+      );
+
+      expect(refused).toHaveProperty("reason.cause.message", "thread placement and lineage are immutable");
+      expect((yield* store.thread(thread.id)).project_id).toBe(project);
+      expect(yield* sql`SELECT worktree_switch_source_cwd FROM turns WHERE id=${turn!.id}`.values).toEqual([[null]]);
     }).pipe(Effect.provide(layer)),
   );
 });

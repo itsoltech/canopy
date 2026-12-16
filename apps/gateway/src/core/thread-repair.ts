@@ -44,10 +44,12 @@ export function mergeRepairPlan(into: ThreadRepairPlan, from: ThreadRepairPlan):
 export function repairPlanOf(stored: readonly StoredEvent[]): ThreadRepairPlan {
   const plan = emptyRepairPlan();
 
-  for (const { event, advisorFollowupTurnId, quotaTurnIds } of stored) {
+  for (const { event, projectTurnId, advisorFollowupTurnId, quotaTurnIds } of stored) {
     const body = event.body;
 
     if (event.turnId) plan.turns.add(event.turnId);
+
+    if (projectTurnId) plan.turns.add(projectTurnId);
 
     if (advisorFollowupTurnId) plan.turns.add(advisorFollowupTurnId);
 
