@@ -114,6 +114,7 @@
     quoteKey,
     allowEmpty = false,
     sendLabel = "Send",
+    answer = false,
     progressHref,
     secret = false,
     shell = false,
@@ -162,6 +163,7 @@
     quoteKey?: string;
     allowEmpty?: boolean;
     sendLabel?: string;
+    answer?: boolean;
     progressHref?: string | undefined;
     secret?: boolean;
     /** Owner thread composers only; bots and other text inputs keep their existing semantics. */
@@ -220,9 +222,11 @@
     deliveryBlocker ??
       (hasContent
         ? undefined
-        : oncancel
-          ? "Write a message or add an attachment to save."
-          : "Write a message or add an attachment to send."),
+        : answer
+          ? "Add an answer to submit."
+          : oncancel
+            ? "Write a message or add an attachment to save."
+            : "Write a message or add an attachment to send."),
   );
 
   /** Files become badges at the caret (`point`: where they were dropped). */
@@ -484,7 +488,7 @@
       <div
         class="flex min-h-13 flex-wrap items-center gap-2 p-2.5 pr-[calc(var(--composer-send-width)+--spacing(5))] pl-3 @max-[24rem]/composer:gap-1"
       >
-        {#if onfiles || sources || ongoal}
+        {#if onfiles || sources || ongoal || (answer && draft)}
           <ComposerPlusMenu
             {onfiles}
             {ongoal}

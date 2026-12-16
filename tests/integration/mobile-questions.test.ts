@@ -354,14 +354,25 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       expect(lateForm).toMatchObject([{ question: notes, kind: "text", other: true }]);
       gw.worker.holdTurns = false;
       const reply = "Include only the November records.";
-      await answerQuestions(phone, late, [currentAnswer(lateForm[0]!, [], reply)!]);
+
+      const file = (
+        await phone.uploadAttachment({ name: "november.csv", data: new TextEncoder().encode("id,date\n1,11-12") })
+      ).attachment!;
+
+      const answer = currentAnswer(lateForm[0]!, [], reply)!;
+      await answerQuestions(phone, late, [answer], false, {
+        [answer.id]: { text: reply, mentions: [], quotes: [], attachments: [file] },
+      });
       await view.until(
         (s) => !s.interactions.length && s.turns.some((turn) => turn.id !== turnId && turn.status === "completed"),
       );
       expect(view.state.turns).toHaveLength(2);
       const next = view.state.turns.find((turn) => turn.id !== turnId)!;
       expect(next.sourceKind).toBe("answer");
-      expect(gw.worker.started.get(next.id)?.text).toContain(`${notes}\n${reply}`);
+      const input = gw.worker.started.get(next.id);
+      expect(input?.text).toContain(`${notes}\n${reply}`);
+      expect(input?.attachments.map((upload) => upload.attachmentId)).toEqual([file.id]);
+      expect(input?.text).toContain(`/${file.id}/november.csv`);
       expect(view.state.steers).toHaveLength(1);
     } finally {
       await view.close();

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Visual } from "@canopy/contracts";
-  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import { QUOTE_LIMIT_MESSAGE, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import MenuCheckItem from "#lib/shared/ui/MenuCheckItem.svelte";
@@ -59,7 +59,7 @@
       source: { itemId, threadId, kind: "text_selection", language: "" },
     });
 
-    if (!added) toast("A message can carry up to 20 quotes", { tone: "error" });
+    if (!added && drafts.accepts(threadId)) toast(QUOTE_LIMIT_MESSAGE, { tone: "error" });
   }
 </script>
 
@@ -74,7 +74,9 @@
     >Download HTML</MenuItem
   >
   <MenuItem icon="document-duplicate" onselect={copySpec}>Copy spec</MenuItem>
-  <MenuItem icon="chat-bubble-left-right" onselect={cite}>Cite visual</MenuItem>
+  {#if drafts.accepts(threadId)}
+    <MenuItem icon="chat-bubble-left-right" onselect={cite}>Cite visual</MenuItem>
+  {/if}
   {#if versions.length > 1}
     <MenuSeparator />
     <MenuGroup label="Versions">

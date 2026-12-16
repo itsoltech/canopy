@@ -31,6 +31,7 @@
     "./pending-send": "./src/pending-send.ts",
     "./permission-request": "./src/permission-request.ts",
     "./pr-check-display": "./src/pr-check-display.ts",
+    "./question-answers": "./src/question-answers.ts",
     "./retained-threads": "./src/retained-threads.ts",
     "./room-activity": "./src/room-activity.ts",
     "./room-composer": "./src/room-composer.ts",

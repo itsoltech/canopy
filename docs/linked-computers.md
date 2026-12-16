@@ -1,5 +1,8 @@
 # Połączone komputery
 
+Status (2026-12-16, kod źródłowy). Pliki dołączone do odpowiedzi wymagają `question_attachments_v1` na komputerze wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-13, kod źródłowy). [Konsolidacja](#konsolidacja-dodatkowego-komputera) w schemacie SQLite v22 przenosi [skompresowane zdarzenia](database-retention.md#kompresja-w-sqlite) razem z odwołaniami do obrazów i ich treścią. Kolejka kompresji pozostaje lokalna dla każdej instalacji.
 
 Status gałęzi rozwojowej (2026-12-12). Łącze używa wspólnych [okien odbioru HTTP/2](protocol.md#transport-http2). Odbiór odpowiedzi i anulowań działa także podczas oczekiwania na zapis czasu ostatniego kontaktu.
@@ -1036,6 +1039,11 @@ dokładnie jednego), zdejmuje sufiks, wysyła wywołanie i kwalifikuje odpowied�
 dwóch komputerów albo lokalny uuid w wywołaniu do partnera jest odrzucane („Choose a project, worker
 and thread on the same computer”). Wyjątek: załączniki wgrane na A do wiadomości dla wątku B gateway A
 odczytuje i wgrywa na B (`UploadAttachment`), a w żądaniu podmienia na id z B.
+
+Dla `AnswerInteraction` gateway A sprawdza `question_attachments_v1` domu wątku
+i przesyła pliki tak samo jak dla wiadomości. W `attachments` zastępuje lokalne
+`attachment_id` identyfikatorami domu. Indeks pytania i pozycja w tekście pozostają
+bez zmian. Starszy dom nadal przyjmuje odpowiedzi tekstowe.
 
 Steer z plikami używa tej samej trasy: blob najpierw trafia do domu wątku, a jego worker dostarcza
 pliki przed sterowaniem trwającą turą. Dom ogłasza capability `steer_attachments_v1`; starszy dom

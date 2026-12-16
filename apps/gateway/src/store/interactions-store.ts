@@ -2,7 +2,8 @@ import { delegationStopped } from "./delegation-stop.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ThreadEventSchema, ui, type InteractionRequest, type ThreadEvent } from "@canopy/contracts";
-import { decodeUserAnswers } from "@canopy/domain";
+import { bindQuestionFiles, type StoredAnswerAttachment } from "./question-attachments.ts";
+import { decodeUserAnswers, type AttachmentLimits } from "@canopy/domain";
 import { parseObject } from "@canopy/domain/json";
 import { Effect, Result } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -49,13 +50,21 @@ export interface InteractionStore {
     requestId: string,
     by: InteractionAnswerer,
     answer: ui.AnswerInteractionRequest,
+    limits?: AttachmentLimits,
   ): Fx<ui.Interaction>;
   pendingInteractions(threadId: string, ids?: string[]): Fx<ui.Interaction[]>;
   interactionAnswer(
     requestId: string,
     scope?: { threadId: string; workerId: string },
   ): Fx<
-    { threadId: string; answer: ui.AnswerInteractionRequest; answeredAt?: number; automatic?: boolean } | undefined
+    | {
+        threadId: string;
+        answer: ui.AnswerInteractionRequest;
+        attachments?: StoredAnswerAttachment[];
+        answeredAt?: number;
+        automatic?: boolean;
+      }
+    | undefined
   >;
   interactionEvent(requestId: string): Fx<{ seq: bigint; event: ThreadEvent } | undefined>;
 }
@@ -90,12 +99,14 @@ function interactionAnswer(
         };
 
       if (!row.response) return undefined;
+      const { attachments, ...answer } = row.response;
 
       return {
         threadId: row.thread_id,
         answeredAt: new Date(row.answered_at).getTime(),
-        automatic: row.response.automatic === true,
-        answer: create(ui.AnswerInteractionRequestSchema, { requestId, ...row.response }),
+        automatic: answer.automatic === true,
+        ...(attachments && { attachments }),
+        answer: create(ui.AnswerInteractionRequestSchema, { requestId, ...answer }),
       };
     }),
   );
@@ -279,7 +290,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
     ...interactionExpiry(sql),
     recordInteraction: (request, fingerprint, desktop) => recordInteraction(sql, request, fingerprint, desktop),
 
-    answerInteraction: (requestId, by, incoming) =>
+    answerInteraction: (requestId, by, incoming, limits) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
@@ -341,6 +352,8 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
               if (Result.isFailure(decoded)) return yield* Effect.fail(new Invalid(decoded.failure));
             }
 
+            const attachments = yield* bindQuestionFiles(sql, current, by, incoming, limits);
+
             const status = answer.cancelled
               ? "cancelled"
               : current.kind === "permission"
@@ -361,6 +374,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
               ...(answer.desktopInputScope && { desktopInputScope: answer.desktopInputScope }),
               message: answer.message,
               answerJson: answer.answerJson,
+              ...(attachments && { attachments }),
               cancelled: answer.cancelled,
               ...(bot && "linkedBotId" in bot && { answeredByBotId: bot.linkedBotId }),
               ...(bot &&

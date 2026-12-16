@@ -58,6 +58,9 @@ export const MIN_WORKER_LINK_PROTOCOL = 1;
 /** Additive WorkerLink capability: write and verify attachments before invoking a running turn's steer. */
 export const STEER_ATTACHMENTS_CAPABILITY = "steer_attachments_v1";
 
+/** Fetch files accompanying native questions and ask_user/get_answers before returning an answer. */
+export const QUESTION_ATTACHMENTS_CAPABILITY = "question_attachments_v1";
+
 /** Receive automatic advisor findings separately from the turn request. */
 export const ADVISOR_REVIEW_DELIVERY_CAPABILITY = "advisor_review_delivery_v1";
 

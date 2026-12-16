@@ -57,33 +57,38 @@
   const offered = $derived(ontrigger ? entries.filter((e) => triggers.has(e.char)) : []);
 </script>
 
-<DropdownMenu label="Add to the message" placement="top-start">
-  {#snippet trigger(props)}<IconButton
-      icon="plus"
-      label="Add to the message"
-      size="sm"
-      {disabled}
-      {...props}
-    />{/snippet}
-  {#if onfiles}
-    <MenuItem icon="paper-clip" onselect={() => input?.click()}>Attach files</MenuItem>
-  {/if}
-  {#if onfiles && offered.length > 0}<MenuSeparator />{/if}
-  {#each offered as entry (entry.char)}
-    <MenuItem
-      icon={kindLook({ kind: entry.kind, isDir: false, source: "" }).icon}
-      shortcut={entry.char}
-      description={entry.description}
-      onselect={() => ontrigger?.(entry.char)}
-    >
-      {entry.label}
-    </MenuItem>
-  {/each}
-  {#if ongoal}
-    {#if onfiles || offered.length > 0}<MenuSeparator />{/if}
-    <MenuItem icon="flag" description="The agent can keep working across turns" onselect={ongoal}>Set a goal</MenuItem>
-  {/if}
-</DropdownMenu>
+{#if !ontrigger && !ongoal}
+  <IconButton icon="paper-clip" label="Attach files" size="sm" {disabled} onclick={() => input?.click()} />
+{:else}
+  <DropdownMenu label="Add to the message" placement="top-start">
+    {#snippet trigger(props)}<IconButton
+        icon="plus"
+        label="Add to the message"
+        size="sm"
+        {disabled}
+        {...props}
+      />{/snippet}
+    {#if onfiles}
+      <MenuItem icon="paper-clip" onselect={() => input?.click()}>Attach files</MenuItem>
+    {/if}
+    {#if onfiles && offered.length > 0}<MenuSeparator />{/if}
+    {#each offered as entry (entry.char)}
+      <MenuItem
+        icon={kindLook({ kind: entry.kind, isDir: false, source: "" }).icon}
+        shortcut={entry.char}
+        description={entry.description}
+        onselect={() => ontrigger?.(entry.char)}
+      >
+        {entry.label}
+      </MenuItem>
+    {/each}
+    {#if ongoal}
+      {#if onfiles || offered.length > 0}<MenuSeparator />{/if}
+      <MenuItem icon="flag" description="The agent can keep working across turns" onselect={ongoal}>Set a goal</MenuItem
+      >
+    {/if}
+  </DropdownMenu>
+{/if}
 {#if onfiles}
   <input
     bind:this={input}

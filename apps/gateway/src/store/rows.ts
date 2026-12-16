@@ -1,6 +1,7 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { SpawnPermissionMode } from "@canopy/domain";
 import type { PrChecksNote } from "@canopy/domain";
+import type { StoredAnswerAttachment } from "./question-attachments.ts";
 import type { StoredAttachment } from "./attachments.ts";
 import type { StoredQuote } from "./quotes.ts";
 import type { StoredMentions } from "./mentions.ts";
@@ -279,6 +280,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  attachments?: StoredAnswerAttachment[];
   automatic?: boolean;
   answeredByBotId?: string;
   allow?: boolean;

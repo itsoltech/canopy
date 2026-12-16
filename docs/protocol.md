@@ -1,5 +1,8 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). WorkerLink przekazuje [pliki dołączone do odpowiedzi na pytania](#pliki-w-odpowiedziach-na-pytania) przez dodatkowe pola i capability `question_attachments_v1`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
 jest osobną zgodą workera w UI API. WorkerLink nadal przenosi wynik w `ThreadSpec`.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -1635,6 +1638,27 @@ Dostępność narzędzi zależy od workera i możliwości modelu.
 - Worker offline: wiadomość czeka w kolejce razem z załącznikami (bajty są w gateway), transfer nastąpi przy starcie tury po połączeniu workera. Nowego wątku na workerze offline UI i tak nie wysyła.
 - Steer z załącznikami wymaga capability workera `steer_attachments_v1` (rozszerzenie addytywne, `WORKER_LINK_PROTOCOL = 1`). Gateway zapisuje pełne wejście z notatką ścieżek, cytatami i wzmiankami oraz `SteerTurn` w outboxie w jednej transakcji. Worker pobiera i sprawdza pliki przez ten sam `FetchBlob` co przy `StartTurn`, zapisuje je atomowo w katalogu wątku, po czym ponownie sprawdza dokładne id trwającej tury i dopiero wtedy wywołuje steer harnessu. Notatka ścieżek jest zawsze obecna; Codex może dodatkowo dostać natywne obrazy i audio, Claude dostaje tekst ze ścieżkami do `view_image`.
 - Koniec tury podczas transferu, odmowa harnessu i brak capability starszego workera zamieniają steer w jedną turę kolejki z tymi samymi plikami i powodem. Steer z kolejki wraca do tej samej tury na swoim miejscu. Ponowienie `client_request_id` zwraca zapisany wynik; outbox i journal obsługują reconnect i restart workera. Grok ACP nie obsługuje wejścia w trakcie tury, więc również z plikami korzysta z tego fallbacku.
+
+### Pliki w odpowiedziach na pytania
+
+`Interaction.answer_attachments` (252) informuje klienta o obsłudze plików przez gateway.
+`AnswerInteractionRequest.attachments` (9) wskazuje pliki w kolejności numerów w zestawie.
+Każdy `AnswerAttachment` podaje id uploadu, indeks pytania od zera i pozycję znacznika
+w tekście odpowiedzi w jednostkach UTF-16. Gateway sprawdza właściciela, limity całego
+zestawu, pozycję oraz nazwę pliku w jawnej odpowiedzi. Wiąże upload z wątkiem i turą
+pytającą w transakcji zapisu decyzji. Ścieżki workera ustala sam.
+
+- Natywne pytanie dostaje pliki w `InteractionResponse.attachments` (8). Gateway dodaje
+  listę ścieżek do pierwszej odpowiedzi z plikiem w kopii dla harnessu. Worker utrzymuje
+  pytanie do zakończenia pobierania i weryfikacji. Ponowienie po `Welcome` zwraca te same pliki.
+- Wynik `ask_user` lub `get_answers` ze statusem `answered` dostaje `AgentToolResult.attachments`
+  i pole `attachment_note` z listą ścieżek. Worker pobiera i sprawdza pliki, zanim zwróci wynik.
+- Odpowiedź asynchroniczna trafia do `SteerTurn` lub `StartTurn` jako `UserInput` z plikami
+  i zakresami znaczników. Odmowa steera zachowuje pliki na następną turę.
+
+Dla pytań natywnych i synchronicznych gateway wymaga od workera `question_attachments_v1`.
+Przy braku obsługi odrzuca wysyłkę z plikami i pozostawia pytanie otwarte do poprawy.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 ### Załączniki w tekście
 

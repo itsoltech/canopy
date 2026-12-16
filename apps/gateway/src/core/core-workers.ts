@@ -249,7 +249,7 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
     s.interactionAnswer(interaction.requestId, { threadId: request.threadId, workerId: connection.workerId }),
   );
 
-  if (answered) coreSendAnswer(core, connection, answered.answer);
+  if (answered) coreSendAnswer(core, connection, answered.answer, answered.attachments);
   else await core.bus.onInteraction(interaction);
 }
 

@@ -241,7 +241,10 @@ export class HostEvents {
       }
     }
 
-    if (result.isError || !call.connectorAccountId || call.botId || !result.attachments.length) return result;
+    const question = call.toolName === "ask_user" || call.toolName === "get_answers";
+
+    if (result.isError || (!call.connectorAccountId && !question) || call.botId || !result.attachments.length)
+      return result;
 
     try {
       signal?.throwIfAborted();

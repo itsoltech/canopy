@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
 import { View } from "react-native";
 import Animated, { makeMutable, useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { scheduleOnUI } from "react-native-worklets";
+import { InputID } from "./ChatKeyboard";
 
 /** The floating composer's motion on the UI thread (useFloatingComposer); every part of the composer reads it. */
 export interface ComposerMotion {
@@ -33,6 +34,15 @@ const fixed: ComposerMotion = {
 };
 
 export const ComposerMotionContext = createContext<ComposerMotion>(fixed);
+
+/** A sheet rendered in the tray owns a separate input, even when the thread dock is folded. */
+export function FixedComposer({ children }: { children: ReactNode }) {
+  return (
+    <ComposerMotionContext.Provider value={fixed}>
+      <InputID.Provider value={undefined}>{children}</InputID.Provider>
+    </ComposerMotionContext.Provider>
+  );
+}
 
 export function useComposerMotion() {
   return useContext(ComposerMotionContext);

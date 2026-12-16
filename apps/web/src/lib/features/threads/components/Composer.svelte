@@ -3,7 +3,7 @@
   import { canStartThreadVoice, voicePermissionProblem } from "@canopy/client-state/composer-voice";
   import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { usageBillingNotice, usageWarningWindows } from "@canopy/domain/provider-usage";
-  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
@@ -26,6 +26,7 @@
   import { create } from "@bufbuild/protobuf";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
   import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
+  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { ComposerPermissionsState } from "./composer-permissions.svelte.ts";
   import ComposerPermissions from "./ComposerPermissions.svelte";
@@ -134,7 +135,7 @@
     let value = sessions.get(active.requestId);
 
     if (!value) {
-      value = new QuestionSession(active);
+      value = new QuestionSession(active, draftLimits(settings));
       sessions.set(active.requestId, value);
     }
 
@@ -144,7 +145,15 @@
   $effect(() => {
     const ids = new Set(pending.map((q) => q.requestId));
 
-    for (const id of sessions.keys()) if (!ids.has(id)) sessions.delete(id);
+    for (const [id, value] of sessions) {
+      if (ids.has(id)) continue;
+      untrack(() => value.dispose());
+      sessions.delete(id);
+    }
+  });
+
+  onDestroy(() => {
+    for (const value of sessions.values()) value.dispose();
   });
 
   const answering = $derived(session && !session.done && !session.messaging);
@@ -170,7 +179,32 @@
 
   // Blocking questions stay expanded; asynchronous answers follow composer compaction.
   const folded = $derived(compact && !editing && active?.asynchronous !== false);
-  const hideMessage = $derived(!editing && Boolean(answering || (approval && !approvalEditorOpen)));
+  const hideMessage = $derived(Boolean(answering || (!editing && approval && !approvalEditorOpen)));
+  const citations = useQuoteDrafts();
+
+  $effect(() => {
+    if (!hideMessage) return;
+    const current = session;
+
+    if (
+      !current ||
+      !answering ||
+      disabled ||
+      current.busy ||
+      current.expired ||
+      current.browserHandoff ||
+      current.question.secret
+    )
+      return citations.routeAnswer(thread.id, null);
+
+    return citations.routeAnswer(thread.id, {
+      key: current.draft.quoteKey,
+      reveal() {
+        current.collapsed = false;
+        onexpand?.();
+      },
+    });
+  });
 
   const reports = useReportDraft();
   const gateway = useGatewayCapabilities();
@@ -289,29 +323,10 @@
   }}
 >
   {#if voice.session && (hideMessage || editing)}<VoiceBar session={voice.session} standalone class="mb-2" />{/if}
-  {#if top || status || showUsageWarning || (session && !session.done)}
-    <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
-      <ComposerTop decision={Boolean(answering)}>
-        {#if !answering}{@render top?.()}{/if}
-        {@render status?.()}
-        {#if showUsageWarning}
-          <ComposerUsageWarning
-            windows={quotaWindows}
-            billing={billingNotice}
-            {recoveryQueued}
-            {now}
-            href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
-          />
-        {/if}
-        {#if session && !session.done}<QuestionForm
-            {session}
-            {disabled}
-            {note}
-            more={pending.length - 1}
-            compact={folded}
-          />{/if}
-      </ComposerTop>
-    </div>
+  {#if session && !session.done}
+    <QuestionForm {session} {disabled} {note} more={pending.length - 1} compact={folded} {tray} />
+  {:else if top || status || showUsageWarning}
+    {@render tray(undefined, false)}
   {/if}
   <!-- Keep the message draft mounted while answering. It returns intact when switching modes. -->
   {#if approval && !answering && !editing}
@@ -363,7 +378,7 @@
         permissionDisplayMode={permissions.value}
         savingPermissions={permissions.busy}
         {connection}
-        {disabled}
+        disabled={disabled || hideMessage}
         {note}
         {onsent}
         ongoal={permissions.sandboxProfile ? undefined : ongoal}
@@ -383,6 +398,25 @@
     bind:pending={() => pendingFullAccess, () => (fullAccessTarget = undefined)}
   />
 </div>
+
+{#snippet tray(question: Snippet | undefined, editor: boolean)}
+  <div class={["px-2 pt-px sm:px-3", (!answering || editor) && "-mb-4"]} data-feed-edge data-composer-tray>
+    <ComposerTop decision={Boolean(answering && !editor)}>
+      {#if !answering}{@render top?.()}{/if}
+      {@render status?.()}
+      {#if showUsageWarning}
+        <ComposerUsageWarning
+          windows={quotaWindows}
+          billing={billingNotice}
+          {recoveryQueued}
+          {now}
+          href={`/settings/providers?instance=${Provider[targetProvider]}:${encodeURIComponent(targetProfileId)}&worker=${encodeURIComponent(thread.workerId)}`}
+        />
+      {/if}
+      {@render question?.()}
+    </ComposerTop>
+  </div>
+{/snippet}
 
 <style>
   /* The tray slides under the composer's top edge. The composer's empty Drafts reserve would leave a gap

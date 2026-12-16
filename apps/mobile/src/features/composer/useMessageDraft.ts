@@ -240,7 +240,7 @@ function buildDraftActions({
       options.persistent?.clear();
     },
     /** What the gateway gets: trimmed text, mentions with stored attachment ids, the files' ids. */
-    outgoing: () => outgoingMessage(current.current, files.files),
+    outgoing: () => outgoingMessage(trimValue(current.current), files.files),
   };
 }
 
@@ -335,16 +335,16 @@ function mentionTrigger(value: MessageValue, caret: number | undefined) {
   return trigger;
 }
 
-function outgoingMessage(value: MessageValue, files: readonly DraftFile[]) {
-  const trimmed = trimValue(value);
+/** Bind the editor's local file keys to the uploaded ids without changing any text ranges. */
+export function outgoingMessage(value: MessageValue, files: readonly DraftFile[]) {
   const stored = new Map(files.flatMap((f) => (f.attachment ? [[f.key, f.attachment.id] as const] : [])));
 
-  const mentions = trimmed.mentions.flatMap((m) => {
+  const mentions = value.mentions.flatMap((m) => {
     if (!isAttachment(m)) return [m];
     const id = stored.get(m.name);
 
     return id ? [create(MentionSchema, { ...m, name: id })] : [];
   });
 
-  return { text: trimmed.text, mentions, quotes: [...(trimmed.quotes ?? [])], attachmentIds: [...stored.values()] };
+  return { text: value.text, mentions, quotes: [...(value.quotes ?? [])], attachmentIds: [...stored.values()] };
 }

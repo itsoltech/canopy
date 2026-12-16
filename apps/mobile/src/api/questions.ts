@@ -1,8 +1,9 @@
 import type { Client } from "@connectrpc/connect";
+import { composeQuestionAnswers, type QuestionContent } from "@canopy/client-state/question-answers";
 import { InteractionKind, type ui } from "@canopy/contracts";
 import { parseObject } from "@canopy/domain/json";
 import type { UserAnswer } from "@canopy/domain";
-import { encodeAnswers, parseQuestions } from "@canopy/domain/questions";
+import { parseQuestions } from "@canopy/domain/questions";
 
 export function browserQuestion(interaction: ui.Interaction) {
   return (
@@ -20,6 +21,7 @@ export function answerQuestions(
   interaction: ui.Interaction,
   answers: readonly UserAnswer[],
   dismissed = false,
+  content: Readonly<Record<string, QuestionContent>> = {},
 ) {
   if (browserQuestion(interaction) && !dismissed) throw new Error("Return control in Browser Preview.");
 
@@ -28,9 +30,7 @@ export function answerQuestions(
       requestId: interaction.requestId,
       ...(dismissed
         ? { cancelled: true }
-        : {
-            answerJson: encodeAnswers(interaction.toolName, mobileQuestions(interaction), answers),
-          }),
+        : composeQuestionAnswers(interaction, mobileQuestions(interaction), answers, content)),
     },
     { timeoutMs: 20_000 },
   );
