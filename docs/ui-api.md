@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). W [rozmowie z botem](bots.md#wspólna-rozmowa-i-adres-odpowiedzi) gateway uzupełnia `BotMessage.messenger_label` o dostępne nazwy nadawcy i kanału. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Gateway przekazuje identyfikator wątku, który uruchomił
 [samodzielny wątek](threads.md#wątki-uruchomione-przez-inne-wątki).
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2392,6 +2394,9 @@ przycisku Stop nadal zależy od `working`.
 Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
 zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
 `BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.
+Gateway uzupełnia etykiety strony historii właściciela przy odczycie. Zachowuje
+oryginalny zapis na potrzeby historii modelu. Gdy Slack zwróci nazwę po wyświetleniu
+wiadomości, klient może ją odebrać w aktualizacji przyrostowej tej tury.
 Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
 `message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
 temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.

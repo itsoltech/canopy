@@ -7,6 +7,7 @@ import { Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import type { BotTurn } from "../bots/types.ts";
 import { MessengerStore, type MessengerEvent } from "./store.ts";
+import { namedMessengerMessages } from "./display-names.ts";
 import { recordDirectPost } from "./store-activity.ts";
 import { finishChannelTurn } from "./store-outbound.ts";
 
@@ -154,7 +155,7 @@ test("Telegram grants DM posts only after contact and keeps a separate reply que
     "active Telegram subscriptions",
   );
   await run(store.saveRoute(owner, { ...route, mentions: true }));
-  expect(await ingest(1, { text: "Group request" })).toEqual(["buffered"]);
+  expect(await ingest(1, { text: "Group request", channelName: "Team news" })).toEqual(["buffered"]);
   expect(await ingest(2, { direct: true, channelId: "42", text: "Private request" })).toEqual(["buffered"]);
   expect(await destinations()).toEqual([
     { channel: "-1001", direct: false },
@@ -207,6 +208,17 @@ test("Telegram grants DM posts only after contact and keeps a separate reply que
       sql`SELECT text,json_extract(attachments,'$[0].id') AS file_id FROM bot_messages WHERE message_key=${"activity:post:" + call}`,
     ),
   ).toEqual([{ text: "Group answer", file_id: file }]);
+
+  const activity = await run(sql<{ id: string; sender_id: string; messenger_label: string }>`
+    SELECT id,sender_id,messenger_label FROM bot_messages WHERE sender_id='activity' ORDER BY text`);
+
+  expect((await run(namedMessengerMessages(sql, owner, bot, activity))).map((m) => m.messenger_label)).toEqual([
+    "Telegram · Team · Team news · thread 1",
+    "Ana (42) · Telegram · Team · Team news · thread 1",
+    "Telegram · Team · Direct message to Ana",
+    "Ana (42) · Telegram · Team · Direct message",
+  ]);
+  expect(await run(namedMessengerMessages(sql, crypto.randomUUID(), bot, activity))).toEqual(activity);
   expect(await run(sql`SELECT id FROM messenger_outbound WHERE turn_id=${group.id}`)).toEqual([]);
   await run(store.saveRoute(owner, { ...route, directMessages: false, delivery: "notify" }));
   expect(await destinations()).toEqual([{ channel: "-1001", direct: false }]);

@@ -77,6 +77,7 @@ export interface MessengerEvent {
   authorId: string;
   /** Display name supplied by the provider for this sender. Route authorization only uses authorId. */
   authorName?: string;
+  channelName?: string;
   text: string;
   fileIds?: readonly string[];
   timestamp: string;

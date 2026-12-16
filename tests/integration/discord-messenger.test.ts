@@ -128,7 +128,15 @@ describe("Discord messenger adapter", () => {
 
     await until(() => statuses.includes("connected"));
     f.dispatch("MESSAGE_CREATE", message("600000000000000001", { mentions: [{ id: discordBot }] }));
-    f.dispatch("MESSAGE_CREATE", message("600000000000000002", { channel_id: discordThread, content: "in thread" }));
+    f.dispatch(
+      "MESSAGE_CREATE",
+      message("600000000000000002", {
+        channel_id: discordThread,
+        content: "in thread",
+        member: { nick: "Ana" },
+        author: { id: author, username: "ana42", global_name: "Ana Ruiz" },
+      }),
+    );
     f.dispatch("MESSAGE_CREATE", message("600000000000000003", { author: { id: discordBot, bot: true } }));
     f.dispatch(
       "MESSAGE_CREATE",
@@ -151,7 +159,12 @@ describe("Discord messenger adapter", () => {
       "600000000000000005",
     ]);
     expect(events[0]).toMatchObject({ channelId: discordChannel, threadId: "", mention: true, direct: false });
-    expect(events[1]).toMatchObject({ channelId: discordChannel, threadId: `thread:${discordThread}` });
+    expect(events[1]).toMatchObject({
+      channelId: discordChannel,
+      channelName: "general",
+      authorName: "Ana",
+      threadId: `thread:${discordThread}`,
+    });
     expect(events[2]).toMatchObject({ mention: true, replyTo: "700000000000000001" });
     expect(events[3]).toMatchObject({ channelId: "800000000000000001", direct: true, mention: false });
   });

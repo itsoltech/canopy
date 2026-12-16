@@ -60,7 +60,10 @@ const ResponseSchema = Schema.Struct({
   team_id: Schema.optional(Schema.String),
   user_id: Schema.optional(Schema.String),
   bot_id: Schema.optional(Schema.String),
-  channel: Schema.optional(Schema.String),
+  user: Schema.optional(Schema.Union([Schema.String, SlackUser])),
+  channel: Schema.optional(
+    Schema.Union([Schema.String, Schema.Struct({ id: Schema.String, name: Schema.optional(Schema.String) })]),
+  ),
   ts: Schema.optional(Schema.String),
   upload_url: Schema.optional(Schema.String),
   file_id: Schema.optional(Schema.String),
@@ -199,6 +202,8 @@ export async function slackRequest(
     | "files.info"
     | "files.getUploadURLExternal"
     | "files.completeUploadExternal"
+    | "users.info"
+    | "conversations.info"
     | "users.list",
   token: string,
   fields: URLSearchParams,
@@ -214,7 +219,7 @@ export async function slackRequest(
     const url = new URL(method, transport.apiBaseUrl ?? "https://slack.com/api/");
     const headers = new Headers({ Authorization: `Bearer ${token}` });
     const history = method === "conversations.history" || method === "conversations.replies";
-    const get = history || method === "files.info";
+    const get = history || method === "files.info" || method === "users.info" || method === "conversations.info";
 
     if (get) url.search = fields.toString();
     else headers.set("Content-Type", "application/x-www-form-urlencoded");

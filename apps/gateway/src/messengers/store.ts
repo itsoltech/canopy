@@ -3,6 +3,8 @@ import { SqlClient } from "effect/sql";
 import { messengerAccounts } from "./store-accounts.ts";
 import { discordOwners } from "./store-discord-owner.ts";
 import { messengerRoutes } from "./store-routes.ts";
+import { saveDisplayNames } from "./display-names.ts";
+import type { AccountLease, MessengerEvent } from "./types.ts";
 import { messengerIngest } from "./store-ingest.ts";
 import type { BotTurn } from "../bots/types.ts";
 import { readMessengerHistory, type HistorySelection } from "./store-history.ts";
@@ -34,6 +36,13 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer) {
       beforeMessageId?: string,
     ) => readTelegramHistory(sql, owner, turn, accountId, channelId, beforeMessageId),
     ingest: messengerIngest(sql, accounts),
+    saveSlackNames: (owner: string, lease: AccountLease, event: MessengerEvent, now: Date) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* accounts.fenced(owner, lease, now);
+          yield* saveDisplayNames(sql, owner, { ...event, accountId: lease.accountId });
+        }),
+      ),
     ...messengerDispatch(sql),
     ...messengerOutbound(sql, accounts),
     ...messengerOutboundFiles(sql),

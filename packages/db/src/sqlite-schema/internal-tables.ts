@@ -28,6 +28,7 @@ const internal = new Set([
   "automation_scenarios",
   // Discord verification stays local to the gateway that paired the account.
   "discord_account_owners",
+  "messenger_display_names",
   "bot_connector_batches",
   // Personal vault data and bot permissions stay on the originating gateway.
   "personal_vault_entries",
