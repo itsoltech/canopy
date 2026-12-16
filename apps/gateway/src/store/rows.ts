@@ -46,6 +46,7 @@ export interface ThreadRow {
   parent_thread_id: string | null;
   started_by_bot?: boolean;
   started_automatically?: boolean;
+  started_by_thread_id?: string | null;
   memory_audience?: string;
   remote_parent_ref?: string | null;
   remote_parent_kind?: string | null;

@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-16, kod źródłowy). W webie i Desktopie [podsumowanie wątku](#podsumowanie-wątku)
+pokazuje też samodzielne wątki uruchomione w innych projektach i na innych workerach.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). [Podgląd 3MF](#tacki-i-profil-druku-3mf)
 pokazuje tacki i zapisane ustawienia druku. W Desktopie **Send to** otwiera projekt
 w lokalnym slicerze. Dostępność w kanałach zależy od [wydania](release.md).
@@ -521,6 +525,18 @@ Funkcja dotyczy web/desktop; natywny mobile zachowuje dotychczasowe moduły.
 Dostępność nightly/beta/stable wynika z [promocji wydań](release.md).
 
 ### Podsumowanie wątku
+
+W **Thread details** nad subagentami sekcja **Threads started here** pokazuje
+niezarchiwizowane wątki uruchomione bezpośrednio z tego wątku przez `start_thread`.
+Korzysta z całej dostępnej listy wątków. Najpierw pokazuje te, które czekają na
+odpowiedź użytkownika. Przy tytule widać projekt, workera i stan pracy, w tym
+aktywność wątków bocznych po zakończeniu głównej tury. **Completed** opisuje
+wynik ostatniej tury. Menu wiersza udostępnia m.in. **Archive thread**.
+
+W uruchomionym wątku **Started by** prowadzi do wątku źródłowego, także po jego
+archiwizacji. Każdy z tych wątków można zarchiwizować osobno.
+Archiwizacja obejmuje własne wątki boczne i zatrzymuje pracę zgodnie z
+[zasadami archiwizacji](threads.md#filtr-menu-i-archiwum).
 
 **Artifacts** pojawia się po pierwszej publikacji w bieżącym wątku, nad sekcją
 pull requestów. Nagłówek zwija listę i podaje jej liczność. W skróconym widoku
