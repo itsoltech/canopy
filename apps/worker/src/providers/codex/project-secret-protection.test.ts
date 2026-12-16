@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -27,28 +27,38 @@ import { resolveProfiles } from "../profiles.ts";
 import { codexAppServerLaunch, codexThreadLaunchArgs } from "./launch.ts";
 import { CodexThreads } from "./threads.ts";
 
-const temp = tempDirs();
 const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
+const busyHomes = new Set<string>();
 
-// Windows can keep a Codex home busy briefly after shutdown. Wait for each
-// home here so all four don't share Bun's shorter afterAll timeout.
-async function removeWindowsFixture(dir: string) {
+async function removeWindowsFixture(dir: string, deadline?: number) {
   if (!windows) return;
-  const deadline = performance.now() + 10_000;
 
-  for (;;) {
-    try {
-      await rm(dir, { recursive: true, force: true });
+  try {
+    await rm(dir, { recursive: true, force: true });
+    busyHomes.delete(dir);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EBUSY")) throw error;
 
-      return;
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "EBUSY") || performance.now() >= deadline)
-        throw error;
-      await Bun.sleep(200);
-    }
+    if (deadline !== undefined && performance.now() >= deadline) throw error;
+    busyHomes.add(dir);
   }
 }
+
+// Windows may still hold a home after app-server exits. Retry only busy homes before
+// tempDirs' synchronous cleanup, without masking the test result in its finally block.
+if (windows)
+  afterAll(async () => {
+    const deadline = performance.now() + 20_000;
+
+    while (busyHomes.size) {
+      for (const dir of busyHomes) await removeWindowsFixture(dir, deadline);
+
+      if (busyHomes.size) await Bun.sleep(200);
+    }
+  }, 30_000);
+
+const temp = tempDirs();
 
 if (process.env["CANOPY_TEST_REQUIRE_CODEX"] === "1" && !codex)
   throw new Error("Set CANOPY_LIVE_CODEX_BIN to the verified Codex executable.");
