@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
+  import SendProject from "./SendProject.svelte";
+  import PrintProfile from "./PrintProfile.svelte";
   import Viewport from "./Viewport.svelte";
   import ViewActions from "./ViewActions.svelte";
   import type { PreviewProps } from "./props.ts";
@@ -39,6 +41,9 @@
   let lighting = $state(true);
   let dimensions = $state("");
   let model = $state.raw<Geometry>();
+  const project = $derived(model?.project);
+  const plate = $derived(project?.area && mode.startsWith("plate:") ? Number(mode.slice(6)) : undefined);
+  const currentPlate = $derived(project?.plates.find((p) => p.id === plate));
   const unit = $derived(model?.unit || command?.unit || "");
   let projection = $state<Projection>("top");
   let width = $state(0);
@@ -74,6 +79,10 @@
     if (!canvas) return;
     applied = undefined;
     model = next;
+
+    if (!viewer && project?.area && !command?.mode && !command?.view) mode = "plate:0";
+    else if (mode.startsWith("plate:") && !project?.area) mode = "solid";
+    else if (plate && !currentPlate) mode = "plate:0";
 
     if (viewer) viewer.replace(model);
     else viewer = mount(canvas, model, (value) => (axes = value));
@@ -120,6 +129,28 @@
   let applied: ModelFile | undefined;
   let materialStatus = $state("");
   const styled = $derived(model && hasMaterials(model));
+
+  const basicViews = [
+    { value: "solid", label: "Solid" },
+    { value: "wire", label: "Wireframe" },
+    { value: "cad", label: "CAD" },
+  ];
+
+  const views = $derived.by(() => {
+    const options = styled ? [{ value: "material", label: "Materials" }, ...basicViews] : basicViews;
+
+    if (!project?.area) return options;
+    const plates = project.plates;
+
+    if (plates.length === 1) return [{ value: "plate:0", label: "Build plate" }, ...options];
+
+    return [
+      { value: "plate:0", label: "All plates" },
+      ...plates.map((p) => ({ value: "plate:" + p.id, label: "Plate " + p.id.toLocaleString(), description: p.name })),
+      ...options,
+    ];
+  });
+
   const materials = $derived(mode === "material" && styled);
 
   $effect(() => {
@@ -174,6 +205,10 @@
     ),
   );
 
+  $effect(() => {
+    if (model) viewer?.plates(plate);
+  });
+
   $effect(() => viewer?.resize(width, height, frame));
 
   let previous: Viewer | undefined;
@@ -187,6 +222,8 @@
       if (next.mode) mode = next.mode === "weights" || (next.mode === "material" && !styled) ? "solid" : next.mode;
       else if (next.view || next.azimuth !== undefined || next.elevation !== undefined || next.zoom !== undefined)
         mode = "solid";
+
+      if (plate === undefined) instance.plates();
 
       if (next.lighting !== undefined) lighting = next.lighting;
 
@@ -240,29 +277,15 @@
   class={["@container flex h-full min-w-0 flex-col bg-panel", !inline && "min-h-56", cad && "overflow-auto", className]}
 >
   {#if ready && !error}
-    <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
-      {#if styled}
-        <Select
-          inline
-          aria-label="Model view"
-          bind:value={mode}
-          options={[
-            { value: "material", label: "Materials" },
-            { value: "solid", label: "Solid" },
-            { value: "wire", label: "Wireframe" },
-            { value: "cad", label: "CAD" },
-          ]}
-        />
+    <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 @xl:gap-x-4">
+      {#if styled || project?.area}
+        <Select inline aria-label="Model view" bind:value={mode} options={views} />
       {:else}
-        <SegmentedChoice
-          label="Model view"
-          bind:value={mode}
-          options={[
-            { value: "solid", label: "Solid" },
-            { value: "wire", label: "Wireframe" },
-            { value: "cad", label: "CAD" },
-          ]}
-        />
+        <SegmentedChoice label="Model view" bind:value={mode} options={basicViews} />
+      {/if}
+      {#if project}<PrintProfile {project} />{/if}
+      {#if format === "3mf" && !file.readResource && draft === undefined}
+        {#key version}<SendProject class="@xl:order-last" {file} {target} {src} />{/key}
       {/if}
       <div class="flex flex-auto flex-wrap items-center justify-between gap-x-4 gap-y-1">
         {#if cad}
@@ -289,7 +312,17 @@
       </div>
     </div>
   {/if}
-  <Viewport bind:canvas bind:width bind:height {axes} {viewer} {inline} {cad} {ready} {error}>
+  <Viewport
+    bind:canvas
+    bind:width
+    bind:height
+    axes={plate !== undefined && width - height < 128 ? [] : axes}
+    {viewer}
+    {inline}
+    {cad}
+    {ready}
+    {error}
+  >
     {#if frame}
       <DrawingOverlay {frame} check={checks[selected]} span={spans?.[selected]} />
     {/if}
@@ -300,6 +333,18 @@
   {#if ready && !error && cad && model}
     <figcaption class="shrink-0">
       <Dimensions {model} plan={command} {checks} {spans} {selected} onselect={select} />
+    </figcaption>
+  {:else if ready && !error && project?.area && plate !== undefined}
+    {@const summary = [
+      currentPlate?.name,
+      project.printer || project.preset,
+      ...project.filaments.map((f) => f.type || f.name),
+    ]
+      .filter(Boolean)
+      .join(" · ")}
+    <figcaption class="flex items-center justify-between gap-3 px-3 py-2 text-sm text-muted tabular-nums sm:text-xs">
+      <p class="min-w-0 truncate" title={summary}>{summary}</p>
+      <p class="shrink-0">{project.area.width.toLocaleString()} × {project.area.height.toLocaleString()} mm</p>
     </figcaption>
   {:else if ready && !error}
     <figcaption

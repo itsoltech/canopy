@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-16, kod źródłowy). [Podgląd 3MF](#tacki-i-profil-druku-3mf)
+pokazuje tacki i zapisane ustawienia druku. W Desktopie **Send to** otwiera projekt
+w lokalnym slicerze. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). W webie i Desktopie **Thread details** pokazuje pod nazwą workera obciążenie CPU, zajętą pamięć RAM i wolne miejsce na dysku z danymi workera. Odczyty widać w rozwiniętej karcie, podglądzie i arkuszu wąskiego widoku. Na pasku bocznym panel **Workers** pozwala porównać maszyny. [Zakres i aktualność pomiarów](diagnostics.md#zasoby-komputera-workera)
 
 Status (2026-12-14, kod źródłowy). W Desktopie można anulować pobieranie
@@ -1082,11 +1086,40 @@ wysłania i ma osobną akcję pobierania.
   wewnątrz archiwum. Wybór **Materials** wczytuje kolory powierzchni
   i osadzone tekstury PNG lub JPEG. Dla OBJ wczytuje lokalne biblioteki MTL,
   kolor `Kd` i mapę `map_Kd` z koordynatami UV. Materiały nie zmieniają
-  wymiarów siatki. Podgląd pomija ustawienia druku.
+  wymiarów siatki.
 - Dla tekstu **Source** otwiera dotychczasowy edytor lub podgląd do 2 MiB.
   Link do linii i niezapisane zmiany otwierają źródło. **3D** pokazuje także
   szkic przed zapisem. Po zmianie na dysku obserwacja pliku odświeża czysty
   model w karcie pliku. Szkic zachowuje ochronę przed konfliktem.
+
+#### Tacki i profil druku 3MF
+
+W webie, Desktopie i na telefonie **View profile** pokazuje dane odczytane
+z projektu, m.in. drukarkę i jej profil, dyszę, proces, wysokość warstwy, rodzaj
+i rozmiar płyty oraz filamenty z kolorami. Pokazuje też nazwy tacek i liczby
+przypisanych instancji. Canopy nie zgaduje profilu na podstawie nazwy pliku.
+
+Dla modelu w milimetrach z zapisanym obrysem stołu widok domyślny to **Build plate**
+lub **All plates**. Menu widoku pozwala wybrać pojedynczą tackę. Jej numer widać
+przy przedniej krawędzi. Można obracać i powiększać układ. Przy jednym filamencie
+bryły mają jego kolor, jeśli projekt go podaje. Widok nie symuluje ścieżek dyszy
+ani zmian filamentu. **Solid**, **Wireframe**, **Materials** i **CAD** nadal
+obejmują całą geometrię bez stołu. Jawny wybór widoku przez agenta ma pierwszeństwo.
+
+Czytnik obsługuje pola z `Metadata/project_settings.config` i przypisania
+z `Metadata/model_settings.config` oraz podstawowe ustawienia z `Metadata/Slic3r_PE.config`.
+Dla wielu tacek stosuje układ Bambu Studio i OrcaSlicera. Kolejne kolumny biegną
+wzdłuż X, wiersze wzdłuż ujemnego Y, a odstęp wynosi 20% szerokości lub głębokości
+stołu. Numery obiektów i ich kolejnych wystąpień wskazują elementy sekcji `build`.
+Widok wszystkich tacek zachowuje też obiekty bez przypisania. Bez listy tacek
+sam obrys wyznacza jeden stół. Bez obrysu lub przy błędnych przypisaniach
+pozostaje zwykły widok modelu. Pliki ustawień mają limit 2 MiB każdy, a lista
+tacek do 64 pozycji.
+
+W Desktopie [**Send to**](desktop.md#otwieranie-projektów-3mf) otwiera w wybranym
+programie tymczasową kopię całego pliku, również gdy widać jedną tackę. Dotyczy
+to też załączników i plików zdalnych. Canopy nie rozpoczyna druku. **Download 3MF**
+zapisuje cały projekt i jest dostępne także w przeglądarce.
 
 #### Sceny, szkielet i animacje
 
@@ -1167,8 +1200,8 @@ i zwalnia WebView. Po powrocie do aplikacji widoczny model ładuje się ponownie
 Web Worker czyta STL, OBJ i 3MF, sprawdza granice i przekazuje bufory
 geometrii bez kopiowania. Limit siatki indeksowanej wynosi 1 500 000
 wierzchołków, a całego widoku 1 350 000 trójkątów. Ściana OBJ może mieć
-do 4096 wierzchołków. W 3MF rozpakowujemy pliki modeli, relacje główne
-i używane tekstury (łącznie do 96 MiB). Głębokość złożeń ograniczamy do 32,
+do 4096 wierzchołków. W 3MF rozpakowujemy pliki modeli, relacje główne,
+ustawienia druku i używane tekstury (łącznie do 96 MiB). Głębokość złożeń ograniczamy do 32,
 a liczbę instancji do 10 000. Dla scen obowiązują też limity 10 000 węzłów,
 256 klipów i 128 obrazów. Jeden obraz może mieć do 16 777 216 pikseli,
 a wszystkie tekstury razem do 33 554 432 pikseli.
@@ -1176,8 +1209,8 @@ a wszystkie tekstury razem do 33 554 432 pikseli.
 Widok rysuje klatki podczas ruchu i po zmianie ustawień lub rozmiaru.
 Zamknięcie zwalnia zasoby GPU i przerywa odczyt. W pamięci klienta może
 zostać ostatnia geometria do druku z początkiem tekstu lub plik główny sceny
-(do 16 MiB, dla tej samej rewizji). Canopy nie zapisuje kopii modeli
-ani wygenerowanych podglądów na dysku.
+(do 16 MiB, dla tej samej rewizji). Samo oglądanie nie zapisuje kopii
+modeli ani wygenerowanych podglądów na dysku.
 [Przesyłanie modelu](ui-api.md#pliki-wątku)
 
 ### Linie, zakresy i ponowne otwarcie

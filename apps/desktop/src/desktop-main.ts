@@ -32,7 +32,7 @@ import { DesktopWebSession } from "./web-session.ts";
 import type { RemoteAppUpdate } from "./remote-app-update.ts";
 import { acceptRemoteUpdate, remoteAppUpdate, registerUpdateIpc } from "./update-ipc.ts";
 import { desktopHistory, registerHistoryIpc } from "./history-ipc.ts";
-import { registerFontsIpc } from "./fonts-ipc.ts";
+import { registerSystemIpc } from "./system-ipc.ts";
 import { startupFailure } from "./startup-error.ts";
 import { sendWindowMessage, sendWindowsMessage, windowContents } from "./window-message.ts";
 import { relaunchAfterQuit } from "./relaunch.ts";
@@ -341,7 +341,7 @@ function startController() {
 function registerIpc() {
   previews.register(authorize, mainContents, () => status);
   registerHtmlViewer(authorize);
-  registerFontsIpc(authorize, () => status.webUrl);
+  registerSystemIpc(authorize, mainContents, () => status);
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
   registerWindowPreferencesIpc(authorize, iconPath);
   notificationBadge.register(authorize);

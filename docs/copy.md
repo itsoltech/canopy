@@ -100,6 +100,9 @@ appear only as the literal name used by an external tool).
 | Rig | the overlay showing bones and joints | armature |
 | Weights | the view showing how much a bone affects each vertex | weight paint |
 | animation clip | a named motion embedded in a 3D file | take |
+| build plate | the surface on which the printer places objects. Use “Plate 1” for a numbered plate. | tray |
+| print profile | printer, process and filament settings in a 3MF project | print config |
+| slicer | an app that prepares a model for 3D printing | printer driver |
 | CAD | an orthographic drawing with dimensions measured on the mesh | CAD editor |
 | Follow agent | the switch that lets the agent change the view in the 3D side panel | autoplay, live sync |
 | Target | the dimension the agent specified for comparison with the mesh | reference truth |

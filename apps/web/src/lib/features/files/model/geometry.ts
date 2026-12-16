@@ -1,3 +1,4 @@
+import type { PrintProject } from "./print-project.ts";
 import type { modelFormat } from "@canopy/domain/thread-files";
 
 export type Format = NonNullable<ReturnType<typeof modelFormat>>;
@@ -28,6 +29,7 @@ export interface Geometry {
   unit: string;
   sourceText?: string;
   surface?: SurfaceData;
+  project?: PrintProject;
 }
 
 export function geometryBuffers(model: Geometry) {
@@ -53,6 +55,8 @@ export function geometryBuffers(model: Geometry) {
 
 export function geometryBytes(model: Geometry) {
   let bytes = (model.sourceText?.length ?? 0) * 2;
+
+  if (model.project) bytes += JSON.stringify(model.project).length * 2;
 
   for (const buffer of geometryBuffers(model)) bytes += buffer.byteLength;
 
