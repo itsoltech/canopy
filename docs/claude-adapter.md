@@ -1,5 +1,9 @@
 # Adapter Claude (Agent SDK)
 
+Status (2026-12-16, kod źródłowy). Przy [edycji po Stop](threads.md#edycja-od-wiadomości-edit-from-here--kontrakt)
+worker może ustalić granicę rozmowy z UUID wejścia w historii SDK albo z UUID
+zapisanego przed rozpoczęciem tury. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-12, kod źródłowy). Serwer MCP `canopy` udostępnia
 `media_info` i `view_video` niezależnie od szyny agentów. Worker odczytuje
 pliki z katalogu pracy i załączniki wątku. Claude dostaje metadane nagrania

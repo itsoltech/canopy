@@ -1,7 +1,7 @@
 import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { create } from "@bufbuild/protobuf";
 import { RewindThreadSchema, ui } from "@canopy/contracts";
-import { THREAD_REWIND_CAPABILITY } from "@canopy/domain/release/protocol";
+import { THREAD_REWIND_BEFORE_CAPABILITY, THREAD_REWIND_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
 import { coreState, InvalidError, UnavailableError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
@@ -23,7 +23,7 @@ async function rewindConnection(core: GatewayCore, threadId: string) {
   if (!connection.hello.capabilities.includes(THREAD_REWIND_CAPABILITY))
     throw new InvalidError("Update this thread's worker to use Edit from here.");
 
-  return connection;
+  return { connection, supportsBefore: connection.hello.capabilities.includes(THREAD_REWIND_BEFORE_CAPABILITY) };
 }
 
 export interface CoreRewindMethods {
@@ -42,10 +42,10 @@ export const coreRewindMethods: CoreRewindMethods = {
     );
   },
   async prepareThreadRewind(this: GatewayCore, request) {
-    const connection = await rewindConnection(this, request.threadId);
+    const { connection, supportsBefore } = await rewindConnection(this, request.threadId);
 
     const point = await coreRun(this, (store) =>
-      store.prepareRewind(this[coreState].options.userId, request.threadId, request.turnId),
+      store.prepareRewind(this[coreState].options.userId, request.threadId, request.turnId, supportsBefore),
     );
 
     if (threadSandbox(point.thread)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
@@ -53,18 +53,22 @@ export const coreRewindMethods: CoreRewindMethods = {
 
     if (spec.sandboxProfile) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
 
-    const files = !point.filesUnavailable
-      ? await connection.sendCommand(
-          {
-            case: "rewindThread",
-            value: create(RewindThreadSchema, {
-              ...rewindCommand(point, spec),
-              preview: true,
-            }),
-          },
-          30_000,
-        )
-      : undefined;
+    const files =
+      point.beforeProviderTurnRef || !point.filesUnavailable
+        ? await connection.sendCommand(
+            {
+              case: "rewindThread",
+              value: create(RewindThreadSchema, {
+                ...rewindCommand(point, spec),
+                preview: true,
+              }),
+            },
+            30_000,
+          )
+        : undefined;
+
+    if (point.beforeProviderTurnRef && !files?.ok)
+      throw new InvalidError("The rewind point is unavailable. Choose an earlier message.");
 
     return create(ui.ThreadRewindPreviewSchema, {
       messages: point.suffix.filter((turn) => turn.trigger === "user" && !turn.withdrawn).length,
@@ -79,8 +83,12 @@ export const coreRewindMethods: CoreRewindMethods = {
     });
   },
   async rewindThread(this: GatewayCore, request) {
-    await rewindConnection(this, request.threadId);
-    const started = await coreRun(this, (store) => store.beginRewind(this[coreState].options.userId, request));
+    const { supportsBefore } = await rewindConnection(this, request.threadId);
+
+    const started = await coreRun(this, (store) =>
+      store.beginRewind(this[coreState].options.userId, request, supportsBefore),
+    );
+
     await coreBroadcastThread(this, request.threadId);
 
     if (started.command) await coreDeliver(this, started.worker, started.command);

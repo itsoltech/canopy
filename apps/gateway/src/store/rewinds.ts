@@ -38,6 +38,7 @@ export function rewindCommand(
     expectedProviderBindingId: point.sourceBinding.generation,
     sourceProviderThreadId: point.prefixSessionId,
     afterProviderTurnRef: point.previous?.provider_turn_ref ?? "",
+    beforeProviderTurnRef: point.beforeProviderTurnRef,
     empty: !point.previous,
     checkpointId: point.target.id,
     checkpointSessionId: point.target.provider_session_id ?? point.thread.provider_thread_id ?? "",
@@ -87,12 +88,13 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
     });
 
   return {
-    prepareRewind: (owner: string, thread: string, turn: string) =>
-      sql.withTransaction(rewindTarget(sql, owner, thread, turn)),
+    prepareRewind: (owner: string, thread: string, turn: string, supportsBefore = false) =>
+      sql.withTransaction(rewindTarget(sql, owner, thread, turn, supportsBefore)),
     rewindOperation: owned,
     beginRewind: (
       owner: string,
       request: ui.ThreadRewindRequest,
+      supportsBefore = false,
     ): Fx<{ operation: RewindRow; command?: Command; worker: string }> =>
       sql.withTransaction(
         Effect.gen(function* () {
@@ -115,7 +117,7 @@ export function rewindStore(sql: SqlClient.SqlClient, store: () => ThreadStore &
             return { operation: existing, worker: "" };
           }
 
-          const point = yield* rewindTarget(sql, owner, request.threadId, request.turnId);
+          const point = yield* rewindTarget(sql, owner, request.threadId, request.turnId, supportsBefore);
 
           if (threadSandbox(point.thread)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
 

@@ -1000,6 +1000,8 @@ message RewindThread {
   repeated string cancelled_turn_ids = 10;
   // Generation before applying this rewind or restoring the previous assignment.
   string expected_provider_binding_id = 11;
+  // Resolve the native predecessor of this stopped input. Never fork the entire session.
+  string before_provider_turn_ref = 12;
 }
 
 message PrepareThreadProvider {

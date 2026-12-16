@@ -1,3 +1,4 @@
+import { rememberClaudeBoundary } from "./rewind-boundary.ts";
 import { NoticeLevel, TurnOrigin } from "@canopy/contracts";
 import { Effect } from "effect";
 import { transcriptPath } from "./transcript.ts";
@@ -20,13 +21,26 @@ export function sessionTurns(ctx: ClaudeThreadContext, record: ReturnType<typeof
     session.mapper.beginTurn(turnId, session.serviceTier);
     // Where Claude Code records this turn: everything after the transcript's current end.
     const transcript = transcriptPath(session.home, session.sessionId);
+    const offset = transcript ? fileSize(transcript) : 0;
+
+    if (origin === TurnOrigin.COMMAND && transcript && offset)
+      await Effect.runPromise(
+        rememberClaudeBoundary(
+          journal,
+          session.threadId,
+          session.sessionId,
+          turnId,
+          { root: session.home, path: transcript },
+          offset,
+        ).pipe(Effect.ignore),
+      );
     await Effect.runPromise(
       journal
         .noteHarness(session.threadId, turnId, {
           harness: "claude",
           transcript: session.home,
           sessionId: session.sessionId,
-          offset: transcript ? fileSize(transcript) : 0,
+          offset,
           providerTurn: "",
         })
         .pipe(Effect.ignore),
