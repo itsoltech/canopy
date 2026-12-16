@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-16, kod źródłowy). Na iOS i Androidzie kompozytor odpowiedzi na pytania obsługuje pliki oraz cytaty z pytania i wcześniejszych wiadomości.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Podgląd modeli 3MF w WebView pokazuje
 [tacki i profil druku](workspace.md#tacki-i-profil-druku-3mf) z projektu.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -682,7 +685,7 @@ Aplikacja automatycznie ponawia atestację przed wygaśnięciem poświadczenia.
 Domyślny limit załączników to 40 MiB na plik i 100 MiB na wiadomość. Aplikacja
 stosuje limity z ustawień Network access po ich pobraniu.
 Na liście wątków stan pracy pokazuje etykietę „Working” z czasem, tak jak w web i desktop.
-W wiadomościach agenta i rozwiniętym rozumowaniu można zaznaczyć fragment do skopiowania lub zacytowania.
+We własnych wiadomościach, wiadomościach agenta i rozwiniętym rozumowaniu można zaznaczyć fragment do skopiowania lub zacytowania.
 Właściciel może potwierdzić Full access dla zadania uruchamiającego nowy wątek przy każdym wykonaniu.
 Gest przewijania wątku doczytuje najwyżej jedną stronę historii. Przy zgodnych
 checkpointach połączenie live pozostaje otwarte.
@@ -3322,8 +3325,21 @@ oczekujących i licznikiem „Expires in m:ss” pierwszej prośby; dotknięcie 
 Bez próśb wiersza nie ma. Wszystkie zestawy
 mają wspólne parsowanie i kodowanie odpowiedzi z web (`@canopy/domain/questions`):
 jedna/wiele opcji z opisami i rekomendacją, własny tekst, Back, Skip question, Skip all
-oraz Dismiss request dla pytań synchronicznych. Rekomendacja nie zaznacza odpowiedzi.
-Szkice zostają przy zamykaniu arkusza, przełączaniu zestawów i pisaniu zwykłej wiadomości.
+oraz Dismiss request dla pytań synchronicznych. Nagłówek pytania zawiera
+**Choose one** lub **Choose any**. Rekomendacja nie zaznacza odpowiedzi.
+Kompozytor odpowiedzi używa tego samego pola, wyboru plików i cytatów co wiadomość.
+**Quote question** pozwala zaznaczyć część pytania lub opcji. **Quote message**
+odsłania historię wątku. Przytrzymaj wiadomość, wybierz fragment i wróć z cytatem
+do odpowiedzi. **Return to answer** pozwala wrócić bez wybierania tekstu.
+Na małym ekranie wybór źródła jest w **Add quote**. Gdy klawiatura ogranicza
+miejsce na pliki, **Show files** odsłania listę.
+
+Strzałka zatwierdza krok lub wysyła cały zestaw. Własny tekst, cytat lub plik ma
+pierwszeństwo przed opcjami. Szkice każdego kroku pozostają w widoku przy zamykaniu
+arkusza, przełączaniu zestawów i pisaniu zwykłej wiadomości. Pominięcie kroku wyklucza
+jego pliki i cytaty. Pytania poufne i przekazanie przeglądarki zachowują oddzielne
+kontrolki. Starszy gateway bez `Interaction.answer_attachments` ukrywa dodawanie plików.
+[Format odpowiedzi](ui-api.md#pytania-nad-kompozytorem)
 Pytania subagentów są dostępne w rodzicu z etykietą subagenta. Pole
 `Thread.has_pending_requests` w overview uwzględnia również pytania asynchroniczne
 pracującego subagenta. Telefon subskrybuje jego żądania do czasu rozstrzygnięcia

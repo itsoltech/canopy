@@ -1,3 +1,4 @@
+import { inputAttachment } from "../store/attachments.ts";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, type ThreadSpec } from "@canopy/contracts";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
@@ -19,15 +20,7 @@ function queuedTurnInput(turn: TurnRow, userId: string) {
     authorUserId: turn.trigger === "recovery" || turn.input.roomDelegatingBotId ? "" : userId,
     authorAgentId: turn.input.roomDelegatingBotId ?? "",
     mentions: mentionsFromJson(turn.input.delivered),
-    attachments: (turn.input.attachments ?? []).map((a) => ({
-      attachmentId: a.id,
-      sha256: a.sha256,
-      sizeBytes: BigInt(a.sizeBytes),
-      mimeType: a.mimeType,
-      name: a.name,
-      path: a.path,
-      kind: a.kind,
-    })),
+    attachments: (turn.input.attachments ?? []).map(inputAttachment),
   };
 }
 

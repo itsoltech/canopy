@@ -1,7 +1,9 @@
 <script lang="ts">
   import { type bots, InteractionKind } from "@canopy/contracts";
   import { approvalView, questionView } from "@canopy/domain/bot-chat";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { draftLimits } from "#lib/features/attachments/draft.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { answerCard, approvalAnswer, questionAnswer } from "#lib/features/bots/card-answer.ts";
   import ApprovalCard from "#lib/features/bots/components/ApprovalCard.svelte";
   import QuestionCard from "#lib/features/bots/components/QuestionCard.svelte";
@@ -27,13 +29,18 @@
 
   let busy = $state(false);
   let error = $state("");
+  const settings = useSettings();
 
   // The host keys this form by request, so replacements for the same id preserve its answers.
   const session = untrack(() =>
     decision.kind === "thread" && decision.interaction.kind === InteractionKind.QUESTION
-      ? new QuestionSession(decision.interaction, (id, body) => send(() => answerInteraction(id, body)))
+      ? new QuestionSession(decision.interaction, draftLimits(settings), (id, body) =>
+          send(() => answerInteraction(id, body)),
+        )
       : undefined,
   );
+
+  onDestroy(() => session?.dispose());
 
   async function send(submit: () => Promise<void | "closed" | "expired">) {
     if (busy) return;
@@ -51,12 +58,14 @@
     try {
       onsettled((await submit()) || "answered");
     } catch (cause) {
-      if (cause instanceof HttpError && cause.message.includes("This request expired.")) onsettled("expired");
+      if (cause instanceof HttpError && cause.message === "This request expired.") onsettled("expired");
       else if (
         cause instanceof HttpError &&
-        (cause.status === 404 || cause.message.startsWith("interaction is already "))
+        ((cause.status === 404 && cause.message !== "attachment not found") ||
+          /^interaction is already (allowed|declined|answered|cancelled)$/.test(cause.message))
       )
         onsettled("closed");
+      else if (session && cause instanceof HttpError && [400, 404, 409].includes(cause.status)) throw cause;
       else {
         const message = "Couldn’t confirm your answer. Check the source before trying again.";
         onrefresh();
@@ -93,12 +102,7 @@
   {#if error}<Alert tone="error">{error}</Alert>{/if}
   {#if decision.kind === "thread"}
     {#if session}
-      <QuestionForm
-        {session}
-        onreturned={() => onsettled("answered")}
-        inComposer={false}
-        class="rounded-xl ring-1 ring-divider"
-      />
+      <QuestionForm {session} onreturned={() => onsettled("answered")} class="rounded-xl ring-1 ring-divider" />
     {:else}
       <InteractionCard
         singleRequest

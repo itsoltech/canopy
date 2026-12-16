@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { Keyboard } from "react-native";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import type { UserAnswer } from "@canopy/domain";
 import { currentAnswer } from "@canopy/domain/questions";
-import { answerQuestions, mobileQuestions } from "../../../api/questions";
+import { AnswerContentError } from "@canopy/client-state/question-answers";
+import { answerQuestions, browserQuestion, mobileQuestions } from "../../../api/questions";
 import type { SubmitInteraction } from "../useInteractionAnswer";
 import { useSession } from "../../../state/session";
+import { useAnswerComposers } from "./useAnswerComposers";
 
 interface Draft {
   step: number;
@@ -29,19 +32,39 @@ const empty: Draft = {
   error: "",
 };
 
-function answerError(failure: ConnectError): Pick<Draft, "ended" | "error"> {
-  if (failure.code === Code.InvalidArgument && !failure.rawMessage.includes("already"))
-    return { ended: false, error: "Could not send your answers. Edit them and try again." };
-  const ended = failure.code === Code.FailedPrecondition || failure.rawMessage.includes("already");
+function answerError({ code, rawMessage }: ConnectError): Pick<Draft, "ended" | "error"> {
+  if (rawMessage.startsWith("This request expired."))
+    return { ended: true, error: "This request expired. No answer was sent." };
 
-  return {
-    ended,
-    error: ended
-      ? failure.rawMessage.includes("expired")
-        ? "This request expired. No answer was sent."
-        : "This request is no longer pending. Check the answers in the thread."
-      : "Could not confirm your answers. Check your connection and try again.",
-  };
+  if (code === Code.NotFound && rawMessage === "attachment not found")
+    return { ended: false, error: "A file is no longer available. Remove it and attach it again." };
+
+  if (rawMessage.startsWith("interaction is already ") || code === Code.NotFound)
+    return { ended: true, error: "This request is no longer pending. Check the answers in the thread." };
+
+  if (code === Code.InvalidArgument || code === Code.FailedPrecondition) {
+    if (rawMessage.startsWith("Update the worker to attach files"))
+      return { ended: false, error: "Update the worker to attach files, or remove the files and try again." };
+
+    if (rawMessage.startsWith("This thread cannot accept files"))
+      return { ended: false, error: "This thread cannot accept files right now. Remove the files or try again later." };
+
+    if (/^Attach up to \d+ files across all answers\.$/.test(rawMessage)) return { ended: false, error: rawMessage };
+
+    if (rawMessage.startsWith("the attachments are"))
+      return { ended: false, error: "The files exceed the size limit. Remove some files and try again." };
+
+    if (
+      rawMessage.includes("attachment") ||
+      rawMessage.endsWith("was already sent with another message") ||
+      rawMessage.includes("file")
+    )
+      return { ended: false, error: "Could not attach the files. Remove them or attach them again." };
+
+    return { ended: false, error: "Could not send your answers. Edit them and try again." };
+  }
+
+  return { ended: false, error: "Could not confirm your answers. Check your connection and try again." };
 }
 
 /** Drafts live above the single sheet: closing it, messaging and switching requests retain every step. */
@@ -66,8 +89,20 @@ export function useQuestionDraft(
   const questions = interaction ? mobileQuestions(interaction) : [];
   const question = questions[draft.step];
   const labels = question ? (draft.selected[question.id] ?? []) : [];
-  const text = question ? (draft.texts[question.id] ?? "") : "";
-  const answer = question ? currentAnswer(question, labels, text) : undefined;
+
+  const composers = useAnswerComposers(
+    pending,
+    key,
+    interaction && question?.other && !question.secret && !browserQuestion(interaction) ? question.id : undefined,
+  );
+
+  const { editor } = composers;
+  const value = editor?.value.current;
+  const text = value?.text ?? (question ? (draft.texts[question.id] ?? "") : "");
+  const hasContent = Boolean(editor?.files.current.length || value?.quotes?.length);
+
+  const answer = question && !composers.blocked ? currentAnswer(question, labels, text, hasContent) : undefined;
+
   const disabled = !client || !online || draft.busy || draft.done || draft.ended || interaction?.status !== "pending";
   useEffect(() => {
     const ids = new Set(pending.split(","));
@@ -111,11 +146,18 @@ export function useQuestionDraft(
     );
 
     try {
-      const send = () => answerQuestions(client.api, interaction, answers, dismissed);
+      const send = () =>
+        answerQuestions(client.api, interaction, answers, dismissed, dismissed ? {} : composers.content(answers));
 
       await (sendInteraction ? sendInteraction(send) : send());
       patch({ done: true, dismissed });
     } catch (failure) {
+      if (failure instanceof AnswerContentError) {
+        patch({ error: failure.message });
+
+        return;
+      }
+
       const e = ConnectError.from(failure);
 
       if (e.code === Code.Unauthenticated) await expired();
@@ -131,6 +173,7 @@ export function useQuestionDraft(
     const response: UserAnswer | undefined = skip ? { id: question.id, kind: "skipped" } : answer;
 
     if (!response) return;
+    Keyboard.dismiss();
     responses.current[key] = { ...responses.current[key], [question.id]: response };
 
     if (draft.step + 1 < questions.length) patch({ step: draft.step + 1 });
@@ -142,6 +185,7 @@ export function useQuestionDraft(
     questions,
     question,
     labels,
+    editor,
     text,
     answer,
     select,

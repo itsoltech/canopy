@@ -6,7 +6,7 @@ import type { LinkedComputers } from "../computers/index.ts";
 import { INLINE_ATTACHMENTS, qualifyId, splitId } from "@canopy/domain/computers";
 import { requiresQueuedPromptEdit } from "@canopy/domain/queue";
 import { Match } from "effect";
-import { QUEUED_PROMPT_EDIT } from "../computers/capabilities.ts";
+import { QUESTION_ATTACHMENTS, QUEUED_PROMPT_EDIT } from "../computers/capabilities.ts";
 import { linkedMessage, methodNamed } from "../computers/remote.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { toConnectError } from "./ui-errors.ts";
@@ -64,6 +64,23 @@ export async function carryAttachments(
     const nested = linkedMessage(ui.SwitchThreadProviderRequestSchema, request).message;
 
     if (nested) await carryAttachments(core, nodeId, ui.GatewayService.method.sendMessage, nested, signal);
+
+    return;
+  }
+
+  if (isMessage(request, ui.AnswerInteractionRequestSchema)) {
+    if (!request.attachments.length) return;
+
+    if (!core.computers?.capabilities(nodeId).includes(QUESTION_ATTACHMENTS))
+      throw new ConnectError(
+        "Update Canopy on the linked computer to attach files to answers.",
+        Code.FailedPrecondition,
+      );
+
+    const ids = request.attachments.map((file) => file.attachmentId);
+    const sent = await uploadAll(core, nodeId, ids, signal);
+
+    for (const file of request.attachments) file.attachmentId = sent.get(file.attachmentId) ?? file.attachmentId;
 
     return;
   }

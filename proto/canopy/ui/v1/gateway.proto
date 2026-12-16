@@ -1282,6 +1282,8 @@ message Interaction {
   bool asynchronous = 250;
   // Absent when the asking side has no known response timeout.
   google.protobuf.Timestamp expires_at = 251;
+  // This gateway accepts file uploads in AnswerInteraction for the question.
+  bool answer_attachments = 252;
 }
 
 // ---------- Overview ----------
@@ -1836,6 +1838,8 @@ message AnswerInteractionRequest {
   // Linked agent read or action across the Bots and Threads modules.
   bool bot_thread_access = 7;
   DesktopInputScope desktop_input_scope = 8;
+  // Owner uploads in answer marker order. Only for questions with answer_attachments.
+  repeated AnswerAttachment attachments = 9;
 }
 
 message AnswerInteractionResponse {
@@ -3968,4 +3972,12 @@ message ProjectMessageMatch {
 message SearchProjectMessagesResponse {
   repeated ProjectMessageMatch matches = 1;
   string next_page_token = 2;
+}
+
+message AnswerAttachment {
+  string attachment_id = 1;
+  // Zero-based question in the original set, including skipped questions.
+  uint32 question_index = 2;
+  // UTF-16 position of the numbered marker within this answer's text.
+  uint32 start = 3;
 }

@@ -12,7 +12,10 @@ import { authorizeLocalAutomation } from "./automation-permissions.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { leaseVaultLogin } from "./vault-login-call.ts";
 import { LEASE_PROJECT_LOGIN, leaseProjectLogin } from "./project-login-call.ts";
-import { coreLog } from "./core-broadcast.ts";
+import { attachmentsNote } from "@canopy/domain";
+import { parseObject, str } from "@canopy/domain/json";
+import { inputAttachment } from "../store/attachments.ts";
+import { coreLog, coreRun } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -42,7 +45,27 @@ async function callTool(core: GatewayCore, connection: WorkerConnection, call: A
 
   if (!call.cancelled && call.connectorAccountId) return core.connectors.handle(call, workerId);
 
-  return core.bus.handle(call, workerId, connection);
+  const result = await core.bus.handle(call, workerId, connection);
+
+  // The result may be a replay of either tool. Only the authoritative answer in this thread can supply files.
+  if (result.isError || (call.toolName !== "ask_user" && call.toolName !== "get_answers")) return result;
+
+  const body = parseObject(result.resultJson);
+
+  if (body["status"] !== "answered") return result;
+  const id = str(body["question_set_id"]);
+  const saved = await coreRun(core, (s) => s.interactionAnswer(id, { threadId: call.threadId, workerId }));
+  const files = saved?.attachments;
+
+  if (!files?.length) return result;
+  const json = JSON.stringify({ ...body, attachment_note: attachmentsNote(files, true) });
+
+  return create(AgentToolResultSchema, {
+    ...result,
+    resultJson: json,
+    content: json,
+    attachments: files.map(inputAttachment),
+  });
 }
 
 /** Run tool calls concurrently with ingest and track them even when a worker reconnects. */

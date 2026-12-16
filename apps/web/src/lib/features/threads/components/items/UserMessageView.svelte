@@ -31,6 +31,7 @@
   import AgentSenderLabel from "../AgentSenderLabel.svelte";
   import CompactAgentMessage from "./CompactAgentMessage.svelte";
   import ReceivedAgentMessage from "./ReceivedAgentMessage.svelte";
+  import { useThreadDirectory } from "../../thread-directory.ts";
 
   /**
    * A message you (or another agent, over the agent bus) wrote: the input of a turn, or one steered into
@@ -61,6 +62,7 @@
   } = $props();
 
   const fromAgent = $derived(Boolean(message.authorAgentId || sender));
+  const directory = useThreadDirectory();
 
   // With mentions the chips render; the platform's note in front (threads, files) is the agent's, not shown here.
   const shown = $derived(
@@ -154,6 +156,10 @@
       </ReceivedAgentMessage>
     {:else if message.text.trim() || details || quotes.length > 0}
       <div
+        data-quote-kind={pending || directory.readOnly || !directory.currentId ? undefined : "text_selection"}
+        data-quote-author="You"
+        data-quote-item={itemId}
+        data-quote-thread={directory.currentId}
         class={[
           "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md bg-zinc-100 theme-message-padding text-base/6 break-words text-zinc-950 sm:text-sm/6 dark:bg-white/10 dark:text-white",
           pending && "opacity-70",

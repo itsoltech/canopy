@@ -2023,6 +2023,8 @@ message InteractionResponse {
   string answer_json = 6;
   // Odrzucenie bez odpowiedzi (anuluj pytanie lub formularz).
   bool cancelled = 7;
+  // Native questions only. Verify these files before resolving the prompt (question_attachments_v1).
+  repeated InputAttachment attachments = 8;
 }
 
 // ---------- Szyna agentów ----------

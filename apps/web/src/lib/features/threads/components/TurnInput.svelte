@@ -25,7 +25,12 @@
    * schedule (yours or one an agent set). `hops` (agent-to-agent steps since a person wrote) shows when
    * an agent chain started the turn. Queued turns are not shown here: the queue panel has them.
    */
-  let { turn, text, attachments = [] }: { turn: ui.Turn; text: string; attachments?: readonly BlobRef[] } = $props();
+  let {
+    turn,
+    text,
+    itemId,
+    attachments = [],
+  }: { turn: ui.Turn; text: string; itemId?: string; attachments?: readonly BlobRef[] } = $props();
 
   const directory = useThreadDirectory();
   const origin = $derived(turnOrigin(turn));
@@ -93,6 +98,7 @@
        reordered command: the message shows as written, with its files, chips and quotes, and the full text folds. -->
   {@const rich = turn.attachments.length > 0 || turn.mentions.length > 0 || turn.quotes.length > 0}
   <UserMessageView
+    {itemId}
     message={{
       text: rich ? parts.message : text,
       authorAgentId: "",

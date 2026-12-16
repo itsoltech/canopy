@@ -28,6 +28,9 @@ export interface ComposerBoxProps {
   text: string;
   onChange: (text: string) => void;
   onSend: () => void;
+  /** A question accepts a selected option even when its free-text editor is empty. */
+  answerAction?: "continue" | "submit";
+  maxInputHeight?: number;
   onAlternate?: () => void;
   primary?: "steer" | "queue";
   onStop?: () => void;
@@ -83,6 +86,8 @@ export function ComposerBox({
   text,
   onChange,
   onSend,
+  answerAction,
+  maxInputHeight,
   onAlternate,
   primary = "steer",
   onStop,
@@ -126,10 +131,9 @@ export function ComposerBox({
 
   const unavailable = stop
     ? (stopDisabled ?? (disabled || busy || false))
-    : Boolean(disabled || busy || empty || !canSend || shellIssue);
+    : Boolean(disabled || busy || (empty && !answerAction) || !canSend || shellIssue);
 
-  const composerMotion = useComposerMotion();
-  const { progress } = composerMotion;
+  const { progress } = useComposerMotion();
 
   // The send buttons follow the toolbar's fold; writing keeps both in place (UI thread).
   const sendPosition = useAnimatedStyle(() => ({
@@ -161,6 +165,7 @@ export function ComposerBox({
         <ComposerInput
           text={text}
           onChange={onChange}
+          maxInputHeight={maxInputHeight}
           busy={busy || readonly}
           inline={inline}
           compact={compact}
@@ -193,14 +198,9 @@ export function ComposerBox({
           ) : (
             <SendButtons
               hitSlop={inline ? 6 : undefined}
-              alternate={alternate}
-              primary={primary}
+              {...{ alternate, primary, answerAction, stop, running, busy, unavailable }}
               onSend={stop ? onStop : onSend}
-              stop={stop}
-              running={running}
               disabled={stop ? unavailable : disabled}
-              busy={busy}
-              unavailable={unavailable}
             />
           )}
         </Animated.View>

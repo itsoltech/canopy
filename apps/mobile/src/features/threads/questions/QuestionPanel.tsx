@@ -12,6 +12,7 @@ import { InteractionCard } from "../InteractionCard";
 import { TrayPanel } from "../tray/ComposerTray";
 import { TrayHeader, TrayIcon } from "../tray/TrayHeader";
 import { QuestionForm } from "./QuestionForm";
+import { AnswerComposer, type QuoteFromThread } from "./AnswerComposer";
 import { useQuestionDraft } from "./useQuestionDraft";
 
 /** Child requests and approval details stay separate from the parent's timeline. */
@@ -54,6 +55,7 @@ function QuestionEditor({
   label,
   draft,
   related,
+  onQuoteFromThread,
 }: {
   interaction: ui.Interaction;
   visible: boolean;
@@ -62,15 +64,33 @@ function QuestionEditor({
   label?: string;
   draft: ReturnType<typeof useQuestionDraft>;
   related?: Item;
+  onQuoteFromThread: QuoteFromThread;
 }) {
   const c = useColors();
 
   return (
-    <Sheet title={questionTitle(interaction)} visible={visible} onClose={onClose}>
+    <Sheet
+      title={questionTitle(interaction)}
+      visible={visible}
+      onClose={onClose}
+      footer={
+        draft.editor &&
+        draft.question &&
+        !draft.done && (
+          <AnswerComposer
+            key={`${interaction.requestId}:${draft.question.id}`}
+            interaction={interaction}
+            question={draft.question}
+            draft={draft}
+            onQuoteFromThread={onQuoteFromThread}
+          />
+        )
+      }
+    >
       {navigation}
       {label && <Text style={[styles.overlay, { color: c.muted }]}>Subagent: {label}</Text>}
       {interaction.kind === InteractionKind.QUESTION ? (
-        <QuestionForm interaction={interaction} draft={draft} onOpenBrowser={onClose} />
+        <QuestionForm interaction={interaction} draft={draft} onOpenBrowser={onClose} pinned />
       ) : (
         <InteractionCard key={interaction.requestId} interaction={interaction} related={related} />
       )}
@@ -87,6 +107,7 @@ function QuestionEditor({
  */
 export function useThreadRequests(interactions: readonly ui.Interaction[], subagents: readonly ui.Thread[]) {
   const [children, setChildren] = useState<Record<string, ChildRequests>>({});
+  const [quoteTarget, setQuoteTarget] = useState<{ requestId: string; add: (quote: ui.Quote) => void }>();
   const watching = subagents.filter(hasChildRequests);
 
   const onChange = useCallback((id: string, value?: ChildRequests) => {
@@ -103,8 +124,25 @@ export function useThreadRequests(interactions: readonly ui.Interaction[], subag
     .filter((q) => q.status === "pending")
     .sort((a, b) => Number(a.asynchronous) - Number(b.asynchronous));
 
+  // Keep the destination until the chooser closes, even if a request expires under native text selection.
+  const quotePending = !!quoteTarget && requests.some((q) => q.requestId === quoteTarget.requestId);
+  const returnToAnswer = useCallback(() => setQuoteTarget(undefined), []);
+
+  const addToAnswer = useCallback(
+    (quote: ui.Quote) => {
+      if (quotePending) quoteTarget?.add(quote);
+      returnToAnswer();
+    },
+    [quotePending, quoteTarget, returnToAnswer],
+  );
+
   return {
     requests,
+    quoting: Boolean(quoteTarget),
+    quotePending,
+    addToAnswer: quoteTarget ? addToAnswer : undefined,
+    setQuoteTarget,
+    returnToAnswer,
     subagents,
     /** Approval details from a subagent's stream. */
     items: (threadId: string) => children[threadId]?.items ?? [],
@@ -119,7 +157,7 @@ export type ThreadRequests = ReturnType<typeof useThreadRequests>;
  * questions and reviews approvals one request at a time.
  */
 export function QuestionPanel({
-  requests: { requests, subagents, items: childItems },
+  requests: { requests, subagents, items: childItems, quoting, quotePending, setQuoteTarget, returnToAnswer },
   disabled,
   items = [],
 }: {
@@ -131,7 +169,7 @@ export function QuestionPanel({
   const [selected, setSelected] = useState<string>();
   const active = requests.find((q) => q.requestId === selected) ?? requests[0];
 
-  if (!active && selected !== undefined) setSelected(undefined);
+  if ((!active || (quoting && !quotePending)) && selected !== undefined) setSelected(undefined);
 
   const draft = useQuestionDraft(
     active,
@@ -150,7 +188,10 @@ export function QuestionPanel({
         label={`${title}. ${requests.length} pending`}
         opens="sheet"
         disabled={disabled}
-        onPress={() => setSelected(active.requestId)}
+        onPress={() => {
+          returnToAnswer();
+          setSelected(active.requestId);
+        }}
       >
         <TrayIcon name="question-mark-circle" color={c.warning} />
         <Text numberOfLines={1} style={[styles.meta, { flex: 1, minWidth: 0, color: c.text }]}>
@@ -168,7 +209,8 @@ export function QuestionPanel({
           [...items, ...(source ? childItems(source.id) : [])].find((entry) => entry.item?.itemId === active.itemId)
             ?.item
         }
-        visible={!disabled && selected !== undefined}
+        visible={!disabled && selected !== undefined && !quoting}
+        onQuoteFromThread={(add) => setQuoteTarget({ requestId: active.requestId, add })}
         onClose={() => setSelected(undefined)}
         label={source ? source.title || "Untitled thread" : undefined}
         navigation={

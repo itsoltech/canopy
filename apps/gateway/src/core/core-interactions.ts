@@ -4,6 +4,8 @@ import { type WorkerConnection } from "../worker-link/index.ts";
 import { coreState } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
+import { inputAttachment } from "../store/attachments.ts";
+import { nativeAnswerWithFiles, type StoredAnswerAttachment } from "../store/question-attachments.ts";
 import { RequestExpired } from "../store/errors.ts";
 import type { InteractionAnswerer, InteractionBotAnswerer } from "../store/interactions-store.ts";
 import type { StoredEvent } from "../store/ingest.ts";
@@ -14,7 +16,8 @@ export async function coreAnswer(
   by: InteractionAnswerer,
   request: ui.AnswerInteractionRequest,
 ): Promise<ui.Interaction> {
-  const interaction = await coreRun(hostContext, (s) => s.answerInteraction(request.requestId, by, request));
+  const limits = request.attachments.length ? await hostContext.attachmentLimits : undefined;
+  const interaction = await coreRun(hostContext, (s) => s.answerInteraction(request.requestId, by, request, limits));
   await corePublishInteraction(hostContext, interaction);
 
   if (interaction.status === "expired") throw new RequestExpired();
@@ -30,11 +33,19 @@ export async function coreAnswer(
   const connection = thread.worker_id ? hostContext.link.connections.get(thread.worker_id) : undefined;
 
   // Offline: the worker re-sends the request after reconnecting and gets the stored answer.
-  if (
-    connection?.isOpen &&
-    !hostContext[coreState].actions.defer(() => coreSendAnswer(hostContext, connection, request))
-  )
-    coreSendAnswer(hostContext, connection, request);
+  if (connection?.isOpen) {
+    const saved = limits
+      ? await coreRun(hostContext, (s) =>
+          s.interactionAnswer(request.requestId, { threadId: interaction.threadId, workerId: connection.workerId }),
+        )
+      : { answer: request, attachments: undefined };
+
+    if (saved) {
+      const deliver = () => coreSendAnswer(hostContext, connection, saved.answer, saved.attachments);
+
+      if (!hostContext[coreState].actions.defer(deliver)) deliver();
+    }
+  }
 
   return interaction;
 }
@@ -65,6 +76,7 @@ export function coreSendAnswer(
   hostContext: GatewayCore,
   connection: WorkerConnection,
   answer: ui.AnswerInteractionRequest,
+  files: readonly StoredAnswerAttachment[] = [],
 ): void {
   try {
     connection.send({
@@ -74,7 +86,8 @@ export function coreSendAnswer(
         allow: answer.allow,
         allowForSession: answer.allowForSession,
         message: answer.message,
-        answerJson: answer.answerJson,
+        answerJson: files.length ? nativeAnswerWithFiles(answer.answerJson, files) : answer.answerJson,
+        attachments: files.map(inputAttachment),
         cancelled: answer.cancelled,
       }),
     });

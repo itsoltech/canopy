@@ -74,8 +74,13 @@ export const answersJson = (answers: Record<string, string>): string =>
   );
 
 /** Typed text wins over selections. Empty is never silently submitted as a skip. */
-export function currentAnswer(question: Question, labels: readonly string[], text: string): UserAnswer | undefined {
-  if (text.trim()) return { id: question.id, kind: "text", text: text.trim() };
+export function currentAnswer(
+  question: Question,
+  labels: readonly string[],
+  text: string,
+  hasContent = false,
+): UserAnswer | undefined {
+  if (text.trim() || hasContent) return { id: question.id, kind: "text", text: text.trim() };
 
   if (labels.length) return { id: question.id, kind: "choice", labels: [...labels] };
 

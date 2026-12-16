@@ -244,13 +244,16 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   await corePublishInteraction(core, interaction);
   await allowFullAccessPermission(core, interaction);
 
-  // Re-sent after a reconnect and already answered: answer again from the database.
   const answered = await coreRun(core, (s) =>
     s.interactionAnswer(interaction.requestId, { threadId: request.threadId, workerId: connection.workerId }),
   );
 
-  if (answered) coreSendAnswer(core, connection, answered.answer);
-  else await core.bus.onInteraction(interaction);
+  if (!answered) return core.bus.onInteraction(interaction);
+
+  // coreAnswer sends decisions made during publication, including automatic approvals.
+  // Replay only a decision that predated this request, or acknowledge expiry or a stopped delegation.
+  if (interaction.status !== "pending" || answered.cancelledByGateway)
+    coreSendAnswer(core, connection, answered.answer, answered.attachments);
 }
 
 export { coreIngest };

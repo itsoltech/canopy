@@ -47,7 +47,12 @@ export function relocateQuotes<Q extends NotedQuote>(before: string, quotes: rea
 }
 
 /** Expand citations where the user placed them, moving native mention ranges with the text. */
-export function composeQuotes(message: string, mentions: readonly Mention[], quotes: readonly NotedQuote[]) {
+export function composeQuotes(
+  message: string,
+  mentions: readonly Mention[],
+  quotes: readonly NotedQuote[],
+  format: "prompt" | "markdown" = "prompt",
+) {
   const inline = quotes.filter((q) => q.start !== undefined && q.end !== undefined).sort((a, b) => a.start! - b.start!);
   let text = "";
   let at = 0;
@@ -57,7 +62,13 @@ export function composeQuotes(message: string, mentions: readonly Mention[], quo
     const start = quote.start!;
     const end = quote.end!;
     const comment = quote.comment?.trim();
-    const block = `\n\n[canopy citation ${index + 1}]\n${quoteBlock(quote)}${comment ? `\n\nComment: ${comment}` : ""}\n[/canopy citation ${index + 1}]\n\n`;
+    const content = `${quoteBlock(quote)}${comment ? `\n\nComment: ${comment}` : ""}`;
+
+    const block =
+      format === "markdown"
+        ? `\n\n${content}\n\n`
+        : `\n\n[canopy citation ${index + 1}]\n${content}\n[/canopy citation ${index + 1}]\n\n`;
+
     text += message.slice(at, start) + block;
     shifts.push({ end, by: block.length - (end - start) });
     at = end;

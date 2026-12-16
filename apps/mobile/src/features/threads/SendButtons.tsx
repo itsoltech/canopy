@@ -34,6 +34,7 @@ export function SendButtons({
   hitSlop,
   alternate,
   primary,
+  answerAction,
   onSend,
   stop,
   running,
@@ -44,6 +45,7 @@ export function SendButtons({
   hitSlop?: number | undefined;
   alternate?: () => void;
   primary: "steer" | "queue";
+  answerAction?: "continue" | "submit";
   onSend?: () => void;
   stop: boolean;
   running: boolean;
@@ -72,7 +74,7 @@ export function SendButtons({
       }}
     />
   ) : (
-    <SendAction {...{ hitSlop, primary, onSend, stop, running, disabled, busy, unavailable }} />
+    <SendAction {...{ hitSlop, primary, answerAction, onSend, stop, running, disabled, busy, unavailable }} />
   );
 
   return (
@@ -102,6 +104,7 @@ export function SendButtons({
 function SendAction({
   hitSlop,
   primary,
+  answerAction,
   onSend,
   stop,
   running,
@@ -111,6 +114,7 @@ function SendAction({
 }: {
   hitSlop: number | undefined;
   primary: "steer" | "queue";
+  answerAction?: "continue" | "submit";
   onSend: (() => void) | undefined;
   stop: boolean;
   running: boolean;
@@ -122,11 +126,12 @@ function SendAction({
 
   const queue = running && !stop && primary === "queue";
   const ink = unavailable ? c.faint : stop ? c.background : c.onAccent;
+  const label = answerAction === "continue" ? "Continue" : answerAction ? "Submit answer" : "Send message";
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={stop ? "Stop the turn" : queue ? "Queue for the next turn" : "Send message"}
+      accessibilityLabel={stop ? "Stop the turn" : queue ? "Queue for the next turn" : label}
       accessibilityState={{ busy: busy && !stop, disabled: unavailable }}
       hitSlop={hitSlop ?? sendHitSlop}
       disabled={unavailable}
@@ -146,7 +151,11 @@ function SendAction({
       {busy && !stop ? (
         <ActivityIndicator size="small" color={c.muted} />
       ) : (
-        <Icon name={stop ? "stop" : queue ? "queue-list" : "arrow-up"} color={ink} size={queue ? 16 : 18} />
+        <Icon
+          name={stop ? "stop" : queue ? "queue-list" : answerAction === "continue" ? "chevron-right" : "arrow-up"}
+          color={ink}
+          size={queue ? 16 : 18}
+        />
       )}
       {queue && (
         <Text

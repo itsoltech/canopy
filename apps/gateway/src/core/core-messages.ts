@@ -1,3 +1,4 @@
+import { inputAttachment } from "../store/attachments.ts";
 import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
@@ -99,15 +100,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
             authorAgentId: steer.source_thread_id ?? "",
             // A malformed stored mention can be skipped while delivering the text and remaining mentions.
             mentions: mentionsFromJson(steer.input.delivered),
-            attachments: (steer.input.attachments ?? []).map((a) => ({
-              attachmentId: a.id,
-              sha256: a.sha256,
-              sizeBytes: BigInt(a.sizeBytes),
-              mimeType: a.mimeType,
-              name: a.name,
-              path: a.path,
-              kind: a.kind,
-            })),
+            attachments: (steer.input.attachments ?? []).map(inputAttachment),
           },
         },
       },

@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). W webie i Desktopie można [odpowiedzieć na pytanie w kompozytorze](#pytania-nad-kompozytorem), dodać pliki i zacytować zaznaczenie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Web i Desktop pokazują [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
 przy każdym workerze w **Worker access → Agent Desktop**.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -3289,11 +3292,32 @@ plików i etykiet cytatów, z zawijaniem długich nazw i przewijaniem. Załączn
 drugiego wiersza ani nie zmieniają wysokości kolejki. Metadane ustawień są przycinane
 przed nieruchomymi akcjami; na telefonie pozostają w menu wiersza.
 
-`QuestionForm`, `QuestionOption` i `QuestionSession` obsługują kroki, Back, Skip, Skip all, Dismiss (sync), zwijanie i przełączanie async na wiadomości. Pole odpowiedzi używa placeholdera „Type your own answer, or leave this blank to use the selected option” i przycisku „Submit”; wpisany tekst ma pierwszeństwo przed zaznaczeniami. Rekomendacja jest oznaczeniem, bez automatycznego wyboru. Zwykły szkic wiadomości zostaje zamontowany przy przełączaniu. Natywne pytania poufne zachowują pole hasła i ukryte odpowiedzi w rekordzie osi czasu.
+W wątku i w **Decisions** formularz używa `ComposerBox` pod przewijaną treścią pytania.
+**Your answer** lub **Or write your own answer** przyjmuje tekst, pliki i cytaty.
+**Attach files**, wklejanie i upuszczanie plików działają tak jak w zwykłej wiadomości.
+Zaznaczenie w pytaniu, jego opcjach lub wcześniejszej wiadomości i **Cite** wstawia cytat
+w miejscu kursora. Cytowanie z osi czasu rozwija zwiniętą odpowiedź. Ustawienia tury
+i polecenia powłoki należą do zwykłych wiadomości. Pytanie poufne zachowuje pole hasła
+i ukrytą odpowiedź w historii. Przekazanie przeglądarki ma osobne kontrolki.
 
-Opcje to semantyczne inputy radio/checkbox ze wspólnego `Input`, z własną grafiką `ChoiceControl`; grupa ma `fieldset`/`legend`. Przy fokusie w grupie 1–9 wybiera opcję, ↑/↓ przenosi fokus, Enter zatwierdza; cyfry w composerze pozostają tekstem. Przejście kroku przenosi fokus na legendę, jeśli użytkownik operował w panelu. Zwijanie ma `aria-expanded`, `aria-controls` i `inert`; ruch korzysta z istniejących `.t-acc-panel`/`.t-acc-chevron` i tokenów `layout.css`, z wyłączeniem przejść dla reduced motion.
+Nagłówek rozwiniętego pytania pokazuje **Choose one** przy wyborze jednej odpowiedzi
+i **Choose any** przy wielokrotnym wyborze. Pod opcjami widać stan pracy agenta i akcje.
+Własna treść, także sam plik lub cytat, ma pierwszeństwo przed wyborem opcji.
+Rekomendacja nie zaznacza opcji. W grupie opcji 1–9 wybiera, ↑/↓ przenosi fokus,
+a Enter zatwierdza. W edytorze cyfry pozostają tekstem. Skrót wysyłania i strzałka
+**Submit and continue** przechodzą do następnego pytania. **Submit answer** wysyła zestaw.
+`QuestionSession` pamięta osobny szkic każdego kroku. **Back**, zwijanie i **Send a message**
+przy pytaniu asynchronicznym zachowują szkice w widoku, w tym szkic zwykłej wiadomości.
+**Skip** pomija pytanie, **Skip all** pomija wszystkie, a **Dismiss** anuluje prośbę blokującą.
 
-Odpowiedź nadal idzie przez `AnswerInteraction` / `POST api/interactions/[id]`. Dla `ask_user`: `{answerJson: JSON.stringify({answers: [{id, kind: "choice", labels: [...]}, {id, kind: "text", text: "..."}, {id, kind: "skipped"}]})}`; kompletna lista odpowiada zestawowi pytań. Dismiss: `{cancelled: true}`. Adaptery zachowują natywne formaty Claude i Codexa. `interaction_prompt` zostaje na osi czasu jako skrót tematu i odpowiedzi z autorem; rozwinięcie pokazuje cały zestaw i jawnie pominięte pytania.
+`POST api/interactions/[requestId]` przekazuje `AnswerInteraction`. W `answerJson` dla
+`ask_user` każdy krok ma odpowiedź `choice`, `text` lub `skipped`. Claude i Codex zachowują
+natywne formaty. Klient rozwija cytaty z komentarzami do Markdown w treści odpowiedzi.
+Gdy gateway ogłasza `Interaction.answer_attachments`, lista `attachments` zawiera
+`attachmentId`, `questionIndex` i `start` każdego pliku w wysyłanych odpowiedziach.
+Pominięte kroki nie wysyłają plików. Błąd wysyłki pozwala poprawić
+szkic, o ile pytanie nadal czeka. Historia `interaction_prompt` zachowuje zestaw, autora
+i pominięcia. [Dostarczanie plików](protocol.md#pliki-w-odpowiedziach-na-pytania)
 
 ### Potwierdzenie wiadomości
 
@@ -3994,7 +4018,10 @@ bez zmian). Boty przesyłają go przez `SendBotMessage.quotes` / `BotMessage.quo
 (451), zapisują osobno od tekstu i używają tego samego składania cytatów w tekście.
 `source_thread_id` cytatu z bota wskazuje jego rozmowę (id bota).
 
-Użytkownik cytuje fragment tego, co agent wytworzył w wątku (odpowiedź, wcześniejsze wiadomości, rozumowanie, wejście i wynik narzędzia, wynik polecenia, blok kodu, diff) i odsyła go z wiadomością, z opcjonalnym komentarzem do każdego cytatu.
+Użytkownik może cytować pytanie i własne wysłane wiadomości, a także odpowiedzi agenta,
+rozumowanie, wejście i wynik narzędzia, wynik polecenia, kod oraz diff. Do każdego cytatu
+może dodać komentarz. W [odpowiedziach na pytania](#pytania-nad-kompozytorem) treść
+cytatu trafia do tekstu odpowiedzi. Poniższe pola dotyczą zwykłych wiadomości.
 
 | Pole | Co robi |
 |---|---|
@@ -4309,11 +4336,11 @@ przychodzą zdarzeniami).
 
 Uprawnienia i stan wykonania sprawdza zawsze gateway; cache służy tylko do wyświetlania.
 
-**Oczekujące decyzje.** Pytanie ma jeden przewijany obszar z treścią, opcjami i polem
-odpowiedzi; nagłówek oraz akcje pozostają widoczne. Przycisk pod treścią wskazuje,
+**Oczekujące decyzje.** Treść pytania i opcje przewijają się razem.
+Nagłówek, akcje i kompozytor odpowiedzi pozostają widoczne. Przycisk pod treścią wskazuje,
 że niżej są dalsze opcje lub szczegóły, i przewija ten obszar. Przy pojedynczym pytaniu
-nie ma Back ani Skip all. Skip pomija odpowiedź, a Dismiss anuluje całe żądanie;
-opis przy akcjach wyjaśnia różnicę. Zgoda utrzymuje Allow, Deny i Allow for this session
+nie ma Back ani Skip all. **Skip question** pomija odpowiedź, a **Dismiss request**
+anuluje prośbę blokującą. Zgoda utrzymuje Allow, Deny i Allow for this session
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
@@ -4508,7 +4535,7 @@ Podświetlanie składni (`lib/shared/ui/code`): Shiki (gramatyki TextMate) na si
 
 **Panel kolejki** (`features/threads/queue`, [Kolejka](#kolejka)). Wiadomości czekające za turą w toku są panelem przyczepionym nad kompozytorem (ta sama powierzchnia, zaokrąglone tylko górne rogi, dolna krawędź chowa się pod kompozytorem): wiersz na wiadomość z ikoną kolejki, tekstem w jednej linii, podpowiedzią nadpisań („GPT-5.5 · High effort · Read only · 2 files”; na telefonie w menu) i akcjami — „↳ Steer” (do tury w toku teraz; tylko gdy tura trwa, nieaktywny dla wiadomości z plikami), kosz (usuwa od razu, toast z „Undo” przywraca na miejsce) i „…” (Edit message, Move to top / bottom, Turn on / off queueing; na telefonie arkusz). Kolejność: przeciąganie za uchwyt (ikona kolejki zamienia się w uchwyt po najechaniu albo fokusie, na dotyku zawsze; palcem też, `touch-action: none` tylko na uchwycie) albo Alt+↑/↓ w wierszu (↑/↓ na uchwycie), z komunikatem dla czytników ekranu; wiersze płyną na nowe miejsca (FLIP, `reorder` na `--duration-fast`), wchodzą i wychodzą `expand`. Przeciąganie (`QueueDrag`) nie zmienia kolejności listy w trakcie gestu: trzymany wiersz unosi się (`--scale-lift`, lekki przechył `--rotate-tilt`) i idzie za wskaźnikiem 1:1 w granicach listy, a wiersze, które mija, odsuwają się o jego wysokość, więc widać lukę, w którą trafi. Po puszczeniu wiersz osiada w luce (`--duration-fast`), dopiero wtedy lista zmienia kolejność, a przesunięcia znikają w tej samej aktualizacji, bez drugiej animacji; anulowany gest wraca wiersze na miejsca. „Edit message” otwiera tę wiadomość w kompozytorze, a przy jej wierszu pojawia się „Editing”. Użytkownik może zmienić tekst, pliki i ustawienia tury. „Save” lub skrót wysyłania zapisuje zmiany. „Cancel” lub Escape kończy edycję i przywraca poprzedni szkic. Błąd zapisu zostawia treść w edytorze. Zmiany widać od razu (`QueueState`: lokalna kolejność, ukryte usunięte i wysterowane); gateway je potwierdza, odmowa (wiadomość właśnie ruszyła) przywraca stan z gateway i mówi dlaczego w toaście. Tury wyjęte z kolejki (`Turn.withdrawn`) nie są na osi czasu, a numer „Turn N” je pomija. Usunięcie wiadomości agenta, harmonogramu albo celu nie jest możliwe (tylko kolejność).
 
-**Cytaty na osi czasu (Cite).** Zaznaczenie tekstu wytworzonego przez agenta pokazuje
+**Cytaty na osi czasu (Cite).** Zaznaczenie tekstu w pytaniu lub wiadomości pokazuje
 „Cite” przy końcu zaznaczenia: po puszczeniu myszy, ustaleniu zaznaczenia klawiaturą
 lub pod uchwytami zaznaczenia na ekranie dotykowym. Przycisk żyje w top layer
 (`features/quotes/CiteLayer.svelte`), więc nie przesuwa transkryptu. `Alt+Q` cytuje
@@ -4551,7 +4578,7 @@ Przycisk Cite mieści się między górą feedu a lepką stopką; przy zaznaczen
 kompozytorem odwraca położenie. `selection.ts` bierze widoczny tekst bez kontrolek
 i znaczników markdown, z wcięciami kodu. Jedno zaznaczenie musi mieścić się w jednym
 obszarze jednego itemu (`data-quote-item`, `data-quote-kind`); zaznaczenie przez kilka
-itemów lub we własnych wiadomościach nie pokazuje Cite. Przejście do źródła rozwija
+itemów nie pokazuje Cite. Przejście do źródła rozwija
 pracę albo odziedziczoną historię, przewija do itemu i podświetla go (`data-flash`).
 
 **Załączniki w kompozytorze i na osi czasu.** Oba kompozytory (nowy wątek i wątek) przyjmują pliki spinaczem (na telefonie systemowy wybór z aparatem, galerią i plikami), upuszczeniem na okno wątku (nakładka „Drop files to attach”, na samym polu obwódka w kolorze marki) i wklejeniem (zrzut ekranu, skopiowany obraz albo pliki z menedżera plików, także poza polem: [Wklejanie i upuszczanie plików](#wklejanie-i-upuszczanie-plików)). Każdy plik staje się plakietką w tekście ([Załączniki w tekście](#załączniki-w-tekście)): w miejscu kursora, bez kursora na końcu (menu „+” wraca do miejsca, w którym kursor był przed utratą fokusu; upuszczenie wstawia w punkcie upuszczenia), kilka plików naraz jako kilka plakietek oddzielonych spacjami. Plakietka to ten sam chip co wzmianki (`attachments/inline-chip.ts`): ikona rodzaju (obraz albo plik), nazwa ucięta do 16rem, pełna nazwa i rozmiar w podglądzie. Plik wysyła się od razu: w trakcie spinner i cienki pasek postępu w plakietce, po błędzie czerwona plakietka z ikoną alertu. Wysłanie czeka na zakończenie przesyłania, a w razie błędu na usunięcie pliku. Stan siedzi w atrybutach `data-status` / `--progress` ustawianych poza historią cofania, a ikony dzielą jedno miejsce, więc zmiana stanu nie przesuwa tekstu ani nie zmienia wysokości kompozytora. Dotknięcie plakietki obrazu otwiera Lightbox, tekstu lub Markdown modal podglądu, a pozostałego pliku albo nieudanego wysłania kartę z metadanymi i „Remove”.

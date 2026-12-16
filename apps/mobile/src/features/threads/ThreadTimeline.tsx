@@ -56,7 +56,9 @@ function useTimelineData(state: ThreadState) {
       ? providerLoginCommand("antigravity", instance?.account, worker?.os ?? "")
       : "";
 
-  const canQuote = !state.blocked && thread?.import?.mode !== "history" && !state.draftLocked;
+  const canQuote = state.requests.quoting
+    ? state.requests.quotePending
+    : !state.blocked && thread?.import?.mode !== "history" && !state.draftLocked;
 
   const addQuote = canQuote ? state.addQuote : undefined;
   const quoteAction = useRef(addQuote);
@@ -77,6 +79,7 @@ function useTimelineData(state: ThreadState) {
 
   const canEdit = Boolean(
     !away &&
+    !state.requests.quoting &&
     thread?.runtime === "worker" &&
     thread.provider !== Provider.ANTIGRAVITY &&
     thread.provider !== Provider.ACP &&
