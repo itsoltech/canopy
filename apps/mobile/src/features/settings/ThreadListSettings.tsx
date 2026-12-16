@@ -92,6 +92,21 @@ export function ThreadListSettings() {
           />
         }
       />
+      <SettingToggle
+        title="Not started by you"
+        description="Group threads from bots, agents, schedules and automations in a collapsible section."
+        value={device.view.automaticSection}
+        disabled={disabled}
+        onChange={(automaticSection) => device.setView({ automaticSection })}
+        accessory={
+          <ResetSetting
+            label="Reset Not started by you"
+            changed={device.view.automaticSection}
+            disabled={disabled}
+            onReset={() => device.setView({ automaticSection: false })}
+          />
+        }
+      />
     </SettingsGroup>
   );
 }

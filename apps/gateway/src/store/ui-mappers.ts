@@ -126,6 +126,7 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     status: row.status,
     agentId: row.agent_id ?? "",
     spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
+    startedAutomatically: row.origin !== "user" || Boolean(row.remote_parent_ref || row.started_automatically),
     snoozed: snoozed ?? false,
     ...(snoozed && snoozedUntil && { snoozedUntil: timestampFromDate(snoozedUntil) }),
     scheduleId: row.schedule_id ?? "",

@@ -80,12 +80,11 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   const projectsKey = settings.projectIds.join(",");
 
   const [debouncedQuery, setDebouncedQuery] = useState(query);
-  useEffect(() => {
-    if (!query) {
-      setDebouncedQuery("");
 
-      return;
-    }
+  if (!query && debouncedQuery) setDebouncedQuery("");
+
+  useEffect(() => {
+    if (!query) return;
 
     const timer = setTimeout(() => setDebouncedQuery(query), 250);
 
@@ -194,7 +193,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
 
 type ArchivedThreads = ReturnType<typeof useArchivedThreads>;
 
-export function archivedEntries(archive: ArchivedThreads): SidebarListEntry[] {
+export function archivedEntries(archive: Pick<ArchivedThreads, "expanded" | "visible" | "roots">): SidebarListEntry[] {
   if (!archive.expanded || !archive.visible) return [];
 
   return [

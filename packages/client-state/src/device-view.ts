@@ -22,6 +22,8 @@ const COLLAPSED_QUEUE_LIMIT = 100;
 
 const savedView = Schema.Struct({
   workingThreadsExpanded: Schema.optionalKey(Schema.Boolean),
+  automaticSection: Schema.optionalKey(Schema.Boolean),
+  automaticThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   snoozedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedBotsExpanded: Schema.optionalKey(Schema.Boolean),
@@ -65,6 +67,8 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   lastSeenAppVersion: string;
   appUpdateFrom: string;
   workingThreadsExpanded: boolean;
+  automaticSection: boolean;
+  automaticThreadsExpanded: boolean;
   workingSectionPosition: "top" | "bottom";
   snoozedThreadsExpanded: boolean;
   archivedThreadsExpanded: boolean;
@@ -91,6 +95,8 @@ export const deviceViewDefaults: DeviceViewValues = {
   lastSeenAppVersion: "",
   appUpdateFrom: "",
   workingThreadsExpanded: false,
+  automaticSection: false,
+  automaticThreadsExpanded: false,
   workingSectionPosition: "bottom",
   snoozedThreadsExpanded: false,
   archivedThreadsExpanded: false,

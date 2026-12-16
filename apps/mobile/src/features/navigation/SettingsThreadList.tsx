@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { memo, useCallback, useMemo, type ReactNode } from "react";
 import { FlatList, Text } from "react-native";
 import { ui } from "@canopy/contracts";
 import { visibleSidebarEntries } from "@canopy/domain/sidebar-groups";
@@ -20,7 +20,7 @@ import {
   SidebarArchiveFooter,
   useArchivedThreads,
 } from "./SidebarArchivedThreads";
-import { useSnoozedThreads } from "./SidebarSnoozedThreads";
+import { useSectionChanges, useSnoozedThreads, useThreadSection } from "./useThreadSection";
 import { SidebarThreadDisclosure } from "./SidebarThreadDisclosure";
 import { sidebarRowPadding, useSidebarTypography } from "./sidebar-scale";
 import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
@@ -38,25 +38,31 @@ function useSidebarListData(
   navigation: ReturnType<typeof useSidebarThreads>,
   snoozed: ReturnType<typeof useSnoozedThreads>,
   archive: ReturnType<typeof useArchivedThreads>,
+  automaticOpen: boolean,
   disclosing: boolean,
 ) {
   const { view } = useDevicePreferences();
-  const { workingThreadsExpanded: workingOpen, groupByWorktree } = view;
+  const { workingThreadsExpanded: workingOpen, groupByWorktree, automaticSection } = view;
   const { filtered, settings, choices } = navigation;
   const custom = navigation.sortMode === "custom";
   const searching = Boolean(navigation.query.trim());
 
+  const grouping = useMemo(
+    () => ({ groupByWorktree, automaticSection, automaticOpen }),
+    [groupByWorktree, automaticSection, automaticOpen],
+  );
+
   const entries = useMemo(
-    () => sidebarEntries(filtered, settings, choices, workingOpen, { groupByWorktree }),
-    [filtered, settings, choices, workingOpen, groupByWorktree],
+    () => sidebarEntries(filtered, settings, choices, workingOpen, grouping),
+    [filtered, settings, choices, workingOpen, grouping],
   );
 
   const natural = useMemo(
     () =>
       !custom || filtered.pins.size === 0
         ? entries
-        : sidebarEntries({ ...filtered, pins: new Set() }, settings, choices, workingOpen, { groupByWorktree }),
-    [custom, entries, filtered, settings, choices, workingOpen, groupByWorktree],
+        : sidebarEntries({ ...filtered, pins: new Set() }, settings, choices, workingOpen, grouping),
+    [custom, entries, filtered, settings, choices, workingOpen, grouping],
   );
 
   const visible = useMemo(
@@ -69,24 +75,32 @@ function useSidebarListData(
     [visible, natural, settings.pinnedThreadIds, custom],
   );
 
-  const archiveRows = useMemo(() => archivedEntries(archive), [archive.expanded, archive.visible, archive.roots]);
+  const { expanded, visible: archiveVisible, roots } = archive;
+
+  const archiveRows = useMemo(
+    () => archivedEntries({ expanded, visible: archiveVisible, roots }),
+    [expanded, archiveVisible, roots],
+  );
 
   const data = useMemo<SidebarListEntry[]>(() => {
-    const workingIndex = visible.findIndex((entry) => entry.working);
+    const active: SidebarListEntry[] = [];
+    const working: SidebarListEntry[] = [];
+    const automatic: SidebarListEntry[] = [];
+    const sections = { active, working, automatic };
+    let section: keyof typeof sections = "active";
 
-    const active: SidebarListEntry[] = visible.map((entry, index) => ({
-      ...entry,
-      section: workingIndex >= 0 && index > workingIndex ? "working" : "active",
-    }));
+    for (const entry of visible) {
+      if (entry.heading) section = entry.working ? "working" : entry.automatic ? "automatic" : "active";
+      sections[section].push({ ...entry, section: entry.heading ? "active" : section });
+    }
 
-    const ordered =
-      view.workingSectionPosition === "top" && workingIndex > 0
-        ? [...active.slice(workingIndex), ...active.slice(0, workingIndex)]
-        : active;
+    const workingFirst = view.workingSectionPosition === "top";
 
     const rows: SidebarListEntry[] = [
-      ...ordered,
-      ...(!active.length && !snoozed.count ? [{ key: "empty", section: "empty" as const }] : []),
+      ...(workingFirst ? working : active),
+      ...(workingFirst ? active : working),
+      ...automatic,
+      ...(!visible.length && !snoozed.count ? [{ key: "empty", section: "empty" as const }] : []),
       ...snoozed.entries,
       ...archiveRows,
     ];
@@ -120,28 +134,33 @@ export function SettingsThreadList({
   const insets = useContentInsets();
   const { view, setView } = useDevicePreferences();
   const { workingThreadsExpanded: workingOpen } = view;
+  const automatic = useThreadSection(navigation.query, "automaticThreadsExpanded");
+  const automaticOpen = view.automaticSection && automatic.expanded;
   const snoozed = useSnoozedThreads(navigation);
   const archive = useArchivedThreads(navigation);
-  const previous = useRef({ workingOpen, snoozedOpen: snoozed.expanded });
-  const workingChanged = previous.current.workingOpen !== workingOpen;
-  const snoozedChanged = previous.current.snoozedOpen !== snoozed.expanded;
-  const disclosing = workingChanged || snoozedChanged;
-
-  useLayoutEffect(() => {
-    previous.current = { workingOpen, snoozedOpen: snoozed.expanded };
-  }, [workingOpen, snoozed.expanded]);
+  const changed = useSectionChanges(workingOpen, automaticOpen, snoozed.expanded);
 
   const { entries, natural, dragList, data, rootIds, dataKeys } = useSidebarListData(
     navigation,
     snoozed,
     archive,
-    disclosing,
+    automaticOpen,
+    changed.working || changed.automatic || changed.snoozed,
   );
 
   const { settings } = navigation;
   const order = useSidebarOrder(entries, natural, settings);
   const custom = navigation.sortMode === "custom";
-  const drag = useSidebarDrag(dragList, settings.groupByProject, custom, order, header.offset, header.listTop);
+
+  const { context, gesture, frame, list, content } = useSidebarDrag(
+    dragList,
+    settings.groupByProject,
+    custom,
+    order,
+    header.offset,
+    header.listTop,
+  );
+
   const arrival = useArrivals(dataKeys, loaded);
   const toggleWorking = useCallback(() => setView({ workingThreadsExpanded: !workingOpen }), [setView, workingOpen]);
 
@@ -151,14 +170,13 @@ export function SettingsThreadList({
   );
 
   const listFooter = useMemo(() => <SidebarArchiveFooter archive={archive} header={header} />, [archive, header]);
-  const onContentSizeChange = useCallback((_: number, height: number) => drag.content.set(height), [drag.content]);
+  const onContentSizeChange = useCallback((_: number, height: number) => content.set(height), [content]);
 
   const renderItem = useCallback(
     ({ item }: { item: SidebarListEntry }) => {
-      const workingRow = item.section === "working";
-      const snoozedRow = item.section === "snoozed";
-      const disclosureRow = workingRow || snoozedRow;
-      const toggled = (workingRow && workingChanged) || (snoozedRow && snoozedChanged);
+      const { section } = item;
+      const disclosureRow = section === "working" || section === "automatic" || section === "snoozed";
+      const toggled = disclosureRow && changed[section];
 
       return (
         <Animated.View
@@ -168,7 +186,7 @@ export function SettingsThreadList({
         >
           <SidebarNesting depth={item.depth}>
             <SidebarListEntryView
-              {...{ item, navigation, archive, snoozed, rootIds, projects, workers, empty, workingOpen }}
+              {...{ item, navigation, archive, snoozed, automatic, rootIds, projects, workers, empty, workingOpen }}
               onWorking={toggleWorking}
             />
           </SidebarNesting>
@@ -176,8 +194,8 @@ export function SettingsThreadList({
       );
     },
     [
-      workingChanged,
-      snoozedChanged,
+      changed,
+      automatic,
       arrival,
       rise.exiting,
       navigation,
@@ -193,14 +211,14 @@ export function SettingsThreadList({
   );
 
   return (
-    <SidebarDragContext.Provider value={drag.context}>
+    <SidebarDragContext.Provider value={context}>
       {/* Switching to Bots unmounts the whole list: its rows leave at once instead of fading over the next list. */}
       <LayoutAnimationConfig skipExiting>
         <GestureHandlerRootView style={[styles.fill, { marginBottom: insets.bottom }]}>
-          <GestureDetector gesture={drag.gesture}>
-            <Animated.View ref={drag.frame} style={styles.fill}>
+          <GestureDetector gesture={gesture}>
+            <Animated.View ref={frame} style={styles.fill}>
               <ThreadFlatList
-                ref={drag.list}
+                ref={list}
                 data={data}
                 CellRendererComponent={SidebarOrderCell}
                 keyExtractor={sidebarEntryKey}
@@ -230,6 +248,7 @@ const SidebarListEntryView = memo(function SidebarListEntryView({
   navigation,
   archive,
   snoozed,
+  automatic,
   rootIds,
   projects,
   workers,
@@ -241,6 +260,7 @@ const SidebarListEntryView = memo(function SidebarListEntryView({
   navigation: ReturnType<typeof useSidebarThreads>;
   archive: ReturnType<typeof useArchivedThreads>;
   snoozed: ReturnType<typeof useSnoozedThreads>;
+  automatic: ReturnType<typeof useThreadSection>;
   rootIds: ReadonlySet<string>;
   projects: ui.Project[];
   workers: ui.Worker[];
@@ -270,6 +290,9 @@ const SidebarListEntryView = memo(function SidebarListEntryView({
   if (item.working && item.heading)
     return <SidebarThreadDisclosure working label={item.heading} expanded={workingOpen} onToggle={onWorking} />;
 
+  if (item.automatic && item.heading)
+    return <SidebarThreadDisclosure label={item.heading} expanded={automatic.expanded} onToggle={automatic.toggle} />;
+
   if (item.thread) {
     const sleeping = item.section === "snoozed";
     const children = sleeping ? filtered.snoozedSides : filtered.sides;
@@ -282,7 +305,7 @@ const SidebarListEntryView = memo(function SidebarListEntryView({
         groupedWorktree={item.depth === 2}
         sideThreads={children.get(item.thread.id) ?? EMPTY_SIDES}
         rootIds={sleeping ? undefined : rootIds}
-        showSides={sleeping && snoozed.searching}
+        showSides={(sleeping || item.section === "automatic") && automatic.searching}
         current={current}
         activeThreadId={activeThreadId}
         projects={projects}

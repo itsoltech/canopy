@@ -242,6 +242,7 @@ test(
 
       const [child] = (await api.listThreads({ projectId })).threads.filter((row) => row.title === task.title);
       expect(child?.workerId).toBe(lease!.workerId);
+      expect(child?.startedAutomatically).toBe(true);
       const target = infra.workers.get(lease!.workerId)!;
 
       const first = await eventually(

@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-16, kod źródłowy). Web, Desktop, iOS i Android pozwalają zwinąć wątki uruchomione
+automatycznie w sekcji [Not started by you](#not-started-by-you).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Po szybkim Stop w Claude można przywrócić ostatnią
 wiadomość do edycji także wtedy, gdy poprzednia tura nie zapisała punktu cofnięcia.
 Wymaga to potwierdzenia granicy przez workera. Dostępność zależy od [wydania](release.md).
@@ -553,7 +557,8 @@ w desktop i nie ma połączonych komputerów, wiersz pomija nazwę i ikonę komp
 Inne konfiguracje, także pojedynczy worker serwera, nadal pokazują tę informację.
 
 W webie i na desktopie Settings → Threads → Thread list zawiera sekcje **Sidebar** i **Confirmations**.
-Pierwsza ustawia grupowanie, kolejność projektów oraz widoczność i pozycję sekcji Working na danym urządzeniu.
+Pierwsza ustawia grupowanie, kolejność projektów, widoczność sekcji Today, Working i Not started by you
+oraz pozycję Working na danym urządzeniu.
 Druga określa dla całego konta, czy odpięcie, archiwizacja i usunięcie wątku wymagają potwierdzenia.
 Domyślnie Canopy pyta przed usunięciem.
 
@@ -730,8 +735,8 @@ utworzonego przez użytkownika. Samo zadanie w tle nie przesłania takiego wynik
 
 Po włączeniu „Working section” ustawienie „Working section position” wybiera położenie
 całej sekcji względem pozostałych aktywnych wątków, w tym Pinned i Needs attention.
-„Top” umieszcza ją na początku, a „Bottom” na końcu aktywnej części, przed Snoozed
-i archiwum. Wybór zachowuje kolejność wątków w sekcjach i jest pamiętany po wyłączeniu
+„Top” umieszcza ją na początku, a „Bottom” pod zwykłą listą, przed Not started by you,
+Snoozed i archiwum. Wybór zachowuje kolejność wątków w sekcjach i jest pamiętany po wyłączeniu
 „Working section”.
 
 Nieotwarty wątek ze szkicem (lokalnym lub z innego urządzenia) ma delikatne fioletowe
@@ -824,6 +829,20 @@ Archiwum zachowuje czytelną oś czasu. Zamiast kompozytora pokazuje ikonę, cza
 (użytkownik, agent albo archiwizacja razem z rodzicem), „Unarchive” i odnośnik do rodzica subagenta.
 Przywrócenie płynnie przywraca kompozytor. Starsze archiwum pokazuje tylko znane informacje.
 Gateway odrzuca wiadomości do archiwum.
+
+### Not started by you
+
+Przełącznik **Settings → Threads → Thread list → Sidebar → Not started by you**
+jest domyślnie wyłączony w webie, Desktopie, na iOS i Androidzie. Po włączeniu wątki utworzone przez boty, agentów, harmonogramy
+i automatyzacje trafiają do jednej sekcji pod zwykłą listą i Working. Licznik obejmuje
+pasujące drzewa po zastosowaniu filtrów. Pusta sekcja znika. Początkowo jest zwinięta,
+a urządzenie zapamiętuje jej stan. Wyszukiwanie rozwija wyniki bez zmiany tego wyboru.
+
+Decyduje pochodzenie wątku głównego. Odpowiedź użytkownika w wątku bota ani wiadomość
+bota w wątku użytkownika nie zmieniają przypisania. Przypięte wątki pozostają w Pinned.
+Jeśli wątek lub jego aktywny wątek boczny czeka na decyzję użytkownika, całe drzewo
+wraca na zwykłą listę, a przy grupowaniu projektów do Needs attention. Po odpowiedzi
+wraca do Not started by you. Today, Snoozed i archiwum zachowują własne reguły.
 
 ### Kontynuacja po usunięciu worktree
 

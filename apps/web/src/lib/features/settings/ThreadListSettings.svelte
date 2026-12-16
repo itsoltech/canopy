@@ -124,6 +124,19 @@
         />
       </div>{/snippet}
   </PreferenceRow>
+  <PreferenceRow
+    title="Not started by you"
+    description="Group threads from bots, agents, schedules and automations in a collapsible section."
+    changed={device.view.automaticSection}
+    onreset={() => device.setView({ automaticSection: false })}
+  >
+    {#snippet control()}<Switch
+        name="automaticSection"
+        label="Not started by you"
+        checked={device.view.automaticSection}
+        onchange={(automaticSection) => device.setView({ automaticSection })}
+      />{/snippet}
+  </PreferenceRow>
 </SettingsGroup>
 <SettingsGroup title="Confirmations" description="Account">
   {#each confirmations as preference (preference.key)}

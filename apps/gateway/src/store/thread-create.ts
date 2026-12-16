@@ -19,10 +19,9 @@ import type { ThreadRow, TurnRow } from "./rows.ts";
 import { permissionModeName, permissionModeOf } from "./ui-mappers.ts";
 import type { ThreadStore } from "./threads-store.ts";
 import type { WorktreeStore } from "./worktrees.ts";
-import { automatedPermission } from "./automated-permissions.ts";
+import { automatedPermission, type AutomatedAccess } from "./automated-permissions.ts";
 import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
-import type { AutomatedAccess } from "./automated-permissions.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 import { recordCreatedThread } from "./owner-activity.ts";
 
@@ -426,7 +425,7 @@ export function threadCreation(
           const placement = { id: workspace.project_id, kind: workspace.project_kind };
           const advisor = yield* creationAdvisor(sql, ownerUserId, placement, request.advisor, source);
 
-          const settings = creationSettings(request, access, automated, {
+          const settings = creationSettings(request, access, moved ? undefined : automated, {
             advisor,
             handoff,
             sandboxProfile,
@@ -489,6 +488,7 @@ function creationSettings(
   const { advisor, handoff, sandboxProfile, agentRole } = options;
 
   return JSON.stringify({
+    startedAutomatically: Boolean(automated),
     ...(automated?.browserOnly && { browserOnly: true }),
     ...(automated?.vaultGrantId && { vaultGrantId: automated.vaultGrantId }),
     model: request.model,

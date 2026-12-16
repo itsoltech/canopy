@@ -44,6 +44,22 @@ const SQLITE_THREAD_TASKS = `(SELECT json_object('item', json(m.content), 'later
 
 export const STARTED_BY_BOT = "EXISTS (SELECT 1 FROM bot_started_threads s WHERE s.thread_id = t.id)";
 
+// Older independent starts have origin=user. Check creation records, never later messages or watches.
+function automaticStart(sqlite: boolean) {
+  const marker = sqlite
+    ? "json_extract(t.settings,'$.startedAutomatically')"
+    : "(t.settings->>'startedAutomatically')::boolean";
+
+  return `coalesce(${marker},
+    ${STARTED_BY_BOT}
+    OR (t.creation_request_id LIKE 'agent:%' AND EXISTS (
+      SELECT 1 FROM turns first_turn WHERE first_turn.thread_id=t.id AND first_turn.ordinal=1
+        AND first_turn.trigger IN ('agent_bus','linked_agent')))
+    OR (t.creation_request_id LIKE 'room:%' AND t.memory_audience LIKE 'room:%')
+    ${sqlite ? "OR EXISTS (SELECT 1 FROM automation_threads a WHERE a.thread_id=t.id AND a.owner_user_id=t.owner_user_id)" : ""},
+    false)`;
+}
+
 // An asynchronous question needs the user only once the agent has stopped working.
 export const BLOCKING_THREAD_INTERACTION =
   "i.question_wait IS DISTINCT FROM false OR t.status NOT IN ('running', 'creating')";
@@ -64,6 +80,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
   return `
           SELECT ${metadata ? LIST_COLUMNS + "," + (sqlite ? SQLITE_LIST_SETTINGS : PG_LIST_SETTINGS) : `t.*, ${STARTED_BY_BOT} AS started_by_bot, ${PROJECT_SECRETS_CONFIGURED} AS project_secrets_configured`}, ${sqlite ? "CAST(t.last_seq AS TEXT) AS last_seq, CAST(t.pull_request_revision AS TEXT) AS pull_request_revision, CAST(t.title_revision AS TEXT) AS title_revision," : ""}
                  ${sqlite ? "t.archived_at" : `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`} AS archived_at_key,
+                 ${automaticStart(sqlite)} AS started_automatically,
                  ${composer} AS last_user_turn_choices,
                  (SELECT p.kind FROM projects p WHERE p.id = t.project_id) AS project_kind,
                  EXISTS (SELECT 1 FROM workers w WHERE w.id=t.worker_id AND w.revoked_at IS NULL AND w.archived_at IS NULL
