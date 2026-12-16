@@ -1,5 +1,7 @@
 # Przenoszenie wątku na inny worker
 
+Status (2026-12-16, kod źródłowy). [Zmiana worktree](worktrees.md#zmiana-worktree-przez-agenta) w sesjach ACP działa w obrębie jednego workera. Ograniczenia przenoszenia natywnej sesji między workerami pozostają w mocy. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-13, kod źródłowy). [Odzyskiwanie pracy z puli](worker-pool-recovery.md) używa transferu rodzin wątków do osobnych drzew roboczych i dodatkowo porównuje skróty stanu Git przed usunięciem maszyny.
 
 Status (2026-11-28). Wątek z aktywnym konfigurowalnym profilem ACP wymaga workera, na którym działa program i znajduje się jego rozmowa. Podgląd przeniesienia wskazuje tę zależność również wtedy, gdy profilu używa jeden z wątków bocznych. [Profile ACP](configured-acp.md)
@@ -73,7 +75,7 @@ Podgląd i start odmawiają z powodem, gdy:
   z rodzicem), a jego wątki boczne są w innym folderze,
 - wątek jest zajęty: tura w toku lub w kolejce, pytanie, steer, zadanie w tle, aktywny cel, praca szyny agentów
   albo niedokończone komendy workera — odmowa, nie czekanie,
-- harness to Grok albo Antigravity: nie potrafią wznowić sesji w innym folderze (jak przy `switch_worktree`),
+- harness to Grok albo Antigravity: transfer wymaga przeniesienia natywnej sesji,
 - konfigurowalny agent ACP prowadzi jedną z przenoszonych sesji,
 - historia sesji zawiera sekret projektu (znacznik w dzienniku workera, jak przy wznowieniu): sesja nie opuszcza
   workera; podgląd i eksport odmawiają,

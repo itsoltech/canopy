@@ -2,6 +2,7 @@
 /** Antigravity's ACP protocol, with deterministic model choices and a persisted exchange for restart tests. */
 import { mkdirSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { worktreePrompt } from "../../fixtures/worktree-prompt.ts";
 import { createInterface } from "node:readline";
 import { isNumber, objectOf, objectsOf, parseObject, str, type JsonObject } from "@canopy/domain/json";
 
@@ -50,6 +51,7 @@ let model = models[0]!.value;
 let effort = "low";
 let mode = "default";
 let sessionId = "";
+let cwd = "";
 let mcp: JsonObject | undefined;
 let restored = false;
 let activePrompt: number | undefined;
@@ -124,7 +126,12 @@ async function prompt(id: number, params: JsonObject) {
   if (capture) await Bun.write(capture, JSON.stringify(blocks));
   const text = blocks.find((block) => block.startsWith("Canopy thread instructions:")) ?? blocks.join("\n");
 
-  if (text.includes("Review with approval")) {
+  const report = await worktreePrompt(blocks, mcp, cwd);
+
+  if (report) {
+    say(report);
+    send({ id, result: { stopReason: "end_turn" } });
+  } else if (text.includes("Review with approval")) {
     const busCall = {
       toolCallId: "list-threads",
       name: "mcp_canopy_list_threads",
@@ -218,8 +225,10 @@ for await (const line of createInterface({ input: process.stdin })) {
             protocolVersion: 1,
             agentInfo: { name: "Antigravity ACP Server", version: "1.5.16" },
             agentCapabilities: {
-              loadSession: true,
-              sessionCapabilities: { resume: {}, list: {}, close: {} },
+              ...(!process.argv.includes("--no-restore") && {
+                loadSession: true,
+                sessionCapabilities: { resume: {}, list: {}, close: {} },
+              }),
               promptCapabilities: { image: true, embeddedContext: true },
               mcpCapabilities: { http: true },
               _meta: { antigravity: { systemPrompt: { append: true } } },
@@ -230,6 +239,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       case "session/new":
       case "session/load":
       case "session/resume":
+        cwd = str(params["cwd"]);
         restored = method !== "session/new";
 
         if (!restored && accountStateFile) {

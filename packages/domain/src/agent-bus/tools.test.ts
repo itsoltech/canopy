@@ -177,6 +177,7 @@ describe("decodeAgentBusCall", () => {
   test("switch_worktree accepts one destination, with an optional bounded continuation", () => {
     for (const args of [
       { branch: "feat/über" },
+      { workspace_id: THREAD, branch: "fix/misplaced", continuation: "Finish the fix." },
       { branch: "alternate", continuation: "Implement the other approach here." },
       { path: "/work/space with spaces" },
       { path: "C:\\worktrees\\alternate", continuation: "Run the tests." },
@@ -186,6 +187,7 @@ describe("decodeAgentBusCall", () => {
       expect(Result.isSuccess(result) && result.success).toEqual({ tool: "switch_worktree", args });
     }
 
+    expect(failure("switch_worktree", { workspace_id: THREAD, branch: "alt" })).toContain("continuation");
     expect(failure("switch_worktree", {})).toContain("exactly one");
     expect(failure("switch_worktree", { branch: "alt", path: "/work" })).toContain("exactly one");
     expect(failure("switch_worktree", { continuation: "Continue" })).toContain("exactly one");

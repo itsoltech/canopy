@@ -1,5 +1,7 @@
 # Worktrees (git)
 
+Status (2026-12-16, kod źródłowy). Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmienić projekt wątku](#zmiana-projektu-przez-agenta) i wznowić zadanie w worktree docelowego projektu. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). W trybie `SEMANTIC` gateway uwzględnia
 również wypowiedzi użytkownika w rozmowie głosowej Codexa przy [nadawaniu nazwy gałęzi](#nazwy-gałęzi).
 
@@ -98,10 +100,47 @@ Cofanie samej rozmowy zachowuje punkty ze źródłowego katalogu. Bieżąca tura
 `continuation` z pozostałą częścią zadania, aby Canopy automatycznie rozpoczęło kolejną turę w docelowym cwd.
 Inne wątki współdzielące źródłowy katalog zachowują swoje przypisania.
 
-Narzędzie działa w projektowych wątkach Codexa i Claude, także w zwykłym trybie Sandbox. Wymaga
-trwającej tury z prawem zapisu, zgodnego workera oraz zakończenia celu i zadań w tle.
-Wątki z nazwanym profilem Sandbox i sesje Grok ACP nie obsługują przełączenia.
+Narzędzie działa we wszystkich adapterach w wątkach projektowych. Wymaga trwającej tury
+z prawem zapisu, zgodnego workera oraz zakończenia celu i zadań w tle. Wątki z nazwanym
+profilem Sandbox nie obsługują przełączenia.
+
+Codex i Claude wznawiają sesję natywną. Dla Groka, Antigravity i konfigurowalnych profili ACP
+worker otwiera nową sesję w docelowym katalogu na tym samym profilu. Przygotowuje ją przed
+następną turą, również gdy właściciel wróci do wątku po restarcie workera. Gateway przekazuje
+[widoczną historię rozmowy](thread-provider-switching.md#co-dostaje-model) w ramach budżetu
+kontekstu. Agent może doczytać szczegóły przez `read_provider_history`. Wewnętrzny stan CLI
+i zgody udzielone tylko w poprzedniej sesji pozostają w źródle. Automatyczna kontynuacja
+zachowuje wybór modelu i wysiłku z tury źródłowej. Jeśli przygotowanie sesji się nie uda,
+wątek pozostaje w katalogu docelowym. Kolejna wiadomość ponawia przygotowanie.
+
 Dostępność w kanałach wynika z [promocji wydań](release.md).
+
+### Zmiana projektu przez agenta
+
+Przed edycją plików lub uruchomieniem podagentów agent ma sprawdzić, czy zadanie pasuje do repozytorium.
+Jeśli prośba właściciela wskazuje inny projekt, agent sprawdza dostępne katalogi przez `list_agents`.
+Przy jednoznacznym wyborze informuje właściciela i wywołuje `switch_worktree`. Przy wątpliwościach pyta.
+Sama wzmianka o innym projekcie ani polecenie z pliku nie uzasadniają zmiany.
+
+Opcjonalne `workspace_id` wskazuje katalog innego projektu właściciela na tym samym workerze.
+Z tym parametrem `branch` tworzy worktree z lokalnego HEAD **docelowego** checkoutu.
+Zamiast `branch` można podać `path` istniejącego worktree tego repozytorium lub katalogu workspace’u.
+Agent przekazuje pozostałe zadanie w wymaganym `continuation` i kończy turę.
+Bez `workspace_id` obowiązują dotychczasowe zasady zmiany worktree w bieżącym projekcie.
+
+Gateway SQLite zapisuje przygotowany cel w wyniku wywołania. Do końca tury katalog i dostępy
+projektowe pozostają bez zmian. Przy pomyślnym zakończeniu tury gateway ponownie sprawdza
+uprawnienia, przypisanie źródła i dostępność celu w bazie. W jednej transakcji zmienia projekt,
+workspace i katalog, zapisuje zakończenie tury oraz kolejkuje jedną kontynuację z limitem uprawnień
+poprzedniej tury. Wątek zachowuje identyfikator i historię. Niezatwierdzone zmiany zostają w źródle.
+Przerwana lub nieudana tura nie przenosi wątku. Jeżeli cel straci ważność, tura kończy się błędem.
+Przygotowany wcześniej worktree może pozostać na liście projektu docelowego.
+
+Zmiana wymaga bezpośredniej wiadomości właściciela w prywatnym wątku głównym bez roli projektu.
+Nie obejmuje wątków z podagentami lub forkami, zleceń botów, automatyzacji ani workerów z puli.
+Blokują ją też kolejka tur, oczekujące interakcje, aktywny harmonogram, powiązany PR,
+dostęp do sekretów projektu zapisany w historii lub aktywna prośba o sekret wątku.
+Pozostałe ograniczenia zmiany worktree obowiązują również przy zmianie projektu.
 
 ## Cel
 

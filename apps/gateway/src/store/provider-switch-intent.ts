@@ -8,8 +8,10 @@ import { Invalid } from "./errors.ts";
 import type { ThreadRow, TurnRow } from "./rows.ts";
 import { queuePositions, DISPATCHED, PENDING_PROVIDER_SWITCH, PREPARED_SWITCH } from "./turn-select.ts";
 
-export interface ProviderSwitchIntent {
-  requestDigest: string;
+export type ProviderSwitchIntent = (
+  | { requestDigest: string; worktreeSwitch?: never }
+  | { worktreeSwitch: { permissionMode: string }; requestDigest?: never }
+) & {
   provider: Harness;
   profileId: string;
   sourceProvider: Harness;
@@ -17,7 +19,7 @@ export interface ProviderSwitchIntent {
   sourceBindingId: string;
   sourceSessionId: string;
   continueTurnId: string;
-}
+};
 
 export const sameSource = (thread: ThreadRow, intent: ProviderSwitchIntent) =>
   thread.provider === intent.sourceProvider &&

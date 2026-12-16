@@ -1,5 +1,7 @@
 # Profile agentów ACP
 
+Status (2026-12-16, kod źródłowy). Przy [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) worker otwiera nową sesję ACP w katalogu docelowym. Pierwsza tura dostaje historię z Canopy. Pozwala to zmienić katalog także w CLI wymagającym stałego `cwd` dla danego ID sesji. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-07, kod źródłowy). Sonda katalogu przekazuje znacznik
 `supports_steer` na podstawie wynegocjowanych możliwości (`ACP v2` lub `_meta.steering.supported`
 w ACP v1). Kompozytor i kolejka oferują steer wyłącznie dla instancji, które
