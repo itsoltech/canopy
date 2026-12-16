@@ -14,24 +14,27 @@ export function ownerDesktopPermission(toolName: string) {
 }
 
 /** Store a fresh grant per opt-in. The general Desktop switch clears it on every change. */
-export function saveLockedUse(
+export function saveDesktopGrant(
   owner: string,
   workerId: string,
   instance: string,
   epoch: string | null,
+  kind: "locked" | "physical",
   enabled: boolean,
 ) {
   return SqlClient.SqlClient.use((sql) => {
-    const grant = enabled ? crypto.randomUUID() : "";
+    const patch = JSON.stringify(
+      kind === "locked" ? { lockedUseGrant: enabled ? crypto.randomUUID() : "" } : { desktopPhysicalInput: enabled },
+    );
 
     const capabilities = isSqlite(sql)
-      ? sql`json_set(capabilities,'$.lockedUseGrant',${grant})`
-      : sql`capabilities || jsonb_build_object('lockedUseGrant', ${grant}::text)`;
+      ? sql`json_patch(capabilities,json(${patch}))`
+      : sql`capabilities || ${patch}::jsonb`;
 
     // A disconnected owner can always revoke. Enabling requires the same live registration.
     return sql`UPDATE workers SET capabilities=${capabilities}
       WHERE id=${workerId} AND owner_user_id=${owner} AND archived_at IS NULL AND revoked_at IS NULL
-      AND os='darwin' AND CAST(capabilities->'lockedUseSupported' AS TEXT)='true'
+      ${kind === "locked" ? sql`AND os='darwin' AND CAST(capabilities->'lockedUseSupported' AS TEXT)='true'` : sql``}
       ${
         enabled
           ? sql`AND ${toolEnabled(sql, sql`capabilities`, String(AgentTool.DESKTOP))}

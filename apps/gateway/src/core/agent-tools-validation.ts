@@ -48,6 +48,28 @@ export function validateAgentTool(tool: AgentTool): void {
   if (!AGENT_TOOLS.has(tool)) throw new ConnectError("unknown automation tool", Code.InvalidArgument);
 }
 
+export function desktopGrantChange(request: ui.SetAgentToolEnabledRequest) {
+  const enabled = request.allowPhysicalInput ?? request.allowLockedUse;
+
+  if (enabled === undefined) return;
+  const kind = request.allowPhysicalInput !== undefined ? "physical" : "locked";
+
+  if (
+    request.tool !== AgentTool.DESKTOP ||
+    request.deviceSharing ||
+    request.expectedRevision !== undefined ||
+    (kind === "physical" && request.allowLockedUse !== undefined)
+  )
+    throw new ConnectError(
+      kind === "locked"
+        ? "Choose only the locked use setting for Agent Desktop."
+        : "Choose only the physical input setting for Agent Desktop.",
+      Code.InvalidArgument,
+    );
+
+  return { kind, enabled } as const;
+}
+
 export function validateAgentToolInstall(request: ui.InstallAgentToolRequest) {
   validateAgentTool(request.tool);
 

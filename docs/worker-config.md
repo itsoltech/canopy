@@ -1,5 +1,9 @@
 # Konfiguracja workerów
 
+Status (2026-12-16, kod źródłowy). [Fizyczne sterowanie w Agent Desktop](automation-tools.md#grant-workera-i-uprawnienia-tury)
+wymaga osobnej zgody na każdym workerze.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W izolowanym wątku przeglądarkowym bota worker może [ponownie zalogować się przez sejf](#odzyskiwanie-logowania-w-agent-browser) do tej samej witryny po utracie Chrome, restarcie workera lub wygaśnięciu sesji witryny. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Dla [workerów z pul korzystających z Tailscale](worker-pools.md#tailscale-dla-pul) rejestracja z opcją `enroll --fixed-route` zapisuje `fixed_route: true` w prywatnej konfiguracji workera. Worker pomija `network_route_migration` i zachowuje połączenie TLS przez lokalny port przekazujący ruch do gatewaya również po restarcie. Dostępność w kanałach zależy od [wydania](release.md).
@@ -63,7 +67,7 @@ Aktualizacja (2026-11-17): zarządzanie narzędziami automatyzacji jest w osobne
 zakładce Settings → Agent tools, z grantami per worker, zbiorczym stanem mieszanym
 i automatycznym startem potrzebnej instalacji przy włączaniu dostępu.
 Wspólne ustawienia użytkownika określają początkowy viewport i wygląd Browsera,
-domyślną aplikację i zgodę na fizyczne sterowanie Desktop oraz platformę, start
+domyślną aplikację Desktop oraz platformę, start
 emulatorów i oczekiwanie Device.
 Polityka konfiguracji użytkownika Claude i oddzielny
 wybór katalogów logowania, konfiguracji, sesji oraz prywatnych plików platformy

@@ -1,4 +1,4 @@
-import { saveLockedUse } from "../store/desktop-consent.ts";
+import { saveDesktopGrant } from "../store/desktop-consent.ts";
 import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -25,6 +25,7 @@ import {
   AGENT_WORKER_ID as UUID,
   agentToolWorkerId as workerId,
   validateAgentTool as validateTool,
+  desktopGrantChange,
   validateAgentToolInstall,
   agentToolUpgradeOnly,
   validateAgentToolOperation as validateOperation,
@@ -34,12 +35,9 @@ import { DeviceInventories, withoutDeviceInventory } from "../device-inventories
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
 import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
-import { agentToolRows, agentToolView, type AgentToolRow } from "./agent-tool-rows.ts";
+import { agentToolRows, agentToolView, deviceAvailable, turnToolAccess, type AgentToolRow } from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
-
-const deviceAvailable = (info: AgentToolsReport["tools"][number] | undefined) =>
-  Boolean(info && agentToolVersionMatches(info) && info.install?.state !== "running");
 
 export interface AgentToolsOptions {
   readonly run: <A, E>(effect: Effect.Effect<A, E, StoreDatabase>) => Promise<A>;
@@ -152,21 +150,14 @@ export class AgentTools {
     }
   }
 
-  /** Device MCP can acquire a target before doctor is ready; every tool needs the owner's grant. */
-  async readyTools(id: string): Promise<AgentTool[]> {
-    if (!UUID.test(id) || !this.#supported(id)) return [];
-    const row = (await this.#rows([id])).get(id);
+  async turnAccess(id: string) {
+    if (!UUID.test(id) || !this.#supported(id)) return turnToolAccess();
 
-    return (
-      row?.report?.tools.flatMap((tool) =>
-        TOOLS.has(tool.tool) &&
-        row.enabled[String(tool.tool)] &&
-        tool.installed &&
-        (tool.tool === AgentTool.DEVICE ? deviceAvailable(tool) : tool.ready)
-          ? [tool.tool]
-          : [],
-      ) ?? []
-    );
+    return turnToolAccess((await this.#rows([id])).get(id));
+  }
+
+  async readyTools(id: string): Promise<AgentTool[]> {
+    return (await this.turnAccess(id)).tools;
   }
 
   async authorize(id: string, tool: AgentTool): Promise<void> {
@@ -250,18 +241,19 @@ export class AgentTools {
     const row = await this.#owned(workerId(request.workerId));
     validateTool(request.tool);
 
-    if (request.allowLockedUse !== undefined) {
-      if (request.tool !== AgentTool.DESKTOP || request.deviceSharing || request.expectedRevision !== undefined)
-        throw new ConnectError("Choose only the locked use setting for Agent Desktop.", Code.InvalidArgument);
+    const grant = desktopGrantChange(request);
 
-      if (request.allowLockedUse) this.#connection(row.id);
+    if (grant) {
+      const { enabled, kind } = grant;
+
+      if (enabled) this.#connection(row.id);
       const { userId, instanceId } = this.#options;
-      const updated = await this.#run(saveLockedUse(userId, row.id, instanceId, row.epoch, request.allowLockedUse));
+      const updated = await this.#run(saveDesktopGrant(userId, row.id, instanceId, row.epoch, kind, enabled));
 
       if (!updated.length)
-        throw new ConnectError("Check Agent Desktop access on this Mac and try again.", Code.FailedPrecondition);
+        throw new ConnectError("Check Agent Desktop access on this worker and try again.", Code.FailedPrecondition);
 
-      if (!request.allowLockedUse) this.#options.desktopRevoked(row.id, true);
+      if (kind === "locked" && !enabled) this.#options.desktopRevoked(row.id, true);
       await this.#options.changed(row.id);
 
       return create(ui.WorkerOperationResponseSchema);

@@ -30,7 +30,7 @@ message BrowserSessionDefaults {
 
 message DesktopSessionDefaults {
   string app = 1;
-  // Owner opt-in for headed Agent Desktop MCP in subsequent turns.
+  // Effective grant for the target worker. Ignored in account settings.
   bool allow_physical_input = 2;
 }
 

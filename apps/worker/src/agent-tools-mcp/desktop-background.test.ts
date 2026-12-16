@@ -50,7 +50,12 @@ async function fixture(headed = false) {
 
   const cursors = new DesktopCursors(new DesktopPointerPresentation(dir), () => state.session);
   const lifecycle = new AgentToolLifecycle();
-  const spec = create(ThreadSpecSchema, { threadId: "thread", localMcpTools: [AgentTool.DESKTOP] });
+
+  const spec = create(ThreadSpecSchema, {
+    threadId: "thread",
+    localMcpTools: [AgentTool.DESKTOP],
+    agentToolDefaults: { desktop: { allowPhysicalInput: headed } },
+  });
 
   const bridge = automationMcp(
     {
@@ -67,7 +72,11 @@ async function fixture(headed = false) {
             ...(headed ? ["--headed"] : []),
             "mcp",
           ],
-          scope: { tool: AgentTool.DESKTOP, session: spec.threadId },
+          scope: {
+            tool: AgentTool.DESKTOP,
+            session: spec.threadId,
+            ...(spec.agentToolDefaults && { defaults: spec.agentToolDefaults }),
+          },
           configure: () => {
             const config = cursors.configure(spec.threadId, { HOME: dir }, headed, lifecycle);
 
@@ -115,6 +124,7 @@ async function fixture(headed = false) {
   reply("snapshot", observed);
   reply("click", {});
   reply("set-value", {});
+  reply("get", {});
   const refs = join(dir, ".agent-desktop", "sessions", spec.threadId, "snapshots", "snap01");
   mkdirSync(refs, { recursive: true, mode: 0o700 });
 
@@ -143,6 +153,7 @@ async function fixture(headed = false) {
 
   return {
     client,
+    dir,
     calls,
     inputs: () =>
       calls.map((call) => {
@@ -169,6 +180,124 @@ async function fixture(headed = false) {
     },
   };
 }
+
+const menuDenied = {
+  ok: false,
+  command: "click",
+  error: {
+    code: "POLICY_DENIED",
+    details: { check: "foreground", effect: "focus_steal", foreground_effect: true, kind: "shows_menu" },
+    disposition: { delivery: "not_delivered", retry: "safe" },
+    recovery: {
+      retryable: true,
+      requires_fresh_snapshot: false,
+      strategy: "request_explicit_policy_then_retry_original",
+    },
+  },
+};
+
+test("a Mac can open a menu in the foreground once and starts the next click in the background", async () => {
+  const f = await fixture(true);
+  const action = { name: "desktop_click", arguments: { ref_id } };
+  const delivered = { ok: true, command: "click", data: { disposition: { delivery: "delivered_unverified" } } };
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = "allowed";
+    f.reference(window_id, "combobox");
+    writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(menuDenied));
+    writeFileSync(join(f.dir, "desktop_click.headed.json"), JSON.stringify(delivered));
+    expect(await f.client.callTool(action)).toMatchObject({ isError: false, structuredContent: delivered });
+
+    expect(await f.client.callTool({ name: "desktop_snapshot", arguments: { window_id } })).toMatchObject({
+      structuredContent: { data: observed },
+    });
+    f.reply("click", { disposition: { delivery: "delivered_verified" } });
+    expect(await f.client.callTool(action)).toMatchObject({
+      structuredContent: { data: { disposition: { delivery: "delivered_verified" } } },
+    });
+    expect(f.events().filter((event) => ["desktop_click", "desktop_snapshot"].includes(event.name))).toEqual([
+      { name: "desktop_click", args: { ref_id }, headed: false },
+      { name: "desktop_click", args: { ref_id }, headed: true },
+      { name: "desktop_snapshot", args: { window_id }, headed: false },
+      { name: "desktop_click", args: { ref_id }, headed: false },
+    ]);
+    expect(f.calls.map((call) => parseObject(call.argumentsJson)["name"])).toEqual([
+      "desktop_click",
+      "desktop_snapshot",
+      "desktop_click",
+    ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("Mac foreground fallback requires safe non-delivery and a live, unlocked turn at dispatch", async () => {
+  const f = await fixture(true);
+  const action = { name: "desktop_click", arguments: { ref_id } };
+
+  try {
+    f.state.session = "on_console";
+    const { error } = menuDenied;
+
+    const cases = [
+      { ...error, disposition: { delivery: "delivery_uncertain", retry: "unsafe" } },
+      { ...error, disposition: { delivery: "not_delivered", retry: "unsafe" } },
+      { ...error, details: { effect: "clipboard_write" } },
+      { ...error, recovery: { ...error.recovery, requires_fresh_snapshot: true } },
+    ];
+
+    for (const refusal of cases) {
+      writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify({ ...menuDenied, error: refusal }));
+      expect(await f.client.callTool(action)).toMatchObject({ isError: true, structuredContent: { error: refusal } });
+    }
+
+    writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(menuDenied));
+
+    for (const change of [{ linked: false }, { session: "locked" }, { turn: "replacement" }]) {
+      f.state.session = "on_console";
+      f.state.linked = true;
+      let attempts = 0;
+      f.state.onPrepare = (name) => {
+        if (name === "desktop_click" && ++attempts === 2) Object.assign(f.state, change);
+      };
+
+      expect(await f.client.callTool(action)).toMatchObject({ isError: true, structuredContent: menuDenied });
+      expect(attempts).toBe(2);
+    }
+
+    const clicks = f.events().filter((event) => event.name === action.name);
+    expect(clicks).toHaveLength(cases.length + 3);
+    expect(clicks.some((event) => event.headed)).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a menu denial cannot switch on physical input or escalate desktop_background", async () => {
+  for (const headed of [false, true]) {
+    const f = await fixture(headed);
+
+    try {
+      writeFileSync(join(f.dir, "desktop_click.json"), JSON.stringify(menuDenied));
+      f.state.session = "on_console";
+      f.state.reply = unlockedApproval;
+
+      if (headed) await f.run(snapshot);
+
+      const result = headed
+        ? await f.run(click)
+        : await f.client.callTool({ name: "desktop_click", arguments: { ref_id } });
+
+      expect(result).toMatchObject({ isError: true, structuredContent: menuDenied });
+      expect(f.events().filter((event) => event.name === "desktop_click")).toEqual([
+        { name: "desktop_click", args: { ref_id }, headed: false },
+      ]);
+    } finally {
+      await f.close();
+    }
+  }
+});
 
 test("a locked Mac uses only the approved app and headless Accessibility even in a physical-input thread", async () => {
   const f = await fixture(true);

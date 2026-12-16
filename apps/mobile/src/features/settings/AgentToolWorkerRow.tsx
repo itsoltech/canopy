@@ -11,7 +11,7 @@ import { SettingsRow, SettingToggle } from "./SettingsGroup";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { AgentDeviceSharing } from "./AgentDeviceSharing";
 
-export type AgentToolAccess = Pick<ui.SetAgentToolEnabledRequest, "enabled" | "allowLockedUse">;
+export type AgentToolAccess = Pick<ui.SetAgentToolEnabledRequest, "enabled" | "allowLockedUse" | "allowPhysicalInput">;
 
 function installStatus(item: ui.WorkerAgentTool | undefined) {
   const info = item?.tool;
@@ -54,6 +54,7 @@ export function AgentToolWorkerRow({
   const failed = !info?.ready && info?.install?.state === "failed";
   const details = [info?.detail, info?.path, ...(item?.log ?? []), info?.install?.error].filter(Boolean).join("\n");
   const disabled = busy || !item || !!readOnly;
+  const desktopDisabled = disabled || connection !== "live" || !item?.enabled;
 
   const target = info && item?.action === "update" ? agentToolUpdate(info, item.latest) : "";
 
@@ -103,12 +104,21 @@ export function AgentToolWorkerRow({
           onPress={() => onInstall(target)}
         />
       ) : null}
+      {tool === AgentTool.DESKTOP && item?.allowPhysicalInput !== undefined && (
+        <SettingToggle
+          title="Allow physical input"
+          description="In later turns, Agent Desktop can move the pointer, change window focus and send keystrokes on this worker."
+          value={item.allowPhysicalInput}
+          disabled={desktopDisabled || (!worker.online && !item.allowPhysicalInput)}
+          onChange={(allowPhysicalInput) => onAccessChange({ enabled: item.enabled, allowPhysicalInput })}
+        />
+      )}
       {tool === AgentTool.DESKTOP && item?.allowLockedUse !== undefined && (
         <SettingToggle
           title="Allow use while locked"
           description="Agents can use supported apps you leave open on this Mac."
           value={item.allowLockedUse}
-          disabled={disabled || connection !== "live" || !item.enabled || (!worker.online && !item.allowLockedUse)}
+          disabled={desktopDisabled || (!worker.online && !item.allowLockedUse)}
           onChange={(allowLockedUse) => onAccessChange({ enabled: item.enabled, allowLockedUse })}
         />
       )}

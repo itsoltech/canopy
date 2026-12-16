@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
+jest osobną zgodą workera w UI API. WorkerLink nadal przenosi wynik w `ThreadSpec`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). `VaultGrant.browser_worker_id` (7) wskazuje workera upoważnionego do logowania lub wypełnienia formularza. Pusta wartość oznacza brak takiej zgody. `lease_vault_login` wymaga `browser_only_v3` i `project_logins_v1`. Autoryzacja wiąże aktywne wywołanie, turę, połączenie i konkretny wpis. `ThreadSecretDelivery.memory_only` pozostaje włączone. Flaga `login` odróżnia login od pól profilu. `GetPersonalVaultRequest.activity_cursor` pobiera kolejną stronę `PersonalVault.activity` wskazaną przez `next_activity_cursor`. Historia zawiera do 40 zdarzeń właściciela na stronę.
 
 Status (2026-12-15, kod źródłowy). Opcjonalne pole `WorkerLinkDiagnostics.host_resources` przenosi [bieżące pomiary komputera workera](diagnostics.md#zasoby-komputera-workera) przy wynegocjowanym `worker_diagnostics_v1`. Starszy odbiorca pomija pole. Identyfikatory serii i wersja `WORKER_LINK_PROTOCOL` pozostają bez zmian.
@@ -496,8 +500,17 @@ Desktop i Device. Brak sekcji lub wartości oznacza dotychczasowe domyślne zach
 opcjonalne `allow_boot=false` zachowuje jawne wyłączenie. Starsze workery ignorują
 nowe pola, a `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Worker zachowuje istniejącą
 sesję Browser, stosuje aplikację Desktop tylko jako brakujący cel i nie uruchamia
-urządzeń przy biernym Preview. `DesktopSessionDefaults.allow_physical_input` (2)
-zezwala na uruchomienie Desktop MCP w trybie fizycznym od kolejnej tury.
+urządzeń przy biernym Preview.
+
+Dla Agent Desktop gateway zwraca opcjonalne `WorkerAgentTool.allow_physical_input` (11).
+Pole `SetAgentToolEnabledRequest.allow_physical_input` (7), także `false`, zmienia
+wyłącznie zgodę wskazanego workera. Nie można go łączyć z `allow_locked_use`
+ani ustawieniami udostępniania urządzeń. Nadanie zgody wymaga aktywnego połączenia
+i włączonego Agent Desktop. Wyłączenie narzędzia usuwa zgodę. Gateway pomija
+dawną wartość konta przy odczycie, zapisie i synchronizacji.
+Przy tworzeniu wątku i rozpoczęciu tury gateway ustawia
+`DesktopSessionDefaults.allow_physical_input` (2) w `ThreadSpec` wyłącznie
+dla workera z tą zgodą i dostępnym Agent Desktop. Nie zmienia uprawnień trwającej tury.
 Szczegóły: [automation-tools.md](automation-tools.md#domyślne-ustawienia-sesji).
 
 ## Status zmian i pull wątku

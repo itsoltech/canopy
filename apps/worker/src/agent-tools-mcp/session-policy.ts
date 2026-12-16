@@ -12,6 +12,8 @@ export type LoginLease = { ok: true; requestId: string; turnId: string } | { ok:
 
 /** What a managed tool may ask of its thread's current turn. */
 export interface AutomationContext {
+  /** The original Desktop action is still admitted on this turn and connection. */
+  desktopLive?: () => boolean;
   /** Bound to one explicitly approved Mac app call, turn and WorkerLink. */
   background?: BackgroundGrant;
   /** Lease a project login for one website. The value then reaches only this worker's memory. */

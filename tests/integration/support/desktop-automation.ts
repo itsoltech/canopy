@@ -1,9 +1,9 @@
 import { expect } from "bun:test";
 import { AgentTool } from "@canopy/contracts";
 import { SqlClient } from "effect/sql";
-import { eventually, type TestGateway } from "./gateway.ts";
+import { eventually, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 
-export async function enableDesktop(gw: TestGateway) {
+export async function enableDesktop(gw: ScriptedTestGateway) {
   gw.worker.link.send({
     case: "agentToolsReport",
     value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, version: "1.3.1" }] },

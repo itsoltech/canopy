@@ -19,7 +19,12 @@
   let result = $state("");
   let error = $state("");
   const dirty = $derived(!equals(AgentToolSessionDefaultsSchema, draft, baseline));
-  const empty = $derived(equals(AgentToolSessionDefaultsSchema, draft, sessionDefaults(undefined, tool)));
+
+  const empty = $derived(
+    draft.desktop
+      ? !draft.desktop.app
+      : equals(AgentToolSessionDefaultsSchema, draft, sessionDefaults(undefined, tool)),
+  );
 
   $effect(() => {
     const next = saved;
@@ -39,7 +44,8 @@
   });
 
   function reset() {
-    draft = sessionDefaults(undefined, tool);
+    if (draft.desktop) draft.desktop.app = "";
+    else draft = sessionDefaults(undefined, tool);
     error = "";
     result = "";
   }

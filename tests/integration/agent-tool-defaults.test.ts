@@ -1,5 +1,10 @@
 /** Owner defaults persist independently of workers and reach actual WorkerLink commands. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { tempDir } from "@canopy/testing";
+import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { enableDesktop } from "./support/desktop-automation.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AgentTool, AgentToolSessionDefaultsSchema, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
@@ -10,7 +15,7 @@ import { eventually, startTestGateway, type TestGateway } from "./support/gatewa
 
 const defaults = create(AgentToolSessionDefaultsSchema, {
   browser: { viewportWidth: 1440, viewportHeight: 900, colorScheme: "dark", showWindow: true },
-  desktop: { app: "Canopy", allowPhysicalInput: true },
+  desktop: { app: "Canopy" },
   device: { platform: "ios", allowBoot: false, acquireTimeoutSeconds: 120 },
 });
 
@@ -130,7 +135,7 @@ describe.skipIf(!dockerAvailable)("account agent-tool session defaults", () => {
 
     const changed = await save({
       browser: { colorScheme: "light" },
-      desktop: { allowPhysicalInput: false },
+      desktop: { app: "Editor" },
       device: { allowBoot: true },
     });
 
@@ -206,3 +211,106 @@ describe.skipIf(!dockerAvailable)("account agent-tool session defaults", () => {
     }
   });
 });
+
+test("physical input stays with one worker across restart and is removed from the next turn on revocation", async () => {
+  const file = join(tempDir("canopy-desktop-grants-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  const worker = { hello: { capabilities: ["agent_tools_v1"] } };
+  const initial = await openScriptedSqliteTestGateway(file, key, { worker });
+  const tool = AgentTool.DESKTOP;
+  const target = { workerId: initial.workerId, tool, enabled: true };
+  const grant = { ...target, allowPhysicalInput: true };
+
+  try {
+    expect(await code(initial.api.setAgentToolEnabled(grant))).toBe(Code.FailedPrecondition);
+    await enableDesktop(initial);
+    expect(await code(initial.api.setAgentToolEnabled({ ...grant, tool: AgentTool.BROWSER }))).toBe(
+      Code.InvalidArgument,
+    );
+    expect(await code(initial.api.setAgentToolEnabled({ ...grant, allowLockedUse: false }))).toBe(Code.InvalidArgument);
+    await initial.api.setAgentToolEnabled(grant);
+  } finally {
+    await initial.close();
+  }
+
+  const gw = await openScriptedSqliteTestGateway(file, key, { worker }, initial);
+
+  try {
+    const other = await gw.addWorker("Other desktop");
+    const second = await gw.connect(other.workerId, other.credential, undefined, worker);
+    await enableDesktop({ ...gw, workerId: other.workerId, worker: second });
+
+    const status = async (id: string) =>
+      (await gw.api.getOverview({})).workers
+        .find((entry) => entry.id === id)
+        ?.agentTools.find((entry) => entry.tool?.tool === tool);
+
+    expect(await status(gw.workerId)).toMatchObject({ enabled: true, allowPhysicalInput: true });
+    expect(await status(other.workerId)).toMatchObject({ enabled: true, allowPhysicalInput: false });
+
+    // An older client can still send the retired account field.
+    const saved = await gw.api.updateUserSettings({
+      expectedVersion: (await gw.api.getSettings({})).user!.version,
+      agentToolDefaults: { desktop: { app: "Editor", allowPhysicalInput: true } },
+    });
+
+    expect(saved.settings?.agentToolDefaults?.desktop).toMatchObject({ app: "Editor", allowPhysicalInput: false });
+
+    const projectId = (await gw.api.createProject({ name: "Desktop access" })).project!.id;
+
+    const start = async (workerId: string, host: typeof second, allowed: boolean) => {
+      const workspaceId = (await gw.api.createWorkspace({ projectId, workerId, rootPath: "/repo/access" })).workspace!
+        .id;
+
+      const threadId = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!.id;
+      await host.createdThread(threadId);
+
+      const command = host.commands.find(
+        (item) => item.case === "createThread" && item.value.thread?.threadId === threadId,
+      );
+
+      expect(command?.case === "createThread" && command.value.thread).toMatchObject({
+        localMcpTools: [tool],
+        agentToolDefaults: { desktop: { app: "Editor", allowPhysicalInput: allowed } },
+      });
+
+      return threadId;
+    };
+
+    const threadId = await start(gw.workerId, gw.worker, true);
+    await start(other.workerId, second, false);
+    await gw.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: false });
+
+    const turnId = (await gw.api.sendMessage({ threadId, text: "Inspect", clientRequestId: crypto.randomUUID() })).turn!
+      .id;
+
+    const command = await eventually(
+      async () => gw.worker.commands.find((item) => item.case === "startTurn" && item.value.turnId === turnId),
+      Boolean,
+    );
+
+    expect(command?.case === "startTurn" && command.value.thread).toMatchObject({
+      localMcpTools: [tool],
+      agentToolDefaults: { desktop: { app: "Editor", allowPhysicalInput: false } },
+    });
+
+    await gw.api.setAgentToolEnabled(grant);
+    await gw.api.setAgentToolEnabled({ ...target, enabled: false });
+    await gw.api.setAgentToolEnabled(target);
+    expect(await status(gw.workerId)).toMatchObject({ enabled: true, allowPhysicalInput: false });
+    await gw.api.setAgentToolEnabled({ ...grant, workerId: other.workerId });
+    second.link.close();
+    await second.link.closed;
+    expect(
+      await eventually(
+        async () => (await gw.api.getOverview({})).workers.find((w) => w.id === other.workerId)?.online,
+        (online) => online === false,
+      ),
+    ).toBe(false);
+    await gw.api.setAgentToolEnabled({ ...target, workerId: other.workerId, allowPhysicalInput: false });
+    expect(await status(other.workerId)).toMatchObject({ enabled: true, allowPhysicalInput: false });
+    expect(await code(gw.api.setAgentToolEnabled({ ...grant, workerId: other.workerId }))).toBe(Code.Unavailable);
+  } finally {
+    await gw.close();
+  }
+}, 30_000);

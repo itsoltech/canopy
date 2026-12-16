@@ -1,3 +1,21 @@
+<script module lang="ts">
+  const desktopPermissions = [
+    {
+      field: "allowPhysicalInput",
+      id: "physical-input",
+      title: "Allow physical input",
+      description:
+        "In later turns, Agent Desktop can move the pointer, change window focus and send keystrokes on this worker.",
+    },
+    {
+      field: "allowLockedUse",
+      id: "locked-use",
+      title: "Allow use while locked",
+      description: "Agents can use supported apps you leave open on this Mac.",
+    },
+  ] as const;
+</script>
+
 <script lang="ts">
   import { agentToolUpdate } from "@canopy/domain/release/agent-tools";
   import { AgentTool } from "@canopy/contracts";
@@ -58,12 +76,13 @@
   );
 
   let access = $state(false);
-  let lockedUse = $state(false);
+  const permissions = $state({ allowPhysicalInput: false, allowLockedUse: false });
 
   $effect(() => {
     if (actions.pending[key]) return;
     access = item?.enabled ?? false;
-    lockedUse = item?.allowLockedUse ?? false;
+
+    for (const { field } of desktopPermissions) permissions[field] = item?.[field] ?? false;
   });
 </script>
 
@@ -119,27 +138,31 @@
     >
       {info.detail || "Check tool details to finish setup."}
     </p>{/if}
-  {#if tool === AgentTool.DESKTOP && item?.allowLockedUse !== undefined}
+  {#if tool === AgentTool.DESKTOP && item}
     {@const desktop = item}
-    <SettingsRow
-      title="Allow use while locked"
-      description="Agents can use supported apps you leave open on this Mac."
-      class="max-sm:flex-row max-sm:items-center [&_.settings-row-copy>div>p]:whitespace-normal"
-      flush
-    >
-      {#snippet control()}
-        <Switch
-          name={`agent-tool-locked-use-${key}`}
-          label={`Allow use while locked on ${entry.worker.name}`}
-          bind:checked={lockedUse}
-          disabled={disabled ||
-            overview.connection !== "live" ||
-            !desktop.enabled ||
-            (!entry.worker.online && !desktop.allowLockedUse)}
-          onchange={(value) => void actions.setLockedUse(entry.worker.id, desktop, value)}
-        />
-      {/snippet}
-    </SettingsRow>
+    {#each desktopPermissions as { field, id, title, description } (field)}
+      {#if desktop[field] !== undefined}
+        <SettingsRow
+          {title}
+          {description}
+          class="max-sm:flex-row max-sm:items-center [&_.settings-row-copy>div>p]:whitespace-normal"
+          flush
+        >
+          {#snippet control()}
+            <Switch
+              name={`agent-tool-${id}-${key}`}
+              label={`${title} on ${entry.worker.name}`}
+              bind:checked={permissions[field]}
+              disabled={disabled ||
+                overview.connection !== "live" ||
+                !desktop.enabled ||
+                (!entry.worker.online && !desktop[field])}
+              onchange={(value) => void actions.setDesktopPermission(entry.worker.id, desktop, field, value)}
+            />
+          {/snippet}
+        </SettingsRow>
+      {/if}
+    {/each}
   {/if}
   {#if tool === AgentTool.DEVICE && item}
     <DeviceSharing {entry} {item} {actions} busy={busy || Boolean(actions.pending[key])} />

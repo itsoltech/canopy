@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-16, kod źródłowy). W **Worker access → Agent Desktop** można włączyć
+[Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury) dla wybranego workera.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). W ustawieniach Agent Browser na telefonie
 można włączyć **Show Chrome window** dla nowych sesji na pulpicie workera.
 [Tryby przeglądarki](automation-tools.md#domyślne-ustawienia-sesji) · [Wydania](release.md)
@@ -3736,9 +3740,11 @@ i workerach. Powiadomienia systemowe i alerty w aplikacji konfiguruje się
 dla tego telefonu w Notifications (`/settings/notifications`) z uwzględnieniem uprawnień systemowych
 i obsługi relaya przez gateway.
 Settings → Agent tools pokazuje gotowość narzędzi Browser, Desktop i Device,
-logi instalacji i dostęp poszczególnych workerów. Rozwinięta karta pozwala zapisać
-wartości początkowe nowych sesji i jawnie zezwolić Agent Desktop na fizyczne sterowanie
-w kolejnych turach. Zakres i zasady opisuje [Agent tools](automation-tools.md).
+logi instalacji i dostęp poszczególnych workerów. **Session defaults** określa
+m.in. domyślną aplikację. W **Worker access → Agent Desktop** każdy worker
+ma osobny przełącznik **Allow physical input**, jeśli obsługuje go gateway.
+Włączenie wymaga dostępu do Agent Desktop i połączenia z workerem. Cofnięcie
+zgody działa też offline. Zmiana obowiązuje od następnej tury.
 Wiersz obsługiwanego Maca w karcie **Agent Desktop** zawiera osobny,
 domyślnie wyłączony przełącznik **Allow use while locked**. Włączenie wymaga
 połączenia z Makiem i dostępu do Agent Desktop. Wyłączyć go można również

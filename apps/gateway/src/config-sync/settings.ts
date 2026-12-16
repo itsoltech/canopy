@@ -83,7 +83,6 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
       "agentToolDefaults.browser.colorScheme": "",
       "agentToolDefaults.browser.showWindow": false,
       "agentToolDefaults.desktop.app": "",
-      "agentToolDefaults.desktop.allowPhysicalInput": false,
       "agentToolDefaults.device.platform": "",
       "agentToolDefaults.device.allowBoot": null,
       "agentToolDefaults.device.acquireTimeoutSeconds": null,
@@ -105,6 +104,7 @@ export function settingsValues(stored: SettingsJson, self: string, nodes: readon
     Object.assign(result, flatten(json, section));
   }
 
+  delete result["agentToolDefaults.desktop.allowPhysicalInput"];
   const advisorScope = result[ADVISOR_SCOPE];
 
   if (advisorScope != null) result[ADVISOR_SCOPE] = mapAdvisorScope(advisorScope, (id) => qualifyId(id, self));

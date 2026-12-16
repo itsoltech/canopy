@@ -129,21 +129,17 @@ export function automationMcp(
     };
   }
 
-  const background = new Map<string, BackgroundGrant>();
+  const desktop = new Map<string, { desktopLive: () => boolean } | { background: BackgroundGrant }>();
 
   return createLocalAutomationMcp({
     servers,
     ...(spec.remoteDeviceTools && { routedDevice: routedDeviceMcp(options.callTool, spec, turnId) }),
     ...(toolsListed && { toolsListed }),
     env: servers.length ? toolEnvironment(process.env) : {},
-    context: (authorization) => {
-      const grant = background.get(authorization);
-
-      return {
-        leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization, spec.browserOnly),
-        ...(grant && { background: grant }),
-      };
-    },
+    context: (authorization) => ({
+      leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization, spec.browserOnly),
+      ...desktop.get(authorization),
+    }),
     authorize: async (...args) => {
       const binding =
         args[0] === "agent_desktop" && args[1] === BACKGROUND
@@ -152,20 +148,23 @@ export function automationMcp(
 
       const grant = await admit(...args);
 
-      if (!binding) return grant.finish;
+      if (!binding && (args[0] !== "agent_desktop" || !spec.agentToolDefaults?.desktop?.allowPhysicalInput))
+        return grant.finish;
 
-      // Older gateways can approve background actions without checking the Mac's locked-use grant.
-      const expected = binding.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1";
+      if (binding) {
+        // Older gateways can approve background actions without checking the Mac's locked-use grant.
+        const expected = binding.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1";
 
-      if (grant.content !== expected || !grant.live()) {
-        grant.finish();
-        throw new Error("Missing background desktop approval");
-      }
+        if (grant.content !== expected || !grant.live()) {
+          grant.finish();
+          throw new Error("Missing background desktop approval");
+        }
 
-      background.set(grant.id, { ...binding, live: grant.live });
+        desktop.set(grant.id, { background: { ...binding, live: grant.live } });
+      } else desktop.set(grant.id, { desktopLive: grant.live });
 
       return () => {
-        background.delete(grant.id);
+        desktop.delete(grant.id);
         grant.finish();
       };
     },

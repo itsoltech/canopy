@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). Web i Desktop pokazują [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury)
+przy każdym workerze w **Worker access → Agent Desktop**.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Web i Desktop używają `GET /api/diagnostics?resources=workers` do odczytu [zasobów workerów](diagnostics.md#zasoby-komputera-workera). `GetDiagnostics` z `worker_resources_only=true` zwraca w `DiagnosticsLink.host_resources` tylko bieżące odczyty, bez obliczania okien historii. Pierwszy komputer to lokalny gateway, kolejne to dostępne połączone komputery z pomiarami. Klient łączy lokalny identyfikator workera z identyfikatorem jego komputera. Starszy gateway może zwrócić zwykły przegląd bez nowych pól.
 
 Status (2026-12-15, kod źródłowy). [Pliki między wątkami](agent-bus.md#pliki-między-wątkami)
@@ -2061,7 +2065,14 @@ Włączenie wymaga online; wyłączenie lokalnego grantu działa też offline.
 Szczegóły ręcznego przygotowania OS/SDK i ograniczeń są w automation-tools.md.
 Sterowanie użytkownika pozostaje w Preview wątku.
 
-W **Worker access → Agent Desktop** wiersz obsługiwanego Maca zawiera
+W **Worker access → Agent Desktop** klient pokazuje **Allow physical input**,
+gdy gateway zwraca opcjonalne pole `WorkerAgentTool.allow_physical_input`.
+Zmiana zapisuje się od razu przez `SetAgentToolEnabled` dla jednego workera.
+Włączenie wymaga dostępu do Agent Desktop oraz połączenia z workerem.
+Zgodę można cofnąć również offline. Obowiązuje od następnej tury.
+Wyłączenie Agent Desktop usuwa tę zgodę. Włączenie zbiorcze jej nie przywraca.
+
+Wiersz obsługiwanego Maca zawiera również
 **Allow use while locked**. Przełącznik jest domyślnie wyłączony. Włączenie
 wymaga połączenia z Makiem i dostępu do Agent Desktop. Wyłączenie działa
 również po rozłączeniu Maca. Przełącznik zbiorczy i **Allow physical input**
@@ -2077,15 +2088,12 @@ tego statusu. [Zdarzenia na żywo](protocol.md#dostęp-do-aplikacji-w-tle-na-mac
 `WorkerAgentTool` udostępnia klientowi bieżący katalog Device, obsługę połączeń między workerami i rewizję grantu. Wysłanie `device_sharing` w `SetAgentToolEnabled` zapisuje pełną listę wybranych projektów i telefonów oraz dostęp dla wątków poza projektem. Klient dołącza odczytaną `expected_revision`. Po konflikcie pobiera aktualny wybór. Edycja udostępniania i przełącznik lokalnego dostępu są osobnymi operacjami.
 
 `UserSettings.agent_tool_defaults` i odpowiadające pole `UpdateUserSettingsRequest`
-przechowują Browser (viewport i preferencja kolorów), Desktop (aplikacja i zgoda na
-fizyczne sterowanie w kolejnych turach) oraz Device
+przechowują Browser (viewport i preferencja kolorów), Desktop (domyślna aplikacja) oraz Device
 (platforma, start emulatorów i czas oczekiwania). UI korzysta ze wspólnego
 `PUT /api/settings/user`, wersjonowania i synchronizacji overview; zapis jednej karty
 zachowuje pozostałe narzędzia. Formularz potwierdza sukces według stanu zapisanego
 przez gateway, a nie optymistycznego podglądu. Reset wymaga Save defaults.
-Ponowiony po konflikcie zapis domyślnej aplikacji Desktop zachowuje aktualną
-zgodę na fizyczne sterowanie. Włączenie zgody po konflikcie wymaga ponownego
-zapisu przez użytkownika.
+Zapis i reset ustawień sesji nie zmieniają zgód workerów.
 Zakres to wszystkie workery użytkownika; wartości i pierwszeństwo jawnych argumentów
 opisuje [automation-tools.md](automation-tools.md#domyślne-ustawienia-sesji).
 
