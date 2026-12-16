@@ -297,6 +297,7 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT external_id FROM messenger_accounts WHERE provider='discord'").values()).toEqual([
         ["discord:100000000000000001"],
       ]);
+      expect(db.query("SELECT account_id FROM messenger_display_names").values()).toEqual([]);
       expect(db.query("SELECT account_id FROM discord_account_owners").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM external_mcp_settings").values()).toEqual([]);
       expect(db.query("SELECT history_generation FROM bots WHERE client_request_id='import'").values()).toEqual([[""]]);

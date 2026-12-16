@@ -1,5 +1,7 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2026-12-16, kod źródłowy). Wersja 35 dodaje lokalną tabelę [`messenger_display_names`](../packages/db/src/sqlite-schema/v35-messenger-names.sql). Po aktualizacji i imporcie z PostgreSQL tabela jest pusta. Gateway uzupełnia ją przy odbiorze wiadomości. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Wersja 34 dodaje lokalny [dziennik zmian pozycji przez konektor](../packages/db/src/sqlite-schema/v34-connector-batches.sql). Po aktualizacji lub imporcie z PostgreSQL tabela jest pusta. Klucze obce wiążą konto i bota z tym samym właścicielem. Dziennik przechowuje zakres decyzji, klucze idempotencji i wyniki poszczególnych pozycji [przy wznawianiu zlecenia](connectors.md#zmiany-wielu-pozycji-przez-bota). [Test nowej bazy i aktualizacji z v33](../packages/db/test/sqlite-connector-batches-upgrade.test.ts) · [Dostępność w wydaniach](release.md)
 
 Status (2026-12-15, kod źródłowy). Wersja 33 dodaje [trzy tabele prywatnego sejfu](../packages/db/src/sqlite-schema/v33-personal-vault.sql). Przechowują zaszyfrowane wpisy właściciela, uprawnienia botów do wskazanych pól i prośby o dostęp bez wartości tych pól. Klucze obce wymagają, by bot i wpis należały do tego samego właściciela. Po aktualizacji lub imporcie z PostgreSQL tabele są puste. Dane sejfu nie podlegają replikacji ani konsolidacji. [Test nowej bazy i aktualizacji](../packages/db/test/sqlite-personal-vault-upgrade.test.ts) · [Dostępność w wydaniach](release.md)

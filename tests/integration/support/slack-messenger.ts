@@ -56,7 +56,7 @@ function slackUploads() {
 }
 
 /** Local Slack HTTP + Socket Mode boundary; no external network or model calls. */
-export function slackMessengerFixture(channelType: "channel" | "group" = "channel") {
+export function slackMessengerFixture(channelType: "channel" | "group" = "channel", namesReady?: Promise<void>) {
   const sockets = new Set<ServerWebSocket>();
   const acknowledged = new Set<string>();
   const sent: URLSearchParams[] = [];
@@ -82,6 +82,18 @@ export function slackMessengerFixture(channelType: "channel" | "group" = "channe
 
       if (path === "/api/apps.connections.open")
         return Response.json({ ok: true, url: "wss://wss-primary.slack.com/link/?ticket=fixture" });
+
+      if (namesReady && (path === "/api/users.info" || path === "/api/conversations.info")) await namesReady;
+
+      if (namesReady && path === "/api/users.info" && new URL(request.url).searchParams.get("user") === "UOWNER")
+        return Response.json({ ok: true, user: { id: "UOWNER", name: "ana", profile: { display_name: "Ana Ruiz" } } });
+
+      if (
+        namesReady &&
+        path === "/api/conversations.info" &&
+        new URL(request.url).searchParams.get("channel") === "CGENERAL"
+      )
+        return Response.json({ ok: true, channel: { id: "CGENERAL", name: "general" } });
 
       if (path === "/api/chat.postMessage") {
         const fields = new URLSearchParams(await request.text());

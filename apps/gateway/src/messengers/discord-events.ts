@@ -2,13 +2,20 @@ import { Option, Schema } from "effect";
 import type { MessengerEvent } from "./types.ts";
 
 const Snowflake = Schema.String.check(Schema.isPattern(/^\d{1,20}$/));
-const Author = Schema.Struct({ id: Snowflake, bot: Schema.optional(Schema.Boolean) });
+
+const Author = Schema.Struct({
+  id: Snowflake,
+  bot: Schema.optional(Schema.Boolean),
+  username: Schema.optional(Schema.String),
+  global_name: Schema.optional(Schema.NullOr(Schema.String)),
+});
 
 const Message = Schema.Struct({
   id: Snowflake,
   channel_id: Snowflake,
   guild_id: Schema.optional(Snowflake),
   author: Schema.optional(Author),
+  member: Schema.optional(Schema.Struct({ nick: Schema.optional(Schema.NullOr(Schema.String)) })),
   webhook_id: Schema.optional(Schema.String),
   type: Schema.optional(Schema.Number),
   content: Schema.optional(Schema.String),
@@ -27,6 +34,7 @@ export const discordFileReference =
 const Channel = Schema.Struct({
   id: Snowflake,
   type: Schema.Number,
+  name: Schema.optional(Schema.NullOr(Schema.String)),
   parent_id: Schema.optional(Schema.NullOr(Snowflake)),
 });
 
@@ -46,21 +54,24 @@ const threadTypes = new Set([10, 11, 12]);
 
 /** Discord threads are channels; routes select their parent, so a thread maps to its parent channel. */
 export class DiscordChannels {
-  readonly #parents = new Map<string, string>();
+  readonly #channels = new Map<string, typeof Channel.Type>();
 
   record(channel: typeof Channel.Type) {
-    this.#parents.set(channel.id, threadTypes.has(channel.type) && channel.parent_id ? channel.parent_id : "");
+    this.#channels.set(channel.id, channel);
   }
 
   known(id: string) {
-    return this.#parents.has(id);
+    return this.#channels.has(id);
   }
 
   /** The routed channel and the native thread, if the message was posted in one. */
   location(id: string) {
-    const parent = this.#parents.get(id);
+    const channel = this.#channels.get(id);
+    const parent = channel && threadTypes.has(channel.type) && channel.parent_id;
+    const channelId = parent || id;
+    const channelName = this.#channels.get(channelId)?.name;
 
-    return parent ? { channelId: parent, threadId: `thread:${id}` } : { channelId: id, threadId: "" };
+    return { channelId, threadId: parent ? `thread:${id}` : "", ...(channelName && { channelName }) };
   }
 }
 
@@ -104,12 +115,14 @@ export function discordEvent(
   const edited = type === "MESSAGE_UPDATE" ? message.edited_timestamp : undefined;
 
   if (type === "MESSAGE_UPDATE" && !edited) return { ignored: "not_an_edit" } as const;
+  const authorName = message.member?.nick?.trim() || message.author.global_name?.trim() || message.author.username;
   const repliedTo = message.message_reference?.message_id;
 
   return {
     ...base,
     id: edited ? `edit:${message.id}:${edited}` : `create:${message.id}`,
     authorId: message.author.id,
+    ...(authorName && { authorName }),
     text: message.content ?? "",
     timestamp: message.timestamp ?? "",
     ...(edited && { editedTimestamp: edited }),

@@ -20,11 +20,18 @@ export function messengerHeader(direction: NonNullable<ChatMessageView["messenge
   const parts = label?.split(" · ") ?? [];
   const providerIndex = findProvider(parts, sent);
   const provider = parts[providerIndex];
-  const context = parts.filter((_, index) => index !== providerIndex).join(" · ");
   const title = sent ? `Sent to ${provider ?? "a channel"}` : `From ${provider ?? "a channel"}`;
 
-  const author =
-    !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ").replace(authorId, "") : undefined;
+  const actor = !sent && providerIndex > 0 ? parts.slice(0, providerIndex).join(" · ") : undefined;
+  const author = actor?.replace(authorId, "");
+  const destination = parts.slice(providerIndex + 1);
+
+  if (provider && /^thread (?:thread:)?\d+(?:\.\d+)?$/.test(destination.at(-1) ?? "")) destination.pop();
+
+  if (actor && authorId.test(actor) && /^DM [\w.:-]+$/.test(destination.at(-1) ?? ""))
+    destination.splice(-1, 1, "Direct message");
+
+  const context = [author, ...destination].filter(Boolean).join(" · ");
 
   return { provider, context, title, author };
 }

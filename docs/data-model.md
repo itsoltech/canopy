@@ -1,5 +1,7 @@
 # Model danych gatewaya
 
+Status (2026-12-16, kod źródłowy). Schemat 35 dodaje [nazwy nadawców i kanałów](../packages/db/src/sqlite-schema/v35-messenger-names.sql) do [kart komunikatorów](bots.md#wspólna-rozmowa-i-adres-odpowiedzi). Gateway wiąże nazwę z kontem właściciela, kanałem i identyfikatorem autora. Pusty identyfikator autora oznacza kanał lub rozmówcę w wiadomościach prywatnych. Usunięcie konta lub zmiana jego tożsamości usuwa nazwy. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 31. Tabela [`discord_account_owners`](../packages/db/src/sqlite-schema/v31-discord-owners.sql) wiąże konto bota Discorda i właściciela instalacji z potwierdzonym użytkownikiem Discorda. Usunięcie konta, zmiana właściciela, dostawcy lub tożsamości bota usuwa powiązanie. Polecenia parowania i zgody na rozmowę pozostają w pamięci gatewaya. [Konfiguracja](bots.md#kanał-głosowy-discorda)
 
 Status (2026-12-14, kod źródłowy). Schemat 30 zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
