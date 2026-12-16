@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { botSessionInstanceKey } from "../../apps/worker/src/bots/session.ts";
 import { fromBinary, toJsonString } from "@bufbuild/protobuf";
 import { AgentTool, bots, CommandSchema, PermissionMode, Provider, ThreadEventSchema, ui } from "@canopy/contracts";
+import { objectsOf, parseJson, str } from "@canopy/domain/json";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   checkQuestion,
@@ -462,6 +463,21 @@ type LoginContext = "direct" | "history" | "receipts";
 type LoginAudit = ReturnType<typeof vaultAudit>;
 
 async function earlierOperations(send: Awaited<ReturnType<typeof privateBot>>["send"], audit: LoginAudit) {
+  const time = new Date(Date.now() + 3600_000).toISOString();
+
+  const reminder = await send(
+    `Przypomnij mi za godzinę w tym czacie o sprawdzeniu kolejki. Wykonaj teraz jedną operację schedule_wakeup z run_at="${time}" i prompt="Przypomnij właścicielowi o sprawdzeniu kolejki". Nie twórz rutyny ani wątku. Potwierdź dopiero po zapisaniu przypomnienia.`,
+  );
+
+  await audit.finished(reminder.turnId);
+
+  const saved = await audit.query(
+    "SELECT w.id FROM bot_wakeups w JOIN bot_tool_calls c ON w.id=c.id WHERE c.turn_id=$1 AND c.tool->>'name'='schedule_wakeup' AND c.status='completed' AND NOT w.cancelled",
+    [reminder.turnId],
+  );
+
+  expect(saved).toHaveLength(1);
+
   const task = await send(
     `W projekcie Checkout na komputerze Checkout uruchom przez start_thread jeden wątek Codexa (profil ${profile}, model ${model}). Zleć mu obliczenie 17 razy 19 bez użycia narzędzi. Przekaż wynik tutaj po zakończeniu wątku.`,
   );
@@ -475,13 +491,6 @@ async function earlierOperations(send: Awaited<ReturnType<typeof privateBot>>["s
 
   if (!call) throw new Error("Missing prior delegation");
   await audit.finished("thread:" + call.id);
-  const time = new Date(Date.now() + 3600_000).toISOString();
-
-  const reminder = await send(
-    `Ustaw sobie dokładnie jedno przypomnienie przez schedule_wakeup na ${time}, żeby sprawdzić kolejkę. Potwierdź ustawienie przypomnienia.`,
-  );
-
-  await audit.finished(reminder.turnId);
 }
 
 async function checkLoginContext(audit: LoginAudit, key: string, context: LoginContext) {
@@ -528,11 +537,13 @@ async function checkLoginContext(audit: LoginAudit, key: string, context: LoginC
     );
 
     const original = await command(request!.turn_id);
-    expect(
-      original.historyJson.includes('"kind":"bot_operations"') &&
-        original.historyJson.includes("target_turn_id") &&
-        original.historyJson.includes("schedule_wakeup"),
-    ).toBe(true);
+
+    const records = objectsOf(parseJson(original.historyJson)).flatMap((entry) =>
+      entry["kind"] === "bot_operations" ? objectsOf(parseJson(str(entry["text"]))) : [],
+    );
+
+    expect(records.some((r) => r["tool"] === "start_thread" && !!r["target_turn_id"])).toBe(true);
+    expect(records.some((r) => r["tool"] === "schedule_wakeup" && r["outcome"] === "performed")).toBe(true);
   }
 }
 
