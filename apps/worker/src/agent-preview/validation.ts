@@ -32,6 +32,7 @@ const INPUT_KINDS = new Set([
   "return-browser",
   "resize",
   "tab",
+  "close-tab",
   // A project login field the owner chose; the gateway resolved the value (browser only).
   "login-text",
 ]);

@@ -75,7 +75,7 @@ export class PrivateBrowserInput {
 
     if (this.#count > MAX_INPUT) return;
 
-    if (input.kind === "pointer-down" || input.kind === "tab" || input.kind === "navigate") this.finish();
+    if (["pointer-down", "tab", "close-tab", "navigate"].includes(input.kind)) this.finish();
 
     if (input.kind === "key-down" && (input.key === "Enter" || input.key === "Tab")) this.finish();
 

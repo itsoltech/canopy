@@ -412,14 +412,17 @@ test("native browser input shares a stream, maps CSS coordinates, paces frames a
   }
 });
 
-test("browser preview lists tabs and switches the selected tab through agent-browser", async () => {
+test("browser preview switches tabs and closes only the requested open tab while another remains", async () => {
   await using f = fixture(true);
   const preview = browserPreview(f.context);
   const measuring = Promise.withResolvers<void>();
   const switched = Promise.withResolvers<void>();
   const command = f.runtime.command.bind(f.runtime);
+  let openTabs = ["t7", "t8"];
 
   const probe = spyOn(f.runtime, "command").mockImplementation(async (args, options) => {
+    if (args[0] === "tab" && args[1] === "list") return { tabs: openTabs.map((tabId) => ({ tabId })) };
+
     if (args[0] === "eval") {
       measuring.resolve();
       await switched.promise;
@@ -443,6 +446,7 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
   try {
     await preview.start();
     await until(() => f.updates.some((update) => update.targets?.length === 1));
+    expect(f.updates.at(-1)?.targets?.[0]?.canCloseTab).toBe(false);
     f.send(
       JSON.stringify({
         type: "tabs",
@@ -473,6 +477,17 @@ test("browser preview lists tabs and switches the selected tab through agent-bro
     expect(f.updates.some((update) => update.state === "frame")).toBe(false);
     f.send(frame(2));
     await until(() => f.updates.some((update) => update.state === "frame" && update.targetId === "t8"));
+    expect(f.updates.at(-1)?.targets?.[0]?.canCloseTab).toBe(true);
+    await preview.input([input("close-tab", { text: "t7" })], "one");
+    expect(f.calls().at(-1)).toEqual(["tab", "close", "t7"]);
+
+    // The stream still shows both tabs. Reject a stale close and a close of the last live tab.
+    openTabs = ["t8", "t9"];
+    await preview.input([input("close-tab", { text: "t7" })], "one");
+    await preview.input([input("close-tab", { text: "t9" })], "one");
+    openTabs = ["t8"];
+    await preview.input([input("close-tab", { text: "t8" })], "one");
+    expect(f.calls().filter((args) => args[1] === "close")).toEqual([["tab", "close", "t7"]]);
   } finally {
     switched.resolve();
     probe.mockRestore();

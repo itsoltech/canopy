@@ -1,3 +1,4 @@
+import { BROWSER_TAB_ID } from "@canopy/domain/agent-tool-settings";
 import type { AgentPreviewInput } from "@canopy/contracts";
 import { z } from "zod";
 import { Match } from "effect";
@@ -11,6 +12,7 @@ import { BROWSER_MAX_FPS, type PreviewBackend, type PacedPreviewContext, type Pr
 import type { JsonValue } from "./runtime.ts";
 import {
   acquireBrowserStream,
+  closeBrowserTab,
   releaseBrowserStream,
   type BrowserLease,
   BrowserViewport,
@@ -227,6 +229,7 @@ class BrowserPreview implements PreviewBackend {
         id: tab.tabId,
         label: previewText(tab.title || tab.url || tab.tabId, 160),
         active: tab.active,
+        canCloseTab: message.tabs.length > 1 && BROWSER_TAB_ID.test(tab.tabId),
       })),
     };
     this.#context.emit({ ...this.#metadata, state: "ready" });
@@ -306,6 +309,7 @@ class BrowserPreview implements PreviewBackend {
         case "reload":
         case "resize":
         case "tab":
+        case "close-tab":
           // Ordered with the agent's browser calls: a capture must not see a page change mid-way.
           await serializeAgentTool(browserSessionQueue(this.#context.runtime.scope.session), () =>
             this.#command(input),
@@ -394,6 +398,10 @@ class BrowserPreview implements PreviewBackend {
       if (url !== "about:blank" && !["http:", "https:"].includes(new URL(url).protocol))
         throw new Error("Choose an HTTP or HTTPS preview URL");
       await runtime.command(["open", url]);
+    } else if (input.kind === "close-tab") {
+      const target = this.#metadata.targets?.find((entry) => entry.id === input.text);
+
+      if (target?.canCloseTab) await closeBrowserTab(runtime, input.text);
     } else if (input.kind === "tab") {
       const tabId = z.string().min(1).max(128).parse(input.text);
       const target = this.#metadata.targets?.find((entry) => entry.id === tabId);

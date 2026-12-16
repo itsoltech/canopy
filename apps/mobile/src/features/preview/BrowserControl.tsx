@@ -11,6 +11,7 @@ import { Alert, Button, IconButton, Notice } from "../../ui/components";
 import { PickerRow } from "../../ui/Picker";
 import { styles, useColors } from "../../ui/theme";
 import { markBrowserControl } from "./browser-lock";
+import { CloseBrowserTab } from "./CloseBrowserTab";
 import { PreviewLayout } from "./PreviewLayout";
 import { PreviewCanvas } from "./PreviewCanvas";
 import { PrivateBrowserInput } from "./PreviewEditor";
@@ -309,7 +310,12 @@ function BrowserMenu({ preview, tabs, close }: { preview: Preview; tabs: boolean
         ? preview.targets.map((target) => (
             <PickerRow
               key={target.id}
-              option={{ value: target.id, label: target.label, wrapLabel: true }}
+              option={{
+                value: target.id,
+                label: target.label,
+                wrapLabel: true,
+                accessory: <CloseBrowserTab target={target} input={preview.input} onClose={close} />,
+              }}
               checkable="radio"
               selected={target.id === preview.targetId}
               onPress={() => {

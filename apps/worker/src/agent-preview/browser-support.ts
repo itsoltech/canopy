@@ -1,3 +1,4 @@
+import { CLOSE_TAB_FAILED } from "@canopy/domain/agent-tool-settings";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
@@ -50,6 +51,22 @@ export const tabsMessage = z.object({
 });
 
 export const urlMessage = z.object({ url: z.string() });
+
+const openTabs = z.object({ tabs: z.array(z.object({ tabId: z.string() })) });
+
+export async function closeBrowserTab(runtime: PreviewRuntime, id: string): Promise<void> {
+  // The stream can lag behind a popup closing itself or another queued close.
+  // Never fall back to a positional index or the active tab.
+  try {
+    const { tabs } = openTabs.parse(await runtime.command(["tab", "list"]));
+
+    if (tabs.length < 2 || !tabs.some((tab) => tab.tabId === id)) return;
+    await runtime.command(["tab", "close", id]);
+  } catch {
+    throw new Error(CLOSE_TAB_FAILED);
+  }
+}
+
 export const errorMessage = z.object({ message: z.string() });
 export const MAX_STREAM_MESSAGE = Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32 * 1024;
 

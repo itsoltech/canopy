@@ -263,6 +263,9 @@ export class AgentPreviews {
 
     if (preview.followAgent)
       throw new ConnectError("Open the window in interactive Preview to send input", Code.FailedPrecondition);
+
+    if (preview.tool !== AgentTool.BROWSER && request.inputs.some((input) => input.kind === "close-tab"))
+      throw new ConnectError("Open Browser Preview to close a tab.", Code.InvalidArgument);
     const now = Date.now();
     preview.inputTokens = Math.min(256, preview.inputTokens + (now - preview.inputTime) * 0.256);
     preview.inputTime = now;

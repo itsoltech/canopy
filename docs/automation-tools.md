@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
+można zamykać pojedyncze karty, także podczas [przejęcia sterowania](#przejęcie-przeglądarki-przez-właściciela).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Przy [wyborze komputera](#zlecenie-bota-na-wskazanym-komputerze)
 bot otrzymuje powód ukrycia stanu narzędzi w danej turze. Dostępność zależy od [wydania](release.md).
 
@@ -925,7 +929,11 @@ W web/desktop prawy panel łączy **Files** i **Preview**. Preview ma jeden pase
 narzędzi. Po lewej menu `Preview source` wybiera **Browser**, **Desktop** albo
 **Device**. Desktop i Device pokazują ikonę z nazwą; Browser pokazuje nazwę obok
 ikony od szerokości 42 rem, bo pasek adresu potrzebuje miejsca. Obok Browser ma `Back`/`Forward`/`Reload page`, adres i, przy kilku
-kartach, przycisk z liczbą kart otwierający ich listę. Desktop i Device mają
+kartach, przycisk z liczbą kart otwierający ich listę. Nazwa przełącza kartę,
+a **Close tab** obok nazwy zamyka ją także w tle. Ostatnia karta pozostaje otwarta.
+Strzałki w górę i w dół przenoszą fokus między nazwami kart. Strzałka w prawo
+przechodzi do **Close tab**, a strzałka w lewo wraca do nazwy.
+Desktop i Device mają
 wybór okna lub urządzenia dopasowany do długości nazwy, a Device także `Device home`.
 Po prawej stoją `Report a bug`, skala, menu `More preview actions` (`Open in tab`/`Open in sidebar`,
 `Open in new window`) i pełny ekran. Gdy panel ma mniej niż 28 rem, nawigacja
@@ -979,7 +987,7 @@ pokazują w tym miejscu rozmiar klatki bez edycji.
 
 | Widok | Obraz i wybór celu | Sterowanie i ograniczenia |
 |---|---|---|
-| Browser | Natywny WebSocket `agent-browser` dla sesji Chrome wątku; przekazuje listę kart i pozwala wybrać aktywną kartę w pasku Preview. | Pointer, przyciski, kółko, klawisze i tekst przez natywny strumień; nawigacja oraz przełączanie kart przez CLI. Preview nie zmienia viewportu przy zmianie szerokości panelu; popover rozmiaru w pasku stanu oraz uchwyty krawędzi wysyłają jawne `Resize`, a ich wartości są niezależne od rozmiaru panelu. Zamknięcie Preview zwalnia jego WebSocket i utworzony przez niego stream, zachowując sesję agenta. |
+| Browser | Natywny WebSocket `agent-browser` dla sesji Chrome wątku; przekazuje listę kart i pozwala wybrać aktywną kartę w pasku Preview. | Pointer, przyciski, kółko, klawisze i tekst przez natywny strumień; nawigacja, przełączanie i zamykanie kart przez CLI. Preview nie zmienia viewportu przy zmianie szerokości panelu; popover rozmiaru w pasku stanu oraz uchwyty krawędzi wysyłają jawne `Resize`, a ich wartości są niezależne od rozmiaru panelu. Zamknięcie Preview zwalnia jego WebSocket i utworzony przez niego stream, zachowując sesję agenta. |
 | Desktop | Współdzielona pętla zrzutów podąża za ostatnią rozpoznaną akcją włączonego kursora w zakresie wybranej aplikacji. W pozostałych przypadkach wybiera aktywne okno lub jedyne dostępne okno wskazanej aplikacji. Jawny wybór okna ma pierwszeństwo. | Kliknięcie i przeciągnięcie są atomowymi operacjami po puszczeniu przycisku; drag obsługuje tylko przycisk główny. Backend nie utrzymuje wciśniętej myszy ani klawisza. Klawisze używają `press`, tekst — świeżego refa aktywnego pola accessibility i `type`, bez schowka systemowego. |
 | Device | Współdzielona, anulowalna pętla zrzutów; domyślny cel podąża za urządzeniem sesji wątku albo jedynym dostępnym, zgodnym z platformą. Jawny wybór urządzenia pozostaje przypięty w granicach sesji; alias `apple` dopasowuje iOS i macOS. | Tap i swipe głównym wskaźnikiem po puszczeniu, kierunkowy scroll oraz `type`. Enter/Back/Home działają według możliwości backendu; edycję klawiaturą Android opisano niżej. Skróty z modyfikatorami zwracają jawny błąd. |
 
@@ -1000,7 +1008,7 @@ oraz jednorazowe `RunAgentTool.open` korzystają z trybu sesji wątku.
 
 ### Przejęcie przeglądarki przez właściciela
 
-Status (2026-12-15, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
+Status (2026-12-16, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
 wyłączne sterowanie działającą przeglądarką wątku, sprawdzanie pól przed zwrotem i ograniczone działania po zwrocie. Przejęcie i ponowne otwarcie
 podglądu korzystają z trybu aktywnej sesji. Zmiana **Show Chrome window**
 w trakcie wypełniania formularza dotyczy kolejnych sesji. Przy włączonym oknie
@@ -1018,8 +1026,10 @@ również podczas zwracania sterowania. Pozostałe wątki działają niezależni
 
 Przed **Return control** zakończ albo wyczyść formularze. Worker sprawdza
 pola we wszystkich kartach i ramkach. Jeżeli nie może potwierdzić, że pola
-prywatne są puste, zachowujesz sterowanie. Popraw formularz lub zamknij
-odpowiednią kartę i ponów próbę. Zwrot sterowania nie potwierdza płatności.
+prywatne są puste, zachowujesz sterowanie. Popraw formularz lub otwórz listę kart
+i wybierz **Close tab** przy zbędnym oknie logowania. Sprawdź, która strona
+jest aktywna, i ponownie wybierz **Return control**. Worker sprawdzi wszystkie
+pozostałe karty i ramki. Zwrot sterowania nie potwierdza płatności.
 
 Po zwrocie `agent_browser_snapshot` udostępnia [filtrowany tekst i widoczne kontrolki](secrets.md#wpisanie-przez-właściciela-w-preview).
 W głównym dokumencie tej samej karty agent może kliknąć przycisk lub odnośnik,
