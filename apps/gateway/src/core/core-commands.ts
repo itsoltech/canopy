@@ -17,6 +17,7 @@ import {
 } from "@canopy/domain";
 import {
   STEER_ATTACHMENTS_CAPABILITY,
+  THREAD_REWIND_BEFORE_CAPABILITY,
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
 } from "@canopy/domain/release/protocol";
@@ -191,8 +192,10 @@ function awaitingRewindWorker(command: Command, connection: WorkerConnection) {
 
   return (
     kind.case === "rewindThread" &&
-    Boolean(kind.value.expectedProviderBindingId) &&
-    !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)
+    ((Boolean(kind.value.expectedProviderBindingId) &&
+      !connection.hello.capabilities.includes(THREAD_PROVIDER_SWITCH_CAPABILITY)) ||
+      (Boolean(kind.value.beforeProviderTurnRef) &&
+        !connection.hello.capabilities.includes(THREAD_REWIND_BEFORE_CAPABILITY)))
   );
 }
 

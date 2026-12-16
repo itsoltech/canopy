@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-16, kod źródłowy). Po szybkim Stop w Claude można przywrócić ostatnią
+wiadomość do edycji także wtedy, gdy poprzednia tura nie zapisała punktu cofnięcia.
+Wymaga to potwierdzenia granicy przez workera. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). W webie i Desktopie panel modelu Claude
 pokazuje domyślne uprawnienia wątku niezależnie od trybu bieżącej tury i szkicu. [Szczegóły](ui-api.md#wybory-następnej-tury)
 
@@ -1119,6 +1123,17 @@ przekroczyć granicy celu lub wykonania harmonogramu. Aktywna praca wątku boczn
 wymaga wcześniejszego zatrzymania. „Stop and edit” zatrzymuje bieżącą turę przed
 cofnięciem. Potwierdzenie mówi o zatrzymaniu zadań w tle i anulowaniu kolejki,
 steerów, oczekujących interakcji oraz ich zaległych dostarczeń.
+
+Jeśli poprzednia tura nie ma zapisanego punktu, gateway dopuszcza edycję ostatniej
+własnej wiadomości zatrzymanej przez użytkownika w tej samej sesji i profilu Claude.
+Sprawdza to ponownie pod blokadą przy zatwierdzeniu. Brak punktu nie rozstrzyga,
+czy Claude otrzymał wiadomość. Worker sprawdza historię SDK podczas podglądu
+i ponownie po zatrzymaniu pracy. Gdy znajduje UUID wiadomości, tworzy fork do
+wpisu bezpośrednio przed nią. Jeśli przed startem zapisał UUID końca rozmowy,
+musi on zgadzać się z tym wpisem. Gdy wiadomości jeszcze nie ma w historii SDK,
+wymagamy zgodności zapisanego UUID z ostatnim wpisem. Bez potwierdzonej granicy
+historia pozostaje bez zmian. Ta operacja nie cofa plików. Po sukcesie można
+np. dodać zdjęcie do odzyskanego tekstu. Wysłanie wymaga osobnej akcji użytkownika.
 
 Domyślnie cofamy wyłącznie historię. Claude oferuje „Conversation and files” tylko
 po udanym podglądzie istniejącego checkpointu; pokazuje znane ścieżki. Dotyczy to

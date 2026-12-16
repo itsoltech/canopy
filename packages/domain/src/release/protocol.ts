@@ -35,6 +35,7 @@ export const SKILL_INSTALLER_CAPABILITY = "skill_installer_pty_v1";
 
 /** Owner-requested, durable conversation replacement with a preserved source session. */
 export const THREAD_REWIND_CAPABILITY = "thread_rewind_v1";
+export const THREAD_REWIND_BEFORE_CAPABILITY = "thread_rewind_before_v1";
 
 /** Owner-requested permission and sandbox changes on the exact running Claude turn. */
 export const CLAUDE_LIVE_PERMISSIONS_CAPABILITY = "claude_live_permissions_v1";

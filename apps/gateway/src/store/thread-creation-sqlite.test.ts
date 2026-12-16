@@ -382,3 +382,100 @@ test("pool delegation requires direct owner input and loses its authority when a
     }).pipe(Effect.provide(layer)),
   );
 });
+
+test("a stopped Claude message with no previous reference stays visible until its bounded rewind succeeds", async () => {
+  const { owner, project, workspace, layer } = setup("stop-edit.sqlite");
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const store = yield* GatewayStore;
+      const sql = yield* SqlClient.SqlClient;
+
+      const { id: threadId } = yield* store.createThread(
+        owner,
+        create(ui.CreateThreadRequestSchema, {
+          projectId: project,
+          workspaceId: workspace,
+          provider: Provider.CLAUDE,
+          initialMessage: "First",
+        }),
+      );
+
+      yield* sql`UPDATE threads SET provider_thread_id='original',status='idle',last_seq=4 WHERE id=${threadId}`;
+      yield* sql`UPDATE turns SET status='completed',started_at=queued_at,first_seq=1,last_seq=2 WHERE thread_id=${threadId}`;
+
+      const send = (text: string) =>
+        store.enqueueTurn({
+          threadId,
+          text,
+          userId: owner,
+          clientRequestId: text,
+          input: { text, message: text, humanAuthored: true },
+        });
+
+      const { id: turnId } = yield* send("Add a photo");
+      yield* sql`UPDATE turns SET status='interrupted',interrupt_source='user',started_at=queued_at,completed_at=queued_at,first_seq=3,last_seq=4 WHERE id=${turnId}`;
+      const request = create(ui.ThreadRewindRequestSchema, { threadId, turnId, clientRequestId: "edit" });
+      expect((yield* Effect.flip(store.beginRewind(owner, request))).message).toContain("Update");
+      const preview = yield* store.prepareRewind(owner, threadId, turnId, true);
+      expect(preview.filesUnavailable).toBe("Files stay as they are.");
+      expect(
+        (yield* Effect.flip(
+          store.beginRewind(owner, create(ui.ThreadRewindRequestSchema, { ...request, restoreFiles: true }), true),
+        )).message,
+      ).toContain("conversation only");
+      const { operation, command } = yield* store.beginRewind(owner, request, true);
+      expect(command?.kind).toMatchObject({
+        case: "rewindThread",
+        value: {
+          empty: false,
+          afterProviderTurnRef: "",
+          beforeProviderTurnRef: turnId,
+          sourceProviderThreadId: "original",
+          cancelledTurnIds: [turnId],
+          restoreFiles: false,
+        },
+      });
+      expect(yield* sql`SELECT rewind_id FROM turns WHERE id=${turnId}`.values).toEqual([[null]]);
+      expect(yield* Effect.flip(send("Concurrent"))).toHaveProperty("message", expect.stringContaining("rewinding"));
+      yield* store.completeRewind(
+        command!.commandId,
+        create(CommandResultSchema, {
+          ok: true,
+          rewind: {
+            providerThreadId: "prefix",
+            providerBindingId: command!.commandId,
+          },
+        }),
+      );
+      const saved = yield* store.rewindOperation(owner, threadId, operation.id);
+      expect(saved.draft).toMatchObject({ messageText: "Add a photo" });
+      expect(yield* sql`SELECT rewind_id FROM turns WHERE thread_id=${threadId} ORDER BY ordinal`.values).toEqual([
+        [null],
+        [operation.id],
+      ]);
+      expect((yield* store.thread(threadId)).provider_thread_id).toBe("prefix");
+      const undo = yield* store.beginRestoreRewind(owner, threadId, operation.id);
+      yield* store.completeRewind(
+        undo.command!.commandId,
+        create(CommandResultSchema, {
+          ok: true,
+          rewind: {
+            providerThreadId: "original",
+            providerBindingId: undo.command!.commandId,
+          },
+        }),
+      );
+      yield* store.prepareRewind(owner, threadId, turnId, true);
+      yield* send("Next");
+      expect(
+        (yield* Effect.flip(
+          store.beginRewind(
+            owner,
+            create(ui.ThreadRewindRequestSchema, { ...request, clientRequestId: "stale", stopRunning: true }),
+            true,
+          ),
+        )).message,
+      ).toContain("Choose an earlier message");
+    }).pipe(Effect.provide(layer)),
+  );
+});

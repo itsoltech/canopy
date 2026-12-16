@@ -1,3 +1,4 @@
+import { claudeRewindBoundary } from "./rewind-boundary.ts";
 import { bindClaudeNativeHome, rememberClaudeSession } from "./session-state.ts";
 import { forkSession, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { RewindThread } from "@canopy/contracts";
@@ -25,6 +26,22 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
         const session = ctx.sessions.get(spec.threadId);
 
         if (session?.turn && !request.preview) throw new Error("Stop the running turn before editing.");
+
+        if (
+          request.beforeProviderTurnRef &&
+          (request.restoreFiles ||
+            request.empty ||
+            request.restoreProviderThreadId ||
+            request.afterProviderTurnRef ||
+            (session && session.sessionId !== request.sourceProviderThreadId))
+        )
+          throw new Error("The rewind point is unavailable. Choose an earlier message.");
+
+        if (request.preview && request.beforeProviderTurnRef) {
+          await runtime.inHome(instance.home, () => claudeRewindBoundary(ctx.journal, spec, request));
+
+          return {};
+        }
 
         if (!request.preview && session) {
           session.closing = true;
@@ -78,14 +95,11 @@ export function claudeRewind(ctx: ClaudeThreadContext, runtime: ReturnType<typeo
           return { ...files, providerThreadId: sessionId };
         }
 
-        if (!request.afterProviderTurnRef || !request.sourceProviderThreadId)
-          throw new Error("The rewind point is unavailable. Choose an earlier message.");
+        const fork = await runtime.inHome(instance.home, async () => {
+          const upToMessageId = await claudeRewindBoundary(ctx.journal, spec, request);
 
-        const fork = await runtime.inHome(instance.home, () =>
-          forkSession(request.sourceProviderThreadId, {
-            upToMessageId: request.afterProviderTurnRef,
-          }),
-        );
+          return forkSession(request.sourceProviderThreadId, { upToMessageId });
+        });
 
         await Effect.runPromise(bindClaudeNativeHome(ctx.journal, spec.threadId, fork.sessionId, instance.home));
         await Effect.runPromise(rememberClaudeSession(ctx.journal, spec.threadId, fork.sessionId));

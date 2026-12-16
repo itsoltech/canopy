@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-16, kod źródłowy). Pole `RewindThread.before_provider_turn_ref` (12)
+i capability `thread_rewind_before_v1` pozwalają potwierdzić granicę przed
+zatrzymaną wiadomością Claude. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). WorkerLink przekazuje [pliki dołączone do odpowiedzi na pytania](#pliki-w-odpowiedziach-na-pytania) przez dodatkowe pola i capability `question_attachments_v1`.
 Gateway pomija powtórną wysyłkę decyzji podjętej w trakcie publikowania prośby.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -1305,6 +1309,12 @@ cofnięcia lub Undo zwraca `provider_binding_id` zapisany w dzienniku. Gateway
 odczytuje tę generację z wyniku komendy także po ponownym połączeniu.
 Podgląd checkpointu (`preview`) nie wysyła promptu do modelu.
 Oryginalna sesja zostaje do undo; żadne pliki nie są cofane bez `restore_files`.
+
+Przy braku punktu poprzedniej tury Claude `before_provider_turn_ref` wskazuje
+UUID zatrzymanego wejścia. Pole wyklucza `after_provider_turn_ref`, `empty`,
+`restore_files` i Undo. Gateway wymaga `thread_rewind_before_v1` przy podglądzie
+i zapisie zamiaru. Ponowne dostarczenie komendy czeka na zgodnego workera.
+Numer `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 | Komenda | Efekt na workerze | Wynik |
 |---|---|---|
