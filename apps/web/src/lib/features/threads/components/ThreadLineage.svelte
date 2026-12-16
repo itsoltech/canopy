@@ -5,6 +5,7 @@
   import PanelRow from "./PanelRow.svelte";
   import LineageRow from "./LineageRow.svelte";
   import PreviousAgents from "./PreviousAgents.svelte";
+  import StartedThreads from "./StartedThreads.svelte";
   import SubagentLineage from "./SubagentLineage.svelte";
 
   let {
@@ -37,6 +38,7 @@
       {#snippet row(thread)}<LineageRow {thread} {currentId} previous class="opacity-60" />{/snippet}
     </PreviousAgents>
   {/if}
+  {#if tree.main.id === currentId}{#key currentId}<StartedThreads thread={tree.main} />{/key}{/if}
   <SubagentLineage threads={agents} {currentId} />
   {#if onnewside}
     <PanelRow icon="plus" onclick={onnewside} class="text-zinc-500 dark:text-zinc-400">New side thread</PanelRow>

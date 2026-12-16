@@ -2,6 +2,10 @@
 
 Status (2026-12-16, kod źródłowy). W [rozmowie z botem](bots.md#wspólna-rozmowa-i-adres-odpowiedzi) gateway uzupełnia `BotMessage.messenger_label` o dostępne nazwy nadawcy i kanału. Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-16, kod źródłowy). Gateway przekazuje identyfikator wątku, który uruchomił
+[samodzielny wątek](threads.md#wątki-uruchomione-przez-inne-wątki).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Gateway przekazuje pochodzenie wątku w metadanych
 listy. Web, Desktop, iOS i Android używają go do grupowania w sekcji [Not started by you](threads.md#not-started-by-you).
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2774,6 +2778,15 @@ z rodzicem. `spawned_by_agent` nadal służy do odróżniania subagentów.
 Web, Desktop, iOS i Android zapisują lokalnie `automaticSection` i `automaticThreadsExpanded`
 (domyślnie oba wyłączone). Przy braku pola ze starszego gatewaya klient rozpoznaje
 jeszcze `schedule_id`. Wątki bez informacji o pochodzeniu pozostają na zwykłej liście.
+
+`Thread.started_by_thread_id` (1114) wskazuje źródło samodzielnego `start_thread`.
+Dla pierwszej tury gateway sprawdza zakończone wywołanie, cel i właściciela
+albo odczytuje kwalifikowany identyfikator nadawcy zapisany po uwierzytelnieniu
+połączonego komputera. Działa to również dla starszych wątków z zachowanym zapisem
+uruchomienia. Kolejne wiadomości nie zmieniają źródła. Pole nie wpływa na
+`parent_thread_id`, uprawnienia ani archiwizację. Web i Desktop przy wyłączonym
+`automaticSection` grupują tylko wątki z tym polem, a stan rozwinięcia nadal
+przechowują w `automaticThreadsExpanded`.
 
 `UserSettings.sidebar` synchronizuje przypięcia (`pinned_thread_ids`, `pinned_bot_ids`).
 Filtr projektów (`project_ids`, puste = wszystkie), grupowanie, kolejność grup, włączenie sekcji Working

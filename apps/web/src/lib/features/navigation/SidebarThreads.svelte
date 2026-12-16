@@ -133,7 +133,7 @@
 
   const grouping = $derived({
     groupByWorktree: devicePreferences.view.groupByWorktree,
-    automaticSection: devicePreferences.view.automaticSection,
+    automaticSection: devicePreferences.view.automaticSection || ("threads" as const),
   });
 
   // Keep the Working rows available for the entire section outro.
@@ -292,7 +292,7 @@
               >
                 <ul
                   role="list"
-                  aria-label={isWorking ? "Working threads" : "Not started by you"}
+                  aria-label={isWorking ? "Working threads" : heading}
                   class="grid min-w-0 grid-cols-1 gap-0.5"
                 >
                   {@render renderRows(isWorking ? workingKeys : automaticKeys, false)}
