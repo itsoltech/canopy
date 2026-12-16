@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-16, kod źródłowy). W podglądzie 3MF polecenie **Send to**
+otwiera [kopię projektu w lokalnym slicerze](#otwieranie-projektów-3mf).
+
 Status (2026-12-14, kod źródłowy). Po otwarciu strony logowania w przeglądarce
 Desktop nadal odbiera [powrót OAuth](connectors.md#stały-redirect-oauth)
 i przekazuje go do Connectors, także gdy lista kont jest już otwarta.
@@ -408,6 +411,30 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    nie zmieniają protokołu aktualizacji gatewaya/workera.
 
 ## Granice i zgodność
+
+### Otwieranie projektów 3MF
+
+W trybie lokalnym i zdalnym **Send to** pokazuje wykryte na komputerze z Desktopem
+programy z listy Bambu Studio, OrcaSlicer, Creality Print, PrusaSlicer, UltiMaker Cura
+i SuperSlicer. Na macOS Canopy sprawdza pakiety aplikacji w `/Applications` i
+`~/Applications`, na Windows katalogi Program Files i `Programs` w Local AppData.
+Na Linuksie sprawdza `/usr/bin`, `/usr/local/bin`, `~/.local/bin`, pliki AppImage
+o ustalonych nazwach w `~/Applications` i wybrane instalacje Flatpak. Instalacja
+w niestandardowej lokalizacji lub pod inną nazwą może nie pojawić się na liście.
+
+Preload udostępnia `slicers.list()` i `slicers.open(id, filename, bytes)` wyłącznie
+przez dedykowane IPC. Main sprawdza główną ramkę głównego okna, origin działającej
+aplikacji i stan parowania. Renderer dostaje tylko identyfikatory i nazwy. Przy
+otwarciu main ponownie sprawdza instalację, nazwę pliku z rozszerzeniem `.3mf`,
+sygnaturę ZIP oraz limit 100 MiB. Zapisuje oryginalne bajty całego projektu
+w prywatnym podkatalogu `userData/slicer-projects` i ponownie sprawdza nadawcę.
+Program otrzymuje ścieżkę kopii bez polecenia druku. Renderer nie może podać
+ścieżki programu ani dodatkowych argumentów. Canopy nie uruchamia powłoki.
+
+Kopia jest tymczasowa. Zmiany w slicerze należy zapisać osobno. Po błędzie
+uruchomienia Canopy od razu próbuje usunąć kopię. Przy starcie i co godzinę
+usuwa pojedyncze kopie starsze niż doba. Pomija katalogi z dodatkowymi plikami
+oraz kopie, których czas modyfikacji różni się od czasu modyfikacji katalogu.
 
 ### Dostęp do mikrofonu
 

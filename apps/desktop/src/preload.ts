@@ -69,6 +69,10 @@ const bridge: DesktopBridge = {
   stopAgentHtml: (id) => ipcRenderer.invoke("canopy:agent-html-stop", id),
   onAgentHtml: (listener) => subscribe<DesktopHtmlEvent>("canopy:agent-html-event", listener),
   listFonts: () => ipcRenderer.invoke("canopy:fonts"),
+  slicers: {
+    list: () => ipcRenderer.invoke("canopy:slicers-list"),
+    open: (id, filename, bytes) => ipcRenderer.invoke("canopy:slicers-open", id, filename, bytes),
+  },
   history: {
     generation: () => ipcRenderer.invoke("canopy:history-generation"),
     read: (key) => ipcRenderer.invoke("canopy:history-read", key),

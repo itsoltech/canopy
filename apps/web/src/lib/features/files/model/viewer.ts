@@ -15,6 +15,7 @@ import {
   type Material,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { plateView } from "./plate-view.ts";
 import { cameraMotion, fitCamera } from "./camera.ts";
 import type { Drawing } from "./drawing.ts";
 import type { Geometry } from "./geometry.ts";
@@ -43,6 +44,7 @@ function modelMesh(model: Geometry, invalidate: () => void) {
 
   let geometry = bufferGeometry(model);
   const mesh = new Mesh<BufferGeometry, Material | Material[]>(geometry, plain.lit);
+  let layout: ReturnType<typeof plateView> | undefined;
   let loaded: StaticMaterials | undefined;
   let mode: Mode = "lit";
 
@@ -54,11 +56,36 @@ function modelMesh(model: Geometry, invalidate: () => void) {
       mesh.geometry = loaded?.geometry ?? geometry;
       mesh.material = loaded?.[lighting] ?? plain[lighting];
     } else {
-      mesh.geometry = geometry;
+      mesh.geometry = layout?.geometry ?? geometry;
       mesh.material = plain[mode];
     }
 
     invalidate();
+  }
+
+  function plates(selected?: number) {
+    if (layout) {
+      layout.root.removeFromParent();
+      layout.dispose();
+      layout = undefined;
+      mesh.position.set(0, 0, 0);
+      mesh.scale.setScalar(1);
+    }
+
+    const project = model.project;
+
+    if (selected !== undefined && project?.area) {
+      layout = plateView(model, project, project.area, selected);
+      mesh.position.copy(layout.center);
+      mesh.scale.setScalar(layout.scale);
+      layout.root.add(mesh);
+    }
+
+    plain.lit.color.set(layout?.color ?? color);
+    plain.unlit.color.copy(plain.lit.color);
+    surface(mode);
+
+    return layout?.root;
   }
 
   function materials(result: StaticMaterials | undefined) {
@@ -68,19 +95,21 @@ function modelMesh(model: Geometry, invalidate: () => void) {
   }
 
   function replace(next: Geometry) {
+    model = next;
     geometry.dispose();
     geometry = bufferGeometry(next);
     materials(undefined);
   }
 
   function dispose() {
+    layout?.dispose();
     loaded?.dispose();
     geometry.dispose();
 
     for (const material of Object.values(plain)) material.dispose();
   }
 
-  return { mesh, surface, materials, replace, dispose };
+  return { mesh, plates, surface, materials, replace, dispose };
 }
 
 export type Axis = { name: string; x: number; y: number };
@@ -147,6 +176,24 @@ export function mountViewer(canvas: HTMLCanvasElement, model: Geometry, axes: (v
     else controls.dollyOut(0.8);
   }
 
+  let plate: number | undefined;
+
+  function plates(selected?: number) {
+    if (selected === undefined && plate === undefined) return;
+    scene.add(object.plates(selected) ?? object.mesh);
+
+    if (plate === selected) return;
+    plate = selected;
+    motion.stop();
+    controls.reset();
+    camera.position.set(3.6, -5, 3.2);
+
+    if (plate !== undefined) camera.position.set(0, -2.6, 6.5);
+    controls.update();
+    controls.saveState();
+    invalidate();
+  }
+
   function keydown(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const angle = Math.PI / 12;
@@ -173,6 +220,7 @@ export function mountViewer(canvas: HTMLCanvasElement, model: Geometry, axes: (v
 
   return {
     resize,
+    plates,
     move: motion.move,
     zoom,
     // Let ordinary wheel events reach the feed. Keep pinch (Ctrl+wheel) and touch zoom.

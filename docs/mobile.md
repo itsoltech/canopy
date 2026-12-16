@@ -3,6 +3,10 @@
 Status (2026-12-16, kod źródłowy). Na iOS i Androidzie kompozytor odpowiedzi na pytania obsługuje pliki oraz cytaty z pytania i wcześniejszych wiadomości.
 Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-16, kod źródłowy). Podgląd modeli 3MF w WebView pokazuje
+[tacki i profil druku](workspace.md#tacki-i-profil-druku-3mf) z projektu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W **Worker access → Agent Desktop** można włączyć
 [Allow physical input](automation-tools.md#grant-workera-i-uprawnienia-tury) dla wybranego workera.
 Dostępność w kanałach zależy od [wydania](release.md).
