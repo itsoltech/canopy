@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-16, kod źródłowy). Worker sprawdza [izolację przeglądarki](#zakres-izolacji) niezależnie od numeru wersji Codex CLI. W prywatnym czacie bot dostaje wcześniejszą odpowiedź właściciela, gdy wątek ponawia ten sam zestaw pytań w ramach zlecenia. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Bot może wypełniać formularze i [zalogować się przez sejf](#sejf-osobisty), wrócić do tej samej przeglądarki, kontynuować niezależne zadanie po decyzji właściciela i zatrzymać wskazaną delegację. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Właściciel może [przejąć przeglądarkę wątku](#przejęcie-przeglądarki-wątku) z karty w prywatnym czacie z lokalnym botem. Nowa delegacja Browser działa w osobnej sesji Codexa z ograniczonym zestawem narzędzi. Po zwrocie agent może kontynuować zlecenie w tej samej witrynie. Bot uwzględnia w raporcie poprawki z tego czatu. Dostępność w kanałach zależy od [wydania](release.md).
@@ -659,7 +661,16 @@ Tylko właściciel płaci bezpośrednio u sprzedawcy lub w banku.
 ### Zakres izolacji
 
 Nowe zlecenie z `required_agent_tool="browser"` wymaga workera podłączonego
-do tego gatewaya, włączonego Browser i Codexa 0.177.4 (także przez CLIProxyAPI).
+do tego gatewaya, włączonego Browser i Codex CLI (profil natywny lub CLIProxyAPI).
+O zgodności decyduje [kontrola izolacji](codex-adapter.md#izolacja-sesji-przeglądarki).
+Przy tworzeniu lub wznawianiu sesji, przed logowaniem, worker sprawdza zestaw
+narzędzi w próbnej turze tego samego procesu Codexa. Jednorazowy lokalny serwer
+odbiera żądanie bez treści rozmowy. Próba nie wymaga odpowiedzi modelu.
+Przed każdą turą worker sprawdza konfigurację, katalog modeli i oba serwery MCP.
+Jeśli nie może potwierdzić izolacji, zatrzymuje zadanie.
+W razie niepowodzenia instrukcja bota wymaga zgłoszenia przyczyny właścicielowi
+i zabrania ponawiania zadania przez zwykły wątek, Desktop lub powłokę.
+
 Gateway zapisuje ten tryb przy tworzeniu wątku. Przy kolejnych turach nadal
 wymaga obsługi izolacji i przejęcia przez workera. Brak obsługi, brak dostępu
 do Browser lub utrata historii sesji zatrzymuje pracę. Wątek przyjmuje tekst
@@ -2412,6 +2423,15 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    przez `read_thread`. Gdy wybór należy do właściciela, bot może pokazać pytania
    i opcje w swoim czacie przez `ask_user`. Po otrzymaniu odpowiedzi proponuje ją
    w wątku przez `answer_interaction`, z osobnym zatwierdzeniem właściciela.
+   W prywatnej rozmowie z właścicielem gateway przypomina botowi wcześniejsze
+   odpowiedzi z kart przy ponowieniu identycznego zestawu pytań w tym samym
+   zleceniu, także po wygaśnięciu pierwszej prośby wątku. Przy raporcie końcowym
+   bierze pod uwagę ostatni zestaw pytań z obserwowanej tury. Dołącza również
+   bezpośrednio następującą odpowiedź właściciela z czatu, jeśli jest widoczna
+   w historii. Pominięcie karty odcina wcześniejsze odpowiedzi z kart.
+   Przypomnienie nie przywraca usuniętej historii, nie otwiera ponownie prośby
+   i nie upoważnia do działania. Bot ma sprawdzić poprawki właściciela
+   i pytać tylko o brakujące dane.
    Odrzucenie karty bota pozostawia pierwotne pytanie w wątku otwarte. Zapis
    powiadomienia i jego deduplikacja są atomowe. Dla zatwierdzonej odpowiedzi
    asynchronicznej dostarczonej przez steer do pytającej tury gateway sprawdza

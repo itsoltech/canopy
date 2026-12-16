@@ -92,7 +92,13 @@ export async function browserCodexLaunch(
   const auth = codexBotAuth({ profile, signal, session: { cwd, linkLogin }, ...(codexLogin && { codexLogin }) });
 
   return {
-    browser: { ...binding, ...codexThreadProvider(profile), cwd: realpathSync.native(cwd), auth },
+    browser: {
+      ...binding,
+      ...codexThreadProvider(profile),
+      cwd: realpathSync.native(cwd),
+      catalog: join(home, "bot-model.json"),
+      auth,
+    },
     launch: { ...launch, command: [...launch.command, "-c", "features.hooks=false", "-c", "project_doc_max_bytes=0"] },
   };
 }

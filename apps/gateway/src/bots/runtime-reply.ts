@@ -13,6 +13,7 @@ import { memoryContext } from "../memory/tools.ts";
 import { turnCatalog } from "./policy.ts";
 import { botConfiguration } from "./store.ts";
 import { runParkedApproval } from "./parked-resume.ts";
+import { renewedQuestionContext } from "./thread-question-context.ts";
 import { TriggerSuperseded } from "./trigger-current.ts";
 
 export { TriggerSuperseded };
@@ -87,6 +88,18 @@ export async function botModelContext(
           ...(await runtime.run((s) => s.history(turn, isolatedInput || channel.enabled, access.ownerInput, false))),
           ...currentSteps,
         ];
+
+  if (
+    access.ownerAccess &&
+    access.messagingTurn &&
+    !turn.conversation_id &&
+    /^thread(?:-question)?:/u.test(turn.client_request_id)
+  ) {
+    const context = await runDatabase(options.runtime, renewedQuestionContext(options.userId, turn, messages));
+    const current = messages.find((m) => m.turnId === turn.id && m.role === "user");
+
+    if (context && current) current.text += "\n\n" + context;
+  }
 
   return {
     input: {

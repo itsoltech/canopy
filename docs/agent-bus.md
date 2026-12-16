@@ -1,6 +1,6 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
-Status (2026-12-16, kod źródłowy). Właściciel może [zatrzymać zadanie zlecone przez bota](#zatrzymanie-zadania-zleconego-przez-bota) w prywatnej rozmowie, również podczas przekazania przeglądarki. Dostępność w kanałach zależy od [wydania](release.md).
+Status (2026-12-16, kod źródłowy). Instrukcja dla wątku uruchomionego przez bota zaleca trwałe pytania z `wait=false`. Właściciel może [zatrzymać zadanie zlecone przez bota](#zatrzymanie-zadania-zleconego-przez-bota) w prywatnej rozmowie, również podczas przekazania przeglądarki. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Wątki na workerach jednego gatewaya mogą
 [przekazywać pliki](#pliki-między-wątkami) przez `send_message` z limitami
@@ -811,6 +811,12 @@ Snapshot odczytu, anulowanie nierozpoczętej tury lub steera i zapis wyniku narz
 ### Pytania platformy: ask_user i get_answers
 
 Osobna definicja `packages/domain/src/agent-bus/questions.ts` jest źródłem schematów i opisów obu harnessów (Claude `mcp__canopy__ask_user`, Codex dynamiczne `ask_user`). `questions` zawiera 1–4 pytania: unikalne `id`, krótki `header` (do 32 znaków), `question`, `kind` (`single_choice`, `multiple_choice`, `text`), opcjonalne `options` (1–9, `label` i opcjonalne `description`) oraz `recommended` (etykieta jednej opcji). Rekomendacja nie zaznacza opcji za użytkownika. Własny tekst jest dozwolony przy każdym rodzaju pytania.
+
+Gdy pracę zleca bot, opis narzędzia zaleca `wait=false` także dla pytań
+koniecznych do dalszej pracy. Wątek może wtedy zakończyć turę i pozostawić
+pytanie otwarte na czas odpowiedzi właściciela oraz osobnego zatwierdzenia
+jej przekazania. Przed ponowieniem pytania wątek ma sprawdzić `get_answers`.
+Nie należy tworzyć drugiej prośby, gdy pierwsza nadal czeka na odpowiedź.
 
 `ask_user({questions, wait: false})` od razu zwraca `question_set_id` i `status: pending`. `get_answers({question_set_id, wait?})` odczytuje stan. Odpowiedź zawiera `status: answered | dismissed` i uporządkowaną listę `answers`; każdy element ma `id` i jedną z postaci:
 

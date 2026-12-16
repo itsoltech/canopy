@@ -48,11 +48,11 @@ export const QUESTION_TOOLS = {
   ask_user: {
     name: "ask_user",
     description:
-      "Ask the user 1–4 questions. Use wait=true when the answer blocks your task; do not continue until answered or dismissed. " +
+      "Ask the user 1–4 questions. When a bot delegated this task, use wait=false even for required information. Leave the question open and end your turn if blocked. Check get_answers before asking again. Never duplicate a pending question. Otherwise use wait=true when the answer blocks your task and wait for an answer or dismissal. " +
       "A blocking question expires after 120 seconds, cancellation or the end of its asking turn. Never answer or retry an expired request. " +
-      "Use wait=false for optional clarification while you keep working; answers arrive as a steer into your running turn, or a new turn afterwards. " +
+      "Use wait=false for optional clarification while you keep working. Answers arrive as a steer into your running turn, or a new turn afterwards. " +
       "Use short option labels, optional descriptions and recommended to mark your recommendation. The user may type their own answer or skip any/all questions. " +
-      "Optional questions survive completed turns and restarts. Side-thread questions follow the thread's interaction route except browser_handoff, which goes directly to the owner.",
+      "Questions with wait=false survive completed turns and restarts. Side-thread questions follow the thread's interaction route except browser_handoff, which goes directly to the owner.",
     args: AskUser,
     mutates: true,
   },
