@@ -142,6 +142,7 @@ export function telegramEvent(value: Schema.Json, accountId: string, bot: Telegr
     threadId: "",
     messageId: String(message.message_id),
     authorId: String(author.id),
+    ...(!direct && message.chat.title && { channelName: message.chat.title }),
     ...(author.name && { authorName: author.name }),
     text,
     timestamp: String(message.date),

@@ -1,3 +1,4 @@
+import { SlackDisplayNames } from "./slack-display-names.ts";
 import { DiscordPresence } from "./discord-presence.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { createHash } from "node:crypto";
@@ -39,6 +40,7 @@ async function sendReply(
 
 /** One leased incoming connection and its serial outgoing queue. */
 export class MessengerAccountSession {
+  readonly #names?: SlackDisplayNames;
   readonly discordPresence?: DiscordPresence;
   readonly abort = new AbortController();
   readonly signature: string;
@@ -56,6 +58,11 @@ export class MessengerAccountSession {
     readonly lease: AccountLease,
     credentials: MessengerCredentials,
   ) {
+    if (account.provider === "slack")
+      this.#names = new SlackDisplayNames(credentials.botToken, this.abort.signal, host.transport, (event) =>
+        runtime.run((s) => s.saveSlackNames(runtime.owner, lease, event, runtime.now())),
+      );
+
     if (account.provider === "discord")
       this.discordPresence = new DiscordPresence(account.externalId.slice("discord:".length));
     this.signature = credentialKey(credentials);
@@ -116,8 +123,15 @@ export class MessengerAccountSession {
         botUserId: identity.botUserId,
         ...(transport && { transport }),
         ...(log && { log: (message: string) => log(`${prefix} ${message}`) }),
-        onEvent: (event) =>
-          this.runtime.run((s) => s.ingest(this.runtime.owner, event, this.lease, this.runtime.now())),
+        onEvent: async (event) => {
+          const outcomes = await this.runtime.run((s) =>
+            s.ingest(this.runtime.owner, event, this.lease, this.runtime.now()),
+          );
+
+          if (outcomes.some((outcome) => outcome === "buffered")) this.#names?.record(event);
+
+          return outcomes;
+        },
         onStatus: (status) => this.status(status),
       },
       this.abort.signal,
@@ -192,6 +206,7 @@ export class MessengerAccountSession {
     this.abort.abort();
     await this.#task;
     await this.#sending;
+    await this.#names?.close();
     await this.runtime.run((s) => s.releaseAccount(this.runtime.owner, this.lease));
   }
 }

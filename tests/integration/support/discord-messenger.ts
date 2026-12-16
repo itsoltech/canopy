@@ -112,7 +112,11 @@ export function discordMessengerFixture(options: { closeOnIdentify?: number; hea
           };
 
           frame(socket, { op: 0, s: 0, t: "READY", d: ready });
-          frame(socket, { op: 0, t: "GUILD_CREATE", d: { channels: [{ id: discordChannel, type: 0 }], threads: [] } });
+          frame(socket, {
+            op: 0,
+            t: "GUILD_CREATE",
+            d: { channels: [{ id: discordChannel, type: 0, name: "general" }], threads: [] },
+          });
           replay(socket, null);
         } else if (op === 6) {
           const resume = Schema.decodeUnknownSync(Resume)(d);

@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { createHash } from "node:crypto";
 import { slackTimestamp, type SlackEvent, type SlackIdentity } from "./slack-events.ts";
 import { escapeSlackText, formatSlackMessage } from "./slack-format.ts";
@@ -172,7 +173,8 @@ export async function postSlackMessage(
 
   const result = await slackRequest("chat.postMessage", credentials.botToken, fields, signal, transport);
 
-  if (!result.ts || !result.channel) throw new SlackMessengerError("unknown_write", "invalid_send_response");
+  if (!result.ts || !Predicate.isString(result.channel) || !result.channel)
+    throw new SlackMessengerError("unknown_write", "invalid_send_response");
 
   return { messageId: result.ts, channelId: result.channel };
 }

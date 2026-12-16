@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-16, kod źródłowy). Web i Desktop grupują [wątki uruchomione przez inne wątki](#wątki-uruchomione-przez-inne-wątki)
+i pokazują powiązania w podsumowaniu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Web, Desktop, iOS i Android pozwalają zwinąć wątki uruchomione
 automatycznie w sekcji [Not started by you](#not-started-by-you).
 Dostępność zależy od [wydania](release.md).
@@ -843,6 +847,21 @@ bota w wątku użytkownika nie zmieniają przypisania. Przypięte wątki pozosta
 Jeśli wątek lub jego aktywny wątek boczny czeka na decyzję użytkownika, całe drzewo
 wraca na zwykłą listę, a przy grupowaniu projektów do Needs attention. Po odpowiedzi
 wraca do Not started by you. Today, Snoozed i archiwum zachowują własne reguły.
+
+### Wątki uruchomione przez inne wątki
+
+W webie i Desktopie samodzielne wątki utworzone przez
+[`start_thread`](agent-bus.md#uruchamianie-samodzielnych-wątków) trafiają domyślnie
+do zwijanej sekcji **Started by threads**. Podgląd wiersza pokazuje nazwę wątku
+źródłowego, gdy jest dostępna na liście. Sekcja stosuje filtry projektów i workerów.
+Przypięcia i prośby o decyzję mają pierwszeństwo. Poza grupą pozostają też wątki
+z nieobejrzanym błędem lub przerwaniem tury własnej albo wątku bocznego użytkownika.
+
+Po włączeniu **Not started by you** tę samą sekcję zajmuje szersza grupa z opisanymi
+wyżej regułami. Oba warianty współdzielą stan rozwinięcia. Wyszukiwanie rozwija
+grupę na czas wyszukiwania. [Podsumowanie wątku](workspace.md#podsumowanie-wątku)
+pozwala przejść między wątkami niezależnie od filtrów listy. Każdy zachowuje
+własne drzewo wątków bocznych i własny cykl archiwizacji.
 
 ### Kontynuacja po usunięciu worktree
 

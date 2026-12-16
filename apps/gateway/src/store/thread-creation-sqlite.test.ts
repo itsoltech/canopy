@@ -8,7 +8,7 @@ import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
-import { createSqliteSchema, createSqliteSchemaV34 } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { createSqliteSchema, createSqliteSchemaV35 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { removedBranchCandidates, reserveRemovedBranch, finishRemovedBranch } from "./removed-branch-cleanup.ts";
 import { lockThreadWorktreeSource, switchThreadWorktree } from "./thread-worktree-switch.ts";
 import { GatewayStore } from "./store.ts";
@@ -266,8 +266,8 @@ test("worktree removal and sidebar moves respect thread ownership after a lifecy
   );
 });
 
-test("upgrading v34 keeps project placement private and requires a prepared switch during the owner's turn", async () => {
-  const { owner, other, project, worker, workspace, layer } = setup("project-switch.sqlite", createSqliteSchemaV34);
+test("upgrading v35 keeps project placement private and requires a prepared switch during the owner's turn", async () => {
+  const { owner, other, project, worker, workspace, layer } = setup("project-switch.sqlite", createSqliteSchemaV35);
 
   await Effect.runPromise(
     Effect.gen(function* () {

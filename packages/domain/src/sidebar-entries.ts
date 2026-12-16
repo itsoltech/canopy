@@ -29,20 +29,25 @@ export function sidebarEntries(
   settings: ui.SidebarSettings,
   projects: readonly ProjectChoice[],
   workingOpen: boolean,
-  grouping: SidebarGrouping & { automaticSection?: boolean; automaticOpen?: boolean } = {},
+  grouping: SidebarGrouping & { automaticSection?: boolean | "threads"; automaticOpen?: boolean } = {},
 ): SidebarEntry[] {
   const entries: SidebarEntry[] = [];
   const tree = (t: ui.Thread) => [t, ...(filtered.sides.get(t.id) ?? []).filter((c) => c.status !== "archived")];
   const pinned: ui.Thread[] = [];
   const automatic: ui.Thread[] = [];
   const rest: ui.Thread[] = [];
+  const threadsOnly = grouping.automaticSection === "threads";
 
   for (const thread of filtered.roots) {
     if (filtered.pins.has(thread.id)) pinned.push(thread);
     else if (
       grouping.automaticSection &&
-      (thread.startedAutomatically || thread.scheduleId) &&
-      !tree(thread).some(needsYou)
+      (threadsOnly ? thread.startedByThreadId : thread.startedAutomatically || thread.scheduleId) &&
+      !tree(thread).some(
+        (t) =>
+          needsYou(t) ||
+          (threadsOnly && !t.spawnedByAgent && (t.unseenResult === "failed" || t.unseenResult === "interrupted")),
+      )
     )
       automatic.push(thread);
     else rest.push(thread);
@@ -106,7 +111,8 @@ export function sidebarEntries(
   }
 
   if (automatic.length) {
-    entries.push({ key: "heading:automatic", heading: `Not started by you (${automatic.length})`, automatic: true });
+    const title = threadsOnly ? "Started by threads" : "Not started by you";
+    entries.push({ key: "heading:automatic", heading: `${title} (${automatic.length})`, automatic: true });
 
     if (grouping.automaticOpen !== false) for (const thread of automatic) entries.push({ key: thread.id, thread });
   }
