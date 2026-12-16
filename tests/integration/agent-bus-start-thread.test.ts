@@ -246,6 +246,7 @@ describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + s
       {
         id: threadId,
         kind: ui.ThreadKind.MAIN,
+        startedByThreadId: caller.id,
         parentThreadId: "",
         rootThreadId: threadId,
         projectId: targetWorkspace.projectId,

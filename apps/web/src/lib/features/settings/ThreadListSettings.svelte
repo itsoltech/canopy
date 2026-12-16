@@ -126,7 +126,7 @@
   </PreferenceRow>
   <PreferenceRow
     title="Not started by you"
-    description="Group threads from bots, agents, schedules and automations in a collapsible section."
+    description="Group threads from bots, schedules and automations with those started by other threads."
     changed={device.view.automaticSection}
     onreset={() => device.setView({ automaticSection: false })}
   >

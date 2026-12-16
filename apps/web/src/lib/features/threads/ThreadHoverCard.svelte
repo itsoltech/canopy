@@ -28,6 +28,7 @@
   import { isUnprompted, permissionLabel, permissionLook, providerLabel } from "./labels.ts";
   import { instanceLabel, instanceOf, providerKeyOf } from "./providers.ts";
   import { isSide, sideMark } from "./thread-tree.ts";
+  import ThreadOrigin from "./components/ThreadOrigin.svelte";
   import SummaryRow from "./components/SummaryRow.svelte";
   import ThreadStatusText from "./ThreadStatusText.svelte";
   import ScheduleOrigin from "#lib/features/schedules/ScheduleOrigin.svelte";
@@ -85,6 +86,7 @@
   <div class="grid gap-3 text-sm/5 text-zinc-600 sm:text-xs/5 dark:text-zinc-400">
     <p class="text-base/6 font-semibold text-pretty text-zinc-950 sm:text-sm/5 dark:text-white">{thread.title}</p>
     <ScheduleOrigin {thread} />
+    {#if thread.startedByThreadId}<ThreadOrigin sourceId={thread.startedByThreadId} />{/if}
     {#if away}
       <ComputerAwayBar computer={overview.computer(thread.nodeId)} reason={away} class="px-0" />
     {/if}

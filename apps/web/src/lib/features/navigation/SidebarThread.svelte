@@ -19,6 +19,7 @@
   import SidebarThreadBranch from "./SidebarThreadBranch.svelte";
   import SidebarThreadPullRequests from "./SidebarThreadPullRequests.svelte";
   import SwapText from "#lib/shared/ui/SwapText.svelte";
+  import ThreadOrigin from "#lib/features/threads/components/ThreadOrigin.svelte";
   import ScheduleOrigin from "#lib/features/schedules/ScheduleOrigin.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { awayReason } from "#lib/features/computers/computers.ts";
@@ -97,6 +98,7 @@
       thread.goalStatus ||
       (!tasksByTitle && tasks) ||
       thread.scheduleId ||
+      thread.startedByThreadId ||
       thread.spawnedByAgent ||
       thread.pullRequestCount ||
       thread.newestPullRequest ||
@@ -135,6 +137,7 @@
   {#if !tasksByTitle}<ThreadTasksMark {thread} />{/if}
   <ThreadGoalMark {thread} />
   <ScheduleOrigin {thread} compact />
+  {#if thread.startedByThreadId}<ThreadOrigin sourceId={thread.startedByThreadId} compact />{/if}
   {#if sides > 0}<span class="flex items-center gap-0.5" title="{sides} side {sides === 1 ? 'thread' : 'threads'}"
       ><Icon name="arrows-right-left" class="size-3.5" />{sides}</span
     >{/if}
