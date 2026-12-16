@@ -1,5 +1,6 @@
 import { unzipSync } from "fflate";
-import { SaxesParser } from "saxes";
+import { xml } from "./three-mf-xml.ts";
+import { printParts, printProject, type BuildItem } from "./print-project.ts";
 import { check, coordinate, MeshBuilder, ModelLimit } from "./geometry.ts";
 import { ThreeMFMaterials } from "./static-3mf.ts";
 
@@ -28,10 +29,13 @@ function archive(bytes: Uint8Array) {
   let entries = 0;
   let remaining = 96 * 1024 * 1024;
   const names = new Set<string>();
+  const metadata = new Set<string>();
 
   const files = unzipSync(bytes, {
     filter({ name, size, originalSize, compression }) {
       if (++entries > 4096) throw new ModelLimit();
+
+      if (printParts.has(name)) metadata.add(name);
 
       if (!/\.model$/i.test(name) && name !== "_rels/.rels") return false;
       check(!names.has(name) && (compression !== 0 || size === originalSize));
@@ -44,12 +48,13 @@ function archive(bytes: Uint8Array) {
     },
   });
 
-  // Only inflate referenced textures. Their bytes share the existing archive budget.
-  function images(paths: Set<string>): ReturnType<typeof unzipSync> {
+  // Only inflate selected metadata and referenced textures. Their bytes share the existing archive budget.
+  function optional(paths: Set<string>, limit = remaining): ReturnType<typeof unzipSync> {
     try {
       return unzipSync(bytes, {
         filter({ name, size, originalSize, compression }) {
-          if (!paths.has(name) || names.has(name) || names.size >= 256 || originalSize > remaining) return false;
+          if (!paths.has(name) || names.has(name) || names.size >= 256 || originalSize > Math.min(remaining, limit))
+            return false;
 
           if (compression !== 8 && (compression !== 0 || size !== originalSize)) return false;
           names.add(name);
@@ -59,37 +64,12 @@ function archive(bytes: Uint8Array) {
         },
       });
     } catch {
-      // A broken texture stream should not discard the validated mesh.
+      // A broken optional stream should not discard the validated mesh.
       return {};
     }
   }
 
-  return { files, images };
-}
-
-/** Read XML in chunks, without retaining its text or constructing a DOM. */
-function xml(bytes: Uint8Array, open: (tag: string, attrs: Attributes) => void, close?: (tag: string) => void) {
-  const parser = new SaxesParser({ xmlns: false, position: false });
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let depth = 0;
-
-  parser.on("doctype", () => {
-    throw new Error("Unexpected document type");
-  });
-  parser.on("opentag", ({ name, attributes }) => {
-    if (++depth > 64) throw new ModelLimit();
-    open(name.slice(name.indexOf(":") + 1), attributes);
-  });
-  parser.on("closetag", ({ name }) => {
-    depth--;
-    close?.(name.slice(name.indexOf(":") + 1));
-  });
-
-  for (let i = 0; i < bytes.length; i += 65536) {
-    parser.write(decoder.decode(bytes.subarray(i, i + 65536), { stream: true }));
-  }
-
-  parser.write(decoder.decode()).close();
+  return { files, optional, metadata };
 }
 
 function rootPart(files: Record<string, Uint8Array>) {
@@ -151,7 +131,7 @@ function index(part: Part, value: string | undefined, mesh: MeshBuilder) {
 
 /** Object IDs are scoped to a model part. Only the root build places objects into the scene. */
 export function threeMF(bytes: Uint8Array) {
-  const { files, images } = archive(bytes);
+  const { files, optional, metadata } = archive(bytes);
   const root = rootPart(files);
   check(Boolean(root && files[root]));
   const source = new MeshBuilder();
@@ -231,9 +211,22 @@ export function threeMF(bytes: Uint8Array) {
     for (const child of part.children) place(child, matrix, depth + 1);
   }
 
-  for (const item of build) place(item, new DOMMatrix(), 0);
+  const items: BuildItem[] = [];
 
-  return materials.attach(output.finish(unit), images);
+  for (const item of build) {
+    const start = output.triangles * 3;
+    place(item, new DOMMatrix(), 0);
+    items.push({ id: item.id, start, end: output.triangles * 3 });
+  }
+
+  const model = materials.attach(output.finish(unit), optional);
+
+  if (!metadata.size) return model;
+  const project = printProject(optional(metadata, 2 * 1024 * 1024), metadata, items, unit);
+
+  if (project) model.project = project;
+
+  return model;
 }
 
 function copyPart(source: MeshBuilder, output: MeshBuilder, part: Part, m: DOMMatrix) {
