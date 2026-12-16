@@ -1,144 +1,32 @@
 import { useState } from "react";
 import * as Linking from "expo-linking";
-import * as Crypto from "expo-crypto";
+import {
+  useConnectorForm,
+  useConnectorResource,
+  type ConnectorFormProps,
+  type ConnectorSetupGuard,
+} from "./useConnectorForm";
 import type { connectors } from "@canopy/contracts";
 import { Button, Field, Notice } from "../../ui/components";
 import { SettingsGroup, SettingChoice, SettingToggle } from "./SettingsGroup";
 import { SettingsValue } from "./SettingsValue";
-import { ResourceState, useSettingsResource } from "./resource";
+import { ResourceState } from "./resource";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { DEFAULT_OAUTH_REDIRECT_URL } from "@canopy/domain/oauth-return";
 import { copyText } from "../viewers/useCopyText";
 import { ConnectorSignInReturn } from "./ConnectorSignInReturn";
 import { ConnectorSecretHeaders } from "./ConnectorSecretHeaders";
 
-function useConnectorForm({
-  type,
-  account,
-  onSaved,
-}: {
-  type: connectors.ConnectorType;
-  account?: connectors.ConnectorAccount;
-  onSaved: (alreadyConnected?: boolean) => void;
-}) {
-  const resource = useSettingsResource("ListConnectors", (api) => api.listConnectors({}));
-  const [saved, setSaved] = useState(account);
-  const [name, setName] = useState(account?.name ?? "");
-  const [url, setUrl] = useState(account?.url ?? type.url);
-  const [transport, setTransport] = useState(account?.transport ?? "http");
-  const [authKind, setAuth] = useState(account?.authKind ?? type.authKinds[0] ?? "oauth");
-  const [token, setToken] = useState("");
-  const [headers, setHeaders] = useState("");
-  const [replace, setReplace] = useState(!account);
-  const [scope, setScope] = useState(type.authMethods.find((m) => m.authKind === authKind)?.defaultScope ?? "");
-  const [binding] = useState(() => Crypto.randomUUID());
-  const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState("");
-  const method = type.authMethods.find((m) => m.authKind === authKind);
+export function ConnectorForm(props: ConnectorFormProps) {
+  const { type, account, setup, onSaved } = props;
 
-  async function save() {
-    setError("");
-    const parsed: Record<string, string> = {};
+  const form = useConnectorForm(props);
 
-    for (const line of headers.split("\n").filter((v) => v.trim())) {
-      const colon = line.indexOf(":");
-
-      if (colon < 1) {
-        setError("Use Header-Name: value in each field.");
-
-        return;
-      }
-
-      parsed[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
-    }
-
-    const result = await resource.run(async (api) => {
-      const response = await api.saveConnectorAccount({
-        id: saved?.id ?? "",
-        connectorType: type.id,
-        name,
-        url,
-        transport,
-        authKind,
-        token: authKind === "headers" && replace ? token : "",
-        headers: authKind === "headers" && replace ? parsed : {},
-        replaceCredentials: replace,
-        expectedRevision: saved?.revision ?? 0n,
-      });
-
-      if (response.account) setSaved(response.account);
-
-      if (authKind === "oauth" && response.account) {
-        const oauth = await api.beginConnectorOAuth({
-          accountId: response.account.id,
-          browserBinding: binding,
-          scope,
-        });
-
-        const target = new URL(oauth.authorizationUrl);
-
-        if (target.protocol !== "https:") throw new Error("Invalid sign-in address");
-        await Linking.openURL(target.href);
-        setWaiting(true);
-      }
-
-      return response;
-    });
-
-    if (!result) return;
-
-    setToken("");
-    setHeaders("");
-
-    if (authKind !== "oauth") onSaved();
-  }
-
-  return {
-    resource,
-    name,
-    setName,
-    url,
-    setUrl,
-    transport,
-    setTransport,
-    authKind,
-    setAuth,
-    token,
-    setToken,
-    headers,
-    setHeaders,
-    replace,
-    setReplace,
-    scope,
-    setScope,
-    binding,
-    saved,
-    waiting,
-    error,
-    method,
-    save,
-  };
-}
-
-export function ConnectorForm({
-  type,
-  account,
-  onSaved,
-}: {
-  type: connectors.ConnectorType;
-  account?: connectors.ConnectorAccount;
-  onSaved: (alreadyConnected?: boolean) => void;
-}) {
   const {
     resource,
     name,
-    setName,
     url,
-    setUrl,
-    transport,
-    setTransport,
     authKind,
-    setAuth,
     token,
     setToken,
     headers,
@@ -153,10 +41,69 @@ export function ConnectorForm({
     error,
     method,
     save,
-  } = useConnectorForm({ type, account, onSaved });
+  } = form;
+
+  const signIn = setup && waiting ? "Restart sign-in" : "Sign in";
+  const needsApp = !!method?.oauthAppRequired && !type.oauthAppSet;
 
   return (
     <ResourceState resource={resource}>
+      {!setup && <AccountFields type={type} form={form} />}
+      {(!setup || (!!type.url && (authKind === "headers" || needsApp))) && <ConnectorSetup method={method} />}
+      {authKind === "oauth" ? (
+        <SettingsDisclosure
+          key={method?.authKind}
+          title={method?.oauthAppRequired ? "OAuth app and scopes" : "Advanced options"}
+          initiallyOpen={needsApp}
+        >
+          <Field label="OAuth scopes" value={scope} onChangeText={setScope} placeholder={method?.scopePlaceholder} />
+          {method?.scopeDescription ? <Notice>{method.scopeDescription}</Notice> : null}
+          {(!setup || !type.oauthAppSet) && <ConnectorOAuthApp type={type} method={method} setup={setup} />}
+        </SettingsDisclosure>
+      ) : (
+        <ConnectorCredentials
+          existing={!!account && !setup}
+          method={method}
+          replace={replace}
+          setReplace={setReplace}
+          token={token}
+          setToken={setToken}
+          headers={headers}
+          setHeaders={setHeaders}
+        />
+      )}
+      {error ? <Notice error>{error}</Notice> : null}
+      <Button
+        variant={setup && waiting ? "secondary" : "primary"}
+        title={authKind === "oauth" ? signIn : setup ? "Add token" : "Save account"}
+        busy={resource.busy}
+        disabled={
+          setup?.disabled ||
+          (!!setup && authKind === "headers" && !token.trim() && !headers.trim()) ||
+          !name.trim() ||
+          !url.trim() ||
+          (authKind === "oauth" ? needsApp : !!method?.tokenRequired && replace && !token.trim())
+        }
+        onPress={() => void save()}
+      />
+      {waiting && saved && (
+        <ConnectorSignInReturn
+          accountId={saved.id}
+          binding={binding}
+          guard={setup}
+          onComplete={(result) => onSaved(result.alreadyConnected)}
+        />
+      )}
+    </ResourceState>
+  );
+}
+
+function AccountFields({ type, form }: { type: connectors.ConnectorType; form: ReturnType<typeof useConnectorForm> }) {
+  const { name, setName, url, setUrl, transport, setTransport, authKind, setAuth, setHeaders, setToken, setScope } =
+    form;
+
+  return (
+    <>
       <Field label="Account name" value={name} onChangeText={setName} />
       {(!type.url || type.id === "custom") && (
         <Field
@@ -194,51 +141,7 @@ export function ConnectorForm({
           }}
         />
       )}
-      <ConnectorSetup method={method} />
-      {authKind === "oauth" ? (
-        <SettingsDisclosure
-          key={method?.authKind}
-          title={method?.oauthAppRequired ? "OAuth app and scopes" : "Advanced options"}
-          initiallyOpen={!!method?.oauthAppRequired && !type.oauthAppSet}
-        >
-          <Field label="OAuth scopes" value={scope} onChangeText={setScope} placeholder={method?.scopePlaceholder} />
-          {method?.scopeDescription ? <Notice>{method.scopeDescription}</Notice> : null}
-          <ConnectorOAuthApp type={type} method={method} />
-        </SettingsDisclosure>
-      ) : (
-        <ConnectorCredentials
-          existing={!!account}
-          method={method}
-          replace={replace}
-          setReplace={setReplace}
-          token={token}
-          setToken={setToken}
-          headers={headers}
-          setHeaders={setHeaders}
-        />
-      )}
-      {error ? <Notice error>{error}</Notice> : null}
-      <Button
-        variant="primary"
-        title={authKind === "oauth" ? "Sign in" : "Save account"}
-        busy={resource.busy}
-        disabled={
-          !name.trim() ||
-          !url.trim() ||
-          (authKind === "oauth"
-            ? !!method?.oauthAppRequired && !type.oauthAppSet
-            : !!method?.tokenRequired && replace && !token.trim())
-        }
-        onPress={() => void save()}
-      />
-      {waiting && saved && (
-        <ConnectorSignInReturn
-          accountId={saved.id}
-          binding={binding}
-          onComplete={(result) => onSaved(result.alreadyConnected)}
-        />
-      )}
-    </ResourceState>
+    </>
   );
 }
 
@@ -286,6 +189,8 @@ function ConnectorCredentials({
           <Field
             label={method?.tokenLabel || "Token"}
             secureTextEntry
+            autoComplete="off"
+            spellCheck={false}
             value={token}
             onChangeText={setToken}
             autoCapitalize="none"
@@ -306,11 +211,13 @@ function ConnectorCredentials({
 function ConnectorOAuthApp({
   type,
   method,
+  setup,
 }: {
   type: connectors.ConnectorType;
   method?: connectors.ConnectorAuthMethod;
+  setup?: ConnectorSetupGuard | undefined;
 }) {
-  const resource = useSettingsResource("ListConnectors", (api) => api.listConnectors({}));
+  const resource = useConnectorResource(setup);
   const [clientId, setId] = useState("");
   const [secret, setSecret] = useState("");
 
@@ -330,6 +237,7 @@ function ConnectorOAuthApp({
       }
     >
       <ResourceState resource={resource}>
+        {setup && <Notice>All accounts of this type use the same OAuth app.</Notice>}
         {method?.appManifest ? (
           <Button title="Copy Slack app manifest" onPress={() => void copyText(method.appManifest)} />
         ) : null}
@@ -352,19 +260,22 @@ function ConnectorOAuthApp({
           value={secret}
           onChangeText={setSecret}
           secureTextEntry
+          autoComplete="off"
+          spellCheck={false}
           autoCapitalize="none"
           autoCorrect={false}
         />
         <Button
           title="Save OAuth app"
           busy={resource.busy}
-          disabled={!clientId.trim() || !issuer.trim()}
+          disabled={setup?.disabled || !clientId.trim() || !issuer.trim()}
           onPress={() =>
             void resource
-              .run(
-                (api) => api.saveConnectorOAuthApp({ connectorType: type.id, clientId, clientSecret: secret, issuer }),
-                "OAuth app saved.",
-              )
+              .run(async (api) => {
+                if (setup) await setup.verify(api);
+
+                return api.saveConnectorOAuthApp({ connectorType: type.id, clientId, clientSecret: secret, issuer });
+              }, "OAuth app saved.")
               .then((result) => {
                 if (result) setSecret("");
               })

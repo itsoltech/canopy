@@ -1,3 +1,4 @@
+import { pendingBrowserHandoffs } from "./browser-handoff.ts";
 import {
   botBusy,
   botTime,
@@ -30,6 +31,7 @@ export function botPoll(sql: SqlClient.SqlClient, owner: string, now: Date) {
       ${join} turns t ON t.id=w.target_turn_id ${join} threads th ON th.id=t.thread_id
       WHERE NOT w.delivered AND th.owner_user_id=${owner}
         AND t.status IN ('completed','failed','interrupted','cancelled') AND ${watchNeedsCheck(sql)})
+    OR EXISTS(SELECT 1 ${pendingBrowserHandoffs(sql, owner)})
     OR EXISTS(SELECT 1 ${pendingThreadQuestions(sql)} AND b.id IN (SELECT id FROM owned))
     OR EXISTS(SELECT 1 FROM bot_approvals a JOIN owned b ON b.id=a.bot_id
       WHERE a.parked AND a.kind='approval' AND a.status='pending' AND a.expires_at<=${databaseNow(sql)})

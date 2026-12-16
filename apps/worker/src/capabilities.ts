@@ -8,6 +8,8 @@ import {
   FINISH_CHECK_CAPABILITY,
   AGENT_CONFLICT_SKILL_IMPORT_CAPABILITY,
   AGENT_LOCAL_SKILL_IMPORT_CAPABILITY,
+  AGENT_BROWSER_HANDOFF_CAPABILITY,
+  BROWSER_ONLY_CAPABILITY,
   AGENT_PREVIEW_FOLLOW_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
   DESKTOP_LOCKED_USE_CAPABILITY,
@@ -20,6 +22,7 @@ import {
   BOT_ROOMS_CAPABILITY,
   BOT_ROOM_MEMBERS_CAPABILITY,
   BOT_ROOM_REPLIES_CAPABILITY,
+  BOT_VAULT_RESUME_CAPABILITY,
   ANTIGRAVITY_ACP_CAPABILITY,
   SERVICE_TIERS_CAPABILITY,
   CLAUDE_LIVE_PERMISSIONS_CAPABILITY,
@@ -56,6 +59,13 @@ import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 export const supportsSkillInstaller = (): boolean =>
   (process.platform === "linux" || process.platform === "darwin") &&
   (process.arch === "x64" || process.arch === "arm64");
+
+const previewCapabilities = [
+  "agent_preview_v1",
+  AGENT_BROWSER_HANDOFF_CAPABILITY,
+  BROWSER_ONLY_CAPABILITY,
+  AGENT_PREVIEW_FOLLOW_CAPABILITY,
+];
 
 const diagnosticsCapabilities = [
   "diagnostics_logs_v1",
@@ -111,6 +121,7 @@ export function workerCapabilities(options: WorkerCapabilitiesOptions): string[]
     BOT_ROOMS_CAPABILITY,
     BOT_ROOM_MEMBERS_CAPABILITY,
     BOT_ROOM_REPLIES_CAPABILITY,
+    BOT_VAULT_RESUME_CAPABILITY,
     "probe_providers",
     "codex_device_login",
     "codex_device_login_linked",
@@ -138,9 +149,7 @@ export function workerCapabilities(options: WorkerCapabilitiesOptions): string[]
     LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
     ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
     REMOTE_DEVICE_CAPABILITY,
-    // agent_preview_v1: ephemeral, acknowledged preview frames and direct human input.
-    "agent_preview_v1",
-    AGENT_PREVIEW_FOLLOW_CAPABILITY,
+    ...previewCapabilities,
     // desktop_bundled: the desktop app's own local-mode worker, updated with the app (docs/updates.md).
     ...(options.localWorker ? ["desktop_bundled"] : []),
     // A managed pool relay already restricts this worker to a single pinned TLS route.

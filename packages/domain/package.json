@@ -6,6 +6,7 @@
   "exports": {
     "./automation-choices": "./src/automation-choices.ts",
     "./automation-editor": "./src/automation-editor.ts",
+    "./automation-runs": "./src/automation-runs.ts",
     "./automation-testing": "./src/automation-testing.ts",
     "./automations": "./src/automations.ts",
     "./design/agent-cursor": "./src/design/agent-cursor.ts",

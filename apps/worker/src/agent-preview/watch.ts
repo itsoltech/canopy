@@ -180,13 +180,17 @@ export class PreviewWatch {
     );
   }
 
-  close(): void {
+  close(returnedId?: string): void {
     if (this.#closed) return;
     this.#closed = true;
     clearTimeout(this.#lease);
     clearTimeout(this.#timer);
     this.#latest = undefined;
     this.#stillCurrent = undefined;
-    this.#deliver({ previewId: this.id, state: "closed" });
+    this.#deliver({
+      previewId: this.id,
+      state: "closed",
+      ...(returnedId && { browserHandoffId: returnedId, browserReturned: true }),
+    });
   }
 }

@@ -16,6 +16,7 @@ import {
   remapSecretRefs,
   threadListSettings,
   validArray,
+  validStringArray,
   workerProfileNames,
 } from "./json.ts";
 
@@ -125,6 +126,7 @@ export function registerSqliteSchemaFunctions(db: Database, currentSetting?: (na
   db.function("canopy_utf16_length", deterministic, (text: string | null) => text?.length ?? null);
   db.function("regexp", deterministic, regexp);
   db.function("canopy_valid_array", deterministic, validArray);
+  db.function("canopy_string_array", deterministic, validStringArray);
   db.function("canopy_array_cardinality", deterministic, (text: string) => {
     const array: (string | null)[] = JSON.parse(text);
 

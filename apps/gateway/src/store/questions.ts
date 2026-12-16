@@ -1,4 +1,6 @@
+import { delegationStopped } from "./delegation-stop.ts";
 import { interactionRows } from "./interaction-record.ts";
+import { admitBrowserHandoff, browserHandoffInput, browserHandoffResult, isBrowserHandoff } from "./browser-handoff.ts";
 import { insertTurn } from "./turn-record.ts";
 import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { lockedOwnerModule, ownerModule } from "./module-access.ts";
@@ -54,10 +56,15 @@ export function insertQuestionSet(
   return Effect.gen(function* () {
     const status = admission.expired ? "expired" : "pending";
     const request = JSON.stringify(args);
+
+    const result = args.browser_handoff
+      ? browserHandoffResult({ id: source.callId, status, response: null })
+      : questionResult(source.callId, status, null, args.wait);
+
     yield* sql`
       INSERT INTO agent_bus_calls(id, source_thread_id, source_turn_id, source_item_id, tool, arguments, status, result, completed_at, hops, target_thread_id)
       VALUES (${source.callId}, ${source.threadId}, ${source.turnId}, ${source.itemId}, 'ask_user', ${request},
-              'completed', ${JSON.stringify(questionResult(source.callId, status, null, args.wait))}, ${databaseNow(sql)}, ${admission.hops}, ${source.threadId})`;
+              'completed', ${JSON.stringify(result)}, ${databaseNow(sql)}, ${admission.hops}, ${source.threadId})`;
 
     const [row] = yield* sql<InteractionRow>`
       INSERT INTO interaction_requests(id, thread_id, turn_id, item_id, kind, tool_name, request, routed_to, question_call_id, question_wait, status, answered_at, expires_at)
@@ -74,7 +81,7 @@ export function insertQuestionSet(
 function askingTurn(sql: SqlClient.SqlClient, source: CallSource) {
   return sql<{ id: string; hops: number; status: string }>`
     SELECT id, hops, status FROM turns WHERE id = ${source.turnId || null}
-      AND thread_id = ${source.threadId}`;
+      AND thread_id = ${source.threadId} AND NOT ${delegationStopped(sql, sql`turns.thread_id`, sql`turns.id`)}`;
 }
 
 function askUser(
@@ -93,9 +100,8 @@ function askUser(
       if (!threads[0]) return yield* Effect.fail(new NotFound("thread not found"));
 
       const existing =
-        yield* sql<InteractionRow>`SELECT * FROM interaction_requests WHERE question_call_id = ${source.callId}`.pipe(
-          interactionRows(sql),
-        );
+        yield* sql<InteractionRow>`SELECT * FROM interaction_requests WHERE question_call_id = ${source.callId}
+          AND thread_id=${source.threadId}`.pipe(interactionRows(sql));
 
       if (existing[0]) {
         if (abandoned && existing[0].question_wait && existing[0].status === "pending") {
@@ -116,6 +122,8 @@ function askUser(
 
       if (!turn[0]) return yield* Effect.fail(new Invalid("ask_user requires a turn"));
 
+      if (args.browser_handoff) yield* admitBrowserHandoff(sql, source.threadId, args);
+
       const expired =
         abandoned || (args.wait && ["completed", "interrupted", "failed", "cancelled"].includes(turn[0].status));
 
@@ -124,7 +132,7 @@ function askUser(
         : null;
 
       const row = yield* insertQuestionSet(sql, source, args, {
-        route: threads[0].interaction_route,
+        route: args.browser_handoff ? "human" : threads[0].interaction_route,
         hops: abandoned ? turn[0].hops + 1 : hops,
         expired,
         expiresAt,
@@ -153,6 +161,9 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
           const row = rows[0];
 
           if (!row) return yield* Effect.fail(new NotFound("question set not found in this thread"));
+
+          if (isBrowserHandoff(row)) return { ...browserHandoffResult(row), waiting: false };
+
           const result = questionResult(row.id, row.status, row.response, row.question_wait === true);
 
           const alive =
@@ -220,7 +231,11 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
               // onTurnFinished / restart reconciliation / the sweep delivers it here as a new turn.
               if (row.question_wait && row.asking_status === "running") return undefined;
 
-              const input = questionAnswerInput(row.id, row.status, row.response, storedQuestions(row.request));
+              const questions = storedQuestions(row.request);
+
+              const input = isBrowserHandoff(row)
+                ? browserHandoffInput(row, questions[0]!.question)
+                : questionAnswerInput(row.id, row.status, row.response, questions);
 
               const running = yield* sql<{
                 id: string;

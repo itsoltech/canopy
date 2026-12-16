@@ -5,6 +5,7 @@ import { InteractionKind, PermissionMode, Provider, TurnOutcome } from "@canopy/
 import type { Action, ThreadTrigger } from "@canopy/domain/automations";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
+import { SqlClient } from "effect/sql";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { openScriptedSqliteTestGateway, startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
@@ -105,14 +106,15 @@ test("a completion messages its own active thread once and the automatic reply c
     });
 
     await gw.core.automations.tick(new Date(saved.nextRunAt));
+    const automatic = await waitTurn(gw, threadId, 2, "completed");
     const [flow] = (await gw.api.listAutomations({})).automations;
     expect(flow!.runs).toHaveLength(1);
     expect(flow!.runs[0]).toMatchObject({
       status: "Completed",
+      steps: [expect.objectContaining({ turnId: automatic, turnOrdinal: 3 })],
       threadIds: [threadId],
       event: "canopy " + threadId + " completed",
     });
-    await waitTurn(gw, threadId, 2, "completed");
     expect(gw.worker.inputs.get(threadId)?.at(-1)).toEndWith("Check Release completed " + threadId);
     await gw.api.setThreadArchived({ threadId: archived, archived: false });
     due = flow!.nextRunAt;
@@ -128,10 +130,23 @@ test("a completion messages its own active thread once and the automatic reply c
     expect(flow!.runs).toHaveLength(1);
     await restarted.api.sendMessage({ threadId, text: "After restart" });
     await waitTurn(restarted, threadId, 3, "completed");
+    const [original] = (await restarted.api.listAutomations({})).automations;
+    expect(original!.runs[0]!.steps[0]!.detail).toEndWith("Check Release completed " + threadId);
     await restarted.core.automations.tick(new Date(flow!.nextRunAt));
     const [next] = (await restarted.api.listAutomations({})).automations;
     expect(next!.runs).toHaveLength(2);
     await waitTurn(restarted, threadId, 4, "completed");
+
+    // A pre-upgrade record has no request ID. Never attribute either reply to it.
+    await restarted.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE automation_runs SET status='Completed', detail='Send message'
+        WHERE id=${original!.runs[0]!.id}`,
+      ),
+    );
+    const [mixed] = (await restarted.api.listAutomations({})).automations;
+    expect(mixed!.runs[1]).toMatchObject({ status: "Sent", detail: "Send message", threadIds: [threadId], steps: [] });
+    expect(mixed!.runs[0]!.status).toBe("Completed");
   } finally {
     await restarted.close();
   }
@@ -204,6 +219,109 @@ test("thread flows page pending approvals and retain each outcome when a newer t
         event: "canopy " + threadId + " " + name,
       });
     }
+  } finally {
+    await gw.close();
+  }
+}, 30_000);
+
+test("Runs follows only its two queued turns through approval, partial failure and thread deletion", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+
+  try {
+    const threadId = await (await project(gw, "Delivery")).thread("Report");
+    gw.worker.holdTurns = true;
+    await gw.api.sendMessage({ threadId, text: "Other work" });
+    const earlier = await waitTurn(gw, threadId, 0, "running");
+
+    const saved = await gw.api.saveAutomation({
+      name: "Reports",
+      enabled: true,
+      graphJson: JSON.stringify({
+        version: 1,
+        nodes: [
+          { id: "start", x: 0, y: 0, step: { kind: "manual" } },
+          { id: "a", x: 0, y: 150, step: { kind: "message", threadId, prompt: "Prepare" } },
+          { id: "b", x: 0, y: 300, step: { kind: "message", threadId, prompt: "Publish" } },
+        ],
+        links: [
+          { from: "start", to: "a", port: "next" },
+          { from: "a", to: "b", port: "next" },
+        ],
+      }),
+    });
+
+    const read = async () => (await gw.api.listAutomations({})).automations[0]!.runs[0]!;
+    const queued = (await gw.api.runAutomation({ id: saved.id, revision: saved.revision })).runs[0]!;
+    expect(queued.status).toBe("Queued");
+    expect(queued.steps.map((s) => s.status)).toEqual(["Queued", "Queued"]);
+    gw.worker.finish(threadId, earlier, "Previous answer");
+    const first = await waitTurn(gw, threadId, 1, "running");
+    expect((await read()).status).toBe("Running");
+    const requestId = Bun.randomUUIDv7();
+    gw.worker.link.send({
+      case: "interactionRequest",
+      value: {
+        threadId,
+        turnId: first,
+        requestId,
+        kind: InteractionKind.PERMISSION,
+        toolName: "shell",
+        requestJson: '{"command":"ls"}',
+      },
+    });
+    const pending = await eventually(read, (run) => run.status === "Needs approval");
+    expect(pending.status).toBe("Needs approval");
+    expect(pending.steps[0]).toMatchObject({ status: "Needs approval", turnId: first, detail: "" });
+    await gw.api.answerInteraction({ requestId, allow: true });
+    expect((await read()).status).toBe("Running");
+    gw.worker.finish(threadId, first, "Prepared report");
+    const second = await waitTurn(gw, threadId, 2, "running");
+    gw.worker.link.send({
+      case: "interactionRequest",
+      value: {
+        threadId,
+        turnId: second,
+        requestId: Bun.randomUUIDv7(),
+        kind: InteractionKind.QUESTION,
+        toolName: "request_user_input",
+        requestJson: "{}",
+      },
+    });
+    const question = await eventually(read, (run) => run.status === "Needs input");
+    expect(question.status).toBe("Needs input");
+    expect(question.steps[1]).toMatchObject({ status: "Needs input", turnId: second });
+    gw.worker.emit(threadId, second, { case: "turnFinished", value: { outcome: TurnOutcome.FAILED } });
+    await waitTurn(gw, threadId, 2, "failed");
+    await gw.api.sendMessage({ threadId, text: "Another task" });
+    const later = await waitTurn(gw, threadId, 3, "running");
+    gw.worker.finish(threadId, later, "Unrelated answer");
+    await waitTurn(gw, threadId, 3, "completed");
+    const partial = await read();
+    expect(partial.status).toBe("Partially completed");
+    expect(partial.threadIds).toEqual([threadId]);
+    expect(partial.steps[0]).toMatchObject({
+      status: "Completed",
+      turnId: first,
+      itemId: `msg-${first}`,
+      detail: "Prepared report",
+    });
+    expect(partial.steps[1]).toMatchObject({ status: "Failed", turnId: second, detail: "" });
+
+    const modules = async (enabled: string[]) => {
+      const { user } = await gw.api.getSettings({});
+      await gw.api.updateUserSettings({ expectedVersion: user!.version, modules: { enabled } });
+    };
+
+    await modules(["bots"]);
+    expect((await read()).steps[0]).toMatchObject({ threadId: "", turnId: "", itemId: "", detail: "" });
+    await modules(["threads", "bots"]);
+    expect((await read()).steps[0]!.detail).toBe("Prepared report");
+    await gw.api.deleteThread({ threadId });
+    const hidden = await read();
+    expect(hidden.status).toBe("Result unavailable");
+    expect(hidden.threadIds).toEqual([]);
+    expect(hidden.steps[0]).toMatchObject({ threadId: "", turnId: "", itemId: "", detail: "" });
+    expect(hidden.detail).not.toContain("Prepared report");
   } finally {
     await gw.close();
   }

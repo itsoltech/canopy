@@ -169,6 +169,8 @@ async function startContinuation(
 }
 
 async function checkSource(host: WorktreeHost, source: ThreadRow): Promise<void> {
+  if (source.settings.browserOnly) throw new InvalidError("Browser-only sessions cannot move to another worktree.");
+
   if (threadSandbox(source)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
 
   if (source.runtime !== "worker" || !source.worktree_id || !source.workspace_id || !source.worker_id)

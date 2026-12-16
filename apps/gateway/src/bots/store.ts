@@ -1,3 +1,4 @@
+import { batchStore } from "./store-batch.ts";
 import { currentOwnerAccess, lostContext, markOwnerContext } from "../messengers/run-context-grant.ts";
 import { operationRecoveryText } from "./store-operations.ts";
 import { uuidSet } from "./storage.ts";
@@ -14,6 +15,9 @@ import { botConfig } from "./store-config.ts";
 import { botQueue } from "./store-queue.ts";
 import { botMethods, botSelfUpdate } from "./store-bots.ts";
 import { botConversation, botMcp } from "./store-conversation.ts";
+import { personalVault } from "./store-vault.ts";
+import { receiptPlan } from "./store-receipts.ts";
+import { botConnectorSetup } from "./store-connectors.ts";
 import { botVoiceStore } from "./store-voice.ts";
 import { botApprovals, botTurns } from "./store-turns.ts";
 import { botDeliveries, botWakeups } from "./store-wakeups.ts";
@@ -113,6 +117,11 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
     ...botExchange(sql, core),
     ...botDrafts(sql, core),
     ...botMcp(sql, core),
+    ...botConnectorSetup(sql, core),
+    ...batchStore(sql, core),
+    ...personalVault(sql, core, key),
+    receiptPlan: (owner: string, turn: BotTurn, call: StoredCall, outcome?: string) =>
+      receiptPlan(sql, core, owner, turn, call, outcome),
     ...turns,
     ...botVoiceStore(sql, core),
     ...botApprovals(sql, core),

@@ -93,7 +93,12 @@
   {#if error}<Alert tone="error">{error}</Alert>{/if}
   {#if decision.kind === "thread"}
     {#if session}
-      <QuestionForm {session} inComposer={false} class="rounded-xl ring-1 ring-divider" />
+      <QuestionForm
+        {session}
+        onreturned={() => onsettled("answered")}
+        inComposer={false}
+        class="rounded-xl ring-1 ring-divider"
+      />
     {:else}
       <InteractionCard
         singleRequest

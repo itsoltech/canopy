@@ -212,6 +212,9 @@ export class BotTurns {
       );
     const session = botSession(input, sessionOptions(this.ctx, config, profile, provider));
 
+    // A report uses the same session settings, but cannot send the result to a web search provider.
+    if (input.sharedSession?.browserReport) input = { ...input, webAccess: false, tools: [] };
+
     const active = this.#active.get(`${input.botId}/${input.turnId}`)!;
 
     const codexLogin =

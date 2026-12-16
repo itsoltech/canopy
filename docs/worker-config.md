@@ -1,5 +1,7 @@
 # Konfiguracja workerów
 
+Status (2026-12-16, kod źródłowy). W izolowanym wątku przeglądarkowym bota worker może [ponownie zalogować się przez sejf](#odzyskiwanie-logowania-w-agent-browser) do tej samej witryny po utracie Chrome, restarcie workera lub wygaśnięciu sesji witryny. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Dla [workerów z pul korzystających z Tailscale](worker-pools.md#tailscale-dla-pul) rejestracja z opcją `enroll --fixed-route` zapisuje `fixed_route: true` w prywatnej konfiguracji workera. Worker pomija `network_route_migration` i zachowuje połączenie TLS przez lokalny port przekazujący ruch do gatewaya również po restarcie. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). [Pule workerów na żądanie](worker-pools.md) korzystają z jednorazowej rejestracji i [wydzielonej konfiguracji profilu](worker-pool-isolation.md). Stały worker właściciela może pełnić rolę [hosta Dockera](worker-pool-drivers.md#docker). Przed jego archiwizacją zakończ wszystkie przydziały na tym hoście. Gateway obsługuje pule z kreatora i szablony operatora. Próbny worker sprawdza profil bez kopiowania projektu. [Klonowanie przez SSH](worker-pools.md#clone-via-ssh) wymaga obrazu z obsługą `pool_clone_finish` i korzysta z osobnego klucza projektu.
@@ -461,6 +463,16 @@ Konto należy do właściciela wątku. Granty botów są niezależne od grantów
 Aktualny katalog jest dołączany także do każdej kolejnej tury istniejącego wątku;
 adapter stosuje zmianę między turami i raportuje ją do panelu. Nie wymaga to
 przesyłania poświadczeń konektora ani przerywania bieżącej pracy.
+
+### Odzyskiwanie logowania w Agent Browser
+
+Po udanym logowaniu worker zapisuje w prywatnym znaczniku sesji skrót identyfikatora wątku, zgody i pierwotnego adresu HTTPS. Znacznik nie zawiera danych logowania, ciasteczek ani treści strony. Przy zamykaniu i uruchamianiu worker sprząta przeglądarki z danymi logowania. Sam start workera nie uruchamia logowania.
+
+Gdy agent wywoła `agent_browser_vault_restore`, gateway ponownie sprawdza uprawnienia do tego samego loginu, wątku i workera. Odzyskiwanie wymaga pierwotnego adresu HTTPS bez parametrów zapytania i fragmentu. Worker sprawdza zgodność znacznika i potwierdza utratę sesji. Jeśli Chrome nadal działa i od logowania nie było restartu workera, w tej samej karcie pod pierwotnym adresem musi być widoczny pusty formularz logowania. Błąd odczytu strony nie wystarcza.
+
+Worker zużywa znacznik przed próbą, sprawdza zamknięcie starej przeglądarki, otwiera czysty profil tymczasowy i wysyła formularz najwyżej raz. Agent zachowuje swoją sesję modelu i sprawdza stan witryny przez nowy filtrowany `agent_browser_snapshot`. Koszyk i szkice mogą zniknąć wraz z profilem. Odzyskiwanie nie odtwarza kliknięć, nie składa zamówienia i nie potwierdza płatności.
+
+Przejęcie przez właściciela, wypełnienie profilu do ręcznego sprawdzenia, niepewny wynik akcji lub nieudana próba logowania blokują odzyskiwanie także po restarcie. Samo **Return control** nie przywraca tej możliwości. Potrzebne jest kolejne pomyślnie zweryfikowane logowanie z sejfu.
 
 ## 5. Bezpieczeństwo
 

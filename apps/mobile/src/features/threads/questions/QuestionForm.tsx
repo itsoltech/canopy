@@ -1,3 +1,5 @@
+import { browserQuestion } from "../../../api/questions";
+import { BrowserRequest } from "../../preview/BrowserRequest";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Field, Notice } from "../../../ui/components";
@@ -11,7 +13,9 @@ import { useQuestionDraft } from "./useQuestionDraft";
 export function QuestionForm({
   interaction,
   draft,
+  onOpenBrowser,
 }: {
+  onOpenBrowser?: () => void;
   interaction: ui.Interaction;
   draft: ReturnType<typeof useQuestionDraft>;
 }) {
@@ -19,6 +23,32 @@ export function QuestionForm({
   const q = draft.question;
 
   if (!q) return <Notice>This request is no longer pending. Check the thread for details.</Notice>;
+
+  if (browserQuestion(interaction))
+    return (
+      <View style={{ gap: 12 }}>
+        {draft.done ? (
+          <Notice>Request dismissed</Notice>
+        ) : (
+          <BrowserRequest
+            key={interaction.requestId}
+            threadId={interaction.threadId}
+            handoffId={interaction.requestId}
+            purpose={q.question}
+            disabled={
+              draft.disabled ||
+              !interaction.asynchronous ||
+              interaction.toolName !== "ask_user" ||
+              interaction.routedTo !== "human"
+            }
+            onOpen={onOpenBrowser}
+            onDismiss={() => void draft.finish(false, true)}
+          />
+        )}
+        {draft.error && <Notice error={!draft.ended}>{draft.error}</Notice>}
+        {!draft.online && <Notice>Reconnect to review the request.</Notice>}
+      </View>
+    );
 
   return (
     <View style={{ gap: 12 }}>

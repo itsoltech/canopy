@@ -13,6 +13,46 @@ const browserArguments = z.object({
 export const browserDialogStatus = "agent_browser_dialog_status";
 export const browserDialogAccept = "agent_browser_dialog_accept";
 export const browserDialogDismiss = "agent_browser_dialog_dismiss";
+export const browserVaultSignIn = "agent_browser_vault_sign_in";
+export const browserVaultFill = "agent_browser_vault_fill";
+export const browserVaultRestore = "agent_browser_vault_restore";
+
+const session = z.string().min(1);
+const grant = z.uuid();
+const login = z.strictObject({ login: grant, session });
+const fill = z.strictObject({ profile: grant, session });
+
+const restore = login.extend({
+  url: z
+    .string()
+    .max(2048)
+    .refine((value) => {
+      const url = URL.parse(value);
+
+      return (
+        !!url &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !/[?#\\]/.test(value) &&
+        (url.origin === value || url.href === value)
+      );
+    }),
+});
+
+const vaultTool = z.discriminatedUnion("name", [
+  z.object({ name: z.literal(browserVaultSignIn), arguments: login }),
+  z.object({ name: z.literal(browserVaultFill), arguments: fill }),
+  z.object({ name: z.literal(browserVaultRestore), arguments: restore }),
+]);
+
+export function vaultRequest(params: z.infer<typeof ToolCall>) {
+  if ([browserVaultSignIn, browserVaultFill, browserVaultRestore].includes(params.name))
+    return vaultTool.safeParse(params);
+
+  return;
+}
+
 export const browserBasicAuth = "agent_browser_open_with_basic_auth";
 export const browserFillLogin = "agent_browser_fill_login";
 export const browserFillOneTimeCode = "agent_browser_fill_one_time_code";
@@ -98,6 +138,14 @@ const POLICY_INSTRUCTIONS =
 
 /** The browser and its preview must stay in the same thread session with the display mode selected by the owner. */
 export function bindBrowserCall(params: z.infer<typeof ToolCall>): z.infer<typeof ToolCall> {
+  const vault = vaultRequest(params);
+
+  if (vault) {
+    if (!vault.success) throw new Error("Use only the granted ID and, for recovery, the original HTTPS URL.");
+
+    return params;
+  }
+
   if (params.name === browserBasicAuth) {
     if (!basicAuthRequest(params.arguments))
       throw new Error(

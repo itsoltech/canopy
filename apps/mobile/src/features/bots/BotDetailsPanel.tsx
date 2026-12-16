@@ -1,3 +1,4 @@
+import { PersonalVaultSheet } from "../vault/PersonalVaultSheet";
 import { RoomFinishPolicy } from "../bot-rooms/RoomFinishPolicy";
 import { Text, View } from "react-native";
 import { useState } from "react";
@@ -18,6 +19,7 @@ import { BotSchedules } from "./BotSchedules";
 import { BotWaitingCards } from "./BotWaitingCards";
 
 interface BotDetailProps {
+  localBotId: string;
   bot: bots.Bot | undefined;
   conversation?: bots.BotConversation;
   mascotState: MascotState;
@@ -32,6 +34,7 @@ interface BotDetailProps {
 }
 
 export function BotDetailsPanel({
+  localBotId,
   bot,
   conversation,
   mascotState,
@@ -48,8 +51,21 @@ export function BotDetailsPanel({
   const { threadsEnabled } = useAppearance();
   const settingsBot = conversation?.bot;
   const [settings, setSettings] = useState(false);
+  const [vault, setVault] = useState(false);
   const [summary, setSummary] = useState(false);
   const capabilities = useSettingsResource("GetClientCapabilities", (api) => api.getClientCapabilities({}), visible);
+
+  const canManage =
+    localBotId &&
+    localBotId === settingsBot?.id &&
+    !settingsBot.archived &&
+    capabilities.data?.methods.includes("GetPersonalVault") &&
+    capabilities.data.methods.includes("UpdatePersonalVault");
+
+  if (localBotId && canManage && visible && vault)
+    return (
+      <PersonalVaultSheet key={localBotId} botId={localBotId} disabled={readOnly} onClose={() => setVault(false)} />
+    );
 
   if (settingsBot && visible && (settings || selectedRule))
     return (
@@ -70,28 +86,12 @@ export function BotDetailsPanel({
       <Sheet title="Bot details" visible={visible && !summary} onClose={onClose}>
         {bot && (
           <>
-            <View style={{ alignItems: "center", gap: 8, paddingVertical: 8 }}>
-              <BotAvatar
-                bot={bot}
-                size={80}
-                state={mascotState}
-                alive={!readOnly && Boolean(conversation)}
-                event={bot.lastMessage?.id}
-              />
-              <Text accessibilityRole="header" style={[styles.heading, { color: c.text, textAlign: "center" }]}>
-                {bot.configuration?.name}
-              </Text>
-              <Text style={[styles.meta, { color: c.muted, textAlign: "center" }]}>
-                {modelDisplayName(bot.configuration?.model ?? "")}
-              </Text>
-              <Button
-                title="Edit bot"
-                icon="pencil-square"
-                size="sm"
-                disabled={readOnly}
-                onPress={() => setSettings(true)}
-              />
-            </View>
+            <BotIdentity
+              bot={bot}
+              mascotState={mascotState}
+              readOnly={readOnly || !conversation}
+              onEdit={() => setSettings(true)}
+            />
             {conversation && onReveal && <BotWaitingCards approvals={conversation.approvals} onReveal={onReveal} />}
             <SettingsGroup title="Conversation">
               <SettingsDisclosure title="Instructions">
@@ -99,6 +99,16 @@ export function BotDetailsPanel({
                   {bot.configuration?.instructions || "No instructions"}
                 </Text>
               </SettingsDisclosure>
+              {!!canManage && (
+                <Button
+                  title="Manage vault"
+                  icon="lock-closed"
+                  variant="ghost"
+                  style={{ justifyContent: "flex-start" }}
+                  disabled={readOnly}
+                  onPress={() => setVault(true)}
+                />
+              )}
               {!bot.archived && !!conversation?.messages.length && (
                 <Button
                   title={learnFromConversation.label}
@@ -168,5 +178,32 @@ function DelegatedThreadCounts({ counts }: { counts: bots.Bot["delegatedThreads"
         </View>
       )}
     </SettingsGroup>
+  );
+}
+
+function BotIdentity({
+  bot,
+  mascotState,
+  readOnly,
+  onEdit,
+}: {
+  bot: bots.Bot;
+  mascotState: MascotState;
+  readOnly: boolean;
+  onEdit: () => void;
+}) {
+  const c = useColors();
+
+  return (
+    <View style={{ alignItems: "center", gap: 8, paddingVertical: 8 }}>
+      <BotAvatar bot={bot} size={80} state={mascotState} alive={!readOnly} event={bot.lastMessage?.id} />
+      <Text accessibilityRole="header" style={[styles.heading, { color: c.text, textAlign: "center" }]}>
+        {bot.configuration?.name}
+      </Text>
+      <Text style={[styles.meta, { color: c.muted, textAlign: "center" }]}>
+        {modelDisplayName(bot.configuration?.model ?? "")}
+      </Text>
+      <Button title="Edit bot" icon="pencil-square" size="sm" disabled={readOnly} onPress={onEdit} />
+    </View>
   );
 }

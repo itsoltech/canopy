@@ -1,3 +1,5 @@
+import { browserQuestion } from "./browser-handoff-receipt.ts";
+import { deliverBrowserHandoffs } from "./browser-handoff.ts";
 import { watchReturnsAllowed } from "./watch-return-access.ts";
 import { turnRows, rowLock, uuidSet, isSqlite, databaseNow } from "./storage.ts";
 import { Effect } from "effect";
@@ -20,7 +22,7 @@ export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
   ${join} threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
   ${join} interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-    AND q.status = 'pending' AND (q.kind IN ('question', 'elicitation') OR (
+    AND q.status = 'pending' AND NOT coalesce((${browserQuestion(sql)}),false) AND (q.kind IN ('question', 'elicitation') OR (
       q.kind = 'permission' AND (q.expires_at IS NULL OR q.expires_at>${databaseNow(sql)})
       AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
       AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.thread_id=th.id
@@ -54,6 +56,8 @@ export const deliverySources = (sql: SqlClient.SqlClient, ids: readonly string[]
 
 export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, owner: string) =>
   Effect.gen(function* () {
+    yield* deliverBrowserHandoffs(sql, core, owner);
+
     const questions = yield* sql<{
       call_id: string;
       bot_id: string;

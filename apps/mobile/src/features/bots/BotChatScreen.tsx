@@ -1,10 +1,12 @@
+import { BrowserRequestHost } from "../preview/BrowserRequest";
+import { VaultRequestSheet } from "../vault/VaultRequest";
 import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
-import { bots, type ui } from "@canopy/contracts";
+import { bots, type connectors, type ui } from "@canopy/contracts";
 import { botChatStep } from "@canopy/client-state/bot-chat-activity";
 import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
@@ -38,6 +40,7 @@ import { useBotHistoryViewport, useBotRead, useBotViewport } from "./useBotRead"
 import { DropZone } from "../attachments/FileIntake";
 import { botComposerState } from "./composer-state";
 import { BotComposerDock, type BotComposerBridge } from "./BotComposerDock";
+import { BotConnectorSheet } from "./BotConnectorSetup";
 import { BotChatFeed } from "./BotChatFeed";
 import { RoutineAction } from "./ChatMessageActions";
 import { RoutineRequestSheet } from "./RoutineRequestSheet";
@@ -270,9 +273,12 @@ function useBotConversation(id: string, rule: string) {
 
 function BotConversation({ id, rule }: { id: string; rule: string }) {
   const state = useBotConversation(id, rule);
+  const [requestId, setRequestId] = useState("");
+  const [setupAccount, setSetupAccount] = useState<connectors.ConnectorAccount>();
   const [openMessages] = useState(() => new Set<string>());
   const { chat, home, bot, live, busy, draftLoaded, composer } = state;
   const { conversation, following, setDetails } = chat;
+  const localBotId = conversation?.bot?.id === id && !conversation.bot.nodeId && !splitId(id).node ? id : "";
   const detailsVisible = chat.details || !!rule;
   const [detailsOpened, setDetailsOpened] = useState(detailsVisible);
 
@@ -280,7 +286,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
 
   if (!chat.session) return <Redirect href="/pair" />;
 
-  return (
+  const content = (
     <ChatScreenFrame
       blurContent={false}
       header={
@@ -304,7 +310,12 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
                 <BotQuestionDraftProvider approvals={state.approvals}>
                   <MessageSwipeScope>
                     <RoutineAction value={live && chat.online && !busy ? state.routineAction : undefined}>
-                      <BotChatFeed state={state} />
+                      <BotChatFeed
+                        state={state}
+                        localBotId={localBotId}
+                        onSetup={setSetupAccount}
+                        onVault={setRequestId}
+                      />
                     </RoutineAction>
                   </MessageSwipeScope>
                 </BotQuestionDraftProvider>
@@ -332,6 +343,24 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           </View>
         </DropZone>
       </ChatKeyboard>
+      {!!requestId && !!localBotId && (
+        <VaultRequestSheet
+          key={requestId}
+          botId={localBotId}
+          botName={bot?.configuration?.name || "Bot"}
+          requestId={requestId}
+          disabled={!live || !chat.online}
+          onClose={() => setRequestId("")}
+        />
+      )}
+      {setupAccount && localBotId && (
+        <BotConnectorSheet
+          botId={localBotId}
+          account={setupAccount}
+          disabled={!live || !chat.online}
+          onClose={() => setSetupAccount(undefined)}
+        />
+      )}
       {state.routine && (
         <RoutineRequestSheet
           source={state.routine}
@@ -342,40 +371,62 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
         />
       )}
       {detailsOpened && (
-        <BotDetailsPanel
-          bot={bot}
-          conversation={conversation}
-          mascotState={state.mascotState}
-          delegatedThreads={state.delegatedThreads}
-          readOnly={!live}
-          visible={detailsVisible}
-          selectedRule={rule}
-          onLearn={
-            live && chat.online && draftLoaded && !busy
-              ? () => {
-                  state.composerBridge.current?.appendLearnPrompt(learnFromConversation.prompt);
-                  setDetails(false);
-                  composer.expand();
-                }
-              : undefined
-          }
-          onFinding={(entryId) => {
-            setDetails(false);
-            state.findingNav.open(entryId);
-          }}
-          onReveal={(approvalId) => {
-            setDetails(false);
-            const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
-
-            if (index >= 0) following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
-          }}
-          onClose={() => {
-            setDetails(false);
-
-            if (rule) router.setParams({ rule: "" });
-          }}
-        />
+        <ConversationDetails state={state} localBotId={localBotId} rule={rule} visible={detailsVisible} />
       )}
     </ChatScreenFrame>
+  );
+
+  return <BrowserRequestHost>{content}</BrowserRequestHost>;
+}
+
+function ConversationDetails({
+  state,
+  localBotId,
+  rule,
+  visible: detailsVisible,
+}: {
+  state: BotConversationState;
+  localBotId: string;
+  rule: string;
+  visible: boolean;
+}) {
+  const { chat, bot, live, draftLoaded, busy, composer } = state;
+  const { conversation, following, setDetails } = chat;
+
+  return (
+    <BotDetailsPanel
+      localBotId={localBotId}
+      bot={bot}
+      conversation={conversation}
+      mascotState={state.mascotState}
+      delegatedThreads={state.delegatedThreads}
+      readOnly={!live}
+      visible={detailsVisible}
+      selectedRule={rule}
+      onLearn={
+        live && chat.online && draftLoaded && !busy
+          ? () => {
+              state.composerBridge.current?.appendLearnPrompt(learnFromConversation.prompt);
+              setDetails(false);
+              composer.expand();
+            }
+          : undefined
+      }
+      onFinding={(entryId) => {
+        setDetails(false);
+        state.findingNav.open(entryId);
+      }}
+      onReveal={(approvalId) => {
+        setDetails(false);
+        const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
+
+        if (index >= 0) following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+      }}
+      onClose={() => {
+        setDetails(false);
+
+        if (rule) router.setParams({ rule: "" });
+      }}
+    />
   );
 }

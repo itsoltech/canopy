@@ -187,6 +187,8 @@ export function validate(schema: JsonObject, value: JsonValue, path = "arguments
     for (const [key, v] of Object.entries(value)) {
       const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
 
+      if (property === undefined && schema["additionalProperties"] === true) continue;
+
       if (!isJsonObject(property)) return bad(`unknown field ${key}`);
       validate(property, v, `${path}.${key}`);
     }

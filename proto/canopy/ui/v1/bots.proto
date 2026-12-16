@@ -103,6 +103,11 @@ message BotMessage {
   PluginProposal plugin_proposal = 457;
   // Bounded plain-text excerpt of the reply delivered with this thread report.
   string thread_reply_excerpt = 458;
+  // Local account on the bot home. Resolve current access and authentication in Canopy.
+  string connector_setup_account_id = 459;
+  string vault_request_id = 460;
+  string browser_handoff_id = 461;
+  string browser_thread_id = 462;
 }
 message BotSettingChange {
   string field = 1;
@@ -421,3 +426,74 @@ message TestBotMcpServerRequest { string server_id = 1; }
 message BotMcpTool { string name = 1; string description = 2; bool read_only = 3; }
 message TestBotMcpServerResponse { repeated BotMcpTool tools = 1; }
 message PendingBotApprovals { repeated BotApproval approvals = 1; }
+
+// Personal vault. Private values are write-only. Local owner RPCs only.
+message VaultEntry {
+  string id = 1;
+  string name = 2;
+  string origin = 3;
+  string kind = 4;
+  repeated string fields = 5;
+}
+message VaultGrant {
+  string id = 1;
+  string bot_id = 2;
+  string bot_name = 3;
+  string entry_id = 4;
+  string operation = 5;
+  repeated string fields = 6;
+  // Empty for grants that do not authorize browser use.
+  string browser_worker_id = 7;
+}
+message VaultRequest {
+  string id = 1;
+  string bot_id = 2;
+  string origin = 3;
+  string operation = 4;
+  repeated string fields = 5;
+  string status = 6;
+  string purpose = 7;
+  string merchant = 8;
+  string amount = 9;
+  string currency = 10;
+  string terms = 11;
+  string method = 12;
+  string checkout_url = 13;
+}
+// Owner-only history. No private field values or page contents.
+message VaultActivity {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  string bot_id = 3;
+  string bot_name = 4;
+  string origin = 5;
+  string operation = 6;
+  repeated string fields = 7;
+  string action = 8;
+  string purpose = 9;
+  string task_id = 10;
+  string result = 11;
+}
+message PersonalVault {
+  repeated VaultEntry entries = 1;
+  repeated VaultGrant grants = 2;
+  VaultRequest request = 3;
+  repeated VaultActivity activity = 4;
+  string next_activity_cursor = 5;
+}
+message GetPersonalVaultRequest {
+  string bot_id = 1;
+  string activity_cursor = 3;
+  string request_id = 2;
+}
+message UpdatePersonalVaultRequest {
+  string bot_id = 1;
+  string request_id = 2;
+  string action = 3;
+  string entry_id = 4;
+  string grant_id = 5;
+  string name = 6;
+  string origin = 7;
+  string kind = 8;
+  map<string, string> values = 9;
+}

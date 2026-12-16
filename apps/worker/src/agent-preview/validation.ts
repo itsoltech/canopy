@@ -1,4 +1,4 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, equals, toBinary } from "@bufbuild/protobuf";
 import {
   AgentTool,
   AgentPreviewInputBatchSchema,
@@ -29,6 +29,7 @@ const INPUT_KINDS = new Set([
   "reload",
   "home",
   "release",
+  "return-browser",
   "resize",
   "tab",
   // A project login field the owner chose; the gateway resolved the value (browser only).
@@ -48,6 +49,14 @@ export function previewScope(start: StartAgentPreview) {
 
   if (![AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE].includes(scope.tool))
     throw new Error("Unknown preview tool");
+
+  if (
+    start.browserHandoffId &&
+    (scope.tool !== AgentTool.BROWSER ||
+      (start.browserHandoffId !== "manual" &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(start.browserHandoffId)))
+  )
+    throw new Error("Choose a browser request or take control in Browser Preview.");
 
   if (start.followAgent && scope.tool !== AgentTool.DESKTOP)
     throw new Error("Only Desktop Preview can follow the agent");
@@ -115,6 +124,13 @@ export function validatePreviewInputs(inputs: readonly AgentPreviewInput[], prev
   for (const input of inputs) {
     if (!INPUT_KINDS.has(input.kind)) throw new Error("Unsupported preview input kind");
     validateLogin(input);
+
+    if (
+      input.kind === "return-browser" &&
+      (inputs.length !== 1 ||
+        !equals(AgentPreviewInputSchema, input, create(AgentPreviewInputSchema, { kind: "return-browser" })))
+    )
+      throw new Error("Return control must be sent alone without other input.");
 
     if (
       Buffer.byteLength(input.text) > 8192 ||

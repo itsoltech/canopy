@@ -1,3 +1,4 @@
+import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
@@ -44,7 +45,7 @@ export function requireDirectApprovalOrFullAccess(
   return requireDirectDecision(sql, turn, callId, botFullAccessTurn(sql, turn.bot_id), message);
 }
 
-function requireDirectDecision<E>(
+export function requireDirectDecision<E>(
   sql: SqlClient.SqlClient,
   turn: Pick<BotTurn, "id" | "bot_id">,
   callId: string,
@@ -87,6 +88,12 @@ export function requireProtectedApproval(sql: SqlClient.SqlClient, turn: BotTurn
       if (mode === "legacy") return yield* requireDirectApprovalOrFullAccess(sql, turn, saved.id);
 
       yield* requireDirectDecision(sql, turn, saved.id, Effect.succeed(mode === "automatic"));
+    });
+
+  if (isProtectedPlatform && reviewsOwnerCommand(saved))
+    return Effect.gen(function* () {
+      const review = yield* reviewOwnerAction(sql, turn, saved);
+      yield* requireDirectDecision(sql, turn, saved.id, Effect.succeed(review.allowed));
     });
 
   if (isProtectedPlatform) return requireDirectApprovalOrFullAccess(sql, turn, saved.id);

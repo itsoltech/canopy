@@ -1,3 +1,4 @@
+import { checkpointArguments } from "./connector-request.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import type { BotRuntimeOptions } from "./runtime-options.ts";
 import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
@@ -14,7 +15,7 @@ import { BotHistoryChanged } from "./harness-admission.ts";
 import { BotVoice, voiceConfiguration } from "./runtime-voice.ts";
 import { isVoiceTurn } from "./store-voice.ts";
 import { botApprovalContext } from "./approval-context.ts";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { Invalid, NotFound } from "../store/store.ts";
 import { splitId } from "@canopy/domain/computers";
 import { runHandoff } from "./runtime-handoff.ts";
@@ -24,9 +25,6 @@ import { runToolCall, turnInstructions, WAITING } from "./turn-steps.ts";
 import { HarnessTools } from "./harness-tools.ts";
 import { botToolGuidance, externalInstructions } from "./external-instructions.ts";
 import { watchConversation } from "./watch-conversation.ts";
-
-/** Model implementations are pluggable; whatever they return becomes stored JSON only as an object. */
-const toolArguments = Schema.decodeUnknownSync(Schema.JsonObject);
 
 export type { BotRuntimeOptions } from "./runtime-options.ts";
 
@@ -270,7 +268,7 @@ export class BotsRuntime {
         const calls = reply.calls.map((c) => ({
           id: `call_${Bun.randomUUIDv7().replaceAll("-", "")}`,
           name: c.name,
-          arguments: toolArguments(c.arguments),
+          arguments: checkpointArguments(c),
         }));
 
         messages.push({ role: "assistant", text: reply.text, calls });

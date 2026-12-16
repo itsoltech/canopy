@@ -68,6 +68,8 @@ export interface ThreadRow {
   /** Joined: the fork point's number in the thread it belongs to (fork_source_thread_id). */
   fork_after_turn_ordinal?: number | null;
   settings: {
+    browserOnly?: boolean;
+    vaultGrantId?: string;
     model?: string;
     effort?: string;
     serviceTier?: string;

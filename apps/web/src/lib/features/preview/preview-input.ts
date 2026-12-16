@@ -95,6 +95,14 @@ export class PreviewInputQueue {
 
     while (batch.length < MAX_INPUTS && this.#queue.length) {
       const next = this.#queue[0]!;
+
+      // Returning control is a barrier. Finish sending the owner's input before sending it alone.
+      if (next.kind === "return-browser") {
+        if (!batch.length) batch.push(this.#queue.shift()!);
+
+        break;
+      }
+
       const size = new TextEncoder().encode(toJsonString(AgentPreviewInputSchema, next)).length;
 
       if (bytes + size > MAX_BATCH_BYTES && batch.length) break;

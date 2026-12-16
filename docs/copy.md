@@ -157,6 +157,12 @@ appear only as the literal name used by an external tool).
 | Discord Bot | a Discord bot connected with its bot token that receives and replies to messages | Discord app, Discord account |
 | messenger account | a reusable Slack Bot, Telegram Bot or Discord Bot connection managed in Connectors → Messaging | connector, MCP account |
 | message route | a bot’s allowed senders, channels and response destination for a connected messenger account | subscription, webhook |
+| personal vault | private entries the owner can share with one bot for a specific website and task | password manager, project secrets |
+| Allow sign-in | let this bot sign in on its trusted worker for tasks the owner requests on this website. The bot can reuse the session until it expires or the owner revokes access | Share password, Sign in now |
+| Allow form filling | let this bot fill the listed billing or shipping fields on this website using the approved worker until the owner revokes access. The owner reviews and submits the form and makes any payment | Submit form, Allow checkout |
+| Vault history | the owner’s record of vault actions and results across local bots, sites and tasks. Sending data to the browser doesn’t confirm sign-in or form submission | Browser history, payment confirmation |
+| Take control | use the thread’s live browser while Canopy pauses the agent’s Browser tools | Open checkout, private mode |
+| Return control | let the agent read filtered page text and use ordinary visible controls on the same site. Returning from a card also answers the request. The owner handles payments | Confirm payment, Done |
 | project login | a test account in a project’s Logins and secrets that agents sign in with in Agent Browser; the agent never sees its password | credential, test user, saved account |
 | connected account | an external app account from Connectors | integration, service, app login |
 | public origin | the scheme, address and optional port that an external app uses to reach the Canopy MCP server | MCP endpoint, listen address |

@@ -13,6 +13,7 @@
     context,
     focused,
     interactive,
+    browser,
     viewport,
     size,
     onresize,
@@ -21,6 +22,7 @@
     context: string;
     focused: boolean;
     interactive: boolean;
+    browser: boolean;
     /** Browser viewport, editable from here. */
     viewport?: { width: number; height: number; enabled: boolean } | undefined;
     /** Frame size of a window or device. */
@@ -42,7 +44,9 @@
       <StatusDot tone="sky" pulse />Keyboard active · Esc to release
     </span>
   {:else if interactive}
-    <span class="hidden shrink-0 @md:inline">Click the preview to control it</span>
+    <span class="hidden shrink-0 @md:inline"
+      >{browser ? "This preview doesn’t pause the agent" : "Click the preview to control it"}</span
+    >
   {/if}
   {#if viewport}
     <ViewportControls width={viewport.width} height={viewport.height} enabled={viewport.enabled} {onresize} />

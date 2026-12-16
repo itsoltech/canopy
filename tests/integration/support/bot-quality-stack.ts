@@ -29,7 +29,7 @@ export async function qualityStack(url: string, key: string, replacementProfile 
   const file = join(root, "gateway.sqlite");
   const repo = join(root, "repo");
   await mkdir(repo);
-  const gw = await openScriptedSqliteTestGateway(file, randomBytes(32), {});
+  let gw = await openScriptedSqliteTestGateway(file, randomBytes(32), {});
   const recipient = qualityRecipient();
   const db = new Database(file, { readonly: true });
   let stopWorker = async () => {};
@@ -116,7 +116,9 @@ export async function qualityStack(url: string, key: string, replacementProfile 
     gw.core.bots.start();
 
     return {
-      gw,
+      get gw() {
+        return gw;
+      },
       db,
       repo,
       projectId,
@@ -156,12 +158,37 @@ export async function qualityStack(url: string, key: string, replacementProfile 
           })
         ).thread!.id;
       },
-      async restart(loseSession: boolean) {
+      async restart(loseSession: boolean, { gateway = false } = {}) {
+        if (gateway) await gw.core.bots.stop();
         await stopWorker();
         stopWorker = async () => {};
 
+        if (gateway) {
+          await gw.close();
+          gw = await openScriptedSqliteTestGateway(file, gw.secretsKey, {}, gw);
+        }
+
         if (loseSession) await rename(dataDir, join(root, crypto.randomUUID()));
+
+        if (!gateway) return connect();
+
+        // The reopened gateway can still report the previous worker's applied version.
+        const applied = db.query<{ applied_at: string }, [string]>(
+          "SELECT applied_at FROM worker_configs WHERE worker_id=? AND applied_ok AND applied_version=version",
+        );
+
+        const lastApplied = () => applied.get(worker.workerId)?.applied_at;
+        const previous = lastApplied();
         await connect();
+
+        const ready = await eventually(
+          async () => lastApplied(),
+          (at) => !!at && at !== previous,
+          60_000,
+        );
+
+        if (!ready || ready === previous) throw new Error("Missing worker acknowledgement after gateway restart");
+        gw.core.bots.start();
       },
       session(id: string) {
         // The journal records the native ID actually returned by the harness. A cache entry may already

@@ -42,6 +42,7 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
     quota?: import("@canopy/contracts").CodexQuotaObservation | null,
   ): void;
   readQuota?: boolean;
+  readonly browser?: Awaited<ReturnType<typeof import("./browser-only.ts").browserCodexLaunch>>["browser"];
   readonly launch: CodexAppServerLaunch;
   readonly clientVersion: string;
   /** Set by the host only for a verified Linux sandbox and stable policy sources. */

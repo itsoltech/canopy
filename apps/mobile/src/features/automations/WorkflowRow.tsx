@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
+import { runStatus } from "@canopy/domain/automation-runs";
 import { describe } from "@canopy/domain/automation-editor";
 import { useOverview } from "../../state/overview";
 import { IconButton } from "../../ui/components";
@@ -118,7 +119,7 @@ export function WorkflowRow({ row, action }: { row: Workflow; action: ReturnType
       {enabled && item.status ? <Text style={[type.meta, { color: c.muted }]}>{item.status}</Text> : null}
       {latest && (
         <Text style={[type.meta, { color: latest.status === "Failed" ? c.danger : c.muted }]}>
-          Last run · {latest.status} · {new Date(latest.startedAt).toLocaleString()}
+          Last run · {runStatus(latest)} · {new Date(latest.startedAt).toLocaleString()}
         </Text>
       )}
     </View>

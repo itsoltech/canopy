@@ -4,6 +4,32 @@ Status (2026-12-15, kod źródłowy). Web i Desktop używają `GET /api/diagnost
 
 Status (2026-12-15, kod źródłowy). [Pliki między wątkami](agent-bus.md#pliki-między-wątkami)
 podlegają tym samym limitom załączników co wiadomości właściciela.
+
+Status (2026-12-15, kod źródłowy). W webie i Desktopie właściciel może
+[przejąć sterowanie przeglądarką](#przejęcie-sterowania-przeglądarką)
+z pytania w wątku, z prywatnej rozmowy z botem lub z Browser Preview
+na macierzystym gatewayu. Gdy worker blokuje zwrot sterowania, podgląd
+pozostaje aktywny i właściciel może ponowić próbę. Po zwrocie narzędzia
+Browser pozwalają agentowi czytać przefiltrowany tekst i korzystać ze
+zwykłych elementów interfejsu w tej samej witrynie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). W webie i Desktopie właściciel otwiera
+**Bot actions → Manage personal vault** w prywatnej rozmowie z lokalnym botem.
+Może dodawać i usuwać wpisy oraz cofać dostęp botom. Karta w rozmowie pozwala
+odrzucić prośbę lub przyznać dostęp do wskazanych pól do odwołania.
+Na zaufanym workerze właściciel może zezwolić botowi na
+[logowanie](#logowanie-z-sejfu-osobistego) lub [wypełnianie pól](#wypełnianie-pól-z-sejfu)
+z danymi do faktury lub wysyłki. Sam sprawdza i wysyła formularz.
+**View history** otwiera [historię użycia sejfu](#historia-użycia-sejfu).
+Dla Plausible bot może odczytać liczbę odwiedzających i odsłon jednej witryny.
+Każdą płatność właściciel wykonuje u sprzedawcy i sam zgłasza jej dokonanie.
+Canopy nie weryfikuje płatności w banku. Lokalny `/api/bots/[botId]/vault`
+zwraca metadane (GET) i przyjmuje zmiany (POST) poza historią rozmowy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). W webie i Desktopie właściciel może dokończyć
+[łączenie konta z rozmowy z botem](#łączenie-konta-z-rozmowy-z-botem).
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). [Discord voice](#tryb-głosowy) w webie i Desktopie obsługuje połączenia utrzymywane przez gateway. Po zamknięciu ustawień można wrócić do trwającej rozmowy. Dostępność w kanałach zależy od [wydania](release.md).
@@ -20,8 +46,9 @@ Na iOS i Androidzie oś wątku pokazuje wypowiedzi
 obu stron [rozmowy głosowej](#tryb-głosowy) poza sekcją pracy agenta, także po
 ponownym otwarciu wątku. W wyszukiwarce wątku można przejść do własnej wypowiedzi.
 
-Status (2026-12-14, kod źródłowy). Web i Desktop udostępniają [Automations](#automations)
-w szynie nawigacji. [iOS i Android](mobile.md#automations) korzystają z tych samych przepływów. Edytor pozwala dodawać kroki bezpośrednio na grafie i [testować szkic](#testowanie-przepływu) na danych z JSON, integracji lub zapisanych scenariuszy.
+Status (2026-12-15, kod źródłowy). W [Automations](#automations) historia pokazuje
+stan kroków i prowadzi do odpowiedzi z konkretnej tury. Web i Desktop udostępniają
+Automations w szynie nawigacji. [iOS i Android](mobile.md#automations) korzystają z tych samych przepływów. Edytor pozwala dodawać kroki bezpośrednio na grafie i [testować szkic](#testowanie-przepływu) na danych z JSON, integracji lub zapisanych scenariuszy.
 Przepływy reagują na zdarzenia zgłoszeń, pull requestów i tur
 w wątkach. Uruchomienia obsługuje gateway z SQLite. Dostępność w nightly,
 beta i stable zależy od [wydania](release.md).
@@ -1761,6 +1788,32 @@ katalog dla bota/composera/wątku i odrzuca spóźnione odpowiedzi po zmianie wi
 `ToolCall.connector_account_id/type/name` (520–522) zapewniają logo i etykietę konta
 na osi czasu; gateway kanonizuje je z własnego katalogu. [Projekt i ograniczenia](connectors.md).
 
+### Łączenie konta z rozmowy z botem
+
+Zdarzenie z `BotMessage.connector_setup_account_id` (459) wyświetla kartę w aktywnej,
+prywatnej rozmowie z botem. Starsze wersje aplikacji mogą pokazać tekst zdarzenia. Identyfikator
+konta jest lokalny dla domu bota. Przy bocie z połączonego komputera karta odsyła
+do rozmowy na tamtym komputerze bez wyszukiwania konta w lokalnym katalogu.
+
+Web i Desktop pobierają typ usługi, nazwę konta, pełny adres serwera i stan z
+`GET /api/connectors?botId=…` (`ListConnectors`). **Sign in** i **Add token**
+są dostępne tylko przy aktualnym grancie dla tego bota lub wszystkich botów.
+Karta pozwala ponowić autoryzację po błędzie testu. `ConnectAccountDialog`
+zachowuje nazwę, adres, transport i metodę uwierzytelnienia przygotowanego konta.
+Przy koncie dostępnym też dla innych botów lub wątków formularz ostrzega o współdzielonym
+dostępie. Zapis używa rewizji konta. Token, nagłówki i kod logowania trafiają wyłącznie
+do odpowiednich tras `/api/connectors`. Klient nie wysyła wiadomości do bota.
+
+Web otwiera logowanie w osobnej karcie, a przy blokadzie nowej karty korzysta
+z bieżącej. Desktop korzysta z przeglądarki systemowej i dotychczasowego powrotu
+przez Connectors. W obu klientach można też wkleić kod w formularzu.
+Po zapisaniu tokenu lub nagłówków karta wywołuje `TestConnector` na zapisanym koncie.
+Podczas testu ukrywa przejściowy stan **Connected**. Po odrzuceniu poświadczeń
+pozwala podać je ponownie, a po utracie łączności z Canopy ponowić test.
+Po teście, także nieudanym, po powrocie do otwartego formularza lub zdarzeniu
+`connectorsChanged` klient odświeża katalog bota. Przy OAuth wystarcza wynik
+wymiany kodu widoczny w katalogu.
+
 ## Połączone komputery: zdalne wątki
 
 Wiadomości szyny z innego komputera korzystają z tego samego `Turn.sender` i
@@ -2075,6 +2128,99 @@ Screenshot zwrócony modelowi przez MCP ma osobny limit mostka 6 MiB i jest
 zapisywany w transkrypcie providera oraz `PreviewStore`; końcową trwałą galerię
 tworzy `show_images`. To osobne ścieżki od nietrwałych klatek Preview
 ([agent-visuals.md](agent-visuals.md#zrzuty-narzędzi-automatyzacji)).
+
+### Logowanie z sejfu osobistego
+
+W prywatnej rozmowie z lokalnym botem karta prośby o logowanie pokazuje bota,
+witrynę HTTPS, cel, nazwy pól i workera, jeśli jest znany. **Allow sign-in**
+przy wybranym wpisie wysyła `UpdatePersonalVault` z akcją `grant_login`.
+**Save and allow sign-in** zapisuje nowy wpis i nadaje dostęp przez
+`save_login_grant`. Samo dodanie wpisu w **Manage personal vault** nadal
+używa `save` i nie nadaje dostępu.
+
+Zgoda pozwala temu botowi zalogować się we wskazanej witrynie na zaufanym
+workerze do zadań zleconych przez właściciela. Bot może korzystać z tej samej
+sesji do jej wygaśnięcia lub cofnięcia dostępu. Modele nie otrzymują nazwy
+użytkownika ani hasła z sejfu. Właściciel rozwiązuje testy CAPTCHA,
+przechodzi weryfikację dwuetapową i wykonuje płatności.
+
+Karta odnajduje zgodę po identyfikatorze prośby i bota. Po jej przyznaniu
+pokazuje workera z `VaultGrant.browser_worker_id`. Puste pole przy starszej
+zgodzie na logowanie oznacza, że bot nie może się zalogować. Właściciel
+cofa taką zgodę w sejfie i zatwierdza nową prośbę. Po cofnięciu zgody bot nie
+może już korzystać z konta przez Canopy. Konto pozostaje zalogowane w witrynie
+do czasu wylogowania lub wygaśnięcia sesji.
+
+### Wypełnianie pól z sejfu
+
+Dla danych do faktury (`billing`) i wysyłki (`shipping`) karta pokazuje bota,
+witrynę HTTPS, cel, nazwy pól i workera, jeśli jest znany. **Allow form filling**
+nadaje dostęp do wybranych pól istniejącego wpisu przez `grant_profile`.
+Po wybraniu **Add entry** formularz informuje o zapisie danych w sejfie.
+**Allow form filling** tworzy wtedy wpis z żądanymi polami i nadaje dostęp
+przez `save_profile_grant`. Bot może wypełniać te pola w tej witrynie
+na zatwierdzonym workerze do odwołania. Właściciel sprawdza i wysyła
+formularz oraz wykonuje płatności.
+
+Karta i lista uprawnień pokazują workera ze zgody. Starsza zgoda bez
+`browser_worker_id` nie pozwala wypełniać pól. Właściciel musi ją cofnąć
+i zatwierdzić nową prośbę. Cofnięcie dostępu nie usuwa danych, które
+witryna już otrzymała.
+
+### Historia użycia sejfu
+
+**Manage personal vault → View history** pokazuje właścicielowi historię
+całego lokalnego sejfu, również po usunięciu wpisów. Widać czas, czynność,
+wynik, bota, witrynę, cel i identyfikator zadania oraz nazwy pól bez wartości.
+Wyszukiwanie po bocie, witrynie lub zadaniu i filtr czynności obejmują
+załadowane strony. Pierwszą stronę zwraca `GetPersonalVault` w `activity`.
+**Load older activity** przekazuje `nextActivityCursor` jako parametr
+`activityCursor` lokalnego GET. Błąd pobierania kolejnej strony pozwala
+ponowić próbę bez utraty dotychczasowych wyników.
+
+Wynik `released` oznacza przekazanie danych do przeglądarki. Nie potwierdza
+logowania, wypełnienia pól ani wysłania formularza. Wynik `reported`
+oznacza zgłoszenie płatności przez właściciela.
+
+### Przejęcie sterowania przeglądarką
+
+Właściciel wybiera **Take control** w asynchronicznym pytaniu `ask_user`
+z `browser_handoff=true` lub na karcie w prywatnej rozmowie z lokalnym botem.
+Karta sprawdza aktualność prośby w `/api/threads/[threadId]/requests`.
+**Dismiss request** anuluje pytanie przez `AnswerInteraction(cancelled=true)`.
+Zwykły formularz odpowiedzi nie obsługuje tej prośby.
+
+Oddzielny podgląd bez raportów i zrzutów pokazuje protokół, host i ewentualny
+port aktywnej witryny. BFF wyłącza zapis strumienia w pamięci podręcznej
+przez `no-store`. Klient wyświetla klatki i przyjmuje wejście dopiero po
+otrzymaniu zgodnego `browser_handoff_id` w strumieniu Preview. Przy braku
+potwierdzenia nie przełącza się sam na zwykły podgląd. Gdy właściciel zamknie
+okno po niepotwierdzonej próbie, klient ponownie udostępnia zwykły podgląd,
+o ile worker nie blokuje dostępu.
+Właściciel powinien ufać workerowi. Blokada obejmuje tylko narzędzia
+Canopy Browser. W zwykłym wątku projektu agent może nadal mieć dostęp do powłoki.
+Przed oddaniem sterowania trzeba zakończyć lub wyczyścić prywatne formularze.
+
+Jeżeli worker wykryje wypełnione prywatne pola lub nie zdoła ich sprawdzić,
+wysyła `return-blocked` bez obrazu, z `browser_returned=false`. Dla trwającej
+próby zwrotu i zgodnych `browser_handoff_id` oraz `preview_id` klient kończy
+oczekiwanie na potwierdzenie. Zachowuje obraz, sterowanie i otwarte pytanie.
+Właściciel może dokończyć lub wyczyścić formularze we wszystkich kartach
+i ponowić **Return control**. Ponowienie usuwa ostrzeżenie.
+
+Zamknięcie okna, rozłączenie i anulowanie prośby nie zdejmują blokady.
+Właściciel może ponownie otworzyć prośbę. **Return control** wysyła osobne
+wejście `return-browser`. Klient czeka na `closed` z `browser_returned=true`
+i zgodnym identyfikatorem. Gateway odpowiada na pytanie. Zwrot sterowania
+nie potwierdza płatności. **Take control** w Browser Preview wątku pozwala
+też odzyskać sterowanie bez karty. Ten tryb (`manual`) pozostawia pytanie otwarte.
+
+Po zwrocie sterowania narzędzia Browser filtrują widoczny tekst strony,
+który trafia do agenta. W tej samej witrynie agent może korzystać ze zwykłych
+widocznych elementów interfejsu. Może otwierać linki, klikać przyciski
+i wypełniać pola, które nie wymagają prywatnych danych. Przy formularzach
+z danymi prywatnymi, testach CAPTCHA lub płatnościach agent może ponownie
+poprosić właściciela o przejęcie sterowania. Płatności wykonuje właściciel.
 
 ## No project i katalogi scratch
 
@@ -2440,10 +2586,34 @@ projektu. Brak lub kilka pasujących wątków zatrzymuje akcję.
 Archiwizacja przerywa pracę, anuluje kolejkę
 i harmonogramy oraz obejmuje aktywne wątki boczne. Przywrócenie nie wznawia zadań.
 
-Kroki wykonują się po kolei. **Completed** oznacza, że gateway przyjął akcje.
-Nie czeka na zakończenie tury agenta. Błąd zatrzymuje dalsze kroki i zachowuje
-wcześniejsze skutki. **Runs** pokazuje ostatnie wyniki i linki do wątków.
-Lista przepływów odświeża się co 30 sekund w widocznej karcie lub na żądanie.
+Gateway zleca akcje po kolei. Nie czeka na zakończenie tury przed zleceniem
+kolejnej akcji. Błąd przy zlecaniu zatrzymuje dalsze kroki i zachowuje wcześniejsze
+skutki. Późniejszy błąd agenta zmienia wynik w historii.
+
+**View runs** w menu przepływu otwiera kartę **Runs**. Widać na niej kolejne kroki,
+numery tur i do 200 znaków odpowiedzi końcowej. **Open answer** przechodzi do
+konkretnej odpowiedzi, **Open turn** do wiadomości rozpoczynającej turę,
+a **Open thread** do wątku, w którym można np. odpowiedzieć na pytanie.
+
+- **Queued** i **Running** oznaczają oczekiwanie w kolejce lub trwającą pracę.
+  **Needs approval** i **Needs input** wskazują otwartą prośbę do właściciela.
+- **Completed** oznacza, że akcje się powiodły, a zlecone tury zakończyły się
+  pomyślnie. To stan wykonania, bez niezależnej oceny treści odpowiedzi.
+  **Skipped** oznacza ścieżkę bez akcji.
+- **Failed**, **Interrupted** i **Cancelled** opisują błąd, przerwanie i anulowanie.
+  **Partially completed** oznacza, że część akcji się powiodła, a przy innych
+  wystąpił problem. Stan i odnośnik przy każdym kroku pomagają sprawdzić skutki.
+- **Sent** oznacza starsze zlecenie bez zapisanego powiązania z turą.
+  **Result unavailable** oznacza brak dostępu do powiązanej tury.
+
+W `AutomationRun.steps` gateway zwraca kroki w kolejności wykonania. Dla akcji
+**Create thread** i **Send message** zapisuje w historii identyfikator wątku
+i żądania. Przy każdym odczycie ustala na tej podstawie konkretną turę, jej
+otwarte decyzje i identyfikator odpowiedzi. Kolejne wiadomości w tym samym wątku
+nie zastępują wyniku. Historia nie przechowuje kopii odpowiedzi. Po usunięciu
+wątku lub utracie dostępu do niego gateway pomija odnośnik i podgląd.
+Lista przepływów i historia odświeżają się co 30 sekund w widocznej karcie,
+po powrocie do niej lub na żądanie.
 Wyłączenie Threads wstrzymuje automatyczne sprawdzanie wyzwalaczy.
 
 [API](protocol.md#automatyzacje-w-api-ui) obsługuje `GET`, `PUT` i `DELETE` pod

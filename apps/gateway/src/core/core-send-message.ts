@@ -116,6 +116,17 @@ export async function prepareMessage(
     files?.files,
   );
 
+  if (
+    thread.settings.browserOnly &&
+    (shell ||
+      files ||
+      linked?.input.shellCommand !== undefined ||
+      goal !== undefined ||
+      sandboxGoalText(request.text) ||
+      request.mentions.length ||
+      (request.model && request.model !== thread.settings.model))
+  )
+    throw new InvalidError("Browser-only sessions accept text only with the selected model.");
   const sandbox = threadSandbox(thread);
 
   if (sandbox) {

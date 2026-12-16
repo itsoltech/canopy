@@ -104,6 +104,7 @@ export class HostState {
     string,
     { key: string; runtime: AcpThreads; close: () => Promise<void>; refreshUsage?: (force?: boolean) => Promise<void> }
   >();
+  readonly browserSessions = new Map<string, import("../providers/codex/browser-only.ts").BrowserSession>();
   readonly threadInstances = new Map<string, string>();
   readonly runtimeUsers = new Map<string, number>();
   readonly staleRuntimes = new Set<string>();

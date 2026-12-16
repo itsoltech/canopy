@@ -57,7 +57,7 @@ export class AgentPreviews {
 
           if (!entry) return;
           validatePreviewInputs(kind.value.inputs, kind.value.previewId);
-          entry.group.input.enqueue(kind.value.previewId, kind.value.inputs);
+          entry.group.enqueue(kind.value.previewId, kind.value.inputs);
           break;
         }
       }
@@ -118,6 +118,7 @@ export class AgentPreviews {
       start.followAgent,
       start.deviceLeaseId,
       start.agentToolDefaults,
+      start.browserHandoffId ? start.previewId : "",
     ]);
 
     let group = this.#groups.get(key);
@@ -139,6 +140,9 @@ export class AgentPreviews {
         start.agentToolDefaults,
         start.followAgent,
         Boolean(start.deviceLeaseId),
+        start.browserHandoffId
+          ? { id: start.browserHandoffId, returned: () => this.#stop(start.previewId, start.browserHandoffId) }
+          : undefined,
       );
       this.#groups.set(key, group);
     }
@@ -178,13 +182,13 @@ export class AgentPreviews {
       .catch(() => undefined);
   }
 
-  #stop(id: string): void {
+  #stop(id: string, returnedId?: string): void {
     const entry = this.#watches.get(id);
 
     if (!entry) return;
     entry.dispose();
     this.#watches.delete(id);
-    entry.watch.close();
+    entry.watch.close(returnedId);
     const closing = entry.group.remove(id);
 
     if (!entry.group.watches.size) this.#groups.delete(entry.key);

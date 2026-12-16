@@ -7,6 +7,9 @@ const ORCHESTRATION = `Clarifications to a working subagent belong in its curren
 
 const QUESTIONS = `Use an interactive question for a choice or clarification from the user. If you have work you can do before the answer arrives, use the asynchronous question tool or ask_user with wait=false and continue that work. The form delivers the answer to your thread automatically.`;
 
+const BROWSER_HANDOFF = `When the owner needs to take a private step in Canopy Browser, open the relevant site and use ask_user with browser_handoff=true, wait=false and one question {"id":"browser","header":"Browser","kind":"single_choice","question":"Short instruction and purpose","options":[{"label":"Return control"}]}. Never request private values in chat. Explain that only a trusted worker is suitable and that the owner should finish or clear private forms before returning the browser. Canopy pauses its Browser tools during takeover. This provides no shell isolation.
+Leave the browser alone until Canopy reports that the owner returned control. Do not monitor it, take screenshots or use another tool to bypass the pause. Continue independent work or end the turn. After return, check the latest instructions and use agent_browser_snapshot without selectors. Continue authorized work on the same origin with fresh @e references from the snapshot. Use agent_browser_click, agent_browser_fill for nonprivate text, agent_browser_select by label, agent_browser_check or agent_browser_uncheck. Take a new snapshot after each action. Request another handoff for sign-in, human verification, payment or a blocked private step. Never pay or recover private values. Never bypass the restrictions. Return does not confirm payment or authorize another action. Never repeat an action with an uncertain outcome. After handback, use message_delegating_bot when available to send the result to the bot that delegated this task.`;
+
 const FILE_REPLIES = `When you deliver or locate a file you made for the user, verify that the exact file still exists. For an answer in a Canopy thread, link to the verified path from that thread's working directory, including for files in its root. Use Markdown like [report.sql](./output/report.sql) or [report.sql](./report.sql). Use forward slashes and percent-encode filename characters that need escaping, such as a space as %20.
 Link only regular files in the thread's current project checkout or worktree that are intended for this recipient. Verify the destination after resolving redirects in the path. Keep secrets, private content and machine paths out of the reply. If Canopy cannot open the file, give the verified project-relative location as plain text with its project or worktree context, when safe to disclose. If you cannot verify a unique file, say so and ask which file the user means if needed.`;
 
@@ -16,6 +19,7 @@ export function threadInstructions(instructions: string): string {
     instructions,
     FILE_REPLIES,
     QUESTIONS,
+    BROWSER_HANDOFF,
     ORCHESTRATION,
     SUBAGENT_REPORTING_RULES,
     SETTINGS_REPLY_GUIDANCE,

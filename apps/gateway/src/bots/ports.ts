@@ -1,3 +1,4 @@
+import type { ConnectorsRuntime } from "../connectors/runtime.ts";
 import type { ui } from "@canopy/contracts";
 import type { AttachmentLimits, JsonValue } from "@canopy/domain";
 import type { Effect, ManagedRuntime } from "effect";
@@ -14,6 +15,7 @@ import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.
 import type { StoreDatabase } from "../store/transaction.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { WorktreeService } from "../worktrees/index.ts";
+import type { DelegationStopResult } from "./cancel-delegation.ts";
 import type { BotsRuntime } from "./runtime.ts";
 import type { BotStore } from "./store.ts";
 import type { BotTurn, StoredCall } from "./types.ts";
@@ -63,6 +65,7 @@ export interface BotPlatformHost {
   /** The gateway's configured default; the owner's saved limits take precedence (see attachmentLimits). */
   readonly defaultAttachmentLimits?: AttachmentLimits | undefined;
   readonly actions: BotActions;
+  readonly batchCall: ConnectorsRuntime["batchCall"];
   readonly bots: Pick<BotsRuntime, "run" | "get" | "list" | "now">;
   readonly messengers: Pick<MessengerRuntime, "run">;
   readonly linkedAgents: Pick<
@@ -138,6 +141,7 @@ export interface BotPlatformHost {
   updateThread(request: ui.UpdateThreadRequest, source?: "owner" | "delegated"): Promise<ui.Thread>;
   deleteThread(threadId: string): Promise<string[]>;
   interrupt(threadId: string): Promise<void>;
+  cancelDelegation(turn: BotTurn, call: StoredCall): Promise<DelegationStopResult>;
   regenerateTitle(threadId: string): Promise<void>;
   setGoal(request: ui.SetGoalRequest): Promise<ui.Goal>;
   stopBackgroundTask(request: ui.StopBackgroundTaskRequest): Promise<void>;

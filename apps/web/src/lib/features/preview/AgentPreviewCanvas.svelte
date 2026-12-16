@@ -44,6 +44,8 @@
 
   // The next event can arrive while its image is still decoding. Only pair pixels with their own dimensions.
   export function visibleFrame() {
+    if (event?.browserHandoffId) return undefined;
+
     if (canvas && painted && event?.targetId === painted.targetId) return { canvas, ...painted };
 
     return undefined;
@@ -186,9 +188,9 @@
   }
 
   function inputText(): void {
-    if (!keyboard || composing || !enabled) return;
+    if (!keyboard || composing) return;
 
-    if (keyboard.value) send("text", { text: keyboard.value });
+    if (enabled && keyboard.value) send("text", { text: keyboard.value });
     keyboard.value = "";
   }
 
@@ -263,8 +265,8 @@
         onpointermove={pointermove}
         onpointerup={pointerup}
         onpointercancel={() => send("release")}
-        oncontextmenu={(event) => {
-          if (focused) event.preventDefault();
+        oncontextmenu={(e) => {
+          if (focused || event?.browserHandoffId) e.preventDefault();
         }}
         onwheel={wheel}
       />
@@ -279,6 +281,10 @@
       spellcheck="false"
       onfocus={() => (focused = true)}
       onblur={() => {
+        if (event?.browserHandoffId && keyboard) {
+          composing = false;
+          keyboard.value = "";
+        }
         releaseKeys();
         focused = false;
         send("release");

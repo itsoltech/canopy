@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/automations.proto.
  */
 export const file_canopy_ui_v1_automations: GenFile = /*@__PURE__*/
-  fileDesc("Ch5jYW5vcHkvdWkvdjEvYXV0b21hdGlvbnMucHJvdG8SDGNhbm9weS51aS52MSKtAQoKQXV0b21hdGlvbhIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDRIMCgRuYW1lGAMgASgJEg8KB2VuYWJsZWQYBCABKAgSEgoKZ3JhcGhfanNvbhgFIAEoCRIOCgZzdGF0dXMYBiABKAkSEwoLbmV4dF9ydW5fYXQYByABKAkSKQoEcnVucxgIIAMoCzIbLmNhbm9weS51aS52MS5BdXRvbWF0aW9uUnVuInIKDUF1dG9tYXRpb25SdW4SCgoCaWQYASABKAkSEgoKc3RhcnRlZF9hdBgCIAEoCRINCgVldmVudBgDIAEoCRIOCgZzdGF0dXMYBCABKAkSDgoGZGV0YWlsGAUgASgJEhIKCnRocmVhZF9pZHMYBiADKAkiGAoWTGlzdEF1dG9tYXRpb25zUmVxdWVzdCJIChdMaXN0QXV0b21hdGlvbnNSZXNwb25zZRItCgthdXRvbWF0aW9ucxgBIAMoCzIYLmNhbm9weS51aS52MS5BdXRvbWF0aW9uImgKFVNhdmVBdXRvbWF0aW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDRIMCgRuYW1lGAMgASgJEg8KB2VuYWJsZWQYBCABKAgSEgoKZ3JhcGhfanNvbhgFIAEoCSI3ChdEZWxldGVBdXRvbWF0aW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDSI0ChRSdW5BdXRvbWF0aW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDSJNChJBdXRvbWF0aW9uU2NlbmFyaW8SDAoEbmFtZRgBIAEoCRISCgpldmVudF9qc29uGAIgASgJEhUKDWV4cGVjdGVkX3BhdGgYAyABKAkiXAoTQXV0b21hdGlvblNjZW5hcmlvcxIQCghyZXZpc2lvbhgBIAEoDRIzCglzY2VuYXJpb3MYAiADKAsyIC5jYW5vcHkudWkudjEuQXV0b21hdGlvblNjZW5hcmlvIjcKHkxpc3RBdXRvbWF0aW9uU2NlbmFyaW9zUmVxdWVzdBIVCg1hdXRvbWF0aW9uX2lkGAEgASgJIn4KHlNhdmVBdXRvbWF0aW9uU2NlbmFyaW9zUmVxdWVzdBIVCg1hdXRvbWF0aW9uX2lkGAEgASgJEhAKCHJldmlzaW9uGAIgASgNEjMKCXNjZW5hcmlvcxgDIAMoCzIgLmNhbm9weS51aS52MS5BdXRvbWF0aW9uU2NlbmFyaW8iNAocTGlzdEF1dG9tYXRpb25TYW1wbGVzUmVxdWVzdBIUCgx0cmlnZ2VyX2pzb24YASABKAkiNAodTGlzdEF1dG9tYXRpb25TYW1wbGVzUmVzcG9uc2USEwoLZXZlbnRzX2pzb24YASADKAliBnByb3RvMw");
+  fileDesc("Ch5jYW5vcHkvdWkvdjEvYXV0b21hdGlvbnMucHJvdG8SDGNhbm9weS51aS52MSKtAQoKQXV0b21hdGlvbhIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDRIMCgRuYW1lGAMgASgJEg8KB2VuYWJsZWQYBCABKAgSEgoKZ3JhcGhfanNvbhgFIAEoCRIOCgZzdGF0dXMYBiABKAkSEwoLbmV4dF9ydW5fYXQYByABKAkSKQoEcnVucxgIIAMoCzIbLmNhbm9weS51aS52MS5BdXRvbWF0aW9uUnVuIqIBCg1BdXRvbWF0aW9uUnVuEgoKAmlkGAEgASgJEhIKCnN0YXJ0ZWRfYXQYAiABKAkSDQoFZXZlbnQYAyABKAkSDgoGc3RhdHVzGAQgASgJEg4KBmRldGFpbBgFIAEoCRISCgp0aHJlYWRfaWRzGAYgAygJEi4KBXN0ZXBzGAcgAygLMh8uY2Fub3B5LnVpLnYxLkF1dG9tYXRpb25SdW5TdGVwIo0BChFBdXRvbWF0aW9uUnVuU3RlcBINCgVsYWJlbBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEQoJdGhyZWFkX2lkGAMgASgJEg8KB3R1cm5faWQYBCABKAkSFAoMdHVybl9vcmRpbmFsGAUgASgNEg4KBmRldGFpbBgGIAEoCRIPCgdpdGVtX2lkGAcgASgJIhgKFkxpc3RBdXRvbWF0aW9uc1JlcXVlc3QiSAoXTGlzdEF1dG9tYXRpb25zUmVzcG9uc2USLQoLYXV0b21hdGlvbnMYASADKAsyGC5jYW5vcHkudWkudjEuQXV0b21hdGlvbiJoChVTYXZlQXV0b21hdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKA0SDAoEbmFtZRgDIAEoCRIPCgdlbmFibGVkGAQgASgIEhIKCmdyYXBoX2pzb24YBSABKAkiNwoXRGVsZXRlQXV0b21hdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKA0iNAoUUnVuQXV0b21hdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKA0iTQoSQXV0b21hdGlvblNjZW5hcmlvEgwKBG5hbWUYASABKAkSEgoKZXZlbnRfanNvbhgCIAEoCRIVCg1leHBlY3RlZF9wYXRoGAMgASgJIlwKE0F1dG9tYXRpb25TY2VuYXJpb3MSEAoIcmV2aXNpb24YASABKA0SMwoJc2NlbmFyaW9zGAIgAygLMiAuY2Fub3B5LnVpLnYxLkF1dG9tYXRpb25TY2VuYXJpbyI3Ch5MaXN0QXV0b21hdGlvblNjZW5hcmlvc1JlcXVlc3QSFQoNYXV0b21hdGlvbl9pZBgBIAEoCSJ+Ch5TYXZlQXV0b21hdGlvblNjZW5hcmlvc1JlcXVlc3QSFQoNYXV0b21hdGlvbl9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDRIzCglzY2VuYXJpb3MYAyADKAsyIC5jYW5vcHkudWkudjEuQXV0b21hdGlvblNjZW5hcmlvIjQKHExpc3RBdXRvbWF0aW9uU2FtcGxlc1JlcXVlc3QSFAoMdHJpZ2dlcl9qc29uGAEgASgJIjQKHUxpc3RBdXRvbWF0aW9uU2FtcGxlc1Jlc3BvbnNlEhMKC2V2ZW50c19qc29uGAEgAygJYgZwcm90bzM");
 
 /**
  * @generated from message canopy.ui.v1.Automation
@@ -103,6 +103,13 @@ export type AutomationRun = Message<"canopy.ui.v1.AutomationRun"> & {
    * @generated from field: repeated string thread_ids = 6;
    */
   threadIds: string[];
+
+  /**
+   * In execution order. Empty for older runs.
+   *
+   * @generated from field: repeated canopy.ui.v1.AutomationRunStep steps = 7;
+   */
+  steps: AutomationRunStep[];
 };
 
 /**
@@ -111,6 +118,59 @@ export type AutomationRun = Message<"canopy.ui.v1.AutomationRun"> & {
  */
 export const AutomationRunSchema: GenMessage<AutomationRun> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_automations, 1);
+
+/**
+ * @generated from message canopy.ui.v1.AutomationRunStep
+ */
+export type AutomationRunStep = Message<"canopy.ui.v1.AutomationRunStep"> & {
+  /**
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string status = 2;
+   */
+  status: string;
+
+  /**
+   * Only while the thread is accessible.
+   *
+   * @generated from field: string thread_id = 3;
+   */
+  threadId: string;
+
+  /**
+   * @generated from field: string turn_id = 4;
+   */
+  turnId: string;
+
+  /**
+   * @generated from field: uint32 turn_ordinal = 5;
+   */
+  turnOrdinal: number;
+
+  /**
+   * Short final answer preview or guidance for this step.
+   *
+   * @generated from field: string detail = 6;
+   */
+  detail: string;
+
+  /**
+   * Final answer to reveal in the thread, if available.
+   *
+   * @generated from field: string item_id = 7;
+   */
+  itemId: string;
+};
+
+/**
+ * Describes the message canopy.ui.v1.AutomationRunStep.
+ * Use `create(AutomationRunStepSchema)` to create a new message.
+ */
+export const AutomationRunStepSchema: GenMessage<AutomationRunStep> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_automations, 2);
 
 /**
  * @generated from message canopy.ui.v1.ListAutomationsRequest
@@ -123,7 +183,7 @@ export type ListAutomationsRequest = Message<"canopy.ui.v1.ListAutomationsReques
  * Use `create(ListAutomationsRequestSchema)` to create a new message.
  */
 export const ListAutomationsRequestSchema: GenMessage<ListAutomationsRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 2);
+  messageDesc(file_canopy_ui_v1_automations, 3);
 
 /**
  * @generated from message canopy.ui.v1.ListAutomationsResponse
@@ -140,7 +200,7 @@ export type ListAutomationsResponse = Message<"canopy.ui.v1.ListAutomationsRespo
  * Use `create(ListAutomationsResponseSchema)` to create a new message.
  */
 export const ListAutomationsResponseSchema: GenMessage<ListAutomationsResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 3);
+  messageDesc(file_canopy_ui_v1_automations, 4);
 
 /**
  * @generated from message canopy.ui.v1.SaveAutomationRequest
@@ -177,7 +237,7 @@ export type SaveAutomationRequest = Message<"canopy.ui.v1.SaveAutomationRequest"
  * Use `create(SaveAutomationRequestSchema)` to create a new message.
  */
 export const SaveAutomationRequestSchema: GenMessage<SaveAutomationRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 4);
+  messageDesc(file_canopy_ui_v1_automations, 5);
 
 /**
  * @generated from message canopy.ui.v1.DeleteAutomationRequest
@@ -199,7 +259,7 @@ export type DeleteAutomationRequest = Message<"canopy.ui.v1.DeleteAutomationRequ
  * Use `create(DeleteAutomationRequestSchema)` to create a new message.
  */
 export const DeleteAutomationRequestSchema: GenMessage<DeleteAutomationRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 5);
+  messageDesc(file_canopy_ui_v1_automations, 6);
 
 /**
  * @generated from message canopy.ui.v1.RunAutomationRequest
@@ -221,7 +281,7 @@ export type RunAutomationRequest = Message<"canopy.ui.v1.RunAutomationRequest"> 
  * Use `create(RunAutomationRequestSchema)` to create a new message.
  */
 export const RunAutomationRequestSchema: GenMessage<RunAutomationRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 6);
+  messageDesc(file_canopy_ui_v1_automations, 7);
 
 /**
  * @generated from message canopy.ui.v1.AutomationScenario
@@ -248,7 +308,7 @@ export type AutomationScenario = Message<"canopy.ui.v1.AutomationScenario"> & {
  * Use `create(AutomationScenarioSchema)` to create a new message.
  */
 export const AutomationScenarioSchema: GenMessage<AutomationScenario> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 7);
+  messageDesc(file_canopy_ui_v1_automations, 8);
 
 /**
  * @generated from message canopy.ui.v1.AutomationScenarios
@@ -272,7 +332,7 @@ export type AutomationScenarios = Message<"canopy.ui.v1.AutomationScenarios"> & 
  * Use `create(AutomationScenariosSchema)` to create a new message.
  */
 export const AutomationScenariosSchema: GenMessage<AutomationScenarios> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 8);
+  messageDesc(file_canopy_ui_v1_automations, 9);
 
 /**
  * @generated from message canopy.ui.v1.ListAutomationScenariosRequest
@@ -289,7 +349,7 @@ export type ListAutomationScenariosRequest = Message<"canopy.ui.v1.ListAutomatio
  * Use `create(ListAutomationScenariosRequestSchema)` to create a new message.
  */
 export const ListAutomationScenariosRequestSchema: GenMessage<ListAutomationScenariosRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 9);
+  messageDesc(file_canopy_ui_v1_automations, 10);
 
 /**
  * @generated from message canopy.ui.v1.SaveAutomationScenariosRequest
@@ -318,7 +378,7 @@ export type SaveAutomationScenariosRequest = Message<"canopy.ui.v1.SaveAutomatio
  * Use `create(SaveAutomationScenariosRequestSchema)` to create a new message.
  */
 export const SaveAutomationScenariosRequestSchema: GenMessage<SaveAutomationScenariosRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 10);
+  messageDesc(file_canopy_ui_v1_automations, 11);
 
 /**
  * @generated from message canopy.ui.v1.ListAutomationSamplesRequest
@@ -335,7 +395,7 @@ export type ListAutomationSamplesRequest = Message<"canopy.ui.v1.ListAutomationS
  * Use `create(ListAutomationSamplesRequestSchema)` to create a new message.
  */
 export const ListAutomationSamplesRequestSchema: GenMessage<ListAutomationSamplesRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 11);
+  messageDesc(file_canopy_ui_v1_automations, 12);
 
 /**
  * @generated from message canopy.ui.v1.ListAutomationSamplesResponse
@@ -352,5 +412,5 @@ export type ListAutomationSamplesResponse = Message<"canopy.ui.v1.ListAutomation
  * Use `create(ListAutomationSamplesResponseSchema)` to create a new message.
  */
 export const ListAutomationSamplesResponseSchema: GenMessage<ListAutomationSamplesResponse> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_automations, 12);
+  messageDesc(file_canopy_ui_v1_automations, 13);
 

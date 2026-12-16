@@ -1,3 +1,7 @@
+import { browserReportTurn } from "./browser-report.ts";
+import { connectorReadScope } from "./connector-continuation.ts";
+import type { ContinuationTurn } from "./pending-source.ts";
+import { vaultDecision, vaultSessionTurn } from "./vault-continuation.ts";
 import { operationRecoveryText } from "./store-operations.ts";
 import { operationHistoryKey } from "./operation-history.ts";
 import { markOwnerContext } from "../messengers/run-context-grant.ts";
@@ -72,8 +76,8 @@ function currentVoice(sql: SqlClient.SqlClient, input: RunBotTurn) {
 export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, input: RunBotTurn, handoff: boolean) {
   return Effect.gen(function* () {
     const [turn] = yield* sql<
-      AdmissionTurn & { owner: string }
-    >`SELECT t.id,t.bot_id,t.handoff_configuration,t.conversation_id,b.owner_user_id AS owner FROM bot_harness_turns h
+      AdmissionTurn & ContinuationTurn & { owner: string }
+    >`SELECT t.id,t.bot_id,t.hops,t.client_request_id,t.input,t.handoff_configuration,t.conversation_id,b.owner_user_id AS owner FROM bot_harness_turns h
       JOIN bot_turns t ON t.id=h.turn_id AND t.bot_id=h.bot_id JOIN bots b ON b.id=t.bot_id
       WHERE h.command_id=${commandId}`;
 
@@ -96,9 +100,21 @@ export function admitBotCommand(sql: SqlClient.SqlClient, commandId: string, inp
         WHERE r.bot_id=${turn.bot_id} AND r.account_id=a.id) ORDER BY a.id ${rowLock(sql, sql`FOR SHARE OF a`)}`;
     } else if (handoff && turn.conversation_id) yield* lockChannelAccount(sql, turn.conversation_id);
 
-    const valid = input.sharedSession
-      ? (yield* sql`SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND ${sharedBotTurn(sql)}`).length > 0
-      : !turn.conversation_id || (yield* activeChannelTurn(sql, turn.id));
+    const eligible = input.sharedSession?.browserReport
+      ? sql`${!input.tools.length && !input.conversationId && !ownerContext} AND ${browserReportTurn(sql)}`
+      : sql`(${sharedBotTurn(sql)} OR ${vaultSessionTurn(sql)})`;
+
+    // The owner can change instructions while a claimed turn waits for its worker.
+    const current =
+      turn.hops !== 1 ||
+      ((yield* connectorReadScope(sql, turn, turn.owner)) !== "" &&
+        (yield* vaultDecision(sql, turn.owner, turn)) !== null);
+
+    const valid = !current
+      ? false
+      : input.sharedSession
+        ? (yield* sql`SELECT 1 FROM bot_turns t WHERE t.id=${turn.id} AND ${eligible}`).length > 0
+        : !turn.conversation_id || (yield* activeChannelTurn(sql, turn.id));
 
     const accessKey = checksAccess ? yield* botConversationAccessKey(sql, turn.owner, turn.bot_id) : "";
     const ownerKey = ownerContext ? ownerContextKey(accessKey) : "";

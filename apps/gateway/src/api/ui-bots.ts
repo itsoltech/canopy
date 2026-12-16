@@ -2,10 +2,10 @@ import { create } from "@bufbuild/protobuf";
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { bots, ui } from "@canopy/contracts";
 import { type GatewayCore } from "../core/core.ts";
-import { connectorGuard, guard } from "./ui-errors.ts";
+import { connectorGuard, credentialGuard, guard } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { sendBotInput } from "./discord-access.ts";
-import { actorUserId } from "./actor.ts";
+import { actorUserId, requireActor } from "./actor.ts";
 import { PLAIN } from "./routed-context.ts";
 import { Invalid } from "../store/errors.ts";
 import { summarizeBotConversation } from "../core/bot-conversation-summary.ts";
@@ -20,6 +20,8 @@ export function botsHandlers(
   | "updateBot"
   | "generateBotMascot"
   | "deleteBot"
+  | "getPersonalVault"
+  | "updatePersonalVault"
   | "listBots"
   | "archiveBot"
   | "unarchiveBot"
@@ -163,6 +165,8 @@ function botInputHandlers(
   core: GatewayCore,
 ): Pick<
   UiHandlers,
+  | "getPersonalVault"
+  | "updatePersonalVault"
   | "getBot"
   | "generateBotMascot"
   | "summarizeBotConversation"
@@ -172,6 +176,10 @@ function botInputHandlers(
   | "saveBotDraft"
 > {
   return {
+    getPersonalVault: (r, context) =>
+      credentialGuard(() => core.bots.run((s) => s.getPersonalVault(requireActor(context).userId, r))),
+    updatePersonalVault: (r, context) =>
+      credentialGuard(() => core.bots.run((s) => s.updatePersonalVault(requireActor(context).userId, r))),
     getBot: (r, context) =>
       guard(async () => {
         if (!r.includePendingApprovals) return create(bots.GetBotResponseSchema, { bot: await core.bots.get(r.botId) });

@@ -9,9 +9,11 @@ import {
   type FlowEvent,
   type FlowGraph,
 } from "@canopy/domain/automations";
+import { names } from "@canopy/domain/automation-editor";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { harnessOf } from "../store/index.ts";
 import { linkedFlowThreads, type FlowSource } from "../store/flow-links.ts";
+import type { FlowStep } from "../store/flow-results.ts";
 import { finishFlowRun } from "../store/automations.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -97,6 +99,8 @@ async function act(core: GatewayCore, step: Action, context: RunContext) {
   await requireThreadModule(core);
 
   if (step.kind === "create") {
+    const requestId = Bun.randomUUIDv7();
+
     const thread = await core.createThread(
       create(ui.CreateThreadRequestSchema, {
         projectId: step.projectId,
@@ -108,7 +112,7 @@ async function act(core: GatewayCore, step: Action, context: RunContext) {
         workspaceMode: step.worktree ? ui.WorkspaceMode.NEW_WORKTREE : ui.WorkspaceMode.CHECKOUT,
         initialMessage: prompt(step.prompt, event),
         title: expandTemplate(step.title, event).trim().slice(0, 200),
-        clientRequestId: Bun.randomUUIDv7(),
+        clientRequestId: requestId,
       }),
       undefined,
       false,
@@ -117,7 +121,7 @@ async function act(core: GatewayCore, step: Action, context: RunContext) {
 
     context.created = thread.id;
 
-    return thread.id;
+    return { threadId: thread.id, requestId };
   }
 
   const threadId = await resolveTarget(core, step.threadId, context);
@@ -131,59 +135,55 @@ async function act(core: GatewayCore, step: Action, context: RunContext) {
       throw new InvalidError("Use one line of up to 200 characters for the thread title.");
     await core.updateThread(create(ui.UpdateThreadRequestSchema, { threadId, title }));
   } else if (step.kind === "message") {
+    const requestId = Bun.randomUUIDv7();
     await core.sendMessage(
       create(ui.SendMessageRequestSchema, {
         threadId,
         text: prompt(step.prompt, event),
-        clientRequestId: Bun.randomUUIDv7(),
+        clientRequestId: requestId,
         permissionMode: PermissionMode.ASK,
         delivery: ui.MessageDelivery.QUEUE,
       }),
     );
+
+    return { threadId, requestId };
   } else await core.setThreadArchived(threadId, step.kind === "archive");
 
-  return threadId;
+  return { threadId };
 }
-
-const actionNames = {
-  create: "Create thread",
-  rename: "Rename thread",
-  message: "Send message",
-  archive: "Archive thread",
-  restore: "Restore thread",
-};
 
 export async function executeFlow(core: GatewayCore, id: string, runId: string, flow: FlowGraph, event: FlowEvent) {
   const { actions, options } = core[coreState];
   const source = sourceOf(options.userId, flow, event);
   const context: RunContext = { source, event, created: "" };
-  const threads = new Set<string>();
-  const trail: string[] = [];
+  const steps: FlowStep[] = [];
   let status = "Skipped";
 
-  try {
-    for (const { step, port } of flowPath(flow, event)) {
-      if (isTrigger(step)) continue;
+  for (const { step, port } of flowPath(flow, event)) {
+    if (isTrigger(step)) continue;
 
-      if (step.kind === "condition") {
-        trail.push(step.field + " → " + port);
-        continue;
-      }
-
-      trail.push(actionNames[step.kind]);
-      const target = await act(core, step, context);
-      threads.add(target);
-
-      status = "Completed";
+    if (step.kind === "condition") {
+      steps.push({ label: step.field + " → " + port });
+      continue;
     }
-  } catch (error) {
-    status = "Failed";
-    trail.push(
-      error instanceof InvalidError
-        ? error.message.slice(0, 500)
-        : "Check the thread and agent settings before trying again.",
-    );
+
+    const label = names[step.kind];
+
+    try {
+      steps.push({ label, ...(await act(core, step, context)) });
+      status = "Dispatched";
+    } catch (error) {
+      status = "Failed";
+      steps.push({
+        label,
+        error:
+          error instanceof InvalidError
+            ? error.message.slice(0, 500)
+            : "Check the thread and agent settings before trying again.",
+      });
+      break;
+    }
   }
 
-  await actions.run(finishFlowRun(options.userId, id, runId, status, trail.join(" · "), [...threads]));
+  await actions.run(finishFlowRun(options.userId, id, runId, status, steps));
 }

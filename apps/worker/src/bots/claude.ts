@@ -1,5 +1,5 @@
 import { roomQuestionTimeout } from "./room-session.ts";
-import { recordBotSession } from "./session-notice.ts";
+import { missingVaultSession, recordBotSession } from "./session-notice.ts";
 import { query, type SpawnOptions, type SDKMessage, type Query } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeEventMapper } from "../providers/claude/mapping.ts";
 import { claudeProfileOptions } from "../providers/claude/profile.ts";
@@ -34,6 +34,8 @@ async function openClaudeSession(ctx: BotHarnessContext) {
   const path = session.id && transcriptPath(session.home, session.id);
   const offset = path ? (statSync(path, { throwIfNoEntry: false })?.size ?? 0) : 0;
   const resumed = offset > 0;
+
+  if (missingVaultSession(ctx, resumed ? session.id : undefined)) throw new BotHarnessFailure("vault_session_missing");
   const id = resumed ? session.id : crypto.randomUUID();
   session.save(id, resumed);
 

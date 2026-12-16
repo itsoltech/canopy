@@ -64,7 +64,11 @@ export function clearResetHistory(sql: SqlClient.SqlClient, owner: string, bot: 
     // Thread return-route checks depend on this restriction, even after the watched work ends.
     // Routine and wakeup rows own their executable configuration. Keep only the identity of the call that created them.
     yield* sql`UPDATE bot_tool_calls SET status=CASE WHEN status='pending' THEN 'interrupted' ELSE status END,
-      arguments='{}',tool=json_patch(json_object('source',tool->>'source','name',tool->>'name'),
+      arguments=CASE WHEN tool->>'source'='platform' AND tool->>'name'='start_thread' THEN coalesce((
+        SELECT json_object('vault_grant_id',th.settings->>'vaultGrantId','worker_id',th.worker_id)
+        FROM threads th WHERE th.creation_request_id=bot_tool_calls.id AND th.owner_user_id=${owner}
+         AND th.settings->>'browserOnly'=1 AND th.settings->>'vaultGrantId'=bot_tool_calls.arguments->>'vault_grant_id'
+         AND th.worker_id=bot_tool_calls.arguments->>'worker_id'), '{}') ELSE '{}' END,tool=json_patch(json_object('source',tool->>'source','name',tool->>'name'),
         json_object('returnAuthority',tool->>'returnAuthority','ownerAccessRequired',tool->'ownerAccessRequired')),
       result=CASE WHEN result->>'completion'='unavailable' THEN '{"completion":"unavailable"}' END
       WHERE turn_id IN (${members})`;

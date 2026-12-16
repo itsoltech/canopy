@@ -26,7 +26,12 @@ import type { AsyncChannel } from "@canopy/transport";
 import type { StorageCursor } from "../store/worker-storage.ts";
 import { gatewayMessage, type GatewayPayloadInit } from "./messages.ts";
 import { turnNotRunning, workerIngress } from "./ingress.ts";
-import { enqueueAuthorizedResult, enqueueGuardedFrame, type GuardedToolResult } from "./authorized-result.ts";
+import {
+  enqueueVaultLogin,
+  enqueueAuthorizedResult,
+  enqueueGuardedFrame,
+  type GuardedToolResult,
+} from "./authorized-result.ts";
 import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
@@ -116,6 +121,7 @@ export class WorkerConnection {
       this.send({ case: "diagnosticsLogCommand", value: command }),
     );
     this.#outbound = outbound;
+    this.sendVaultLogin = enqueueVaultLogin.bind(null, outbound, this.#lifetime.signal);
     this.messages = this.#inbound;
     this.closed = new Promise((resolve) => (this.#markClosed = resolve));
   }
@@ -166,6 +172,7 @@ export class WorkerConnection {
   }
 
   readonly #lifetime = new AbortController();
+  readonly sendVaultLogin;
 
   sendAuthorizedResult(callId: string, signal: AbortSignal | undefined, result: GuardedToolResult) {
     return enqueueAuthorizedResult(

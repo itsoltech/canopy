@@ -1,3 +1,4 @@
+import { isStoppedDelegation } from "../store/delegation-stop.ts";
 import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
 import { createHash } from "node:crypto";
@@ -68,9 +69,26 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
     thread.rewind_pending_id ||
     !turn ||
     turn.id !== request.turnId ||
-    turn.rewind_id
+    turn.rewind_id ||
+    (await runDatabase(runtime, isStoppedDelegation(request.threadId, request.turnId)))
   )
     throw new Error("Automation requires the worker's active owned turn");
+
+  const { args, input } = parseAutomationArguments(request.argumentsJson);
+  const id = thread.settings.vaultGrantId;
+
+  if (id || args.name.startsWith("agent_browser_vault_")) {
+    if (!id || !thread.settings.browserOnly || args.tool !== AgentTool.BROWSER)
+      throw new Error("Missing browser grant");
+    await core.bots.run((store) =>
+      store.checkVaultBrowser(
+        { owner: userId, worker: lease.connection.workerId, thread: request.threadId, turn: turn.id, id },
+        args.name,
+        input,
+      ),
+    );
+    lease.vaultGrantId = id;
+  }
 
   return isAdvisorReportOnly(turn) ? "READ_ONLY" : turn.permission_mode || thread.settings.permissionMode || "ASK";
 }

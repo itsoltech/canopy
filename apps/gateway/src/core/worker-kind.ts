@@ -6,6 +6,7 @@ import {
   BOT_ROOMS_CAPABILITY,
   BOT_ROOM_MEMBERS_CAPABILITY,
   BOT_ROOM_REPLIES_CAPABILITY,
+  BOT_VAULT_RESUME_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { withoutOperationHistory } from "@canopy/domain/bot-operation-history";
 import type { Command } from "@canopy/contracts";
@@ -59,6 +60,8 @@ export function compatibleWorkerKind(kind: OutboundKind, capabilities: readonly 
 function botCommandSupported(command: Command, capabilities: readonly string[]): boolean {
   if (command.kind.case !== "runBotTurn") return true;
   const input = command.kind.value;
+
+  if (input.sharedSession?.withheldTools.length && !capabilities.includes(BOT_VAULT_RESUME_CAPABILITY)) return false;
 
   if (input.voiceSessionId && !capabilities.includes(CODEX_VOICE_CAPABILITY)) return false;
 

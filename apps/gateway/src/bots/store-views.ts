@@ -1,3 +1,5 @@
+import { browserHandoffKey } from "./browser-handoff-receipt.ts";
+import { isUuid } from "../store/uuid.ts";
 import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -12,7 +14,7 @@ import { approvalFields, threadSharingNotice } from "./approval-fields.ts";
 import type { BotRow } from "./types.ts";
 import { decodedRules } from "./store-rules.ts";
 import { toUiAttachment, type StoredAttachment } from "../store/attachments.ts";
-import { THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
+import { CONNECTOR_SETUP_EVENT, THEME_PROPOSAL_EVENT } from "../messengers/bot-activity.ts";
 import { storedBotQuestions } from "./ask-user.ts";
 import { botConfiguration } from "./configuration.ts";
 import { threadReplyExcerpt } from "./thread-notice.ts";
@@ -176,7 +178,34 @@ export function pluginProposalFile(sql: SqlClient.SqlClient) {
     END AS plugin_proposal_file`;
 }
 
+function browserCard(row: MessageRow) {
+  const prefix = `activity:${browserHandoffKey}:`;
+
+  if (
+    row.sender_id !== "activity" ||
+    row.kind !== "event" ||
+    row.recipient_id !== "user" ||
+    !row.message_key?.startsWith(prefix)
+  )
+    return;
+
+  const [browserThreadId, browserHandoffId, extra] = row.message_key.slice(prefix.length).split(":");
+
+  if (
+    !browserThreadId ||
+    !browserHandoffId ||
+    extra !== undefined ||
+    !isUuid(browserThreadId) ||
+    !isUuid(browserHandoffId)
+  )
+    return;
+
+  return { browserThreadId, browserHandoffId };
+}
+
 export function messageView(row: MessageRow) {
+  const setupPrefix = `activity:${CONNECTOR_SETUP_EVENT}:`;
+
   // The reserved event key distinguishes the encoded patch from ordinary chat text.
   const themeBuilderPatch =
     row.sender_id === "activity" &&
@@ -212,6 +241,15 @@ export function messageView(row: MessageRow) {
     threadReplyExcerpt: row.thread_report ? threadReplyExcerpt(row.thread_report, row.sender_id) : "",
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
+    ...browserCard(row),
+    vaultRequestId:
+      row.sender_id === "activity" && row.kind === "event" && row.message_key?.startsWith("activity:vault:")
+        ? row.message_key.slice("activity:vault:".length)
+        : "",
+    connectorSetupAccountId:
+      row.sender_id === "activity" && row.kind === "event" && row.message_key?.startsWith(setupPrefix)
+        ? row.message_key.slice(setupPrefix.length).split(":")[0]!
+        : "",
     pluginProposal: row.plugin_proposal_file
       ? create(ui.PluginProposalSchema, {
           attachment: toUiAttachment({ ...row.plugin_proposal_file, hasThumbnail: false, path: "" }),

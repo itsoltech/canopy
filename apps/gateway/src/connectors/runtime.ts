@@ -1,13 +1,7 @@
+import { callBatchAdapter, type BatchRequest } from "./batch-transport.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
-import {
-  ConnectorToolSchema,
-  connectors,
-  ui,
-  type AgentToolCall,
-  type ConnectorTool,
-  type ThreadEvent,
-} from "@canopy/contracts";
+import { connectors, ui, type AgentToolCall, type ConnectorTool, type ThreadEvent } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -29,12 +23,12 @@ import {
 } from "./store.ts";
 import { oauthIssueAccessChanged } from "./oauth-identity.ts";
 import { OAuthNetworkFailure } from "./oauth-network.ts";
-import { authorizeOAuth, redactConnector, revokeOAuth, sessionOAuthEgress } from "./oauth.ts";
+import { authorizeOAuth, revokeOAuth, sessionOAuthEgress } from "./oauth.ts";
 import { beginConnectorOAuth } from "./oauth-begin.ts";
 import { slackUserCredentials } from "./slack-user-refresh.ts";
 import { handleConnectorCall } from "./calls.ts";
 import { executeConnector } from "./execute.ts";
-import { SLACK_POST_ACTION, slackPostName } from "./slack-post-tool.ts";
+import { testedConnectorTools } from "./test-catalog.ts";
 import { scopedConnectorCatalog, type ConnectorToolScope } from "./scoped-catalog.ts";
 import { searchIssues } from "./issue-search.ts";
 import { ThreadSuggestions } from "./thread-suggestions.ts";
@@ -257,27 +251,7 @@ export class ConnectorsRuntime {
     try {
       const catalog = await mcpTools(connection.server, AbortSignal.timeout(20_000));
 
-      const tools = catalog
-        .filter(
-          (tool) =>
-            tool.remoteName !== SLACK_POST_ACTION &&
-            (connection.row.connector_type !== "slack" || tool.name !== slackPostName(connection.row)) &&
-            redactConnector(tool.remoteName ?? tool.name, connection.value) === (tool.remoteName ?? tool.name) &&
-            redactConnector(tool.name, connection.value) === tool.name,
-        )
-        .map((tool) =>
-          create(ConnectorToolSchema, {
-            accountId: id,
-            connectorType: connection.row.connector_type,
-            accountName: connection.row.name,
-            name: tool.name,
-            remoteName: tool.remoteName ?? tool.name,
-            description: redactConnector(tool.description, connection.value),
-            inputSchemaJson: redactConnector(JSON.stringify(tool.parameters), connection.value),
-            readOnly: tool.readOnly === true,
-          }),
-        );
-
+      const tools = testedConnectorTools(connection.row, connection.value, catalog);
       await this.run((s) => s.saveTools(connection.row, tools));
 
       return { tools, account: await this.run((s) => s.owned(user, id).pipe(Effect.flatMap(s.view))) };
@@ -376,6 +350,20 @@ export class ConnectorsRuntime {
     },
   ) {
     return this.run((s) => s.remove(this.#host.userId, id, options));
+  }
+  async batchCall(request: BatchRequest) {
+    const { source, revision } = request;
+    const row = await this.run((s) => s.authorize(source));
+
+    if (
+      this.#stopped ||
+      source.userId !== this.#host.userId ||
+      String(row.revision) !== revision ||
+      row.connector_type !== "custom"
+    )
+      return;
+
+    return callBatchAdapter(await this.#connection(source.userId, source.accountId), request);
   }
   async call(
     source: ExecutionSource,

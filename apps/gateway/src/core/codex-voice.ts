@@ -77,6 +77,7 @@ export class CodexVoice {
             return Effect.fail(new ConnectError("Thread unavailable", Code.NotFound));
 
           if (
+            row.settings.browserOnly ||
             row.provider !== "codex" ||
             row.runtime !== "worker" ||
             !row.worker_id ||

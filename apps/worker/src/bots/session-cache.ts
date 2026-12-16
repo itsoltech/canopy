@@ -32,6 +32,10 @@ const SavedSession = Schema.Struct({
   invalidated: Schema.optionalKey(Schema.Literals(["history_read", "operation_read", "attachment_read"])),
 });
 
+function withheldTools(input: RunBotTurn) {
+  return !input.conversationId && input.sharedSession?.sourceScopedContext ? input.sharedSession.withheldTools : [];
+}
+
 function permissionSnapshot(input: RunBotTurn): typeof PermissionSnapshot.Type | undefined {
   const shared = input.sharedSession;
 
@@ -59,7 +63,7 @@ function permissionSnapshot(input: RunBotTurn): typeof PermissionSnapshot.Type |
     accounts: shared.connectorFingerprints,
     connectorTools: Object.fromEntries(toolAccounts),
     tools: Object.fromEntries(
-      input.tools.map((tool) => [
+      [...input.tools, ...withheldTools(input)].map((tool) => [
         tool.name,
         digest(JSON.stringify([tool, shared.connectorToolFingerprints[tool.name]])),
       ]),
@@ -183,6 +187,9 @@ function cacheReason(
 
     if (saved.cursor !== shared.parentCursor) return "history_changed";
     const available = new Set(input.tools.map((tool) => tool.name));
+
+    // Revalidate against today's full permission snapshot, even during a read-only continuation.
+    if (current) for (const tool of withheldTools(input)) available.add(tool.name);
     const priorTools = saved.permissions?.tools;
 
     if (

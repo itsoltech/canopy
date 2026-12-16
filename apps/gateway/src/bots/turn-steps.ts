@@ -1,3 +1,5 @@
+import { batchToolNames } from "./tool-origin.ts";
+import { connectorPlan } from "./connector-request.ts";
 import { runDatabase } from "../database-runner.ts";
 import { GitHubToolFailure } from "../connectors/github-repository-tools.ts";
 import { Schema, type Effect } from "effect";
@@ -48,7 +50,17 @@ export async function runToolCall(
     result = { error: await missingToolMessage(ctx, turn, requested.name) };
     logBotToolResult(ctx.options.log, undefined, result);
   } else {
+    if (tool.source === "platform" && tool.name === "add_connector") {
+      try {
+        connectorPlan(requested.arguments);
+      } catch (error) {
+        return platformError(error);
+      }
+    }
+
     const call = await ctx.run((s) => s.planCall(turn, requested.id, tool, requested.arguments));
+
+    if (tool.source === "platform" && batchToolNames.has(tool.name)) call.signal = abort.signal;
 
     if (call.tool.repositoryAccessRevision !== tool.repositoryAccessRevision)
       return {
@@ -81,6 +93,8 @@ export async function runToolCall(
         result = platformError(cause);
       });
 
+      call.signal?.throwIfAborted();
+
       const phrase =
         result === undefined
           ? (prepared?.statusPhrase ??
@@ -93,6 +107,7 @@ export async function runToolCall(
       if (
         result === undefined &&
         (call.has_approval ||
+          prepared?.needsOwnerDecision ||
           prepared?.poolApproval === "ask" ||
           (!fullAccess && (prepared?.restrictedThreadId || prepared?.requireApproval)) ||
           (prepared?.poolApproval !== "automatic" &&
@@ -146,6 +161,8 @@ export async function runToolCall(
         } else result = await ctx.options.platform(turn, call);
       }
 
+      // Leave interrupted batch calls pending for recovery from the durable item checkpoints.
+      call.signal?.throwIfAborted();
       result = await ctx.run((s) => s.remoteResult(turn, call, result));
       logBotToolResult(ctx.options.log, tool, result);
     }
@@ -194,7 +211,10 @@ async function callConnector(
           turnId: turn.id,
           botLease: turn.lease_token,
         }),
-        readOnlyOnly: tool.readOnly === true && !["always", "full_auto", "full_access"].includes(policy),
+        readOnlyOnly:
+          tool.readOnly === true &&
+          ((turn.hops === 1 && /^(?:connector|retry):/.test(turn.client_request_id)) ||
+            !["always", "full_auto", "full_access"].includes(policy)),
       },
       call.id,
       call.tool.name,

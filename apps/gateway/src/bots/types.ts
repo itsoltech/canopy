@@ -8,6 +8,8 @@ import type { BotConversationAccess } from "./conversation-access-key.ts";
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
 
 export interface ToolSpec {
+  /** Gateway snapshot of a deletion's actual targets and dependent work, never supplied by the model. */
+  deletionScope?: string;
   /** Persisted by the gateway when a call uses owner permissions beyond a direct owner input. */
   ownerAccessRequired?: boolean;
   name: string;
@@ -86,6 +88,7 @@ export interface ModelInput {
   slackContextKey?: string;
   isolatedInput?: boolean;
   sharedConversation?: boolean;
+  browserReport?: boolean;
   historyGeneration?: string;
   conversationAccess?: BotConversationAccess;
   conversation?: ConversationContext;
@@ -94,6 +97,7 @@ export interface ModelInput {
   instructions: string;
   messages: ModelMessage[];
   tools: ToolSpec[];
+  withheldTools?: ToolSpec[];
   signal: AbortSignal;
 }
 
@@ -156,6 +160,8 @@ export interface BotTurn {
 }
 
 export interface StoredCall {
+  /** Local dispatch lifetime only. Never persisted with the descriptor or arguments. */
+  signal?: AbortSignal;
   id: string;
   turn_id: string;
   call_key: string;
@@ -168,6 +174,8 @@ export interface StoredCall {
 }
 
 export interface PreparedBotTool {
+  /** Actual scope needs an owner decision even under full access. */
+  needsOwnerDecision?: boolean;
   prompt?: string;
   statusPhrase?: string;
   /** Resolved target IDs for approval rules. Keep the saved model arguments for replay. */

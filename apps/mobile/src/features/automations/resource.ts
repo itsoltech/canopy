@@ -1,6 +1,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
 import { decodeGraph, graphIssue, isTrigger } from "@canopy/domain/automations";
+import { useIsFocused } from "expo-router";
+import { useQueryRefresh } from "../../state/query-refresh";
 import { useSession } from "../../state/session";
 import { useSharedQuery } from "../../state/queries";
 import { useSettingsAction } from "../settings/resource";
@@ -33,7 +35,9 @@ function describeFailure(cause: unknown) {
 }
 
 export function useWorkflows() {
-  const { client } = useSession();
+  const { client, active, online } = useSession();
+  const focused = useIsFocused();
+  const visible = Boolean(client && active && focused);
 
   const read = useSharedQuery(
     "ListAutomations",
@@ -47,11 +51,17 @@ export function useWorkflows() {
         throw cause;
       }
     },
-    !!client,
-    10_000,
+    visible,
+    0,
   );
 
   const items = read.data ?? undefined;
+
+  const pending = items?.some(({ item }) =>
+    item.runs.some((run) => ["Queued", "Running", "Needs approval", "Needs input"].includes(run.status)),
+  );
+
+  useQueryRefresh("ListAutomations", 30_000, visible && online && !!pending && !read.error && !read.loading);
   const action = useSettingsAction({ reload: read.reload, error: "", describeFailure });
 
   const error = read.error

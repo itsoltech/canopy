@@ -117,7 +117,7 @@ export class HostEvents {
       )
     )
       return;
-    const itemId = images.observe(event);
+    const itemId = this.ctx.state.browserSessions.has(threadId) ? undefined : images.observe(event);
     this.#publish(event);
 
     if (itemId) images.enqueue(event, itemId, (request, signal) => this.callTool(request, signal));

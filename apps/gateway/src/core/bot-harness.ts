@@ -155,6 +155,13 @@ async function waitForBotInterrupt(core: GatewayCore, input: ModelInput, workerI
 function harnessReply(job: HarnessTurnRow): ModelReply {
   if (job.error_code === BOT_WORKER_REMOVED) throw new ProviderFailure("configuration", REMOVED_MESSAGE, "platform");
 
+  if (job.error_code === "vault_session_missing")
+    throw new ProviderFailure(
+      "configuration",
+      "Canopy saved your decision, but the bot couldn’t resume its session. Send a message to continue from chat history.",
+      "platform",
+    );
+
   if (job.outcome !== TurnOutcome.COMPLETED)
     throw new ProviderFailure(
       classifyFailure(job.reason, job.error_class || job.error_code || "HARNESS_ERROR"),
@@ -405,6 +412,10 @@ export async function runBotHarness(core: GatewayCore, input: ModelInput): Promi
               serviceTier: input.configuration.serviceTier,
               instructions: input.instructions,
               ...session,
+              ...(session.sharedSession &&
+                input.withheldTools && {
+                  sharedSession: { ...session.sharedSession, withheldTools: harnessTools(input.withheldTools) },
+                }),
               memoryContext: [input.handoffContext, memory].filter(Boolean).join("\n\n"),
               // Each relay gets an isolated provider home and workspace, including on older conversation-aware workers.
               conversationId:

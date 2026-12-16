@@ -20,6 +20,17 @@ message AutomationRun {
   string status = 4;
   string detail = 5;
   repeated string thread_ids = 6;
+  repeated AutomationRunStep steps = 7; // In execution order. Empty for older runs.
+}
+
+message AutomationRunStep {
+  string label = 1;
+  string status = 2;
+  string thread_id = 3; // Only while the thread is accessible.
+  string turn_id = 4;
+  uint32 turn_ordinal = 5;
+  string detail = 6; // Short final answer preview or guidance for this step.
+  string item_id = 7; // Final answer to reveal in the thread, if available.
 }
 
 message ListAutomationsRequest {}

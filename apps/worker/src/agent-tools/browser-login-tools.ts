@@ -1,5 +1,51 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { browserBasicAuth, browserFillLogin, browserFillOneTimeCode } from "../agent-tools-mcp/browser-policy.ts";
+import {
+  browserVaultSignIn,
+  browserVaultFill,
+  browserVaultRestore,
+  browserBasicAuth,
+  browserFillLogin,
+  browserFillOneTimeCode,
+} from "../agent-tools-mcp/browser-policy.ts";
+
+export const vaultSignInTool: Tool = {
+  name: browserVaultSignIn,
+  description:
+    "Submit a granted login on the current HTTPS sign-in page. Open that page first in a fresh browser. Pass only the grant ID. After submission, use filtered snapshots and current references on the same site. If blocked or uncertain, request an owner handoff. Never retry automatically.",
+  inputSchema: {
+    type: "object",
+    properties: { login: { type: "string", format: "uuid", description: "The granted browser login ID." } },
+    required: ["login"],
+    additionalProperties: false,
+  },
+};
+
+export const vaultFillTool: Tool = {
+  name: browserVaultFill,
+  description:
+    "Fill granted shipping or billing details into the current HTTPS address form without submitting. Provide only the profile grant ID. Immediately request an owner handoff to review and submit or clear the form. Never retry automatically, pay, or confirm an order.",
+  inputSchema: {
+    type: "object",
+    properties: { profile: { type: "string", format: "uuid", description: "The granted address profile ID." } },
+    required: ["profile"],
+    additionalProperties: false,
+  },
+};
+
+export const vaultRestoreTool: Tool = {
+  name: browserVaultRestore,
+  description:
+    "Recover a lost browser login only when Canopy offers recovery. Provide the original login grant ID and original HTTPS sign-in URL. Check a fresh filtered snapshot. Never replay previous actions. If uncertain, ask the owner to check the browser.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      login: { type: "string", format: "uuid", description: "The original login grant ID." },
+      url: { type: "string", description: "The original HTTPS sign-in URL." },
+    },
+    required: ["login", "url"],
+    additionalProperties: false,
+  },
+};
 
 const login = {
   type: "string",

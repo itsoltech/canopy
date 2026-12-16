@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import { tick, untrack } from "svelte";
+  import BrowserRequest from "#lib/features/preview/BrowserRequest.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -18,6 +19,7 @@
     more = 0,
     compact = false,
     inComposer = true,
+    onreturned,
     disabled = false,
     note,
     class: className,
@@ -26,6 +28,7 @@
     more?: number;
     compact?: boolean;
     inComposer?: boolean;
+    onreturned?: () => void;
     disabled?: boolean;
     note?: string;
     class?: ClassValue;
@@ -54,6 +57,7 @@
 
   function keyboard(event: KeyboardEvent) {
     if (
+      session.browserHandoff ||
       session.collapsed ||
       session.messaging ||
       session.busy ||
@@ -112,8 +116,10 @@
       pending={!session.done && !session.expired && session.interaction.status === "pending"}
     >
       <div class="flex min-w-0 items-center gap-2">
-        <span class="min-w-0 truncate font-medium text-zinc-950 dark:text-white">{question.header || "Question"}</span>
-        {#if question.options.length}<span class="shrink-0 text-zinc-500 dark:text-zinc-400"
+        <span class="min-w-0 truncate font-medium text-zinc-950 dark:text-white"
+          >{session.browserHandoff ? "Browser control" : question.header || "Question"}</span
+        >
+        {#if !session.browserHandoff && question.options.length}<span class="shrink-0 text-zinc-500 dark:text-zinc-400"
             >{question.options.length} {question.options.length === 1 ? "option" : "options"}</span
           >{/if}
         {#if session.questions.length > 1}<span
@@ -132,6 +138,26 @@
     >
       Expired. The agent no longer needs an answer.
     </p>
+  {:else if session.browserHandoff}
+    <div id="{id}-body" hidden={!expanded} class="min-h-0 overflow-y-auto overscroll-contain px-4 pt-1 pb-3">
+      {#key session.interaction.requestId}
+        <BrowserRequest
+          threadId={session.interaction.threadId}
+          requestId={session.interaction.requestId}
+          purpose={question.question}
+          {disabled}
+          busy={session.busy}
+          onreturned={() => {
+            session.done = true;
+            onreturned?.();
+          }}
+          ondismiss={() => void session.finish(false, true)}
+          onmessage={inComposer ? () => (session.messaging = true) : undefined}
+        />
+      {/key}
+      {#if session.error}<Alert tone="error" class="mt-2">{session.error}</Alert>{/if}
+      {#if disabled && note}<p class="mt-2 text-sm/5 text-muted">{note}</p>{/if}
+    </div>
   {:else if expanded}
     <div id="{id}-body" class="flex min-h-0 flex-col">
       <DecisionContent

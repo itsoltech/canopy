@@ -9,6 +9,7 @@
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
+  import { browserControl, localId } from "./browser-control.svelte.ts";
   import { PreviewSession } from "./preview-session.svelte.ts";
   import { previewScope, previewScopeKey } from "./preview-client.ts";
   import { isPreviewReady } from "@canopy/domain/release/agent-tools";
@@ -90,12 +91,15 @@
     !unavailable && (remote || Boolean(item?.enabled && isPreviewReady(item.tool) && !item.blockedReason)),
   );
 
+  const held = $derived(tool === AgentTool.BROWSER && browserControl.paused(threadId));
   const live = $derived(["ready", "frame"].includes(session.state));
   const failed = $derived(["error", "closed"].includes(session.state));
   const interactive = $derived(live && Boolean(session.frame));
   let focused = $state(false);
 
   const status = $derived.by((): PreviewStatus => {
+    if (held) return { label: "Preview paused", tone: "neutral" };
+
     if (live && !session.frame) return { label: "Waiting", tone: "neutral" };
 
     if (live) return { label: session.mode === "screenshots" ? "Screenshots" : "Live", tone: "emerald" };
@@ -171,7 +175,7 @@
   $effect(() => {
     const key = requested;
 
-    if (!active || !foreground || !visible || !allowed) {
+    if (!active || !foreground || !visible || !allowed || held) {
       untrack(() => stopWatch?.());
       stopWatch = undefined;
       watchingKey = "";
@@ -246,7 +250,7 @@
 >
   <div class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-divider px-2 py-1.5">
     <PreviewSourceMenu {tool} onchange={chooseTool} />
-    {#if allowed}
+    {#if allowed && !held}
       <PreviewToolbar
         {tool}
         url={session.url}
@@ -257,27 +261,39 @@
         onselect={chooseTarget}
         {projectId}
         bind:focusAddress
-        class="order-last flex-1 basis-full @md:order-none @md:basis-0"
+        class={[
+          "order-last flex-1 basis-full",
+          tool === AgentTool.BROWSER ? "@2xl:order-none @2xl:basis-0" : "@md:order-none @md:basis-0",
+        ]}
       />
     {/if}
     <div class="ml-auto flex shrink-0 items-center gap-0.5">
-      <PreviewReport
-        bind:this={report}
-        {display}
-        {session}
-        {threadId}
-        workerId={worker?.id ?? ""}
-        {reportWindow}
-        {tool}
-        active={active && allowed && visible && foreground && interactive}
-        onadded={() => {
-          if (location === "window") session.setNotice("Report added to the thread’s draft");
-          else {
-            if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => {});
-            expanded = false;
-          }
-        }}
-      />
+      {#if tool === AgentTool.BROWSER && allowed && localId(threadId) && !worker?.nodeId}
+        <Button
+          size="sm"
+          onclick={() => browserControl.start({ threadId, handoffId: "manual", workerName: worker?.name })}
+          >{held ? "Reopen browser" : "Take control"}</Button
+        >
+      {/if}
+      {#if !held}
+        <PreviewReport
+          bind:this={report}
+          {display}
+          {session}
+          {threadId}
+          workerId={worker?.id ?? ""}
+          {reportWindow}
+          {tool}
+          active={active && allowed && visible && foreground && interactive}
+          onadded={() => {
+            if (location === "window") session.setNotice("Report added to the thread’s draft");
+            else {
+              if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => {});
+              expanded = false;
+            }
+          }}
+        />
+      {/if}
       <IconButton
         size="sm"
         icon={fit === "fit" ? "arrows-pointing-out" : "arrows-pointing-in"}
@@ -314,7 +330,11 @@
     <p class="border-b border-divider px-3 py-2 text-xs text-rose-700 dark:text-rose-400" role="alert">{windowError}</p>
   {/if}
   {#if allowed}
-    {#if failed}
+    {#if held}
+      <p class="m-auto max-w-sm px-5 text-center text-sm/5 text-muted">
+        Reopen the browser here to return control. To answer a request, use its original card instead.
+      </p>
+    {:else if failed}
       <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <p class="text-sm/5 font-medium">Preview unavailable</p>
         <p class="max-w-72 text-sm/5 text-muted">Check the connection and tool status, then retry.</p>
@@ -364,6 +384,7 @@
       : `${worker?.name || "Computer"} · ${session.title || target?.label || "This thread"}`}
     focused={focused && interactive}
     {interactive}
+    browser={tool === AgentTool.BROWSER}
     viewport={allowed && !failed && tool === AgentTool.BROWSER && session.frame
       ? {
           width: session.frame.viewportWidth || session.frame.width,

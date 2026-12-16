@@ -228,6 +228,8 @@ export const GATEWAY_RPC_POLICY = {
   getBotFinishPolicy: localOnly,
   updateBotFinishPolicy: localOnly,
   listBotFinishFindings: localOnly,
+  getPersonalVault: localOnly,
+  updatePersonalVault: { ...localOnly, feedNudge: "delta" },
   listBots: customHome,
   getBot: forwardHome,
   sendBotMessage: { ...forwardHome, feedNudge: "delta" },

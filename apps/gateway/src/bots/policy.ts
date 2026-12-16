@@ -1,4 +1,12 @@
-import { ownerToolRequired, ownerTools, messagingTools } from "./tool-origin.ts";
+import { continuationCatalog } from "./continuation-catalog.ts";
+import {
+  batchToolNames,
+  vaultTools,
+  connectorSetupTools,
+  ownerToolRequired,
+  ownerTools,
+  messagingTools,
+} from "./tool-origin.ts";
 import { runDatabase } from "../database-runner.ts";
 import { HARNESSES } from "@canopy/domain/harnesses";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
@@ -31,7 +39,56 @@ export async function currentBotTools(
   turn: BotTurn,
   memory: BotMemoryAccess,
 ): Promise<ToolSpec[]> {
-  if (turn.handoff_configuration || turn.reaction_input) return [];
+  return (await turnCatalog(options, config, turn, memory)).tools;
+}
+
+export async function turnCatalog(
+  options: BotRuntimeOptions,
+  config: bots.BotConfiguration,
+  turn: BotTurn,
+  memory: BotMemoryAccess,
+): Promise<{ tools: ToolSpec[]; withheldTools?: ToolSpec[] }> {
+  if (turn.handoff_configuration || turn.reaction_input) return { tools: [] };
+
+  if (memory.browserReport) {
+    // Compare against the private chat's current catalog. No descriptor is callable by this report.
+    const withheldTools = await catalogDescriptors(options, config, turn, {
+      ...memory,
+      ownerInput: true,
+      ownerAccess: true,
+      skillAccess: "manage",
+      scopes: [{ kind: "bot", botId: turn.bot_id }],
+      canWrite: true,
+    });
+
+    return { tools: [], withheldTools };
+  }
+
+  const tools = await catalogDescriptors(options, config, turn, memory);
+
+  if (turn.hops === 1 && /^(?:connector|vault|retry):/.test(turn.client_request_id)) {
+    const scoped = await runDatabase(
+      options.runtime,
+      continuationCatalog(options.userId, turn, tools, memory.vaultContinuation === true),
+    );
+
+    if (scoped) return scoped;
+  }
+
+  // Even a common tool name can reveal a different result under owner permissions. Bind its receipt to that grant.
+  return {
+    tools:
+      memory.ownerAccess && !memory.ownerInput ? tools.map((tool) => ({ ...tool, ownerAccessRequired: true })) : tools,
+  };
+}
+
+async function catalogDescriptors(
+  options: BotRuntimeOptions,
+  config: bots.BotConfiguration,
+  turn: BotTurn,
+  memory: BotMemoryAccess,
+): Promise<ToolSpec[]> {
+  const privateCatalog = memory.ownerInput || memory.vaultContinuation;
 
   const [threadConnection, groupsAvailable] = await runDatabase(
     options.runtime,
@@ -60,6 +117,11 @@ export async function currentBotTools(
   const platform = catalog.filter(
     (tool) =>
       (memory.ownerAccess || !ownerToolRequired(turn, tool)) &&
+      (tool.name !== "cancel_delegation" || privateCatalog) &&
+      (privateCatalog || !connectorSetupTools.has(tool.name)) &&
+      (!batchToolNames.has(tool.name) || (groupsAvailable && privateCatalog)) &&
+      (!vaultTools.has(tool.name) || (groupsAvailable && privateCatalog)) &&
+      (config.webAccess !== false || tool.name !== "read_site_stats") &&
       (!messagingTools.has(tool.name) || messagingAccess) &&
       (tool.name !== "answer_interaction" || memory.ownerAccess || !turn.conversation_id || !!externalPermission) &&
       (tool.name !== SKIP_SLACK_REPLY || !!turn.conversation_id) &&
@@ -71,7 +133,7 @@ export async function currentBotTools(
       (tool.name !== "message_user" || (turn.conversation_id ? messagingAccess : !!turn.routine_id)),
   );
 
-  const tools = [
+  return [
     ...platform.map((tool) => {
       if (tool.name === "message_user" && (config.files === false || turn.routine_id))
         return { ...tool, ...textOnlyOwnerMessage };
@@ -82,16 +144,13 @@ export async function currentBotTools(
     ...botMemoryTools(memory),
     ...(await options.connectors.botTools(turn.bot_id, memory.ownerAccess, config.files !== false)),
   ];
-
-  // Even a common tool name can reveal a different result under owner permissions. Bind its receipt to that grant.
-  return memory.ownerAccess && !memory.ownerInput
-    ? tools.map((tool) => ({ ...tool, ownerAccessRequired: true }))
-    : tools;
 }
 
 /** An allowlist of descriptors, never a model-supplied tool name, grants capability. */
 export function needsApproval(tool: ToolSpec, policy: string, args: JsonObject = {}): boolean {
   if (tool.source === "platform" && (tool.name === "ask_user" || tool.sourceSlackReply)) return true;
+
+  if (tool.source === "platform" && tool.name === "review_pending_requests" && !Object.keys(args).length) return false;
 
   if (policy === "full_access") return false;
 
@@ -303,10 +362,14 @@ const legacyTools: ToolSpec[] = [
   ]),
   tool(
     "start_thread",
-    "Start a coding agent on a project's worker. Copy project_id and workspace_id from list_projects. For a fresh scratch directory, project_id may also be scratch. Use the No project workspace ID for the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. model: an id from list_models for that worker and instance; omit it for the default. Permissions come from the owner's settings. For a temporary worker, copy pool_id, provider and provider_instance from the project’s worker_pools and omit other placement and model settings. For source copy, Canopy copies committed HEAD from workspace_id without local edits. For source ssh, use git_branch from branches or omit it to use the saved branch if allowed. Canopy uses the saved project repository. Check bot_approval, hourly_usd, ttl_minutes, max_task_usd and monthly_usd before starting. Zero limits mean no cap. Charges may apply. Forwarding files can still require approval on automatic pools. Ask the agent to return a patch or publish to an authorized destination before expiry. Completion arrives as a follow-up.",
+    "Start a thread on a project's worker. Copy project_id and workspace_id from list_projects. For computer automation with owner permissions, pass worker_id and required_agent_tool together from list_workers. Use an enabled, available instance on that worker with its provider in lowercase and id as provider_instance. Ask the agent to use only that computer and its local devices and report what it verified or what blocked it. For a fresh scratch directory, project_id may also be scratch. Use the No project workspace ID for the intended worker. workspace_mode defaults to the scoped setting; checkout uses the current checkout; new_worktree creates an isolated branch (optional base_ref); inherit_parent uses parent_thread_id's placement in this workspace. Linked computers support checkout only. Choose a model from list_models for that worker and instance. For managed sign-in or form filling, supply vault_grant_id from list_vault_grants. Add vault_profile_id only when combining a login with a separate form grant. For required_agent_tool=browser, specify a Codex model, use a directly connected worker and send only text. Other tasks can omit the model for the default. Permissions come from the owner's settings. For a temporary worker, copy pool_id, provider and provider_instance from the project’s worker_pools and omit other placement and model settings. For source copy, Canopy copies committed HEAD from workspace_id without local edits. For source ssh, use git_branch from branches or omit it to use the saved branch if allowed. Canopy uses the saved project repository. Check bot_approval, hourly_usd, ttl_minutes, max_task_usd and monthly_usd before starting. Zero limits mean no cap. Charges may apply. Forwarding files can still require approval on automatic pools. Ask the agent to return a patch or publish to an authorized destination before expiry. Completion arrives as a follow-up.",
     {
       project_id: str,
       workspace_id: str,
+      worker_id: str,
+      vault_grant_id: str,
+      vault_profile_id: str,
+      required_agent_tool: { type: "string", enum: ["browser", "desktop", "device"] },
       pool_id: str,
       git_branch: str,
       workspace_mode: { type: "string", enum: ["default", "checkout", "new_worktree", "inherit_parent"] },
@@ -328,6 +391,7 @@ const legacyTools: ToolSpec[] = [
     {
       thread_id: str,
       text: str,
+      vault_profile_id: str,
       delivery: { type: "string", enum: ["queue", "steer"] },
       attachment_ids: { type: "array", items: str },
     },

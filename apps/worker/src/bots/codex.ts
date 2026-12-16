@@ -1,6 +1,6 @@
 import { confirmsVoicePermissions } from "../providers/codex/permissions.ts";
 import { roomQuestionTimeout } from "./room-session.ts";
-import { recordBotSession } from "./session-notice.ts";
+import { missingVaultSession, recordBotSession } from "./session-notice.ts";
 import { statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cause, Deferred, Effect, Exit, Option } from "effect";
@@ -204,6 +204,9 @@ function codexBotProgram(ctx: BotHarnessContext, launch: CodexAppServerLaunch, r
             ),
           )
       : undefined;
+
+    if (missingVaultSession(ctx, resumed?.thread.id))
+      return yield* Effect.fail(new BotHarnessFailure("vault_session_missing"));
 
     const started =
       resumed ??

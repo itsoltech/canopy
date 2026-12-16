@@ -474,6 +474,15 @@ Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
 
 ## Sekrety projektu
 
+Status (2026-12-15, testy adaptera). W [teście ciągłości sesji](../apps/worker/src/providers/codex/connections.test.ts)
+worker dwukrotnie zapisuje w dzienniku znacznik logowania w przeglądarce.
+Test sprawdza kolejność wcześniejszych ustaleń i korekty w żądaniu do lokalnej
+atrapy modelu oraz dalsze odpowiedzi w pliku pierwotnej sesji po restartach
+adaptera. Uruchamia ten sam scenariusz osobno dla profilu natywnego i proxy.
+Nie wypełnia formularza w przeglądarce. Zmiana dostawcy modelu jest osobną
+operacją. Codex 0.177.4 może odrzucić bezpośrednie `thread/resume` z innym
+`modelProvider`, również w rozmowie bez sekretów.
+
 Status (2026-12-09, kod źródłowy). Komunikat odmowy dotyczy dostępu do pliku
 sekretu. Przy logowaniu w Agent Browser worker używa przydziału w pamięci
 po sprawdzeniu zgody i originu. Tura po takim logowaniu zachowuje identyfikator

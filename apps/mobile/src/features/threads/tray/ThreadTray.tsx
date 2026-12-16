@@ -1,3 +1,4 @@
+import { BrowserRequestHost } from "../../preview/BrowserRequest";
 import { useMemo } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
@@ -83,7 +84,7 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
   );
 
   return (
-    <>
+    <BrowserRequestHost key={thread.id}>
       <ComposerTray visible={hasPanels}>
         {goal ? (
           <GoalPanel
@@ -115,6 +116,6 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
       </ComposerTray>
       {queued.menu}
       {subagents.menu}
-    </>
+    </BrowserRequestHost>
   );
 }

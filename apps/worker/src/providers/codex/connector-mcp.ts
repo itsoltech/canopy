@@ -1,7 +1,8 @@
+import { browserBusTools } from "./browser-only.ts";
 import { ADVISOR_TOOL_TIMEOUT_MS, advisorEnabled, ASK_ADVISOR } from "../advisor-tool.ts";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, type AgentToolCall, type ThreadSpec } from "@canopy/contracts";
-import { isAgentBusTool } from "@canopy/domain";
+import { browserOnlyTools, browserBusCall, isAgentBusTool } from "@canopy/domain";
 import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
 import { threadMemoryTools } from "../memory-tools.ts";
 import { Effect } from "effect";
@@ -28,15 +29,17 @@ const recordingTools = mediaSpecs(true).map((tool) => {
 
 // Codex inherits dynamic tools in forks. Conditional tools use the current platform thread’s MCP catalog.
 const sessionTools = (spec?: ThreadSpec) =>
-  spec?.enableAgentBus
-    ? [
-        "list_agents" as const,
-        ...(spec.depth === 0 ? (["start_thread"] as const) : []),
-        ...(spec.hasDelegatingBot ? (["message_delegating_bot"] as const) : []),
-        ...(spec.enableWorktreeSwitch ? (["switch_worktree"] as const) : []),
-        ...(spec.enablePluginProposal ? ([PLUGIN_PROPOSAL_TOOL] as const) : []),
-      ]
-    : [];
+  spec?.browserOnly
+    ? (["ask_user", "message_delegating_bot"] as const)
+    : spec?.enableAgentBus
+      ? [
+          "list_agents" as const,
+          ...(spec.depth === 0 ? (["start_thread"] as const) : []),
+          ...(spec.hasDelegatingBot ? (["message_delegating_bot"] as const) : []),
+          ...(spec.enableWorktreeSwitch ? (["switch_worktree"] as const) : []),
+          ...(spec.enablePluginProposal ? ([PLUGIN_PROPOSAL_TOOL] as const) : []),
+        ]
+      : [];
 
 const catalogKey = (spec: ThreadSpec) =>
   JSON.stringify([
@@ -56,6 +59,13 @@ function latestActiveTurn(entry: Entry | undefined) {
 }
 
 async function callSessionTool(ctx: CodexThreadContext, call: AgentToolCall, signal?: AbortSignal) {
+  if (ctx.options.browser && !browserBusCall(call))
+    return create(AgentToolResultSchema, {
+      callId: call.callId,
+      isError: true,
+      content: "Only a browser handoff or a text report is available.",
+    });
+
   if (!call.connectorAccountId && isAgentBusTool(call.toolName)) {
     const entry = ctx.byPlatform.get(call.threadId);
     const native = entry?.platformToCodex.get(call.turnId);
@@ -106,6 +116,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
         },
         threadId: spec.threadId,
         depth: spec.depth,
+        ...(spec.browserOnly && { restrictedTools: browserBusTools }),
         get enableAdvisor() {
           return advisorEnabled(ctx.mcpSpecs.get(spec.threadId));
         },
@@ -164,6 +175,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
             {
               url: server.url,
               http_headers: server.headers,
+              ...(spec.browserOnly && { enabled_tools: browserOnlyTools }),
               default_tools_approval_mode: "approve",
               required: true,
               ...(server.timeoutMs && { tool_timeout_sec: server.timeoutMs / 1000 }),
@@ -209,10 +221,33 @@ export const refreshCodexConnectors = (
     if (previous && catalogKey(previous) !== catalogKey(spec)) entry = yield* reconfigure(spec, entry);
 
     const inventory = yield* ctx.codex
-      .request("mcpServerStatus/list", { threadId: entry.codexId, serverName: "canopy_connectors" })
+      .request("mcpServerStatus/list", {
+        threadId: entry.codexId,
+        ...(!spec.browserOnly && { serverName: "canopy_connectors" }),
+      })
       .pipe(Effect.mapError(fail(spec.threadId, "connectors")));
 
     const server = inventory.data.find((s) => s.name === "canopy_connectors");
+
+    if (spec.browserOnly) {
+      const browser = inventory.data.find((s) => s.name === "agent_browser");
+
+      if (
+        inventory.nextCursor ||
+        inventory.data.length !== 2 ||
+        inventory.data.some((s) => s.resources.length || s.resourceTemplates.length) ||
+        browser?.runtimeStatus !== "connected" ||
+        browser.toolsError ||
+        !browser.tools["agent_browser_snapshot"] ||
+        !browser.tools["agent_browser_open"] ||
+        Object.keys(browser.tools).some((name) => !browserOnlyTools.includes(name))
+      )
+        return yield* new CodexThreadError({
+          threadId: spec.threadId,
+          operation: "browser-only",
+          message: "Codex could not verify the restricted Browser catalog.",
+        });
+    }
 
     const expected = [
       ...(ctx.options.readMedia ? recordingTools.map((tool) => tool.name) : []),

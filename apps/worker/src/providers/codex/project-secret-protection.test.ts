@@ -79,6 +79,15 @@ const functionCall = (name: string, args: Record<string, string | number>) => ({
   arguments: JSON.stringify(args),
 });
 
+// Collect the second chunk and wait for the shell to release its working directory before switching worktrees.
+function finishCommand(body: string) {
+  return functionCall("write_stdin", {
+    session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
+    chars: "",
+    yield_time_ms: 10_000,
+  });
+}
+
 function toolSteps(mode: "classic" | "code", payload: string) {
   if (windows) return windowsToolSteps(mode, payload);
   const read = unixRead(payload);
@@ -96,15 +105,10 @@ function toolSteps(mode: "classic" | "code", payload: string) {
     () => functionCall("exec_command", { cmd: `${read}; printf " PUBLIC_COMPLETE"` }),
     () =>
       functionCall("exec_command", {
-        cmd: `${read}; printf " PUBLIC_START"; sleep 2; ${read}; printf " PUBLIC_POLL"; sleep 4`,
+        cmd: `${read}; printf " PUBLIC_START"; sleep 2; ${read}; printf " PUBLIC_POLL"`,
         yield_time_ms: 1000,
       }),
-    (body: string) =>
-      functionCall("write_stdin", {
-        session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
-        chars: "",
-        yield_time_ms: 3000,
-      }),
+    finishCommand,
     () => functionCall("exec_command", { cmd: `${read} >&2; echo "Operation not permitted" >&2; exit 1` }),
   ];
 }
@@ -135,15 +139,10 @@ function windowsToolSteps(mode: "classic" | "code", path: string) {
     () => functionCall("exec_command", { cmd: `Write-Host -NoNewline ((${read}) + ' PUBLIC_COMPLETE')` }),
     () =>
       functionCall("exec_command", {
-        cmd: `Write-Output ((${read}) + ' PUBLIC_START'); Start-Sleep -Seconds 2; Write-Output ((${read}) + ' PUBLIC_POLL'); Start-Sleep -Seconds 4`,
+        cmd: `Write-Output ((${read}) + ' PUBLIC_START'); Start-Sleep -Seconds 2; Write-Output ((${read}) + ' PUBLIC_POLL')`,
         yield_time_ms: 1000,
       }),
-    (body: string) =>
-      functionCall("write_stdin", {
-        session_id: Number(/Process running with session ID (\d+)/.exec(outputs(body))?.[1]),
-        chars: "",
-        yield_time_ms: 3000,
-      }),
+    finishCommand,
     () =>
       functionCall("exec_command", {
         cmd: `[Console]::Error.WriteLine((${read}) + 'Operation not permitted'); exit 1`,
@@ -274,6 +273,7 @@ for (const mode of ["classic", "code"] as const)
       const ordinary = Promise.withResolvers<ThreadEvent>();
       const end = Promise.withResolvers<ThreadEvent>();
       const next = Promise.withResolvers<ThreadEvent>();
+      let polledExitCode: number | undefined;
       const afterRewind = Promise.withResolvers<ThreadEvent>();
       const replacements: string[] = [];
       let mark: (() => boolean) | undefined;
@@ -313,6 +313,16 @@ for (const mode of ["classic", "code"] as const)
         clientVersion: "test",
         profile: () => profile,
         publish: (event) => {
+          const content = event.body.case === "itemCompleted" && event.body.value.item?.content;
+
+          if (
+            event.turnId === turnId &&
+            content &&
+            content.case === "commandExecution" &&
+            content.value.command.includes("PUBLIC_START")
+          )
+            polledExitCode = content.value.exitCode;
+
           if (event.turnId === coldId && event.body.case === "turnFinished") coldEnd.resolve(event);
 
           if (event.turnId === ordinaryTurnId && event.body.case === "turnFinished") ordinary.resolve(event);
@@ -376,6 +386,8 @@ for (const mode of ["classic", "code"] as const)
 
             yield* threads.startTurn(spec, turnId, create(UserInputSchema, { text: "Read the fixture" }));
             const finished = yield* Effect.promise(() => end.promise);
+
+            if (mode === "classic") expect(polledExitCode).toBe(0);
 
             expect((yield* continueThread).body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
 

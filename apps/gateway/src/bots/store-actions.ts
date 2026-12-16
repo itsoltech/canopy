@@ -1,3 +1,6 @@
+import { checkVaultDelegation } from "./vault-browser.ts";
+import { isDeepStrictEqual } from "node:util";
+import { reviewsOwnerCommand } from "./owner-action.ts";
 import { currentOwnerAccess, lostContext } from "../messengers/run-context-grant.ts";
 import { bindWatchReturn } from "./watch-return-access.ts";
 import { authorizedStoredCall, authorizeStoredTool } from "./tool-origin.ts";
@@ -16,7 +19,7 @@ import { recordDirectPost } from "../messengers/store-activity.ts";
 import { checkBotPoolCall } from "./task-pools.ts";
 import { requireProtectedApproval } from "./approval-admission.ts";
 
-function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
+export function requireWaitingHarness(sql: SqlClient.SqlClient, turnId: string) {
   return Effect.gen(function* () {
     const ended = yield* sql`SELECT turn_id FROM bot_harness_turns WHERE turn_id = ${turnId} AND outcome IS NOT NULL`;
 
@@ -46,6 +49,13 @@ function admitPlatformAction(
     yield* authorizeThreadAction(sql, turn.bot_id, call);
     const live = yield* core.fenced(turn, owner);
     const saved = yield* authorizedStoredCall(sql, live, call);
+
+    if (
+      reviewsOwnerCommand(saved) &&
+      (!isDeepStrictEqual(saved.arguments, call.arguments) || live.input !== turn.input)
+    )
+      return yield* Effect.fail(new Invalid("The request changed. Submit a new request."));
+    yield* checkVaultDelegation(sql, live, call, saved, owner);
     yield* checkBotProjectMutation(sql, live, call, projectScope);
 
     if (

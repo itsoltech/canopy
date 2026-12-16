@@ -19,7 +19,9 @@ export function useAgentPreview({
   pinned,
   enabled,
   shared,
+  browserHandoffId = "",
 }: {
+  browserHandoffId?: string;
   threadId: string;
   tool: AgentTool;
   target?: AgentPreviewTarget | undefined;
@@ -47,7 +49,7 @@ export function useAgentPreview({
   const connection = useMemo(
     () =>
       enabled && active && ready && online && client && threadId
-        ? { client, threadId, scope, pathEpoch, attempt, remoteDevice, deviceWorkerId, deviceLeaseId }
+        ? { client, threadId, scope, pathEpoch, attempt, browserHandoffId, remoteDevice, deviceWorkerId, deviceLeaseId }
         : undefined,
     [
       client,
@@ -59,6 +61,7 @@ export function useAgentPreview({
       online,
       pathEpoch,
       attempt,
+      browserHandoffId,
       remoteDevice,
       deviceWorkerId,
       deviceLeaseId,
@@ -99,6 +102,7 @@ export function useAgentPreview({
         deviceWorkerId: bound?.deviceWorkerId ?? connection.deviceWorkerId ?? "",
         deviceLeaseId: bound?.deviceLeaseId ?? connection.deviceLeaseId ?? "",
       },
+      connection.browserHandoffId,
     );
 
     void session.start();
@@ -112,17 +116,20 @@ export function useAgentPreview({
   const painted = useCallback((image: FrameImage) => shown?.session.painted(image), [shown?.session]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
-  const recover = useEffectEvent(() => {
-    if (shown?.snapshot.state === "error") retry();
-  });
+  const [lastEpoch, setLastEpoch] = useState(epoch);
 
-  useEffect(() => recover(), [epoch]);
+  if (epoch !== lastEpoch) {
+    setLastEpoch(epoch);
+
+    if (!browserHandoffId && shown?.snapshot.state === "error") retry();
+  }
 
   return {
     ...(connection ? (shown?.snapshot ?? emptyPreview("connecting")) : emptyPreview()),
     input,
     imageFailed,
     painted,
+    returnBrowser: () => shown?.session.returnBrowser(),
     startReport: () => shown?.session.startReport(),
     cancelReport: () => shown?.session.cancelReport(),
     retry,

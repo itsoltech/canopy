@@ -43,6 +43,8 @@ import sqliteV29 from "./v29-automation-threads.sql" with { type: "text" };
 import sqliteV30 from "./v30-automation-scenarios.sql" with { type: "text" };
 import sqliteV31 from "./v31-discord-owners.sql" with { type: "text" };
 import sqliteV32 from "./v32-pool-network.sql" with { type: "text" };
+import sqliteV33 from "./v33-personal-vault.sql" with { type: "text" };
+import sqliteV34 from "./v34-connector-batches.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -86,13 +88,15 @@ export {
   sqliteV30,
   sqliteV31,
   sqliteV32,
+  sqliteV33,
+  sqliteV34,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 32;
+export const SQLITE_SCHEMA_VERSION = 34;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -138,8 +142,10 @@ const v28 = { ...v27, version: 28, derived: v27.derived + "\n" + sqliteV28 };
 const v29 = { ...v28, version: 29, derived: v28.derived + "\n" + sqliteV29 };
 const v30 = { ...v29, version: 30, derived: v29.derived + "\n" + sqliteV30 };
 const v31 = { ...v30, version: 31, derived: v30.derived + "\n" + sqliteV31 };
+const v32 = { ...v31, version: 32, derived: v31.derived + "\n" + sqliteV32 };
 
-const current = { ...v31, version: SQLITE_SCHEMA_VERSION, derived: v31.derived + "\n" + sqliteV32 };
+const v33 = { ...v32, version: 33, derived: v32.derived + "\n" + sqliteV33 };
+const current = { ...v33, version: SQLITE_SCHEMA_VERSION, derived: v33.derived + "\n" + sqliteV34 };
 
 const schemas = [
   v1,
@@ -173,6 +179,8 @@ const schemas = [
   v29,
   v30,
   v31,
+  v32,
+  v33,
   current,
 ];
 
@@ -452,6 +460,14 @@ export function createSqliteSchemaV30(db: Database) {
 
 export function createSqliteSchemaV31(db: Database) {
   createSchema(db, v31);
+}
+
+export function createSqliteSchemaV32(db: Database) {
+  createSchema(db, v32);
+}
+
+export function createSqliteSchemaV33(db: Database) {
+  createSchema(db, v33);
 }
 
 export function createSqliteSchemaV12(db: Database) {

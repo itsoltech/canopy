@@ -17,6 +17,7 @@ import { uuid } from "./store-views.ts";
 import { storedBotProjectIds } from "./project-scope.ts";
 import { triggerProjectVisible } from "./trigger-scopes.ts";
 import { privateWatchSource } from "./private-thread-report.ts";
+import { browserQuestion } from "./browser-handoff-receipt.ts";
 
 export const BATCH_KEEP = 50;
 
@@ -234,6 +235,15 @@ function liveTriggers(sql: SqlClient.SqlClient, owner: string, events: readonly 
 function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, live: readonly LiveTrigger[], now: Date) {
   return Effect.gen(function* () {
     const waiting: EventRow["candidates"] = [];
+
+    // The database records all human requests. Browser control is exclusively the owner's,
+    // including when another bot watches all questions in this project.
+    if (
+      event.event === "thread.needs_input" &&
+      (yield* sql`SELECT 1 FROM interaction_requests q WHERE q.id=${event.occurrence} AND ${browserQuestion(sql)}`)
+        .length
+    )
+      return waiting;
 
     for (const trigger of live) {
       const recorded = event.candidates.find((c) => c.id === trigger.id);

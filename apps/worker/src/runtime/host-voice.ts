@@ -171,6 +171,8 @@ export class HostVoice {
       id,
       async (current) => {
         if (!current() || state.closedThreads.has(id) || state.rewindingThreads.has(id) || call.signal.aborted) return;
+
+        if (spec.browserOnly) throw new Error("Browser-only sessions do not support voice.");
         requireCurrentProvider(ctx, spec);
         requireThreadPermission(ctx, spec);
 

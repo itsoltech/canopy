@@ -1,3 +1,4 @@
+import { browserQuestion } from "../../../api/questions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { InteractionKind, type Item, type ui } from "@canopy/contracts";
@@ -39,6 +40,12 @@ function ChildQuestions({ id, onChange }: { id: string; onChange: (id: string, v
   return null;
 }
 
+function questionTitle(interaction: ui.Interaction) {
+  if (browserQuestion(interaction)) return "Browser control";
+
+  return interaction.kind === InteractionKind.QUESTION ? "Answer questions" : "Review request";
+}
+
 function QuestionEditor({
   interaction,
   visible,
@@ -59,19 +66,17 @@ function QuestionEditor({
   const c = useColors();
 
   return (
-    <Sheet
-      title={interaction.kind === InteractionKind.QUESTION ? "Answer questions" : "Review request"}
-      visible={visible}
-      onClose={onClose}
-    >
+    <Sheet title={questionTitle(interaction)} visible={visible} onClose={onClose}>
       {navigation}
       {label && <Text style={[styles.overlay, { color: c.muted }]}>Subagent: {label}</Text>}
       {interaction.kind === InteractionKind.QUESTION ? (
-        <QuestionForm interaction={interaction} draft={draft} />
+        <QuestionForm interaction={interaction} draft={draft} onOpenBrowser={onClose} />
       ) : (
         <InteractionCard key={interaction.requestId} interaction={interaction} related={related} />
       )}
-      {interaction.asynchronous && <Button title="Send a message" variant="ghost" size="sm" onPress={onClose} />}
+      {interaction.asynchronous && !browserQuestion(interaction) && (
+        <Button title="Send a message" variant="ghost" size="sm" onPress={onClose} />
+      )}
     </Sheet>
   );
 }
@@ -135,9 +140,9 @@ export function QuestionPanel({
 
   const index = requests.findIndex((q) => q.requestId === active?.requestId);
   const source = subagents.find((thread) => thread.id === active?.threadId);
-  const title = active?.kind === InteractionKind.QUESTION ? "Answer questions" : "Review request";
 
   if (!active) return null;
+  const title = questionTitle(active);
 
   return (
     <TrayPanel>

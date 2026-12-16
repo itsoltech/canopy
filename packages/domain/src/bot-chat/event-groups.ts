@@ -35,7 +35,12 @@ export function visibleChatRows(groups: readonly BotTimelineRow[], open: Readonl
 }
 
 const isEvent = (row: ChatRow): row is EventRow =>
-  (row.kind === "event" && !row.event.themeBuilderPatch && !row.event.pluginProposal) ||
+  (row.kind === "event" &&
+    !row.event.connectorSetupAccountId &&
+    !row.event.vaultRequestId &&
+    !row.event.browserHandoffId &&
+    !row.event.themeBuilderPatch &&
+    !row.event.pluginProposal) ||
   (row.kind === "approval" && row.approval.status === "approved" && Boolean(row.approval.allowedByRule));
 
 /** Keep the same header as a run grows at either end (live updates and older history). */

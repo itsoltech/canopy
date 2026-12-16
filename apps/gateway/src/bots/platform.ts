@@ -1,8 +1,11 @@
 import { runDatabase } from "../database-runner.ts";
+import { browserTask } from "./external-instructions.ts";
+import { SqlClient } from "effect/sql";
+import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
 import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
-import { interactionView } from "./tools/answer-interaction.ts";
+import { interactionViews } from "./tools/answer-interaction.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
 import { isMemoryTool } from "@canopy/domain/memory-tools";
 import { botMemoryCall } from "./memory.ts";
@@ -187,7 +190,18 @@ export async function prepareBotTool(
   if (registered?.prepare) validate(registered.spec.parameters, call.arguments);
   await host.authorizeThreadCall(turn, call, "prepare");
 
-  return registered?.prepare?.(context(host, turn, call));
+  const prepared = await registered?.prepare?.(context(host, turn, call));
+
+  if (!reviewsOwnerCommand(call)) return prepared;
+
+  const review = await host.actions.run(SqlClient.SqlClient.use((sql) => reviewOwnerAction(sql, turn, call)));
+
+  return {
+    ...prepared,
+    ...("prompt" in review && { prompt: review.prompt }),
+    approvalExempt: review.allowed,
+    needsOwnerDecision: !review.allowed,
+  };
 }
 
 /** A reference copied from a peer can still name a thread on the bot's own home. */
@@ -262,7 +276,7 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
       );
 
       return {
-        interactions: questions.map(interactionView),
+        interactions: interactionViews(questions),
         turns: [],
         messages: [],
         ...(wantsThreadPage(args) && { page: { next_before: null } }),
@@ -327,7 +341,12 @@ export async function botPlatform(host: BotPlatformHost, turn: BotTurn, call: St
           turn,
           call,
           string("thread_id"),
-          string("text"),
+          optional("vault_profile_id")
+            ? string("text") +
+                "\n[canopy] Use agent_browser_vault_fill with profile=" +
+                string("vault_profile_id") +
+                " for owner review only."
+            : string("text"),
           optional("delivery") || "queue",
         );
       case "send_bot_message":
@@ -437,7 +456,10 @@ async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCal
         model: model.slice(0, 200),
         effort: optional("effort"),
         permissionMode: permission,
-        initialMessage: string("prompt"),
+        initialMessage:
+          optional("required_agent_tool") === "browser"
+            ? browserTask(turn, string("prompt"), optional("vault_grant_id"), optional("vault_profile_id"))
+            : string("prompt"),
         title: optional("title"),
         clientRequestId: call.id,
         workspaceMode: automationMode(optional("workspace_mode")),

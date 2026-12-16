@@ -1,3 +1,6 @@
+import { browserOnlySpec, browserTextOnly } from "@canopy/domain";
+import type { ThreadSpec } from "@canopy/contracts";
+import { Effect } from "effect";
 import { threadLifecycle } from "../thread-lifecycle.ts";
 import { CodexThreadError, type CodexThreadContext } from "./thread-types.ts";
 import type { threadSessions } from "./thread-sessions.ts";
@@ -21,22 +24,54 @@ export function codexThreadCommands(
   const turns = threadTurns(ctx, sessions.ensureLoaded, turnSettings, sessions.reconfigure);
   const goals = threadGoals(ctx, sessions.ensureLoaded);
 
+  const browser = ctx.options.browser;
+
+  const accepts = (spec: ThreadSpec) =>
+    browser
+      ? spec.threadId === browser.threadId &&
+        spec.model === browser.model &&
+        (spec.providerProfileId || "native") === browser.profileId &&
+        browserOnlySpec(spec)
+      : !spec.browserOnly;
+
+  const unavailable = (threadId: string) =>
+    Effect.fail(
+      new CodexThreadError({
+        threadId,
+        operation: "browser-only",
+        message: "This session requires browser-only Codex 0.177.4.",
+      }),
+    );
+
+  const verifiedVersion = /^[^\s/]+\/0\.177\.4(?:\s|$)/u.test(ctx.codex.userAgent);
+
   return {
-    create: (spec, fork) => lifecycle.run(spec.threadId, () => sessions.create(spec, fork)),
-    rewind: (request) => lifecycle.run(request.thread?.threadId ?? "", () => sessions.rewind(request)),
+    create: (spec, fork) =>
+      !accepts(spec) || (browser && (!verifiedVersion || fork))
+        ? unavailable(spec.threadId)
+        : lifecycle.run(spec.threadId, () => sessions.create(spec, fork)),
+    rewind: (request) =>
+      browser || request.thread?.browserOnly
+        ? unavailable(request.thread?.threadId ?? "")
+        : lifecycle.run(request.thread?.threadId ?? "", () => sessions.rewind(request)),
     ...turns,
     startTurn: (spec, turnId, input, settings) =>
-      lifecycle.run(spec.threadId, (current) =>
-        turns.startTurn(spec, turnId, input, {
-          model: settings?.model ?? "",
-          effort: settings?.effort ?? "",
-          ...settings,
-          canSubmit: () => current() && settings?.canSubmit?.() !== false,
-        }),
-      ),
+      !accepts(spec) ||
+      (browser && (!verifiedVersion || !browserTextOnly(input) || (settings?.model && settings.model !== spec.model)))
+        ? unavailable(spec.threadId)
+        : lifecycle.run(spec.threadId, (current) =>
+            turns.startTurn(spec, turnId, input, {
+              model: settings?.model ?? "",
+              effort: settings?.effort ?? "",
+              ...settings,
+              canSubmit: () => current() && settings?.canSubmit?.() !== false,
+            }),
+          ),
     unload: (threadId) => lifecycle.unload(threadId, unloadCodexThread(ctx, threadId)),
     ...goals,
     setGoal: (spec, directive, objective, tokenBudget, restore) =>
-      lifecycle.run(spec.threadId, () => goals.setGoal(spec, directive, objective, tokenBudget, restore)),
+      browser || spec.browserOnly
+        ? unavailable(spec.threadId)
+        : lifecycle.run(spec.threadId, () => goals.setGoal(spec, directive, objective, tokenBudget, restore)),
   };
 }

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { ChatCard } from "./ChatCard";
+import { useState } from "react";
 import { Text, View } from "react-native";
 import { ConnectError } from "@connectrpc/connect";
 import { router } from "expo-router";
@@ -96,7 +97,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
 
   if (question && approval.questions.length > 0)
     return (
-      <ApprovalFrame>
+      <ChatCard>
         {origin}
         <BotQuestionForm
           approval={approval}
@@ -106,7 +107,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
           onRespond={(approve, text) => void respond(approve, text)}
         />
         {error ? <Notice error>{error}</Notice> : null}
-      </ApprovalFrame>
+      </ChatCard>
     );
 
   const review = singleRequest && !question && !expired && !readOnly;
@@ -123,7 +124,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
   );
 
   return (
-    <ApprovalFrame>
+    <ChatCard>
       <RequestHeader expiresAt={approval.expiresAt} pending={!expired}>
         <View style={styles.row}>
           <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
@@ -172,26 +173,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       ) : (
         actions
       )}
-    </ApprovalFrame>
-  );
-}
-
-function ApprovalFrame({ children }: { children: ReactNode }) {
-  const c = useColors();
-
-  return (
-    <View
-      style={{
-        borderWidth: 1,
-        borderColor: c.line,
-        borderRadius: 16,
-        padding: 16,
-        gap: 12,
-        backgroundColor: c.surface,
-      }}
-    >
-      {children}
-    </View>
+    </ChatCard>
   );
 }
 

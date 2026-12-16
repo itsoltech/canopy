@@ -708,6 +708,8 @@ message ThreadSpec {
   AgentToolSessionDefaults agent_tool_defaults = 522;
   // Expose the routed Device MCP even when the thread worker has no local device CLI.
   bool remote_device_tools = 523;
+  // Dedicated session for a bot-delegated browser task. Requires browser_only_v3.
+  bool browser_only = 524;
   // Utwórz zarządzany katalog scratch przed uruchomieniem harnessu.
   bool scratch = 410;
   string thread_id = 1;
@@ -1364,6 +1366,11 @@ message BotConversationSession {
   map<string, string> connector_fingerprints = 6;
   // Offered tool name to "<account_id>/<binding_digest>". The digest also binds the remote tool.
   map<string, string> connector_tool_fingerprints = 7;
+  // Still authorized in this private session, but unavailable in this read-only turn.
+  // For session compatibility only. Never register or dispatch these tools.
+  repeated ConnectorTool withheld_tools = 8;
+  // A tool-free browser report may rebuild from authorized history if the native session is gone.
+  bool browser_report = 9;
 }
 
 message SteerBotTurn {

@@ -31,6 +31,10 @@
     initial,
     item,
     history,
+    showRuns,
+    refresh,
+    refreshing,
+    loadProblem,
     close,
     saved,
     class: className,
@@ -38,6 +42,10 @@
     initial: Draft;
     item: ui.Automation | undefined;
     history: ui.Automation | undefined;
+    showRuns: boolean;
+    refresh: () => void;
+    refreshing: boolean;
+    loadProblem: string;
     close: () => void;
     saved: (flow: ui.Automation) => void;
     class?: ClassValue;
@@ -51,7 +59,7 @@
   const nodeTypes = { step: StepNode };
   let name = $state(untrack(() => initial.name));
   let enabled = $state(untrack(() => item?.enabled ?? false));
-  let panel = $state("step");
+  let panel = $state(untrack(() => (showRuns ? "runs" : "step")));
   let saving = $state(false);
   let failure = $state<{ message: string; draft: string }>();
 
@@ -312,6 +320,17 @@
             }
           }
         />
+        {#if panel === "runs" && history}
+          <IconButton
+            class="ml-auto"
+            size="sm"
+            icon="arrow-path"
+            label="Refresh run history"
+            spin={refreshing}
+            disabled={refreshing}
+            onclick={refresh}
+          />
+        {/if}
       </div>
       {#key panel + "-" + canvas.selected}
         <div
@@ -321,7 +340,11 @@
           in:rise
         >
           {#if panel === "runs" && item}
-            <History item={history ?? item} />
+            {#if history}
+              <History item={history} problem={loadProblem} />
+            {:else}
+              <p>This workflow no longer exists. Return to Automations.</p>
+            {/if}
           {:else if panel === "preview"}
             <Preview flow={canvas.flow} session={preview} automationId={item?.id} />
           {:else}

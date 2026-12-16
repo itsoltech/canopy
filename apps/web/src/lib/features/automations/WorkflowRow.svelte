@@ -1,6 +1,7 @@
 <script lang="ts">
   import { timestampFromDate } from "@bufbuild/protobuf/wkt";
   import type { ui } from "@canopy/contracts";
+  import { runStatus } from "@canopy/domain/automation-runs";
   import type { Trigger } from "@canopy/domain/automations";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -27,7 +28,7 @@
     startStep: Trigger;
     busy: string;
     now: number;
-    onedit: () => void;
+    onedit: (runs: boolean) => void;
     onduplicate: () => void;
     ontoggle: () => void;
     onconfirm: (action: "Delete" | "Run") => void;
@@ -50,7 +51,7 @@
   <button
     class="flex min-w-0 flex-1 items-center gap-3 rounded-md py-3 text-left focus-ring hover:text-brand-600 dark:hover:text-brand-400"
     disabled={!!busy}
-    onclick={onedit}
+    onclick={() => onedit(false)}
   >
     <Icon name={icons[startStep.kind]} class="shrink-0 max-sm:hidden" />
     <span class="grid min-w-0 flex-1 gap-0.5">
@@ -66,7 +67,7 @@
             latest.status === "Failed" ? "text-rose-700 dark:text-rose-400" : "text-muted",
           ]}
         >
-          Last run · {latest.status} · {runTime(latest.startedAt, now)}
+          Last run · {runStatus(latest)} · {runTime(latest.startedAt, now)}
         </span>
       {/if}
     </span>
@@ -89,7 +90,8 @@
         {...props}
       />
     {/snippet}
-    <MenuItem icon="pencil-square" onselect={onedit}>Edit workflow</MenuItem>
+    <MenuItem icon="pencil-square" onselect={() => onedit(false)}>Edit workflow</MenuItem>
+    <MenuItem icon="clock" onselect={() => onedit(true)}>View runs</MenuItem>
     {#if !("event" in startStep)}
       <MenuItem icon="play" disabled={!item.enabled} onselect={() => onconfirm("Run")}>Run now</MenuItem>
     {/if}
