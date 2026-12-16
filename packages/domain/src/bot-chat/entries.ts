@@ -104,6 +104,10 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           threadId: m.recipientId === botId && m.senderId !== botId && isEntityId(m.senderId) ? m.senderId : undefined,
           threadReplyExcerpt: m.threadReplyExcerpt || undefined,
           themeBuilderPatch: m.themeBuilderPatch || undefined,
+          connectorSetupAccountId: m.connectorSetupAccountId || undefined,
+          vaultRequestId: m.vaultRequestId || undefined,
+          browserHandoffId: m.browserHandoffId || undefined,
+          browserThreadId: m.browserThreadId || undefined,
           pluginProposal: m.pluginProposal,
         },
       };

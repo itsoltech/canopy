@@ -1,3 +1,5 @@
+import { browserReportTurn } from "./browser-report.ts";
+import { vaultSessionTurn } from "./vault-continuation.ts";
 import { isSqlite, databaseNow } from "./storage.ts";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,6 +16,8 @@ import type { ToolContext } from "./tools/shared.ts";
 
 export interface BotMemoryAccess extends MemoryAccess {
   readonly ownerInput: boolean;
+  readonly browserReport?: boolean;
+  readonly vaultContinuation?: boolean;
   readonly ownerAccess: boolean;
   readonly messagingTurn: boolean;
   /** The gateway verifies the origin of a run before granting access to the owner's skills. */
@@ -36,6 +40,8 @@ export function botMemoryAccess(
       conversation_id: string | null;
       owner_input: boolean;
       messaging_turn: boolean;
+      browser_report: boolean;
+      vault_continuation: boolean;
       owner_access: boolean;
       routine: boolean;
       trigger: boolean;
@@ -46,7 +52,7 @@ export function botMemoryAccess(
       relay: boolean;
     }>`SELECT t.bot_id, t.conversation_id, EXISTS (
         SELECT 1 FROM bot_messages m WHERE m.turn_id=t.id AND ${ownerBotInput(sql)}
-      ) AS owner_input, ${sharedBotTurn(sql)} AS messaging_turn,
+      ) AS owner_input, ${browserReportTurn(sql)} AS browser_report, ${sharedBotTurn(sql)} AS messaging_turn, ${vaultSessionTurn(sql)} AS vault_continuation,
       r.id IS NOT NULL AS routine, EXISTS (SELECT 1 FROM bot_routines tr WHERE tr.id=t.routine_id AND tr.bot_id=t.bot_id AND tr.kind='trigger') AS trigger,
       ${trustedBotRun(sql)} AS owner_access,
       EXISTS (SELECT 1 FROM bot_channel_inputs i JOIN bot_messages m ON m.turn_id=i.turn_id
@@ -72,8 +78,10 @@ export function botMemoryAccess(
 
     const access: BotMemoryAccess = {
       ownerInput: Boolean(row.owner_input),
-      ownerAccess: Boolean(row.owner_access),
+      ownerAccess: Boolean(row.owner_access && !row.browser_report),
       messagingTurn: Boolean(row.messaging_turn),
+      browserReport: Boolean(row.browser_report),
+      vaultContinuation: Boolean(row.vault_continuation && row.owner_access),
       skillAccess: "none",
       conversationId: row.external && !row.relay ? row.conversation_id : null,
       ownerId,
@@ -94,6 +102,8 @@ export function botMemoryAccess(
             ...(row.slack_context_epoch && { slackContextEpoch: row.slack_context_epoch }),
           }
         : undefined;
+
+    if (row.browser_report) return access;
 
     if (row.owner_access)
       return {

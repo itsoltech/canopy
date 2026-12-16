@@ -17,7 +17,7 @@ import {
   secretPatterns,
 } from "./project-secret-guard.ts";
 import { ProjectSecretTurns } from "./project-secret-turns.ts";
-import { loginRedactionValues } from "./project-login-values.ts";
+import { loginRedactionValues, profileRedactionValues } from "./project-login-values.ts";
 import { isWithin } from "../git/worktrees.ts";
 import { canonicalPath } from "../git/checkout-paths.ts";
 import { ThreadSecretDisk } from "./thread-secret-disk.ts";
@@ -227,7 +227,8 @@ export class ThreadSecretFiles {
     receipt: ThreadSecretReceipt,
     beforeProjectWrite?: () => boolean,
   ): ThreadSecretReceipt {
-    const values = loginRedactionValues(delivery.value);
+    const login = loginRedactionValues(delivery.value);
+    const values = delivery.login || login.length ? login : profileRedactionValues(delivery.value);
 
     if (!delivery.turnId || !values.length || (beforeProjectWrite && !beforeProjectWrite())) return receipt;
     const previous = this.#entries.get(key);

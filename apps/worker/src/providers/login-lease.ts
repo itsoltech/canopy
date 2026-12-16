@@ -32,6 +32,7 @@ export function loginLeaser(
   threadId: string,
   turnId: () => string,
   authorization: string,
+  browserOnly = false,
 ) {
   return async (name: string, origin: string, signal: AbortSignal): Promise<LoginLease> => {
     const turn = turnId();
@@ -45,7 +46,7 @@ export function loginLeaser(
         threadId,
         turnId: turn,
         itemId: callId,
-        toolName: LEASE_PROJECT_LOGIN,
+        toolName: browserOnly ? "lease_vault_login" : LEASE_PROJECT_LOGIN,
         argumentsJson: JSON.stringify({ name, origin, authorization }),
         expiresAt: timestampFromDate(new Date(Date.now() + 130_000)),
       }),

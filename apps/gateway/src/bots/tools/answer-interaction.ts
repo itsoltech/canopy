@@ -1,3 +1,4 @@
+import { parseObject } from "@canopy/domain/json";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { decodeUserAnswers, type JsonValue, type UserAnswer, type UserQuestion } from "@canopy/domain";
@@ -18,8 +19,16 @@ import {
   type ToolContext,
 } from "./shared.ts";
 
+function browserControl(i: ui.Interaction) {
+  return i.toolName === "ask_user" && parseObject(i.requestJson)["browser_handoff"] === true;
+}
+
+export function interactionViews(interactions: readonly ui.Interaction[]) {
+  return interactions.flatMap((i) => (browserControl(i) ? [] : [interactionView(i)]));
+}
+
 /** Pending interactions with their request parsed, and for questions the exact answer shape. */
-export function interactionView(i: ui.Interaction) {
+function interactionView(i: ui.Interaction) {
   const { requestJson: _, ...rest } = jsonObject(ui.InteractionSchema, i);
   let request: JsonValue | undefined = undefined;
 
@@ -99,6 +108,9 @@ async function pendingInteraction(c: ToolContext) {
 
   if (!interaction || interaction.status !== "pending")
     throw new NotFound("pending interaction not found in this thread; read_thread lists the pending ones");
+
+  if (browserControl(interaction))
+    throw new Invalid("Only the owner can return browser control or dismiss this request.");
 
   return interaction;
 }

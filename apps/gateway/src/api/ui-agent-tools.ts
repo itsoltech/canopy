@@ -32,6 +32,9 @@ export function agentToolsHandlers(
       }
     },
     watchAgentPreview: async function* (request, context) {
+      if (context.protocolName === "canopy.link" && request.browserHandoffId)
+        throw new ConnectError("Take control on the thread’s home gateway.", Code.PermissionDenied);
+
       try {
         yield* core.agentPreviews.watch(request, context.signal);
       } catch (cause) {

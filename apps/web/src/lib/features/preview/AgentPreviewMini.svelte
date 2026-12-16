@@ -10,6 +10,7 @@
   import { previewScope, previewScopeKey } from "./preview-client.ts";
   import PreviewFrame from "./PreviewFrame.svelte";
   import { isPreviewReady } from "@canopy/domain/release/agent-tools";
+  import { browserControl } from "./browser-control.svelte.ts";
   import { PreviewSession } from "./preview-session.svelte.ts";
 
   /**
@@ -71,7 +72,16 @@
   const installing = $derived(!leased && item?.tool?.install?.state === "running");
   const unavailable = $derived(Boolean(offline || !connected || !worker?.online));
   const allowed = $derived(!unavailable && ready && Boolean(leased || (item?.enabled && !item.blockedReason)));
-  const watching = $derived(active && !minimized && foreground && visible && allowed);
+
+  const watching = $derived(
+    active &&
+      !minimized &&
+      foreground &&
+      visible &&
+      allowed &&
+      !(tool === AgentTool.BROWSER && browserControl.paused(threadId)),
+  );
+
   const failed = $derived(["error", "closed", "unconfirmed"].includes(session.state));
   const currentSession = $derived(watchedScope === scopeKey ? session : undefined);
   const frame = $derived(watching ? currentSession?.frame : undefined);
@@ -88,6 +98,9 @@
   const canExpand = $derived(!followAgent || !frame || Boolean(frame.targetId && selected));
 
   const status = $derived.by(() => {
+    if (tool === AgentTool.BROWSER && browserControl.paused(threadId))
+      return { title: "Preview paused", detail: "Open Browser Preview to return control." };
+
     if (offline || !worker?.online) return { title: "Computer offline", detail: "Reconnect this computer to resume." };
 
     if (connected === undefined) return { title: "Connecting…", detail: "" };

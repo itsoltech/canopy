@@ -1,3 +1,5 @@
+import { browserGroup, browserCodexLaunch } from "../providers/codex/browser-only.ts";
+import { selectedCodexLogin } from "../bots/codex-auth.ts";
 import { BackgroundTaskKind, Provider, type Item } from "@canopy/contracts";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { instanceShadowHome, type AppliedConfig } from "../config/remote.ts";
@@ -131,6 +133,13 @@ export class CodexRuntimes {
       });
     }
 
+    for (const browser of this.ctx.state.browserSessions.values()) {
+      const group = groups.get(codexProfileGroup(browser.profileId));
+
+      if (group)
+        groups.set(browserGroup(browser.threadId), { ...group, browser, key: JSON.stringify([group.key, browser]) });
+    }
+
     return groups;
   }
 
@@ -143,6 +152,8 @@ export class CodexRuntimes {
     const { profiles, runtime } = group;
 
     const dataDir = this.ctx.state.options.dataDir;
+
+    if (group.browser) return this.#startBrowser(name, group, config, group.browser);
 
     const privateHome = resolve(
       instanceShadowHome(dataDir, "codex", group.id ?? "native", runtime) ?? join(dataDir, "codex-home"),
@@ -246,7 +257,70 @@ export class CodexRuntimes {
       connectors: config.nativeTools.nativeConnectors === true,
     });
 
+    return this.#open(name, group, config, layer);
+  }
+
+  async #startBrowser(
+    name: string,
+    group: CodexGroup,
+    config: AppliedConfig,
+    browser: NonNullable<CodexGroup["browser"]>,
+  ) {
+    const { profiles, runtime } = group;
+    const dataDir = this.ctx.state.options.dataDir;
+    const profile = profiles[0]!;
+    const abort = new AbortController();
+
+    const executable = runtime.executablePath || config.codex.executable;
+
+    if (!executable)
+      throw new CommandError("PROVIDER_UNAVAILABLE", "Codex is unavailable for this browser session.", true);
+
+    const session = await browserCodexLaunch(
+      dataDir,
+      browser,
+      profile,
+      executable,
+      abort.signal,
+      selectedCodexLogin(this.ctx, profile, config, abort.signal),
+    );
+
+    const layer = CodexThreads.layer({
+      ...session,
+      clientVersion: this.ctx.state.options.clientVersion,
+      profile: (id) => (profile.id === (id || "native") ? profile : undefined),
+      publish: (event) => this.ctx.ops.publish(event),
+      allowProviderTurn: () => false,
+      interact: async () => {
+        throw new Error("No native interactions in a browser-only session.");
+      },
+      callTool: this.ctx.ops.callTool,
+      localMcpServers: (tools, id, defaults) =>
+        this.ctx.state.agentTools.localMcpServers(tools, id, defaults, false, true),
+      onActivitySettled: () => {
+        if (this.ctx.state.staleRuntimes.has("codex/" + name)) void this.ctx.ops.reconcileRuntimes().catch(() => {});
+      },
+    });
+
+    return this.#open(name, group, config, layer, abort);
+  }
+
+  async #open(
+    name: string,
+    group: CodexGroup,
+    config: AppliedConfig,
+    layer: ReturnType<typeof CodexThreads.layer>,
+    abort?: AbortController,
+  ) {
     const scope = await Effect.runPromise(Scope.make());
+
+    if (abort)
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.sync(() => abort.abort()),
+        ),
+      );
 
     const context = await this.ctx.state.options.runtime
       .runPromise(Layer.buildWithScope(layer, scope))

@@ -7,6 +7,7 @@ export interface ConnectorAccounts {
   readonly types: connectors.ConnectorType[];
   readonly loading: boolean;
   readonly error: string;
+  reload(): Promise<void>;
 }
 
 const isConnectorRead = (key: string) => key === "ListConnectors" || key.startsWith("ListConnectors:");
@@ -36,6 +37,10 @@ export function useConnectorAccounts(scope: () => { botId: string } | { threadId
   });
 
   return {
+    async reload() {
+      // The snapshot exposes a failed read to the same error and retry UI as the initial load.
+      await read?.reload().catch(() => {});
+    },
     get accounts() {
       return read?.data?.accounts ?? [];
     },

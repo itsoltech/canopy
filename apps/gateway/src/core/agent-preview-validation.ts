@@ -1,7 +1,8 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, equals, toBinary } from "@bufbuild/protobuf";
 import {
   AgentPreviewEventSchema,
   AgentPreviewInputBatchSchema,
+  AgentPreviewInputSchema,
   AgentTool,
   RunAgentToolSchema,
   type AgentPreviewEvent,
@@ -26,6 +27,7 @@ const INPUTS = new Set([
   "reload",
   "home",
   "release",
+  "return-browser",
   "resize",
   "tab",
   // The owner enters a project login field; the gateway replaces it with the value for the worker.
@@ -61,6 +63,13 @@ export function agentPreviewScope(request: ui.WatchAgentPreviewRequest) {
     throw invalid("Choose a preview tool and target without command or session arguments");
 
   if (request.maxFps > 20) throw invalid("Preview frame rate must be between 1 and 20");
+
+  if (
+    request.browserHandoffId &&
+    (scope.tool !== AgentTool.BROWSER ||
+      (request.browserHandoffId !== "manual" && !AGENT_WORKER_ID.test(request.browserHandoffId)))
+  )
+    throw invalid("Choose a browser request or take control in Browser Preview.");
 
   if (request.followAgent && scope.tool !== AgentTool.DESKTOP)
     throw invalid("Choose Desktop to follow the agent's window");
@@ -123,6 +132,13 @@ export function validatePreviewInputs(inputs: AgentPreviewInput[]): void {
     )
       throw invalid("Invalid preview input");
 
+    if (
+      input.kind === "return-browser" &&
+      (inputs.length !== 1 ||
+        !equals(AgentPreviewInputSchema, input, create(AgentPreviewInputSchema, { kind: "return-browser" })))
+    )
+      throw invalid("Return browser control separately from other input.");
+
     if (input.kind === "resize" && (!input.width || !input.height)) throw invalid("Invalid preview viewport");
 
     if (input.kind === "login" && (!LOGIN_FIELDS.has(input.key) || !PROJECT_SECRET_NAME_PATTERN.test(input.text)))
@@ -150,6 +166,22 @@ export function validatePreviewInputs(inputs: AgentPreviewInput[]): void {
 
 /** Worker data is validated before it can enter the single-frame mailbox. */
 export function validPreviewEvent(event: AgentPreviewEvent, tool: AgentTool): boolean {
+  // A refused return is a control response. It cannot carry an image, a release ACK or page metadata.
+  if (event.state === "return-blocked") {
+    const { state, previewId, browserHandoffId, detail } = event;
+
+    return (
+      tool === AgentTool.BROWSER &&
+      !!browserHandoffId &&
+      text(detail, 8192, true) &&
+      equals(
+        AgentPreviewEventSchema,
+        event,
+        create(AgentPreviewEventSchema, { state, previewId, browserHandoffId, detail }),
+      )
+    );
+  }
+
   if (
     !STATES.has(event.state) ||
     event.targets.length > 64 ||

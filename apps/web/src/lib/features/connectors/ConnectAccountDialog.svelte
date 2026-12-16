@@ -25,6 +25,7 @@
     open = $bindable(false),
     type,
     account,
+    credentialsOnly = false,
     oauthCompletion,
     onsave,
     class: className,
@@ -32,6 +33,8 @@
     open?: boolean;
     type: connectors.ConnectorType;
     account?: connectors.ConnectorAccount | undefined;
+    /** A bot has already prepared the account. Keep the destination and method fixed during authorization. */
+    credentialsOnly?: boolean;
     oauthCompletion?: connectors.CompleteConnectorOAuthResponse | undefined;
     onsave: (account: connectors.ConnectorAccount, alreadyConnected?: boolean) => void;
     class?: ClassValue;
@@ -65,6 +68,15 @@
 
   const method = $derived(methods.find((m) => m.authKind === authKind) ?? methods[0]!);
 
+  const shared = $derived(
+    account &&
+      (account.allBots ||
+        account.botIds.length > 1 ||
+        account.allProjects ||
+        account.projectIds.length ||
+        account.noProject),
+  );
+
   // The method's own scopes (Slack's manifest) are the starting value; the owner can still edit them.
   $effect(() => {
     scope = method.defaultScope;
@@ -81,21 +93,42 @@
   });
 
   function connected(account: connectors.ConnectorAccount, alreadyConnected = false) {
+    if (credentialsOnly && account.id !== savedAccount?.id) {
+      error = "That code belongs to another account. Check the account and try again.";
+
+      return;
+    }
+
     onsave(account, alreadyConnected);
     open = false;
   }
 
   const ready = $derived(
     Boolean(name.trim() && endpoint) &&
-      (authKind === "oauth" ? !method.oauthAppRequired || appSaved : !method.tokenRequired || Boolean(token.trim())),
+      (authKind === "oauth"
+        ? !method.oauthAppRequired || appSaved
+        : Boolean(token.trim()) || (!method.tokenRequired && (!credentialsOnly || Boolean(headerText.trim())))),
   );
 
   async function connect() {
-    if (busy) return;
+    if (busy || !ready) return;
     busy = true;
     error = "";
 
+    // Reserve the web tab during the click so the conversation stays open for automatic and manual returns.
+    let tab: Window | null = null;
+
     try {
+      if (credentialsOnly && authKind === "oauth" && !window.canopyDesktop) {
+        tab = window.open("", "_blank");
+
+        if (tab) {
+          tab.opener = null;
+          tab.document.title = "Sign in · Canopy";
+          tab.document.body.textContent = "Starting sign-in…";
+        }
+      }
+
       const headers: Record<string, string> = {};
 
       for (const line of headerText.split("\n").filter((s) => s.trim())) {
@@ -132,12 +165,18 @@
       if (authKind === "oauth") {
         const response = objectOf(await requestJson("POST", `/api/connectors/${saved.id}/oauth`, { scope }, 65000));
 
-        window.location.assign(str(response["authorizationUrl"]));
+        const url = str(response["authorizationUrl"]);
+
+        if (tab?.closed) return;
+
+        if (tab) tab.location.replace(url);
+        else window.location.assign(url);
 
         // Fixed redirects return through canopy://; keep the sign-in code fallback available for DCR too.
-        if (window.canopyDesktop) waiting = true;
+        if (window.canopyDesktop || tab) waiting = true;
       } else open = false;
     } catch (cause) {
+      tab?.close();
       error = cause instanceof Error ? cause.message : "Could not connect this account.";
     } finally {
       busy = false;
@@ -147,8 +186,10 @@
 
 <Dialog
   bind:open
-  title="{account ? 'Reconnect' : 'Connect'} {type.name}"
-  description={type.requirements}
+  title="{account && !credentialsOnly ? 'Reconnect' : 'Connect'} {type.name}"
+  description={credentialsOnly && authKind === "headers" && !method.tokenRequired
+    ? "Enter a token or add secret headers under Advanced."
+    : type.requirements}
   dismissible={!busy}
   class={className}
 >
@@ -159,24 +200,38 @@
       void connect();
     }}
   >
-    <Field label="Account name"
-      ><Input bind:value={name} required maxlength={80} disabled={busy} placeholder="work" /></Field
-    >
-    {#if methods.length > 1}<AuthMethodPicker {methods} bind:value={authKind} disabled={busy} />{/if}
-    {#key method.authKind}
-      <div in:rise>
-        <SetupSteps
-          {method}
-          documentationUrl={type.documentationUrl}
-          name={type.name}
-          description={methods.length === 1}
-        />
+    {#if credentialsOnly}
+      <div class="grid min-w-0 text-base/6 wrap-anywhere sm:text-sm/6">
+        <p class="font-medium"><bdi>{name}</bdi></p>
+        <p dir="ltr" class="text-muted select-text">{endpoint}</p>
       </div>
-    {/key}
-    {#if !type.url || type.id === "custom"}<Field label="Remote MCP endpoint"
+      {#if shared}
+        <Alert tone="warning"
+          >Other bots or threads can use this account. Check access in Connectors before you continue.</Alert
+        >
+      {/if}
+    {:else}
+      <Field label="Account name"
+        ><Input bind:value={name} required maxlength={80} disabled={busy} placeholder="work" /></Field
+      >
+      {#if methods.length > 1}<AuthMethodPicker {methods} bind:value={authKind} disabled={busy} />{/if}
+    {/if}
+    {#if !credentialsOnly || type.url}
+      {#key method.authKind}
+        <div in:rise>
+          <SetupSteps
+            {method}
+            documentationUrl={type.documentationUrl}
+            name={type.name}
+            description={credentialsOnly || methods.length === 1}
+          />
+        </div>
+      {/key}
+    {/if}
+    {#if !credentialsOnly && (!type.url || type.id === "custom")}<Field label="Remote MCP endpoint"
         ><Input bind:value={endpoint} required disabled={busy} placeholder="https://mcp.example.com/mcp" /></Field
       >{/if}
-    {#if type.id === "custom"}<Field label="Transport"
+    {#if !credentialsOnly && type.id === "custom"}<Field label="Transport"
         ><Select
           bind:value={transport}
           disabled={busy}

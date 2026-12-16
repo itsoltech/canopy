@@ -493,7 +493,15 @@ describe("bot full access approval policy through gateway", () => {
     await settled(bot.id);
     await settled(caller.id);
 
-    for (const forbidden of ["delete_thread", "update_self", "create_bot", "set_canopy_preference"])
+    for (const forbidden of [
+      "delete_thread",
+      "update_self",
+      "create_bot",
+      "set_canopy_preference",
+      "list_connectors",
+      "request_connector_sign_in",
+      "add_connector",
+    ])
       expect(seenTools).not.toContain(forbidden);
 
     // 2. Downgrading back to safe restores approval cards on the next call.

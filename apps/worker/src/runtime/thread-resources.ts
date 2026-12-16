@@ -4,6 +4,7 @@ import { AgentToolResultSchema, InteractionResponseSchema, type ThreadSpec } fro
 import { harnessOf } from "@canopy/domain/harnesses";
 import { Context, Effect } from "effect";
 import { Journal } from "../journal/index.ts";
+import { browserGroup } from "../providers/codex/browser-only.ts";
 import { instanceKey } from "./instance-runtimes.ts";
 import { ClaudeThreads } from "../providers/claude/threads.ts";
 import { CodexThreads } from "../providers/codex/threads.ts";
@@ -33,7 +34,7 @@ export class ThreadResources {
 
     if (!harness) throw new CommandError("PROVIDER_UNAVAILABLE", "The selected provider is unavailable.", true);
     ops.checkCwd(spec.cwd);
-    const instance = instanceKey(harness, spec.providerProfileId);
+    const instance = spec.browserOnly ? "codex/" + browserGroup(id) : instanceKey(harness, spec.providerProfileId);
     const previous = state.cwds.get(id);
 
     if (previous !== spec.cwd) {
@@ -106,6 +107,8 @@ export class ThreadResources {
         state.nextWorkspaces.delete(threadId);
         state.threadProviders.delete(threadId);
         state.threadInstances.delete(threadId);
+
+        if (state.browserSessions.delete(threadId)) void this.ctx.ops.reconcileRuntimes().catch(() => {});
         state.unloadingThreads.delete(threadId);
       })
       .catch(() => {

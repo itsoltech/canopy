@@ -26,6 +26,7 @@
   import type { AccessOption } from "#lib/features/access/access-options.ts";
   import ToolCatalog from "./ToolCatalog.svelte";
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
+  import { testConnector } from "./api.ts";
   import ConnectionError from "./ConnectionError.svelte";
 
   let {
@@ -133,10 +134,7 @@
       }
 
       if (action === "test") {
-        const result = decode(
-          connectors.TestConnectorResponseSchema,
-          await requestJson("POST", `/api/connectors/${account.id}/test`, {}, 35000),
-        );
+        const result = await testConnector(account.id);
 
         tools = result.account?.error ? undefined : result.tools;
 

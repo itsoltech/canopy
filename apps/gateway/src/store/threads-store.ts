@@ -135,6 +135,22 @@ const archivedThreads = (sql: SqlClient.SqlClient, ownerUserId: string, request:
   });
 
 export function threadSpec(row: ThreadRow, sqlite: boolean) {
+  if (row.settings.browserOnly)
+    return create(ThreadSpecSchema, {
+      threadId: row.id,
+      browserOnly: true,
+      provider: providerOf(row.provider),
+      providerProfileId: row.provider_profile_id ?? "",
+      cwd: row.cwd ?? "",
+      scratch: row.project_kind === "scratch",
+      model: row.settings.model ?? "",
+      serviceTier: row.settings.serviceTier ?? "",
+      permissionMode: permissionModeOf(row.settings.permissionMode || "ASK"),
+      providerThreadId: row.provider_thread_id ?? "",
+      providerBindingId: row.provider_binding_id ?? "",
+      hasDelegatingBot: hasDelegatingBot(row),
+      depth: row.depth,
+    });
   const memoryEnabled = row.runtime === "worker" && row.project_kind === "project" && row.memory_audience === "";
 
   return create(ThreadSpecSchema, {

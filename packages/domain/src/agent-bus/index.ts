@@ -1,4 +1,12 @@
 export {
+  browserTextOnly,
+  browserOnlySpec,
+  browserBusCall,
+  browserOnlyTools,
+  browserAutomation,
+} from "./browser-only.ts";
+
+export {
   agentBusToolsFor,
   authorizeBusCall,
   DEFAULT_BUS_LIMITS,
@@ -48,6 +56,7 @@ export {
 } from "./settings-guide.ts";
 
 export {
+  browserHandoffProblem,
   decodeUserAnswers,
   questionAnswerInput,
   questionResult,

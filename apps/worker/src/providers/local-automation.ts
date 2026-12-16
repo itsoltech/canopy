@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { browserAutomation } from "@canopy/domain";
 import { parseObject } from "@canopy/domain/json";
 import {
   AgentTool,
@@ -36,13 +37,7 @@ const toolIds = new Map([
   ["agent_device", AgentTool.DEVICE],
 ]);
 
-/** One authenticated bridge per harness session. The subprocess never inherits provider credentials. */
-export function automationMcp(
-  options: AutomationMcpOptions,
-  spec: ThreadSpec,
-  turnId: () => string,
-  toolsListed?: McpToolsListed,
-) {
+function automationServers(options: AutomationMcpOptions, spec: ThreadSpec) {
   const local = spec.remoteDeviceTools
     ? spec.localMcpTools.filter((tool) => tool !== AgentTool.DEVICE)
     : spec.localMcpTools;
@@ -51,6 +46,28 @@ export function automationMcp(
     spec.remoteDeviceTools && !local.length
       ? []
       : (options.localMcpServers?.(local, spec.threadId, spec.agentToolDefaults) ?? []);
+
+  if (
+    spec.browserOnly &&
+    (spec.remoteDeviceTools ||
+      servers.length !== 1 ||
+      servers[0]?.name !== "agent_browser" ||
+      servers[0].scope?.tool !== AgentTool.BROWSER ||
+      servers[0].scope.session !== spec.threadId)
+  )
+    throw new Error("Canopy Browser is unavailable for this session.");
+
+  return servers;
+}
+
+/** One authenticated bridge per harness session. The subprocess never inherits provider credentials. */
+export function automationMcp(
+  options: AutomationMcpOptions,
+  spec: ThreadSpec,
+  turnId: () => string,
+  toolsListed?: McpToolsListed,
+) {
+  const servers = automationServers(options, spec);
 
   if (!servers.length && !spec.remoteDeviceTools) return undefined;
 
@@ -70,6 +87,12 @@ export function automationMcp(
     const turn = turnId();
 
     if (!tool || !turn) throw new Error("Automation requires an active turn");
+
+    if (
+      spec.browserOnly &&
+      (tool !== AgentTool.BROWSER || !browserAutomation(spec.threadId, toolName, parseObject(argsJson)))
+    )
+      throw new Error("This operation is unavailable in a browser-only session.");
     // The gateway lets a login lease refer to this admission by its call ID.
     let live: (() => boolean) | undefined;
     let finish: (() => void) | undefined;
@@ -117,7 +140,7 @@ export function automationMcp(
       const grant = background.get(authorization);
 
       return {
-        leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization),
+        leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization, spec.browserOnly),
         ...(grant && { background: grant }),
       };
     },

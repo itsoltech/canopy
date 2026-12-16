@@ -1,5 +1,11 @@
 # Konektory Canopy
 
+Status (2026-12-16, kod źródłowy). Bot może [skonfigurować własne połączenie](#konfiguracja-w-rozmowie-z-botem)
+z usługą z katalogu lub zdalnym serwerem MCP. Po udanym logowaniu do właściwego
+konta bot może [wrócić do zlecenia także po rozmowie na inny temat](#powrót-do-zlecenia-po-logowaniu).
+Dla zgodnego serwera MCP bot może [wznawiać zmiany pozycji i pytać o szerszy zakres publikacji](#zmiany-wielu-pozycji-przez-bota).
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Po powrocie z przeglądarki Canopy Desktop
 odbiera kod OAuth bez ręcznego wklejania, również na już otwartej stronie
 Connectors. [Stały redirect OAuth](#stały-redirect-oauth)
@@ -257,6 +263,204 @@ gateway porównuje dokładną nazwę po NFC i przycięciu spacji oraz nagłówki
 Mniejsze id zostaje kanoniczne, alias prowadzi do lokalnego wiersza bez przepisywania grantów.
 Odwołania kont w źródłach skilli/marketplace'ów są globalne w rekordzie i lokalne po materializacji.
 Gdy konto jeszcze nie dotarło, sprawdzenie źródła prosi o odczekanie i ponowienie.
+
+## Konfiguracja w rozmowie z botem
+
+W prywatnym czacie w Canopy właściciel może poprosić bota np. „Podłącz mi Notion”
+albo „Dodaj sobie serwer MCP pod adresem https://example.org/mcp”. Gateway sprawdza
+pochodzenie wiadomości przy udostępnianiu narzędzi i przed wykonaniem akcji.
+Wiadomości z komunikatorów, zlecenia od innych botów i przebiegi automatyczne
+nie dają dostępu do konfiguracji.
+
+Bot sprawdza w `list_connectors` typy usług i stan kont, do których już ma dostęp.
+Przez `add_connector` podaje typ (`connector_type`) i nazwę nowego konta (`name`).
+Gateway przyznaje dostęp tylko temu botowi i zapisuje grant w audycie.
+Bot nie może w ten sposób przejąć istniejącego konta ani zmienić jego uprawnień.
+Jeśli konto dostępne dla bota jest rozłączone lub zgłasza błąd, bot może ponowić
+prośbę o logowanie przez `request_connector_sign_in` z jego `account_id`.
+
+Dla usług ze stałym adresem gateway używa adresu z katalogu. Dla pozostałych bot
+podaje `url` bez poświadczeń, parametrów i fragmentu. Wymagany jest HTTPS,
+z wyjątkiem HTTP na pętli zwrotnej. Domyślny transport to Streamable HTTP,
+można też wybrać `transport: "sse"`. Bot nie uruchamia serwerów stdio.
+W trybach `safe` i `full_auto` jednoznaczne polecenie „Podłącz Linear” albo
+„Dodaj serwer MCP https://example.org/mcp” wystarcza do utworzenia konta
+z domyślną metodą logowania i transportem HTTP. Gateway sprawdza całą wiadomość
+właściciela, wskazaną usługę lub adres oraz nazwę konta, jeśli podano ją przy
+adresie. Wyjątek dotyczy pierwszego dodania w turze bez cytatów, załączników
+i dodatkowych wskazówek. Gdy np. właściciel pisze tylko „Podłącz mój system
+zgłoszeń”, bot potrzebuje [jednorazowej zgody](bots.md#stałe-reguły-zgody)
+przed pierwszym połączeniem. W trybie **Full access** gateway pomija tę zgodę
+dla stałego adresu z katalogu lub dokładnego adresu podanego przez właściciela
+w bieżącej wiadomości.
+
+Dla usług z katalogu domyślną metodą logowania jest pierwsza z listy dla danego typu.
+Własny serwer MCP (`custom`) domyślnie używa `auth: "auto"`. Gateway nawiązuje
+połączenie bez poświadczeń i pobiera listę narzędzi bez ich wywoływania.
+Po sukcesie konto jest gotowe. Przy HTTP 401 lub 403 z `resource_metadata`
+w `WWW-Authenticate` gateway proponuje OAuth, w pozostałych przypadkach 401 lub 403
+prosi o token lub nagłówki. Inny błąd przerywa próbę bez utworzenia konta.
+Gdy metoda jest znana, bot może od razu wybrać `oauth` lub `headers`
+spośród metod obsługiwanych przez dany typ.
+
+Jeśli potrzebne są poświadczenia, bot dostaje wynik `awaiting_owner`. Gateway
+dodaje do rozmowy zdarzenie z `BotMessage.connector_setup_account_id` (459).
+Karta pokazuje usługę, konto i adres serwera. **Sign in** otwiera formularz
+[OAuth](#oauth), a **Add token** pozwala wpisać token lub nagłówki i sprawdzić
+połączenie. Kod i poświadczenia trafiają do gatewaya poza rozmową. Szczegóły
+opisują instrukcje dla [webu i Desktopu](ui-api.md#łączenie-konta-z-rozmowy-z-botem)
+oraz [telefonu](mobile.md#podłączanie-konta-w-czacie-bota).
+
+### Powrót do zlecenia po logowaniu
+
+Po udanej wymianie kodu OAuth dla MCP albo po udanym teście zapisanych nagłówków
+gateway wznawia pracę w prywatnej rozmowie. Właściciel nie musi pisać „kontynuuj”.
+Sam zapis tokenu, odmowa logowania, nieudany test i zgoda na wiadomości Slack Bot
+nie uruchamiają bota. Po odrzuceniu tokenu można go poprawić i powtórzyć test.
+
+W prywatnym czacie z botem może czekać kilka niezależnych próśb. Jeśli po
+prośbie o dostęp do katalogu właściciel pyta o faktury, bot może odpowiedzieć
+na nowe pytanie i po logowaniu odczytać dane z katalogu. Logowanie wznawia
+tylko zadanie przypisane do karty tego konta. Ponowna prośba o kartę tego
+samego konta zastępuje wcześniejszą.
+
+Przy każdej kolejnej prywatnej wiadomości właściciela bot wywołuje
+`review_pending_requests` bez argumentów. Dostaje treść pierwotnych zleceń
+i identyfikatory oczekujących kart konektorów oraz [sejfu](bots.md#sejf-osobisty).
+Płatności wymagają aktualnego zlecenia i nie trafiają na listę. Dla każdej
+karty bot podaje jej `id` oraz `decision`. Wybiera `unrelated` tylko wtedy,
+gdy nowa wiadomość dotyczy niezależnej sprawy i niczego nie zmienia we
+wcześniejszym zadaniu. Przy korekcie, odwołaniu, zastąpieniu zlecenia lub
+wątpliwościach wybiera `cancel`. Taka decyzja dotyczy powrotu do zadania.
+Nie zmienia poświadczeń ani grantów.
+
+Gateway wymaga osobnego potwierdzenia niezależności w każdej zakończonej
+turze pomiędzy zleceniem a powrotem. Sprawdza identyfikatory i treść wiadomości.
+Brak decyzji, przerwanie, **Stop**, dodatkowa wiadomość w tej samej turze
+lub edycja na karcie zatwierdzenia blokują powrót. Dodatkowo gateway odrzuca częste jawne
+polecenia wycofania lub korekty po polsku i angielsku, nawet jeśli bot błędnie
+zaklasyfikował wiadomość. Ocena związku tematów zależy od modelu. Po zmianie
+tematu gateway dopuszcza w tej kontynuacji wyłącznie narzędzia MCP danego
+konta oznaczone jako tylko do odczytu. Do wprowadzenia zmian potrzebne jest
+nowe polecenie właściciela. Gdy nie da się wznowić zadania, udane logowanie
+nadal zmienia stan konta widoczny na karcie.
+
+Gateway wiąże kartę z kontem, jego rewizją i zakończonym wywołaniem
+`add_connector` lub `request_connector_sign_in`. Jeśli zna wcześniejszą tożsamość
+OAuth, wymaga jej potwierdzenia po ponownym logowaniu. Tylko zapis poświadczeń
+bez zmiany konfiguracji przenosi oczekującą kartę na nową rewizję. Zmiana
+adresu, metody lub grantów unieważnia poprzednią prośbę.
+
+W tej samej transakcji co udane połączenie gateway oznacza kartę jako
+wykorzystaną i zapisuje turę z unikalnym kluczem `connector:<id karty>`.
+Ponowienie callbacku, kolejny test ani restart gatewaya nie dodają drugiej tury.
+Jeżeli logowanie zbiegnie się z nową wiadomością, zadanie może czekać w kolejce
+za jej obsługą. Przy pobieraniu pracy, przekazywaniu jej workerowi i wywoływaniu
+narzędzi gateway ponownie sprawdza aktualność zlecenia, zakończenie tury
+źródłowej, aktywność bota, stan konta i grant. Przerwanie tury
+źródłowej zatrzymuje też oczekującą kontynuację. Bot dostaje zdarzenie systemowe
+z identyfikatorami wiadomości, tury i konta. Obowiązują bieżące uprawnienia
+i zasady zatwierdzania działań. Zdarzenie nie uprawnia do konfiguracji kolejnych
+kont.
+
+## Zmiany wielu pozycji przez bota
+
+Właściciel może w prywatnym czacie zlecić botowi np. publikację ilustracji
+i po restarcie wrócić do pozycji, dla których brakuje potwierdzenia. Wymaga
+to SQLite i połączonego konta `custom` z dostępem dla tego bota oraz
+[zgodnego serwera MCP](#kontrakt-serwera-mcp-dla-zmian-pozycji). Bot widzi
+`batch: true` przy koncie w `list_connectors`. Samo udostępnienie konta
+projektowi nie udziela dostępu botowi. Narzędzia wymagają bezpośredniej
+wiadomości właściciela w Canopy. Automatyczny powrót po logowaniu nie
+zastępuje takiej wiadomości.
+
+- `run_connector_batch` przyjmuje `account_id`, nazwę jednej operacji
+  `operation` i tablicę `items` z 1–50 pozycjami. Każda zawiera unikatowy
+  `item_id` i obiekt `input` zgodny z opisem operacji w usłudze.
+  Nazwa operacji może mieć do 100 znaków, identyfikator pozycji do 200,
+  a całe żądanie do 64 000 znaków. Większy katalog bot dzieli
+  na rozłączne partie. Tak samo zmienia pojedynczą pozycję.
+- `get_connector_batch` bez argumentów zwraca `batches` z ostatnimi 50
+  zleceniami tego bota na dostępnych kontach. Z `batch_id` zwraca szczegóły.
+  W wyniku są m.in. `batch_id`, `operation`, `account_id`, `status`, liczby
+  `succeeded` i `total`, a przy karcie także jej stan `approval`. Szczegóły
+  zawierają `items` ze stanem każdej pozycji, podsumowaniem i opcjonalnym
+  odnośnikiem HTTPS. `partial` oznacza, że tylko część ma potwierdzony
+  sukces. Przy braku sukcesów wynik to `pending`, `failed` lub `unknown`.
+- `resume_connector_batch` z `batch_id` pomija pozycje `succeeded`.
+  Dla `unknown` najpierw sprawdza wynik w usłudze. Wznawia przerwane
+  pozycje oraz te, dla których usługa potwierdziła brak skutku. Błąd
+  odczytu jednej pozycji nie zatrzymuje pozostałych. Bot powinien pokazać
+  właścicielowi uzyskane odnośniki i osobno wskazać braki oraz niepewne wyniki.
+
+Gateway przed zapisem sprawdza zakres dla każdej pozycji. Jeśli np. publikacja
+wersji roboczej obejmie także wcześniejsze poprawki innej osoby, **cała
+partia czeka na decyzję**. Jedna karta pokazuje konto, operację, pozycje,
+żądane dane i dodatkowe skutki przy właściwych identyfikatorach. Dotyczy to
+również **Full auto** i **Full access**. W trybach `safe` i `always` każda
+partia z zapisem wymaga zgody. Stała reguła nie wystarczy. Odmowa lub
+wygaśnięcie zostawia pozycje bez zapisu. Powrót po odmowie wymaga nowej
+wiadomości właściciela i ponownej decyzji. Zgoda dotyczy jednej próby.
+Przed każdym zapisem gateway sprawdza zakres ponownie. Zmiana rewizji
+lub listy dodatkowych skutków daje `conflict` i wymaga nowego sprawdzenia
+przy wznowieniu.
+
+[Dziennik SQLite](../packages/db/src/sqlite-schema/v34-connector-batches.sql)
+wiąże partię z właścicielem, botem, kontem i jego rewizją. Gateway sprawdza
+bieżącą turę, uprawnienia, kartę i wersję próby również po odkryciu narzędzi
+w sesji MCP. Nowsza wiadomość właściciela zatrzymuje dalsze zapisy w starej
+turze. Zmiana rewizji konta, np. po zmianie grantów, blokuje wznowienie
+starej partii. Usunięcie konta usuwa jej lokalny dziennik. Dane wejściowe,
+podgląd i wyniki są trwałe. Nie umieszczaj w nich sekretów ani odnośników
+z tokenami dostępu.
+
+### Kontrakt serwera MCP dla zmian pozycji
+
+Usługa powinna opisać obsługiwane operacje i pola `input` w zwykłym narzędziu
+odczytu, np. na liście produktów. Gateway oczekuje w `tools/list` dokładnie
+jednego wystąpienia każdego z trzech narzędzi. Odczyty wymagają
+`annotations.readOnlyHint: true` bez flagi destrukcyjnej. Zapis musi być
+oznaczony jako narzędzie mogące zmienić dane. Wynik każdego wywołania
+ma być obiektem w `structuredContent`, z właściwym `item_id`, bez dodatkowych
+pól i o długości do 20 000 znaków JSON. Sam tekst w `content` niczego nie
+potwierdza. Rewizja może mieć do 512 znaków. Lista dodatkowych skutków
+może zawierać do 30 jednowierszowych opisów po 800 znaków. Pozycje,
+które nie mieszczą się na karcie o limicie 100 000 znaków, zostają
+bez zapisu do osobnego sprawdzenia przy wznowieniu.
+
+| Narzędzie MCP | Argumenty | Wynik |
+|---|---|---|
+| `canopy_batch_preflight_v1` (odczyt) | `operation`, `item_id`, `input`, `idempotency_key` | `item_id`, niepusta rewizja tekstowa `revision` i `additional_changes` jako tablica opisów wszystkich skutków poza wskazaną zmianą. Pusta tablica potwierdza brak takich skutków. |
+| `canopy_batch_apply_v1` (zapis) | Jak wyżej oraz `expected_revision` | `item_id`, `status` równy `succeeded`, `failed`, `conflict` lub `unknown`, niepusty tekst `summary` i opcjonalny `url`. |
+| `canopy_batch_status_v1` (odczyt) | `operation`, `item_id`, `idempotency_key` | Jak przy zapisie. Dozwolony jest też status `not_applied`, jeżeli operacji na pewno nie wykonano. |
+
+Serwer musi obejmować rewizją cały zakres publikacji, także zmiany innych
+osób. W jednej operacji atomowej sprawdza rewizję, wykonuje zapis i utrwala
+wynik pod kluczem idempotencji. Ten sam klucz nie może wywołać drugiego
+skutku. Gateway wylicza go z identyfikatorów bota, konta i pozycji, nazwy
+operacji i uporządkowanych parametrów wejściowych. Próba ponownego
+uruchomienia identycznej pracy, także jako części innej partii, wskazuje
+istniejące zlecenie. Dla niezależnych wersji materiału usługa powinna
+uwzględniać identyfikator wersji w `input`.
+
+Gateway zapisuje `unknown` **przed** wysłaniem zmiany, a po odpowiedzi utrwala
+wynik dla tej pozycji. Utrata połączenia, nieprawidłowa odpowiedź albo
+restart między skutkiem i potwierdzeniem pozostawiają `unknown`. Sam brak
+potwierdzenia nie uprawnia do powtórki. Serwer może zwrócić `failed`,
+`conflict` albo `not_applied` tylko wtedy, gdy wie, że nie doszło do zmiany
+i wcześniejsza próba nie zakończy się później sukcesem.
+
+Test połączenia pokazuje pełny katalog. W zwykłym katalogu bota i wątku
+oraz przy bezpośrednim wywołaniu gateway blokuje trzy zastrzeżone nazwy
+i pozostałe zapisy na koncie zgłaszającym choć jedną z nich. Zniknięcie
+całego kontraktu po jego wykryciu powoduje błąd testu konta `custom`.
+Narzędzie `canopy_read_receipt_v1` jest również zastrzeżone dla
+weryfikacji potwierdzeń. Pozostają dostępne zwykłe odczyty. Gateway ufa
+zgodnej usłudze w kwestii adnotacji odczytu, kompletności listy skutków,
+atomowości i prawdziwości potwierdzeń. Konta bez adaptera zachowują
+zwykłe zasady MCP i nie zapewniają tych gwarancji.
+
+[Test gatewaya z lokalnym serwerem MCP](../tests/integration/bot-connector-batch.test.ts)
 
 ## OAuth
 

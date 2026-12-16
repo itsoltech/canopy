@@ -1,3 +1,4 @@
+import { threadToolRefusal } from "./browser-only.ts";
 import { handleRoomTool } from "../bot-rooms/harness-tools.ts";
 import { freshOperationResult } from "../bots/operation-delivery.ts";
 import { create } from "@bufbuild/protobuf";
@@ -9,6 +10,7 @@ import type { AgentToolCall } from "@canopy/contracts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { authorizeLocalAutomation } from "./automation-permissions.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
+import { leaseVaultLogin } from "./vault-login-call.ts";
 import { LEASE_PROJECT_LOGIN, leaseProjectLogin } from "./project-login-call.ts";
 import { coreLog } from "./core-broadcast.ts";
 import { coreState, describeError } from "./core-context.ts";
@@ -34,6 +36,8 @@ async function callTool(core: GatewayCore, connection: WorkerConnection, call: A
 
   if (call.toolName === "authorize_local_automation") return authorizeLocalAutomation(core, call, connection);
 
+  if (call.toolName === "lease_vault_login") return leaseVaultLogin(core, call, connection);
+
   if (call.toolName === LEASE_PROJECT_LOGIN) return leaseProjectLogin(core, call, connection);
 
   if (!call.cancelled && call.connectorAccountId) return core.connectors.handle(call, workerId);
@@ -47,7 +51,15 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
   state.workerToolCalls++;
 
   try {
-    const roomResult = await handleRoomTool(core, connection, call);
+    const refusal = await threadToolRefusal(core, call);
+
+    const roomResult = refusal
+      ? create(AgentToolResultSchema, {
+          callId: call.callId,
+          isError: true,
+          content: refusal,
+        })
+      : await handleRoomTool(core, connection, call);
 
     if (!roomResult && !call.botId && call.toolName === "route_agent_device") {
       await getRemoteDevices(core).route(call, connection);

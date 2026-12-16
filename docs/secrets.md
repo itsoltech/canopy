@@ -1,5 +1,9 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-16, kod źródłowy). Właściciel widzi historię użycia sejfu. Wypełnianie profilu i [logowanie z sejfu](#sejf-osobisty-botów) wymagają osobnych zgód na użycie danych na wybranym workerze.
+
+Status (2026-12-15, kod źródłowy). [Przejęcie przeglądarki](#wpisanie-przez-właściciela-w-preview) obejmuje sprawdzenie formularzy i ogranicza odczyt oraz działania po zwrocie. [Sejf osobisty botów](#sejf-osobisty-botów) działa lokalnie z SQLite od schematu 33. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Utrata wzorców maskowania po użyciu
 pliku sekretu nie blokuje kolejnej wiadomości ani nie zmienia sesji Codexa.
 Nowy przydział nadal wymaga gotowego filtra. [Wznowienie i ograniczenia ochrony historii](codex-adapter.md#sekrety-projektu)
@@ -34,6 +38,97 @@ go na żądanie poszczególnych wątków. Każdy przydział wygasa wraz z turą 
 po 15 minutach. Loginy projektu w Agent Browser obsługują także adresy środowisk PR
 ze wzorcem `pr-*` w nazwie hosta. Dostępność
 w wydaniach opisują [zasady promocji](release.md).
+
+## Sejf osobisty botów
+
+[Uprawnienia sejfu](bots.md#sejf-osobisty) są niezależne od loginów projektu,
+plików sekretów wątków i kont konektorów. Dane formularza trafiają do lokalnego
+gatewaya przez `UpdatePersonalVault`. Zapisane wartości nie wracają w odpowiedzi
+API. Wybieraj opisowe nazwy bez prywatnych danych. Nazwa, adres witryny, rodzaj
+wpisu, nazwy pól i szczegóły prośby są jawnymi metadanymi. Nie wpisuj do opisu
+ani adresu płatności danych karty, haseł lub jednorazowych linków z tokenem.
+
+Gateway szyfruje wartości pól kopertą v2 z kluczem wyprowadzonym przez HMAC-SHA256
+z `CANOPY_SECRETS_KEY` dla `canopy/personal-vault/v1`. Wiąże szyfrogram z właścicielem,
+wierszem, witryną, rodzajem i uporządkowaną listą pól. Zachowaj klucz instalacji
+wraz z kopią bazy. Polecenie `secrets rotate` dla projektów nie obejmuje sejfu.
+[Sejf pozostaje na tym gatewayu](migracja-sqlite.md), bez replikacji ani konsolidacji.
+
+Bot widzi identyfikator dostępu, adres usługi, rodzaj i nazwy pól oraz identyfikatory
+workera i wątku dla logowania. Wybieraj zaufaną witrynę i zaufany komputer.
+Zgoda `grant_login` lub `save_login_grant` wiąże login z botem i jego workerem.
+Stare akcje `grant` i `save_grant` nie nadają tego uprawnienia. Zmiana workera
+przed decyzją unieważnia kartę. Właściciel może wycofać dostęp w sejfie.
+
+Dla danych dostawy i faktury użycie w przeglądarce wymaga `grant_profile` albo
+`save_profile_grant`. Gateway przekazuje tylko zatwierdzone pola, nawet jeśli
+zapisany wpis zawiera więcej. Połączenie profilu z loginem wymaga wskazania
+obu uprawnień dla tej samej witryny, bota i workera w bieżącym zleceniu.
+Po wypełnieniu formularza właściciel przejmuje kontrolę i decyduje o wysłaniu.
+Skrypty zaufanej witryny mogą poznać dane po wznowieniu interakcji.
+
+Historia korzysta z lokalnego `audit_log`. Zachowuje metadane zakresu, cel z karty
+oraz identyfikatory bota i zadania, bez wpisanej zawartości pól. Zachowuje je także
+po cofnięciu zgody. Widzi ją właściciel. Zdarzenie wydania oznacza przekazanie
+danych do wysyłki do workera. Nie potwierdza odbioru przez witrynę.
+
+Gateway sprawdza uprawnienia przed każdą akcją przeglądarki powiązanej z sejfem.
+Przy wydaniu danych ponownie sprawdza właściciela, zlecenie, aktywną turę, witrynę,
+workera i zgodę. Jednorazowe upoważnienie jest związane z połączeniem workera.
+Dane logowania trafiają do pamięci workera i formularza witryny. Model otrzymuje
+wynik narzędzia. Mechanizm nie tworzy pliku sekretu ani nie zmienia sesji bota.
+[Ograniczenia formularzy](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
+dotyczą też kolejnych zadań w tej samej przeglądarce. Cofnięcie zgody blokuje
+następne akcje bota. Nie wylogowuje konta po stronie usługi i nie zatrzyma
+żądania już wysłanego do serwisu.
+
+Dla statystyk odbiorcą klucza jest `https://plausible.io/api/v2/query`. Gateway sprawdza uprawnienie
+przed żądaniem i po odpowiedzi, blokuje przekierowania i zwraca wyłącznie dwie
+liczby oraz okres. Dziennik audytu zapisuje identyfikatory i rodzaj operacji.
+Cofnięcie dostępu blokuje przyszłe użycie. Nie usuwa wyników, które wcześniej
+wróciły do rozmowy.
+
+### Potwierdzenia płatności i rezerwacji przez konektor
+
+Na gatewayu SQLite właściciel może wskazać zaufanego wystawcę potwierdzeń.
+W **Connectors** dodaj jego serwer **Custom MCP server** z transportem
+Streamable HTTP i tokenem Bearer tylko do odczytu. Przetestuj połączenie
+i przyznaj botowi dostęp do konta. W prywatnym czacie podaj dokładną nazwę
+konta w cudzysłowie albo jego identyfikator oraz publiczny numer sprawy,
+np. `Sprawdź rezerwację BOOK-278 w serwisie „Hotel”.`
+Dostawca odpowiada za uwierzytelnienie i ograniczenie odczytu
+do spraw dostępnych dla tego tokena. Wybierz serwer wystawcy, któremu ufasz.
+Jego odpowiedź potwierdza stan w tej usłudze. Canopy nie odpytuje banku.
+
+Dla istniejącej rezerwacji bot używa `verify_booking(account_id, reference)`.
+Przy ręcznej płatności `request_payment` przyjmuje razem `receipt_account_id`
+i `order_reference`. Numer zamówienia musi wystąpić w wiadomości właściciela
+oraz w opisie płatności lub jako osobny segment ścieżki publicznego linku.
+Gateway wiąże kartę z kontem i jego bieżącą wersją. Zmiana konta, danych
+dostępowych lub uprawnień może wymagać ponownego sprawdzenia u wystawcy.
+Po `report_paid` właściciela bieżąca karta z tym powiązaniem pozwala botowi
+wywołać `verify_payment(request_id)` dla tego zamówienia. Status karty
+`reported` pozostaje deklaracją właściciela. Wynik sprawdzenia jest osobny.
+Te odczyty nie zlecają płatności, ponowienia ani utworzenia rezerwacji.
+
+Zgodny serwer udostępnia dokładnie jedno narzędzie `canopy_read_receipt_v1`
+z `readOnlyHint: true` i bez `destructiveHint: true`. Gateway sprawdza katalog
+zapisany przy teście i aktualną deklarację na połączeniu. Wysyła wyłącznie
+`kind` (`payment` lub `booking`), `reference` i jednorazowe `nonce` (UUID).
+W `structuredContent` serwer zwraca to samo `nonce` oraz tablicę `receipts`.
+Każdy rekord ma pola tekstowe `kind`, `reference`, `receipt_id`, `status`.
+Dla płatności obowiązkowe są też `merchant`, `checkout_url`, `amount`
+i `currency`, identyczne jak na karcie, w tym zapis dziesiętny kwoty.
+Numery spraw i potwierdzeń mają od 1 do 80 znaków ASCII. Pierwszy znak to
+litera lub cyfra, kolejne mogą też być łącznikiem lub podkreśleniem.
+Nie przesyłaj w tych polach sekretów. Gateway odrzuca dodatkowe pola
+w danych strukturalnych i pomija tekst odpowiedzi MCP.
+
+Tylko jeden zgodny rekord `paid` dla płatności albo `confirmed` dla rezerwacji
+daje `verified: true`. Pozostałe wyniki rozróżniają oczekiwanie (`pending`),
+sprzeczne dane (`conflicting`), wiele zgodnych rekordów (`duplicate`),
+brak potwierdzenia wpłaty (`self_reported`), brak rezerwacji (`not_found`)
+i niedostępną lub nieprawidłową odpowiedź (`unavailable`).
 
 ## Sekret zapisany w projekcie
 
@@ -246,6 +341,55 @@ w częściach przez skrypt strony. Program, który odczyta wartość ze strony, 
 własną kopię.
 
 ### Wpisanie przez właściciela w Preview
+
+Po **Take control** zaczekaj na potwierdzenie przejęcia i sprawdź adres witryny.
+Ręcznie wpisany tekst trafia do przeglądarki na workerze poza historią czatu
+i sejfem. Zwykły współdzielony podgląd bez przejęcia nie uruchamia tej ochrony.
+Zamknięcie podglądu pozostawia blokadę. Przed **Return control** zakończ albo
+wyczyść prywatne formularze we wszystkich kartach.
+
+Worker sprawdza w izolowanym kontekście Chrome karty, ramki i otwarte drzewa
+Shadow DOM. Rozpoznaje m.in. hasła, dane kart i kody jednorazowe na podstawie
+typów, nazw, etykiet, autouzupełniania i wybranych formatów. Z kontroli pola
+wraca tylko wynik logiczny. Niepewność co do połączenia, zmiana dokumentu
+lub wykrycie wypełnionego pola prywatnego blokuje zwrot.
+
+Po zwrocie narzędzia Browser pozwalają agentowi odczytać filtrowany tekst
+głównego dokumentu aktywnej karty HTTP(S). Worker pomija wartości pól,
+surowe atrybuty i treść obszarów edytowalnych. Osobno udostępnia etykiety
+wybranych kontrolek i jednorazowe odwołania do nich. Wygasają po minucie,
+przy następnym odczycie, działaniu lub przejęciu. Przed działaniem worker
+sprawdza tożsamość elementu i jego właściwości w izolowanym kontekście Chrome.
+Kontroluje też karty, dokumenty i pola przed odczytem lub działaniem i po nim.
+Tylko sprawdzona zmiana strony po akcji w tej samej karcie, z zachowaniem
+protokołu, hosta i portu, pozwala kontynuować w nowym dokumencie.
+
+Zwykły formularz z wpisanym tekstem pozostaje niedostępny, jeśli tekstu nie
+wpisał agent w bieżącym dokumencie po ostatnim zwrocie. Przeglądarka porównuje
+treść na miejscu. Zmiana tekstu przez stronę unieważnia wcześniejsze odwołanie.
+Osobne przyciski sterowane skryptem mogą działać niezależnie od formularza.
+
+Worker odrzuca m.in. rozpoznane formularze prywatne oraz przyciski płatności.
+Ta kontrola wykorzystuje etykiety, adresy i cechy formularza. Skutków kliknięcia
+nie da się zagwarantować na podstawie wyglądu przycisku. Witryna może wykonać
+własny skrypt lub przekierować żądanie. Zatrzymanie dalszych kroków po zmianie
+witryny nie cofa tego, co już się wydarzyło.
+
+Worker nie udostępnia skryptów agenta, pełnego DOM,
+obrazów, PDF, ruchu sieciowego ani pamięci strony. W pamięci workera pozostają
+skróty z losowym kluczem dla fragmentów wpisanego tekstu, używane do maskowania
+powtórzeń w wyniku. Krótka końcówka służy do łączenia kolejnych naciśnięć klawiszy.
+Na dysku pozostaje znacznik ograniczenia bez wartości. Po restarcie workera
+brak klucza blokuje również filtrowany odczyt tej sesji. Możesz nadal samodzielnie
+sprawdzić wynik lub [rozpocząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+Mechanizm nie unieważnia sesji modelu.
+
+Korzystaj wyłącznie z zaufanej witryny i workera. Witryna otrzymuje wpisane
+dane. Nie ma gwarancji wykrycia niestandardowego pola, autouzupełnienia
+ani przekształconego tekstu skopiowanego przez stronę. Filtr może również
+ukryć zwykły tekst. Delegacja Browser bota ogranicza dostępne narzędzia.
+Zwykły wątek z powłoką, inne procesy oraz osoba przy komputerze workera
+mogą mieć niezależny dostęp do przeglądarki.
 
 Browser Preview ma menu **Fill login** z loginami, które pasują do originu otwartej strony.
 Klient wysyła wejście `login` (nazwa i pole: `username`, `password`, `one_time_code`),

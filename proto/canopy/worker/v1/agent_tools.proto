@@ -190,6 +190,8 @@ message StartAgentPreview {
   bool follow_agent = 6;
   // Remote Device preview must stop when this reservation is lost.
   string device_lease_id = 7;
+  // Requires agent_browser_handoff_v3. Never silently downgrade to a shared preview.
+  string browser_handoff_id = 8;
 }
 
 message StopAgentPreview { string preview_id = 1; }
@@ -277,4 +279,8 @@ message AgentPreviewEvent {
   bool agent_observation = 18;
   string device_worker_id = 19;
   string device_lease_id = 20;
+  // Confirmed by the worker after draining agent commands and taking the session lock.
+  string browser_handoff_id = 21;
+  // Only for the closed event after an explicit return-browser input.
+  bool browser_returned = 22;
 }

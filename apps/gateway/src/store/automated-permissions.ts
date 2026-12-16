@@ -13,6 +13,8 @@ import type { ThreadRow } from "./rows.ts";
 
 export interface AutomatedAccess {
   startedByBot?: string;
+  browserOnly?: boolean;
+  vaultGrantId?: string;
   flowSource?: FlowSource;
   subagent?: boolean;
   memoryAudience?: string;

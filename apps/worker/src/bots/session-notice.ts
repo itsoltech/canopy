@@ -1,6 +1,15 @@
 import { NoticeLevel } from "@canopy/contracts";
 import type { BotHarnessContext } from "./types.ts";
 
+/** A vault decision may continue a compatible session, never replace one behind the owner's back. */
+export function missingVaultSession(ctx: BotHarnessContext, resumedId: string | undefined) {
+  const session = ctx.input.sharedSession;
+
+  if (session?.browserReport && !ctx.input.tools.length) return false;
+
+  return !!session?.withheldTools.length && (!resumedId || resumedId !== ctx.session.id);
+}
+
 /** Record only the decision confirmed by the provider. A rejected resume RPC is not a resumed session. */
 export function recordBotSession(
   ctx: BotHarnessContext,

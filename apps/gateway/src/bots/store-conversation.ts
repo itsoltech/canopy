@@ -303,6 +303,9 @@ function ownerApprovals(sql: SqlClient.SqlClient, id: string, pendingOnly = fals
   // Cards deliberately reach the owner; external messages and streaming remain conversation scoped.
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
               CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
+                WHEN 'add_connector' THEN 'Connection'
+                WHEN 'run_connector_batch' THEN 'Scope' WHEN 'resume_connector_batch' THEN 'Scope'
+                WHEN 'delete_thread' THEN 'Deletion'
                 WHEN 'answer_interaction' THEN 'Proposed answer' WHEN 'set_canopy_preference' THEN 'Effect'
                 WHEN 'start_thread' THEN CASE WHEN c.arguments->>'pool_id' IS NOT NULL THEN 'Temporary worker' END
                 WHEN 'archive_threads' THEN 'Threads' WHEN 'create_bot_group' THEN 'Members' END END AS prompt_field,

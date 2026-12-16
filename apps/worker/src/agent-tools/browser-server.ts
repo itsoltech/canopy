@@ -1,3 +1,4 @@
+import type { BrowserHandoffs } from "./browser-handoff.ts";
 import type { BrowserSessionDefaults } from "@canopy/contracts";
 import { browserDefaultsInitializer } from "./browser-defaults.ts";
 import { configureBrowser, type BrowserLaunch } from "./browser-launch.ts";
@@ -9,12 +10,14 @@ import { agentToolSession } from "./scope.ts";
 
 export function browserServer(
   options: AgentToolsOptions,
+  handoffs: BrowserHandoffs,
   path: string,
   env: ToolEnv,
   threadId: string,
   launch: BrowserLaunch,
   defaults: BrowserSessionDefaults | undefined,
   allowSecrets: boolean,
+  browserOnly: boolean,
 ) {
   const session = agentToolSession(threadId);
   const readSecret = options.readManualSecret;
@@ -31,9 +34,11 @@ export function browserServer(
         path,
         nativeEnv,
         session,
+        handoffs,
         readSecret && ((id) => readSecret(threadId, id)),
         loginAccess(options.projectLogins, threadId),
         allowSecrets,
+        browserOnly,
       ),
     }),
   };

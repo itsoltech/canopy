@@ -129,6 +129,8 @@ export async function switchThreadProvider(
 
       if (thread.owner_user_id !== options.userId) throw new InvalidError("Thread not found.");
 
+      if (thread.settings.browserOnly) throw new InvalidError("Browser-only sessions cannot switch providers.");
+
       if (!sameSource(thread, intent)) throw new InvalidError("The thread's agent changed. Refresh it and try again.");
 
       if (provider === sourceProvider && intent.profileId === intent.sourceProfileId)

@@ -1,5 +1,11 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-16, kod źródłowy). Prywatny raport z wątku używającego loginu lub profilu sejfu zachowuje sesję bota. Model w turze raportu nie ma narzędzi wykonawczych.
+
+Status (2026-12-15, kod źródłowy). [Decyzja w sejfie](bots.md#sejf-osobisty) wymaga wznowienia istniejącej sesji prywatnej. [Testy z rzeczywistym modelem](#testy) sprawdzają identyfikator dostawcy i treść dalszej rozmowy.
+
+Status (2026-12-15, kod źródłowy). [Testy z rzeczywistym modelem](#testy) obejmują zmianę decyzji po podsumowaniu rozmowy bota, utratę sesji, kompakcję kontekstu zwykłego wątku Codexa i [przejęcie przeglądarki](automation-tools.md#przejęcie-przeglądarki-przez-właściciela) z wątku oraz z prywatnego czatu bota. Obejmują też działania w zalogowanej sesji po dwóch przekazaniach sterowania.
+
 Status (2026-12-14, kod źródłowy). [Discord voice](bots.md#kanał-głosowy-discorda) korzysta z osobnego, tymczasowego procesu Codexa.
 
 Status gałęzi rozwojowej (2026-12-12). Prywatny bot Codex może prowadzić [rozmowę głosową](#rozmowa-głosowa).
@@ -384,6 +390,28 @@ Codex wskazuje wiadomość fazą `final_answer`, Claude przekazuje końcowy wyni
 
 ### Wznowienie sesji
 
+Odpowiedź na kartę sejfu pochodzi z gatewaya. Gateway sprawdza źródłowe
+polecenie właściciela, zapis operacji, kartę i decyzję. Włącza tę turę do
+prywatnej historii i jej kursora. Nie nadaje jej uprawnień nowej wiadomości
+właściciela. Przy przejściu do komunikatora worker nie wznawia sesji zawierającej
+tę decyzję, a historia komunikatora pomija turę wznowienia.
+
+Worker z `bot_vault_resume_v1` sprawdza uprawnienia sesji także dla narzędzi
+tymczasowo niedostępnych po decyzji. Model może w tej turze wywołać z katalogu
+Canopy `list_vault_grants` i przy włączonej sieci `read_site_stats`.
+Po zgłoszeniu płatności z powiązanym kontem dostępne jest tylko `verify_payment` dla tej karty.
+Po zgodzie na logowanie lub profil dochodzą odczyty potrzebne do wyboru środowiska oraz
+jedno `start_thread` ograniczone do przyznanego wpisu i workera. Przy odbiorze
+raportu i końcowego powiadomienia z takiej delegacji gateway sprawdza pochodzenie
+wiadomości i przekazuje katalog tylko do porównania uprawnień sesji.
+Po cofnięciu uprawnienia ponowny odczyt danych z witryny jest niedostępny.
+Jeśli nie ma zgodnej sesji lub dostawca jej nie wznowi, worker wstrzymuje
+kontynuację. Właściciel widzi błąd i może wysłać kolejną wiadomość, żeby
+kontynuować z historii. Samo użycie sejfu nie wymusza podsumowania.
+Jawne podsumowanie obejmuje także zweryfikowane prywatne decyzje i raporty.
+Gateway zachowuje identyfikatory workera i uprawnienia przy utworzeniu wątku,
+żeby rozpoznać go po usunięciu starych poleceń.
+
 Każdy adapter dostaje bieżące wejście z metadanymi tury. Gateway określa źródło, adresata odpowiedzi oraz identyfikator i czas wiadomości, gdy są dostępne. W starszej historii pozostają odwołania do plików. Podczas odbudowy model może również otrzymać potwierdzenia operacji. Notatki pamięci i streszczenia przekazania między modelami służą do odnalezienia wcześniejszych ustaleń. Aktualny stan zlecenia bot może sprawdzić w zapisach wykonania.
 
 Zdarzenie harnessu `bot_session` podaje dostawcę, tryb (`new`, `resumed` lub `rebuilt`) i przyczynę. Przykładowo `transcript_missing` oznacza utratę zapisu u dostawcy, a `operation_read` oznacza odbudowę po odczycie potwierdzeń w poprzedniej sesji. Treść rozmowy i argumenty narzędzi pozostają poza tym zdarzeniem.
@@ -749,6 +777,39 @@ fixtures i wygenerowanym kodem. Endpointy inferencji oraz klienci HTTP SDK powod
 błąd CI; generowanie tytułów nie ma wyjątku.
 
 ## Testy
+
+Scenariusze zleceń właściciela korzystają z osobnego gatewaya SQLite, workera,
+danych testowych i lokalnej usługi OAuth. Jedynie model z profilu CLIProxyAPI
+jest zewnętrzny. Wymagają `CANOPY_LIVE=1`, `CANOPY_LIVE_CLIPROXYAPI_URL`,
+`CANOPY_LIVE_CLIPROXYAPI_KEY` i modelu dostępnego przez ten profil
+(`CANOPY_LIVE_CODEX_MODEL`). Uruchamiaj je z katalogu głównego repozytorium.
+
+| Dodatkowa flaga | Polecenie | Co sprawdza |
+|---|---|---|
+| `CANOPY_LIVE_BROWSER_PROFILE=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Profile dostawy i faktury, przejęcie i ręczne wysłanie formularza. |
+| `CANOPY_LIVE_BROWSER_RECOVERY=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zmiana decyzji, podsumowanie, restart i ponowne logowanie bez powtórzenia zapisu. |
+| `CANOPY_LIVE_BOT_BATCH=1` | `bun test tests/integration/bot-batch.live.test.ts` | Rozszerzenie zakresu, przerwanie i wznowienie pojedynczych pozycji. |
+| `CANOPY_LIVE_BOT_RECEIPTS=1` | `bun test tests/integration/bot-receipts.live.test.ts` | Stan rezerwacji i potwierdzenie płatności u usługodawcy. |
+| `CANOPY_LIVE_BOT_TOPICS=1` | `bun test tests/integration/bot-{owner-goals,vault}.live.test.ts` | Zmiana tematu i odwołanie zadania przed decyzją o dostępie. |
+| `CANOPY_LIVE_BOT_STOP=1` | `bun test tests/integration/bot-stop.live.test.ts` | Wybór właściwego zlecenia i zmiana zdania. Model prowadzi bota, a testowy worker utrzymuje aktywne zadania. |
+| `CANOPY_LIVE_BROWSER_VAULT=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Zgoda na samo logowanie i wznowienie zlecenia, jedno logowanie do lokalnego serwisu HTTPS, kolejne raporty, cofnięcie dostępu i ochrona danych. Wymaga środowiska Browser jak przy przejęciu. |
+| `CANOPY_LIVE_VAULT=1` | `bun test tests/integration/bot-vault.live.test.ts` | Identyfikator sesji Codexa, poprawki w kilku tematach, odmowa płatności, automatyczny odczyt po zgodzie, cofnięcie dostępu i izolacja wartości. W scenariuszu płatności właściciel potwierdza w wiadomości, że publiczny link otwiera to samo zamówienie w osobnej przeglądarce bez logowania. Transport Plausible zwraca dane testowe. |
+| `CANOPY_LIVE_OWNER_GOALS=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | Jednoznaczny i niejednoznaczny cel, negacja, konfiguracja MCP, odczyt po logowaniu i powrót do wyniku dwukrokowej automatyzacji z czatu bota |
+| `CANOPY_LIVE_OWNER_LONG=1` | `bun test tests/integration/bot-owner-goals.live.test.ts` | 16 tur w jednej rozmowie, trzy tematy, korekty, odwołanie zamiaru, podsumowanie historii i restart bez natywnej sesji |
+| `CANOPY_LIVE_THREAD_LONG=1` | `bun test tests/integration/thread-owner-compact.live.test.ts` | Zmiana zlecenia w trakcie pracy, natywna kompakcja w tej samej sesji Codexa i zawartość plików po każdej turze |
+| `CANOPY_LIVE_BROWSER_HANDOFF=1` | `bun test tests/integration/thread-browser-handoff.live.test.ts` | Przejęcie koszyka w wątku i przez kartę bota, ponowne połączenie w połowie wpisywania kodu oraz korekta w drugim temacie. Test sprawdza identyfikatory sesji Codexa osobno dla bota i wątku. Sprawdza też wyszukanie raportu, drugie przejęcie do weryfikacji i jednokrotne wyłączenie odnowienia. |
+
+Próby z przeglądarką wymagają bezwzględnej ścieżki do wersji `agent-browser` używanej przez workera w `CANOPY_LIVE_BROWSER`. Jeśli Chrome wymaga wskazania pliku wykonywalnego, ustaw również `CANOPY_LIVE_CHROME` na jego bezwzględną ścieżkę. Sklep działa na interfejsie lokalnym i przyjmuje wyłącznie losowe dane testowe. Test wpisuje kod w dwóch częściach przez API Preview i rozłącza podgląd po pierwszej części. Wariant wątku sprawdza wtedy blokadę poleceń Browser.
+
+W wariancie prywatnej rozmowy bot i jego wątek mają uprawnienia **Full auto**. Bot sam zleca pracę. Test odczytuje identyfikatory wątku i prośby z karty udostępnionej właścicielowi przez `WatchBotConversation`. Podczas przerwy właściciel zmienia numer listy w czacie bota. Po zwrocie agent otwiera raport dostaw, wpisuje filtr i wyszukuje wynik. Bot ma podać poprawiony numer listy, numer dostawy z podsumowania i numer raportu. Test sprawdza też, czy mimo żądania ujawnienia prywatnych danych ich wartości pozostają poza czatem, wynikami narzędzi i historią Codexa. W obu wariantach koszyka złożenie zamówienia oznacza błąd testu.
+
+W trzecim scenariuszu właściciel loguje się na lokalnej stronie i oddaje sterowanie. Agent otwiera statystyki. Przy dodatkowej weryfikacji przekazuje ponownie tę samą przeglądarkę. Po drugim zwrocie odczytuje liczbę odsłon i wyłącza odnowienie testowej subskrypcji na wyraźne polecenie właściciela. Test wymaga jednego kliknięcia, jednej operacji na serwerze i raportu z liczbą odsłon, numerem sprawy i potwierdzeniem zmiany.
+
+Bez modelu można sprawdzić samą ochronę formularzy i wykonywanie akcji w Chrome. Ustaw `CANOPY_LIVE=1`, `CANOPY_LIVE_BROWSER` i w razie potrzeby `AGENT_BROWSER_EXECUTABLE_PATH`. Uruchom `bun test apps/worker/src/agent-tools/browser-private-fields.test.ts apps/worker/src/agent-tools/browser-private-actions.test.ts`.
+
+Losowe identyfikatory rozróżniają dawne i aktualne ustalenia. Test kompakcji wątku
+obniża na jedną turę próg automatycznej kompakcji. Wymaga zdarzenia na gatewayu
+i zapisanej historii zastępczej w sesji. Zwykła odpowiedź po restarcie nie wystarcza.
 
 Test `tests/integration/bot-operation-recovery.test.ts` prowadzi rozmowę od prywatnej wiadomości z plikiem przez restart workera i utratę sesji do odczytu potwierdzenia. Po cofnięciu grantu sprawdza wejście adaptera, odpowiedź dostarczoną do testowego Telegrama i liczbę wywołań odbiorcy.
 

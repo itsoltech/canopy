@@ -1,8 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { ItemSchema, ui } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
-import { answerInteraction, interactionView } from "./answer-interaction.ts";
+import { answerInteraction, interactionViews } from "./answer-interaction.ts";
 import { readThreadPage, threadPageFields, wantsThreadPage } from "./read-thread-page.ts";
+import { cancelDelegationTool } from "./cancel-delegation.ts";
 import { archiveThreadTool } from "./thread-archive.ts";
 import { threadSubscriptionTools } from "./subscribe-thread.ts";
 import {
@@ -68,7 +69,7 @@ export const threadTools = [
     threadPhrase("Reading"),
     async (c) => {
       const s = await snapshot(c);
-      const interactions = s.interactions.map(interactionView);
+      const interactions = interactionViews(s.interactions);
 
       if (wantsThreadPage(c.args)) return { ...readThreadPage(s, c.args), interactions };
 
@@ -93,6 +94,7 @@ export const threadTools = [
     },
     "read",
   ),
+  cancelDelegationTool,
   define(
     "interrupt_thread",
     "Threads: interrupt the running turn of a thread owned by the user, through the durable worker command outbox.",
@@ -108,7 +110,7 @@ export const threadTools = [
   archiveThreadTool,
   define(
     "delete_thread",
-    "Threads: permanently delete a thread and its side threads, stop their work and cancel their schedules. Workspace files are kept. Requires approval.",
+    "Permanently delete the requested thread and its side threads, stop work and cancel schedules. Workspace files are kept. Resolve the exact title or ID with list_threads first. If ambiguous, ask which one. When the owner explicitly requests deletion, call this tool directly and let Canopy check scope and permissions.",
     object({ thread_id: str }, ["thread_id"]),
     threadPhrase("Deleting"),
     ({ host, string, action }) => action(async () => ({ thread_ids: await host.deleteThread(string("thread_id")) })),

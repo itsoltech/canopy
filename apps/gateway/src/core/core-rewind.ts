@@ -13,6 +13,9 @@ async function rewindConnection(core: GatewayCore, threadId: string) {
   const thread = await core.getThread(threadId);
 
   if (thread.sandboxProfile) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
+
+  if ((await coreRun(core, (s) => s.thread(threadId))).settings.browserOnly)
+    throw new InvalidError("Browser-only sessions cannot rewind.");
   const connection = core.link.connections.get(thread.workerId);
 
   if (!connection?.isOpen) throw new UnavailableError("Connect this thread's worker before editing.");

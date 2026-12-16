@@ -14,6 +14,7 @@ export class McpFailure extends Error {
     readonly serverCode = "",
     readonly serverMessage = "",
     readonly retryAfter = "",
+    readonly advertisesOAuth = false,
   ) {
     super("MCP request failed");
   }
@@ -59,6 +60,7 @@ export async function httpMcpFailure(
   phase: McpPhase,
 ): Promise<McpFailure> {
   const retry = response.headers.get("retry-after") ?? "";
+  const oauth = /\bresource_metadata\s*=/i.test(response.headers.get("www-authenticate") ?? "");
   const reader = response.body?.getReader();
   let body = "";
   let bytes = 0;
@@ -90,17 +92,17 @@ export async function httpMcpFailure(
       const { error, error_description, message } = parsed.value;
 
       if (Predicate.isString(error))
-        return new McpFailure("oauth", phase, response.status, error, error_description ?? message ?? "", retry);
+        return new McpFailure("oauth", phase, response.status, error, error_description ?? message ?? "", retry, oauth);
 
-      if (error) return new McpFailure("http", phase, response.status, String(error.code), error.message, retry);
+      if (error) return new McpFailure("http", phase, response.status, String(error.code), error.message, retry, oauth);
 
-      return new McpFailure("http", phase, response.status, "", message ?? "", retry);
+      return new McpFailure("http", phase, response.status, "", message ?? "", retry, oauth);
     }
   } catch {
     // Not a supported JSON error envelope. Never retain a raw response body.
   }
 
-  return new McpFailure("http", phase, response.status, "", "", retry);
+  return new McpFailure("http", phase, response.status, "", "", retry, oauth);
 }
 
 export function protocolMcpFailure(cause: unknown, phase: McpPhase, signal: AbortSignal): McpFailure {

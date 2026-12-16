@@ -17,7 +17,7 @@ import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
 import { agentToolOperationArgs, validateAgentToolCommand } from "./argv.ts";
 import { installAgentTool, prepareAgentToolInstall, type AgentToolInstallInput } from "./install.ts";
 import { agentToolSession } from "./scope.ts";
-import { forgetSessionLogins, sessionMarked } from "./browser-logins.ts";
+import { BrowserHandoffs } from "./browser-handoff.ts";
 import { closeLoginBrowsers, configureBrowserLogins } from "./browser-login-sessions.ts";
 import { AgentToolDiscoveryCache } from "./cache.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
@@ -47,6 +47,7 @@ import {
 export { AgentToolRefused, localMcpName, type AgentToolsOptions, type LocalAgentToolMcpServer } from "./reports.ts";
 
 export class AgentTools {
+  readonly browserHandoffs: BrowserHandoffs;
   readonly #options: AgentToolsOptions;
   readonly #status = new Map<AgentTool, AgentToolInstallStatus>();
   readonly #installing = new Map<AgentTool, Promise<void>>();
@@ -75,6 +76,7 @@ export class AgentTools {
         if (report) void deliver(() => this.#publishInventory(report));
       },
     );
+    this.browserHandoffs = new BrowserHandoffs(options.dataDir);
     configureBrowserLogins(options.dataDir, options.projectLogins);
   }
 
@@ -161,6 +163,7 @@ export class AgentTools {
     threadId?: string,
     defaults?: AgentToolSessionDefaults,
     allowSecrets = true,
+    browserOnly = false,
   ): LocalAgentToolMcpServer[] {
     if (threadId && this.#lifecycle.isClosed(threadId)) return [];
     const env = toolEnvironment(this.#probeOptions().env ?? process.env);
@@ -203,12 +206,14 @@ export class AgentTools {
                   tool === AgentTool.BROWSER &&
                   browserServer(
                     this.#options,
+                    this.browserHandoffs,
                     path,
                     env,
                     threadId,
                     this.#browsers.resolve(session, this.#browserExecutable, defaults?.browser?.showWindow),
                     defaults?.browser,
                     allowSecrets,
+                    browserOnly,
                   )),
                 ...(session && tool === AgentTool.DEVICE && { env: { AGENT_DEVICE_SESSION: session } }),
               },
@@ -317,10 +322,8 @@ export class AgentTools {
       } finally {
         await this.#cleanup.close(session);
 
-        // A browser that held login values must be confirmed closed before its masking state goes.
-        if (sessionMarked(session)) await closeBrowserSession(this.#probeOptions(), session);
+        await this.browserHandoffs.archive(session, () => closeBrowserSession(this.#probeOptions(), session));
         this.#browsers.release(session);
-        forgetSessionLogins(session);
         await this.#devices.release(threadId);
       }
     });
@@ -333,7 +336,11 @@ export class AgentTools {
   }
 
   async run(command: RunAgentTool): Promise<Awaited<ReturnType<typeof runAgentToolOperation>>> {
-    return this.#lifecycle.run(command.session, () => this.#run(command));
+    return this.#lifecycle.run(command.session, () => {
+      if (command.tool !== AgentTool.BROWSER) return this.#run(command);
+
+      return this.browserHandoffs.run(agentToolSession(command.session), () => this.#run(command));
+    });
   }
 
   async #run(command: RunAgentTool): Promise<Awaited<ReturnType<typeof runAgentToolOperation>>> {
@@ -350,31 +357,19 @@ export class AgentTools {
     this.#lifecycle.assertOpen(command.session);
 
     try {
+      const session = agentToolSession(command.session);
+      const env = this.#probeOptions().env ?? process.env;
+
       if (command.tool === AgentTool.DESKTOP)
-        await this.#desktopCursors.prepareCli(
-          agentToolSession(command.session),
-          found.path,
-          toolEnvironment(this.#probeOptions().env ?? process.env),
-          AbortSignal.timeout(5_000),
-        );
+        await this.#desktopCursors.prepareCli(session, found.path, toolEnvironment(env), AbortSignal.timeout(5_000));
 
       const launch =
         command.tool === AgentTool.BROWSER
-          ? this.#browsers.resolve(
-              agentToolSession(command.session),
-              found.browserExecutable,
-              command.showBrowserWindow,
-            )
+          ? this.#browsers.resolve(session, found.browserExecutable, command.showBrowserWindow)
           : undefined;
 
       const run = () =>
-        runAgentToolOperation(
-          command,
-          found.path,
-          this.#probeOptions().env ?? process.env,
-          () => this.#lifecycle.assertOpen(command.session),
-          launch,
-        );
+        runAgentToolOperation(command, found.path, env, () => this.#lifecycle.assertOpen(command.session), launch);
 
       return command.tool === AgentTool.DEVICE
         ? await this.#devices.use(command, AbortSignal.timeout(60_000), run)
@@ -398,6 +393,7 @@ export class AgentTools {
   }
 
   async close(): Promise<void> {
+    this.browserHandoffs.close();
     this.#desktopCursors.close();
 
     try {

@@ -74,11 +74,16 @@ test("a new PR creates a thread and its later merge reaches the same thread once
       }),
     });
 
-    const tick = async (when: string) => {
-      await gw.core.automations.tick(new Date(when));
+    const read = async () => {
       const { automations } = await gw.api.listAutomations({});
 
       return { open: automations.find((r) => r.name === "Open")!, merge: automations.find((r) => r.name === "Merge")! };
+    };
+
+    const tick = async (when: string) => {
+      await gw.core.automations.tick(new Date(when));
+
+      return read();
     };
 
     const baseline = await tick(merge.nextRunAt);
@@ -102,23 +107,19 @@ test("a new PR creates a thread and its later merge reaches the same thread once
     // Sampling the new PR must not consume the change before the scheduled poll.
     const opened = await tick(baseline.merge.nextRunAt);
     expect(opened.open.runs).toHaveLength(1);
-    expect(opened.open.runs[0]).toMatchObject({ status: "Completed" });
-    const threadId = opened.open.runs[0]!.threadIds[0]!;
-    await eventually(
-      async () => gw.worker.inputs.get(threadId),
-      (inputs) => !!inputs?.length,
+    expect((await eventually(read, (r) => r.open.runs[0]?.status === "Completed")).open.runs[0]?.status).toBe(
+      "Completed",
     );
+    const threadId = opened.open.runs[0]!.threadIds[0]!;
+
     expect(gw.worker.inputs.get(threadId)?.[0]).toEndWith(
       projectPrRepository + "#2 feature review_required Alice failure",
     );
 
     merged = true;
     const finished = await tick(opened.merge.nextRunAt);
-    expect(finished.merge.runs[0]).toMatchObject({ status: "Completed", threadIds: [threadId] });
-    await eventually(
-      async () => gw.worker.inputs.get(threadId),
-      (inputs) => inputs?.length === 2,
-    );
+    const result = await eventually(read, (r) => r.merge.runs[0]?.status === "Completed");
+    expect(result.merge.runs[0]).toMatchObject({ status: "Completed", threadIds: [threadId] });
     expect(gw.worker.inputs.get(threadId)?.[1]).toEndWith("#2 merged");
     const repeated = await tick(finished.merge.nextRunAt);
     expect(repeated.open.runs).toHaveLength(1);

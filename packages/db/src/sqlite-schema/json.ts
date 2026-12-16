@@ -146,6 +146,12 @@ export function prSummaryHash(account: string | null, revision: bigint | null, s
 
 export const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+export function validStringArray(text: string) {
+  const value = parse(text);
+
+  return Array.isArray(value) && value.every(Predicate.isString);
+}
+
 /** Enforce the element type and rectangular dimensions of PG arrays. */
 export function validArray(text: string, type: string) {
   const value = parse(text);

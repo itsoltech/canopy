@@ -9,6 +9,8 @@
   import { applyMotionPreferences } from "#lib/features/settings/apply-motion.ts";
   import { applyDeviceAppearance } from "#lib/features/settings/device-appearance.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import BrowserControlDialog from "#lib/features/preview/BrowserControlDialog.svelte";
+  import { browserControl } from "#lib/features/preview/browser-control.svelte.ts";
   import AppShell from "#lib/features/navigation/AppShell.svelte";
   import {
     GatewayCapabilities,
@@ -84,6 +86,19 @@
   });
 
   beforeNavigate(navigationStarted);
+
+  beforeNavigate(() => {
+    browserControl.current = undefined;
+  });
+
+  $effect(() => {
+    void capabilities.clientPreferencesScope;
+
+    return () => {
+      browserControl.current = undefined;
+      browserControl.acquired.clear();
+    };
+  });
 
   onMount(() => {
     const bridge = window.canopyDesktop;
@@ -179,4 +194,9 @@
   <AppShell>{@render children()}</AppShell>
 {/if}
 {#if windowControl}<WindowControls control={windowControl} />{/if}
+{#if allowed && browserControl.current}
+  {#key browserControl.current}
+    <BrowserControlDialog request={browserControl.current} />
+  {/key}
+{/if}
 <QuitGuardOverlay />

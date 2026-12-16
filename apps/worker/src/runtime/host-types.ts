@@ -244,6 +244,7 @@ export function usableBy(profile: ResolvedProfile, provider: Harness): boolean {
 }
 
 export interface CodexGroup {
+  readonly browser?: import("../providers/codex/browser-only.ts").BrowserSession;
   /** Settings of the process: a change restarts it. */
   readonly key: string;
   readonly profiles: ResolvedProfile[];

@@ -26,6 +26,8 @@ export interface Authorization {
   readonly connection: WorkerConnection;
   finished: boolean;
   /** The admitted Agent Browser call that may lease project logins (see loginAuthorized). */
+  vaultGrantId?: string;
+  vaultRequest?: string;
   admitted?: { tool: AgentTool; name: string; input: JsonObject };
   /** Outlives completion of the UAC request, but never this WorkerLink. */
   elevation?: DesktopElevation;
@@ -187,22 +189,59 @@ export function loginAuthorized(
   authorization: string,
   login: string,
 ): boolean {
+  const lease = liveBrowser(core, connection, request, authorization);
+
+  return !!lease?.admitted && LOGIN_TOOLS.has(lease.admitted.name) && lease.admitted.input["login"] === login;
+}
+
+function liveBrowser(
+  core: GatewayCore,
+  connection: WorkerConnection,
+  request: { threadId: string; turnId: string },
+  authorization: string,
+) {
   const lease = leases.get(connection)?.get(authorization);
 
-  if (!lease?.admitted || lease.connection !== connection) return false;
+  if (
+    !lease ||
+    lease.connection !== connection ||
+    lease.threadId !== request.threadId ||
+    lease.turnId !== request.turnId ||
+    lease.admitted?.tool !== AgentTool.BROWSER
+  )
+    return undefined;
 
   try {
     ensureLive(core, lease);
-  } catch {
-    // A lease that is no longer live cannot admit the action.
-    return false;
-  }
 
-  return (
-    lease.threadId === request.threadId &&
-    lease.turnId === request.turnId &&
-    lease.admitted.tool === AgentTool.BROWSER &&
-    LOGIN_TOOLS.has(lease.admitted.name) &&
-    lease.admitted.input["login"] === login
-  );
+    return lease;
+  } catch {
+    return undefined;
+  }
+}
+
+export function claimVaultLease(
+  core: GatewayCore,
+  connection: WorkerConnection,
+  request: AgentToolCall,
+  authorization: string,
+  id: string,
+) {
+  const lease = liveBrowser(core, connection, request, authorization);
+
+  if (!lease?.admitted || !lease.vaultGrantId || lease.vaultRequest || !request.callId) return undefined;
+  const { name, input } = lease.admitted;
+  const profile = name === "agent_browser_vault_fill";
+
+  if (!profile && name !== "agent_browser_vault_sign_in" && name !== "agent_browser_vault_restore") return undefined;
+
+  if (input[profile ? "profile" : "login"] !== id) return undefined;
+  lease.vaultRequest = request.callId;
+
+  const live = () =>
+    liveBrowser(core, connection, request, authorization) === lease &&
+    lease.vaultRequest === request.callId &&
+    !request.cancelled;
+
+  return { live, name, input, profile, grant: lease.vaultGrantId };
 }

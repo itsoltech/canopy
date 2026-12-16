@@ -1,10 +1,14 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-16, kod źródłowy). Właściciel może [zatrzymać zadanie zlecone przez bota](#zatrzymanie-zadania-zleconego-przez-bota) w prywatnej rozmowie, również podczas przekazania przeglądarki. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Wątki na workerach jednego gatewaya mogą
 [przekazywać pliki](#pliki-między-wątkami) przez `send_message` z limitami
 załączników ustawionymi przez właściciela. Agent może też
 pobrać cały tekst długiej wiadomości stronami w `read_thread`.
 Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). `ask_user` obsługuje [przekazanie przeglądarki właścicielowi](#przekazanie-przeglądarki-właścicielowi) i wznowienie pracy po jawnym oddaniu kontroli. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Worker czeka na publikację początku tury Codexa przed przekazaniem wywołań szyny przez narzędzia dynamiczne i lokalny MCP. [Adapter Codexa](codex-adapter.md) potrafi odtworzyć brakujący początek po potwierdzeniu wejścia. Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -834,6 +838,42 @@ Pytania opcjonalne (`wait: false`) pozostają aktywne po zakończeniu tury.
 Migracja **0025** rozszerza `interaction_requests` o powiązanie z wywołaniem szyny, tryb oczekiwania i stan dostarczenia (`pending`, `consumed`, `delivered`, `cancelled`). Ponowione `call_id` dołącza do tego samego zestawu. Zapis odpowiedzi i rekordu osi czasu jest atomowy. Po przerwaniu/awarii tury synchronicznej również odpowiedź oznaczona jako `consumed` zostaje dostarczona w nowej turze: transport wyniku nie ma osobnego potwierdzenia, więc w tym wąskim wyścigu dopuszczamy powtórne dostarczenie zamiast utraty. Po poprawnym zakończeniu tury nie ma powtórzenia.
 
 Weryfikacja: `questions.test.ts` domeny i UI, `tests/integration/ask-user.test.ts` (sync/async, skip, dismiss, replay, restart, fallback i rodzic), `ask-user.live.test.ts` (sync i async ze steerem w tej samej turze dla Codexa i Claude). Sekrety live pochodzą wyłącznie ze środowiska testów.
+
+#### Przekazanie przeglądarki właścicielowi
+
+Gdy właściciel musi osobiście wykonać krok na otwartej stronie, agent używa `ask_user` z jednym pytaniem. Pole `question` opisuje cel w jednym wierszu do 240 znaków, bez danych prywatnych.
+
+```json
+{
+  "browser_handoff": true,
+  "wait": false,
+  "questions": [{
+    "id": "browser",
+    "header": "Browser",
+    "kind": "single_choice",
+    "question": "Sign in to the booking site and close the sign-in form.",
+    "options": [{"label": "Return control"}]
+  }]
+}
+```
+
+W wątku może czekać jedna taka prośba. Ponowienie tego samego wywołania zachowuje kartę i jej identyfikator. Zawsze trafia ona do człowieka, również w wątku bocznym z trasą `parent`. Bot, rodzic i reguły automatyczne nie mogą jej rozstrzygnąć. Właściciel może ją anulować przez `AnswerInteraction`. Wpisanie odpowiedzi, wybranie opcji ani pominięcie pytania nie oddaje kontroli.
+
+Agent zostawia przeglądarkę właścicielowi i może dokończyć niezależne kroki. Przejęcie wymaga potwierdzenia workera z identyfikatorem tej interakcji. Blokada dotyczy narzędzi Canopy Browser. Powłoka pozostaje dostępna, dlatego właściciel powinien korzystać wyłącznie z zaufanego workera. Po oddaniu kontroli agent znów widzi stronę. Najpierw należy zakończyć lub wyczyścić prywatne formularze.
+
+Po przejęciu zamknięcie podglądu, rozłączenie i anulowanie pytania pozostawiają blokadę. Można wrócić przez aktywną kartę lub przejąć przeglądarkę ręcznie w podglądzie wątku. Ręczne oddanie kontroli (`manual`) nie rozstrzyga pytania. Tylko potwierdzony przez workera zwrot z karty (`state=closed`, `browserReturned=true` i zgodny `browserHandoffId`) pozwala gatewayowi zapisać odpowiedź i dostarczyć ją przez trwałą kolejkę odpowiedzi asynchronicznych.
+
+Wznowienie zawiera identyfikatory pytania i tury, pierwotny cel oraz informację, czy właściciel oddał kontrolę. Po anulowaniu agent nie zakłada, że ma dostęp do przeglądarki. Po powrocie sprawdza aktualne polecenia i stan usługi. Sam zwrot nie potwierdza płatności ani nie upoważnia do ponowienia operacji. Po wykonaniu delegowanego zadania wątek przekazuje wynik zlecającemu botowi przez `message_delegating_bot`, jeśli narzędzie jest dostępne.
+
+### Zatrzymanie zadania zleconego przez bota
+
+Właściciel może wycofać zlecenie w prywatnej rozmowie z botem. Po poleceniu „Anuluj subskrypcję” wiadomość „Jednak nie anuluj” oznacza zatrzymanie tego zadania. To samo zdanie przy innym zleceniu nie wystarcza do przerwania pracy. Samo nadejście nowej wiadomości niczego nie zatrzymuje.
+
+Bot wywołuje `cancel_delegation(thread_id, turn_id)` z parą identyfikatorów z wyniku `start_thread` lub z kolejnego `send_message` z dostarczeniem `queue` w wątku utworzonym przez tego bota. W prywatnym odczycie `read_bot_operation` turę wątku wskazuje `target_turn_id`, a `turn_id` oznacza turę bota. Gateway sprawdza dowód zlecenia, właściciela, bota, dostęp do projektu i pochodzenie wejść. Po oddaniu przeglądarki może zatrzymać turę odpowiedzi powiązaną z konkretną kartą. Kolejna niezależna tura w tym wątku pozostaje poza zleceniem.
+
+Jednoznaczne, bezpośrednie polecenie zatrzymania nie wymaga ponownego potwierdzenia w trybach `safe`, `full_auto` i `full_access`. Przy kilku zadaniach bot powinien ustalić, które przerwać. Tryb `always` zachowuje kartę decyzji. Gateway ponownie sprawdza bieżące uprawnienia przy wykonaniu.
+
+Gateway zamyka oczekujące prośby tej tury bez wysyłania odpowiedzi wznawiającej pracę. Wycofuje niedostarczone odpowiedzi, wyłącza kartę przekazania w rozmowie i odrzuca dalsze wywołania narzędzi tej tury. Wynik `cancelled` oznacza zamknięcie oczekującego zadania bez potrzeby przerywania pracy na workerze. Wynik `interrupt_requested` potwierdza zapis polecenia `interruptTurn` dla konkretnej tury. Dopiero zdarzenie workera potwierdza zakończenie pracy. Zatrzymanie nie cofa wykonanych operacji i nie zwalnia przejętej przeglądarki. Właściciel może oddać kontrolę ręcznie w podglądzie wątku.
 
 ## 4. Interakcje w wątkach bocznych
 

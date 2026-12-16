@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ConnectorSetupGuard } from "./useConnectorForm";
 import { Button, Field, Notice } from "../../ui/components";
 import type { connectors } from "@canopy/contracts";
 import { ResourceState, useSettingsAction } from "./resource";
@@ -7,23 +8,31 @@ export function ConnectorSignInReturn({
   accountId,
   binding,
   slackMessaging = false,
+  guard,
   onComplete,
 }: {
   accountId: string;
   binding: string;
   slackMessaging?: boolean;
+  guard?: ConnectorSetupGuard | undefined;
   onComplete: (result: connectors.CompleteConnectorOAuthResponse) => void;
 }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  const action = useSettingsAction({ error: "", reload: async () => {} });
+
+  const action = useSettingsAction(
+    { error: "", reload: async () => {} },
+    "Canopy could not complete sign-in. Check the connection and try again.",
+  );
 
   async function complete() {
     setError("");
 
-    const result = await action.run((api) =>
-      api.completeConnectorOAuth({ browserBinding: binding, pastedCode: code.trim() }),
-    );
+    const result = await action.run(async (api) => {
+      if (guard) await guard.verify(api);
+
+      return api.completeConnectorOAuth({ browserBinding: binding, pastedCode: code.trim() });
+    });
 
     if (!result) return;
 
@@ -43,13 +52,21 @@ export function ConnectorSignInReturn({
       <Field
         label="Return code or URL"
         secureTextEntry
+        autoComplete="off"
+        spellCheck={false}
         autoCapitalize="none"
         autoCorrect={false}
         value={code}
         onChangeText={setCode}
       />
       {!!error && <Notice error>{error}</Notice>}
-      <Button title="Complete sign-in" disabled={!code.trim()} busy={action.busy} onPress={() => void complete()} />
+      <Button
+        title="Complete sign-in"
+        variant={guard ? "primary" : "secondary"}
+        disabled={guard?.disabled || !code.trim()}
+        busy={action.busy}
+        onPress={() => void complete()}
+      />
     </ResourceState>
   );
 }

@@ -110,6 +110,10 @@ export interface ChatEventView {
   threadReplyExcerpt?: string | undefined;
   changes?: readonly { field: string; before: string; after: string }[] | undefined;
   themeBuilderPatch?: string | undefined;
+  connectorSetupAccountId?: string | undefined;
+  vaultRequestId?: string | undefined;
+  browserHandoffId?: string | undefined;
+  browserThreadId?: string | undefined;
   pluginProposal?: ui.PluginProposal | undefined;
 }
 

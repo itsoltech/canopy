@@ -308,6 +308,19 @@ export function verifySandboxResponse(
     const id = response?.thread?.id;
     const registered = id ? ctx.byCodex.get(id) : undefined;
 
+    if (
+      ctx.options.browser &&
+      (!id ||
+        response.model !== ctx.options.browser.model ||
+        response.modelProvider !== ctx.options.browser.modelProvider ||
+        relative(ctx.options.browser.cwd, response.cwd) !== "" ||
+        response.instructionSources?.length ||
+        response.approvalPolicy !== "never" ||
+        response.sandbox?.type !== "readOnly" ||
+        response.sandbox.networkAccess !== false)
+    )
+      return yield* problem(spec.threadId, "Codex could not confirm the browser-only session policy.");
+
     if (!profile && !registered?.sandboxProfile && !response?.activePermissionProfile?.id.startsWith(profilePrefix))
       return;
 

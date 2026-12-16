@@ -106,6 +106,17 @@ export async function mcpTools(server: McpConnection, signal: AbortSignal): Prom
   return withMcp(server, signal, (client) => listMcpTools(client, server, signal), "tools/list");
 }
 
+export function namespacedMcpTool(namespace: string, name: string) {
+  const remote = name.replace(/[^a-zA-Z0-9_]/g, "_");
+
+  const suffix =
+    remote.length > 22 || remote !== name
+      ? `${remote.slice(0, 13)}_${createHash("sha256").update(name).digest("hex").slice(0, 8)}`
+      : remote;
+
+  return `${namespace.slice(0, 39)}__${suffix}`;
+}
+
 export async function listMcpTools(client: Client, server: McpConnection, signal: AbortSignal): Promise<ToolSpec[]> {
   const tools: ToolSpec[] = [];
   let cursor: string | undefined;
@@ -114,16 +125,9 @@ export async function listMcpTools(client: Client, server: McpConnection, signal
     const page = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 15_000 });
 
     for (const t of page.tools) {
-      const remote = t.name.replace(/[^a-zA-Z0-9_]/g, "_");
-
-      const suffix =
-        remote.length > 22 || remote !== t.name
-          ? `${remote.slice(0, 13)}_${createHash("sha256").update(t.name).digest("hex").slice(0, 8)}`
-          : remote;
-
       tools.push({
         name: server.namespace
-          ? `${server.namespace.slice(0, 39)}__${suffix}`
+          ? namespacedMcpTool(server.namespace, t.name)
           : `mcp_${createHash("sha256").update(`${server.id}/${t.name}`).digest("hex").slice(0, 24)}`,
         description: `${server.name}: ${t.description ?? t.name}`.slice(0, 8000),
         parameters: toolSchema(t.inputSchema),

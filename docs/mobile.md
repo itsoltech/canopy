@@ -8,8 +8,29 @@ Status (2026-12-15, kod źródłowy). Gdy sparowany telefon nie może połączy�
 z gatewayem, nadal można otworzyć ustawienia, [sprawdzić trasy i zmienić adres](#zmiana-adresu-gatewaya-na-telefonie).
 Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
-Status (2026-12-14, kod źródłowy). Na sparowanym telefonie można testować przepływy
-w [Automations](#automations) na danych z JSON i z projektu. Web, Desktop i aplikacja
+Status (2026-12-15, kod źródłowy). Właściciel może przejąć przeglądarkę
+agenta z pytania w lokalnym wątku, prywatnego czatu bota albo ręcznie
+z **Preview → Browser → Take control**. Po zwrocie agent może dalej
+pracować w tej samej witrynie. Płatności wykonuje właściciel.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-16, kod źródłowy). W prywatnym czacie z lokalnym botem
+**Bot details → Manage vault** pozwala dodawać i usuwać wpisy oraz cofać
+dostęp botów. Właściciel może [sprawdzić historię użycia sejfu](#historia-użycia-sejfu)
+i oddzielnie zezwolić na [logowanie](#logowanie-bota-z-sejfu) lub
+[wypełnianie formularzy](#dane-do-rozliczeń-i-wysyłki). Wartości pól nie trafiają
+do rozmowy. Zgoda na dostęp do Plausible pozwala botowi odczytać liczbę
+odwiedzających i odsłon. Właściciel
+płaci sam u sprzedawcy i może zgłosić płatność bez weryfikacji bankowej.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). W prywatnym czacie z botem można
+[dokończyć podłączanie konta](#podłączanie-konta-w-czacie-bota) przez OAuth,
+token lub nagłówki. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). W [Automations](#automations) na sparowanym telefonie
+można sprawdzić stan poszczególnych kroków i przejść do odpowiedzi agenta.
+Przepływy można testować na danych z JSON i z projektu. Web, Desktop i aplikacja
 mobilna współdzielą przepływy i scenariusze na tym samym gatewayu. Dostępność
 w nightly, beta i stable zależy od [wydania](release.md).
 
@@ -797,8 +818,15 @@ Razem z przepływem znikają historia wykonań i scenariusze. Utworzone wątki p
 - **Preview** symuluje zdarzenie dla bieżącego szkicu. Pokazuje ścieżkę, wyniki
   warunków oraz rozwinięte tytuły i wiadomości. Test nie uruchamia akcji
   ani nie tworzy wpisu w historii.
-- **Runs** pokazuje historię zapisanego przepływu, wynik ostatniego sprawdzenia,
-  kolejny termin i odnośniki do wątków. **Refresh** ponawia odczyt.
+- **Runs** pokazuje historię zapisanego przepływu, wynik ostatniego sprawdzenia
+  i kolejny termin. Kartę można też otworzyć przez **View runs** w menu przepływu.
+  Przy każdym kroku widać [stan wykonania](ui-api.md#automations), np. oczekiwanie
+  na zgodę albo błąd. **Completed** wymaga pomyślnego zakończenia zleconych tur.
+  Starsze zlecenia bez powiązania z turą mają oznaczenie **Sent**.
+  **Open answer** otwiera odpowiedź z właściwej tury, **Open turn** jej początek,
+  a **Open thread** wątek z bieżącą pracą lub decyzją. **Refresh** ponawia odczyt.
+  Aplikacja odświeża historię po powrocie na ekran i co 30 sekund, gdy na widocznym
+  ekranie są niezakończone uruchomienia i telefon ma połączenie.
 
 Aplikacja używa [metod właściciela](protocol.md#automatyzacje-w-api-ui)
 przez kanał sparowanego urządzenia. Równoczesna edycja na innym urządzeniu
@@ -1407,6 +1435,36 @@ korzystają z `WatchAgentPreview` i `SendAgentPreviewInput` przez ten sam Connec
 z przypiętym TLS co pozostałe odczyty aplikacji. Telefon nie dostaje adresu ani
 portu narzędzia na workerze. Gateway nadal sprawdza właściciela wątku, grant,
 stan archiwizacji i bieżące łącze workera.
+
+W pytaniu **Browser control** i na karcie bota **Take control** otwiera tę samą
+sesję przeglądarki. Aplikacja sprawdza, czy prośba z historii bota nadal czeka
+na odpowiedź w powiązanym wątku. Przed przejęciem można ją odrzucić przez
+**Dismiss request**. Obraz i sterowanie pojawiają się dopiero po potwierdzeniu
+identyfikatora prośby przez workera. Telefon pokazuje adres witryny bez ścieżki
+i parametrów. W tym trybie nie ma zgłaszania błędów ze zrzutem, a tekst wpisany
+na telefonie pozostaje poza czatem i lokalnymi szkicami.
+
+Przejmuj przeglądarkę tylko na zaufanym workerze. Canopy wstrzymuje narzędzia
+Browser. W wątku projektu agent może nadal wykonywać polecenia powłoki.
+Po zamknięciu podglądu lub utracie połączenia narzędzia Browser pozostają
+wstrzymane. Otwórz ponownie prośbę,
+dokończ lub wyczyść prywatne formularze i wybierz **Return control**.
+Jeśli w polach zostały prywatne dane lub worker nie może tego sprawdzić,
+zwrot zostaje zablokowany (`return-blocked`). Właściciel nadal steruje
+przeglądarką w tym samym podglądzie. Sprawdź formularze we wszystkich
+kartach, dokończ je lub wyczyść i ponownie wybierz **Return control**.
+
+Po zwrocie narzędzia Browser udostępniają agentowi przefiltrowany tekst
+widoczny na stronie. W tej samej witrynie agent może otwierać widoczne linki,
+klikać przyciski i wypełniać pola, które nie wymagają prywatnych danych.
+Może ponownie poprosić właściciela o przejęcie przeglądarki do wypełnienia
+prywatnego formularza, rozwiązania CAPTCHA lub zapłaty. Płatność wykonuje
+właściciel. Zwrot sterowania nie potwierdza płatności.
+
+Jeśli otworzysz przeglądarkę z karty prośby, gateway odpowie na pytanie,
+gdy worker potwierdzi zwrot.
+Ręczne przejęcie i zwrot w **Preview** pozwalają odzyskać kontrolę także po
+zamknięciu prośby i nie odpowiadają na pytania.
 
 Wszystkie trzy narzędzia — `agent-browser`, `agent-desktop` i `agent-device` —
 korzystają z tego samego pełnego ekranu, belki zamknięcia i ukrywania kontrolek.
@@ -3788,6 +3846,78 @@ na pierwszym planie oraz po powrocie na pierwszy plan i zmianie sieci. Alerty bi
 listę odczytaną po każdym połączeniu, więc nie odtwarzają historii.
 Lista obejmuje przypinanie i sekcję Archived, a karta oczekującej zgody ma skrót do polityki bota.
 Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie z opisem powyżej.
+
+### Logowanie bota z sejfu
+
+W prywatnym czacie z lokalnym botem wybierz **Review access**. Sprawdź
+adres HTTPS, cel zadania i workera bota. Zezwalaj na logowanie wyłącznie
+na zaufanym workerze. Wybierz zapisany wpis i **Allow sign-in**
+(`grant_login`) albo dodaj nowy przez **Save and allow sign-in**
+(`save_login_grant`). Zwykłe zapisanie wpisu w **Manage vault** nie daje
+botowi dostępu.
+
+Bot może logować się w tej witrynie do zleconych zadań i korzystać z tej
+samej sesji do jej wygaśnięcia lub cofnięcia dostępu. Model nie otrzymuje
+nazwy użytkownika ani hasła. Właściciel rozwiązuje CAPTCHA, wykonuje drugi
+krok uwierzytelniania i sam płaci.
+
+W **Bot details → Manage vault** opcja **Revoke access** blokuje dalszy
+dostęp przez Canopy, ale nie wylogowuje z konta w witrynie. Starsze zgody
+bez przypisanego workera nie pozwalają na logowanie. Aby je włączyć, cofnij
+starą zgodę i zatwierdź nową prośbę bota.
+
+### Dane do rozliczeń i wysyłki
+
+Na karcie **Billing** lub **Shipping** wybierz **Review access**. Sprawdź
+bota, cel zadania, adres HTTPS, workera i nazwy pól. Wybierz wpis i **Allow
+form filling** (`grant_profile`) albo utwórz nowy przez **Save and allow form
+filling** (`save_profile_grant`). W drugim przypadku podaj tylko wymagane dane.
+Nie wpisuj danych karty ani konta bankowego.
+
+Zgoda pozwala botowi wypełniać wskazane pola w tej witrynie przez przeglądarkę
+na zaufanym workerze. Właściciel sprawdza i wysyła formularz oraz sam płaci.
+Zgoda obowiązuje do odwołania w **Bot details → Manage vault → Entries**.
+Starsze zgody bez workera nie pozwalają wypełniać formularzy. Cofnij taką
+zgodę i zatwierdź nową prośbę, aby zezwolić na wypełnianie pól.
+
+### Historia użycia sejfu
+
+W **Bot details → Manage vault → History** właściciel widzi historię lokalnego
+sejfu. **This bot only** ogranicza ją do bota z otwartej rozmowy.
+Wyszukiwarka filtruje wczytane zdarzenia m.in. po nazwie bota, witrynie,
+celu i identyfikatorze zadania. **Load older activity** pobiera następną
+stronę z `GetPersonalVault` i zachowuje filtry. Odświeżenie wraca do
+najnowszych zdarzeń.
+
+Wpis pokazuje czas, czynność, wynik i dostępne szczegóły zadania, w tym
+nazwy pól bez ich wartości. **Sent to browser** oznacza przekazanie danych
+do przeglądarki. Nie potwierdza logowania, wysłania formularza ani zapłaty.
+
+### Podłączanie konta w czacie bota
+
+Gdy bot przygotuje [konektor](connectors.md) wymagający logowania, gateway
+przesyła w zdarzeniu `BotMessage.connector_setup_account_id`. Telefon pokazuje
+kartę poza zwijanymi grupami zdarzeń. Zwykła wiadomość nie otwiera formularza.
+Karta pobiera typ, nazwę, pełny adres serwera i stan konta z `ListConnectors`
+dla tego bota. W rozmowie z botem z połączonego komputera kieruje właściciela
+na komputer bota. Nie wyszukuje wtedy konta na sparowanym gatewayu.
+
+Arkusz powtarza adres serwera i ostrzega, gdy inne boty lub wątki też mają
+dostęp. Można w nim podać poświadczenia wyłącznie dla wybranego konta, bez
+zmiany adresu, metody logowania ani uprawnień. Telefon sprawdza aktualny dostęp
+bota i rewizję konta przed wysłaniem danych. Gdy trzeba zarejestrować aplikację
+OAuth, formularz informuje, że będą z niej korzystać wszystkie konta tego typu.
+
+- **Sign in** otwiera formularz [OAuth](connectors.md#oauth). Po zatwierdzeniu
+  w przeglądarce wklej kod lub adres powrotu do tego samego formularza
+  i wybierz **Complete sign-in**.
+- **Add token** otwiera maskowane pola tokenu i opcjonalnych nagłówków.
+  Po zapisie telefon wywołuje `TestConnector` i odświeża listę kont bota także
+  po błędzie. Gdy serwer odrzuci poświadczenia, karta pokazuje błąd i pozwala
+  ponownie wybrać **Add token**.
+
+Po podłączeniu karta pokazuje **Connected**. Poświadczenia i kod powrotu
+trafiają bezpośrednio do gatewaya. Aplikacja nie wysyła wiadomości do bota.
 
 ### Wklejanie i upuszczanie
 

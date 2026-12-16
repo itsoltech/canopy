@@ -1,3 +1,4 @@
+import { ordinaryTools } from "./batch-tools.ts";
 import { runDatabase } from "../database-runner.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
@@ -94,7 +95,7 @@ export function connectorToolCatalog(
 ) {
   if (row.connector_type === "github_repository") return githubRepositoryTools(row);
 
-  const tools = remote.flatMap((tool) =>
+  const tools = ordinaryTools(remote).flatMap((tool) =>
     tool.remoteName === SLACK_POST_ACTION ||
     tool.remoteName === SLACK_DOWNLOAD_ACTION ||
     tool.name.endsWith(SLACK_DOWNLOAD_SUFFIX) ||

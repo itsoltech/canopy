@@ -3,6 +3,7 @@ import { InteractionKind, ui } from "@canopy/contracts";
 import type { UserAnswer } from "@canopy/domain";
 import { encodeAnswers, parseQuestions, type Question } from "@canopy/domain/questions";
 import type { GatewayCore } from "./core.ts";
+import { browserQuestion } from "./browser-handoff.ts";
 import { coreRun } from "./core-broadcast.ts";
 
 function normalized(text: string) {
@@ -52,6 +53,7 @@ function spokenAnswer(question: Question, transcript: string): UserAnswer | unde
 
 function eligible(interaction: ui.Interaction) {
   if (
+    browserQuestion(interaction) ||
     interaction.kind !== InteractionKind.QUESTION ||
     interaction.routedTo !== "human" ||
     !["ask_user", "request_user_input"].includes(interaction.toolName)

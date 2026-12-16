@@ -1,6 +1,8 @@
+import type { ui } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { canonicalTime, jsonRows } from "../sql-values.ts";
+import { flowHistory, presentRun, type FlowStep, type StoredRun } from "./flow-results.ts";
 import { Invalid, NotFound } from "./errors.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { withSqlTransaction } from "./transaction.ts";
@@ -21,17 +23,10 @@ export interface FlowRow extends FlowDefinition {
   nextRunAt: string;
   cursor: string;
   stateVersion: number;
-  runs: {
-    id: string;
-    startedAt: string;
-    event: string;
-    status: string;
-    detail: string;
-    threadIds: string[];
-  }[];
+  runs: ui.AutomationRun[];
 }
 
-type StoredFlow = Omit<FlowRow, "enabled"> & { enabled: number };
+type StoredFlow = Omit<FlowRow, "enabled" | "runs"> & { enabled: number; runs: StoredRun[] };
 
 const missing = () => new NotFound("Automation not found. Refresh the list.");
 const scheduledTime = (time: string) => (time ? canonicalTime(time) : "");
@@ -52,13 +47,10 @@ function readFlows(owner: string, filter?: { id: string } | { now: string }) {
     const rows = yield* sql<StoredFlow>`
       SELECT f.id,f.revision,f.name,f.enabled,f.graph_json AS graphJson,f.status,
         f.next_run_at AS nextRunAt,f.cursor,f.state_version AS stateVersion,
-        (SELECT json_group_array(json_object(
-          'id',r.id,'startedAt',r.started_at,'event',r.event,'status',r.status,
-          'detail',r.detail,'threadIds',json(r.thread_ids)) ORDER BY r.sequence DESC)
-         FROM automation_runs r WHERE r.owner_user_id=f.owner_user_id AND r.flow_id=f.id) AS runs
+        ${filter && "now" in filter ? sql`'[]'` : flowHistory(sql, owner)} AS runs
       FROM automation_flows f WHERE f.owner_user_id=${owner} ${selection}`.pipe(Effect.map(jsonRows(sql, "runs")));
 
-    return rows.map((row): FlowRow => ({ ...row, enabled: Boolean(row.enabled) }));
+    return rows.map((row): FlowRow => ({ ...row, enabled: Boolean(row.enabled), runs: row.runs.map(presentRun) }));
   });
 }
 
@@ -187,21 +179,16 @@ function trimHistory(sql: SqlClient.SqlClient, owner: string, flowId: string) {
       AND status<>'Running' ORDER BY sequence DESC LIMIT -1 OFFSET ${historyLimit})`;
 }
 
-export function finishFlowRun(
-  owner: string,
-  flowId: string,
-  runId: string,
-  status: string,
-  detail: string,
-  threadIds: string[],
-) {
+export function finishFlowRun(owner: string, flowId: string, runId: string, status: string, steps: FlowStep[]) {
   return withSqlTransaction(
     Effect.gen(function* () {
       const sql = yield* automationDatabase;
       const run = sql`owner_user_id=${owner} AND flow_id=${flowId} AND id=${runId}`;
 
+      const threadIds = [...new Set(steps.flatMap((s) => (s.threadId ? [s.threadId] : [])))];
+
       const finished = yield* sql`UPDATE automation_runs
-        SET status=${status},detail=${detail},thread_ids=${JSON.stringify(threadIds)}
+        SET status=${status},detail=${JSON.stringify(steps)},thread_ids=${JSON.stringify(threadIds)}
         WHERE ${run} AND status='Running' RETURNING id`;
 
       if (!finished.length) {

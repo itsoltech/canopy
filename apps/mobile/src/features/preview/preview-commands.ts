@@ -38,6 +38,11 @@ function key(value: string): PreviewCommand {
   };
 }
 
+export const browserControlCommands = {
+  quick: [back, scrollUp, scrollDown],
+  more: [enter, key("Tab"), key("Backspace"), escape, forward],
+};
+
 export function previewCommands(tool: AgentTool) {
   if (tool === AgentTool.BROWSER) return { quick: [back, forward, scrollUp, scrollDown], more: [enter, escape] };
 

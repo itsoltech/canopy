@@ -100,11 +100,16 @@ export class PreviewInputQueue {
 
     while (batch.length < 64 && this.#pending.length) {
       const next = this.#pending[0]!;
+
+      // A return is a standalone command, ordered after the last user input.
+      if (next.kind === "return-browser" && batch.length) break;
       const size = toBinary(AgentPreviewInputSchema, next).byteLength + 8;
 
       if (bytes + size > MAX_BATCH_BYTES) break;
       bytes += size;
       batch.push(this.#pending.shift()!);
+
+      if (next.kind === "return-browser") break;
     }
 
     try {

@@ -1,4 +1,4 @@
-import { recordBotSession } from "./session-notice.ts";
+import { missingVaultSession, recordBotSession } from "./session-notice.ts";
 import { AcpClient, AcpError, type SessionUpdate } from "@canopy/acp";
 import type { JsonValue } from "@canopy/domain";
 import { statSync } from "node:fs";
@@ -125,6 +125,8 @@ export async function runGrokBot(ctx: BotHarnessContext): Promise<void> {
             throw error;
           })
         : undefined;
+
+    if (missingVaultSession(ctx, resumed?.sessionId)) throw new BotHarnessFailure("vault_session_missing");
 
     const opened = resumed ?? (await client.newSession(session.cwd, servers));
     id = opened.sessionId;

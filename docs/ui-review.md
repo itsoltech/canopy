@@ -2,6 +2,26 @@
 
 Reguły dotyczą interfejsu web, desktop i mobile. Przy przeglądzie zacznij od zadania użytkownika. Co pozwala mu znaleźć właściwą sekcję, odróżnić dwa podobne obiekty, rozpoznać stan lub przewidzieć skutek akcji? Zachowaj element, który w tym pomaga. Powtórzenie tekstu, ten sam glif w kilku miejscach i trafienie licznika to wskazówki do obejrzenia konkretnego widoku.
 
+### Od polecenia do wyniku
+
+Kryteria projektowe (2026-12-15) dla wątków, botów, integracji i automatyzacji. Sprawdź, czy właściciel może zlecić zadanie, odejść od komputera i po powrocie znaleźć wynik w miejscu zlecenia. Poniższe scenariusze opisują oczekiwane zachowanie. Aktualne zasady opisują [zgody botów](bots.md#stałe-reguły-zgody), [konfiguracja konektorów](connectors.md#konfiguracja-w-rozmowie-z-botem) i [Automations](ui-api.md#automations).
+
+| Sytuacja | Co sprawdzić |
+|---|---|
+| Właściciel wskazał czynność i jeden konkretny cel | Jeśli uprawnienia i polityka pozwalają na wykonanie, użytkownik nie potwierdza drugi raz tej samej decyzji. Przy dwóch pasujących wątkach wybiera właściwy po tytule, projekcie lub dacie. |
+| Skutki wykraczają poza polecenie | Przed wykonaniem pokaż dodatkowe skutki, np. usunięcie wątków bocznych lub publikację wcześniejszych zmian w szkicu. Jeśli zakres zmienił się po decyzji, zatrzymaj działanie przed tymi zmianami. |
+| Zadanie obejmuje wiele elementów | Wykonaj niezależne, dozwolone kroki. Zbierz pytania, gdy pozostała praca wymaga decyzji. Przy zgodzie na konkretny zbiór nie pytaj o każdy element i nie rozszerzaj zgody na przyszłe zadania. |
+| Potrzebne jest logowanie | Po połączeniu właściwego konta sprawdź ponownie uprawnienia i wznów oczekujące zadanie bez kolejnej wiadomości. Ponowiony callback lub restart nie może powtórzyć wykonanych operacji. Po anulowaniu, wygaśnięciu prośby lub zalogowaniu na inne konto zadanie pozostaje wstrzymane albo kończy się zgodnie z decyzją właściciela. |
+| Użytkownik zamknął aplikację | Po powrocie rozróżnia przyjęcie zlecenia, trwającą pracę, oczekiwanie na decyzję i wynik. Decyzję podejmuje w miejscu zlecenia. Odpowiedź w drugim kliencie nie uruchamia zadania ponownie. |
+| Bot prosi o dane z [sejfu osobistego](bots.md#sejf-osobisty) | Karta wskazuje bota, witrynę, czynność, nazwy pól i dostęp do odwołania. Przy kolejnym zadaniu w tym samym zakresie karta się nie powtarza. Sprawdź zmianę profilu i cofnięcie zgody na drugim urządzeniu. Po wznowieniu obowiązuje ostatni wybór. W rozmowie i podglądzie bota nie mogą pojawić się prywatne wartości. |
+| Właściciel zmienia zdanie w trakcie logowania i prowadzi drugą sprawę | Po użyciu sejfu, odmowie, wygaśnięciu prośby i cofnięciu dostępu sprawdź oba tematy. Bot korzysta z wcześniejszych wyników i uwzględnia korektę bez proszenia o powtórzenie ustaleń. Czynności niezależne od dostępu trwają dalej. [Porównaj identyfikator sesji i historię przekazaną modelowi](cele-produktowe.md#jak-sprawdzimy-sejf). Sejf nie może wymuszać streszczenia. |
+| Właściciel przejmuje koszyk w zalogowanej sesji | Sprawdź, czy rozróżnia **Take control** i zewnętrzny link **Open checkout**. Przed wpisaniem danych musi widzieć witrynę i potwierdzenie przejęcia. Zamknij podgląd w połowie formularza. Po powrocie sprawdź stan pól, blokadę narzędzi Browser oraz ostrzeżenie o widoczności strony dla agenta po **Return control**. Zwrot z karty wznawia zlecenie raz, bez potwierdzania zakupu. |
+| Bot ma już dostęp do danych i przygotował kolejną płatność | Właściciel zatwierdza każdą płatność osobno. Odmowa nie cofa zgody na logowanie. |
+| Usługa wymaga zapłaty | Sprawdź, czy właściciel rozpoznaje odbiorcę, kwotę z opłatami, walutę, jednorazowy lub cykliczny charakter opłaty i wybraną metodę. Przetestuj zmianę ceny po decyzji, anulowanie, brak odpowiedzi i dwukrotny powrót z banku. Historia powinna odróżniać wynik nieznany od odmowy i potwierdzonej płatności. |
+| Praca zakończyła się częściowo | Pokaż wykonane działania z odnośnikiem, załącznikiem lub potwierdzeniem z usługi. Wskaż, czego nie udało się zrobić lub zweryfikować, z jakiego powodu i co można zrobić dalej. |
+
+Przy przeglądzie policz, ile razy użytkownik musiał wrócić do zadania i jaką nową decyzję podjął za każdym razem. Rozróżnij wymagane logowanie, zgodę wynikającą z polityki, wybór celu i powtórzenie udzielonej odpowiedzi. Gateway nadal sprawdza źródło polecenia, uprawnienia i zakres przy wykonaniu, również po delegowaniu pracy. Treść z usługi zewnętrznej nie daje uprawnień właściciela.
+
 ### Ikony w ustawieniach
 
 W szerokim bocznym menu ustawień **zachowujemy ikonę obok nazwy każdej sekcji**. Użytkownik skanuje listę wzrokiem i rozpoznaje znajomy kształt. Tekst identyfikuje cel i nadaje linkowi nazwę dostępną dla czytnika ekranu. Glif może mieć `aria-hidden="true"` i nadal spełniać ważną funkcję wizualną. Po usunięciu ikon użytkownik zgłosił ich brak. Przywrócono je w [PR #1033](https://github.com/itsoltech/canopy/pull/1033).

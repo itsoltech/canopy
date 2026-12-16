@@ -1,3 +1,4 @@
+import { browserQuestion } from "./browser-handoff-receipt.ts";
 import { bindWatchReturn, watchReturnsAllowed } from "./watch-return-access.ts";
 import { botTime, wakeupRows, isSqlite, rowLock, databaseNow, uuidSet } from "./storage.ts";
 import { Effect } from "effect";
@@ -235,7 +236,8 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
   };
 }
 
-/** Fetch a text prefix, never complete tool payloads. JS slicing retains the historical UTF-16 limit. */
+/** Ending a turn to await browser control is not a final report. The resumed thread reports explicitly.
+ * Fetch a text prefix, never complete tool payloads. JS slicing retains the historical UTF-16 limit. */
 export const watchTexts = (
   sql: SqlClient.SqlClient,
   requested: readonly { call?: string; thread: string; turn: string; root?: string }[],
@@ -254,9 +256,11 @@ export const watchTexts = (
     }
     )
     SELECT r.call, ${turnAgentText(sql, sql`r.thread`, sql`r.turn`)} AS text FROM requested r
-  WHERE r.call IN (${uuidSet(sql, privateCalls)}) OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
+  WHERE NOT EXISTS (SELECT 1 FROM interaction_requests q WHERE q.thread_id=r.thread AND q.turn_id=r.root
+      AND q.status='pending' AND q.question_call_id=q.id AND NOT q.question_wait AND ${browserQuestion(sql)})
+    AND (r.call IN (${uuidSet(sql, privateCalls)}) OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.turn`, { includeApprovedAnswers: true })}
     AND (r.root=r.turn OR (${canReportBotTurn(sql, sql`r.thread`, sql`r.root`, { requireSingleOrigin: true })}
       AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.root`)}
-      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)})))`.pipe(
+      AND ${noUnscopedInteractionInput(sql, sql`r.thread`, sql`r.turn`)}))))`.pipe(
     Effect.map((rows) => new Map(rows.map((row) => [row.call, row.text.slice(0, 80000)]))),
   );

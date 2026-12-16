@@ -286,6 +286,10 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT turn_id FROM worker_update_interrupts").values()).toEqual([]);
       expect(db.query("SELECT job_id FROM worker_pool_boat_bases").values()).toEqual([]);
       expect(db.query("SELECT owner_user_id FROM worker_pool_network").values()).toEqual([]);
+      expect(db.query("SELECT id FROM personal_vault_entries").values()).toEqual([]);
+      expect(db.query("SELECT id FROM personal_vault_grants").values()).toEqual([]);
+      expect(db.query("SELECT id FROM bot_connector_batches").values()).toEqual([]);
+      expect(db.query("SELECT id FROM personal_vault_requests").values()).toEqual([]);
       expect(db.query("SELECT id FROM automation_flows").values()).toEqual([]);
       expect(db.query("SELECT thread_id FROM automation_threads").values()).toEqual([]);
       expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);

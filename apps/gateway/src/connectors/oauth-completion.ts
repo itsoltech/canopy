@@ -1,3 +1,4 @@
+import { oauthIdentityChanged } from "./records.ts";
 import { connectorType } from "./catalog.ts";
 import type { connectors } from "@canopy/contracts";
 import { isOAuthState, parsePastedCode } from "@canopy/domain/oauth-return";
@@ -101,7 +102,10 @@ export async function completeOAuth(
           });
           delete session.value.verifier;
           const listsIssues = connectorType(row.connector_type)?.capabilities.includes("issues.list");
-          yield* s.updateCredentials(row, session.value, "connected", listsIssues);
+          const changed = oauthIdentityChanged(s.unseal(row), session.value);
+          yield* s.updateCredentials(row, session.value, "connected", listsIssues || changed);
+
+          if (!changed) yield* s.resumeOAuthSetup(row, session.value);
         }
 
         yield* s.completeState(user, request.state, request.browserBinding);

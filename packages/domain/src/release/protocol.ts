@@ -79,11 +79,17 @@ export const BOT_ROOM_MEMBERS_CAPABILITY = "bot_room_members_v1";
 /** Accept the request_room_reply tool for bounded bot-to-bot replies in a group discussion. */
 export const BOT_ROOM_REPLIES_CAPABILITY = "bot_room_replies_v1";
 
+/** Resume a private vault decision without replacing the provider session or exposing withheld tools. */
+export const BOT_VAULT_RESUME_CAPABILITY = "bot_vault_resume_v1";
+
 /** Invalidate native bot sessions after reading scoped operation receipts. */
 export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 
 /** Automatic Desktop Preview captures the window targeted by the thread. */
 export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
+
+/** Exclusive browser control via the owner’s live Preview. */
+export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
 
 /** The worker reports when an admitted local automation MCP call settles on its original link. */
 export const LOCAL_AUTOMATION_COMPLETION_CAPABILITY = "local_automation_completion_v1";
@@ -201,3 +207,6 @@ export const WORKER_COLD_START = "worker_cold_start_v1";
 
 export const DOCKER_POOL_CAPABILITY = "docker_pool_host_v1";
 export const DOCKER_POOL_TAILSCALE_CAPABILITY = "docker_pool_tailscale_v1";
+
+/** Restricted runtime for browser tasks delegated by a bot. */
+export const BROWSER_ONLY_CAPABILITY = "browser_only_v3";

@@ -126,6 +126,7 @@ export class CodexThreads extends Context.Service<
       Layer.provide(
         CodexAppServer.layer({
           launch: options.launch,
+          ...(options.browser && { cwd: options.browser.cwd }),
           clientVersion: options.clientVersion,
           onServerRequest: (request) => route(request),
         }),
@@ -154,7 +155,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     const codex = yield* CodexAppServer;
     const journal = yield* Journal;
     const botLogin = yield* profileBotLogin(options);
-    const projectSecrets = yield* openProjectSecretProtection(options.launch, codex);
+    const projectSecrets = options.browser ? undefined : yield* openProjectSecretProtection(options.launch, codex);
 
     const ctx: CodexThreadContext = {
       options,
@@ -248,7 +249,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     if (options.onUsage) yield* Effect.forkScoped(usage.read);
 
     if (options.readQuota) yield* Effect.forkScoped(usage.poll);
-    setRoute(serverRequestHandler(ctx));
+    setRoute(options.browser?.auth.onServerRequest ?? serverRequestHandler(ctx));
 
     // Read the launched config so explicit launch flags can override the effort configured in Canopy.
     const instanceEffort = yield* Effect.cached(

@@ -1,12 +1,15 @@
+import { delegationStopped } from "./delegation-stop.ts";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ThreadEventSchema, ui, type InteractionRequest, type ThreadEvent } from "@canopy/contracts";
 import { decodeUserAnswers } from "@canopy/domain";
+import { parseObject } from "@canopy/domain/json";
 import { Effect, Result } from "effect";
 import type { SqlClient } from "effect/sql";
 import { Invalid, NotFound, one, type Fx } from "./errors.ts";
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { interactionRows } from "./interaction-record.ts";
+import { browserHandoffAnswer, isBrowserHandoff } from "./browser-handoff.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-access.ts";
 import { storedQuestions } from "./questions.ts";
@@ -23,7 +26,13 @@ import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
 
 export type InteractionAnswerer =
-  | { userId: string; bot?: InteractionBotAnswerer; ownerDecision?: boolean; turnPermission?: boolean }
+  | {
+      userId: string;
+      bot?: InteractionBotAnswerer;
+      ownerDecision?: boolean;
+      turnPermission?: boolean;
+      browserReturn?: boolean;
+    }
   | { threadId: string };
 
 export interface InteractionStore {
@@ -58,8 +67,9 @@ function interactionAnswer(
   scope?: { threadId: string; workerId: string },
 ) {
   return sql<
-    InteractionRow & { answered_at: Date | string }
-  >`SELECT q.* FROM interaction_requests q WHERE q.id = ${requestId} AND q.status <> 'pending'
+    InteractionRow & { answered_at: Date | string; stopped: boolean }
+  >`SELECT q.*, ${delegationStopped(sql, sql`q.thread_id`, sql`q.turn_id`)} AS stopped
+      FROM interaction_requests q WHERE q.id = ${requestId} AND q.status <> 'pending'
     ${
       scope
         ? sql`AND q.thread_id = ${scope.threadId} AND EXISTS (
@@ -73,7 +83,7 @@ function interactionAnswer(
 
       if (!row) return undefined;
 
-      if (row.status === "expired")
+      if (row.stopped || row.status === "expired")
         return {
           threadId: row.thread_id,
           answer: create(ui.AnswerInteractionRequestSchema, { requestId, cancelled: true }),
@@ -152,7 +162,12 @@ function recordInteraction(
         InteractionRow & { connector_fingerprint: string | null }
       >`SELECT * FROM interaction_requests WHERE id = ${request.requestId}`.pipe(interactionRows(sql));
 
+      if (request.toolName === "ask_user" && parseObject(request.requestJson)["browser_handoff"] === true)
+        return yield* Effect.fail(new Invalid("Browser handoffs require the ask_user agent tool."));
+
       if (known) {
+        if (isBrowserHandoff(known)) return yield* Effect.fail(new Invalid("Browser handoff ID already used"));
+
         // Never reuse a durable desktop decision on another link.
         if (ownerOnly) return yield* Effect.fail(new Invalid("Desktop permission ID already used"));
 
@@ -215,7 +230,8 @@ function recordInteraction(
       const row = yield* one(rows, "interaction");
 
       const ended = yield* sql`SELECT id FROM turns WHERE id = ${row.turn_id}
-        AND status IN ('completed', 'interrupted', 'failed', 'cancelled')`;
+        AND (status IN ('completed', 'interrupted', 'failed', 'cancelled')
+          OR ${delegationStopped(sql, sql`turns.thread_id`, sql`turns.id`)})`;
 
       const rewinding = yield* sql`SELECT id FROM threads WHERE id=${row.thread_id} AND rewind_pending_id IS NOT NULL`;
 
@@ -263,7 +279,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
     ...interactionExpiry(sql),
     recordInteraction: (request, fingerprint, desktop) => recordInteraction(sql, request, fingerprint, desktop),
 
-    answerInteraction: (requestId, by, answer) =>
+    answerInteraction: (requestId, by, incoming) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
@@ -281,7 +297,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             if ("userId" in by && target.owner_user_id !== by.userId.toLowerCase())
               return yield* Effect.fail(new NotFound("interaction not found"));
 
-            if (answer.botThreadAccess && !(yield* lockedBotThreadConnection(sql, target.owner_user_id)))
+            if (incoming.botThreadAccess && !(yield* lockedBotThreadConnection(sql, target.owner_user_id)))
               return yield* Effect.fail(new Invalid(BOT_THREADS_DISCONNECTED));
 
             yield* sql`SELECT id FROM threads WHERE id = ${found.thread_id} ${rowLock(sql)}`;
@@ -298,6 +314,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             if (current.status !== "pending")
               return yield* Effect.fail(new Invalid(`interaction is already ${current.status}`));
 
+            const answer = yield* browserHandoffAnswer(current, by, incoming);
             const invalid = validateDesktopAnswer(current, by, answer);
 
             if (invalid) return yield* Effect.fail(invalid);

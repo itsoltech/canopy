@@ -11,7 +11,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
   const body = await readMessage(request, ui.WatchAgentPreviewRequestSchema);
   const input = create(ui.WatchAgentPreviewRequestSchema, { ...body, threadId: params.threadId });
 
-  return sseResponse(
+  const response = sseResponse(
     request,
     (signal) => gateway().watchAgentPreview(input, { signal, timeoutMs: 0 }),
     (event) => encode(AgentPreviewEventSchema, event),
@@ -19,4 +19,8 @@ export const POST: RequestHandler = async ({ params, request }) => {
     // One 2 MiB frame expands to 2.67 MiB in JSON. Allow its following metadata to queue before paint/ACK.
     3 * 1024 * 1024,
   );
+
+  if (input.browserHandoffId) response.headers.set("cache-control", "private, no-store, no-transform");
+
+  return response;
 };

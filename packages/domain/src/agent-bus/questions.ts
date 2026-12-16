@@ -23,6 +23,12 @@ export type UserQuestion = Schema.Schema.Type<typeof UserQuestion>;
 
 export const AskUser = Schema.Struct({
   questions: Schema.Array(UserQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  browser_handoff: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        'For a private step in Canopy Browser, set true with wait=false and one question {"id":"browser","header":"Browser","kind":"single_choice","question":"Short purpose","options":[{"label":"Return control"}]}. Only the owner can return control. Stop using the browser until then.',
+    }),
+  ),
   wait: Schema.Boolean.annotate({
     description:
       "true: wait for answers before continuing; false: keep working and receive answers as a steer or a new turn.",
@@ -46,7 +52,7 @@ export const QUESTION_TOOLS = {
       "A blocking question expires after 120 seconds, cancellation or the end of its asking turn. Never answer or retry an expired request. " +
       "Use wait=false for optional clarification while you keep working; answers arrive as a steer into your running turn, or a new turn afterwards. " +
       "Use short option labels, optional descriptions and recommended to mark your recommendation. The user may type their own answer or skip any/all questions. " +
-      "Optional questions survive completed turns and restarts. Side-thread questions follow the thread's interaction route (parent or human).",
+      "Optional questions survive completed turns and restarts. Side-thread questions follow the thread's interaction route except browser_handoff, which goes directly to the owner.",
     args: AskUser,
     mutates: true,
   },
@@ -58,6 +64,29 @@ export const QUESTION_TOOLS = {
     mutates: false,
   },
 } as const;
+
+export function browserHandoffProblem(args: typeof AskUser.Type) {
+  if (!args.browser_handoff) return undefined;
+  const [q] = args.questions;
+
+  if (
+    args.wait ||
+    args.questions.length !== 1 ||
+    q?.id !== "browser" ||
+    q.header !== "Browser" ||
+    q.kind !== "single_choice" ||
+    q.options?.length !== 1 ||
+    q.options[0]?.label !== "Return control" ||
+    q.options[0].description !== undefined ||
+    q.recommended !== undefined
+  )
+    return 'browser_handoff requires wait=false and one single_choice question with id "browser", header "Browser" and only the option "Return control"';
+
+  if (!q.question.trim() || q.question.length > 240 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(q.question))
+    return "Provide a short, single-line browser instruction without private information (up to 240 characters).";
+
+  return undefined;
+}
 
 /** Semantic constraints that JSON Schema cannot express without provider-specific extensions. */
 export function questionsProblem(questions: readonly UserQuestion[]): string | undefined {

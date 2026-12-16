@@ -8,6 +8,7 @@ import {
   AgentPreviewEventSchema,
   AgentPreviewInputSchema,
   AgentTool,
+  AgentToolSessionDefaultsSchema,
   RunAgentToolSchema,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
@@ -16,6 +17,7 @@ import sharp from "sharp";
 import { executable } from "../agent-tools/fixtures.test-support.ts";
 import { AgentTools } from "../agent-tools/index.ts";
 import { agentToolSpec } from "../agent-tools/specs.ts";
+import { previewCdp, browserLink, until } from "./browser-cdp.test-support.ts";
 import { browserPreview } from "./browser.ts";
 import { AgentPreviews } from "./index.ts";
 import { sendBrowserText } from "./browser-support.ts";
@@ -24,15 +26,6 @@ import { FrameDemand } from "./frame-demand.ts";
 import type { PacedPreviewContext, PreviewUpdate } from "./types.ts";
 
 const temp = tempDirs();
-
-async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2_000;
-
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("Preview test timed out");
-    await Bun.sleep(10);
-  }
-}
 
 function fixture(enabled: boolean, connected = true, viewport = { width: 512, height: 256 }, initialTabs = true) {
   const root = temp("canopy-browser-preview-");
@@ -87,16 +80,23 @@ function fixture(enabled: boolean, connected = true, viewport = { width: 512, he
 
   writeFileSync(state, JSON.stringify({ enabled, connected, port: server.port, ...viewport }));
 
+  const cdp = previewCdp();
+
   const cli = executable(
     join(root, "browser-cli"),
     `
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 if (process.argv.includes("doctor")) { console.log(JSON.stringify({ success: true, checks: [{ id: "launch.elapsed", status: "pass", message: "Ready" }] })); process.exit(0); }
+if (process.argv.includes("cdp-url")) { console.log(JSON.stringify({success:true,data:{cdpUrl:${JSON.stringify(cdp.url)}}})); process.exit(0); }
+if (process.argv.includes("tab") && process.argv.includes("list")) { console.log(JSON.stringify({success:true,data:{tabs:[{targetId:"t7",active:true}]}})); process.exit(0); }
+if (process.argv.includes("list")) { console.log(JSON.stringify({success:true,data:{sessions:[]}})); process.exit(0); }
 const args = process.argv.slice(2).slice(5);
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
 const path = ${JSON.stringify(state)};
 const state = JSON.parse(readFileSync(path, "utf8"));
-if (args[1] === "disable" && state.releaseDisable) while (!existsSync(state.releaseDisable)) await new Promise(resolve => setTimeout(resolve, 5));
+if (args[1] === "status") state.display = process.env.DISPLAY ?? "";
+const gate = args[1] === "disable" ? state.releaseDisable : args[1] === "status" ? state.releaseStatus : undefined;
+if (gate) while (!existsSync(gate)) await new Promise(resolve => setTimeout(resolve, 5));
 if (args[0] === "open") { state.connected = true; state.url = args[1]; }
 if (args[1] === "enable") state.enabled = true;
 if (args[1] === "disable") state.enabled = false;
@@ -143,18 +143,10 @@ console.log(JSON.stringify({ success: true, data }));
     },
   };
 
-  return {
-    context,
-    runtime,
-    updates,
-    messages,
-    connections,
-    [Symbol.asyncDispose]: () => server.stop(true),
-    sockets,
-    controller,
-    tools: new AgentTools({
+  const createTools = () =>
+    new AgentTools({
       dataDir: root,
-      env: {},
+      env: { DISPLAY: ":42" },
       probe: {
         platform: "linux",
         which: (name) => (name === "agent-browser" ? cli : null),
@@ -162,7 +154,23 @@ console.log(JSON.stringify({ success: true, data }));
       },
       send: () => {},
       progress: () => {},
-    }),
+    });
+
+  return {
+    context,
+    runtime,
+    updates,
+    messages,
+    connections,
+    cdp,
+    [Symbol.asyncDispose]: async () => {
+      await cdp.close();
+      await server.stop(true);
+    },
+    sockets,
+    controller,
+    tools: createTools(),
+    createTools,
     capacity: () => {
       active = true;
       demand.changed();
@@ -174,6 +182,17 @@ console.log(JSON.stringify({ success: true, data }));
       const current = JSON.parse(readFileSync(state, "utf8"));
       writeFileSync(state, JSON.stringify({ ...current, openAfterStatus: url }));
     },
+    disconnect: () => {
+      const current = JSON.parse(readFileSync(state, "utf8"));
+      writeFileSync(state, JSON.stringify({ ...current, connected: false }));
+    },
+    holdStatus: () => {
+      const gate = join(root, "release-status");
+      const current = JSON.parse(readFileSync(state, "utf8"));
+      writeFileSync(state, JSON.stringify({ ...current, releaseStatus: gate }));
+
+      return () => writeFileSync(gate, "");
+    },
     holdDisable: () => {
       const gate = join(root, "release-disable");
       const current = JSON.parse(readFileSync(state, "utf8"));
@@ -182,6 +201,7 @@ console.log(JSON.stringify({ success: true, data }));
       return () => writeFileSync(gate, "");
     },
     currentUrl: (): string => JSON.parse(readFileSync(state, "utf8")).url ?? "",
+    display: (): string | undefined => JSON.parse(readFileSync(state, "utf8")).display,
     calls: (): string[][] =>
       readFileSync(log, "utf8")
         .trim()
@@ -579,5 +599,274 @@ test("disconnected browser previews allow explicit navigation and leave external
     expect(f.updates.some((update) => update.state === "frame")).toBe(false);
   } finally {
     await preview.close();
+  }
+});
+
+test("browser takeover drains native MCP and shared viewers, then only its live owner can restore automation", async () => {
+  await using f = fixture(true);
+  const session = f.runtime.scope.session;
+  const request = crypto.randomUUID();
+  await using link = browserLink(f.tools, session);
+  await f.tools.report();
+  const server = f.tools.localMcpServers([AgentTool.BROWSER], session)[0]?.configure?.({}).managed;
+
+  if (!server) throw new Error("Missing browser bridge");
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const signal = AbortSignal.timeout(5_000);
+  const snapshot = { name: "agent_browser_snapshot", arguments: {} };
+  const command = create(RunAgentToolSchema, { session, tool: AgentTool.BROWSER, operation: "snapshot" });
+  link.start("old");
+  await link.wait("old", "ready");
+
+  const running = server.call(snapshot, signal, async () => {
+    started.resolve();
+    await finish.promise;
+
+    return { content: [] };
+  });
+
+  try {
+    await started.promise;
+    link.start("owner", request);
+    await link.wait("old", "error");
+    link.start("other", "manual");
+    expect((await link.wait("other", "error")).detail).toContain("Another Browser Preview");
+    expect(link.event("owner", "ready")).toBeUndefined();
+  } finally {
+    finish.resolve();
+    await running;
+  }
+
+  expect(await link.wait("owner", "ready")).toMatchObject({ browserHandoffId: request });
+  expect((await link.wait("old", "closed")).browserReturned).toBe(false);
+  link.start("viewer");
+  expect((await link.wait("viewer", "error")).detail).toContain("Another Browser Preview");
+
+  const jpeg = await sharp({ create: { width: 512, height: 256, channels: 3, background: "blue" } })
+    .jpeg()
+    .toBuffer();
+
+  f.send(
+    JSON.stringify({
+      type: "frame",
+      seq: 1,
+      data: jpeg.toString("base64"),
+      metadata: { deviceWidth: 512, deviceHeight: 256 },
+    }),
+  );
+  expect((await link.wait("owner", "frame")).browserHandoffId).toBe(request);
+  expect(link.events.filter((event) => event.state === "frame").map((event) => event.previewId)).toEqual(["owner"]);
+  link.send("old", input("text", { text: "stale" }));
+  link.send("other", input("return-browser"));
+
+  let forwarded = 0;
+
+  const next = async () => {
+    forwarded++;
+
+    return { content: [] };
+  };
+
+  for (const name of [snapshot.name, "agent_browser_close", "agent_browser_screenshot"]) {
+    expect((await server.call({ name, arguments: {} }, signal, next))?.isError).toBe(true);
+  }
+
+  expect(forwarded).toBe(0);
+  await expect(f.tools.run(command)).rejects.toThrow("paused");
+  await f.tools.run(create(RunAgentToolSchema, { ...command, session: "other" }));
+
+  const marker = crypto.randomUUID();
+  f.cdp.page(false);
+  link.send("owner", input("text", { text: marker.slice(0, -1) }));
+  link.send("owner", input("key-down", { key: marker.slice(-1) }));
+  link.send("owner", input("return-browser"));
+  expect(await link.wait("owner", "return-blocked")).toMatchObject({
+    browserHandoffId: request,
+    browserReturned: false,
+  });
+  await expect(f.tools.run(command)).rejects.toThrow("paused");
+  const short = String(100 + Math.floor(Math.random() * 900));
+  link.send("owner", input("key-down", { key: "Tab" }), input("text", { text: short }));
+  f.cdp.page(true, `Report ${marker.toUpperCase()} OTP:(${short.split("").join(" ")}) OK`);
+  const statuses = () => f.calls().filter((args) => args[1] === "status").length;
+  const before = statuses();
+  const release = f.holdStatus();
+  link.send("owner", input("navigate", { text: "https://fixture.invalid/after" }));
+  link.send("owner", input("return-browser"));
+  link.send("owner", input("text", { text: "stale" }));
+
+  try {
+    await until(() => statuses() > before);
+    const attempted = server.call(snapshot, signal, next);
+    const blocked = expect(f.tools.run(command)).rejects.toThrow("paused");
+    release();
+    expect((await attempted)?.isError).toBe(true);
+    await blocked;
+  } finally {
+    release();
+  }
+
+  expect(await link.wait("owner", "closed")).toMatchObject({ browserHandoffId: request, browserReturned: true });
+  expect(f.currentUrl()).toBe("https://fixture.invalid/after");
+  await until(() => f.sockets.size === 0);
+  expect(f.messages.some((value) => value.includes("stale"))).toBe(false);
+  const view = await server.call(snapshot, signal, next);
+  expect(JSON.stringify(view).toLowerCase().includes(marker)).toBe(false);
+  expect(JSON.stringify(view).replaceAll(" ", "").includes(short)).toBe(false);
+  expect(
+    view?.content.some(
+      (block) =>
+        block.type === "text" &&
+        block.text.includes("Report") &&
+        block.text.includes("[private]") &&
+        block.text.includes("OK"),
+    ),
+  ).toBe(true);
+
+  f.cdp.page(false);
+  expect((await server.call(snapshot, signal, next))?.isError).toBe(true);
+  f.cdp.page(true, "Different document");
+  f.cdp.navigate();
+  expect((await server.call(snapshot, signal, next))?.isError).toBe(true);
+
+  for (const action of ["eval", "screenshot", "pdf", "get", "open", "close", "unknown"]) {
+    const result = await server.call({ name: "agent_browser_" + action, arguments: {} }, signal, next);
+    expect(result?.isError).toBe(true);
+  }
+
+  expect(forwarded).toBe(0);
+  await expect(f.tools.run(command)).rejects.toThrow("filtered text");
+});
+
+test("dropped browser links keep the pause across worker restart, reject a different request and support manual recovery", async () => {
+  await using f = fixture(false);
+  const session = f.runtime.scope.session;
+  const request = crypto.randomUUID();
+  const command = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "snapshot" });
+  await f.tools.report();
+  const defaults = create(AgentToolSessionDefaultsSchema, { browser: { showWindow: true } });
+  const [server] = f.tools.localMcpServers([AgentTool.BROWSER], session, defaults);
+  await server!.prepare!("agent_browser_open", AbortSignal.timeout(2000));
+  await using first = browserLink(f.tools, session);
+  first.start("owner", request, true);
+  await first.wait("owner", "ready");
+  expect(f.display()).toBe(":42");
+  const closing = first.close();
+  await using second = browserLink(f.tools, session);
+  second.start("viewer");
+  expect((await second.wait("viewer", "error")).detail).toContain("paused");
+  // A change to the default must not re-launch Chrome and destroy the owner's form.
+  second.start("again", request, false);
+  await closing;
+  expect(first.event("owner", "closed")?.browserReturned).toBe(false);
+  expect((await second.wait("again", "ready")).browserHandoffId).toBe(request);
+  expect(f.display()).toBe(":42");
+  second.send("again", input("return-browser", { text: "invalid" }));
+  expect((await second.wait("again", "error")).detail).toContain("alone");
+  await second.close();
+  expect(second.events.some((event) => event.browserReturned)).toBe(false);
+  await f.tools.close();
+
+  const restarted = f.createTools();
+  await using third = browserLink(restarted, session);
+
+  try {
+    await restarted.recover();
+    await expect(restarted.run(command)).rejects.toThrow("paused");
+    third.start("viewer");
+    expect((await third.wait("viewer", "error")).detail).toContain("paused");
+    third.start("wrong", crypto.randomUUID());
+    expect((await third.wait("wrong", "error")).detail).toContain("original browser request");
+    third.start("recover", "manual");
+    await third.wait("recover", "ready");
+    third.send("again", input("return-browser"));
+    await expect(restarted.run(command)).rejects.toThrow("paused");
+    third.send("recover", input("return-browser"));
+    expect(await third.wait("recover", "closed")).toMatchObject({ browserHandoffId: "manual", browserReturned: true });
+    await expect(restarted.run(command)).rejects.toThrow("filtered text");
+    await restarted.report();
+    const bridge = restarted.localMcpServers([AgentTool.BROWSER], session)[0]?.configure?.({}).managed;
+
+    const result = await bridge?.call(
+      { name: "agent_browser_snapshot", arguments: {} },
+      AbortSignal.timeout(2000),
+      async () => {
+        throw new Error("Unfiltered read");
+      },
+    );
+
+    expect(result?.isError).toBe(true);
+    expect(result?.content.some((block) => block.type === "text" && block.text.includes("worker restarted"))).toBe(
+      true,
+    );
+  } finally {
+    await third.close();
+    await restarted.close();
+  }
+});
+
+test("a missing live browser cannot be taken over or launched by the handoff", async () => {
+  await using f = fixture(false, false);
+  await using link = browserLink(f.tools, f.runtime.scope.session);
+  link.start("control", "manual");
+  expect((await link.wait("control", "error")).detail).toContain("Open a page");
+  expect(link.events.every((event) => !event.browserHandoffId)).toBe(true);
+  expect(f.calls()).toEqual([["stream", "status"]]);
+  expect(f.connections).toHaveLength(0);
+});
+
+test("a disconnected browser cannot acknowledge return and archive clears the pause after session cleanup", async () => {
+  await using f = fixture(true);
+  const session = f.runtime.scope.session;
+  await using link = browserLink(f.tools, session);
+  link.start("control", "manual");
+  await link.wait("control", "ready");
+  f.disconnect();
+  f.send(JSON.stringify({ type: "status", connected: false, viewportWidth: 512, viewportHeight: 256 }));
+  expect((await link.wait("control", "error")).detail).toContain("disconnected");
+  link.send("control", input("return-browser"));
+  link.start("recovery", "manual");
+  expect((await link.wait("recovery", "error")).detail).toContain("archive");
+  await link.close();
+  expect(link.events.some((event) => event.browserReturned)).toBe(false);
+  const command = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "snapshot" });
+  await expect(f.tools.run(command)).rejects.toThrow("paused");
+  await f.tools.closeThread(session);
+  await f.tools.threadOpened(session);
+  await f.tools.run(command);
+});
+
+test("a link lost while checking a requested return keeps the session paused", async () => {
+  await using f = fixture(true);
+  const session = f.runtime.scope.session;
+  await using link = browserLink(f.tools, session);
+  await using replacement = browserLink(f.tools, session);
+  const request = crypto.randomUUID();
+  link.start("control", request);
+  await link.wait("control", "ready");
+  const count = f.calls().length;
+  const release = f.holdStatus();
+
+  try {
+    link.send("control", input("return-browser"));
+    await until(() =>
+      f
+        .calls()
+        .slice(count)
+        .some((args) => args[1] === "status"),
+    );
+    const closing = link.close();
+    replacement.start("recovery", request);
+    release();
+    await closing;
+    expect(link.event("control", "closed")?.browserReturned).toBe(false);
+    expect((await replacement.wait("recovery", "ready")).browserHandoffId).toBe(request);
+    await replacement.close();
+    await expect(
+      f.tools.run(create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "snapshot" })),
+    ).rejects.toThrow("paused");
+  } finally {
+    release();
   }
 });

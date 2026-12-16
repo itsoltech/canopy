@@ -20,7 +20,7 @@ import {
   THREAD_REWIND_CAPABILITY,
   THREAD_PROVIDER_SWITCH_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import { CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
+import { AgentTool, CommandResultSchema, CommandSchema, type Command, type CommandResult } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore, SteerStore } from "../store/index.ts";
 import { Cause, Effect, Exit } from "effect";
 import { turnNotRunning, type WorkerConnection } from "../worker-link/index.ts";
@@ -390,6 +390,13 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
 
   if (!spec) return;
   const thread = await coreRun(core, (s) => s.thread(spec.threadId));
+
+  if (thread.settings.browserOnly || spec.browserOnly) {
+    spec.localMcpTools = (await core.agentTools.readyTools(workerId)).filter((tool) => tool === AgentTool.BROWSER);
+    spec.agentToolDefaults = (await coreSettings(core, (s) => s.user(thread.owner_user_id))).agentToolDefaults;
+
+    return;
+  }
 
   if (restrictRoomWorkspaceTools(command.kind, spec, thread)) return;
   spec.projectSecretsConfigured = thread.project_secrets_configured ?? false;

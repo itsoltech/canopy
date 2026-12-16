@@ -3,7 +3,9 @@ import { z } from "zod";
 import { Match } from "effect";
 import { jpegFrame } from "./frames.ts";
 import { previewLoginText, retireOrphanedPreview } from "./browser-login-input.ts";
-import { browserSessionQueue } from "../agent-tools/browser-session.ts";
+import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
+import { assertPrivateFieldsClear } from "../agent-tools/browser-private-fields.ts";
+import { browserCommand, browserSessionQueue } from "../agent-tools/browser-session.ts";
 import { serializeAgentTool } from "../agent-tools/queue.ts";
 import { BROWSER_MAX_FPS, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
 import type { JsonValue } from "./runtime.ts";
@@ -23,10 +25,13 @@ import {
   mouseButton,
   previewText,
   statusMessage,
+  streamStatus,
   sendBrowserText,
   tabsMessage,
   urlMessage,
 } from "./browser-support.ts";
+
+export class PrivateReturnBlocked extends Error {}
 
 class BrowserPreview implements PreviewBackend {
   readonly #context: PacedPreviewContext;
@@ -44,7 +49,10 @@ class BrowserPreview implements PreviewBackend {
   #metadata: PreviewUpdate = { mode: "stream" };
   readonly #abort = () => void this.close().catch(() => undefined);
 
-  constructor(context: PacedPreviewContext) {
+  constructor(
+    context: PacedPreviewContext,
+    private readonly handoff?: BrowserHandoff,
+  ) {
     this.#context = context;
   }
 
@@ -55,7 +63,7 @@ class BrowserPreview implements PreviewBackend {
     context.signal.throwIfAborted();
     context.emit({ state: "connecting", mode: "stream" });
     await retireOrphanedPreview(context.runtime, context.signal);
-    this.#lease = await acquireBrowserStream(context.runtime);
+    this.#lease = await acquireBrowserStream(context.runtime, this.handoff);
 
     if (this.#closed || context.signal.aborted) {
       await releaseBrowserStream(context.runtime, this.#lease);
@@ -86,9 +94,12 @@ class BrowserPreview implements PreviewBackend {
 
   #connect(socket: WebSocket): Promise<void> {
     return new Promise((resolve, reject) => {
+      // For a takeover the first status must confirm a live browser within the connection deadline.
+      const readyEvent = this.handoff ? "message" : "open";
+
       const finish = (error?: Error) => {
         clearTimeout(timeout);
-        socket.removeEventListener("open", opened);
+        socket.removeEventListener(readyEvent, opened);
         socket.removeEventListener("error", failed);
         socket.removeEventListener("close", failed);
         this.#context.signal.removeEventListener("abort", aborted);
@@ -101,7 +112,7 @@ class BrowserPreview implements PreviewBackend {
       const failed = () => finish(new Error("Could not connect to the browser stream"));
       const aborted = () => finish(new Error("Browser preview stopped"));
       const timeout = setTimeout(() => finish(new Error("Browser stream connection timed out")), 8_000);
-      socket.addEventListener("open", opened, { once: true });
+      socket.addEventListener(readyEvent, opened, { once: true });
       socket.addEventListener("error", failed, { once: true });
       socket.addEventListener("close", failed, { once: true });
       this.#context.signal.addEventListener("abort", aborted, { once: true });
@@ -116,6 +127,9 @@ class BrowserPreview implements PreviewBackend {
     if (Buffer.byteLength(text) > MAX_STREAM_MESSAGE) throw new Error("Browser stream message exceeds its limit");
     const parsed = JSON.parse(text);
     const header = messageType.parse(parsed);
+
+    if (this.handoff && !this.handoff.acquired && header.type !== "status")
+      throw new Error("The browser stream did not confirm a live session.");
 
     switch (header.type) {
       case "frame": {
@@ -138,6 +152,12 @@ class BrowserPreview implements PreviewBackend {
 
         if (status.connected && status.engine && status.engine !== "chrome")
           throw new Error("Live browser preview requires a Chrome session");
+
+        if (this.handoff) {
+          if (!status.connected) throw new Error("The browser disconnected. Reopen Browser Preview.");
+          this.handoff.acquire();
+          this.#metadata.browserHandoffId = this.handoff.id;
+        }
 
         if (!status.connected) {
           this.#tabRevision++;
@@ -227,6 +247,8 @@ class BrowserPreview implements PreviewBackend {
     for (const input of inputs) {
       this.#context.signal.throwIfAborted();
 
+      this.handoff?.observe(input);
+
       if (input.kind !== "release") this.#owners.add(owner);
 
       switch (input.kind) {
@@ -250,6 +272,29 @@ class BrowserPreview implements PreviewBackend {
           if (!input.login) throw new Error("Choose a project login field");
           await previewLoginText(input.login, this.#context.runtime, this.#context.signal);
           break;
+
+        case "return-browser": {
+          if (!this.handoff?.acquired) throw new Error("Take control before returning the browser.");
+          await this.release(owner);
+          await this.handoff.returnControl(async () => {
+            const status = streamStatus.parse(await this.#context.runtime.command(["stream", "status"]));
+
+            const { runtime, signal } = this.#context;
+            const command = browserCommand(runtime.executable, runtime.env, runtime.scope.session);
+
+            if (!status.connected || !status.enabled || status.port !== this.#lease?.port) return false;
+
+            try {
+              const { document } = await assertPrivateFieldsClear(command, signal);
+
+              return this.#socket?.readyState === WebSocket.OPEN && document;
+            } catch {
+              throw new PrivateReturnBlocked("Finish or clear private forms in every tab, then return control again.");
+            }
+          });
+
+          return;
+        }
 
         case "release":
           await this.release(owner);
@@ -420,4 +465,5 @@ class BrowserPreview implements PreviewBackend {
   }
 }
 
-export const browserPreview = (context: PacedPreviewContext): PreviewBackend => new BrowserPreview(context);
+export const browserPreview = (context: PacedPreviewContext, handoff?: BrowserHandoff): PreviewBackend =>
+  new BrowserPreview(context, handoff);

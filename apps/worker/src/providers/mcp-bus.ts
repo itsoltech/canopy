@@ -56,6 +56,7 @@ export interface PlatformMcpOptions extends McpMediaOptions {
   threadId: string;
   depth: number;
   agentBus?: false | readonly AgentBusToolName[];
+  restrictedTools?: readonly ToolJsonSpec[];
   enableMemory?: boolean;
   enableAdvisor?: boolean;
   toolsListed?: McpToolsListed;
@@ -81,18 +82,19 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
   const token = crypto.randomUUID();
   const pending = new Map<string | number, AbortController>();
 
-  const tools = () => [
-    ...(options.agentBus === false ? [] : agentBusToolSpecs(options.agentBus ?? agentBusToolsFor(options.depth))),
-    ...threadMemoryTools(options.enableMemory),
-    ...(options.enableAdvisor ? [advisorTool] : []),
-    ...(options.connectorTools ?? []).map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: decodeJsonObject(JSON.parse(t.inputSchemaJson)),
-    })),
-    ...(options.viewImage ? [viewImageSpec()] : []),
-    ...registeredMedia(options),
-  ];
+  const tools = () =>
+    options.restrictedTools ?? [
+      ...(options.agentBus === false ? [] : agentBusToolSpecs(options.agentBus ?? agentBusToolsFor(options.depth))),
+      ...threadMemoryTools(options.enableMemory),
+      ...(options.enableAdvisor ? [advisorTool] : []),
+      ...(options.connectorTools ?? []).map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: decodeJsonObject(JSON.parse(t.inputSchemaJson)),
+      })),
+      ...(options.viewImage ? [viewImageSpec()] : []),
+      ...registeredMedia(options),
+    ];
 
   const server = Bun.serve({
     hostname: "127.0.0.1",

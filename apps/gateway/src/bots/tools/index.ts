@@ -1,3 +1,8 @@
+import { batchTools } from "./connector-batch.ts";
+import { reviewRequests } from "./pending-requests.ts";
+import { vaultTools } from "./vault.ts";
+import { receiptTools } from "./receipts.ts";
+import { connectorTools } from "./connectors.ts";
 import { projectTools } from "./projects.ts";
 import { workerTools } from "./workers.ts";
 import { providerTools } from "./providers.ts";
@@ -47,6 +52,11 @@ export const areaTools = [
   ...scheduleTools,
   ...settingsTools,
   createBotTool,
+  ...connectorTools,
+  ...batchTools,
+  ...vaultTools,
+  ...receiptTools,
+  reviewRequests,
   createBotGroup,
   reactToMessage,
   ...skills.tools,

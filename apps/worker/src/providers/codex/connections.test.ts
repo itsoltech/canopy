@@ -201,29 +201,61 @@ function fixture() {
   return { profile, spec, ask, first, second, device, home, markSecret };
 }
 
-test.skipIf(!codex)(
-  "Codex continues a browser login thread with the same native history before and after restart",
-  async () => {
-    const { profile, spec, ask, first, second } = fixture();
-    const native = profile("native");
+for (const mode of ["native", "proxy"]) {
+  test.skipIf(!codex)(
+    `Codex preserves earlier decisions across two browser logins and restart (${mode})`,
+    async () => {
+      const { profile, spec, ask, first, second, home } = fixture();
+      const connection = mode === "native" ? profile("native") : profile("proxy", first.url);
 
-    try {
-      const session = await ask(native, spec, "FIXTURE_BROWSER_LOGIN", {
-        browserLoginFollowUp: "FIXTURE_WARM_FOLLOW_UP",
-        unload: true,
-      });
+      try {
+        const before = await ask(connection, spec, "FIXTURE_TRIP_DRAFT");
 
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+        const session = await ask(connection, before, "FIXTURE_BROWSER_LOGIN", {
+          browserLoginFollowUp: "FIXTURE_WARM_FOLLOW_UP",
+          unload: true,
+        });
 
-      await ask(native, session, "FIXTURE_COLD_FOLLOW_UP");
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
-      expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_WARM_FOLLOW_UP");
-    } finally {
-      await Promise.all([first.stop(), second.stop()]);
-    }
-  },
-  60_000,
-);
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+
+        const after = await ask(connection, session, "FIXTURE_CANCEL_TRIP");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_BROWSER_LOGIN");
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_WARM_FOLLOW_UP");
+
+        const invoice = await ask(connection, after, "FIXTURE_INVOICE_LOGIN", {
+          browserLoginFollowUp: "FIXTURE_CHECK_INVOICE",
+          unload: true,
+        });
+
+        expect(first.requests.at(-1)).toContain("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+
+        await ask(connection, invoice, "FIXTURE_RETURN_TO_TRIP", { unload: true });
+        const history = first.requests.at(-1)!;
+        const draft = history.indexOf("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        const cancelled = history.indexOf("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+        expect(draft).toBeGreaterThanOrEqual(0);
+        expect(cancelled).toBeGreaterThan(draft);
+        expect(history.indexOf("FIXTURE_ANSWER FIXTURE_INVOICE_LOGIN")).toBeGreaterThan(cancelled);
+        expect(history).toContain("FIXTURE_ANSWER FIXTURE_CHECK_INVOICE");
+
+        // Check the original native session on disk independently of the ID passed to startTurn.
+        const files = new Bun.Glob(`**/rollout-*-${before.providerThreadId}.jsonl`);
+        const paths = Array.from(files.scanSync({ cwd: home, absolute: true }));
+        expect(paths).toHaveLength(1);
+        const transcript = await Bun.file(paths[0]!).text();
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_TRIP_DRAFT");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_CANCEL_TRIP");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_CHECK_INVOICE");
+        expect(transcript).toContain("FIXTURE_ANSWER FIXTURE_RETURN_TO_TRIP");
+      } finally {
+        await Promise.all([first.stop(), second.stop()]);
+      }
+    },
+    60_000,
+  );
+}
 
 test.skipIf(!codex)(
   "Codex continues a file-marked session when native subagents rule out the secret relay",

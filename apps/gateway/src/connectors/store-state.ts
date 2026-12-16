@@ -1,27 +1,53 @@
+import { resumeConnectorSetup } from "../bots/connector-continuation.ts";
 import { jsonRows } from "../sql-values.ts";
 import { databaseNow } from "../store/storage-sql.ts";
 import { fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { connectors, ConnectorToolSchema, type ConnectorTool } from "@canopy/contracts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { type AccountRow, type ExecutionSource } from "./records.ts";
+import { guardsWrites } from "./batch-tools.ts";
+import { digest, fail, type Credentials, type AccountRow, type ExecutionSource } from "./records.ts";
 import type { ConnectorBase } from "./accounts.ts";
 import { connectorTransaction } from "../config-sync/connector-records.ts";
 import { removeConnector } from "../config-sync/connector-apply.ts";
 import { connectorOAuthState } from "./store-oauth-state.ts";
 
+/** Keep the original principal bound even if saving the OAuth form clears the old credentials. */
+function oauthSetupKey(id: string, value: Credentials) {
+  const identity = value.oauthSubject ?? value.accountIdentity;
+
+  return identity ? `oauth:${digest(`${id}:${identity}`)}` : "oauth";
+}
+
 /** Tools, OAuth apps and state, disconnecting and the execution log. */
 export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, key: Buffer) {
   const { editable, owned, credentials, view, audit } = base;
+  const catalog = (row: AccountRow) => row.tools.map((t) => fromJson(ConnectorToolSchema, t));
 
   return {
     ...connectorOAuthState(sql, base),
-    tools: (row: AccountRow): ConnectorTool[] => row.tools.map((t) => fromJson(ConnectorToolSchema, t)),
+    connectorSetupKey: (row: AccountRow) =>
+      row.auth_kind === "oauth" ? oauthSetupKey(row.id, base.unseal(row)) : "headers",
+    resumeOAuthSetup: (row: AccountRow, value: Credentials) =>
+      resumeConnectorSetup(sql, row, oauthSetupKey(row.id, value)),
+    tools: catalog,
     saveTools: (row: AccountRow, tools: ConnectorTool[]) =>
       connectorTransaction(
         sql,
         key,
-        sql`UPDATE connector_accounts SET tools=${JSON.stringify(tools.map((t) => toJson(ConnectorToolSchema, t)))},status='connected',error=NULL,updated_at=${databaseNow(sql)} WHERE id=${row.id} AND owner_user_id=${row.owner_user_id} AND revision=${BigInt(row.revision)}`,
+        Effect.gen(function* () {
+          // A transiently incomplete listing must not turn a guarded service back into a raw writer.
+          if (row.connector_type === "custom" && !guardsWrites(tools)) {
+            const current = yield* owned(row.owner_user_id, row.id, true);
+
+            if (guardsWrites(catalog(current))) return yield* fail("Connector stopped advertising its batch tools.");
+          }
+
+          const saved =
+            yield* sql`UPDATE connector_accounts SET tools=${JSON.stringify(tools.map((t) => toJson(ConnectorToolSchema, t)))},status='connected',error=NULL,updated_at=${databaseNow(sql)} WHERE id=${row.id} AND owner_user_id=${row.owner_user_id} AND revision=${BigInt(row.revision)} RETURNING id`;
+
+          if (saved.length && row.auth_kind === "headers") yield* resumeConnectorSetup(sql, row, "test");
+        }),
       ),
     status: (row: AccountRow, status: string, error?: connectors.ConnectorError) =>
       sql`UPDATE connector_accounts SET status=${status},error=${error ? JSON.stringify(toJson(connectors.ConnectorErrorSchema, error)) : null} WHERE id=${row.id} AND revision=${BigInt(row.revision)}`,
@@ -82,9 +108,10 @@ export function connectorState(sql: SqlClient.SqlClient, base: ConnectorBase, ke
     execution: (id: string) =>
       sql<{
         fingerprint: string;
+        tool: string;
         status: string;
         result: JsonValue | null;
-      }>`SELECT fingerprint,status,result FROM connector_executions WHERE id=${id}`.pipe(
+      }>`SELECT fingerprint,tool,status,result FROM connector_executions WHERE id=${id}`.pipe(
         Effect.map(jsonRows(sql, "result")),
         Effect.map((r) => r[0]),
       ),

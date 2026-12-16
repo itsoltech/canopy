@@ -35,6 +35,8 @@ export async function coreGoalToHarness(
   resetForProviderSwitch = false,
   controlId?: string,
 ): Promise<void> {
+  if (thread.settings.browserOnly) throw new InvalidError("Browser-only sessions cannot run goals.");
+
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
 
   if (!supportsNativeGoals(providerOf(thread.provider)))
@@ -201,6 +203,8 @@ async function setThreadGoal(this: GatewayCore, request: ui.SetGoalRequest): Pro
   if (thread.transfer_pending_id) throw new InvalidError(TRANSFER_BUSY);
 
   if (thread.runtime !== "worker" || !thread.worker_id) throw new InvalidError("goals need a worker thread");
+
+  if (thread.settings.browserOnly) throw new InvalidError("Browser-only sessions cannot run goals.");
 
   if (threadSandbox(thread)) throw new InvalidError(SANDBOX_GOAL_UNAVAILABLE);
 

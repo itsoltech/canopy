@@ -10,6 +10,7 @@ export interface GuardedLogin {
   websites: readonly string[];
   /** A one-time code stops mattering once it expires. */
   expiresAt?: number;
+  vault?: boolean;
 }
 
 export interface BlockedRequest {
@@ -27,8 +28,11 @@ const detached = z.object({ sessionId: z.string() });
 
 const paused = z.object({
   requestId: z.string(),
+  resourceType: z.string().optional(),
+  redirectedRequestId: z.string().optional(),
   request: z.object({
     url: z.string(),
+    method: z.string().optional(),
     headers: z.record(z.string(), z.string()).optional(),
     postData: z.string().optional(),
     postDataEntries: z.array(z.object({ bytes: z.string().optional() })).optional(),
@@ -88,6 +92,8 @@ export class BrowserLeakGuard {
   readonly #logins: GuardedLogin[] = [];
   readonly #blocked: BlockedRequest[] = [];
   #connection: Promise<Connection | undefined> | undefined;
+  #active: Connection | undefined;
+  #profileReview = false;
   #closed = false;
   #reconnecting = false;
 
@@ -121,6 +127,25 @@ export class BrowserLeakGuard {
     return false;
   }
 
+  /** A disconnect, even followed by a successful reconnect, makes a vault submission uncertain. */
+  coverage(target: string) {
+    const connection = this.#active;
+    const original = connection?.targets.get(target);
+
+    return () =>
+      !this.#closed && !!original && connection === this.#active && connection?.targets.get(target) === original;
+  }
+
+  /** A profile is a draft. While unattended even same-origin POSTs are forbidden.
+   * Keep the hold across a guard reconnect and never queue a request to replay later. */
+  holdForReview() {
+    this.#profileReview = true;
+
+    return () => {
+      this.#profileReview = false;
+    };
+  }
+
   /** Blocked requests not yet reported to the agent. */
   takeBlocked(): BlockedRequest[] {
     return this.#blocked.splice(0);
@@ -140,6 +165,7 @@ export class BrowserLeakGuard {
     const known = this.#logins.find(
       (entry) =>
         entry.name === login.name &&
+        entry.vault === login.vault &&
         entry.websites.join("\n") === login.websites.join("\n") &&
         login.values.every((value) => entry.values.includes(value)),
     );
@@ -177,6 +203,8 @@ export class BrowserLeakGuard {
     const current = this.#connection;
 
     void cdp.closed.then(() => {
+      if (this.#active === connection) this.#active = undefined;
+
       if (this.#connection !== current) return;
       this.#connection = undefined;
       void this.#reconnect();
@@ -187,6 +215,14 @@ export class BrowserLeakGuard {
       waitForDebuggerOnStart: true,
       flatten: true,
     });
+
+    if (this.#connection !== current || this.#closed) {
+      cdp.close();
+
+      return;
+    }
+
+    this.#active = connection;
 
     return connection;
   }
@@ -238,11 +274,11 @@ export class BrowserLeakGuard {
     const event = paused.safeParse(params);
 
     if (!event.success) return;
-    const leak = this.#leak(event.data.request);
+    const leak = this.#profileReview ? undefined : this.#leak(event.data);
     const { requestId } = event.data;
 
     await (
-      leak
+      this.#profileReview || leak
         ? connection.cdp.sendTo(sessionId, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
         : connection.cdp.sendTo(sessionId, "Fetch.continueRequest", { requestId })
     ).catch(() => undefined);
@@ -275,7 +311,7 @@ export class BrowserLeakGuard {
     }
   }
 
-  #leak(request: z.infer<typeof paused>["request"]): BlockedRequest | undefined {
+  #leak({ request, resourceType, redirectedRequestId }: z.infer<typeof paused>): BlockedRequest | undefined {
     const url = URL.parse(request.url);
 
     if (!url || !NETWORK.has(url.protocol)) return;
@@ -283,6 +319,16 @@ export class BrowserLeakGuard {
     const outside = this.#live().filter((login) => !loginAllowsOrigin(login.websites, origin));
 
     if (!outside.length) return;
+    // A redirect can replay a form POST without CDP including its body in the next event.
+    const vault = outside.find((login) => login.vault);
+
+    if (
+      vault &&
+      (!resourceType || resourceType === "Document" || redirectedRequestId) &&
+      request.method !== "GET" &&
+      request.method !== "HEAD"
+    )
+      return { login: vault.name, origin };
 
     const body = (request.postDataEntries ?? []).map((entry) =>
       entry.bytes ? Buffer.from(entry.bytes, "base64").toString("utf8") : "",

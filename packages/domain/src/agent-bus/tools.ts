@@ -1,5 +1,5 @@
 import { Result, Schema } from "effect";
-import { QUESTION_TOOLS, questionsProblem } from "./questions.ts";
+import { browserHandoffProblem, QUESTION_TOOLS, questionsProblem } from "./questions.ts";
 import { BACKGROUND_TASK_TOOLS } from "./background-tasks.ts";
 import { PR_CHECK_TOOLS } from "./pr-checks.ts";
 import { TASK_TOOLS } from "./tasks.ts";
@@ -439,7 +439,7 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
       call.args.message_cursor !== undefined &&
       (call.args.after_seq !== undefined || call.args.limit !== undefined || call.args.view !== undefined) &&
       "Omit view, limit and after_seq when using message_cursor.") ||
-    (call.tool === "ask_user" && questionsProblem(call.args.questions)) ||
+    (call.tool === "ask_user" && (browserHandoffProblem(call.args) || questionsProblem(call.args.questions))) ||
     (call.tool === "request_secret" && requestSecretProblem(call.args)) ||
     (call.tool === "render_visual" && renderVisualProblem(call.args)) ||
     (call.tool === "render_html" && renderHtmlProblem(call.args));

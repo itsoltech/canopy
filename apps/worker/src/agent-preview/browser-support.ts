@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
+import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
 import type { AgentPreviewInput } from "@canopy/contracts";
 import type { JsonValue, PreviewRuntime } from "./runtime.ts";
 import { MAX_IMAGE_BYTES } from "./types.ts";
@@ -123,6 +124,7 @@ interface HeldInput {
 export interface BrowserLease {
   readonly port: number;
   readonly owned: boolean;
+  readonly exclusive: boolean;
   readonly held: Map<string, HeldInput>;
   users: number;
 }
@@ -148,17 +150,25 @@ async function changeSession<T>(session: string, run: () => Promise<T>): Promise
   }
 }
 
-export function acquireBrowserStream(runtime: PreviewRuntime): Promise<BrowserLease> {
+export function acquireBrowserStream(runtime: PreviewRuntime, handoff?: BrowserHandoff): Promise<BrowserLease> {
   return changeSession(runtime.scope.session, async () => {
     const existing = leases.get(runtime.scope.session);
 
     if (existing) {
+      if (handoff || existing.exclusive) throw new Error("A browser takeover requires a separate stream.");
       existing.users++;
 
       return existing;
     }
 
     let status = streamStatus.parse(await runtime.command(["stream", "status"]));
+
+    if (handoff && !status.connected)
+      throw new Error(
+        handoff.recovering
+          ? "The paused browser is gone. To start a new session, archive the thread, wait for cleanup and unarchive it."
+          : "Open a page in the thread browser before taking control.",
+      );
     let owned = false;
 
     if (!status.enabled) {
@@ -167,7 +177,7 @@ export function acquireBrowserStream(runtime: PreviewRuntime): Promise<BrowserLe
     }
 
     if (!status.port) throw new Error("Browser stream did not report its port");
-    const lease: BrowserLease = { port: status.port, owned, held: new Map(), users: 1 };
+    const lease: BrowserLease = { port: status.port, owned, exclusive: Boolean(handoff), held: new Map(), users: 1 };
     leases.set(runtime.scope.session, lease);
 
     return lease;

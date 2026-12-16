@@ -1,8 +1,16 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-16, kod źródłowy). W izolowanej przeglądarce bot może użyć
+[loginu i profilu z sejfu](secrets.md#sejf-osobisty-botów), a w bezpiecznych
+warunkach także odzyskać logowanie. Właściciel sprawdza i wysyła formularz adresowy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Agent Browser preferuje zainstalowany Chrome.
 Domyślnie działa w tle. Właściciel może [włączyć okno Chrome](#domyślne-ustawienia-sesji)
 na pulpicie workera. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-15, kod źródłowy). Bot może [zlecić pracę na wskazanym komputerze](#zlecenie-bota-na-wskazanym-komputerze)
+i odebrać raport w tej samej rozmowie. Dostępność w wydaniach podają GitHub Releases.
 
 Status (2026-12-14, kod źródłowy). Agent Browser, Agent Desktop i Agent Device
 zainstalowane przez Canopy mają [aktualizacje w Agent CLIs](#aktualizacje-narzędzi)
@@ -363,6 +371,84 @@ rozstrzyga oczekujące zgody automatyzacji tej tury, nadal sprawdzając aktualny
 grant, właściciela i żywe łącze. `FULL_AUTO` również zwalnia taką zgodę przez
 bridge po ponownym sprawdzeniu trybu i grantu. Nie rozstrzyga pytań ani formularzy.
 Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#modele-effort-i-steer).
+
+## Zlecenie bota na wskazanym komputerze
+
+Po poleceniu „Sprawdź aplikację na moim Macu” bot może sam wybrać workera
+i założyć wątek, nawet jeśli sesja bota działa na innym workerze.
+
+1. W turze z uprawnieniami właściciela, przy włączonych modułach Bots i Threads,
+   `list_workers` pokazuje w `agent_tools` osobne stany `desktop`, `browser` i `device`.
+   Bot identyfikuje komputer po nazwie i systemie. Przy kilku pasujących komputerach
+   powinien doprecyzować wybór.
+2. Bot dopasowuje `id` workera do `workerId` workspace’u z `list_projects`.
+   Gdy zadanie nie wymaga plików projektu, może użyć workspace’u **No project**
+   na tym samym workerze, o ile ma do niego dostęp.
+3. Do [`start_thread`](bots.md#wątki) bot przekazuje razem `worker_id`
+   i `required_agent_tool` (np. `desktop`), a także projekt, workspace,
+   dostępną tam instancję dostawcy i polecenie sprawdzenia aplikacji.
+   Gateway sprawdza miejsce i dostęp przed ewentualną zgodą i ponownie przy
+   wykonaniu. Odrzuca inne położenie workspace’u i połączenie z `pool_id`.
+   Gdy brakuje dostępu, bot powinien podać przyczynę i zachować wybór komputera.
+4. Po uruchomieniu obowiązują zwykłe granty workera i uprawnienia tury wątku.
+   Bot dostaje potwierdzenie przyjęcia, a po zakończeniu pracy osobny raport.
+   Dopiero na jego podstawie może opisać wynik użytkownikowi.
+
+Dla `required_agent_tool="browser"` bot wybiera bezpośrednio połączonego
+workera z obsługą `browser_only_v3`, instancję Codexa i konkretny model.
+Prywatną kartę przejęcia może wystawić tylko [taka delegacja](bots.md#przejęcie-przeglądarki-wątku).
+
+Po przyznaniu dostępu do loginu bot odczytuje `list_vault_grants` i podaje
+`vault_grant_id` przy `start_thread`. Pierwszy krok to otwarcie strony logowania
+HTTPS w świeżej przeglądarce. Po sprawdzeniu strony `agent_browser_vault_sign_in`
+obsługuje jednoznaczny formularz POST w tej samej witrynie (schemat, host i port).
+Worker maskuje oba pola i ogranicza późniejsze akcje jak po zwrocie sterowania.
+W razie niepewnego wyniku, CAPTCHA lub dodatkowego uwierzytelnienia sterowanie
+przejmuje właściciel. Bot nie ponawia logowania w ciemno.
+
+Przy następnym poleceniu bot wysyła wiadomość do `browser_thread_id` i zaczyna
+od sprawdzenia aktualnej strony. Wskazanie wątku nie gwarantuje ważności sesji
+witryny. Ponowne użycie zależy od działającej przeglądarki, ważnej sesji i zgody.
+Jeżeli Canopy wskaże możliwość odzyskania logowania po utracie przeglądarki,
+restarcie workera lub powrocie do pierwotnego formularza, agent może raz wywołać
+`agent_browser_vault_restore` z tym samym identyfikatorem dostępu i pierwotnym
+adresem HTTPS bez parametrów ani fragmentu. Worker sprawdza zapisany skrót
+powiązania, otwiera czystą przeglądarkę i ponownie stosuje kontrole logowania.
+Agent sprawdza nowy stan bez powtarzania wcześniejszych czynności. Przy niepewnym
+wyniku lub braku takiej możliwości prosi właściciela o przejęcie przeglądarki.
+
+Dla samego profilu dostawy (`shipping`) lub danych do faktury (`billing`) bot
+podaje identyfikator dostępu jako `vault_grant_id` i otwiera formularz w świeżej
+przeglądarce. Jeżeli zadanie właściciela wymaga również logowania, bot podaje
+dodatkowy `vault_profile_id` dla tej samej witryny i workera. Agent może wtedy
+przejść do formularza również w chronionej sesji po zalogowaniu.
+
+`agent_browser_vault_fill` przyjmuje wyłącznie identyfikator dostępu `profile`.
+Worker wpisuje udostępnione wartości w puste, widoczne pola jednego natywnego
+formularza HTTPS z metodą POST i celem w tej samej witrynie. Rozpoznaje pola po
+`autocomplete` z oznaczeniem `shipping` lub `billing`, np. `shipping address-line1`
+i `billing organization`. Identyfikator podatkowy wymaga nazwy `tax_id` i
+jednoznacznego rodzaju formularza. Mieszane sekcje, niejednoznaczne pola,
+dane kart i płatności wykluczają automatyczne wypełnienie.
+
+Worker maskuje wartości i nie wysyła formularza. Agent od razu prosi właściciela
+o przejęcie przeglądarki, sprawdzenie danych i wysłanie lub wyczyszczenie formularza.
+Do czasu interakcji właściciela worker wstrzymuje skrypty strony i blokuje
+przechwytywane żądania sieciowe. Odczyty i akcje agenta wymagają jawnego zwrotu
+sterowania. Oczekującego formularza nie można ominąć przez odzyskanie logowania.
+Zwrot sterowania nie potwierdza zamówienia ani płatności.
+Po zwrocie agent może [kontynuować pracę w tej samej witrynie](#przejęcie-przeglądarki-przez-właściciela).
+Dostęp do pozostałych narzędzi w zwykłych wątkach projektowych zależy od ich uprawnień.
+
+`ready` oznacza gotowe narzędzie z grantem. Dla Device stan `discovery`
+pozwala wyszukać i zarezerwować cel. Przydział wątku wskazuje komputer,
+a wybór urządzenia nadal podlega [zasadom rezerwacji](#urządzenia-innego-workera).
+`disabled` oznacza wyłączony dostęp, `offline` brak połączenia, a `needs_setup`
+brak gotowości. `no_workspace` i `read_only` wskazują odpowiednio brak
+dostępnego workspace’u i ograniczenie uprawnień wątków bota.
+Wynik pomija ścieżki narzędzi, logi, szczegóły diagnostyczne i listę urządzeń.
+Tura bez uprawnień właściciela nie dostaje pola `agent_tools` i nie może
+użyć tej pary argumentów do sprawdzania dostępu.
 
 ## Locked use na macOS
 
@@ -873,6 +959,55 @@ Samo otwarcie Browser Preview nie uruchamia przeglądarki ani nie nawiguje.
 Bez działającej przeglądarki sesji podgląd czeka na agenta; użytkownik może ją
 uruchomić jawną nawigacją przez pole adresu interaktywnego panelu. Ta nawigacja
 oraz jednorazowe `RunAgentTool.open` korzystają z trybu sesji wątku.
+
+### Przejęcie przeglądarki przez właściciela
+
+Status (2026-12-15, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
+wyłączne sterowanie działającą przeglądarką wątku, sprawdzanie pól przed zwrotem i ograniczone działania po zwrocie. Przejęcie i ponowne otwarcie
+podglądu korzystają z trybu aktywnej sesji. Zmiana **Show Chrome window**
+w trakcie wypełniania formularza dotyczy kolejnych sesji. Przy włączonym oknie
+osoba przy komputerze workera nadal może widzieć stronę.
+Dostępność w wydaniach podają GitHub Releases.
+
+Gdy właściciel otwiera prośbę o przejęcie lub przejmuje sterowanie ręcznie,
+worker zamyka dotychczasowe podglądy tej sesji i czeka na zakończenie wejścia
+oraz poleceń agenta. Trwający dialog JavaScript może wymagać wcześniejszego
+zamknięcia przez agenta. Worker sprawdza połączenie z Chrome i zapisuje lokalnie
+znacznik pauzy z identyfikatorem prośby lub `manual`. Dopiero wtedy podgląd
+potwierdza przejęcie przez `browser_handoff_id`. Inne podglądy nie dostają klatek.
+Worker odrzuca odczyty i akcje Browser MCP oraz jednorazowe polecenia Browser,
+również podczas zwracania sterowania. Pozostałe wątki działają niezależnie.
+
+Przed **Return control** zakończ albo wyczyść formularze. Worker sprawdza
+pola we wszystkich kartach i ramkach. Jeżeli nie może potwierdzić, że pola
+prywatne są puste, zachowujesz sterowanie. Popraw formularz lub zamknij
+odpowiednią kartę i ponów próbę. Zwrot sterowania nie potwierdza płatności.
+
+Po zwrocie `agent_browser_snapshot` udostępnia [filtrowany tekst i widoczne kontrolki](secrets.md#wpisanie-przez-właściciela-w-preview).
+W głównym dokumencie tej samej karty agent może kliknąć przycisk lub odnośnik,
+wypełnić puste zwykłe pole, zmienić zaznaczenie albo wybrać opcję według etykiety.
+Każdy krok wymaga nowego odczytu strony. Adresy docelowe linków i formularzy
+muszą zachować protokół, host i port strony oddanej przez właściciela.
+Po zmianie witryny, otwarciu nowej karty lub niepewnym wyniku agent powinien
+poprosić o sprawdzenie strony i ponowny zwrot. Nie powinien powtarzać operacji.
+Jednorazowe komendy Browser pozostają zablokowane. Ograniczenia znikają dopiero po
+potwierdzonym zamknięciu sesji przy archiwizacji. Używaj tylko zaufanego workera.
+W zwykłym wątku uprawnienia do powłoki i innych narzędzi pozostają odrębne.
+
+1. Po zamknięciu podglądu, zerwaniu połączenia lub restarcie workera pauza
+   pozostaje. Otwórz ponownie tę samą prośbę albo przejmij sterowanie ręcznie
+   w Browser Preview wątku. Tylko aktywny podgląd może wysłać samodzielne
+   `return-browser`. Worker sprawdza połączenie po wykonaniu wcześniejszych
+   poleceń i potwierdza zwrot zdarzeniem `closed` z `browser_returned=true`.
+   Ręczny zwrot nie odpowiada na prośbę.
+2. Jeśli Chrome już nie działa, również po zamknięciu osieroconej sesji
+   zawierającej login projektu, worker pozostawia pauzę. Aby zacząć od nowa,
+   zarchiwizuj wątek przez **Archive thread**, poczekaj na zakończenie
+   sprzątania na połączonym workerze i wybierz **Unarchive**. Dopiero po
+   potwierdzeniu zamknięcia poprzedniej sesji worker usuwa znacznik. Otwórz
+   stronę ponownie w nowej sesji. Archiwizacja nie odzyskuje zawartości kart.
+
+### Pozostałe zasady sterowania w Preview
 
 Desktop Preview traktuje nieprawidłową geometrię z `list-windows`, w tym zerową
 szerokość lub wysokość, jako brak współrzędnych danego okna. Zrzuty nadal są

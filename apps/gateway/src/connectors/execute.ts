@@ -1,6 +1,8 @@
+import { ordinaryTools, reservedRemote } from "./batch-tools.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ConnectorTool } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { runDatabase } from "../database-runner.ts";
 import { requireOwnerBotTurn } from "../messengers/owner-turn.ts";
@@ -63,6 +65,8 @@ export async function executeConnector(
   const old = await run((s) => s.execution(callId));
 
   if (old) {
+    if (reservedRemote(old.tool)) throw new ConnectorFailure("Connector tool is unavailable");
+
     if (old.fingerprint !== fingerprint && old.fingerprint !== legacyFingerprint)
       throw new ConnectorFailure("Connector call identity mismatch");
 
@@ -112,7 +116,7 @@ export async function executeConnector(
       ? slackPostTool(account)
       : (account.connector_type === "github_repository"
           ? githubRepositoryTools(account)
-          : await context.catalog(source.userId, source.accountId)
+          : ordinaryTools(await context.catalog(source.userId, source.accountId))
         ).find((t) => t.name === toolName);
 
   if (!tool || (!nativeDownload && tool.remoteName === SLACK_DOWNLOAD_ACTION))
@@ -140,7 +144,25 @@ export async function executeConnector(
 
   const dispatch = async () => {
     if (source.threadId) await checkConnectorTurn(host, source, tool.readOnly, !!binding);
-    const current = await run((s) => s.authorize(source));
+
+    const current = await run((s) =>
+      s.authorize(source).pipe(
+        Effect.flatMap((row) => {
+          if (
+            row.connector_type === "custom" &&
+            !ordinaryTools(s.tools(row)).some(
+              (t) => t.name === tool.name && t.remoteName === tool.remoteName && t.readOnly === tool.readOnly,
+            )
+          )
+            return Effect.fail(new ConnectorFailure("Connector tool is unavailable"));
+
+          return Effect.succeed(row);
+        }),
+      ),
+    );
+
+    if (account.connector_type === "custom" && BigInt(current.revision) !== BigInt(account.revision))
+      throw new ConnectorFailure("Connector changed before dispatch");
 
     if (context.githubScope && BigInt(current.revision) !== BigInt(account.revision))
       throw new ConnectorFailure("GitHub repository access changed before dispatch");

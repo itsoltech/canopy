@@ -1,5 +1,5 @@
 import type { v2 } from "@canopy/codex-protocol";
-import type { ThreadSpec } from "@canopy/contracts";
+import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
 import { pickDefaultEffort } from "../default-effort.ts";
 import { codexModel } from "../models.ts";
@@ -179,7 +179,9 @@ export function threadTurnSettings(
         // the name here would reload config sources after its effective policy was checked.
         ...(spec.sandboxProfile
           ? { approvalPolicy: "never" as const }
-          : codexTurnPermissions(settings?.permissionMode || spec.permissionMode)),
+          : codexTurnPermissions(
+              options.browser ? PermissionMode.READ_ONLY : settings?.permissionMode || spec.permissionMode,
+            )),
       };
     });
 

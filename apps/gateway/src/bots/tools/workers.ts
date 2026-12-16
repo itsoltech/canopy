@@ -1,16 +1,82 @@
-import { Provider } from "@canopy/contracts";
+import { AgentTool, PermissionMode, Provider, type ui } from "@canopy/contracts";
+import { agentToolVersionMatches, isPreviewReady } from "@canopy/domain/release/agent-tools";
 import { define, label, object, str } from "./shared.ts";
 import { NotFound } from "../../store/store.ts";
+import { botThreadConnectionEnabled } from "../../store/module-access.ts";
+import { SettingsStore } from "../../store/settings.ts";
+import { botThreadPermission } from "../thread-permission.ts";
+import { projectInBotScope } from "../project-scope.ts";
+import type { BotPlatformHost } from "../ports.ts";
+import type { BotTurn } from "../types.ts";
+
+/** list_workers also serves outside participants and installations without Threads. */
+export async function automationAccess(
+  host: BotPlatformHost,
+  turn: BotTurn,
+): Promise<"allowed" | "read_only" | undefined> {
+  const access = await host.bots.run((s) => s.memoryAccess(host.userId, turn));
+
+  if (!access.ownerAccess || !(await host.actions.run(botThreadConnectionEnabled(host.userId)))) return;
+  const bot = await host.bots.get(turn.bot_id);
+  const defaults = await host.actions.run(SettingsStore.use((s) => s.user(host.userId)));
+
+  return botThreadPermission(bot.configuration!, defaults.threadDefaults?.permissionMode) === PermissionMode.READ_ONLY
+    ? "read_only"
+    : "allowed";
+}
+
+/** Only return fixed states. Tool reports may contain paths, logs and device identifiers. */
+function toolStatus(worker: ui.Worker, tool: AgentTool) {
+  if (!worker.online) return "offline";
+  const entry = worker.agentTools.find((item) => item.tool?.tool === tool);
+
+  if (!entry?.tool) return "not_reported";
+  const info = entry.tool;
+
+  if (info.install?.state === "running") return "installing";
+
+  if (entry.blockedReason) return "worker_update_required";
+
+  if (!entry.enabled) return "disabled";
+
+  if (!info.installed) return "not_installed";
+
+  if (!agentToolVersionMatches(info)) return "version_mismatch";
+
+  if (!isPreviewReady(info)) return "needs_setup";
+
+  return info.ready ? "ready" : "discovery";
+}
+
+export function workerAgentTools(worker: ui.Worker, access: "allowed" | "read_only" | "no_workspace" = "allowed") {
+  const blocked = access === "allowed" ? undefined : access;
+
+  return {
+    browser: blocked ?? toolStatus(worker, AgentTool.BROWSER),
+    desktop: blocked ?? toolStatus(worker, AgentTool.DESKTOP),
+    device: blocked ?? toolStatus(worker, AgentTool.DEVICE),
+  };
+}
 
 export const workerTools = [
   define(
     "list_workers",
-    "Workers: list accessible workers, including linked computers by machine name, online status, OS and available provider instances. Registration requires the user; bots cannot obtain credentials.",
+    "List accessible workers, linked computers, OS and provider instances. With owner permissions, agent_tools shows local Browser, Desktop and Device access for delegated threads. Use ready, or discovery to find or reserve a device. Match id to workspace.workerId in list_projects. Clarify ambiguous targets. If blocked, explain why and keep the requested target. Registration requires the user. Bots cannot obtain credentials.",
     object({}),
     "Checking workers",
-    async ({ host }) =>
-      Promise.all(
-        (await host.linkedAgents.overview()).workers.map(async (w) => ({
+    async ({ host, turn }) => {
+      const { workers, projects } = await host.linkedAgents.overview();
+      const access = await automationAccess(host, turn);
+      const scope = access && (await host.currentProjectIds(turn));
+
+      const targets = new Set(
+        projects
+          .filter((p) => !p.archivedAt && projectInBotScope(scope, p.id))
+          .flatMap((p) => p.workspaces.map((w) => w.workerId)),
+      );
+
+      return Promise.all(
+        workers.map(async (w) => ({
           id: w.id,
           node_id: w.nodeId,
           machine: await host.linkedAgents.machine(w.nodeId),
@@ -18,6 +84,9 @@ export const workerTools = [
           online: w.online,
           os: w.os,
           hostname: w.hostname,
+          ...(access && {
+            agent_tools: workerAgentTools(w, targets.has(w.id) ? access : "no_workspace"),
+          }),
           provider_instances: w.providerInstances.map((i) => ({
             id: i.id,
             label: i.label,
@@ -26,7 +95,8 @@ export const workerTools = [
             available: i.available,
           })),
         })),
-      ),
+      );
+    },
     "read",
   ),
   define(

@@ -93,7 +93,9 @@ export function botConversationSession(
   }
 
   // Keep the conservative key for workers that require an exact match.
-  const grants = input.tools
+  const catalog = input.withheldTools ? [...input.tools, ...input.withheldTools] : input.tools;
+
+  const grants = catalog
     .filter((tool) => tool.source === "mcp" && tool.remoteName !== SLACK_POST_ACTION)
     .map(({ name, description, parameters, repositoryAccessRevision }) => ({
       name,
@@ -104,7 +106,7 @@ export function botConversationSession(
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const configurationKey = digest(JSON.stringify({ ...settings, grants, access: access?.key }));
-  const connectorToolFingerprints = access && connectorBindings(input.tools, access.connectorFingerprints);
+  const connectorToolFingerprints = access && connectorBindings(catalog, access.connectorFingerprints);
 
   const continuity =
     access && connectorToolFingerprints
@@ -128,8 +130,9 @@ export function botConversationSession(
     configurationKey: (ownerKey ? ownerKey + turn.id : `${turn.id}/${access?.key}`) + operationKey,
     sharedSession: {
       configurationKey,
+      browserReport: !!input.browserReport,
       ...sharedHistoryCursor(input.messages, turn.id),
-      sourceScopedContext: input.sourceScopedContext ?? false,
+      sourceScopedContext: !!input.withheldTools || !!input.sourceScopedContext,
       ...continuity,
     },
   };

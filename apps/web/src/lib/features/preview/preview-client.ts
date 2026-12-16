@@ -41,11 +41,35 @@ export async function watchAgentPreview(
   if (!response.body) throw new Error("The preview stream did not return a body.");
 
   const confirmed = confirmDevicePreview(request);
+  let controlledPreview = "";
   await readServerEvents(response.body, signal, {
     maxEventBytes: MAX_EVENT_BYTES,
     interrupted: "The preview connection was interrupted.",
     onmessage(data) {
       const event = fromJsonString(AgentPreviewEventSchema, data, { ignoreUnknownFields: true });
+
+      // A legacy gateway can ignore an additive watch option. Never display or acknowledge
+      // its frames as controlled, or deliver controlled frames to an ordinary reportable preview.
+      const id = request.browserHandoffId;
+
+      if (
+        event.browserHandoffId !== id &&
+        (event.browserHandoffId || event.state === "ready" || event.state === "frame" || event.browserReturned)
+      )
+        throw new ConnectError("Could not confirm browser control.", Code.Unimplemented);
+
+      if (event.browserReturned && (!id || event.state !== "closed"))
+        throw new ConnectError("Unexpected browser return.", Code.FailedPrecondition);
+
+      if (event.state === "return-blocked" && (!id || event.browserHandoffId !== id || event.data.length))
+        throw new ConnectError("Unexpected browser return status.", Code.FailedPrecondition);
+
+      if (id && event.state !== "connecting") {
+        if (!event.previewId || (controlledPreview && event.previewId !== controlledPreview) || event.agentObservation)
+          throw new ConnectError("The controlled browser changed.", Code.FailedPrecondition);
+
+        controlledPreview = event.previewId;
+      }
 
       if (!confirmed(event))
         throw new ConnectError("The preview did not confirm the selected device.", Code.Unimplemented);

@@ -26,7 +26,13 @@ function transient(cause: unknown): boolean {
 
 /** One visible preview only. Streams, frames and pending input are discarded together when its scope changes. */
 export class PreviewSession {
+  constructor(private readonly onBrowserAcquired?: () => void) {}
+
   state = $state("idle");
+  #returnState = $state<"idle" | "returning" | "blocked">("idle");
+  readonly returning = $derived(this.#returnState === "returning");
+  readonly returnBlocked = $derived(this.#returnState === "blocked");
+  controlled = $state(false);
   detail = $state("");
   notice = $state("");
   previewId = $state("");
@@ -58,7 +64,15 @@ export class PreviewSession {
   }
 
   input(input: AgentPreviewInput): void {
+    if (this.returning || input.kind === "return-browser") return;
+
     if (this.state === "ready" || this.state === "frame") this.#queue?.push(input);
+  }
+
+  returnBrowser(): void {
+    if (!this.controlled || this.returning || !this.#queue) return;
+    this.#returnState = "returning";
+    this.#queue.push(create(AgentPreviewInputSchema, { kind: "return-browser" }));
   }
 
   painted(frame: AgentPreviewEvent): void {
@@ -108,6 +122,8 @@ export class PreviewSession {
   }
 
   #reset(state: string, detail = ""): void {
+    this.#returnState = "idle";
+    this.controlled = false;
     this.state = state;
     this.detail = detail;
     this.setNotice("");
@@ -124,7 +140,10 @@ export class PreviewSession {
     threadId: string,
     scope: RunAgentTool,
     options: Partial<
-      Pick<ui.WatchAgentPreviewRequest, "maxFps" | "followAgent" | "deviceWorkerId" | "deviceLeaseId" | "remoteDevice">
+      Pick<
+        ui.WatchAgentPreviewRequest,
+        "maxFps" | "followAgent" | "deviceWorkerId" | "deviceLeaseId" | "remoteDevice" | "browserHandoffId"
+      >
     > = {},
   ): () => void {
     this.#stop?.();
@@ -148,6 +167,19 @@ export class PreviewSession {
         const needsLease = request.remoteDevice && !request.deviceLeaseId && Boolean(this.previewId);
         const bound = needsLease && this.targets.find((entry) => entry.id === this.targetId && entry.deviceLeaseId);
         cancel();
+
+        if (request.browserHandoffId) {
+          this.#reset(
+            "error",
+            this.returning
+              ? "Canopy couldn’t confirm the return. Check the request or reopen Browser Preview."
+              : cause instanceof ConnectError && cause.code === Code.Unimplemented
+                ? "Canopy couldn’t confirm control. Update the gateway and worker, then try again."
+                : "Browser control is unavailable. Check the request, worker and connection, then try again.",
+          );
+
+          return;
+        }
 
         if (liveSince !== undefined && Date.now() - liveSince >= 10_000) retries = 0;
 
@@ -197,6 +229,8 @@ export class PreviewSession {
     const controller = new AbortController();
     const { signal } = controller;
     let usedInput = false;
+    let returnSent = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let liveSince: number | undefined;
     let received = 0n;
     let acknowledged = 0n;
@@ -205,11 +239,24 @@ export class PreviewSession {
       if (!signal.aborted) interrupted(cause, liveSince);
     };
 
+    if (request.browserHandoffId) timeout = setTimeout(() => fail(new Error("Browser control timed out")), 20_000);
+
     const queue = new PreviewInputQueue(
       async (inputs) => {
         if (signal.aborted || !this.previewId) return;
+
+        const returning = inputs[0]?.kind === "return-browser";
+
+        if (returning) {
+          returnSent = true;
+          timeout = setTimeout(() => fail(new Error("Browser return timed out")), 15_000);
+        }
+
         usedInput = true;
-        await sendAgentPreviewInput(threadId, this.previewId, inputs, signal).catch(fail);
+        await sendAgentPreviewInput(threadId, this.previewId, inputs, signal).catch((cause) => {
+          // A blocked response on the stream may arrive before the POST finishes.
+          if (!returning || returnSent) fail(cause);
+        });
       },
       () => fail(new Error("Input could not keep up. Retry the preview to continue.")),
     );
@@ -232,7 +279,7 @@ export class PreviewSession {
 
           const obsolete = received > frameId && (retryable || (cause instanceof HttpError && cause.status === 400));
 
-          if (signal.aborted || obsolete) return;
+          if (signal.aborted || obsolete || returnSent) return;
 
           if (attempt || !retryable) {
             fail(cause);
@@ -247,6 +294,36 @@ export class PreviewSession {
       request,
       (event) => {
         if (signal.aborted) return;
+
+        if (request.browserHandoffId) {
+          if (event.state === "return-blocked") {
+            if (!returnSent) return;
+
+            // This resolves just the return attempt. Keep the active tab, frame and input queue.
+            clearTimeout(timeout);
+            returnSent = false;
+            this.#returnState = "blocked";
+
+            return;
+          }
+
+          if (event.state === "closed" && event.browserReturned && returnSent && event.previewId === this.previewId) {
+            this.#stop?.();
+            this.#reset("returned");
+
+            return;
+          }
+
+          if (event.state === "connecting") return;
+
+          if (!returnSent) clearTimeout(timeout);
+
+          // A disconnect may follow the acquisition in the same SSE chunk, before the next render.
+          if (!this.controlled && (event.state === "ready" || event.state === "frame")) {
+            this.controlled = true;
+            this.onBrowserAcquired?.();
+          }
+        }
 
         if (event.state === "closed" || event.state === "error") {
           fail(new Error(event.detail || "The preview closed. Retry to reconnect."));
@@ -266,13 +343,14 @@ export class PreviewSession {
 
     return () => {
       if (signal.aborted) return;
+      clearTimeout(timeout);
       controller.abort();
       queue.dispose();
       this.#queue = undefined;
       this.#acknowledge = undefined;
       this.#fail = undefined;
 
-      if (usedInput && this.previewId)
+      if (usedInput && this.previewId && !request.browserHandoffId)
         void sendAgentPreviewInput(
           threadId,
           this.previewId,

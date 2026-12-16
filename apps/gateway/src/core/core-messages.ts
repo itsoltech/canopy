@@ -328,6 +328,11 @@ async function updateThreadDefaults(
   if (title !== undefined && (!title || title.length > 200 || /[\r\n\p{Cc}]/u.test(title)))
     throw new InvalidError("title must be one line with 1–200 characters");
   const model = request.model ?? thread.settings.model ?? "";
+
+  if (thread.settings.browserOnly && (model !== thread.settings.model || request.advisor || binding !== undefined))
+    throw new InvalidError(
+      "Browser-only sessions keep the selected model and cannot use an advisor or custom sandbox.",
+    );
   // The requested effort is judged; the current default follows a new model (none without efforts, else the
   // model's default when it does not offer it).
   const current = thread.settings.effort ?? "";

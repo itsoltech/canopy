@@ -38,6 +38,8 @@ service BotService {
   rpc GetBotFinishPolicy(GetBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc UpdateBotFinishPolicy(UpdateBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc ListBotFinishFindings(ListBotFinishFindingsRequest) returns (ListBotFinishFindingsResponse);
+  rpc GetPersonalVault(GetPersonalVaultRequest) returns (PersonalVault);
+  rpc UpdatePersonalVault(UpdatePersonalVaultRequest) returns (PersonalVault);
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc CreateBot(CreateBotRequest) returns (GetBotResponse);
   rpc UpdateBot(UpdateBotRequest) returns (GetBotResponse);

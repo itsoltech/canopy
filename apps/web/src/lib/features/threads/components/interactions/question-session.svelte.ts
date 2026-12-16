@@ -1,3 +1,4 @@
+import { browserQuestion } from "#lib/features/preview/browser-control.svelte.ts";
 import type { ui } from "@canopy/contracts";
 import type { UserAnswer } from "@canopy/domain";
 import { answerInteraction } from "../../api.ts";
@@ -7,6 +8,7 @@ import { currentAnswer, encodeAnswers, parseQuestions } from "@canopy/domain/que
 export class QuestionSession {
   readonly interaction: ui.Interaction;
   readonly questions;
+  readonly browserHandoff;
   step = $state(0);
   selected = $state<Record<string, string[]>>({});
   texts = $state<Record<string, string>>({});
@@ -22,6 +24,7 @@ export class QuestionSession {
     private readonly send = answerInteraction,
   ) {
     this.interaction = interaction;
+    this.browserHandoff = browserQuestion(interaction.requestJson);
     this.questions = parseQuestions(interaction.requestJson);
   }
   get question() {
@@ -49,7 +52,7 @@ export class QuestionSession {
         : [label];
   }
   async submit(skip = false) {
-    if (this.busy || this.expired || this.done) return;
+    if (this.busy || this.expired || this.done || this.browserHandoff) return;
     const answer = skip ? { id: this.question.id, kind: "skipped" as const } : this.answer;
 
     if (!answer) return;
@@ -59,7 +62,7 @@ export class QuestionSession {
     else await this.finish();
   }
   async finish(skipAll = false, dismissed = false) {
-    if (this.busy || this.expired || this.done) return;
+    if (this.busy || this.expired || this.done || (this.browserHandoff && !dismissed)) return;
 
     const answers = this.questions.map((q): UserAnswer =>
       skipAll ? { id: q.id, kind: "skipped" } : (this.responses[q.id] ?? { id: q.id, kind: "skipped" }),

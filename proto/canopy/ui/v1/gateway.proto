@@ -274,6 +274,8 @@ service GatewayService {
   rpc GetBotFinishPolicy(GetBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc UpdateBotFinishPolicy(UpdateBotFinishPolicyRequest) returns (BotFinishPolicy);
   rpc ListBotFinishFindings(ListBotFinishFindingsRequest) returns (ListBotFinishFindingsResponse);
+  rpc GetPersonalVault(GetPersonalVaultRequest) returns (PersonalVault);
+  rpc UpdatePersonalVault(UpdatePersonalVaultRequest) returns (PersonalVault);
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
@@ -3313,6 +3315,8 @@ message WatchAgentPreviewRequest {
   // Opt in to a catalog containing devices hosted on other workers of this gateway.
   bool remote_device = 7;
   string device_worker_id = 8;
+  // Pending owner question or "manual" for direct control in Browser Preview.
+  string browser_handoff_id = 9;
 }
 
 message AckAgentPreviewRequest {

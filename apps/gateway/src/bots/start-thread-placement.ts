@@ -8,6 +8,7 @@ import { approvalPrompt } from "./policy.ts";
 import { forwardingApproval } from "./forwarding.ts";
 import { poolApprovalMode } from "./task-pools.ts";
 import { requiredString } from "./json.ts";
+import { automationAccess, workerAgentTools } from "./tools/workers.ts";
 import { Invalid } from "../store/errors.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "./project-scope.ts";
 import type { BotPlatformHost } from "./ports.ts";
@@ -30,7 +31,14 @@ export async function resolveBotThreadPlacement(
   if (call.arguments["git_branch"] !== undefined && call.arguments["pool_id"] === undefined)
     throw new Invalid("Use git_branch only with an SSH worker pool.");
 
+  // A completed call can be replayed for its receipt even if the worker has since gone offline.
+  const automation =
+    call.status !== "completed" &&
+    (call.arguments["required_agent_tool"] !== undefined || call.arguments["worker_id"] !== undefined);
+
   if (call.arguments["pool_id"] !== undefined) {
+    if (automation) throw new Invalid("A temporary worker cannot run tools on the selected computer. Omit pool_id.");
+
     if (
       !Predicate.isString(projectId) ||
       !isUuid(projectId) ||
@@ -76,24 +84,68 @@ export async function resolveBotThreadPlacement(
     if (!Predicate.isString(projectId) || !isEntityId(projectId))
       throw new Invalid("Use the project ID from list_projects, or use scratch with a No project workspace.");
 
-    return call;
+    if (!automation) return call;
   }
 
   const workspaceKey = workspaceId.toLowerCase();
+
+  if (automation) {
+    if (
+      call.arguments["required_agent_tool"] === "browser" &&
+      (splitId(workspaceKey).node || call.arguments["provider"] !== "codex")
+    )
+      throw new Invalid("Browser tasks require Codex on a worker connected to this gateway.");
+    const access = await automationAccess(host, turn);
+
+    if (!access) throw new Invalid("Selecting an automation tool requires owner permissions for this run.");
+
+    if (access === "read_only") throw new Invalid("Read-only threads cannot use automation tools.");
+  }
 
   const overview = splitId(workspaceKey).node
     ? await linkedOverview(host, turn, call, workspaceKey)
     : await host.overview();
 
   const project = overview.projects.find(
-    (entry) => entry.kind === "scratch" && entry.workspaces.some((workspace) => workspace.id === workspaceKey),
+    (entry) =>
+      (projectId === "scratch" ? entry.kind === "scratch" : entry.id === projectId) &&
+      entry.workspaces.some((workspace) => workspace.id === workspaceKey),
   );
 
   if (scope && (!project || !projectInBotScope(scope, project.id))) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
 
-  if (!project) throw new Invalid("For scratch, choose a workspace under No project from list_projects.");
+  if (!project && projectId === "scratch")
+    throw new Invalid("For scratch, choose a workspace under No project from list_projects.");
+
+  if (!project || project.archivedAt) throw new Invalid("Choose a workspace in this project from list_projects.");
+
+  if (automation) {
+    const workspace = project.workspaces.find((entry) => entry.id === workspaceKey);
+    requireAutomationTarget(overview.workers, workspace?.workerId, call);
+  }
 
   return { ...call, arguments: { ...call.arguments, project_id: project.id, workspace_id: workspaceKey } };
+}
+
+function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string | undefined, call: StoredCall) {
+  const workerId = call.arguments["worker_id"];
+  const tool = call.arguments["required_agent_tool"];
+
+  if (!workerId || (tool !== "desktop" && tool !== "browser" && tool !== "device"))
+    throw new Invalid("Pass worker_id and required_agent_tool together using list_workers.");
+
+  if (workspaceWorker !== workerId)
+    throw new Invalid("The workspace is on a different worker. Choose a workspace on the requested computer.");
+
+  const worker = workers.find((entry) => entry.id === workerId);
+
+  if (!worker) throw new Invalid("The selected worker is unavailable. Check list_workers.");
+  const status = workerAgentTools(worker)[tool];
+
+  if (status !== "ready" && status !== "discovery") {
+    const label = { browser: "Agent Browser", desktop: "Agent Desktop", device: "Agent Device" }[tool];
+    throw new Invalid(`${label} is unavailable on the selected worker (${status.replaceAll("_", " ")}).`);
+  }
 }
 
 async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: StoredCall, workspaceId: string) {

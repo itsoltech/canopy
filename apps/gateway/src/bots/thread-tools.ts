@@ -7,6 +7,7 @@ export const threadToolNames = new Set([
   "subscribe_thread",
   "unsubscribe_thread",
   "interrupt_thread",
+  "cancel_delegation",
   "archive_thread",
   "archive_threads",
   "delete_thread",

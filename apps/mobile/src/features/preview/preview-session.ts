@@ -51,6 +51,8 @@ export class NativePreviewSession {
   #controller = new AbortController();
   #previewId = "";
   #queue: PreviewInputQueue;
+  #handoffTimer: ReturnType<typeof setTimeout> | undefined;
+  #returnSent = false;
   #painted: FrameImage | undefined;
   #waiting: AgentPreviewEvent | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -63,10 +65,13 @@ export class NativePreviewSession {
     private readonly device: Partial<
       Pick<ui.WatchAgentPreviewRequest, "remoteDevice" | "deviceWorkerId" | "deviceLeaseId">
     > = {},
+    private readonly handoffId = "",
   ) {
     this.#queue = new PreviewInputQueue(
       async (inputs) => {
         if (this.#controller.signal.aborted || !this.#previewId) return;
+
+        if (inputs[0]?.kind === "return-browser") this.#returnSent = true;
         await this.api.sendAgentPreviewInput(
           { threadId: this.threadId, previewId: this.#previewId, inputs },
           { signal: this.#controller.signal, timeoutMs: 15_000 },
@@ -84,9 +89,11 @@ export class NativePreviewSession {
         threadId: this.threadId,
         scope: this.scope,
         maxFps: 5,
+        browserHandoffId: this.handoffId,
         ...this.device,
       });
 
+      if (this.handoffId) this.#handoffTimer = setTimeout(() => this.#fail(), 30_000);
       const confirmed = confirmDevicePreview(request);
 
       for await (const event of this.api.watchAgentPreview(request, {
@@ -101,6 +108,14 @@ export class NativePreviewSession {
           return;
         }
 
+        if (this.handoffId) {
+          if (!this.#controlled(event)) continue;
+        } else if (event.browserHandoffId || event.browserReturned || event.state === "return-blocked") {
+          this.#fail();
+
+          return;
+        }
+
         this.#receive(event);
       }
 
@@ -110,7 +125,65 @@ export class NativePreviewSession {
     }
   }
 
+  // Only live events carrying the exact proof can expose pixels or enable input.
+  #controlled(event: AgentPreviewEvent): boolean {
+    if (event.state === "connecting" && !event.data.length && !this.#previewId && !event.browserHandoffId) return false;
+
+    if (
+      !event.previewId ||
+      event.browserHandoffId !== this.handoffId ||
+      (this.#previewId && event.previewId !== this.#previewId)
+    ) {
+      this.#fail();
+
+      return false;
+    }
+
+    if (event.state === "return-blocked" && this.#returnSent && !event.browserReturned && !event.data.length) {
+      clearTimeout(this.#handoffTimer);
+      this.#returnSent = false;
+      this.#snapshot = {
+        ...this.#snapshot,
+        state: this.#snapshot.frame ? "frame" : "ready",
+        notice:
+          "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
+      };
+      this.changed(this.#snapshot);
+
+      return false;
+    }
+
+    if (event.state === "closed" && event.browserReturned && this.#returnSent) {
+      this.stop();
+      this.#snapshot = emptyPreview("returned");
+      this.changed(this.#snapshot);
+
+      return false;
+    }
+
+    if (event.state === "connecting" && !event.data.length && !this.#previewId) return false;
+
+    if (event.browserReturned || (event.state !== "ready" && event.state !== "frame")) {
+      this.#fail();
+
+      return false;
+    }
+
+    if (this.#snapshot.state !== "returning") clearTimeout(this.#handoffTimer);
+
+    return true;
+  }
+
+  returnBrowser(): void {
+    if (!this.handoffId || !this.#previewId || !["ready", "frame"].includes(this.#snapshot.state)) return;
+    this.#snapshot = { ...this.#snapshot, state: "returning", notice: "" };
+    this.changed(this.#snapshot);
+    this.#handoffTimer = setTimeout(() => this.#fail(), 20_000);
+    this.#queue.push(create(AgentPreviewInputSchema, { kind: "return-browser" }));
+  }
+
   painted(image: FrameImage): void {
+    if (this.handoffId) return;
     const current = this.#snapshot.frame;
 
     if (
@@ -128,7 +201,7 @@ export class NativePreviewSession {
   }
 
   startReport(): void {
-    if (!this.#painted || this.#snapshot.report || !this.#snapshot.canReport) return;
+    if (this.handoffId || !this.#painted || this.#snapshot.report || !this.#snapshot.canReport) return;
     const report = { ...this.#painted, controller: new AbortController() };
     this.#snapshot = { ...this.#snapshot, report };
     this.changed(this.#snapshot);
@@ -153,7 +226,7 @@ export class NativePreviewSession {
   }
 
   input(input: AgentPreviewInput): void {
-    if (this.#snapshot.report) return;
+    if (this.#snapshot.report || input.kind === "return-browser") return;
 
     if (this.#snapshot.state === "ready" || this.#snapshot.state === "frame") this.#queue.push(input);
   }
@@ -167,7 +240,7 @@ export class NativePreviewSession {
       return;
     }
 
-    const snapshot = { ...this.#snapshot, state: event.state, detail: event.detail };
+    const snapshot = { ...this.#snapshot, state: event.state, detail: this.handoffId ? "" : event.detail };
 
     if (event.state === "ready" || event.state === "frame") {
       // A Browser frame can arrive before the first tabs message gives the page an ID.
@@ -184,7 +257,7 @@ export class NativePreviewSession {
         snapshot.uri = undefined;
       }
 
-      if (event.detail) {
+      if (event.detail && !this.handoffId) {
         clearTimeout(this.#noticeTimer);
         snapshot.notice = event.detail;
         this.#noticeTimer = setTimeout(() => {
@@ -226,6 +299,13 @@ export class NativePreviewSession {
       }
 
       this.#setFrame(snapshot, event);
+    }
+
+    // Keep the latest tab and frame in case return is blocked, without enabling input while waiting.
+    if (this.#snapshot.state === "returning") {
+      this.#snapshot = { ...snapshot, state: "returning" };
+
+      return;
     }
 
     this.#snapshot = snapshot;
@@ -272,16 +352,18 @@ export class NativePreviewSession {
   #fail(detail = "Check the connection, then retry."): void {
     if (this.#controller.signal.aborted) return;
     this.stop();
-    this.#snapshot = { ...this.#snapshot, state: "error", detail };
+    this.#snapshot = { ...this.#snapshot, state: "error", detail: this.handoffId ? "" : detail };
     this.changed(this.#snapshot);
   }
 
   stop(): void {
     clearTimeout(this.#noticeTimer);
+    clearTimeout(this.#handoffTimer);
     this.#queue.dispose();
-    this.#release();
+
+    if (!this.handoffId) this.#release();
     this.#controller.abort();
-    this.#snapshot = { ...this.#snapshot, state: "idle", notice: "", frame: undefined, uri: undefined };
-    this.#forgetImage(this.#snapshot);
+    this.#forgetImage({ ...this.#snapshot });
+    this.#snapshot = emptyPreview();
   }
 }

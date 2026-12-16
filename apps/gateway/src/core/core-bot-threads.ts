@@ -1,6 +1,8 @@
 import { create, equals, toJson, type JsonValue } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
-import { Effect } from "effect";
+import { browserSessionSupported } from "./browser-only.ts";
+import { Provider, ui } from "@canopy/contracts";
+import { isUuid } from "../store/uuid.ts";
+import { Effect, Predicate } from "effect";
 import { GatewayStore, SettingsStore } from "../store/index.ts";
 import { BotStore, botConfiguration } from "../bots/store.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
@@ -59,6 +61,22 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
   async startBotThread(this: GatewayCore, turn: BotTurn, call: StoredCall, request: ui.CreateThreadRequest) {
     const { actions, options } = this[coreState];
 
+    const vaultGrantId = call.arguments["vault_grant_id"];
+    const browserOnly = call.tool.name === "start_thread" && call.arguments["required_agent_tool"] === "browser";
+
+    if (vaultGrantId !== undefined && (!browserOnly || !Predicate.isString(vaultGrantId) || !isUuid(vaultGrantId)))
+      throw new InvalidError("Choose a browser login from the vault.");
+
+    if (
+      browserOnly &&
+      (request.provider !== Provider.CODEX ||
+        !request.model ||
+        request.fork ||
+        request.forkAtTurnId ||
+        forwardingIds(call.arguments).length)
+    )
+      throw new InvalidError("Browser tasks require a new Codex session with a selected model and text input only.");
+
     const plan = async (input: ui.CreateThreadRequest) => {
       const source = request.forkThreadId || request.parentThreadId;
       let memoryAudience = await botThreadAudience(this, turn);
@@ -86,9 +104,16 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
           initialMessage: delegationPrompt(turn, request.initialMessage),
           permissionMode,
         }),
-        { startedByBot: turn.bot_id, memoryAudience },
+        { startedByBot: turn.bot_id, memoryAudience, browserOnly, ...(vaultGrantId && { vaultGrantId }) },
         () => copyConversationFiles(this, turn, call),
       );
+
+      if (
+        browserOnly &&
+        (creation.workerId !== call.arguments["worker_id"] ||
+          !browserSessionSupported(this.link.connections.get(creation.workerId)?.hello.capabilities))
+      )
+        throw new InvalidError("Connect and update the selected worker to start a browser-only session.");
 
       return { ...creation, memoryAudience, input };
     };
@@ -182,55 +207,60 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
   ) {
     if (delivery !== "queue" && delivery !== "steer") throw new InvalidError("delivery must be queue or steer");
 
-    const result = await this.botAction(turn, call, async () => {
-      const access = await authorizeBotThreadMessage(
-        this,
-        turn,
-        call,
-        threadId,
-        await botThreadAudiences(this, turn, true),
-        "execute",
-      );
-
-      const separateAudience = access && "projectControl" in access;
-      const thread = await this.getThread(threadId);
-      const attachmentIds = await copyConversationFiles(this, turn, call);
-
-      const prompt = separateAudience
-        ? `[canopy] Message from a bot in a separate conversation. Continue in this thread. No reply is routed to the sender.\n\n${text}`
-        : delegationPrompt(turn, text);
-
-      const sent = await this.sendMessage(
-        create(ui.SendMessageRequestSchema, {
+    const result = await this[coreState].actions.action(
+      turn,
+      call,
+      async () => {
+        const access = await authorizeBotThreadMessage(
+          this,
+          turn,
+          call,
           threadId,
-          text: prompt,
-          attachmentIds,
-          clientRequestId: call.id,
-          delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
-        }),
-      );
+          await botThreadAudiences(this, turn, true),
+          "execute",
+        );
 
-      const target = sent.steer?.turnId || sent.turn?.id;
+        const separateAudience = access && "projectControl" in access;
+        const thread = await this.getThread(threadId);
+        const attachmentIds = await copyConversationFiles(this, turn, call);
 
-      if (!target) throw new InvalidError("The message did not start a turn. Send a message without commands.");
-      await this[coreState].actions.run(
-        BotStore.use((bots) =>
-          sent.steer
-            ? bots.watchSteer(turn, call, threadId, sent.steer.id, !separateAudience)
-            : bots.watchThread(turn, call, threadId, target, !separateAudience),
-        ),
-      );
+        const prompt = separateAudience
+          ? `[canopy] Message from a bot in a separate conversation. Continue in this thread. No reply is routed to the sender.\n\n${text}`
+          : delegationPrompt(turn, text);
 
-      if (!separateAudience) await forwardedNotice(this, turn, call, thread.title);
+        const sent = await this.sendMessage(
+          create(ui.SendMessageRequestSchema, {
+            threadId,
+            text: prompt,
+            attachmentIds,
+            clientRequestId: call.id,
+            delivery: delivery === "steer" ? ui.MessageDelivery.STEER : ui.MessageDelivery.QUEUE,
+          }),
+        );
 
-      return {
-        thread_id: threadId,
-        turn_id: target,
-        steer_id: sent.steer?.id ?? "",
-        delivery: sent.steer ? "steer" : "queue",
-        ...(separateAudience ? { completion: "unavailable" as const } : { worker_id: thread.workerId }),
-      };
-    });
+        const target = sent.steer?.turnId || sent.turn?.id;
+
+        if (!target) throw new InvalidError("The message did not start a turn. Send a message without commands.");
+        await this[coreState].actions.run(
+          BotStore.use((bots) =>
+            sent.steer
+              ? bots.watchSteer(turn, call, threadId, sent.steer.id, !separateAudience)
+              : bots.watchThread(turn, call, threadId, target, !separateAudience),
+          ),
+        );
+
+        if (!separateAudience) await forwardedNotice(this, turn, call, thread.title);
+
+        return {
+          thread_id: threadId,
+          turn_id: target,
+          steer_id: sent.steer?.id ?? "",
+          delivery: sent.steer ? "steer" : "queue",
+          ...(separateAudience ? { completion: "unavailable" as const } : { worker_id: thread.workerId }),
+        };
+      },
+      this[coreState].options.userId,
+    );
 
     if (result.delivery === "steer") {
       const worker = "worker_id" in result ? result.worker_id : (await this.getThread(threadId)).workerId;

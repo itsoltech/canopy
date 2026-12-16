@@ -268,7 +268,7 @@ function Editor(props: EditorProps) {
           enabled={enabled}
           onName={onName}
           onEnabled={onEnabled}
-          item={current ?? existing}
+          item={current}
           refresh={refresh}
           refreshing={loading}
         />

@@ -221,6 +221,9 @@ function lockCreationSources(sql: SqlClient.SqlClient, ownerUserId: string, requ
       SELECT settings,cwd,worktree_id,id FROM threads WHERE id IN (${uuidSet(sql, sourceIds)}) AND owner_user_id=${ownerUserId}
       ORDER BY id ${rowLock(sql, sql`FOR SHARE`)}`.pipe(Effect.map(jsonRows(sql, "settings")));
 
+    if (sourcePolicies.some((row) => row.settings.browserOnly))
+      return yield* Effect.fail(new Invalid("Browser-only sessions cannot be copied or used as a parent."));
+
     if (sourcePolicies.some(threadSandbox)) return yield* Effect.fail(new Invalid(SANDBOX_DERIVATION_UNAVAILABLE));
 
     return !request.parentThreadId && request.forkAtTurnId
@@ -423,7 +426,7 @@ export function threadCreation(
           const placement = { id: workspace.project_id, kind: workspace.project_kind };
           const advisor = yield* creationAdvisor(sql, ownerUserId, placement, request.advisor, source);
 
-          const settings = creationSettings(request, access, {
+          const settings = creationSettings(request, access, automated, {
             advisor,
             handoff,
             sandboxProfile,
@@ -475,6 +478,7 @@ function createInitialTurn(
 function creationSettings(
   request: ui.CreateThreadRequest,
   access: { permissionMode: string; permissionModeNote?: string },
+  automated: AutomatedAccess | undefined,
   options: {
     advisor?: JsonValue;
     handoff?: string | undefined;
@@ -485,6 +489,8 @@ function creationSettings(
   const { advisor, handoff, sandboxProfile, agentRole } = options;
 
   return JSON.stringify({
+    ...(automated?.browserOnly && { browserOnly: true }),
+    ...(automated?.vaultGrantId && { vaultGrantId: automated.vaultGrantId }),
     model: request.model,
     effort: request.effort,
     serviceTier: request.serviceTier,

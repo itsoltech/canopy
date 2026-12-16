@@ -40,6 +40,8 @@ export const prepareThread = (
   fileHistory = false,
 ) =>
   Effect.gen(function* () {
+    if (ctx.options.browser)
+      yield* ctx.options.browser.auth.login(ctx.codex).pipe(Effect.mapError(fail(spec.threadId, "browser login")));
     const profile = yield* codexSandboxProfile(ctx, spec);
 
     if (entry) yield* assertWarmSandbox(spec, entry, profile);
@@ -152,7 +154,7 @@ function requireEmptyRollout(ctx: CodexThreadContext, spec: ThreadSpec, id: stri
       Effect.mapError(fail(spec.threadId, "journal")),
     );
 
-    if (knownHistory || used)
+    if (spec.browserOnly || knownHistory || used)
       return yield* new CodexThreadError({
         threadId: spec.threadId,
         operation: "resume",
@@ -181,7 +183,7 @@ export function startThread(
     .request("thread/start", {
       ...params,
       experimentalRawEvents: true,
-      ...dynamicTools(spec, ctx.options.viewImage !== undefined),
+      ...(!spec.browserOnly && dynamicTools(spec, ctx.options.viewImage !== undefined)),
     })
     .pipe(
       Effect.mapError(fail(spec.threadId, operation)),
@@ -281,6 +283,11 @@ function resumeStoredThread(
 function ensureSession(ctx: CodexThreadContext, spec: ThreadSpec, recoveryContext = "") {
   return Effect.gen(function* () {
     const loaded = ctx.byPlatform.get(spec.threadId);
+
+    // Check under the loading lock. The first turn can arrive without a native ID
+    // while creation is still in flight. Only the loaded platform session can serve it.
+    if (spec.browserOnly && loaded && spec.providerThreadId && loaded.codexId !== spec.providerThreadId)
+      return yield* fail(spec.threadId, "resume")({ message: "This browser session belongs to another Codex thread." });
 
     if (loaded?.pendingBinding !== undefined) {
       if (loaded.pendingBinding !== spec.providerBindingId || loaded.codexId !== spec.providerThreadId)
@@ -429,7 +436,7 @@ export function threadSessions(ctx: CodexThreadContext) {
       if (fork) yield* checkProjectSecretHistory(ctx, fork.sourceThreadId, fork.sourceProviderThreadId);
       const loaded = byPlatform.get(spec.threadId);
 
-      if (loaded && (spec.sandboxProfile || loaded.sandboxProfile)) {
+      if (loaded && (spec.browserOnly || spec.sandboxProfile || loaded.sandboxProfile)) {
         const profile = yield* codexSandboxProfile(ctx, spec);
         yield* assertWarmSandbox(spec, loaded, profile);
 

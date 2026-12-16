@@ -25,6 +25,7 @@ import { authorizeBotProjectCall, currentBotProjectIds } from "./bot-project-acc
 import { conversationFiles } from "./bot-files.ts";
 import { botPoolOrigin } from "../bots/task-pools.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
+import { cancelDelegation } from "./cancel-delegation.ts";
 import { coreArchiveThread } from "./core-threads.ts";
 import { coreValidateWorkspaceDirectory, planWorkspaceCreation, planWorkspaceUpdate } from "./core-projects.ts";
 import type { GatewayCore } from "./core.ts";
@@ -105,6 +106,7 @@ export function coreBotPlatformHost(
     draining: () => core.updates.draining,
     localNodeId: () => core.computers?.hello().nodeId,
     redirect: (kind, id) => core.computers?.redirects.map(kind, id) ?? id,
+    batchCall: (request) => core.connectors.batchCall(request),
     botAction: (turn, call, perform) => core.botAction(turn, call, perform),
     authorizeThreadCall: (turn, call, mode) => authorizeBotThreadCall(core, turn, call, mode),
     triggerThreadReads: (turn) => triggerThreadReads(core, turn),
@@ -136,6 +138,7 @@ export function coreBotPlatformHost(
     updateThread: (request, source) => core.updateThread(request, source),
     deleteThread: (threadId) => core.deleteThread(threadId),
     interrupt: (threadId) => core.interrupt(threadId),
+    cancelDelegation: (turn, call) => cancelDelegation(core, turn, call),
     regenerateTitle: (threadId) => core.regenerateTitle(threadId),
     setGoal: (request) => core.setGoal(request),
     stopBackgroundTask: (request) => core.stopBackgroundTask(request),

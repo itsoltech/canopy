@@ -14,15 +14,20 @@
   import type { ChatHistory } from "../chat-history.ts";
   import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
   import ApprovalCard, { type ApprovalAnswer, type ApprovalPolicy } from "./ApprovalCard.svelte";
+  import BrowserHandoffCard from "./BrowserHandoffCard.svelte";
+  import { localId } from "#lib/features/preview/browser-control.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ChatBubble from "./ChatBubble.svelte";
   import ChatDateLine from "./ChatDateLine.svelte";
   import ChatErrorLine from "./ChatErrorLine.svelte";
   import ChatEventLine from "./ChatEventLine.svelte";
+  import ConnectorSetupCard from "./ConnectorSetupCard.svelte";
   import ExchangeLine from "./ExchangeLine.svelte";
   import MessageRow from "./MessageRow.svelte";
   import QuestionCard from "./QuestionCard.svelte";
   import UnreadDivider from "./UnreadDivider.svelte";
+  import VaultRequestCard from "../vault/VaultRequestCard.svelte";
+  import { localBot } from "../vault/vault.ts";
 
   /**
    * The entries of a conversation, laid out by `layoutChat`: time separators, the "New" divider, runs of
@@ -255,7 +260,35 @@
         >
       </FeedFold>
     {:else if row.kind === "event"}
-      <div class="py-2"><ChatEventLine event={row.event} /></div>
+      {#if row.event.browserHandoffId && row.event.browserThreadId && conversation.kind === "direct" && !conversation.archived && localBot(conversation.id, conversation.nodeId) && localId(row.event.browserThreadId) && localId(row.event.browserHandoffId)}
+        <div class="pt-3">
+          {#key conversation.id + ":" + row.event.browserThreadId + ":" + row.event.browserHandoffId}
+            <BrowserHandoffCard
+              threadId={row.event.browserThreadId}
+              requestId={row.event.browserHandoffId}
+              purpose={row.event.text}
+            />
+          {/key}
+        </div>
+      {:else if row.event.vaultRequestId && conversation.kind === "direct" && !conversation.archived && localBot(conversation.id, conversation.nodeId)}
+        <div class="pt-3">
+          {#key conversation.id + ":" + row.event.vaultRequestId}
+            <VaultRequestCard
+              botId={conversation.id}
+              botName={conversation.bots[0]?.name || conversation.id}
+              requestId={row.event.vaultRequestId}
+            />
+          {/key}
+        </div>
+      {:else if row.event.connectorSetupAccountId && conversation.kind === "direct" && !conversation.archived}
+        <div class="pt-3">
+          {#key conversation.id}
+            <ConnectorSetupCard {conversation} accountId={row.event.connectorSetupAccountId} />
+          {/key}
+        </div>
+      {:else}
+        <div class="py-2"><ChatEventLine event={row.event} /></div>
+      {/if}
     {:else if row.kind === "exchanges"}
       <div class="py-2">
         <ExchangeLine segments={row.segments} hrefOf={(segment) => exchangeHref?.(segment) ?? "#"} />

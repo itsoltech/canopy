@@ -16,6 +16,8 @@ export class RewindCommands {
 
     if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
 
+    if (spec.browserOnly) throw new CommandError("REWIND_UNSUPPORTED", "Browser-only sessions cannot rewind.", true);
+
     if (
       !this.ctx.state.options.runtime.runSync(
         Journal.use((j) => j.generationMatches(spec.threadId, request.expectedProviderBindingId, spec.cwd)),

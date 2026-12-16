@@ -4,6 +4,7 @@ import type { ToolSpec } from "./types.ts";
 /** Explicit owner decisions only. These tools cannot be covered by a standing rule or full auto. */
 export const ALWAYS_ASK_TOOLS = new Set([
   "create_bot",
+  "add_connector",
   "set_canopy_preference",
   "archive_project",
   "add_workspace",

@@ -21,7 +21,7 @@
 
   let { schedules, class: className }: { schedules: JsonValue; class?: ClassValue } = $props();
   let items = $state.raw<ui.Automation[]>([]);
-  let editing = $state.raw<{ initial: Draft; item?: ui.Automation }>();
+  let editing = $state.raw<{ initial: Draft; item?: ui.Automation; runs?: boolean }>();
   let confirm = $state.raw<{ item: ui.Automation; action: "Delete" | "Run" }>();
   let busy = $state("");
   let problem = $state("");
@@ -56,11 +56,17 @@
   onMount(() => {
     void refresh();
 
-    const timer = setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 30000);
+    const refreshVisible = () => {
+      if (!document.hidden && !refreshing) void refresh();
+    };
 
-    return () => clearInterval(timer);
+    const timer = setInterval(refreshVisible, 30000);
+    document.addEventListener("visibilitychange", refreshVisible);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
   });
 
   function upsert(item: ui.Automation) {
@@ -102,6 +108,10 @@
       initial={editing.initial}
       item={editing.item}
       history={items.find((i) => i.id === editing?.item?.id)}
+      showRuns={!!editing.runs}
+      {refresh}
+      {refreshing}
+      {loadProblem}
       close={() => (editing = undefined)}
       saved={upsert}
     />
@@ -142,7 +152,7 @@
                   {startStep}
                   {busy}
                   {now}
-                  onedit={() => (editing = { item, initial: { name: item.name, flow } })}
+                  onedit={(runs) => (editing = { item, runs, initial: { name: item.name, flow } })}
                   onduplicate={() => (editing = { initial: { name: ("Copy of " + item.name).slice(0, 100), flow } })}
                   ontoggle={() => void change(item, "toggle")}
                   onconfirm={(action) => (confirm = { item, action })}

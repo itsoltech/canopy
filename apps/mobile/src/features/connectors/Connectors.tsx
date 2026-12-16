@@ -29,11 +29,16 @@ export function useConnectors(threadId?: string, botId?: string) {
 
   const read = useSharedQuery(
     scope ? `ListConnectors:${scope}` : "ListConnectors",
-    () => client!.api.listConnectors({ threadId: threadId ?? "", botId: botId ?? "" }),
+    (signal) => client!.api.listConnectors({ threadId: threadId ?? "", botId: botId ?? "" }, { signal }),
     Boolean(client),
   );
 
-  return { list: read.data, error: read.error ? "Could not load connectors." : "" };
+  return {
+    list: read.data,
+    stale: read.stale,
+    reload: read.reload,
+    error: read.error ? "Could not load connectors." : "",
+  };
 }
 
 /** Connector accounts with their status; a failed test shows its reason and, on request, the details. */
@@ -74,7 +79,7 @@ function ConnectorRow({
 }
 
 /** The redacted test failure: its message, then "Show details" for the technical part. */
-function ConnectionError({ error }: { error: connectors.ConnectorError }) {
+export function ConnectionError({ error }: { error: connectors.ConnectorError }) {
   const c = useColors();
   const [open, setOpen] = useState(false);
 
