@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-16, kod źródłowy). iOS i Android obsługują zwijaną sekcję
+[Not started by you](threads.md#not-started-by-you) na liście wątków.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Na iOS i Androidzie kompozytor odpowiedzi na pytania obsługuje pliki oraz cytaty z pytania i wcześniejszych wiadomości.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -3618,6 +3622,13 @@ oraz liczbę wątków. Oba poziomy można zwinąć niezależnie; zapis należy d
 i parowania. Wyszukiwanie odsłania grupy wyników bez zmiany zapamiętanego zwinięcia.
 Wcięcia po 20 dp i pionowe linie pokazują projekt → worktree → wątki.
 
+W **Settings → Threads → Thread list → Sidebar** przełącznik **Not started by you**
+grupuje wątki botów, agentów, harmonogramów i automatyzacji. Domyślnie jest wyłączony.
+Po włączeniu zwinięta sekcja z licznikiem pojawia się przed Snoozed, niezależnie od
+położenia Working. Przypięcia i wątki czekające na odpowiedź użytkownika pozostają
+widoczne. Wyszukiwanie rozwija pasujące wyniki. Telefon zachowuje ustawienie i stan
+rozwinięcia dla danego parowania. [Reguły grupowania](threads.md#not-started-by-you)
+
 Threads → Thread list → Confirmations zapisuje na koncie preferencje potwierdzania odpinania,
 archiwizacji i usuwania. Gdy działa tylko moduł Bots, General udostępnia potwierdzenia
 odpinania i archiwizacji botów oraz rozwiązywanie konfliktów tych ustawień.
@@ -3634,8 +3645,8 @@ tego nie zmienia. Worker serwera lub dodatkowy worker nadal jest widoczny.
 W wariancie worktree z ukrytym workerem tytuł, status, oznaczenia i dostawca zajmują
 jeden wiersz z minimalnym celem dotykowym 48 dp. Flagi, pull requesty i szkice stoją
 po prawej za statusem. Brak ikony chmurki i spinnera pracy; status tekstowy pozostaje,
-a oczekiwanie i zadania w tle zachowują oznaczenia. Pinned, Needs attention, Working
-i archiwum zachowują pełną tożsamość projektu. Kolejność Custom pozostaje wewnątrz
+a oczekiwanie i zadania w tle zachowują oznaczenia. Pinned, Needs attention, Working,
+Not started by you i archiwum zachowują pełną tożsamość projektu. Kolejność Custom pozostaje wewnątrz
 sekcji i worktree, poza przeniesieniem do Pinned.
 
 Sidebar korzysta z tych samych reguł co web w `@canopy/client-state/sidebar-threads`,

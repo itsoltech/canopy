@@ -8,6 +8,7 @@ export interface SidebarEntry {
   thread?: ui.Thread;
   heading?: string;
   working?: boolean;
+  automatic?: boolean;
   groupedProject?: boolean;
   depth?: 1 | 2;
   projectId?: string | undefined;
@@ -28,12 +29,24 @@ export function sidebarEntries(
   settings: ui.SidebarSettings,
   projects: readonly ProjectChoice[],
   workingOpen: boolean,
-  grouping: SidebarGrouping = {},
+  grouping: SidebarGrouping & { automaticSection?: boolean; automaticOpen?: boolean } = {},
 ): SidebarEntry[] {
   const entries: SidebarEntry[] = [];
   const tree = (t: ui.Thread) => [t, ...(filtered.sides.get(t.id) ?? []).filter((c) => c.status !== "archived")];
-  const pinned = filtered.roots.filter((t) => filtered.pins.has(t.id));
-  const rest = filtered.roots.filter((t) => !filtered.pins.has(t.id));
+  const pinned: ui.Thread[] = [];
+  const automatic: ui.Thread[] = [];
+  const rest: ui.Thread[] = [];
+
+  for (const thread of filtered.roots) {
+    if (filtered.pins.has(thread.id)) pinned.push(thread);
+    else if (
+      grouping.automaticSection &&
+      (thread.startedAutomatically || thread.scheduleId) &&
+      !tree(thread).some(needsYou)
+    )
+      automatic.push(thread);
+    else rest.push(thread);
+  }
 
   const working = settings.workingSection
     ? rest.filter((t) => tree(t).some(isCalm) && !tree(t).some(needsAttention))
@@ -90,6 +103,12 @@ export function sidebarEntries(
     entries.push({ key: "heading:working", heading: `Working (${working.length})`, working: true });
 
     if (workingOpen) for (const thread of working) entries.push({ key: thread.id, thread });
+  }
+
+  if (automatic.length) {
+    entries.push({ key: "heading:automatic", heading: `Not started by you (${automatic.length})`, automatic: true });
+
+    if (grouping.automaticOpen !== false) for (const thread of automatic) entries.push({ key: thread.id, thread });
   }
 
   return entries;

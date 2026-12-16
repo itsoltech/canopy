@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-16, kod źródłowy). Gateway przekazuje pochodzenie wątku w metadanych
+listy. Web, Desktop, iOS i Android używają go do grupowania w sekcji [Not started by you](threads.md#not-started-by-you).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W webie i Desktopie można [odpowiedzieć na pytanie w kompozytorze](#pytania-nad-kompozytorem), dodać pliki i zacytować zaznaczenie.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -2757,6 +2761,15 @@ niestandardowych przycisków nie zmienia odstępu po zamontowaniu zwykłego Send
 Nowy wątek na workerze z obsługą worktrees rezerwuje także wiersz workspace/ref
 przed odczytem Git, aby późne dane nie zmieniały wysokości wycentrowanej treści.
 
+`Thread.started_automatically` (1113) opisuje utworzenie wątku niezależnie od autora
+ostatniej tury. Gateway odczytuje znacznik zapisany przy tworzeniu, a dla starszych
+wątków korzysta z danych delegacji bota, zlecenia agenta lub grupy botów oraz
+powiązania z automatyzacją. Uwzględnia też pochodzenie z harmonogramu i relację
+z rodzicem. `spawned_by_agent` nadal służy do odróżniania subagentów.
+Web, Desktop, iOS i Android zapisują lokalnie `automaticSection` i `automaticThreadsExpanded`
+(domyślnie oba wyłączone). Przy braku pola ze starszego gatewaya klient rozpoznaje
+jeszcze `schedule_id`. Wątki bez informacji o pochodzeniu pozostają na zwykłej liście.
+
 `UserSettings.sidebar` synchronizuje przypięcia (`pinned_thread_ids`, `pinned_bot_ids`).
 Filtr projektów (`project_ids`, puste = wszystkie), grupowanie, kolejność grup, włączenie sekcji Working
 oraz rozwinięcie Working, Snoozed i Archived są lokalne dla urządzenia i gatewaya, przez wspólny
@@ -4957,7 +4970,7 @@ zawierają jeden zmieniony wątek, bez pobierania listy. Puste obie granice ozna
 górę. Serwer waliduje wszystkie id w zakresie właściciela. Szczegóły migracji:
 [data-model.md](data-model.md).
 
-Sekcje Pinned, Needs attention, grupy projektów oraz Working pozostają rozłączne.
+Sekcje Pinned, Needs attention, grupy projektów, Working i Not started by you pozostają rozłączne.
 Wybrany tryb porządkuje wątki **wewnątrz** każdej sekcji; kolejność projektów ma
 nadal własne ustawienie. Przeciąganie ręczne nie zmienia projektu ani stanu pracy
 i nie przekracza nagłówków, z wyjątkiem przypinania/odpinania. Archiwum zachowuje

@@ -46,6 +46,8 @@ export function matchesSettingsSection(section: Pick<SettingsSection, "label" | 
   return settingsSearchWords(query).every((word) => text.includes(word));
 }
 
+const automaticThreadKeywords = "not started by you bots agents schedules automations";
+
 export const settingsSections: readonly SettingsSection[] = [
   {
     href: "/settings/general",
@@ -83,8 +85,7 @@ export const settingsSections: readonly SettingsSection[] = [
     label: "Threads",
     icon: "chat-bubble-left-right",
     group: "Workspace",
-    keywords:
-      "new thread defaults project worker agent model profile permissions workspace worktree sidebar thread list grouping group by project order working section position confirmations confirm unpin archive delete archived threads retention auto-delete delete after days cleanup clean up history subagents finished list turn activity while working after turn tool calls reasoning progress expanded collapsed messages steer queue delivery conversation sandbox and subagents archiving notify agent pull requests",
+    keywords: `new thread defaults project worker agent model profile permissions workspace worktree sidebar thread list grouping group by project order working section position ${automaticThreadKeywords} confirmations confirm unpin archive delete archived threads retention auto-delete delete after days cleanup clean up history subagents finished list turn activity while working after turn tool calls reasoning progress expanded collapsed messages steer queue delivery conversation sandbox and subagents archiving notify agent pull requests`,
   },
   {
     href: projects.legacyHref,
@@ -303,7 +304,7 @@ export const motionSettingsKeywords = "animations speed timing transitions fast 
 export const navigationSettingsKeywords =
   "show hide navigation rail views connectors issues pull requests projects skills automations optional tools decisions questions approvals activity calendar";
 
-export const threadListSettingsKeywords = "sidebar grouping sorting worktree today daily target plan priorities";
+export const threadListSettingsKeywords = `sidebar grouping sorting worktree today daily target plan priorities ${automaticThreadKeywords}`;
 
 /** Web and desktop share the same topics. Desktop has additional sections for app features. */
 export function rendererSettingsNavigation(client: "web" | "desktop", modules: readonly string[]): SettingsSection[] {
