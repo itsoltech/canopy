@@ -105,7 +105,7 @@ export const deliverThreadQuestions = (sql: SqlClient.SqlClient, core: BotCore, 
         q.bot_id,
         q.kind === "permission"
           ? botThreadPermissionPrompt(title, q.thread_id, q.request_id)
-          : `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. When the owner needs to decide, use ask_user to present the thread’s questions and choices together. For a multiple_choice question, preserve its options and set multiple: true on that question. Wait for their answer before proposing it through answer_interaction, which still requires approval. If they dismiss the card, leave the thread request open. Never guess a choice or use a message to bypass approval.`,
+          : `Thread "${title}" (thread_id: ${q.thread_id}) is waiting for input (request_id: ${q.request_id}).\nUse read_thread to see the request. Check earlier owner answers and later corrections first, including replies in chat. Ask only for missing details. When the owner needs to decide, use ask_user to present the thread’s questions and choices together. For a multiple_choice question, preserve its options and set multiple: true on that question. Wait for their answer before proposing it through answer_interaction, which still requires approval. If they dismiss the card, leave the thread request open. If the thread request expires, look for a matching pending request before asking the agent for a new one with wait=false. Never guess a choice or use a message to bypass approval.`,
         `thread-question:${q.call_id}:${q.request_id}`,
         {
           hops: q.hops,

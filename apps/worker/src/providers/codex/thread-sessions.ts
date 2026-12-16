@@ -1,3 +1,4 @@
+import { probeBrowserTools } from "./browser-isolation.ts";
 import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { hasCodexSessionHistory } from "./session-state.ts";
 import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
@@ -40,8 +41,6 @@ export const prepareThread = (
   fileHistory = false,
 ) =>
   Effect.gen(function* () {
-    if (ctx.options.browser)
-      yield* ctx.options.browser.auth.login(ctx.codex).pipe(Effect.mapError(fail(spec.threadId, "browser login")));
     const profile = yield* codexSandboxProfile(ctx, spec);
 
     if (entry) yield* assertWarmSandbox(spec, entry, profile);
@@ -50,6 +49,11 @@ export const prepareThread = (
       try: () => paramsOf(ctx, spec, profile),
       catch: (cause) => fail(spec.threadId, operation)(cause instanceof Error ? cause : new Error(String(cause))),
     });
+
+    if (ctx.options.browser) {
+      yield* probeBrowserTools(ctx, ctx.options.browser, params);
+      yield* ctx.options.browser.auth.login(ctx.codex).pipe(Effect.mapError(fail(spec.threadId, "browser login")));
+    }
 
     const protection = ctx.projectSecrets;
 

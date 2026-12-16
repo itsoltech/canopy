@@ -1,6 +1,7 @@
 import { browserOnlySpec, browserTextOnly } from "@canopy/domain";
 import type { ThreadSpec } from "@canopy/contracts";
 import { Effect } from "effect";
+import { verifyBrowserConfig } from "./browser-isolation.ts";
 import { threadLifecycle } from "../thread-lifecycle.ts";
 import { CodexThreadError, type CodexThreadContext } from "./thread-types.ts";
 import type { threadSessions } from "./thread-sessions.ts";
@@ -26,6 +27,8 @@ export function codexThreadCommands(
 
   const browser = ctx.options.browser;
 
+  const verify = browser ? verifyBrowserConfig(ctx, browser) : Effect.void;
+
   const accepts = (spec: ThreadSpec) =>
     browser
       ? spec.threadId === browser.threadId &&
@@ -39,33 +42,34 @@ export function codexThreadCommands(
       new CodexThreadError({
         threadId,
         operation: "browser-only",
-        message: "This session requires browser-only Codex 0.177.4.",
+        message: "This operation is unavailable in a browser-only session.",
       }),
     );
 
-  const verifiedVersion = /^[^\s/]+\/0\.177\.4(?:\s|$)/u.test(ctx.codex.userAgent);
-
   return {
     create: (spec, fork) =>
-      !accepts(spec) || (browser && (!verifiedVersion || fork))
+      !accepts(spec) || (browser && fork)
         ? unavailable(spec.threadId)
-        : lifecycle.run(spec.threadId, () => sessions.create(spec, fork)),
+        : lifecycle.run(spec.threadId, () => verify.pipe(Effect.andThen(sessions.create(spec, fork)))),
     rewind: (request) =>
       browser || request.thread?.browserOnly
         ? unavailable(request.thread?.threadId ?? "")
         : lifecycle.run(request.thread?.threadId ?? "", () => sessions.rewind(request)),
     ...turns,
     startTurn: (spec, turnId, input, settings) =>
-      !accepts(spec) ||
-      (browser && (!verifiedVersion || !browserTextOnly(input) || (settings?.model && settings.model !== spec.model)))
+      !accepts(spec) || (browser && (!browserTextOnly(input) || (settings?.model && settings.model !== spec.model)))
         ? unavailable(spec.threadId)
         : lifecycle.run(spec.threadId, (current) =>
-            turns.startTurn(spec, turnId, input, {
-              model: settings?.model ?? "",
-              effort: settings?.effort ?? "",
-              ...settings,
-              canSubmit: () => current() && settings?.canSubmit?.() !== false,
-            }),
+            verify.pipe(
+              Effect.andThen(
+                turns.startTurn(spec, turnId, input, {
+                  model: settings?.model ?? "",
+                  effort: settings?.effort ?? "",
+                  ...settings,
+                  canSubmit: () => current() && settings?.canSubmit?.() !== false,
+                }),
+              ),
+            ),
           ),
     unload: (threadId) => lifecycle.unload(threadId, unloadCodexThread(ctx, threadId)),
     ...goals,

@@ -16,7 +16,7 @@ export type OperationTurn = Pick<BotTurn, "id" | "bot_id">;
 
 /** Each local callback in the chain still needs an accessible delegated project.
  * A remote home cannot attest current thread visibility to this local SQL snapshot. */
-function accessibleDelegation(sql: SqlClient.SqlClient, owner: string, projects: readonly string[] | undefined) {
+export function accessibleDelegation(sql: SqlClient.SqlClient, owner: string, projects: readonly string[] | undefined) {
   const grant = projectGrant(sql, owner, projects);
 
   return sql`EXISTS (SELECT 1 FROM bot_thread_watches watch JOIN threads th ON th.id=watch.target_thread_id

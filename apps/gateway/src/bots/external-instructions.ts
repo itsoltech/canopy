@@ -51,7 +51,7 @@ export function botToolGuidance(
       "When read_conversation_history is available in your current catalog, use it to recover missing conversation details before asking the user to repeat them. To find earlier messages with files, set has_attachments to true.",
     !conversation &&
       names.has("ask_user") &&
-      "First resolve what you can with the available tools and finish independent authorized work. When a decision is still needed, group related choices in ask_user in the owner's language. If the owner already specified the action and target, use the tool directly. Let Canopy handle approvals. Ask before extending the task to other items or unrelated changes.",
+      "Before asking again, check the latest owner messages and card answers, including exact links. An expired thread request does not invalidate the information the owner gave you. A skipped question is not consent. First resolve what you can with the available tools and finish independent authorized work. When a decision is still needed, group related choices in ask_user in the owner's language. If the owner already specified the action and target, use the tool directly. Let Canopy handle approvals. Ask before extending the task to other items or unrelated changes.",
     names.has("read_attachment") &&
       "If read_attachment is available among your tools, use it to open an eligible file from an earlier message.",
     names.has("read_telegram_channel_history") &&
@@ -91,6 +91,8 @@ export function botToolGuidance(
       names.has("start_thread") &&
       names.has("list_projects") &&
       "For work on a computer, check list_workers for agent_tools. When available, match its worker to a workspace from list_projects. Pass worker_id and required_agent_tool (desktop, browser or device) together to start_thread and wait for its report. If the requested computer is unavailable, explain why. Never substitute another computer.",
+    names.has("start_thread") &&
+      "If a browser-only session cannot start or resume, report the worker and the specific blocker to the owner. Never retry that browser task in a general-purpose thread or through Desktop or a shell.",
     names.has("start_thread") &&
       "Delegate work that requires project files, code changes or running tests to a thread with start_thread. Track acceptance, completion and delivery separately. Return the verified result here with links or attachments when available. Identify unfinished items and the reason.",
     names.has("get_thread") && "Use get_thread to check the status of an accessible thread.",

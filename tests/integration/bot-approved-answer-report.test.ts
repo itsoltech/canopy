@@ -9,7 +9,7 @@ import { eventually } from "./support/gateway.ts";
 import { botTestDatabases } from "./support/harness-bots.ts";
 
 describe.each(botTestDatabases)("bot approvals for delegated threads on %s", (database) => {
-  const { suite, add, read, send } = botsSuite({ database });
+  const { suite, add, read, send, settled } = botsSuite({ database });
 
   test("a completion callback archives the thread the bot started for the owner without approval", async () => {
     const bot = await add("Archive coordinator", { approvalPolicy: "full_auto" });
@@ -58,6 +58,233 @@ describe.each(botTestDatabases)("bot approvals for delegated threads on %s", (da
     );
     expect((await suite.gw.api.getThread({ threadId })).thread?.status).toBe("archived");
   }, 15_000);
+
+  async function active(title: string, previous = "") {
+    const [row] = await eventually(
+      () =>
+        suite.gw.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) =>
+              sql<{
+                thread_id: string;
+                id: string;
+              }>`SELECT t.thread_id,t.id FROM turns t JOIN threads th ON th.id=t.thread_id
+          WHERE th.title=${title} AND t.status='running' AND (t.id || '')<>${previous}`,
+          ),
+        ),
+      (rows) => rows.length === 1,
+    );
+
+    if (!row) throw new Error("Missing delegated turn");
+
+    return { threadId: row.thread_id, turnId: row.id };
+  }
+
+  test("a completion after a skipped card includes the adjacent owner's chat reply without sending it to the thread", async () => {
+    const worker = suite.currentWorker;
+    const bot = await add("Profile coordinator", { approvalPolicy: "full_auto" });
+    const title = "Collect public links";
+    const links = "https://social.example/profile https://people.example/public";
+    const request = Bun.randomUUIDv7();
+    let report = "";
+
+    suite.model = async (input) => {
+      const current = lastInput(input);
+
+      if (input.messages.at(-1)?.role === "tool") return reply("Recorded.");
+
+      if (current === title)
+        return tool("start_thread", {
+          title,
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          prompt: title,
+        });
+
+      if (input.turn?.client_request_id.endsWith(":" + request))
+        return tool("ask_user", { question: "Share both profile links." });
+
+      if (input.turn?.client_request_id.startsWith("thread:")) report = current;
+
+      return reply("Received.");
+    };
+
+    worker.holdTurns = true;
+
+    try {
+      await send(bot.id, title);
+      const start = await active(title);
+
+      const ask = await worker.callTool({
+        ...start,
+        tool: "ask_user",
+        callId: request,
+        args: {
+          wait: false,
+          questions: [{ id: "links", header: "Links", kind: "text", question: "Which profiles?" }],
+        },
+      });
+
+      expect(ask.isError).toBe(false);
+
+      const card = await eventually(
+        async () => (await read(bot.id)).approvals.find((a) => a.status === "pending" && a.kind === "question"),
+        Boolean,
+      );
+
+      if (!card) throw new Error("Missing owner question");
+      await suite.gw.api.answerBotApproval({ approvalId: card.id, approve: false });
+      await settled(bot.id);
+      await send(bot.id, links);
+      await settled(bot.id);
+      worker.finish(start.threadId, start.turnId, "Waiting for the profiles.");
+      expect(await eventually(async () => report, Boolean)).toContain(links);
+      await settled(bot.id);
+
+      const pending = await suite.gw.runtime.runPromise(
+        GatewayStore.use((s) => s.pendingInteractions(start.threadId, [request])),
+      );
+
+      expect(pending[0]?.status).toBe("pending");
+    } finally {
+      worker.holdTurns = false;
+      await suite.current.bots.remove(bot.id);
+    }
+  }, 20_000);
+
+  test("a renewed delegation recovers the owner's exact card answer after expiry without bypassing approval", async () => {
+    const { api, runtime } = suite.gw;
+    const worker = suite.currentWorker;
+    const bot = await add("Application coordinator", { approvalPolicy: "full_auto" });
+    const title = "Prepare the application";
+    const links = "https://profiles.example/a/?ref=one&view=public https://social.example/b";
+    const profile = { id: "founder", header: "Founder", kind: "text", question: "Which public profiles?" };
+    const team = { id: "teamsize", header: "Team", kind: "text", question: "How many team members?" };
+    const size = "Three members";
+
+    const answer = `1. Share both public profile links.
+${links}
+
+2. How many team members?
+${size}`;
+
+    const first = Bun.randomUUIDv7();
+    const renewed = Bun.randomUUIDv7();
+    const changed = Bun.randomUUIDv7();
+    const afterRefusal = Bun.randomUUIDv7();
+    const seen = new Map<string, string>();
+    let threadId = "";
+
+    suite.model = async (input) => {
+      const current = lastInput(input);
+      const last = input.messages.at(-1);
+      const request = input.turn?.client_request_id.split(":")[2];
+
+      if (last?.role === "tool") {
+        if (request === first && last.text.includes(links))
+          return tool("send_message", { thread_id: threadId, delivery: "queue", text: "Repeat the expired question." });
+
+        return reply("Recorded.");
+      }
+
+      if (current === title)
+        return tool("start_thread", {
+          title,
+          project_id: suite.projectId,
+          workspace_id: suite.workspaceId,
+          provider: "codex",
+          provider_instance: "bots-test",
+          prompt: title,
+        });
+
+      if (request === first)
+        return tool("ask_user", {
+          questions: [{ question: "Share both public profile links." }, { question: team.question }],
+        });
+
+      if (request) seen.set(request, current);
+
+      if (request === renewed && current.includes(links))
+        return tool("answer_interaction", {
+          thread_id: threadId,
+          request_id: renewed,
+          answers: [
+            { id: "founder", kind: "text", text: links },
+            { id: "teamsize", kind: "text", text: size },
+          ],
+        });
+
+      return reply("Waiting.");
+    };
+
+    worker.holdTurns = true;
+
+    try {
+      await send(bot.id, title);
+      const start = await active(title);
+      threadId = start.threadId;
+
+      const waiting = worker.callTool({
+        ...start,
+        tool: "ask_user",
+        callId: first,
+        args: { questions: [profile, team], wait: true },
+      });
+
+      const card = await eventually(
+        async () => (await read(bot.id)).approvals.find((a) => a.status === "pending" && a.kind === "question"),
+        Boolean,
+      );
+
+      if (!card) throw new Error("Missing owner question");
+      const expired = await runtime.runPromise(GatewayStore.use((s) => s.expireInteraction(first, threadId)));
+      expect(expired?.status).toBe("expired");
+      await waiting;
+      worker.finish(threadId, start.turnId, "The question expired.");
+      await api.answerBotApproval({ approvalId: card.id, approve: true, answer });
+      const next = await active(title, start.turnId);
+      expect(next.threadId).toBe(threadId);
+
+      const ask = (callId: string, question: string) =>
+        worker.callTool({
+          ...next,
+          tool: "ask_user",
+          callId,
+          args: { wait: false, questions: [{ ...profile, question }, team] },
+        });
+
+      expect((await ask(changed, "Which private profiles?")).isError).toBe(false);
+      expect(await eventually(async () => seen.get(changed), Boolean)).toBeDefined();
+      expect(seen.get(changed)).not.toContain(links);
+      expect((await ask(renewed, profile.question)).isError).toBe(false);
+      expect(await eventually(async () => seen.get(renewed), Boolean)).toContain(links);
+
+      expect(seen.get(renewed)).toContain(size);
+
+      const proposal = await eventually(
+        async () => (await read(bot.id)).approvals.find((a) => a.status === "pending"),
+        Boolean,
+      );
+
+      if (!proposal) throw new Error("Missing approval for the proposed answer");
+      expect(proposal.kind).toBe("approval");
+      expect(proposal.prompt).toContain(links);
+      const pending = await runtime.runPromise(GatewayStore.use((s) => s.pendingInteractions(threadId, [renewed])));
+      expect(pending[0]?.status).toBe("pending");
+      await api.answerBotApproval({ approvalId: proposal.id, approve: false });
+      await settled(bot.id);
+      expect((await ask(afterRefusal, profile.question)).isError).toBe(false);
+      expect(await eventually(async () => seen.get(afterRefusal), Boolean)).toBeDefined();
+      expect(seen.get(afterRefusal)).not.toContain(links);
+      await settled(bot.id);
+      worker.finish(threadId, next.turnId, "No action taken.");
+    } finally {
+      worker.holdTurns = false;
+      await suite.current.bots.remove(bot.id);
+    }
+  }, 25_000);
 
   test.each(["same bot", "different bot"] as const)(
     "an approved answer to a watched turn from the %s",

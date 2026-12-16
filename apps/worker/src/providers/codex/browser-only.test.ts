@@ -15,8 +15,9 @@ import {
 import { tempDirs } from "@canopy/testing";
 import { Effect, Layer, Schema, ManagedRuntime } from "effect";
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { WorkerHost } from "../../runtime/host.ts";
+import type { LocalAgentToolMcpServer } from "../../agent-tools/index.ts";
 import { Journal } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { browserCodexLaunch } from "./browser-only.ts";
@@ -34,16 +35,133 @@ const Inference = Schema.Struct({
   ),
 });
 
-test.skipIf(!Bun.which("codex"))(
-  "official Codex keeps browser delegation isolated across a cold CLIProxyAPI resume",
-  async () => {
+const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? Bun.which("codex");
+
+function localMcpServers(root: string, spec: ThreadSpec): LocalAgentToolMcpServer[] {
+  return [
+    {
+      name: "agent_browser",
+      command: process.execPath,
+      args: [join(import.meta.dir, "../../agent-tools-mcp/fixtures/server.ts"), join(root, "events")],
+      scope: { tool: AgentTool.BROWSER, session: spec.threadId },
+      managed: {
+        tools: ["agent_browser_snapshot", "agent_browser_open", "agent_browser_eval", "agent_browser_fill_login"].map(
+          (name) => ({ name, inputSchema: { type: "object" } }),
+        ),
+        call: async () => ({ content: [{ type: "text", text: "Synthetic browser snapshot" }] }),
+      },
+    },
+  ];
+}
+
+test("an unknown CLI must demonstrate isolation before login, creation, and cold resume", async () => {
+  const root = temp("canopy-browser-version-");
+  const profile = resolveProfiles([], ["codex"]).find((p) => p.config.id === "native")?.resolved;
+
+  if (!profile) throw new Error("Missing native fixture profile");
+
+  const spec = create(ThreadSpecSchema, {
+    threadId: Bun.randomUUIDv7(),
+    provider: Provider.CODEX,
+    model: "gpt-6.3-astra",
+    cwd: root,
+    localMcpTools: [AgentTool.BROWSER],
+    browserOnly: true,
+    hasDelegatingBot: true,
+  });
+
+  let logins = 0;
+
+  const session = await browserCodexLaunch(
+    root,
+    { threadId: spec.threadId, model: spec.model, profileId: profile.id },
+    profile,
+    process.execPath,
+    new AbortController().signal,
+    async () => {
+      logins++;
+
+      return { type: "apiKey", apiKey: "fixture" };
+    },
+  );
+
+  const scenario = (name: string) => writeFileSync(join(root, "scenario"), name);
+  const trace = () => readFileSync(join(root, "trace"), "utf8");
+
+  const layer = CodexThreads.layer({
+    browser: session.browser,
+    launch: {
+      command: [
+        process.execPath,
+        join(import.meta.dir, "fixtures/browser-only.ts"),
+        ...session.launch.command.slice(2),
+      ],
+      env: { ...session.launch.env, FIXTURE_ROOT: root },
+    },
+    localMcpServers: () => localMcpServers(root, spec),
+    clientVersion: "test",
+    profile: () => profile,
+    publish: () => {},
+    interact: async () => {
+      throw new Error("Unexpected native interaction");
+    },
+    callTool: async () => create(AgentToolResultSchema, { isError: true }),
+  }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db"))));
+
+  const run = (resume: boolean) =>
+    Effect.runPromise(
+      CodexThreads.use((threads) =>
+        Effect.gen(function* () {
+          const input = create(UserInputSchema, { text: "Private task" });
+          const turn = () => threads.startTurn(spec, Bun.randomUUIDv7(), input);
+          const open = () => (resume ? turn() : threads.create(spec));
+          scenario("wrong-model");
+          const mismatch = yield* Effect.flip(open());
+          expect(mismatch.message).toContain("configuration and model catalog");
+
+          scenario("extra-native");
+          const error = yield* Effect.flip(open());
+          expect(error.message).toContain("browser-only tool catalog");
+          expect(logins).toBe(resume ? 1 : 0);
+          expect(trace().match(/^probe turn\/start$/gmu)).toHaveLength(resume ? 3 : 1);
+
+          scenario("ok");
+
+          if (!resume) spec.providerThreadId = yield* threads.create(spec);
+          expect(yield* turn()).toBeTruthy();
+          expect(logins).toBe(resume ? 2 : 1);
+
+          scenario("extra-mcp");
+          const denied = yield* Effect.flip(turn());
+          expect(denied.message).toContain("restricted Browser catalog");
+
+          writeFileSync(session.browser.catalog, "{}");
+          const invalid = yield* Effect.flip(turn());
+          expect(invalid.message).toContain("configuration and model catalog");
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+
+  const original = readFileSync(session.browser.catalog);
+  await run(false);
+  writeFileSync(session.browser.catalog, original);
+  await run(true);
+  expect(trace().match(/^thread\/start$/gmu)).toHaveLength(1);
+  expect(trace().match(/^thread\/resume$/gmu)).toHaveLength(1);
+  expect(trace().match(/^turn\/start$/gmu)).toHaveLength(2);
+});
+
+test.skipIf(!codex).each(["cliproxyapi", "native"] as const)(
+  "official Codex keeps browser delegation isolated across a cold %s resume",
+  async (kind) => {
+    const native = kind === "native";
     const root = temp("canopy-browser-only-");
 
     const spec = create(ThreadSpecSchema, {
       threadId: Bun.randomUUIDv7(),
       provider: Provider.CODEX,
-      model: "gpt-6.1-sol",
-      providerProfileId: "fixture",
+      model: native ? "gpt-6.3-astra" : "gpt-6.1-sol",
+      providerProfileId: native ? "" : "fixture",
       cwd: root,
       permissionMode: PermissionMode.FULL_ACCESS,
       localMcpTools: [AgentTool.BROWSER],
@@ -73,7 +191,10 @@ test.skipIf(!Bun.which("codex"))(
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        if (new URL(request.url).pathname !== "/v1/responses") return new Response(null, { status: 404 });
+        if (request.headers.has("upgrade")) return new Response(null, { status: 426 });
+
+        if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/responses")
+          return new Response(null, { status: 404 });
         const body = await request.text();
         captured.push(body);
 
@@ -94,9 +215,10 @@ test.skipIf(!Bun.which("codex"))(
         providers: ["codex"],
         runtime: { launchArgs: ["-c", "features.image_generation=true"] },
       },
-    ]).find((p) => p.config.id === "fixture")!.resolved!;
+    ]).find((p) => p.config.id === (native ? "native" : "fixture"))!.resolved!;
 
     const calls: string[] = [];
+    const baseUrl = new URL("v1", proxy.url).href;
 
     const run = async (text: string) => {
       const turnId = Bun.randomUUIDv7();
@@ -106,9 +228,16 @@ test.skipIf(!Bun.which("codex"))(
         root,
         { threadId: spec.threadId, model: spec.model, profileId: profile.id },
         profile,
-        "codex",
+        codex ?? "codex",
         new AbortController().signal,
+        async (route) => {
+          expect(route.openaiBaseUrl).toBe(baseUrl);
+
+          return { type: "apiKey", apiKey: "fixture" };
+        },
       );
+
+      if (native) session.launch.command.push("-c", `openai_base_url="${baseUrl}"`);
 
       const layer = CodexThreads.layer({
         ...session,
@@ -125,23 +254,7 @@ test.skipIf(!Bun.which("codex"))(
 
           return create(AgentToolResultSchema, { callId: call.callId, content: "allowed" });
         },
-        localMcpServers: () => [
-          {
-            name: "agent_browser",
-            command: process.execPath,
-            args: [join(import.meta.dir, "../../agent-tools-mcp/fixtures/server.ts"), join(root, "events")],
-            scope: { tool: AgentTool.BROWSER, session: spec.threadId },
-            managed: {
-              tools: [
-                "agent_browser_snapshot",
-                "agent_browser_open",
-                "agent_browser_eval",
-                "agent_browser_fill_login",
-              ].map((name) => ({ name, inputSchema: { type: "object" } })),
-              call: async () => ({ content: [{ type: "text", text: "Synthetic browser snapshot" }] }),
-            },
-          },
-        ],
+        localMcpServers: () => localMcpServers(root, spec),
       }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db"))));
 
       return Effect.runPromise(

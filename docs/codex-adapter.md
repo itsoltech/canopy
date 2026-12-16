@@ -1,5 +1,10 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-16, kod źródłowy). [Izolowane sesje przeglądarki bota](#izolacja-sesji-przeglądarki)
+działają z każdą wersją Codex CLI, która potwierdzi wymaganą konfigurację,
+politykę i katalog narzędzi. Kontrola wersji dla [plików sekretów projektu](#sekrety-projektu)
+jest osobna. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). [Rozmowa głosowa w wątku](#rozmowy-głosowe)
 może rozpocząć się w trakcie pracy agenta. Przyjmuje powiadomienia i odpowiedzi
 na pytania bez rozłączania WebRTC. Pierwsza wypowiedź użytkownika w nowym
@@ -471,6 +476,34 @@ Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
   Spóźniona odpowiedź może uzupełnić kolejny odczyt z workera.
 - **Wejście** (`codex/input.ts`): tekst z `text_elements` (zakres bajtów UTF-8 + znacznik, jak zapisuje je kompozytor Codexa), itemy `skill`, `mention` i `localImage` (wspomniany plik obrazu). Plik zostaje jako `@ścieżka` w tekście.
 - **Skille użytkownika:** proces platformowy zachowuje `HOME` i konfigurację narzędzi shella. Przy starcie app-servera worker wyłącza znalezione `~/.agents/skills/**/SKILL.md` przez natywne `skills.config` z selektorami ścieżek. Zachowuje skille biblioteki w izolowanym `$CODEX_HOME/skills`, skille projektu i własne skille systemowe w `$CODEX_HOME/skills/.system`; katalog pokazuje ich źródło. CLI 0.164.0 nadal odkrywa skille, gdy rozszerzenie ich wymaga, mimo `features.skip_host_skill_discovery=true`, więc ta flaga nie wystarcza. Lista wyłączeń jest snapshotem przy starcie procesu; po dodaniu skilli urządzenia trzeba zrestartować app-server (worker).
+
+## Izolacja sesji przeglądarki
+
+Przy tworzeniu [delegacji Browser](bots.md#zakres-izolacji) i przed każdą
+turą worker sprawdza konfigurację uruchomionego procesu przez `config/read`.
+Wymaga m.in. wyłączonych narzędzi lokalnych, hooków, wyszukiwania w sieci
+i instrukcji projektu oraz braku dodatkowych serwerów MCP. Porównuje plik
+`bot-model.json` z katalogiem wygenerowanym dla tej sesji. `model/list`
+ma zwrócić tylko wybrany model, bez trybu wieloagentowego.
+
+Lista MCP pomija narzędzia wbudowane w CLI. Dlatego przed utworzeniem
+lub wznowieniem sesji, jeszcze przed przekazaniem loginu natywnego, worker
+otwiera w tym samym procesie tymczasowy wątek z wybranym modelem i tymi
+samymi serwerami MCP. Jako dostawcę wskazuje jednorazowy lokalny serwer
+HTTP. Dopiero po potwierdzeniu przez Codexa tego dostawcy, trybu tymczasowego
+i ograniczeń sesji worker wysyła stały tekst próbny. Serwer sprawdza narzędzia
+w żądaniu Responses i zwraca pustą odpowiedź. Próba nie wymaga wywołania
+modelu ani treści rozmowy. Sprawdza zachowanie CLI przy otwieraniu sesji.
+Rzeczywiste żądania do dostawcy omijają serwer próbny.
+
+W obu wątkach Codex musi potwierdzić model, dostawcę, prywatny katalog
+roboczy, brak zewnętrznych źródeł instrukcji, tryb tylko do odczytu bez
+sieci i `approvalPolicy: never`. Przed każdą właściwą turą worker sprawdza
+przez `mcpServerStatus/list` oba połączenia, listy narzędzi i brak zasobów
+oraz szablonów. Dopuszcza tylko wybrane funkcje Browser, `ask_user`
+i `message_delegating_bot`. Codex może też pokazać trzy standardowe funkcje
+obsługi zasobów MCP. Brak potwierdzenia zatrzymuje zadanie bez przejścia
+do zwykłego wątku.
 
 ## Sekrety projektu
 
