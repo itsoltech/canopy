@@ -2,8 +2,9 @@ import { create } from "@bufbuild/protobuf";
 import { MentionKind, ui, type BlobChunk, type FetchBlob, type Mention } from "@canopy/contracts";
 import { Effect } from "effect";
 import { type WorkerConnection } from "../worker-link/index.ts";
-import { attachmentPath, attachmentsNote, formatSize, orderAttachments, withAttachmentsNote } from "@canopy/domain";
+import { attachmentPath, attachmentsNote, orderAttachments, withAttachmentsNote } from "@canopy/domain";
 import { AttachmentRejected, prepareAttachment } from "../attachments/prepare.ts";
+import { attachmentSizeProblem } from "../store/attachment-limits.ts";
 import { AttachmentStore, toUiAttachment, storedAttachment, type StoredAttachment } from "../store/attachments.ts";
 import { NotFound } from "../store/index.ts";
 import { BLOB_CHUNK_BYTES, coreState, describeError, InvalidError, type TurnInputJson } from "./core-context.ts";
@@ -62,14 +63,9 @@ export async function coreMessageAttachments(
   const byId = new Map(uploads.map((row) => [row.id, row]));
   const files = ids.map((id) => kept.get(id) ?? byId.get(id)!);
 
-  if (files.filter((file) => /^github-pr-\d+-[a-f0-9]{12}\.md$/.test(file.name)).length > 3)
-    throw new InvalidError("up to 3 pull request contexts can be attached to one message");
-  const total = files.reduce((sum, file) => sum + ("path" in file ? file.sizeBytes : Number(file.size_bytes)), 0);
+  const problem = attachmentSizeProblem(files, limits);
 
-  if (total > limits.maxMessageBytes)
-    throw new InvalidError(
-      `the attachments are ${formatSize(total)}; a message can carry up to ${formatSize(limits.maxMessageBytes)}`,
-    );
+  if (problem) throw new InvalidError(problem);
   const destination = added.length ? await coreAttachments(hostContext, (s) => s.workerRoot(workerId)) : undefined;
 
   if (added.length && !destination?.root)

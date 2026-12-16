@@ -1,6 +1,6 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { Button, Notice } from "../../../ui/components";
-import { styles, useColors } from "../../../ui/theme";
+import { styles } from "../../../ui/theme";
 import type { useQuestionDraft } from "./useQuestionDraft";
 
 export function QuestionActions({
@@ -10,8 +10,6 @@ export function QuestionActions({
   draft: ReturnType<typeof useQuestionDraft>;
   asynchronous: boolean;
 }) {
-  const c = useColors();
-
   if (draft.done)
     return (
       <Notice>
@@ -22,8 +20,8 @@ export function QuestionActions({
     );
 
   return (
-    <View style={{ gap: 12 }}>
-      <View style={[styles.row, { justifyContent: "space-between", flexWrap: "wrap", gap: 16 }]}>
+    <View style={[styles.row, { flexWrap: "wrap", gap: 12 }]}>
+      {draft.questions.length > 1 && (
         <Button
           title="Back"
           size="sm"
@@ -31,6 +29,8 @@ export function QuestionActions({
           disabled={draft.disabled || draft.step === 0}
           onPress={() => draft.setStep(draft.step - 1)}
         />
+      )}
+      {!draft.editor && (
         <Button
           title={draft.step + 1 < draft.questions.length ? "Submit and continue" : "Submit answer"}
           size="sm"
@@ -39,35 +39,34 @@ export function QuestionActions({
           busy={draft.busy}
           onPress={() => void draft.submit()}
         />
-      </View>
-      <View style={[styles.row, { flexWrap: "wrap", gap: 16 }]}>
+      )}
+      <Button
+        title="Skip question"
+        size="sm"
+        variant="ghost"
+        disabled={draft.disabled}
+        onPress={() => void draft.submit(true)}
+      />
+      {draft.questions.length > 1 && (
         <Button
-          title="Skip question"
+          title="Skip all"
+          hint="Skip every question, including those you already answered."
           size="sm"
           variant="ghost"
           disabled={draft.disabled}
-          onPress={() => void draft.submit(true)}
+          onPress={() => void draft.finish(true)}
         />
-        {draft.questions.length > 1 && (
-          <Button
-            title="Skip all"
-            size="sm"
-            variant="ghost"
-            disabled={draft.disabled}
-            onPress={() => void draft.finish(true)}
-          />
-        )}
-        {!asynchronous && (
-          <Button
-            title="Dismiss request"
-            size="sm"
-            variant="ghost"
-            disabled={draft.disabled}
-            onPress={() => void draft.finish(false, true)}
-          />
-        )}
-      </View>
-      <Text style={[styles.overlayMeta, { color: c.muted }]}>Skip leaves the question unanswered.</Text>
+      )}
+      {!asynchronous && (
+        <Button
+          title="Dismiss request"
+          hint="Cancel the whole request."
+          size="sm"
+          variant="ghost"
+          disabled={draft.disabled}
+          onPress={() => void draft.finish(false, true)}
+        />
+      )}
     </View>
   );
 }

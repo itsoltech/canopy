@@ -9,10 +9,17 @@
     actions,
     label,
     moreLabel = "More details below",
+    viewport = $bindable(),
     class: className,
-  }: { children: Snippet; actions: Snippet; label: string; moreLabel?: string; class?: ClassValue } = $props();
+  }: {
+    children: Snippet;
+    actions: Snippet;
+    label: string;
+    moreLabel?: string;
+    viewport?: HTMLDivElement;
+    class?: ClassValue;
+  } = $props();
 
-  let viewport = $state<HTMLDivElement>();
   let more = $state(false);
   let overflowing = $state(false);
 

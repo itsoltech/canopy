@@ -170,7 +170,7 @@ function useThreadState(id: string) {
   const blocked =
     hardBlocked || busy || replies.unconfirmed || !available || rewind.busy || Boolean(thread?.rewindPending);
 
-  const replyDisabled = blocked || !online || stream.connection !== "live" || draftLocked;
+  const replyDisabled = blocked || !online || stream.connection !== "live" || draftLocked || tray.requests.quoting;
 
   const retryDisabled =
     hardBlocked ||
@@ -214,7 +214,7 @@ function useThreadState(id: string) {
     settings,
     turns,
     send: (delivery: ui.MessageDelivery, choices?: Parameters<typeof send>[1]) => {
-      if (!blocked) return send(delivery, choices, settings.target);
+      if (!blocked && !tray.requests.quoting) return send(delivery, choices, settings.target);
     },
     stop,
     stopDisabled: hardBlocked || stopping,
@@ -224,7 +224,7 @@ function useThreadState(id: string) {
     hasDraft,
     draftLocked,
     composerBridge,
-    addQuote,
+    addQuote: tray.requests.addToAnswer ?? addQuote,
     dropDraft,
     rewind,
     replies: replyContext,
@@ -349,7 +349,7 @@ export function ThreadScreen({ id }: { id: string }) {
             importantForAccessibility={activeTab ? "no-hide-descendants" : "auto"}
           >
             <VisibilityScope visible={!activeTab}>
-              <DropZone draft={state.dropDraft} disabled={blocked || state.home.away}>
+              <DropZone draft={state.dropDraft} disabled={blocked || state.requests.quoting}>
                 <ChatBlurTarget>
                   {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
                 </ChatBlurTarget>

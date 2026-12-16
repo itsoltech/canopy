@@ -162,6 +162,7 @@ export async function answerInteraction(
     desktopInputScope?: ui.DesktopInputScope;
     message?: string;
     answerJson?: string;
+    attachments?: Pick<ui.AnswerAttachment, "attachmentId" | "questionIndex" | "start">[];
     cancelled?: boolean;
   },
 ): Promise<void> {

@@ -3,7 +3,8 @@ import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { isWithin } from "../git/worktrees.ts";
-import type { InputAttachment } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { InteractionResponseSchema, type InputAttachment, type InteractionResponse } from "@canopy/contracts";
 import { AttachmentError } from "../attachments/files.ts";
 import { readMedia } from "../media/index.ts";
 import { ImageError, viewImage, type ViewImageResult } from "../images/index.ts";
@@ -13,6 +14,32 @@ import type { HostContext } from "./host-context.ts";
 import { resolveDirectoryPath } from "./directory-path.ts";
 
 const FETCH_TIMEOUT_MS = 120_000;
+
+/** Keep the request pending through transfer so Welcome can replay it on a new link. */
+export async function resolveInteraction(ctx: HostContext, response: InteractionResponse) {
+  const { interactions, link } = ctx.state;
+  const pending = interactions.get(response.requestId);
+
+  if (!pending) return;
+
+  if (response.attachments.length && !pending.request.cancelled) {
+    try {
+      await ctx.ops.ensureAttachments(pending.request.threadId, response.attachments);
+    } catch {
+      if (link !== ctx.state.link) return;
+      response = create(InteractionResponseSchema, {
+        requestId: response.requestId,
+        cancelled: true,
+        message: "The worker could not load the files in this answer.",
+      });
+    }
+
+    if (interactions.get(response.requestId) !== pending) return;
+  }
+
+  interactions.delete(response.requestId);
+  pending.resolve(response);
+}
 
 export class HostFiles {
   constructor(readonly ctx: HostContext) {}

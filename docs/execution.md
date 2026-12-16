@@ -1,5 +1,8 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-16, kod źródłowy). Odpowiedzi na pytania wątków mogą zawierać [cytaty i pliki](ui-api.md#pytania-nad-kompozytorem).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-13, kod źródłowy). Gateway zapisuje [pauzę po odrzuceniu prośby](#pauza-po-odrzuceniu-prośby)
 i czeka na nową wiadomość właściciela. Raporty wątków bocznych pozostają dostępne.
 
@@ -236,6 +239,7 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 - **Sync (`wait: true`)** czeka na odpowiedź. Nieodpowiedziany zestaw wygasa po 120 s, anulowaniu wywołania lub zakończeniu pytającej tury. Natywne `AskUserQuestion` i Codex `request_user_input` również są dostępne. [Limity oczekiwania](agent-bus.md#pytania-platformy-ask_user-i-get_answers).
 - **Async (`wait: false`):** model dostaje od razu id zestawu i pracuje dalej. Odpowiedź jest steerem do trwającej tury lub nową turą, gdy poprzednia się skończyła; `hops` tury pytającej + 1. Trwały outbox i fallback steera chronią odpowiedź przed restartem. `get_answers` pozwala sprawdzić stan we własnym wątku.
 - Ten sam formularz obsługuje `request_user_input_async` Codexa. Użytkownik może wybrać sugerowaną odpowiedź, wpisać własną lub pominąć pytanie. W aplikacji mobilnej otwiera formularz przez **Answer questions** nad polem wiadomości. Gateway wiąże go z identyfikatorem wiadomości i tury, a odpowiedź dostarcza tak samo jak dla `ask_user(wait: false)`.
+- Własną odpowiedź można złożyć z tekstu, cytatów i plików. Pliki trafiają do pytającego wątku wraz z odpowiedzią. Pominięte kroki nie wysyłają swoich szkiców. [Dostarczanie plików](protocol.md#pliki-w-odpowiedziach-na-pytania)
 - UI ma wspólny panel pytań nad kompozytorem (także dla pytań natywnych). Sync włącza „Needs input”, async wyświetla informację o dalszej pracy i przełącznik między odpowiedzią a zwykłą wiadomością. Oś czasu zachowuje pytania, odpowiedzi i ich autora.
 
 ### Kolejka decyzji właściciela

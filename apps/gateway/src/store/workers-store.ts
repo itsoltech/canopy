@@ -9,6 +9,7 @@ import {
   ACP_STEER_CAPABILITY,
   ACP_THREADS_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
+  QUESTION_ATTACHMENTS_CAPABILITY,
   CLONE_PROGRESS_CAPABILITY,
   FINISH_CHECK_CAPABILITY,
   DOCKER_POOL_CAPABILITY,
@@ -153,6 +154,7 @@ const workerConnected = (sql: SqlClient.SqlClient, workerId: string, instanceId:
         // Where the worker keeps attachments (paths in the platform note); empty = it cannot take them.
         attachmentsRoot: hello.attachmentsRoot,
         finishCheck: hello.capabilities.includes(FINISH_CHECK_CAPABILITY),
+        questionAttachments: hello.capabilities.includes(QUESTION_ATTACHMENTS_CAPABILITY),
         agentToolAttachments: hello.capabilities.includes(AGENT_TOOL_ATTACHMENTS_CAPABILITY),
         remoteDevice: hello.capabilities.includes(REMOTE_DEVICE_CAPABILITY),
         lockedUseSupported:

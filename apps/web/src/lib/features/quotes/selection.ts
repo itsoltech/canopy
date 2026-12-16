@@ -5,13 +5,13 @@ import { fromJsonString } from "@bufbuild/protobuf";
 
 /**
  * What a selection in the transcript quotes: the text as the reader sees it (rendered markdown without its
- * `**`, code with its line breaks) and the item it came from. Agent-produced content marks itself:
+ * `**`, code with its line breaks) and the item it came from. Quotable content marks itself:
  *
  *   data-quote-item="<item id>" data-quote-thread="<thread id>"   the item (ItemNodeView)
  *   data-quote-kind="agent_message|reasoning|…" data-quote-lang   a region of one kind inside it
  *
  * A selection quotes only when it stays inside one region of one item (one quote per selection; a selection
- * across items, or into your own messages or the UI around them, shows no Cite). The text walk works on any
+ * across items or into the UI around them shows no Cite). The text walk works on any
  * node tree with this shape (the DOM, or plain objects in tests).
  */
 export interface QuoteNode {
@@ -186,6 +186,7 @@ export interface QuoteSource {
 
 const KINDS = new Set<string>([
   "agent_message",
+  "text_selection",
   "reasoning",
   "command_output",
   "tool_call",

@@ -73,7 +73,8 @@ export function useAttachmentDraft(
     return () => {
       mounted.current = false;
 
-      if (options.keepAlive) return;
+      // Externally owned rows outlive an editor mount, even if a late picker result must be discarded.
+      if (options.keepAlive || options.current) return;
 
       for (const file of current.current) discardPreview(file);
       current.current = [];
@@ -227,13 +228,13 @@ function replaceFiles(rows: DraftFile[], next: DraftFile[], locked = false) {
   return next.map((file) => ({ ...file, previewUri: undefined, temporary: false }));
 }
 
-function removeFiles(rows: DraftFile[], key?: string) {
+export function removeFiles(rows: DraftFile[], key?: string) {
   for (const file of rows) if (key === undefined || file.key === key) discardPreview(file);
 
   return key === undefined ? [] : rows.filter((file) => file.key !== key);
 }
 
-function attachmentBlocker(files: DraftFile[]) {
+export function attachmentBlocker(files: DraftFile[]) {
   if (files.some((f) => !f.attachment && !f.error)) return "Uploading files…";
 
   return files.some((f) => f.error) ? "Remove the files that could not be attached." : undefined;

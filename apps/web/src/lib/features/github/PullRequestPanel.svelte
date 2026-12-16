@@ -23,7 +23,7 @@
   import { GITHUB_HOME, splitId } from "@canopy/domain/computers";
   import ReadSkeleton from "./ReadSkeleton.svelte";
   import { providePrCitationTarget } from "./citation-target.ts";
-  import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
+  import { QUOTE_LIMIT_MESSAGE, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { panelView } from "./panel-view.svelte.ts";
@@ -96,9 +96,9 @@
         },
       });
 
-      if (!added) toast("A message can carry up to 20 quotes", { tone: "error" });
+      if (!added && drafts.accepts(targetThread)) toast(QUOTE_LIMIT_MESSAGE, { tone: "error" });
     },
-    () => Boolean(threadId),
+    () => Boolean(threadId && drafts.accepts(threadId)),
   );
 
   $effect(() => {

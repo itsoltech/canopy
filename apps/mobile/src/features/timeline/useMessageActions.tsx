@@ -1,16 +1,11 @@
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
-import { TurboModuleRegistry, type PressableProps } from "react-native";
+import { Suspense, useMemo, useRef, useState } from "react";
+import type { PressableProps } from "react-native";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { markdownText } from "@canopy/domain/markdown";
 import { PickerAnchorContext, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { TextActions } from "../viewers/TextActions";
 import { useQuotePassage } from "../quotes/QuoteAction";
-
-const canSelect = TurboModuleRegistry.get("RNCWebViewModule") !== null;
-
-const PassageSelection = lazy(() =>
-  import("../quotes/PassageSelection").then((m) => ({ default: m.PassageSelection })),
-);
+import { canSelect, PassageSelection } from "../quotes/selection";
 
 /** Keep the passage stable as more text streams in. Open the next sheet after the menu has dismissed. */
 export function useMessageActions(

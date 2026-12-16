@@ -2,6 +2,11 @@ import { isQuoteSourceKind, QUOTE_LIMITS } from "@canopy/domain";
 import { toWire, type QuoteDraft, type WireQuote } from "./quote.ts";
 import type { QuoteSource } from "./selection.ts";
 import type { ui } from "@canopy/contracts";
+import { SvelteMap } from "svelte/reactivity";
+
+type AnswerTarget = { key: string; reveal: () => void };
+
+export const QUOTE_LIMIT_MESSAGE = `The limit is ${QUOTE_LIMITS.maxQuotes} citations. Remove one to add another.`;
 
 /**
  * The active quotes of each composer draft, for this tab; WebComposerDraft persists them with the message.
@@ -19,6 +24,20 @@ export class QuoteDrafts {
   #editors = new Map<string, (quote: QuoteDraft, edit: boolean) => void>();
 
   #additionTargets = new Map<string, string>();
+  #answers = new SvelteMap<string, AnswerTarget | null>();
+
+  /** A question temporarily covers even a queued edit. A private or locked field accepts no quotes. */
+  routeAnswer(threadId: string, target: AnswerTarget | null): () => void {
+    this.#answers.set(threadId, target);
+
+    return () => {
+      if (this.#answers.get(threadId) === target) this.#answers.delete(threadId);
+    };
+  }
+
+  accepts(threadId: string): boolean {
+    return this.#answers.get(threadId) !== null;
+  }
 
   /** Cite actions address the thread while its visible composer edits a queued message. */
   routeAdditions(threadId: string, draftKey: string): () => void {
@@ -53,7 +72,10 @@ export class QuoteDrafts {
   }
 
   add(threadId: string, quote: { text: string; source: QuoteSource; comment?: string }): QuoteDraft | undefined {
-    const target = this.#additionTargets.get(threadId) ?? threadId;
+    const answer = this.#answers.get(threadId);
+
+    if (answer === null) return undefined;
+    const target = answer?.key ?? this.#additionTargets.get(threadId) ?? threadId;
     const current = this.list(target);
 
     if (current.length >= QUOTE_LIMITS.maxQuotes) return undefined;
@@ -71,6 +93,7 @@ export class QuoteDrafts {
       ...(quote.source.pullRequest && { pullRequest: quote.source.pullRequest }),
     };
 
+    answer?.reveal();
     const insert = this.#editors.get(target);
 
     if (insert) insert(draft, true);

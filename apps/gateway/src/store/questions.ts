@@ -1,3 +1,6 @@
+import { questionDeliveryInput } from "./question-attachments.ts";
+import { mentionsFromJson } from "./mentions.ts";
+import { inputAttachment } from "./attachments.ts";
 import { delegationStopped } from "./delegation-stop.ts";
 import { interactionRows } from "./interaction-record.ts";
 import { admitBrowserHandoff, browserHandoffInput, browserHandoffResult, isBrowserHandoff } from "./browser-handoff.ts";
@@ -6,18 +9,13 @@ import { databaseNow, rowLock, secondsFromNow } from "./storage-sql.ts";
 import { lockedOwnerModule, ownerModule } from "./module-access.ts";
 import { create, toBinary, type JsonValue } from "@bufbuild/protobuf";
 import { CommandSchema, type ui } from "@canopy/contracts";
-import {
-  questionAnswerInput,
-  questionResult,
-  type AgentBusArgs,
-  type JsonValue as Json,
-  type UserQuestion,
-} from "@canopy/domain";
+import { questionResult, type AgentBusArgs, type JsonValue as Json, type UserQuestion } from "@canopy/domain";
 import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { Invalid, NotFound } from "./errors.ts";
 import type { InteractionRow, TurnRow } from "./rows.ts";
 import { toInteraction } from "./ui-mappers.ts";
+import type { SteerRow } from "./steers.ts";
 import type { CallSource } from "./agent-bus.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import { isJsonArray, isJsonObject } from "@canopy/domain/json";
@@ -233,9 +231,9 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
 
               const questions = storedQuestions(row.request);
 
-              const input = isBrowserHandoff(row)
+              const input: SteerRow["input"] = isBrowserHandoff(row)
                 ? browserHandoffInput(row, questions[0]!.question)
-                : questionAnswerInput(row.id, row.status, row.response, questions);
+                : questionDeliveryInput(row, questions);
 
               const running = yield* sql<{
                 id: string;
@@ -251,7 +249,16 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
                   commandId: steerId,
                   kind: {
                     case: "steerTurn",
-                    value: { threadId: row.thread_id, turnId: running[0].id, inputId: steerId, input },
+                    value: {
+                      threadId: row.thread_id,
+                      turnId: running[0].id,
+                      inputId: steerId,
+                      input: {
+                        text: input.text,
+                        attachments: (input.attachments ?? []).map(inputAttachment),
+                        mentions: mentionsFromJson(input.delivered),
+                      },
+                    },
                   },
                 });
 

@@ -1,5 +1,8 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-16, kod źródłowy). Właściciel może dołączać pliki do odpowiedzi na `ask_user` i cytować fragmenty rozmowy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Instrukcja dla wątku uruchomionego przez bota zaleca trwałe pytania z `wait=false`. Właściciel może [zatrzymać zadanie zlecone przez bota](#zatrzymanie-zadania-zleconego-przez-bota) w prywatnej rozmowie, również podczas przekazania przeglądarki. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Wątki na workerach jednego gatewaya mogą
@@ -829,6 +832,11 @@ Tura albo steer z odpowiedzią ma w osi czasu własne źródło `answer` (widok 
 ```
 
 To trzy osobne przykłady elementów tablicy. `dismissed` oznacza odrzucenie całego zestawu (`answers: []`); „Skip all” daje jawne `skipped` dla każdego pytania. Gateway waliduje kompletność, etykiety, jedno/wiele zaznaczeń i brak duplikatów. Rodzic używa `answer_interaction` z `answer_json: "{\"answers\":[...]}"`; użytkownik może odpowiedzieć zamiast niego. Odpowiadający, treść i pominięcia zostają w `interaction_prompt`.
+
+W odpowiedzi typu `text` klient rozwija cytaty i numeruje pliki w kolejności wysyłanych kroków.
+`ask_user` i `get_answers` zwracają z odpowiedziami zawierającymi pliki także `attachment_note`
+ze ścieżkami dostępnymi na workerze. Asynchroniczny steer i wejście kolejnej tury zachowują
+te same pliki. Szczegóły opisuje [protokół](protocol.md#pliki-w-odpowiedziach-na-pytania).
 
 **Synchronicznie:** `wait: true` trzyma wywołanie najwyżej 120 s (wartość bez zmian).
 Nieodpowiedziany zestaw wygasa po tym limicie, anulowaniu wywołania lub końcu

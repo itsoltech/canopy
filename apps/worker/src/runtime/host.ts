@@ -32,6 +32,7 @@ import {
 import { HostState } from "./host-state.ts";
 import { WorkerCliUsage } from "./cli-usage.ts";
 import { HostContext } from "./host-context.ts";
+import { resolveInteraction } from "./host-files.ts";
 import { liveAutomationTool } from "./host-events.ts";
 import { HeadTracker } from "../git/heads.ts";
 import { recoverWorker } from "./recovery.ts";
@@ -321,11 +322,8 @@ export class WorkerHost {
   }
 
   handleInteractionResponse(response: InteractionResponse): void {
-    const pending = this.#ctx.state.interactions.get(response.requestId);
-
-    if (!pending) return;
-    this.#ctx.state.interactions.delete(response.requestId);
-    pending.resolve(response);
+    // Blob chunks arrive on this same link, so its reader must stay free.
+    void resolveInteraction(this.#ctx, response);
   }
 
   handleAgentToolResult(result: AgentToolResult, link = this.#ctx.state.link): void {

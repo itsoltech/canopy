@@ -46,11 +46,14 @@
   <div class="shrink-0 text-zinc-400 tabular-nums dark:text-zinc-500" aria-hidden="true">{index + 1}.</div>
   <div class="min-w-0 flex-1 wrap-anywhere">
     <div class="flex flex-wrap items-baseline gap-x-2">
-      <span class="font-medium">{option.label}</span>{#if recommended}<span class="text-brand-700 dark:text-brand-400"
-          >Recommended</span
+      <span class="font-medium select-text">{option.label}</span>{#if recommended}<span
+          data-quote-skip
+          class="text-brand-700 dark:text-brand-400">Recommended</span
         >{/if}
     </div>
-    {#if option.description}<p class="text-[0.8125rem]/4 text-pretty text-zinc-500 sm:text-xs/4 dark:text-zinc-400">
+    {#if option.description}<p
+        class="text-[0.8125rem]/4 text-pretty text-zinc-500 select-text sm:text-xs/4 dark:text-zinc-400"
+      >
         {option.description}
       </p>{/if}
   </div>

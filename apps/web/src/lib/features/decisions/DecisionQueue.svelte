@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { MediaQuery, SvelteSet } from "svelte/reactivity";
+  import { FileIntake, provideFileIntake } from "#lib/features/attachments/file-intake.svelte.ts";
+  import FileDropOverlay from "#lib/features/attachments/FileDropOverlay.svelte";
   import TaskMark from "#lib/features/threads/tasks/TaskMark.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
@@ -15,6 +17,7 @@
 
   const wide = new MediaQuery("(min-width: 48rem)");
   const queue = useDecisionQueue();
+  const intake = provideFileIntake(new FileIntake());
   const visited = new SvelteSet<string>();
   let selected = $state.raw<Decision>();
   let result = $state<"answered" | "expired" | "closed">();
@@ -107,12 +110,13 @@
       </aside>
       <section
         class={[
-          "min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 outline-none md:p-6",
+          "relative min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 outline-none md:p-6",
           !wide.current && !mobileDetail && "hidden",
         ]}
         aria-label={current ? sourceName(current) : "Request details"}
         tabindex="-1"
         bind:this={detail}
+        {@attach intake.zone}
       >
         {#if current && !busy}
           <DecisionSource decision={current} now={queue.now} {onclose} />
@@ -147,6 +151,7 @@
             <DecisionForm {decision} onbusy={(value) => (busy = value)} onsettled={settle} onrefresh={queue.refresh} />
           </div>
         {/each}
+        <FileDropOverlay {intake} />
       </section>
     </div>
   {/if}

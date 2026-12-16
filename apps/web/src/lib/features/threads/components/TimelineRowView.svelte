@@ -42,6 +42,7 @@
   <TurnInput turn={row.turn} text={row.turn.inputText} />
 {:else if row.kind === "item" && row.inputOf && !row.node.voiceTranscript && row.node.entry.item.content.case === "userMessage"}
   <TurnInput
+    itemId={row.node.entry.id}
     turn={row.inputOf}
     text={row.node.entry.item.content.value.text}
     attachments={row.node.entry.item.content.value.attachments}
@@ -56,6 +57,7 @@
   {@const message = row.node.entry.item.content.value}
   <!-- An agent's steer: its own text (the agent got it after a platform note naming the sender) and who sent it. -->
   <UserMessageView
+    itemId={row.node.entry.id}
     message={steer ? { ...message, text: steer.text, mentions: steer.mentions } : message}
     files={steer?.attachments ?? []}
     quotes={steer?.quotes ?? []}

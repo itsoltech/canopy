@@ -4,6 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { SkeletonScope } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
+import { Button } from "../../ui/Button";
 import { hasRoleMentions, useThreadRoleScope, type RoleScope } from "../agent-roles/roles";
 import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
 import { useComposerMotion } from "../composer/ComposerFold";
@@ -57,6 +58,7 @@ export function ThreadComposerDock({
   const message = usePersistentMessage(draft, visible);
   const roles = useThreadRoleScope(state.thread);
   const quotes = useQuoteDraft(undefined, {}, message);
+  const { quoting, quotePending, returnToAnswer } = state.requests;
   useContextDraft(id, message, state.setError);
 
   useLayoutEffect(() => {
@@ -71,8 +73,9 @@ export function ThreadComposerDock({
       onLayout={composer.measure}
       onExpand={composer.expand}
       onLatest={state.following.atBottom ? undefined : composer.showLatest}
-      overlay={<ThreadComposerOverlay state={state} message={message} roles={roles} />}
+      overlay={!quoting && <ThreadComposerOverlay state={state} message={message} roles={roles} />}
       shortcuts={
+        !quoting &&
         !state.archived &&
         !state.worktreeRemoved &&
         state.thread?.import?.mode !== "history" && (
@@ -93,8 +96,25 @@ export function ThreadComposerDock({
       accessory={accessory}
       tray={tray}
     >
-      <ThreadComposer state={state} composer={composer} message={message} roles={roles} quotes={quotes} />
+      {quoting ? (
+        <QuotePrompt pending={quotePending} onClose={returnToAnswer} />
+      ) : (
+        <ThreadComposer state={state} composer={composer} message={message} roles={roles} quotes={quotes} />
+      )}
     </FloatingComposer>
+  );
+}
+
+function QuotePrompt({ pending, onClose }: { pending: boolean; onClose: () => void }) {
+  const c = useColors();
+
+  return (
+    <View style={[styles.row, { gap: 8, minHeight: 48 }]}>
+      <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.text, flex: 1 }]}>
+        {pending ? "Touch and hold a message to quote it in your answer." : "This request is no longer pending."}
+      </Text>
+      <Button title={pending ? "Return to answer" : "Close"} size="sm" onPress={onClose} />
+    </View>
   );
 }
 

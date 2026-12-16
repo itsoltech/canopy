@@ -204,28 +204,32 @@ export function questionAnswerInput(
 ) {
   const result = questionResult(id, status, response);
 
-  const message =
-    result.status === "dismissed"
-      ? "Questions dismissed."
-      : result.answers
-          .map((answer) => {
-            const question = questions.find((q) => q.id === answer.id);
+  const offsets = new Map<string, number>();
+  let message = result.status === "dismissed" ? "Questions dismissed." : "";
+  let afterBlock = false;
 
-            const value = Match.value(answer).pipe(
-              Match.discriminatorsExhaustive("kind")({
-                choice: (choice) => choice.labels.join(", "),
-                text: (text) => text.text,
-                skipped: () => "Skipped",
-              }),
-            );
+  for (const answer of result.answers) {
+    const question = questions.find((q) => q.id === answer.id);
 
-            return question && !question.header
-              ? `${question.question}\n${value}`
-              : `${question?.header ?? answer.id}: ${value}`;
-          })
-          .join("\n");
+    const value = Match.value(answer).pipe(
+      Match.discriminatorsExhaustive("kind")({
+        choice: (choice) => choice.labels.join(", "),
+        text: (text) => text.text,
+        skipped: () => "Skipped",
+      }),
+    );
+
+    const block = value.startsWith("> ") || value.startsWith("```");
+
+    if (message) message += afterBlock || block ? "\n\n" : "\n";
+    afterBlock = block;
+    const title = question ? question.header || question.question : answer.id;
+    message += title + (block ? "\n\n" : question && !question.header ? "\n" : ": ");
+    offsets.set(answer.id, message.length);
+    message += value;
+  }
 
   const note = `[canopy] Answers to your questions (question_set_id: ${id}).\n${JSON.stringify(result)}`;
 
-  return { text: `${note}\n\n${message}`, note, message };
+  return { text: `${note}\n\n${message}`, note, message, offsets };
 }

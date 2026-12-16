@@ -4,7 +4,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
+  AgentToolCallSchema,
   AgentToolResultSchema,
+  InteractionRequestSchema,
+  InteractionResponseSchema,
   ConnectorToolSchema,
   InputAttachmentSchema,
   RunBotTurnSchema,
@@ -20,6 +23,7 @@ import { botConnectorMcp } from "../bots/connector-mcp.ts";
 import type { WorkerPayloadInit } from "../gateway-link/index.ts";
 import { platformMcp, type PlatformMcp } from "../providers/mcp-bus.ts";
 import { HostState } from "./host-state.ts";
+import { resolveInteraction } from "./host-files.ts";
 import { HostContext } from "./host-context.ts";
 
 const TOOL = create(ConnectorToolSchema, {
@@ -67,6 +71,7 @@ function fixture() {
   return {
     dataDir,
     root: state.files.root,
+    host,
     worker: host.ops,
     calls,
     answer(value: AgentToolResult, data: Map<string, Uint8Array>) {
@@ -104,6 +109,43 @@ async function call(bus: PlatformMcp) {
 
   return (await response.json()) as { result: { isError: boolean; content: object[] } };
 }
+
+test("tools and native questions make answer files readable before returning control to the provider", async () => {
+  const f = fixture();
+  const threadId = crypto.randomUUID();
+  const turnId = crypto.randomUUID();
+
+  try {
+    for (const toolName of ["ask_user", "get_answers", "request_user_input"]) {
+      const data = bytes(toolName);
+      const file = ref("answer.txt", data, "text/plain");
+      file.path = attachmentPath(f.root, process.platform, threadId, file.attachmentId, file.name);
+      const callId = crypto.randomUUID();
+      const request = { threadId, turnId, toolName, requestId: callId };
+      const attachments = [file];
+      f.answer(create(AgentToolResultSchema, { callId, attachments }), new Map([[file.sha256, data]]));
+
+      if (toolName === "request_user_input") {
+        const answer = f.worker.interact(create(InteractionRequestSchema, request));
+
+        const delivery = resolveInteraction(
+          f.host,
+          create(InteractionResponseSchema, { requestId: callId, attachments }),
+        );
+
+        expect((await answer).cancelled).toBe(false);
+        expect(readFileSync(file.path, "utf8")).toBe(toolName);
+        await delivery;
+      } else {
+        const result = await f.worker.callTool(create(AgentToolCallSchema, { threadId, turnId, toolName, callId }));
+        expect(result.isError).toBe(false);
+        expect(readFileSync(file.path, "utf8")).toBe(toolName);
+      }
+    }
+  } finally {
+    await f.close();
+  }
+});
 
 test("project connector paths are available on MCP success and subject to attachment scope and integrity", async () => {
   const f = fixture();

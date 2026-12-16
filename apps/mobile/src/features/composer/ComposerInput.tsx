@@ -13,7 +13,17 @@ import { useCitationInput } from "./useCitationInput";
 
 type Props = Pick<
   ComposerBoxProps,
-  "text" | "onChange" | "busy" | "inline" | "compact" | "pending" | "onExpand" | "placeholder" | "label" | "badges"
+  | "text"
+  | "onChange"
+  | "busy"
+  | "inline"
+  | "compact"
+  | "pending"
+  | "onExpand"
+  | "placeholder"
+  | "label"
+  | "badges"
+  | "maxInputHeight"
 > & { sendInset?: number };
 
 const expandedPadding = { top: 14, bottom: 12 };
@@ -30,6 +40,7 @@ export function ComposerInput({
   label,
   badges,
   sendInset = 60,
+  maxInputHeight = 160,
 }: Props) {
   const c = useColors();
   const { progress, writing, room, onFocus } = useComposerMotion();
@@ -51,7 +62,7 @@ export function ComposerInput({
     if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
 
     const writingRoom = room.get() * writing.get() * t;
-    const max = interpolate(t, [0, 1], [compactInputHeight, 160]);
+    const max = interpolate(t, [0, 1], [compactInputHeight, maxInputHeight]);
     const min = interpolate(t, [0, 1], [compactInputHeight, composerGeometry.input]);
 
     return {
