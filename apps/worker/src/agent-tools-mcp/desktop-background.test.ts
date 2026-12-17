@@ -20,9 +20,14 @@ const ref_id = "@snap01:e4";
 const owner = { pid: 56, process_instance: "macos-proc-v1:56:41" };
 const application = { ...owner, presentation: "foreground", name: app, bundle_id: "test.editor" };
 const target = { ...owner, app_name: app, id: window_id, title: "Test", accessible: true };
+const inaccessible = { ...target, title: "Private window title", accessible: false };
 const observed = { app, window: { id: window_id }, snapshot_id: "snap01", tree: { role: "window" } };
+
+const listWindows = { app, action: "windows" };
 const snapshot = { app, window_id, action: "snapshot" };
 const click = { app, window_id, action: "click", ref_id };
+const listDesktopWindows = { name: "desktop_list_windows", arguments: { app } };
+const snapshotDesktop = { name: "desktop_snapshot", arguments: { app, window_id } };
 const unlockedApproval = "desktop-background-approved-v1";
 const lockedApproval = "desktop-background-locked-approved-v1";
 
@@ -36,7 +41,7 @@ interface SessionFixture {
   onPrepare?: (name: string) => void;
 }
 
-async function fixture(headed = false) {
+async function fixture(headed = false, defaultApp = "") {
   const dir = temporary("canopy-background-");
   const calls: AgentToolCall[] = [];
 
@@ -54,7 +59,7 @@ async function fixture(headed = false) {
   const spec = create(ThreadSpecSchema, {
     threadId: "thread",
     localMcpTools: [AgentTool.DESKTOP],
-    agentToolDefaults: { desktop: { allowPhysicalInput: headed } },
+    agentToolDefaults: { desktop: { allowPhysicalInput: headed, app: defaultApp } },
   });
 
   const bridge = automationMcp(
@@ -209,7 +214,7 @@ test("a Mac can open a menu in the foreground once and starts the next click in 
     writeFileSync(join(f.dir, "desktop_click.headed.json"), JSON.stringify(delivered));
     expect(await f.client.callTool(action)).toMatchObject({ isError: false, structuredContent: delivered });
 
-    expect(await f.client.callTool({ name: "desktop_snapshot", arguments: { window_id } })).toMatchObject({
+    expect(await f.client.callTool(snapshotDesktop)).toMatchObject({
       structuredContent: { data: observed },
     });
     f.reply("click", { disposition: { delivery: "delivered_verified" } });
@@ -219,7 +224,7 @@ test("a Mac can open a menu in the foreground once and starts the next click in 
     expect(f.events().filter((event) => ["desktop_click", "desktop_snapshot"].includes(event.name))).toEqual([
       { name: "desktop_click", args: { ref_id }, headed: false },
       { name: "desktop_click", args: { ref_id }, headed: true },
-      { name: "desktop_snapshot", args: { window_id }, headed: false },
+      { name: "desktop_snapshot", args: { app, window_id }, headed: false },
       { name: "desktop_click", args: { ref_id }, headed: false },
     ]);
     expect(f.calls.map((call) => parseObject(call.argumentsJson)["name"])).toEqual([
@@ -317,10 +322,10 @@ test("a locked Mac uses only the approved app and headless Accessibility even in
         },
       ],
     });
-    expect(await f.run({ app, action: "windows" })).toMatchObject({
+    expect(await f.client.callTool(listDesktopWindows)).toMatchObject({
       structuredContent: { windows: [{ window_id, title: "Test" }] },
     });
-    expect(await f.run(snapshot)).toMatchObject({ structuredContent: { data: observed } });
+    expect(await f.client.callTool(snapshotDesktop)).toMatchObject({ structuredContent: { data: observed } });
     expect((await f.run(click)).isError).toBe(false);
     expect((await f.run(click)).isError).toBe(true);
     f.reference(window_id, "textfield");
@@ -342,6 +347,146 @@ test("a locked Mac uses only the approved app and headless Accessibility even in
       { ...snapshot, locked: true },
       { app, window_id, ref_id, action: "set_value", locked: true, controlRole: "textfield" },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("locked Desktop routing requires explicit exact read selectors and leaves other calls undispatched", async () => {
+  const f = await fixture(true, "Default Editor");
+
+  try {
+    const cases: { name: string; arguments: JsonObject }[] = [
+      { name: "desktop_list_windows", arguments: {} },
+      { name: "desktop_list_windows", arguments: { app: "" } },
+      { name: "desktop_list_windows", arguments: { app: "Ed*" } },
+      { name: "desktop_list_windows", arguments: { app, window_id } },
+      { name: "desktop_list_windows", arguments: { app, action: "windows" } },
+      { name: "desktop_list_windows", arguments: { app, session: "thread" } },
+      { name: "desktop_snapshot", arguments: { app } },
+      { name: "desktop_snapshot", arguments: { window_id } },
+      { name: "desktop_snapshot", arguments: { app, window_id: "w-editor" } },
+      { name: "desktop_snapshot", arguments: { app, window_id, screen: null } },
+      { name: "desktop_snapshot", arguments: { app, window_id, ref_id } },
+      { name: "desktop_screenshot", arguments: { app, window_id } },
+      { name: "desktop_click", arguments: { app, window_id, ref_id } },
+      { name: "desktop_batch", arguments: { commands_json: '[{"command":"list-windows","args":{"app":"Editor"}}]' } },
+    ];
+
+    for (const call of cases)
+      expect(await f.client.callTool(call)).toMatchObject({
+        isError: true,
+        structuredContent: { error: { kind: "locked", disposition: { delivery: "not_delivered" } } },
+      });
+
+    expect(f.calls.map((call) => parseObject(call.argumentsJson)["name"])).toEqual(cases.map((call) => call.name));
+    expect(f.events()).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a locked listing stops after one inaccessible result without disclosing titles or reading the app", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.reply("list-windows", [inaccessible]);
+    const listing = await f.client.callTool(listDesktopWindows);
+    expect(listing).toMatchObject({
+      isError: true,
+      structuredContent: { error: { kind: "locked_window_unavailable", disposition: { delivery: "not_delivered" } } },
+    });
+    expect(JSON.stringify(listing)).not.toContain(inaccessible.title);
+    expect(listing).toMatchObject({
+      content: [{ type: "text", text: expect.stringMatching(/desktop_session_state.*independent web steps/) }],
+    });
+    expect(f.events().map((event) => event.name)).toEqual(["desktop_list_apps", "desktop_list_windows"]);
+    expect((await f.run(snapshot)).isError).toBe(true);
+    expect((await f.run(click)).isError).toBe(true);
+    expect(f.events().map((event) => event.name)).toEqual([
+      "desktop_list_apps",
+      "desktop_list_windows",
+      "desktop_list_apps",
+      "desktop_list_windows",
+    ]);
+    f.state.session = "on_console";
+    f.state.reply = unlockedApproval;
+    f.reply("list-windows", [target]);
+    expect(await f.run(snapshot)).toMatchObject({ structuredContent: { data: observed } });
+    expect(f.inputs().at(-1)).toEqual({ ...snapshot, locked: false });
+  } finally {
+    await f.close();
+  }
+});
+
+test("losing window accessibility invalidates an earlier ordinary snapshot before input", async () => {
+  const f = await fixture(true);
+
+  try {
+    expect((await f.run(snapshot)).isError).toBe(false);
+    f.reply("list-windows", [inaccessible]);
+    expect((await f.run(click)).isError).toBe(true);
+    f.reply("list-windows", [target]);
+    expect((await f.run(click)).isError).toBe(true);
+    expect(f.events().map((event) => event.name)).not.toContain("desktop_click");
+  } finally {
+    await f.close();
+  }
+});
+
+test("locked window listing reports empty, malformed and permission-denied native results", async () => {
+  const f = await fixture();
+  const nativeList = { ok: true, command: "list-windows" };
+
+  try {
+    const cases = [
+      {
+        kind: "window_owner_mismatch",
+        envelope: { ...nativeList, data: [{ ...inaccessible, process_instance: "changed" }] },
+      },
+      {
+        kind: "screen_locked",
+        envelope: {
+          ok: false,
+          command: "list-windows",
+          error: { code: "ACTION_FAILED", details: { kind: "screen_locked" }, platform_detail: inaccessible.title },
+        },
+      },
+      {
+        kind: "target_changed",
+        envelope: { ok: false, command: "list-windows", error: { code: "WINDOW_NOT_FOUND", details: null } },
+      },
+      { kind: "empty_window_list", envelope: { ...nativeList, data: [] } },
+      { kind: "invalid_window_list", envelope: { ...nativeList, data: { windows: [inaccessible] } } },
+      {
+        kind: "access_denied",
+        envelope: {
+          ok: false,
+          command: "list-windows",
+          error: {
+            code: "PERM_DENIED",
+            message: "Accessibility permission is required",
+            platform_detail: "Could not read " + inaccessible.title,
+            disposition: { delivery: "not_delivered", retry: "safe" },
+          },
+        },
+      },
+    ];
+
+    for (const { kind, envelope } of cases) {
+      writeFileSync(join(f.dir, "desktop_list_windows.json"), JSON.stringify(envelope));
+      const start = f.events().length;
+      const result = await f.run(listWindows);
+
+      expect(result).toMatchObject({ isError: true, structuredContent: { error: { kind } } });
+      expect(JSON.stringify(result)).not.toContain(inaccessible.title);
+      expect(
+        f
+          .events()
+          .slice(start)
+          .map((event) => event.name),
+      ).toEqual(["desktop_list_apps", "desktop_list_windows"]);
+    }
   } finally {
     await f.close();
   }
@@ -427,7 +572,7 @@ test("a Mac lock change during authorization or native preparation prevents disp
       f.state.session = "on_console";
     };
 
-    expect((await f.run(snapshot)).isError).toBe(true);
+    expect((await f.client.callTool(snapshotDesktop)).isError).toBe(true);
     f.state.reply = unlockedApproval;
     f.state.onAuthorize = () => {
       f.state.session = "locked";
@@ -444,7 +589,7 @@ test("a Mac lock change during authorization or native preparation prevents disp
       f.state.session = "on_console";
     };
 
-    expect((await f.run(snapshot)).isError).toBe(true);
+    expect((await f.client.callTool(snapshotDesktop)).isError).toBe(true);
     expect(f.events()).toEqual([]);
     f.state.session = "locked";
     f.state.onPrepare = (name) => {
@@ -459,18 +604,42 @@ test("a Mac lock change during authorization or native preparation prevents disp
   }
 });
 
+test("an ordinary snapshot cannot dispatch or reroute if the Mac locks during native preparation", async () => {
+  const f = await fixture(true);
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = "allowed";
+    f.state.onPrepare = (name) => {
+      if (name === snapshotDesktop.name) f.state.session = "locked";
+    };
+
+    expect(await f.client.callTool(snapshotDesktop)).toMatchObject({
+      isError: true,
+      structuredContent: { error: { kind: "locked", disposition: { delivery: "not_delivered" } } },
+    });
+    expect(f.calls.map((call) => parseObject(call.argumentsJson)["name"])).toEqual(["desktop_snapshot"]);
+    expect(f.events().map((event) => event.name)).not.toContain("desktop_snapshot");
+  } finally {
+    await f.close();
+  }
+});
+
 test("only the exact locked-use refusal tells the agent how the owner can enable access", async () => {
   const f = await fixture();
 
   try {
     f.state.denied = true;
     f.state.reply = "Locked use is off. Enable Allow use while locked for this Mac in Agent Desktop.";
-    await expect(f.run(snapshot)).rejects.toThrow(
+    await expect(f.client.callTool(snapshotDesktop)).rejects.toThrow(
       "Allow use while locked for this Mac in Agent Desktop. Tell the owner and do not retry.",
     );
     f.state.reply += " Other information";
-    await expect(f.run(snapshot)).rejects.toThrow("Local automation denied");
-    expect(f.calls).toHaveLength(2);
+    await expect(f.client.callTool(listDesktopWindows)).rejects.toThrow("Local automation denied");
+    expect(f.inputs()).toEqual([
+      { ...snapshot, locked: true },
+      { ...listWindows, locked: true },
+    ]);
     expect(f.events()).toEqual([]);
   } finally {
     await f.close();

@@ -143,7 +143,12 @@ function fixture() {
     expect(verified.safeParse(await run("eval", expression)).success).toBe(true);
   };
 
-  const call = async (name: string, args: AutomationCall["arguments"] = {}, denied = false) => {
+  const call = async (
+    name: string,
+    args: AutomationCall["arguments"] = {},
+    denied = false,
+    browserLive?: () => boolean,
+  ) => {
     let forwarded = false;
 
     const operation = bindAutomationCall(
@@ -151,11 +156,16 @@ function fixture() {
       { tool: AgentTool.BROWSER, session },
     );
 
-    const result = await mcp.call(operation, signal(), async () => {
-      forwarded = true;
+    const result = await mcp.call(
+      operation,
+      signal(),
+      async () => {
+        forwarded = true;
 
-      return { content: [] };
-    });
+        return { content: [] };
+      },
+      browserLive ? { browserLive } : undefined,
+    );
 
     expect(forwarded).toBe(false);
 
@@ -203,6 +213,13 @@ function fixture() {
     open: () => run("open", site.url.href),
     reload: () => run("reload"),
     external: () => external,
+    get input() {
+      const current = handoffs.privateInput(session);
+
+      if (!current) throw new Error("Missing returned browser");
+
+      return current;
+    },
     owner,
     verify,
     call,
@@ -248,6 +265,44 @@ test.skipIf(!live)(
     await f.verify('window.edits.filter(id => id !== "note").join(",") === "draft,tone,grid,grid"');
     await f.call("click", { selector: await f.selector("Read bulletin") });
     expect((await f.snapshot()).includes("Bulletin archive")).toBe(true);
+  },
+  30_000,
+);
+
+test.skipIf(!live)(
+  "a returned browser checks the turn at dispatch and requires review if the link drops after a click",
+  async () => {
+    await using f = fixture();
+    await f.open();
+    await f.owner();
+
+    // The ref is consumed before the asynchronous document and scope checks.
+    const first = await f.selector("Advance queue");
+    const input = f.input;
+    expect(input.controls).toBeDefined();
+    const refused = await f.call("click", { selector: first }, true, () => !!input.controls);
+    expect(refused).toContain("authorization ended");
+    await f.verify("window.advances === 0");
+
+    const next = await f.selector("Advance queue");
+    let online = true;
+    let recovered = false;
+    // Drop the link on the next microtask, after the synchronous send and before its reply.
+    input.suspendRecovery = () => {
+      queueMicrotask(() => {
+        online = false;
+      });
+
+      return () => {
+        recovered = true;
+      };
+    };
+
+    const uncertain = await f.call("click", { selector: next }, true, () => online);
+    expect(uncertain).toContain("Do not retry");
+    expect(recovered).toBe(false);
+    await f.verify("window.advances === 1");
+    expect(await f.call("snapshot", {}, true)).toContain("Do not retry");
   },
   30_000,
 );

@@ -1,6 +1,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { controlRole, qualifiedDesktopRef } from "../agent-tools/desktop-window.ts";
+import type { AutomationCall } from "./session-policy.ts";
 
 export const BACKGROUND = "desktop_background";
 export const LOCKED_USE_OFF = "Locked use is off. Enable Allow use while locked for this Mac in Agent Desktop.";
@@ -14,17 +15,17 @@ export type BackgroundRequest =
   | { refusal: CallToolResult };
 
 const app = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N} ._()+-]{0,127}$/u);
-const window_id = z.string().regex(/^w-[1-9][0-9]{0,9}$/);
+export const backgroundWindowId = z.string().regex(/^w-[1-9][0-9]{0,9}$/);
 const ref_id = z.string().regex(qualifiedDesktopRef);
 
 export const backgroundArgs = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("windows"), app }),
-  z.strictObject({ action: z.literal("snapshot"), app, window_id }),
-  z.strictObject({ action: z.literal("click"), app, window_id, ref_id }),
+  z.strictObject({ action: z.literal("snapshot"), app, window_id: backgroundWindowId }),
+  z.strictObject({ action: z.literal("click"), app, window_id: backgroundWindowId, ref_id }),
   z.strictObject({
     action: z.literal("set_value"),
     app,
-    window_id,
+    window_id: backgroundWindowId,
     ref_id,
     value: z
       .string()
@@ -33,13 +34,27 @@ export const backgroundArgs = z.discriminatedUnion("action", [
   }),
 ]);
 
+const readActions = { desktop_list_windows: "windows", desktop_snapshot: "snapshot" } as const;
+
+/** Validate the call's original selectors, independent of session binding and app defaults. */
+export function desktopBackgroundRead(call: AutomationCall): AutomationCall | undefined {
+  if (call.name !== "desktop_list_windows" && call.name !== "desktop_snapshot") return;
+
+  if (Object.hasOwn(call.arguments, "action")) return;
+
+  const input = backgroundArgs.safeParse({ ...call.arguments, action: readActions[call.name] }).data;
+
+  return input && { name: BACKGROUND, arguments: input };
+}
+
 export const backgroundTool: Tool = {
   name: BACKGROUND,
   description:
     "Use macOS Accessibility in an open app. Locked use requires owner opt-in on this Mac and macOS support. Turn permissions apply. " +
     "Use the exact app name and action windows, then snapshot with window_id. Use that snapshot's qualified ref_id for one click or set_value. " +
     "Take a new snapshot after each action and verify the result. Never use for secrets or authentication. " +
-    "No screen images, keyboard or physical pointer. Stop on denial.",
+    "No screen images, keyboard or physical pointer. Stop on denial. " +
+    "If the Mac hides the window while locked, wait with desktop_session_state before asking the owner. Never request foreground access for a locked session.",
   inputSchema: {
     type: "object",
     additionalProperties: false,

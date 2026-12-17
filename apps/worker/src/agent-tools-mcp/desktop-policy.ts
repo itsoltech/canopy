@@ -168,6 +168,13 @@ export function desktopCatalog(tools: Tool[], session: string, allowPhysicalInpu
 
     let targetInstructions = tool.name === "desktop_snapshot" ? snapshotTarget : "";
 
+    if (tool.name === "desktop_list_windows")
+      targetInstructions += " On a locked Mac, supply only the exact app name for an Accessibility window list.";
+
+    if (tool.name === "desktop_snapshot")
+      targetInstructions +=
+        " On a locked Mac, supply only the exact app name and the native w-… window_id to read its Accessibility tree.";
+
     if (allowPhysicalInput && backgroundActions.has(tool.name))
       targetInstructions =
         " On macOS, use a qualified ref to start in the background. Canopy can use the foreground for this one action if needed. Verify the result in a fresh snapshot.";

@@ -195,14 +195,19 @@ export class DesktopCursors {
             }
 
             // Window discovery and cursor preparation can span a lock. Check again at dispatch.
-            return this.#call(
-              session,
-              env,
-              headed,
-              params,
-              request,
-              async (call, dispatch) => desktopRefusal(call.name, read) ?? next(call, dispatch),
-            );
+            return this.#call(session, env, headed, params, request, async (call, dispatch) => {
+              let refusal = desktopRefusal(call.name, read);
+
+              if (refusal) return refusal;
+
+              const result = await next(call, dispatch, () => {
+                refusal ??= desktopRefusal(call.name, read);
+
+                return !refusal;
+              });
+
+              return result ?? refusal;
+            });
           }),
       },
     };

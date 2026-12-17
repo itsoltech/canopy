@@ -18,8 +18,15 @@ export const desktopSessionState: Tool = {
   },
 };
 
+export const lockedDesktopRecovery =
+  "Use desktop_session_state with wait_ms=30000 to wait for the owner to unlock. After unlock, list windows again and verify the last action. " +
+  "If Agent Browser is enabled and allowed for this turn, you can continue independent web steps in its separate session with its own login. Work that requires the exact desktop tab must wait for unlock.";
+
 const messages = {
-  locked: "The Mac is locked. Use desktop_background for an open app, or wait with desktop_session_state.",
+  locked:
+    "The Mac is locked. If Allow use while locked and macOS Accessibility are available, call desktop_list_windows with only the exact app name. " +
+    "Then call desktop_snapshot with only that name and the native window ID. Physical input and screen capture require an unlocked Mac. " +
+    lockedDesktopRecovery,
   off_console: "The worker has no active Mac desktop. Ask the owner to return to this Mac session.",
   on_console: "The Mac reports an active session. Take a fresh snapshot to verify the target window.",
   unknown: "Canopy could not read the Mac session. Ask the owner to check the Mac.",

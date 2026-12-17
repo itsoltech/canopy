@@ -1,9 +1,10 @@
+import { AgentTool } from "@canopy/contracts";
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 import { REMOTE_DEVICE_TRANSFER_MS } from "@canopy/domain/remote-device-tools";
 import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
 import { elevatedTools, type ElevatedInput } from "./elevated-input.ts";
 import { bindAutomationCall } from "./policy.ts";
-import { BACKGROUND, LOCKED_USE_OFF } from "./desktop-background.ts";
+import { BACKGROUND, LOCKED_USE_OFF, desktopBackgroundRead } from "./desktop-background.ts";
 import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
@@ -144,6 +145,25 @@ function authorizationInput(name: string, stdio: AutomationStdio, call: Automati
   return stdio.backgroundRequest(call);
 }
 
+function lockedDesktopRoute(
+  name: string,
+  scope: AutomationScope | undefined,
+  stdio: AutomationStdio,
+  call: AutomationCall,
+) {
+  if (name !== "agent_desktop" || scope?.tool !== AgentTool.DESKTOP || !scope.session || !stdio.backgroundRequest)
+    return;
+
+  const background = desktopBackgroundRead(call);
+
+  if (!background) return;
+
+  // Use the same lock sample and redacted request for route selection and authorization.
+  const request = stdio.backgroundRequest(background);
+
+  return "input" in request && request.input.locked ? { call: background, request } : undefined;
+}
+
 async function handle(
   endpoint: Endpoint,
   options: LocalAutomationMcpOptions,
@@ -216,7 +236,8 @@ async function handle(
 
     const { stdio, scope } = endpoint.backend;
     const authorization = Bun.randomUUIDv7();
-    let effective: ReturnType<typeof bindAutomationCall>;
+    let effective: AutomationCall;
+    let route: ReturnType<typeof lockedDesktopRoute>;
 
     try {
       effective = bindAutomationCall(params.data, scope);
@@ -227,13 +248,14 @@ async function handle(
         return reply(rpc.id, await options.elevatedInput.call(effective, signal));
       }
 
-      effective = await stdio.bindDefaults(effective, signal);
+      route = lockedDesktopRoute(endpoint.name, scope, stdio, params.data);
+      effective = route?.call ?? (await stdio.bindDefaults(effective, signal));
     } catch (error) {
       return failure(rpc.id, -32602, error instanceof Error ? error.message : "Invalid automation arguments");
     }
 
     try {
-      const request = authorizationInput(endpoint.name, stdio, effective);
+      const request = route?.request ?? authorizationInput(endpoint.name, stdio, effective);
 
       if ("refusal" in request) return reply(rpc.id, request.refusal);
 

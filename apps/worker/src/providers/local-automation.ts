@@ -11,13 +11,15 @@ import {
 } from "@canopy/contracts";
 import { createLocalAutomationMcp, type McpToolsListed } from "../agent-tools-mcp/index.ts";
 import { routedDeviceMcp } from "../agent-tools-mcp/remote-device.ts";
-import { toolEnvironment } from "../agent-tools/paths.ts";
+import { toolEnvironment, type ToolEnv } from "../agent-tools/paths.ts";
 import type { LocalAgentToolMcpServer } from "../agent-tools/index.ts";
 import { ElevatedInput, REQUEST_INPUT } from "../agent-tools-mcp/elevated-input.ts";
 import { BACKGROUND, backgroundBinding, type BackgroundGrant } from "../agent-tools-mcp/desktop-background.ts";
 import { loginLeaser } from "./login-lease.ts";
 
 export interface AutomationMcpOptions {
+  /** Optional isolated environment for local automation subprocesses. */
+  automationEnv?: ToolEnv;
   localMcpServers?(
     tools: readonly AgentTool[],
     threadId: string,
@@ -129,16 +131,19 @@ export function automationMcp(
     };
   }
 
-  const desktop = new Map<string, { desktopLive: () => boolean } | { background: BackgroundGrant }>();
+  const admissions = new Map<
+    string,
+    { desktopLive: () => boolean } | { background: BackgroundGrant } | { browserLive: () => boolean }
+  >();
 
   return createLocalAutomationMcp({
     servers,
     ...(spec.remoteDeviceTools && { routedDevice: routedDeviceMcp(options.callTool, spec, turnId) }),
     ...(toolsListed && { toolsListed }),
-    env: servers.length ? toolEnvironment(process.env) : {},
+    env: servers.length ? toolEnvironment(options.automationEnv ?? process.env) : {},
     context: (authorization) => ({
       leaseLogin: loginLeaser(options.callTool, spec.threadId, turnId, authorization, spec.browserOnly),
-      ...desktop.get(authorization),
+      ...admissions.get(authorization),
     }),
     authorize: async (...args) => {
       const binding =
@@ -148,10 +153,8 @@ export function automationMcp(
 
       const grant = await admit(...args);
 
-      if (!binding && (args[0] !== "agent_desktop" || !spec.agentToolDefaults?.desktop?.allowPhysicalInput))
-        return grant.finish;
-
-      if (binding) {
+      if (args[0] === "agent_browser") admissions.set(grant.id, { browserLive: grant.live });
+      else if (binding) {
         // Older gateways can approve background actions without checking the Mac's locked-use grant.
         const expected = binding.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1";
 
@@ -160,11 +163,13 @@ export function automationMcp(
           throw new Error("Missing background desktop approval");
         }
 
-        desktop.set(grant.id, { background: { ...binding, live: grant.live } });
-      } else desktop.set(grant.id, { desktopLive: grant.live });
+        admissions.set(grant.id, { background: { ...binding, live: grant.live } });
+      } else if (args[0] === "agent_desktop" && spec.agentToolDefaults?.desktop?.allowPhysicalInput)
+        admissions.set(grant.id, { desktopLive: grant.live });
+      else return grant.finish;
 
       return () => {
-        desktop.delete(grant.id);
+        admissions.delete(grant.id);
         grant.finish();
       };
     },

@@ -6,9 +6,13 @@ import { dirname, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { forgetSessionLogins, sessionMarked } from "./browser-logins.ts";
 import { browserSessionQueue } from "./browser-session.ts";
+import type { MacSessionReader } from "./mac-session.ts";
 import { serializeAgentTool } from "./queue.ts";
 
 export const BROWSER_PAUSED = "Browser automation is paused. The owner can return control in Browser Preview.";
+
+export const BROWSER_UNCONFIRMED =
+  "The previous browser action has no confirmed reply. Do not retry. Check the current page with a snapshot and ask the owner to review it and return control in Browser Preview.";
 
 interface FreshPage {
   document: string;
@@ -46,7 +50,28 @@ export class BrowserHandoffs {
   #closed = false;
   readonly #pending = new Map<string, Set<symbol>>();
 
-  constructor(private readonly dataDir: string) {}
+  constructor(
+    private readonly dataDir: string,
+    private readonly readSession?: MacSessionReader,
+  ) {}
+
+  unconfirmed(session: string): boolean {
+    return Boolean(lstatSync(this.#marker(session) + ".unconfirmed", { throwIfNoEntry: false }));
+  }
+
+  /** Reserve before native dispatch. No arguments, page contents or account identifiers go to disk. */
+  reserveInput(session: string) {
+    if (this.readSession?.() !== "locked") return;
+    const marker = this.#marker(session) + ".unconfirmed";
+    mkdirSync(dirname(marker), { recursive: true, mode: 0o700 });
+    writeFileSync(marker, "", { flag: "wx", mode: 0o600, flush: true });
+
+    return () => unlinkSync(marker);
+  }
+
+  #clearUnconfirmed(session: string) {
+    if (this.unconfirmed(session)) unlinkSync(this.#marker(session) + ".unconfirmed");
+  }
 
   #marker(session: string): string {
     return join(this.dataDir, "browser-handoffs", createHash("sha256").update(session).digest("hex"));
@@ -194,6 +219,8 @@ export class BrowserHandoffs {
 
         if (this.privateInput(session) !== undefined) throw new Error(PRIVATE_BROWSER);
 
+        if (this.unconfirmed(session)) throw new Error(BROWSER_UNCONFIRMED);
+
         this.#fresh.delete(session);
 
         return work();
@@ -294,6 +321,7 @@ export class BrowserHandoffs {
 
           input?.returned(document);
 
+          this.#clearUnconfirmed(session);
           unlinkSync(marker);
           returned();
         }),
@@ -321,8 +349,14 @@ export class BrowserHandoffs {
 
   /** Archive may clear a pause only after native cleanup verified the session is gone. */
   async archive(session: string, close: () => Promise<void>): Promise<void> {
-    if (sessionMarked(session) || this.#marked(session) || this.privateInput(session) !== undefined) {
+    if (
+      sessionMarked(session) ||
+      this.#marked(session) ||
+      this.privateInput(session) !== undefined ||
+      this.unconfirmed(session)
+    ) {
       await close();
+      this.#clearUnconfirmed(session);
 
       if (this.privateInput(session) !== undefined) {
         unlinkSync(this.#marker(session) + ".private");

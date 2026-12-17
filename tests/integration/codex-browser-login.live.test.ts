@@ -156,7 +156,10 @@ function browserBridge(gw: ScriptedTestGateway, manager: AgentTools, spec: Threa
         });
 
         if (!result.isError && call.toolName === "authorize_local_automation")
-          admitted?.(() => gw.worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } }));
+          admitted?.(
+            () => gw.worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } }),
+            () => gw.worker.started.has(turnId),
+          );
 
         return result;
       },

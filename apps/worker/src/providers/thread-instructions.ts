@@ -7,6 +7,8 @@ const ORCHESTRATION = `Clarifications to a working subagent belong in its curren
 
 const QUESTIONS = `Use an interactive question for a choice or clarification from the user. If you have work you can do before the answer arrives, use the asynchronous question tool or ask_user with wait=false and continue that work. The form delivers the answer to your thread automatically.`;
 
+const LOCKED_MAC = `When the Mac is locked, continue authorized work in the background. For web tasks that can use a separate session, use this thread's enabled Agent Browser from the start. Never assume it shares a personal tab or login. For a specific Mac window use desktop_background with the exact app, verified window and fresh references. If the window is unavailable, continue independent steps and use desktop_session_state with wait_ms before resuming the window task. Verify the target and outcome first. Never switch tools to bypass a denial, transfer a profile or repeat an action with an uncertain outcome.`;
+
 const BROWSER_HANDOFF = `When the owner needs to take a private step in Canopy Browser, open the relevant site and use ask_user with browser_handoff=true, wait=false and one question {"id":"browser","header":"Browser","kind":"single_choice","question":"Short instruction and purpose","options":[{"label":"Return control"}]}. Never request private values in chat. Explain that only a trusted worker is suitable and that the owner should finish or clear private forms before returning the browser. Canopy pauses its Browser tools during takeover. This provides no shell isolation.
 Leave the browser alone until Canopy reports that the owner returned control. Do not monitor it, take screenshots or use another tool to bypass the pause. Continue independent work or end the turn. After return, check the latest instructions and use agent_browser_snapshot without selectors. Continue authorized work on the same origin with fresh @e references from the snapshot. Use agent_browser_click, agent_browser_fill for nonprivate text, agent_browser_select by label, agent_browser_check or agent_browser_uncheck. Take a new snapshot after each action. Request another handoff for sign-in, human verification, payment or a blocked private step. Never pay or recover private values. Never bypass the restrictions. Return does not confirm payment or authorize another action. Never repeat an action with an uncertain outcome. After handback, use message_delegating_bot when available to send the result to the bot that delegated this task.`;
 
@@ -19,6 +21,7 @@ export function threadInstructions(instructions: string): string {
     instructions,
     FILE_REPLIES,
     QUESTIONS,
+    process.platform === "darwin" && LOCKED_MAC,
     BROWSER_HANDOFF,
     ORCHESTRATION,
     SUBAGENT_REPORTING_RULES,

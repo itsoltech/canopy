@@ -69,6 +69,7 @@ export class AutomationStdio {
   private closing: Promise<void> | undefined;
   private readonly scope: AutomationScope | undefined;
   private readonly browserLaunch: BrowserLaunch | undefined;
+  private readonly childEnv: Record<string, string>;
   private readonly prepare: LocalAutomationServer["prepare"];
   private readonly managed: LocalAutomationServer["managed"];
   private readonly headless?: AutomationStdio;
@@ -123,6 +124,7 @@ export class AutomationStdio {
       );
     }
 
+    this.childEnv = isolatedEnv;
     this.transport = new AutomationTransport({
       command: server.command,
       args: [...server.args],
@@ -142,6 +144,9 @@ export class AutomationStdio {
 
   private async connect(): Promise<void> {
     const deadline = requestDeadline([this.stopped.signal], STDIO_TIMEOUT_MS);
+
+    // The child starts now, possibly after the Mac locked: give it the launch mode of this moment.
+    if (this.browserLaunch) configureBrowser(this.childEnv, this.browserLaunch);
 
     try {
       const connecting = this.client.connect(this.transport, { signal: deadline.signal, timeout: STDIO_TIMEOUT_MS });

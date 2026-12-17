@@ -12,6 +12,8 @@ export type LoginLease = { ok: true; requestId: string; turnId: string } | { ok:
 
 /** What a managed tool may ask of its thread's current turn. */
 export interface AutomationContext {
+  /** The originating browser turn and its connection still own the admission. */
+  browserLive?: () => boolean;
   /** The original Desktop action is still admitted on this turn and connection. */
   desktopLive?: () => boolean;
   /** Bound to one explicitly approved Mac app call, turn and WorkerLink. */
