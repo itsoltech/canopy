@@ -1,5 +1,8 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-17, kod źródłowy). Pełne CI na Windows x64 sprawdza
+[rozmiar gatewaya Desktopu](desktop.md#limity-rozmiaru-pakietu) przed wydaniem.
+
 Status (2026-12-14, kod źródłowy). [Notatki wydań](#limit-notatek-i-odzyskiwanie-po-awarii-draftu)
 obejmują też zmiany z pominiętych rezerwacji i nieopublikowanych draftów.
 
@@ -522,6 +525,12 @@ Na Windows instalacja pod testy źródłowe pomija skrypty pakietów. Test powł
 pobiera binarkę dla wersji Electron zapisanej w lockfile, a smoke dostaje skompilowane
 binaria z joba `builds`. Eliminuje to kompilację opcjonalnych modułów SSH na
 runnerze testowym.
+
+W pełnym CI PR-a i Push CI krok `Check the Windows desktop gateway size` uruchamia
+`apps/desktop/scripts/build.ts --check-gateway`. Buduje tylko skrypt gatewaya w katalogu
+tymczasowym, bez pakowania aplikacji. Wypisuje rozmiar i zapas w bajtach. Release
+używa tej samej kontroli przy budowie na każdej platformie z docelową wersją wydania
+oraz sprawdza pliki gotowej aplikacji przed podpisaniem.
 
 `scripts/test-shards.ts` przypisuje najdłuższe pliki do najmniej obciążonego sharda,
 z deterministycznym rozstrzyganiem remisów i jawną listą ścieżek dla Bun.

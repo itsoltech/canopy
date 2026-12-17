@@ -164,6 +164,10 @@ jobs:
       - name: Read verified directory entries on macOS
         if: runner.os == 'macOS'
         run: bun test ./tests/integration/thread-directory-race.test.ts
+      - name: Check the Windows desktop gateway size
+        if: matrix.target == 'windows-x64'
+        shell: bash
+        run: CANOPY_VERSION="$(bun scripts/version.ts --field version)" bun apps/desktop/scripts/build.ts --check-gateway
       - name: Reject missing or replaced desktop sidebar icons on Windows
         if: matrix.target == 'windows-x64'
         run: bun test ./apps/desktop/test/packaging.test.ts -t 'packaging preserves the built sidebar icon'

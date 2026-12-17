@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { Arch } from "electron-builder";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
+import { bundleSchema } from "../scripts/bundle-schema.ts";
 import { desktopIdentity } from "../src/identity.ts";
 import { channelConfiguration } from "../scripts/channel-configuration.ts";
 import { generateAssetCatalogForIcon } from "app-builder-lib/out/util/macosIconComposer.js";
@@ -339,6 +340,32 @@ test("the size guard rejects duplicated large files even outside node_modules", 
   writeFileSync(join(app, "one"), bytes);
   writeFileSync(join(app, "two"), bytes);
   expect(() => packageMetrics(app, app, "linux-x64")).toThrow("Duplicate large packaged files");
+});
+
+test("the desktop gateway restores bundled SQLite schema text byte for byte", async () => {
+  const directory = makeTemp("canopy-schema-bundle-");
+  const schema = join(directory, "sqlite-schema");
+  mkdirSync(schema);
+
+  const sql = readFileSync(
+    resolve(import.meta.dir, "../../../packages/db/src/sqlite-schema/threads.sql"),
+    "utf8",
+  ).replace(/\r?\n/g, "\r\n");
+
+  writeFileSync(join(schema, "threads.sql"), sql);
+  const entry = join(directory, "entry.ts");
+  writeFileSync(
+    entry,
+    'import sql from "./sqlite-schema/threads.sql" with { type: "text" }; process.stdout.write(sql);',
+  );
+
+  const result = await Bun.build({ entrypoints: [entry], target: "bun", plugins: [bundleSchema], minify: true });
+  const script = await result.outputs[0]!.text();
+  expect(script.length).toBeLessThan(sql.length);
+  const probe = Bun.spawn([process.execPath, "-"], { stdin: Buffer.from(script), stdout: "pipe" });
+  const output = await new Response(probe.stdout).text();
+  expect(await probe.exited).toBe(0);
+  expect(output).toBe(sql);
 });
 
 test("standalone and Docker compiler plugins refuse a native SDK CLI import", async () => {

@@ -43,6 +43,15 @@ function assertNoAgentClis(entries) {
   }
 }
 
+function assertSidecarSize(path, size, target) {
+  // The gateway includes WebRTC and the Opus WebAssembly module for Discord voice.
+  const budgetMiB = path === "runtime/canopy-gateway.js" ? 10 : 8;
+
+  if (size > budgetMiB * MiB) throw new Error(`Sidecar ${path} is ${size} bytes; budget ${budgetMiB} MiB on ${target}`);
+
+  return budgetMiB * MiB - size;
+}
+
 function packageMetrics(application, resources, target) {
   const entries = files(application);
   assertNoAgentClis(entries);
@@ -74,11 +83,7 @@ function packageMetrics(application, resources, target) {
       sizes.set(entry.size, same);
     }
 
-    // The gateway includes WebRTC and the Opus WebAssembly module for Discord voice.
-    const sidecarBudgetMiB = path === "runtime/canopy-gateway.js" ? 10 : 8;
-
-    if (bucket === "sidecars" && entry.size > sidecarBudgetMiB * MiB)
-      throw new Error(`Sidecar ${path} is ${entry.size} bytes; budget ${sidecarBudgetMiB} MiB on ${target}`);
+    if (bucket === "sidecars") assertSidecarSize(path, entry.size, target);
   }
 
   for (const group of sizes.values()) {
@@ -112,4 +117,4 @@ function packageMetrics(application, resources, target) {
   return { target, unit: "bytes", total, budget: budget * MiB, ...buckets };
 }
 
-module.exports = { files, assertNoAgentClis, packageMetrics };
+module.exports = { files, assertNoAgentClis, assertSidecarSize, packageMetrics };
