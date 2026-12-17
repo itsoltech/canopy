@@ -1,4 +1,5 @@
 import { batchToolNames } from "./tool-origin.ts";
+import { originalQuestion } from "./thread-answer.ts";
 import { connectorPlan } from "./connector-request.ts";
 import { runDatabase } from "../database-runner.ts";
 import { GitHubToolFailure } from "../connectors/github-repository-tools.ts";
@@ -58,7 +59,16 @@ export async function runToolCall(
       }
     }
 
-    const call = await ctx.run((s) => s.planCall(turn, requested.id, tool, requested.arguments));
+    const args =
+      tool.source === "platform" &&
+      tool.name === "ask_user" &&
+      turn.client_request_id.startsWith("thread-question:") &&
+      !turn.routine_id &&
+      !turn.conversation_id
+        ? await runDatabase(ctx.options.runtime, originalQuestion(ctx.options.userId, turn, requested.arguments))
+        : requested.arguments;
+
+    const call = await ctx.run((s) => s.planCall(turn, requested.id, tool, args));
 
     if (tool.source === "platform" && batchToolNames.has(tool.name)) call.signal = abort.signal;
 

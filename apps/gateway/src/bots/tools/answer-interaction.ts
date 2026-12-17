@@ -1,8 +1,11 @@
+import { checkThreadChoice } from "../thread-answer.ts";
+import { isUuid } from "../../store/uuid.ts";
+import { GatewayStore } from "../../store/store.ts";
 import { parseObject } from "@canopy/domain/json";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { decodeUserAnswers, type JsonValue, type UserAnswer, type UserQuestion } from "@canopy/domain";
-import { Match, Result } from "effect";
+import { Effect, Match, Result } from "effect";
 import { Invalid, NotFound } from "../../store/store.ts";
 import { isJsonArray, isJsonObject } from "../json.ts";
 import { canDecidePermission, requirePermissionAuthority } from "./interaction-permission.ts";
@@ -103,8 +106,26 @@ function answerJson(c: ToolContext, questions: readonly UserQuestion[]): Checked
 }
 
 async function pendingInteraction(c: ToolContext) {
-  const s = await c.host.linkedAgents.snapshot(c.string("thread_id"), "bot-thread");
-  const interaction = s.interactions.find((i) => i.requestId === c.string("request_id"));
+  const thread = c.string("thread_id");
+  const request = c.string("request_id");
+  // A local card only needs its pending row, even in a thread with a long transcript.
+  const local = isUuid(thread) && isUuid(request) && c.host.redirect("thread", thread) === thread;
+
+  const interactions = local
+    ? await c.host.actions.run(
+        GatewayStore.use((store) =>
+          Effect.gen(function* () {
+            const row = yield* store.thread(thread, false, true);
+
+            if (row.owner_user_id !== c.host.userId) return yield* Effect.fail(new NotFound("thread not found"));
+
+            return yield* store.pendingInteractions(thread, [request]);
+          }),
+        ),
+      )
+    : (await c.host.linkedAgents.snapshot(thread, "bot-thread")).interactions;
+
+  const interaction = interactions.find((i) => i.requestId === request);
 
   if (!interaction || interaction.status !== "pending")
     throw new NotFound("pending interaction not found in this thread; read_thread lists the pending ones");
@@ -135,6 +156,7 @@ export const answerInteraction: PlatformTool = {
     (c) =>
       c.action(async () => {
         await c.host.authorizeThreadCall(c.turn, c.call);
+        await c.host.actions.run(checkThreadChoice(c.host.userId, c.turn, c.call));
         const interaction = await pendingInteraction(c);
         await requirePermissionAuthority(c, interaction);
         const questions = questionsOf(interaction);

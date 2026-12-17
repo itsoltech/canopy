@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-17, kod źródłowy). W prywatnym czacie bot może [przekazać wybór właściciela](#3-wykonanie-i-odtwarzanie) do lokalnego wątku także po zakończeniu pytającej tury i restarcie gatewaya. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W [rozmowie z botem](#wspólna-rozmowa-i-adres-odpowiedzi) karty ze Slacka, Telegrama i Discorda pokazują dostępne nazwy nadawców i kanałów. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Bot dostaje [powód ograniczenia wyboru narzędzi](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
@@ -2453,7 +2455,21 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
    powiadomienie dla bota raz na zakres odbiorcy i interakcję. Bot może odczytać pytanie
    przez `read_thread`. Gdy wybór należy do właściciela, bot może pokazać pytania
    i opcje w swoim czacie przez `ask_user`. Po otrzymaniu odpowiedzi proponuje ją
-   w wątku przez `answer_interaction`, z osobnym zatwierdzeniem właściciela.
+   w wątku przez `answer_interaction`. Poza trybem Full access właściciel osobno zatwierdza jej przekazanie.
+
+   Przy pojedynczym pytaniu `single_choice` z `ask_user(wait=false)` w prywatnym
+   zleceniu lokalnym gateway wiąże kartę z konkretnym pytaniem wątku. Jeśli bot
+   podał te same etykiety w tej samej kolejności, karta pokazuje oryginalną treść
+   pytania i pozostaje dostępna po zakończeniu tury bota. Gateway przekazuje
+   wyłącznie dokładny wybór. Przy dopisku, odmowie, utracie dostępu lub wcześniejszej
+   odpowiedzi w wątku niczego nie wysyła. Nie dotyczy to przejęcia przeglądarki.
+   Odpowiedź trafia do aktywnej tury lub wznawia zakończone zlecenie w nowej turze.
+   Powtórzenie decyzji nie uruchamia kolejnej tury. Bot dostaje stan doręczenia
+   i ma odróżnić oczekiwanie na zgodę lub na workera od potwierdzonego doręczenia.
+   Samo doręczenie nie potwierdza wykonania czynności przez agenta.
+   Gdy wątek kończy turę z takim otwartym pytaniem, bot może tylko przekazać
+   raport. Nie może ponownie otworzyć karty i zablokować kolejki przed wysłaniem odpowiedzi.
+
    W prywatnej rozmowie z właścicielem gateway przypomina botowi wcześniejsze
    odpowiedzi z kart przy ponowieniu identycznego zestawu pytań w tym samym
    zleceniu, także po wygaśnięciu pierwszej prośby wątku. Przy raporcie końcowym
@@ -3369,6 +3385,12 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   linie wymian w innych czatach pokazują neutralne „a deleted bot”, bez niedziałającego linku.
 
 ## 8. Weryfikacja i dalsza praca
+
+`CANOPY_LIVE=1 CANOPY_LIVE_BOT_THREAD_ANSWER=1 bun test tests/integration/bot-thread-answer.live.test.ts`
+sprawdza przekazanie decyzji z karty do zakończonego wątku. Bot działa z Codexem przez
+CLIProxyAPI. Testowy worker gRPC zadaje pytanie, kończy turę i odbiera odpowiedź po zgodzie.
+Test sprawdza też, czy ponowienie obu decyzji pozostawia tylko jedną turę z odpowiedzią.
+Nie łączy się z usługą CI.
 
 `tests/integration/bot-platform-tools.test.ts`: siedem testów gateway na PostgreSQL
 i skryptowanym workerze: projekt → workspace → wątek, ścieżki absolutne, wyszukiwanie,
