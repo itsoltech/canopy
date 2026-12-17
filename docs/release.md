@@ -1,5 +1,8 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-17, kod źródłowy). Natywny test odmowy uruchomienia niepodpisanego
+pomocnika Windows kompiluje go tym samym poleceniem co Release.
+
 Status (2026-12-17, kod źródłowy). Pełne CI na Windows x64 sprawdza
 [rozmiar gatewaya Desktopu](desktop.md#limity-rozmiaru-pakietu) przed wydaniem.
 
@@ -526,6 +529,8 @@ pobiera binarkę dla wersji Electron zapisanej w lockfile, a smoke dostaje skomp
 binaria z joba `builds`. Eliminuje to kompilację opcjonalnych modułów SSH na
 runnerze testowym.
 
+Na Windows test niepodpisanego pomocnika korzysta z `build.ts --build-windows-input`,
+żeby sprawdzić także uruchomienie skryptu kompilacji po załadowaniu SDK.
 W pełnym CI PR-a i Push CI krok `Check the Windows desktop gateway size` uruchamia
 `apps/desktop/scripts/build.ts --check-gateway`. Buduje tylko skrypt gatewaya w katalogu
 tymczasowym, bez pakowania aplikacji. Wypisuje rozmiar i zapas w bajtach. Release
