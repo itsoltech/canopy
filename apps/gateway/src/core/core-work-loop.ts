@@ -48,7 +48,13 @@ export async function coreEndLostTurns(
   hostContext: GatewayCore,
   input: Parameters<GatewayStore["Service"]["endLostTurns"]>[0],
 ): Promise<void> {
-  const { turns, interactions, notices } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+  const { turns, interactions, notices, requeued } = await coreRun(hostContext, (s) => s.endLostTurns(input));
+
+  if (requeued) {
+    await coreBroadcastTurn(hostContext, requeued.threadId, requeued.turnId);
+    await coreBroadcastThread(hostContext, requeued.threadId);
+    await hostContext.pump(requeued.threadId);
+  }
 
   for (const notice of notices) publishStoredEvent(hostContext, notice.threadId, notice);
 
