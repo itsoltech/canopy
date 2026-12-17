@@ -525,8 +525,8 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     await run((s) => s.settleOutbound(owner, f.lease, outgoing.id, { sent: false, refused: true }, f.at(5000)));
     const notes = await f.chatMessages();
     expect(notes).toHaveLength(1);
-    expect(notes[0]!.text).toContain("The reply was not sent");
-    expect(notes[0]!.text).not.toContain("could not be confirmed");
+    expect(notes[0]!.text).toContain("Canopy couldn’t send the reply");
+    expect(notes[0]!.text).not.toContain("couldn’t confirm delivery");
     const audit = await query("SELECT text FROM messenger_outbound WHERE id=$1", [outgoing.id]);
     expect(audit).toEqual([{ text: response }]);
   });

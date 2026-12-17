@@ -20,6 +20,7 @@ export interface BotMemoryAccess extends MemoryAccess {
   readonly vaultContinuation?: boolean;
   readonly ownerAccess: boolean;
   readonly messagingTurn: boolean;
+  readonly slackReply?: boolean;
   /** The gateway verifies the origin of a run before granting access to the owner's skills. */
   readonly skillAccess: "none" | "read" | "manage";
   /** Verified conversation identity for delegated work, independent of note availability. */
@@ -46,7 +47,7 @@ export function botMemoryAccess(
       routine: boolean;
       trigger: boolean;
       channel_input: boolean;
-      external: boolean;
+      external: "slack_reply" | "other" | null;
       shared_context: boolean;
       slack_context_epoch: string | null;
       relay: boolean;
@@ -59,7 +60,9 @@ export function botMemoryAccess(
         WHERE i.turn_id=t.id AND i.conversation_id=t.conversation_id AND i.status='applied'
           AND t.client_request_id='messenger:' || CAST(i.id AS TEXT)
           AND m.bot_id=t.bot_id AND m.message_key='input' AND m.sender_id='channel' AND m.kind='message') AS channel_input,
-      EXISTS(SELECT 1 ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)} AND ${currentChannelEpoch(sql)}) AS external,
+      (SELECT CASE WHEN a.provider='slack' AND r.delivery='reply' THEN 'slack_reply' ELSE 'other' END
+        ${activeConversationSource(sql, sql`t.bot_id`, sql`t.conversation_id`)}
+        AND ${currentChannelEpoch(sql)}) AS external,
       EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
         WHERE c.id=t.conversation_id AND r.channel_context AND ${isSqlite(sql) ? sql`c.channel_id IN (SELECT value FROM json_each(r.channel_ids))` : sql`c.channel_id=ANY(r.channel_ids)`}) AS shared_context,
       CAST(t.slack_context_epoch AS TEXT) AS slack_context_epoch,
@@ -83,6 +86,7 @@ export function botMemoryAccess(
       browserReport: Boolean(row.browser_report),
       vaultContinuation: Boolean(row.vault_continuation && row.owner_access),
       skillAccess: "none",
+      slackReply: row.external === "slack_reply" && !row.relay,
       conversationId: row.external && !row.relay ? row.conversation_id : null,
       ownerId,
       scopes: [],

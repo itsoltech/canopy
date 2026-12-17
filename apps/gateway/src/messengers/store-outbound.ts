@@ -12,7 +12,8 @@ import { privateMessengerNotice } from "./store-notify.ts";
 import { queuedReplyFiles } from "./store-outbound-files.ts";
 import { activeChannelTurn, channelTurnAuthors, currentChannelEpoch } from "./conversation-access.ts";
 import type { BotTurn } from "../bots/types.ts";
-import { messengerLabel, SKIP_SLACK_REPLY, type MessengerProvider } from "./provider.ts";
+import { deliveryNotice } from "./store-delivery.ts";
+import { SKIP_SLACK_REPLY } from "./provider.ts";
 import type { MessengerAccounts } from "./store-accounts.ts";
 import type { AccountLease, ConversationContext, OutboundMessage, OutboundResult } from "./types.ts";
 
@@ -98,28 +99,6 @@ export function finishChannelTurn(sql: SqlClient.SqlClient, turn: BotTurn, statu
   });
 }
 
-function deliveryNotice(sql: SqlClient.SqlClient, id: string, refused: boolean) {
-  return Effect.gen(function* () {
-    const row = (yield* sql<{
-      bot_id: string;
-      name: string;
-      channel_id: string;
-      provider: MessengerProvider;
-    }>`SELECT r.bot_id,a.name,o.channel_id,a.provider
-      FROM messenger_outbound o JOIN messenger_accounts a ON a.id=o.account_id
-      JOIN bot_channel_conversations c ON c.id=o.conversation_id JOIN bot_channel_routes r ON r.id=c.route_id
-      JOIN bots b ON b.id=r.bot_id WHERE o.id=${id} AND b.deleted_at IS NULL`)[0];
-
-    if (!row) return;
-
-    const text = refused
-      ? `The reply was not sent in ${row.name} (${row.channel_id}). Check channel permissions and message limits before trying again.`
-      : `Delivery of a reply in ${row.name} (${row.channel_id}) could not be confirmed. Check ${messengerLabel(row.provider)} before resending.`;
-
-    yield* privateMessengerNotice(sql, row.bot_id, `messenger-delivery:${id}`, text);
-  });
-}
-
 /** Match approved subscription mutations: bot rows in ID order, then account, then outbound rows.
  * Notices only update non-key bot fields, so keep ordinary FK checks compatible. */
 function lockDeliveryBots(sql: SqlClient.SqlClient, owner: string, accountId: string, ids: readonly string[]) {
@@ -183,13 +162,14 @@ export function messengerOutbound(sql: SqlClient.SqlClient, accounts: MessengerA
           yield* lockDeliveryBots(sql, owner, lease.accountId, [id]);
           yield* accounts.fenced(owner, lease, now);
 
-          const status = result.refused
-            ? "failed"
-            : result.sent
-              ? "sent"
-              : result.uncertain || result.retryAfterMs === undefined
-                ? "uncertain"
-                : "pending";
+          const status =
+            result.refused && !result.uncertain && !result.sent
+              ? "failed"
+              : result.sent
+                ? "sent"
+                : result.uncertain || result.retryAfterMs === undefined
+                  ? "uncertain"
+                  : "pending";
 
           const [settled] = yield* sql<{
             turn_id: string;
@@ -213,7 +193,8 @@ export function messengerOutbound(sql: SqlClient.SqlClient, accounts: MessengerA
 
               if (reply) yield* recordPublishedReply(sql, reply, result.messageId);
             }
-          } else if (status === "uncertain" || status === "failed") yield* deliveryNotice(sql, id, status === "failed");
+          } else if (status === "uncertain" || status === "failed")
+            yield* deliveryNotice(sql, id, status === "failed" ? { code: result.refusalCode, now } : undefined);
         }),
       ),
   };
@@ -263,7 +244,7 @@ function claimOutbound(
         )})
         AND status='sending' AND lease_token IS DISTINCT FROM ${lease.token} RETURNING id`;
 
-      for (const row of abandoned) yield* deliveryNotice(sql, row.id, false);
+      for (const row of abandoned) yield* deliveryNotice(sql, row.id);
 
       // Claim one message at a time, right before its send. Recovery marks every row it finds as uncertain,
       // so a row claimed ahead of its turn would be reported as possibly sent after a crash it never reached.

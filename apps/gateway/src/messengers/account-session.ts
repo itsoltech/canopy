@@ -33,6 +33,7 @@ async function sendReply(
       sent: false,
       uncertain: !retryable && !refused,
       refused,
+      ...(refused && { refusalCode: error.code }),
       ...(retryable && { retryAfterMs: error.retryAfterMs ?? 5000 }),
     };
   }
