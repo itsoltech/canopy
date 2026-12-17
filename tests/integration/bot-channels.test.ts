@@ -290,7 +290,10 @@ describe.skipIf(!dockerAvailable)("durable bot messenger channels", () => {
     expect(outgoing.map((reply) => reply.threadId)).toEqual(["1700.000001"]);
     expect(await run((s) => s.outbound(owner, f.lease, f.at(6000)))).toEqual([]);
     expect(listed?.lastUnreadMessage?.text).toBe("PRIVATE ANSWER");
-    const page = (cursor: string, before = 0n) => botRun((s) => s.conversation(owner, f.botId, cursor, 2, before));
+
+    const page = (cursor: string, before = 0n) =>
+      botRun((s) => s.conversation(owner, f.botId, cursor, { pageSize: 2, beforeSeq: before }));
+
     const previous = await page("");
     await run((s) => s.settleOutbound(owner, f.lease, outgoing[0]!.id, { sent: true }, f.at(6000)));
     await runtime.dispose();

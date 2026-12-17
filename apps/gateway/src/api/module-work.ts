@@ -5,7 +5,12 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { coreState } from "../core/core-context.ts";
 import { actorUserId } from "./actor.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { moduleDisabledMessage, ownerModuleEnabled } from "../store/module-access.ts";
+import {
+  BOT_THREADS_DISCONNECTED,
+  botThreadConnectionEnabled,
+  moduleDisabledMessage,
+  ownerModuleEnabled,
+} from "../store/module-access.ts";
 import { PLAIN, stream, unary, type Handler } from "./routed-context.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -102,6 +107,7 @@ const botWork = new Set<string>([
   "createBot",
   "manageDiscordAccess",
   "getBot",
+  "listBotDelegatedThreads",
   "generateBotMascot",
   "createBotRoom",
   "postBotRoomMessage",
@@ -135,6 +141,13 @@ export async function requireModuleWork(core: GatewayCore, userId: string, metho
   const module = workModule(method, request);
 
   if (!module) return;
+
+  if (isMessage(request, bots.ListBotDelegatedThreadsRequestSchema)) {
+    if (!(await core[coreState].actions.run(botThreadConnectionEnabled(userId))))
+      throw new ConnectError(BOT_THREADS_DISCONNECTED, Code.FailedPrecondition);
+
+    return;
+  }
 
   // Ordinary bot metadata remains available in settings while Bots is off.
   if (isMessage(request, bots.GetBotRequestSchema) && !request.includePendingApprovals) return;

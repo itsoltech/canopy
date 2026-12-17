@@ -22,7 +22,7 @@ import { RoutineSchedule } from "./RoutineSchedule";
 const deliveryFailure = "Couldn’t confirm delivery. Check the chat before you try again.";
 
 interface Props {
-  source: ui.Quote;
+  source: ui.Quote | undefined;
   conversation: bots.BotConversation | undefined;
   disabled: boolean;
   onClose: () => void;
@@ -46,7 +46,10 @@ function useRoutineDelivery(
     const sent = new Map<string, string>();
 
     for (const message of messages ?? []) {
-      if (message.senderId === "user" && message.quotes.some((quote) => quote.sourceItemId === source.sourceItemId))
+      if (
+        message.senderId === "user" &&
+        (source ? message.quotes.some((quote) => quote.sourceItemId === source.sourceItemId) : !message.quotes.length)
+      )
         sent.set(message.text, message.id);
     }
 
@@ -56,7 +59,7 @@ function useRoutineDelivery(
   const botId = bot?.id;
 
   const available = useMemo(
-    () => !!botId && !!messages && hasRoutineSource(messages, botId, source),
+    () => !!botId && !!messages && (!source || hasRoutineSource(messages, botId, source)),
     [botId, messages, source],
   );
 
@@ -69,7 +72,7 @@ function useRoutineDelivery(
   useLayoutEffect(() => () => request.current?.abort(), []);
 
   async function send() {
-    if (!client || !ready || !schedule || request.current || schedule.next <= Date.now()) return;
+    if (!client || !botId || !ready || !schedule || request.current || schedule.next <= Date.now()) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -78,7 +81,7 @@ function useRoutineDelivery(
     try {
       const digest = await digestStringAsync(
         CryptoDigestAlgorithm.SHA256,
-        routineRequestIdentity(source, text, previous ?? ""),
+        routineRequestIdentity(source ?? { sourceThreadId: botId, sourceItemId: "" }, text, previous ?? ""),
       );
 
       if (
@@ -92,7 +95,7 @@ function useRoutineDelivery(
 
       // A routine is an independent message. Never acknowledge or clear the chat draft.
       await client.api.sendBotMessage(
-        { botId: source.sourceThreadId, text, quotes: [source], clientRequestId: ROUTINE_REQUEST_PREFIX + digest },
+        { botId, text, quotes: source ? [source] : [], clientRequestId: ROUTINE_REQUEST_PREFIX + digest },
         { signal: controller.signal, timeoutMs: 20_000 },
       );
 
@@ -118,13 +121,14 @@ function useRoutineDelivery(
     onClose();
   }
 
-  const problem = !available
-    ? "This reply is unavailable. Choose another reply."
-    : !enabled
-      ? "Wait until you can send messages in this chat."
-      : failed
-        ? deliveryFailure
-        : "";
+  const problem =
+    source && !available
+      ? "This reply is unavailable. Choose another reply."
+      : !enabled
+        ? "Wait until you can send messages in this chat."
+        : failed
+          ? deliveryFailure
+          : "";
 
   return { busy, enabled, ready, send, close, problem, previous, confirmed, setConfirmed };
 }
@@ -132,12 +136,18 @@ function useRoutineDelivery(
 export function RoutineRequestSheet(props: Props) {
   const c = useColors();
   const type = useTypography();
-  const [task, setTask] = useState(defaultRoutineTask);
-  const [notification, setNotification] = useState(defaultRoutineNotification);
+  const [task, setTask] = useState(props.source ? defaultRoutineTask : "");
+
+  const [notification, setNotification] = useState(
+    props.source ? defaultRoutineNotification : "Send me the result after every run.",
+  );
+
   const [schedule, setSchedule] = useState<RoutineTiming>();
 
   const text =
-    schedule && task.trim() && notification.trim() ? routineRequest({ task, notification, ...schedule }) : "";
+    schedule && task.trim() && notification.trim()
+      ? routineRequest({ task, notification, withoutExample: !props.source, ...schedule })
+      : "";
 
   const { busy, enabled, ready, send, close, problem, previous, confirmed, setConfirmed } = useRoutineDelivery(
     props,
@@ -158,14 +168,16 @@ export function RoutineRequestSheet(props: Props) {
       }
     >
       <Notice>This request lets the bot schedule the task. One-time approvals don’t carry over.</Notice>
-      <View style={[s.quote, { borderStartColor: c.line }]}>
-        <Text style={[type.chrome, { color: c.text }]}>
-          Example from {props.conversation?.bot?.configuration?.name || "this bot"}
-        </Text>
-        <Text numberOfLines={4} style={[type.small, { color: c.muted }]}>
-          {props.source.text}
-        </Text>
-      </View>
+      {props.source && (
+        <View style={[s.quote, { borderStartColor: c.line }]}>
+          <Text style={[type.chrome, { color: c.text }]}>
+            Example from {props.conversation?.bot?.configuration?.name || "this bot"}
+          </Text>
+          <Text numberOfLines={4} style={[type.small, { color: c.muted }]}>
+            {props.source.text}
+          </Text>
+        </View>
+      )}
       <Field
         label="Task"
         placeholder="What should the bot do each time?"
@@ -195,9 +207,11 @@ export function RoutineRequestSheet(props: Props) {
             <Text selectable style={[type.body, { color: c.text }]}>
               {text}
             </Text>
-            <Text selectable style={[s.quote, type.small, { borderStartColor: c.line, color: c.muted }]}>
-              {props.source.text}
-            </Text>
+            {props.source && (
+              <Text selectable style={[s.quote, type.small, { borderStartColor: c.line, color: c.muted }]}>
+                {props.source.text}
+              </Text>
+            )}
           </View>
         </BotFormSection>
       ) : null}

@@ -36,16 +36,21 @@ export function SettingsActions({ children }: { children: ReactNode }) {
   );
 }
 
-type HeaderProps = { title?: string; description?: string; actions?: ReactNode };
+type HeaderProps = { title?: string; description?: string; actions?: ReactNode; centerHeader?: boolean };
 
-export function SettingsGroupHeader({ title, description, actions }: HeaderProps) {
+export function SettingsGroupHeader({ title, description, actions, centerHeader }: HeaderProps) {
   const c = useColors("settings");
   const type = useTypography();
 
   if (!title && !description && !actions) return null;
 
   return (
-    <View style={[styles.row, { alignItems: "flex-end", flexWrap: "wrap", justifyContent: "space-between" }]}>
+    <View
+      style={[
+        styles.row,
+        { alignItems: centerHeader ? "center" : "flex-end", flexWrap: "wrap", justifyContent: "space-between" },
+      ]}
+    >
       {(title || description) && (
         <View style={{ minWidth: 0, flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 }}>
           {title && (
@@ -129,6 +134,7 @@ export function SettingsGroup({
   title,
   description,
   actions,
+  centerHeader,
   children,
   style,
 }: HeaderProps & { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -138,7 +144,7 @@ export function SettingsGroup({
     <View style={[{ gap: 8, minWidth: 0 }, style]}>
       {(title || description || actions) && (
         <View style={{ paddingHorizontal: 4 }}>
-          <SettingsGroupHeader title={title} description={description} actions={actions} />
+          <SettingsGroupHeader title={title} description={description} actions={actions} centerHeader={centerHeader} />
         </View>
       )}
       <View

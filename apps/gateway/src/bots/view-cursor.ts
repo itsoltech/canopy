@@ -5,15 +5,13 @@ import type { SqlClient } from "effect/sql";
 export const botChatScope = (id: string, generation = "") => (generation ? `chat:${id}:${generation}` : `chat:${id}`);
 
 // Changing the history projection replaces the cached tail once, without changing its reset generation.
-const replyExcerptProjection = ":thread-excerpts";
-
-export const botChatProjectionScope = (id: string, generation = "") =>
-  botChatScope(id, generation) + replyExcerptProjection;
+export const botChatProjectionScope = (id: string, generation = "", omitRoutineActivity = false) =>
+  botChatScope(id, generation) + (omitRoutineActivity ? ":routine-history" : ":routine-activity");
 
 const parseCursor = (cursor: string) => /^([a-f0-9-]{36}):(\d{1,19}):(.+)$/.exec(cursor.replace(/:[a-f0-9]{64}$/, ""));
 
 const historyScope = (scope: string | undefined) =>
-  scope?.endsWith(replyExcerptProjection) ? scope.slice(0, -replyExcerptProjection.length) : scope;
+  scope?.replace(/:(thread-excerpts|routine-activity|routine-history)$/, "");
 
 /** An offline mirror may trail the active conversation or come from a restored database. */
 export function botMirrorCanResume(mirrored: string, requested: string, id: string) {

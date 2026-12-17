@@ -307,6 +307,8 @@ export const BOT_METHODS = new Set([
   "UnarchiveBot",
   "DeleteBot",
   "ReadBotExchange",
+  "ListBotDelegatedThreads",
+  "ListBotRoutineRuns",
   "SetBotRoutineEnabled",
   "DeleteBotRoutine",
   "SetBotTriggerEnabled",

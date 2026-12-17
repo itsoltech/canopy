@@ -73,7 +73,7 @@ function openBotWatch(id: string) {
 
   function connect() {
     return liveSource(`${url}/events`, {
-      url: () => `${url}/events?incremental=1&cursor=${encodeURIComponent(snapshot?.cursor ?? "")}`,
+      url: () => `${url}/events?incremental=1&routineHistory=1&cursor=${encodeURIComponent(snapshot?.cursor ?? "")}`,
       ondrop: () => (live = false),
       onmessage: (json) => {
         let next: bots.BotConversation;
@@ -114,7 +114,12 @@ function openBotWatch(id: string) {
 
   async function readOlder(base: bots.BotConversation, version: number) {
     try {
-      const query = new URLSearchParams({ before: String(base.historyBeforeSeq), cursor: base.cursor });
+      const query = new URLSearchParams({
+        routineHistory: "1",
+        before: String(base.historyBeforeSeq),
+        cursor: base.cursor,
+      });
+
       const response = await fetch(`${url}/history?${query}`, { signal: abort.signal });
 
       if (!response.ok) throw new Error("History unavailable");

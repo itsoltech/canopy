@@ -297,20 +297,22 @@
       disabled={!canAct}
     />
     <BotDetailsLayout bind:this={detailsLayout} bind:open={detailsOpen} ownerId={bot.ownerUserId}>
-      {#snippet panel()}<BotDetailsPanel
+      {#snippet panel(active)}<BotDetailsPanel
+          {active}
+          oncreate={canAct && !chat.sending && !composerDraft.sending ? () => routineDialog?.show() : undefined}
           {bot}
           delegatedThreads={settings.moduleEnabled("threads")
             ? (botList.delegatedThreads(listedBot) ?? null)
             : undefined}
           routines={snapshot.routines}
           triggers={snapshot.triggers}
-          waiting={snapshot.approvals.filter((a) => a.parked && a.status === "pending")}
+          waiting={snapshot.approvals.filter((a) => a.status === "pending")}
           onreveal={(id) => {
             detailsLayout?.closeOverlay();
             void chatView?.reveal(id);
           }}
           reminders={snapshot.reminders}
-          status={snapshot.statusLine}
+          status={history.live && !home.reason ? snapshot.statusLine : ""}
           onclose={closeDetails}
         />{/snippet}
       <ChatView

@@ -6,7 +6,7 @@ import { confirm } from "../../ui/Confirm";
 import { styles, useColors } from "../../ui/theme";
 import { SettingsDisclosure } from "../settings/SettingsDisclosure";
 import { PanelRow } from "../threads/ThreadPanel";
-import { useScheduleAction } from "./BotSchedules";
+import { useScheduleAction } from "./useScheduleAction";
 
 /** Event triggers: what each listens to, whether it runs, and how often it ran this week. */
 export function BotTriggers({

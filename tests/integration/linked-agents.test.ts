@@ -553,12 +553,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
   test("a routine and its cross-computer follow-up stay hidden at the bot's home", async () => {
     const instruction = "Check the other computer and stay silent unless action is needed";
 
-    const routineBot = (
-      await a.api.createBot({
-        clientRequestId: id(),
-        configuration: { ...(await a.api.getBot({ botId: botA })).bot!.configuration!, name: "Routine home A" },
-      })
-    ).bot!.id;
+    const routineBot = (await createLinkedBot(a, "Routine home A")).id;
 
     modelA = async (i) =>
       i.configuration.name !== "Routine home A" || i.messages.at(-1)?.role === "tool"
@@ -627,6 +622,13 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
       `Follow-up for routine “${routine.title}” completed`,
     ]);
     expect((await read(b, botB)).routines).toEqual([]);
+
+    const history = await b.api.listBotRoutineRuns({
+      botId: qualifyId(routineBot, aNode),
+      routineId: qualifyId(routine.id, aNode),
+    });
+
+    expect(history.runs.map((r) => r.summary)).toEqual(["Hidden remote follow-up", "Hidden initial result"]);
     await a.api.deleteBotRoutine({ botId: routineBot, routineId: routine.id });
     modelA = async (i) => reply(`A: ${input(i)}`);
   }, 20000);

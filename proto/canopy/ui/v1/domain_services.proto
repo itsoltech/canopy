@@ -62,6 +62,8 @@ service BotService {
   rpc DeleteBotApprovalRule(DeleteBotApprovalRuleRequest) returns (DeleteBotApprovalRuleResponse);
   rpc InterruptBot(InterruptBotRequest) returns (InterruptBotResponse);
   rpc RetryBot(RetryBotRequest) returns (RetryBotResponse);
+  rpc ListBotDelegatedThreads(ListBotDelegatedThreadsRequest) returns (ListBotDelegatedThreadsResponse);
+  rpc ListBotRoutineRuns(ListBotRoutineRunsRequest) returns (ListBotRoutineRunsResponse);
   rpc SetBotRoutineEnabled(SetBotRoutineEnabledRequest) returns (BotRoutineResponse);
   rpc DeleteBotRoutine(DeleteBotRoutineRequest) returns (DeleteBotRoutineResponse);
   rpc SetBotTriggerEnabled(SetBotTriggerEnabledRequest) returns (BotTriggerResponse);

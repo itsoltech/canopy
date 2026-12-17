@@ -45,6 +45,7 @@ export interface MessageRow {
   plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
   thread_report?: string | null;
   turn_status?: string;
+  routine_activity?: boolean;
   error_code?: string;
   error_source?: string;
   setting_changes?: bots.BotSettingChange[];
@@ -231,6 +232,7 @@ export function messageView(row: MessageRow) {
     exchangeId: row.exchange_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     failed: row.kind === "event" && row.message_key === "answer" && row.turn_status === "failed",
+    routineActivity: Boolean(row.routine_activity),
     errorCode: row.error_code ?? "",
     errorSource: row.error_source ?? "",
     settingChanges: row.setting_changes ?? [],

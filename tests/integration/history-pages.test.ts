@@ -293,7 +293,9 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     expect(reset.historyReset).toBe(true);
     expect(reset.messages).toHaveLength(12);
     await expect(
-      gateway.core.bots.run((s) => s.conversation(crypto.randomUUID(), bot, state.cursor, 12, latest.seq)),
+      gateway.core.bots.run((s) =>
+        s.conversation(crypto.randomUUID(), bot, state.cursor, { pageSize: 12, beforeSeq: latest.seq }),
+      ),
     ).rejects.toThrow();
     const legacy = await openBot({ incremental: false, pageSize: 0 });
     expect(legacy.messages).toHaveLength(80);

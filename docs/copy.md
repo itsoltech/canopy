@@ -175,6 +175,8 @@ appear only as the literal name used by an external tool).
 | listen interface | the local network address selected for the MCP listener | public origin |
 | Tool accounts | the section for connected accounts that provide tools to agents and bots | Your accounts (when distinguishing from Slack Bot accounts) |
 | allowed action | a standing bot approval rule explicitly saved by the owner | trusted prompt, automatic grant |
+| routine | a recurring task a bot performs on a schedule | cron job |
+| run history | a routine’s past and current runs, their results and the bot’s actions | event log |
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |
 | Automations | the view for workflows and scheduled tasks | |
 | workflow | a trigger, optional conditions and actions on threads | pipeline, flow |

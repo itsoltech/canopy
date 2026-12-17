@@ -165,7 +165,7 @@ export async function* computersServeRemote(
 
   if (method.name === "CallAgentBus") feature = AGENT_BUS;
 
-  if (!connection.capabilities?.has(feature) || !hostContext.capabilities(target).includes(feature))
+  if (!supportsAction(method, feature, connection, hostContext.capabilities(target)))
     throw new ConnectError("All computers need an update for this linked action", Code.FailedPrecondition);
 
   const allowed = () =>
@@ -183,6 +183,12 @@ export async function* computersServeRemote(
     signal,
     (s) => remote.call(method, request, s, { targetNodeId: target, originNodeId: nodeId, relayHops: 1 }),
   );
+}
+
+function supportsAction(method: DescMethod, feature: string, connection: Connection, capabilities: readonly string[]) {
+  const supported = (name: string) => connection.capabilities?.has(name) && capabilities.includes(name);
+
+  return supported(feature) && (method.name !== "ListBotDelegatedThreads" || supported(REMOTE_THREADS));
 }
 
 export async function* computersServeHome(
@@ -237,7 +243,7 @@ export async function* computersServeHome(
 
   const feature = method.name === "CallAgentBus" ? AGENT_BUS : (botFeature(method, request) ?? REMOTE_THREADS);
 
-  if (!hostContext.hello().capabilities.includes(feature) || !connection.capabilities?.has(feature))
+  if (!supportsAction(method, feature, connection, hostContext.hello().capabilities))
     throw new ConnectError("Both computers need an update for this linked action", Code.Unimplemented);
 
   await requireLinkedAnswerAudience(hostContext.store, request);

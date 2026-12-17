@@ -126,14 +126,26 @@ export class BotChatRequests {
     }
   }
 
-  requestRoutine = async (id: string, text: string, source: ui.Quote) => {
+  requestRoutine = async (id: string, text: string, source?: ui.Quote) => {
     const { canAct, view, draft, snapshot } = this.read();
 
-    if (!canAct || this.sending || draft.sending || !hasRoutineSource(snapshot.messages, view.botId, source))
+    if (
+      !canAct ||
+      this.sending ||
+      draft.sending ||
+      (source && !hasRoutineSource(snapshot.messages, view.botId, source))
+    )
       return false;
 
-    // This request has its own citation and must never acknowledge the chat composer revision.
-    return this.deliver(view, { id, text, quotes: [source], mentions: [], attachments: [], revision: undefined });
+    // A routine request must never acknowledge the chat composer revision.
+    return this.deliver(view, {
+      id,
+      text,
+      quotes: source ? [source] : [],
+      mentions: [],
+      attachments: [],
+      revision: undefined,
+    });
   };
 
   send = () => {
