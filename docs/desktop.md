@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-17, kod źródłowy). Gateway Desktopu osadza skompresowany schemat SQLite.
+[Limit skryptu](#limity-rozmiaru-pakietu) nadal wynosi 10 MiB na każdej platformie.
+
 Status (2026-12-16, kod źródłowy). W podglądzie 3MF polecenie **Send to**
 otwiera [kopię projektu w lokalnym slicerze](#otwieranie-projektów-3mf).
 
@@ -1362,7 +1365,11 @@ testowego kontrolera. Produkcyjne środowisko i konfiguracja UI nie mają takieg
 Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
 Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
-Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
+Podczas budowy tego skryptu Bun kompresuje osobno każdy importowany plik SQL
+ze schematu SQLite (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
+łącznie z zakończeniami wierszy. Pliki źródłowe i sposób weryfikacji bazy pozostają bez zmian.
+Budowa mierzy gotowy skrypt przed pakowaniem, a po skopiowaniu plików do aplikacji
+`afterPack` ponownie sprawdza jego rozmiar. Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
 Łączny limit czterech sidecarów wynosi 25 MiB.
 `package-sizes-<target>.json` powstaje jako artefakt CI, poza źródłami.
 Guard odrzuca też app node_modules, asar.unpacked, dołączoną bazę/CLI, nieoczekiwane

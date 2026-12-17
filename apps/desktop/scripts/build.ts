@@ -8,6 +8,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ import { discordVoiceBundle } from "../../../scripts/build-binaries.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
 import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "../../../scripts/macos-sqlite.ts";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import { bundleSchema } from "./bundle-schema.ts";
 import { isString, serviceEnvironment } from "../src/runtime/config.ts";
 
 // SAFETY: This repository-owned CommonJS module exports thinMachOFiles with the signature declared below.
@@ -55,6 +57,38 @@ const sqlite =
   sqliteRuntimeReady && isMacSqliteTarget(target)
     ? { name: "libcanopy-sqlite.dylib", path: await buildMacSqlite(target) }
     : undefined;
+
+// The packaged SDK is loaded from node_modules at runtime; re-export every name the real module has,
+// so a newly used SDK function can't break the desktop bundle.
+const claudeSdkExports = Object.keys(await import("@anthropic-ai/claude-agent-sdk")).filter(
+  (name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name),
+);
+
+const voice = await discordVoiceBundle(target);
+
+const sidecars = {
+  controller: "src/controller.ts",
+  gateway: "../gateway/src/desktop-sidecar.ts",
+  worker: "../worker/src/desktop-sidecar.ts",
+};
+
+// SAFETY: The local CommonJS package guard returns the remaining budget in bytes.
+const { assertSidecarSize } = require("./package-metrics.cjs") as {
+  assertSidecarSize(path: string, size: number, target: string): number;
+};
+
+// Native CI needs only the gateway bundle. Leave any prepared release runtime intact.
+if (process.argv.includes("--check-gateway")) {
+  const directory = mkdtempSync(join(tmpdir(), "canopy-gateway-size-"));
+
+  try {
+    await buildSidecar("gateway", sidecars.gateway, directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+
+  process.exit(0);
+}
 
 rmSync(runtime, { recursive: true, force: true });
 
@@ -145,15 +179,7 @@ writeFileSync(
   JSON.stringify({ packageName, version, major: Number(version.split(".")[0]), target, integrity }, null, 2),
 );
 
-// The packaged SDK is loaded from node_modules at runtime; re-export every name the real module has,
-// so a newly used SDK function can't break the desktop bundle.
-const claudeSdkExports = Object.keys(await import("@anthropic-ai/claude-agent-sdk")).filter(
-  (name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name),
-);
-
-const voice = await discordVoiceBundle(target);
-
-async function buildSidecar(name: string, entry: string) {
+async function buildSidecar(name: string, entry: string, outdir = runtime) {
   const build = await Bun.build({
     entrypoints: [resolve(desktop, entry)],
     metafile: true,
@@ -165,13 +191,13 @@ async function buildSidecar(name: string, entry: string) {
       }),
       CANOPY_SQLITE_RUNTIME_READY: String(sqliteRuntimeReady),
     },
-    outdir: runtime,
+    outdir,
     naming: `canopy-${name}.js`,
     minify: { syntax: true, whitespace: true, ...(name === "gateway" && { identifiers: true, keepNames: true }) },
     sourcemap: "none",
     plugins: [
       noAgentClis,
-      ...(name === "gateway" ? [await sqliteReadWorkerPlugin(target), voice.plugin] : []),
+      ...(name === "gateway" ? [bundleSchema, await sqliteReadWorkerPlugin(target), voice.plugin] : []),
       ...(name === "gateway" && sqlite ? [macSqlitePlugin({ kind: "desktop", path: sqlite.name })] : []),
       {
         name: "desktop-native-modules",
@@ -227,14 +253,14 @@ async function buildSidecar(name: string, entry: string) {
 
   if (!build.success) throw new AggregateError(build.logs, `Sidecar compilation failed: ${name}`);
 
+  if (name === "gateway") {
+    const size = statSync(join(outdir, "canopy-gateway.js")).size;
+    const remaining = assertSidecarSize("runtime/canopy-gateway.js", size, target);
+    console.info(`Desktop gateway on ${target}: ${size} bytes, ${remaining} bytes remaining`);
+  }
+
   return bunNotices(build);
 }
-
-const sidecars = {
-  controller: "src/controller.ts",
-  gateway: "../gateway/src/desktop-sidecar.ts",
-  worker: "../worker/src/desktop-sidecar.ts",
-};
 
 const electron = installedNotice("apps/desktop", "electron");
 
