@@ -77,6 +77,20 @@ const { assertSidecarSize } = require("./package-metrics.cjs") as {
   assertSidecarSize(path: string, size: number, target: string): number;
 };
 
+// Invoke the repository script explicitly even when the SDK disables current-directory lookup.
+async function buildWindowsInput(output: string) {
+  await run(["cmd.exe", "/d", "/c", ".\\build.cmd", output], join(desktop, "native/windows-input"));
+}
+
+if (process.argv[2] === "--build-windows-input") {
+  const output = process.argv[3];
+
+  if (process.platform !== "win32" || !output)
+    throw new Error("Windows input build requires a Windows output directory");
+  await buildWindowsInput(output);
+  process.exit(0);
+}
+
 // Native CI needs only the gateway bundle. Leave any prepared release runtime intact.
 if (process.argv.includes("--check-gateway")) {
   const directory = mkdtempSync(join(tmpdir(), "canopy-gateway-size-"));
@@ -106,7 +120,7 @@ if (process.platform === "win32") {
   const output = mkdtempSync(join(tmpdir(), "canopy-desktop-input-"));
 
   try {
-    await run(["cmd.exe", "/d", "/c", "build.cmd", output], join(desktop, "native/windows-input"));
+    await buildWindowsInput(output);
     const helper = "CanopyDesktopInput.exe";
     copyFileSync(join(output, helper), join(runtime, helper));
   } finally {

@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-17, kod źródłowy). Budowa pomocnika Windows wskazuje skrypt
+`build.cmd` jawną ścieżką względem katalogu źródeł pomocnika. Działa także wtedy,
+gdy system pomija bieżący katalog przy wyszukiwaniu poleceń.
+
 Status (2026-12-17, kod źródłowy). Gateway Desktopu osadza skompresowany schemat SQLite.
 [Limit skryptu](#limity-rozmiaru-pakietu) nadal wynosi 10 MiB na każdej platformie.
 
