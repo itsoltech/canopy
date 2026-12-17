@@ -3,7 +3,7 @@ import type { github } from "@canopy/contracts";
 import { SUMMARY_QUERY } from "./pull-request-query.ts";
 import type { GitHubPullRequests } from "./pull-requests.ts";
 import { githubFailure } from "./http.ts";
-import { refreshReason } from "./last-known.ts";
+import { recordRefreshFailure, refreshReason } from "./last-known.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 /** Four full summaries per request bounds GitHub's nested connection cost and response size. */
@@ -27,15 +27,7 @@ export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly
       groups.set(row.id, group);
     } catch (cause) {
       const error = githubFailure(cause);
-      await run((s) =>
-        s.prRefreshFailed(
-          owner,
-          ref.repositoryName,
-          ref.number,
-          refreshReason(ref.repositoryName, error),
-          error.code === Code.PermissionDenied,
-        ),
-      );
+      await recordRefreshFailure(prs, ref.repositoryName, ref.number, error);
     }
   }
 
@@ -110,16 +102,7 @@ export async function refreshLinkedBatch(prs: GitHubPullRequests, refs: readonly
       } catch (cause) {
         const error = githubFailure(cause);
 
-        for (const ref of batch)
-          await run((s) =>
-            s.prRefreshFailed(
-              owner,
-              ref.repositoryName,
-              ref.number,
-              refreshReason(ref.repositoryName, error),
-              error.code === Code.PermissionDenied,
-            ),
-          );
+        for (const ref of batch) await recordRefreshFailure(prs, ref.repositoryName, ref.number, error);
 
         // A shared budget/transport failure must not fan out into the remaining batches.
         return;

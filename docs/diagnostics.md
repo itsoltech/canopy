@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-17, kod źródłowy). Gateway zapisuje w logu [statystyki przepełnienia kolejki](#przepełnienie-kolejki-subskrypcji) osobno dla `WatchOverview` i `WatchThread`. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Web i Desktop pokazują [zasoby komputera workera](#zasoby-komputera-workera) w podsumowaniu wątku, w panelu Workers i w ustawieniach workerów. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Katalog diagnostyki mieści 720 deskryptorów, w tym zapis ustawień Tailscale dla pul. Budżet pamięci kolektora pozostaje bez zmian.
@@ -343,6 +345,28 @@ po jednej minucie, z limitem 126 watermarków; zapis dekoduje payload dopiero po
 otrzymaniu blokady domu. Flaga niepełności przetrwa retry i kompaktowanie.
 Przycinanie payloadu odejmuje rozmiary usuwanych pól, zamiast kodować cały
 rollup lub odpowiedź ponownie dla każdego usuniętego szczegółu.
+
+#### Przepełnienie kolejki subskrypcji
+
+Gdy Hub odrzuci publikację z powodu limitu kolejki (256 wiadomości lub 8 MiB),
+gateway zapisuje w logu zdarzenie JSON `watch_queue_overflow`.
+Udana kompakcja kolejki overview nie wywołuje wpisu. Limit wynosi jeden wpis
+na 60 s dla każdego rodzaju strumienia (`stream`), wspólnie dla wszystkich
+subskrypcji tego rodzaju w Hubie, także po ponownym połączeniu. Pole `suppressed`
+podaje liczbę przepełnień pominiętych od poprzedniego wpisu tego rodzaju.
+
+- `queuedItems` i `queuedBytes` opisują kolejkę tuż przed próbą zapisu.
+  `trigger` i `incomingBytes` podają kategorię i rozmiar odrzuconej wiadomości.
+- `recent` zlicza według kategorii do 256 ostatnich przyjętych publikacji tej
+  subskrypcji od ostatniego zapisu do pustej kolejki. Odczyty i kompakcja mogą
+  usunąć część z nich z kolejki. Dzięki temu widać też serię publikacji, gdy
+  odrzucona wiadomość pochodzi z innego źródła.
+- `github` oznacza nagłówki wątków z `coreGitHubHost.publishThreads`,
+  a `threadsChanged` nagłówki z pozostałych wywołań `GatewayCore.threadsChanged`,
+  np. przy imporcie.
+  Inne kategorie odpowiadają nazwom wariantów `change` w protokole (np. `thread`,
+  `project`, `event`), a nieznane trafiają do `other`. Historia w pamięci i wpis
+  w logu pomijają identyfikatory, treść wiadomości i poświadczenia.
 
 ### 3.3 Worker i jakość sieci
 

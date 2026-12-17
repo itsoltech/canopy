@@ -335,7 +335,7 @@ export class GitHubMutations {
         state = "failed";
         detail = "GitHub declined this change. Refresh and check repository permissions.";
 
-        if (cause.status === 401) await accounts.run((s) => s.clearRevision(scope.access.row));
+        if (cause.status === 401) await accounts.access.revoke(scope.access.row);
 
         if (cause.retryAt)
           await accounts.run((s) =>

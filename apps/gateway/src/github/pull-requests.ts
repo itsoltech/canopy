@@ -1,3 +1,5 @@
+import { publishInBatches, refreshProjections } from "./projection-refresh.ts";
+import type { AccessScope } from "./store-pr-projection.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { create, fromJsonString, toJson } from "@bufbuild/protobuf";
@@ -10,7 +12,7 @@ import { GitHubRepositoryAccounts, pullRequestUrl } from "./repository-accounts.
 import { SUMMARY_QUERY, summarySnapshot, pullRequestCreatedAt, partialSnapshot } from "./pull-request-query.ts";
 import { githubFailure } from "./http.ts";
 import { uuid, type AccountRow } from "./records.ts";
-import { refreshLinked, refreshReason, rememberSummary } from "./last-known.ts";
+import { refreshLinked, recordRefreshFailure, rememberSummary } from "./last-known.ts";
 import { refreshLinkedBatch } from "./linked-batch.ts";
 
 type PrefetchedSummary = NonNullable<GitHubRead["prefetched"]> & { accountId: string };
@@ -30,38 +32,23 @@ export class GitHubPullRequests {
   readonly client;
   readonly repositories;
   #refreshing = false;
+  readonly publish: (ids: readonly string[]) => Promise<void>;
+
   constructor(
     readonly accounts: GitHubAccounts,
-    readonly publish: (ids: readonly string[]) => Promise<void>,
+    publish: (ids: readonly string[]) => Promise<void>,
   ) {
-    this.client = new GitHubClient(accounts.access, undefined, accounts.runtime, publish);
-    this.repositories = new GitHubRepositoryAccounts(accounts, this.client, (repo) => {
-      return this.changed(repo);
-    });
+    this.publish = publishInBatches(publish);
+    this.client = new GitHubClient(accounts.access, undefined, accounts.runtime, this.publish);
+    this.repositories = new GitHubRepositoryAccounts(accounts, this.client, (repository) =>
+      this.changed({ repository, revisionChanged: true }),
+    );
   }
-  async changed(repo?: string) {
-    const { run, owner } = this.accounts;
-    const ids = (await run((s) => s.prThreads(owner, repo))).map((r) => r.id);
-
-    for (const id of ids) await run((s) => s.prProject(owner, id));
-    await this.publish(ids);
+  async changed(scope: AccessScope) {
+    await refreshProjections(this.accounts, this.publish, scope);
   }
-  async pullRequestChanged(pr: string) {
-    const { run, owner } = this.accounts;
-    const links = await run((s) => s.prLinkedThreads(owner, pr));
-    const ids: string[] = [];
-
-    try {
-      for (const { id } of links) {
-        const updated = await run((s) => s.prProject(owner, id, pr));
-
-        if (updated.length) ids.push(id);
-      }
-    } finally {
-      if (ids.length) await this.publish(ids);
-    }
-
-    return ids;
+  pullRequestChanged(pr: string) {
+    return refreshProjections(this.accounts, this.publish, { pr });
   }
   async list(threadId: string, pageSize = 20, offset = 0, reconcile = false) {
     if (!uuid(threadId)) throw new ConnectError("Thread not found", Code.NotFound);
@@ -330,17 +317,9 @@ export class GitHubPullRequests {
       // A superseded batch must leave the current refresh reason in place.
       if (prefetched && error.code === Code.FailedPrecondition) throw cause;
 
-      await run((s) =>
-        s.prRefreshFailed(owner, name, number, refreshReason(name, error), error.code === Code.PermissionDenied),
-      ).catch((cause: unknown) => {
-        backgroundFailure("Could not record the GitHub pull request refresh failure")(cause);
-
-        return [];
-      });
-
-      if ([Code.PermissionDenied, Code.FailedPrecondition].includes(error.code)) {
-        await this.changed();
-      }
+      await recordRefreshFailure(this, name, number, error).catch(
+        backgroundFailure("Could not record the GitHub pull request refresh failure"),
+      );
 
       throw cause;
     }

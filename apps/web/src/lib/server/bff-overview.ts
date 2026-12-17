@@ -3,16 +3,13 @@ import { clone, create, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { BffOverviewBuffer, OVERVIEW_QUEUE_BYTES } from "./bff-overview-buffer.ts";
 import { BffOverviewState } from "./bff-overview-state.ts";
 import { BffThreadHeads } from "./bff-thread-heads.ts";
 
 const MAX_HEADS = 32;
 const MAX_SUBSCRIBERS = 32;
 const MAX_QUEUE_ITEMS = 128;
-const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
-const MAX_BUFFER_ITEMS = 64;
-const MAX_BUFFER_BYTES = 1024 * 1024;
-const MAX_UPDATE_BYTES = 1024 * 1024;
 const RETRY_MIN_MS = 100;
 const RETRY_MAX_MS = 10_000;
 const HEAD_RELEASE_GRACE_MS = 500;
@@ -66,8 +63,7 @@ export class BffOverview {
   #followedHeads = "";
   #headRelease: ReturnType<typeof setTimeout> | undefined;
   #restartRequested = false;
-  #pending: { update: ui.OverviewUpdate; bytes: number }[] = [];
-  #pendingBytes = 0;
+  #buffer = new BffOverviewBuffer();
   readonly #headStream: BffThreadHeads;
   /** An older gateway without WatchThreadHeads: a new head set restarts WatchOverview. */
   #headsInOverview = false;
@@ -123,9 +119,13 @@ export class BffOverview {
 
     const queue = new AsyncChannel<QueuedUpdate>({
       maxItems: MAX_QUEUE_ITEMS,
-      maxBytes: MAX_QUEUE_BYTES,
-      sizeOf: (value) => this.#updateBytes(value.update),
-      overflow: () => new Error("BFF overview subscriber fell behind; reconnect for a snapshot"),
+      maxBytes: OVERVIEW_QUEUE_BYTES,
+      sizeOf: (value) => toBinary(ui.OverviewUpdateSchema, value.update).length,
+      overflow: () => {
+        console.warn("BFF overview subscriber overflow", { maxItems: MAX_QUEUE_ITEMS, maxBytes: OVERVIEW_QUEUE_BYTES });
+
+        return new Error("BFF overview subscriber fell behind; reconnect for a snapshot");
+      },
     });
 
     let released = false;
@@ -214,6 +214,7 @@ export class BffOverview {
 
     this.#subscribers.clear();
     this.#state.reset();
+    this.#buffer = new BffOverviewBuffer();
   }
 
   async #read<T>(read: () => T): Promise<T> {
@@ -290,8 +291,12 @@ export class BffOverview {
           this.#receive(next, epoch);
         }
 
+        if (!upstream.signal.aborted) console.warn("BFF overview stream ended");
         this.#retryMs = RETRY_MIN_MS;
       } catch (cause) {
+        if (!upstream.signal.aborted)
+          console.warn("BFF overview stream failed", { code: ConnectError.from(cause).code });
+
         // Wake pending route loads immediately so a deep link can mount the migration notice.
         if (serverMigrationRequired(cause)) this.#wakeReaders(cause);
       } finally {
@@ -328,8 +333,7 @@ export class BffOverview {
     // The head stream does not restart with WatchOverview: settle a pending release now.
     if (releasing && !this.#headsInOverview) this.#headsChanged();
     this.#state.reset();
-    this.#pending = [];
-    this.#pendingBytes = 0;
+    this.#buffer = new BffOverviewBuffer();
   }
 
   async #completeSnapshotSettings(
@@ -350,35 +354,14 @@ export class BffOverview {
   }
 
   #receive(update: ui.OverviewUpdate, epoch: number): void {
-    if (update.change.case === "mobileRoutes") return;
-
     if (epoch !== this.#epoch || !update.change.case) throw new Error("Invalid BFF overview update");
-    const bytes = this.#updateBytes(update);
 
-    // Match the gateway's routed overview bound for snapshots, which can carry many project thumbnails.
-    const maxBytes = update.change.case === "mobileSnapshot" ? MAX_QUEUE_BYTES : MAX_UPDATE_BYTES;
-
-    if (bytes > maxBytes) throw new Error("BFF overview update is too large");
-
-    if (!this.#state.hasSnapshot && update.change.case !== "mobileSnapshot") {
-      if (this.#pending.length >= MAX_BUFFER_ITEMS || this.#pendingBytes + bytes > MAX_BUFFER_BYTES)
-        throw new Error("BFF overview snapshot buffer overflow");
-
-      this.#pending.push({ update: clone(ui.OverviewUpdateSchema, update), bytes });
-      this.#pendingBytes += bytes;
-
-      return;
-    }
-
+    if (!this.#buffer.accept(update, this.#state.hasSnapshot)) return;
     this.#apply(update);
 
     if (update.change.case !== "mobileSnapshot" || !this.#state.hasSnapshot) return;
 
-    const buffered = this.#pending;
-    this.#pending = [];
-    this.#pendingBytes = 0;
-
-    for (const entry of buffered) this.#apply(entry.update);
+    for (const entry of this.#buffer.take()) this.#apply(entry);
 
     // Each overview epoch starts without heads; the separate head stream's latest value still holds.
     if (!this.#headsInOverview && this.#streamHeads) this.#apply(this.#headsUpdate(this.#streamHeads));
@@ -519,9 +502,5 @@ export class BffOverview {
     });
 
     if (this.#retryWake === wake) this.#retryWake = undefined;
-  }
-
-  #updateBytes(update: ui.OverviewUpdate): number {
-    return toBinary(ui.OverviewUpdateSchema, update).length;
   }
 }

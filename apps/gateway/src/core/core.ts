@@ -286,6 +286,7 @@ export class GatewayCore {
     this.hub = new Hub(
       (action) => this[coreState].actions.defer(action),
       (metric, value) => this.diagnostics.collector.measure(metric, value),
+      options.log,
     );
     this.feeds = new OwnerFeeds(this);
     this.departures = createGatewayDepartures(this, options);

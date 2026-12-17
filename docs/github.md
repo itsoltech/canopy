@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-17, kod źródłowy). Gateway odświeża powiązania wątków z PR-ami
+partiami i pomija usunięte wątki. W SQLite przy sprawdzaniu limitu cache odczytuje
+rozmiar zapisanego JSON bez konwersji kolumny tekstowej. Limity i retencja pozostają bez zmian.
+
 Status (2026-12-14, kod źródłowy). [Automations](#pull-requesty-w-automations)
 obsługuje zmiany stanu pull requestów, wyników CI i review w projektach właściciela.
 
@@ -789,7 +793,18 @@ PR, rewizja listy rośnie również we wątku, którego pasek boczny pokazuje no
 Sama zmiana czasu weryfikacji starszego PR nie zwiększa tej rewizji. Gateway ponownie
 odczytuje powiązania po uzyskaniu blokady każdego zmienianego wątku, dzięki czemu
 równoczesne odpięcie PR pozostaje widoczne po odświeżeniu.
-Zmiana dostępu do repozytorium lub konta nadal obejmuje cały odpowiedni zakres wątków.
+Po zmianie katalogu konta gateway sprawdza tylko wątki z PR-ami repozytoriów
+przypisanych do tego konta. Dla zmiany wyboru konta w repozytorium i błędu
+odczytu pojedynczego PR zakres ogranicza się odpowiednio do repozytorium i PR.
+Gateway pomija usunięte wątki nawet wtedy, gdy po wyczyszczeniu treści pozostały
+powiązania. Dostępne wątki w archiwum nadal otrzymują zmiany.
+
+Gateway sprawdza do 16 wątków na stronę i oddaje sterowanie pętli zdarzeń między
+partiami. Publikuje zmienione nagłówki, w tym rewizje podniesione już w transakcji
+wyboru lub odłączenia konta, nawet gdy podsumowanie PR wygląda tak samo.
+Unieważnienie prywatnych danych repozytorium pozostaje atomowe. Powiadomienia
+po zatwierdzeniu tej transakcji także trafiają do odbiorców partiami.
+
 Metadata nie bierze udziału w rotacji stron CI: każda wolna iteracja pyta o `updated_at`,
 które GitHub zmienia także po edycji komentarza. Bez zmian dodatkowy probe kończy się
 304 i nie zużywa podstawowego limitu REST; nadal obowiązują budżety, backoff,

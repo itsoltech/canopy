@@ -32,7 +32,7 @@ export class GitHubRepositoryAccounts {
   constructor(
     readonly accounts: GitHubAccounts,
     readonly client: GitHubClient,
-    readonly changed: (repo?: string) => Promise<void>,
+    readonly changed: (repo: string) => Promise<void>,
   ) {}
   async get(name: string, refreshAccess = false) {
     const { mapping, candidates } = await this.resolve(name, refreshAccess ? "refresh" : "normal");

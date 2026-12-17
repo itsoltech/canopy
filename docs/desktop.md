@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-17, kod źródłowy). W trybie Remote lokalny BFF może raz
+[ponowić negocjację z gatewayem](#granice-i-zgodność) po przekroczeniu limitu
+czasu, także po wybudzeniu komputera. Równoległe żądania współdzielą obie próby.
+
 Status (2026-12-17, kod źródłowy). Budowa pomocnika Windows wskazuje skrypt
 `build.cmd` jawną ścieżką względem katalogu źródeł pomocnika. Działa także wtedy,
 gdy system pomija bieżący katalog przy wyszukiwaniu poleceń.
@@ -525,6 +529,23 @@ Tryb lokalny korzysta ze zwykłego `CreateWorkerEnrollment` i `enrollWorker`, za
 tworzyć poświadczenia bezpośrednio w bazie. Oba tryby ładują dołączony frontend
 z lokalnego BFF na loopback. Tryb zdalny uruchamia tylko worker, bez gatewaya/bazy;
 BFF w kontrolerze używa osobnego poświadczenia desktopu przez przypięty TLS Network access.
+
+**Negocjacja w trybie Remote.** Przed wysłaniem RPC lub otwarciem strumienia BFF
+sprawdza protokół i dostępność metody. Wynik udanej negocjacji zachowuje przez 60 s.
+Każde RPC nadal wymaga uwierzytelnienia. Pierwsza próba `GetClientCapabilities`
+ma limit 2,5 s. Jeśli zakończy się błędem `DeadlineExceeded` lub `Canceled`, BFF
+ponawia ją raz z limitem 1 s. Sprawdza też, ile czasu minęło od wysłania sondy,
+żeby po wybudzeniu odrzucić spóźnioną odpowiedź. Nie ponawia operacji
+użytkownika. Czas oczekiwania na obie próby wlicza się do limitu danego RPC.
+Anulowanie jednego żądania nie przerywa negocjacji pozostałym.
+
+Błąd poświadczenia, niezgodność protokołu i `Unavailable` (m.in. błąd weryfikacji
+certyfikatu) kończą negocjację bez dodatkowej próby. Po nieudanej negocjacji
+zwykłe wywołania przez sekundę dostają jej wynik od razu. Kolejne wywołanie po
+tym czasie uruchamia nową negocjację. `Unavailable`, `Unimplemented`,
+`Unauthenticated` lub `Canceled` bez anulowania przez klienta podczas RPC, także
+w trakcie odczytu strumienia, unieważniają udaną negocjację. Zmiana celu BFF
+blokuje ponowienie sondy i wysłanie oczekujących operacji do poprzedniego gatewaya.
 
 **Web w procesie kontrolera.** Kontroler importuje `canopy-web.js` (handler adapter-node
 bez własnego listenera, `scripts/build.ts`) przy pierwszym `initialize` i obsługuje go
