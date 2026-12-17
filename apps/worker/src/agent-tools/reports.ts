@@ -10,6 +10,7 @@ import {
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import type { ProjectLoginStore } from "./browser-login-sessions.ts";
 import type { DesktopPresentation } from "./desktop-cursor.ts";
+import type { MacSessionReader } from "./mac-session.ts";
 import type { AgentToolProbe } from "./probe.ts";
 import type { ToolEnv } from "./paths.ts";
 
@@ -49,6 +50,8 @@ export interface AgentToolsOptions {
   readonly probe?: AgentToolProbe;
   readonly env?: ToolEnv;
   readonly desktopPointer?: DesktopPresentation;
+  /** The Mac session state; defaults to the native reader on macOS. */
+  readonly macSessionReader?: MacSessionReader;
   readManualSecret?(threadId: string, requestId: string): string | undefined;
   /** Project logins leased to a thread's turn for Agent Browser, held only in worker memory. */
   projectLogins?(): ProjectLoginStore;

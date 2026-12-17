@@ -4,8 +4,8 @@ import { backgroundArgs, type BackgroundGrant, type BackgroundRequest } from "..
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import type { ToolEnv } from "./paths.ts";
 import type { MacSessionReader, MacSessionState } from "./mac-session.ts";
+import { backgroundFailure, backgroundWindows } from "./desktop-background-windows.ts";
 import {
-  desktopWindows,
   desktopWindowIdentity,
   nativeData,
   qualifiedDesktopRef,
@@ -52,7 +52,7 @@ function refused(text: string): CallToolResult {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-const changed = () => refused("The session or window changed. Take a new background snapshot.");
+const changed = () => refused("The session or window changed. List windows again and take a fresh snapshot.");
 
 function backgroundOwner(result: CallToolResult | undefined, app: string) {
   const data = inventory.safeParse(nativeData(result, "list-apps")).data;
@@ -173,23 +173,14 @@ export class BackgroundDesktop {
     if (!active()) return changed();
     const { owner, error } = backgroundOwner(apps, app);
 
-    if (!owner) return refused(error);
-
-    const list = await next({ name: "desktop_list_windows", arguments: { app } }, signal, active);
-
-    const windows = desktopWindows
-      .safeParse(nativeData(list, "list-windows"))
-      .data?.filter(
-        (win) =>
-          win.app_name === app &&
-          win.accessible &&
-          win.pid === owner.pid &&
-          win.process_instance === owner.process_instance,
-      );
+    if (!owner) return backgroundFailure(apps, grant.locked) ?? refused(error);
+    const list = { name: "desktop_list_windows", arguments: { app } };
+    const listing = await next(list, signal, active);
 
     if (!active()) return changed();
+    const { windows, refusal } = backgroundWindows(listing, owner, grant.locked);
 
-    if (!windows?.length) return refused("The app has no accessible windows. Ask the owner to check the Mac.");
+    if (refusal) return refusal;
 
     if (input.action === "windows") {
       const data = windows.map(({ id, title }) => ({ window_id: id, title }));
@@ -213,7 +204,10 @@ export class BackgroundDesktop {
       if (!active()) return changed();
 
       if (!result || !data || data.app !== app || data.window.id !== window_id)
-        return refused("macOS did not return a verified window tree. Ask the owner to check the app.");
+        return (
+          backgroundFailure(result, grant.locked) ??
+          refused("macOS did not return a verified window tree. Ask the owner to check the app.")
+        );
       this.#last = { app, window, snapshot: data.snapshot_id, bundle: owner.bundle_id, state, live };
 
       return result;

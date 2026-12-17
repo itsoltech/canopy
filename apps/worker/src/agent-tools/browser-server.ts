@@ -1,6 +1,6 @@
 import type { BrowserHandoffs } from "./browser-handoff.ts";
 import type { BrowserSessionDefaults } from "@canopy/contracts";
-import { browserDefaultsInitializer } from "./browser-defaults.ts";
+import { browserDefaultsInitializer, browserLaunchSettler } from "./browser-defaults.ts";
 import { configureBrowser, type BrowserLaunch } from "./browser-launch.ts";
 import { loginAccess } from "./browser-login-sessions.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
@@ -39,6 +39,7 @@ export function browserServer(
         loginAccess(options.projectLogins, threadId),
         allowSecrets,
         browserOnly,
+        browserLaunchSettler(path, nativeEnv, session, launch),
       ),
     }),
   };

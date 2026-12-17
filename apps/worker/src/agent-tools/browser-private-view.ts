@@ -200,6 +200,7 @@ async function perform(
   input: PrivateBrowserInput,
   operation: NonNullable<ReturnType<typeof action>>,
   signal: AbortSignal,
+  live?: () => boolean,
 ) {
   const controls = input.controls;
 
@@ -214,6 +215,9 @@ async function perform(
     if (!controls.current() || before.document !== input.document || before.scope !== controls.scope)
       return browserText(STALE, true);
     deadline.signal.throwIfAborted();
+
+    if (live && !live()) return browserText("The browser authorization ended. Check the current turn.", true);
+
     // A worker restart after dispatch must never make an uncertain operation recoverable.
     const settled = input.suspendRecovery?.();
     dispatched = true;
@@ -230,6 +234,8 @@ async function perform(
       deadline.signal,
     );
 
+    if (live && !live()) throw new Error();
+
     if (!applied.parse(response).result.value) {
       settled?.();
 
@@ -238,7 +244,7 @@ async function perform(
 
     const after = await settle(command, deadline.signal);
 
-    if (!after.scope || after.scope !== controls.scope) throw new Error();
+    if (!after.scope || after.scope !== controls.scope || (live && !live())) throw new Error();
     input.document = after.document;
     settled?.();
 
@@ -259,6 +265,7 @@ export async function privateBrowserCall(
   input: PrivateBrowserInput,
   call: AutomationCall,
   signal: AbortSignal,
+  live?: () => boolean,
 ) {
   try {
     if (!input.document) return browserText(REVIEW, true);
@@ -267,7 +274,7 @@ export async function privateBrowserCall(
       return await observe(command, input, signal);
     const operation = action(call);
 
-    return operation ? await perform(command, input, operation, signal) : browserText(PRIVATE_BROWSER, true);
+    return operation ? await perform(command, input, operation, signal, live) : browserText(PRIVATE_BROWSER, true);
   } catch {
     if (call.name === "agent_browser_snapshot" && input.suspendRecovery)
       return browserText(

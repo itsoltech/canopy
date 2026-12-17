@@ -37,8 +37,10 @@ Status gałęzi rozwojowej (2026-12-14). W webie i Desktopie strzałka
 i 24 px w panelu Preview oraz osobnym oknie. Cień i pierścień kliknięcia
 skalują się razem ze strzałką.
 
-Status gałęzi rozwojowej (2026-12-14). [Locked use na macOS](#locked-use-na-macos)
-obejmuje eksperymentalną obsługę otwartych aplikacji przez Accessibility.
+Status (2026-12-17, kod źródłowy). Przy [blokadzie macOS](#locked-use-na-macos)
+worker automatycznie uruchamia nowe sesje Agent Browser w tle. Dla Agent Desktop
+kieruje precyzyjnie wskazane odczyty do narzędzia `desktop_background`.
+Obsługa otwartych aplikacji przez Accessibility jest eksperymentalna.
 Procesy pomocnicze o podobnych nazwach nie blokują już wyboru aplikacji.
 Właściciel włącza dostęp osobno na każdym Macu. O pytaniach o zgodę decyduje
 tryb uprawnień tury. Wątek pokazuje trwającą pracę przy blokadzie.
@@ -212,6 +214,8 @@ ani nie rozpoczynają instalacji.
   **Show Chrome window** jest domyślnie wyłączone. Włączenie pozwala pokazać
   przeglądarkę na pulpicie workera z sesją graficzną. Okno może przejąć fokus
   i pokazać treść stron osobom przy komputerze. Ustawienie dotyczy nowych sesji.
+  Na [zablokowanym Macu](#praca-przeglądarki-podczas-blokady-maca) nowa sesja
+  startuje w tle nawet przy włączonym oknie.
   Przy pierwszym aktywnym użyciu worker zapamiętuje tryb i wybraną przeglądarkę
   do zamknięcia sesji lub zwolnienia zasobów wątku. Samo otwarcie Preview
   nie utrwala wyboru. Po zmianie ustawień najprościej zacząć nowy wątek.
@@ -484,6 +488,10 @@ logowanie. Canopy nie instaluje wtyczki logowania ani nie tworzy monitora.
 Uśpienie systemu wstrzymuje pracę. Wylogowanie, przełączenie konta i start
 po restarcie z FileVault pozostają poza zakresem.
 
+Jeśli zadanie można wykonać w osobnej sesji internetowej, agent powinien od początku
+korzystać z [Agent Browser](#praca-przeglądarki-podczas-blokady-maca). Do pracy
+w konkretnej aplikacji lub istniejącej karcie właściciela służy Agent Desktop.
+
 ### Jak używać
 
 1. W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
@@ -495,8 +503,7 @@ po restarcie z FileVault pozostają poza zakresem.
 2. Sprawdź gotowość Agent Desktop na Macu. Obowiązują zwykłe wymagania
    Accessibility i Screen Recording. Otwórz okno aplikacji i podaj agentowi
    jej dokładną nazwę. Przykładowe polecenie brzmi
-   „Użyj desktop_background w TextEdit. W nowym, już otwartym dokumencie wpisz
-   tytuł i sprawdź wynik”.
+   „W TextEdit wpisz tytuł do już otwartego pustego dokumentu i sprawdź wynik”.
 3. W trybach `ASK` i `ACCEPT_EDITS` Canopy pyta właściciela o każdą operację.
    **Allow once** zatwierdza tylko opisaną czynność. **Deny** ją odrzuca.
    W trybach `FULL_AUTO` i `FULL_ACCESS` agent działa bez pytania już od pierwszej
@@ -516,6 +523,15 @@ i blokują kolejne takie operacje. Nie cofają już wysłanej czynności.
 
 ### Operacje i granice dostępu
 
+Przy blokadzie worker przed pytaniem o zgodę zmienia `desktop_list_windows`
+z samą nazwą `app` na `desktop_background` z akcją `windows`. Podobnie
+`desktop_snapshot` z samymi `app` i `window_id` typu `w-123` przechodzi
+na akcję `snapshot`. Zgoda dotyczy faktycznej operacji przy blokadzie na tym Macu.
+Worker ponownie sprawdza sesję i ważność zgody tuż przed wysłaniem polecenia.
+Domyślna aplikacja, dodatkowe argumenty, zrzuty ekranu i operacje wejścia nie
+kwalifikują się do tego przełączenia. Agent wywołuje `click` lub `set_value`
+osobno, z aktualną referencją, przez `desktop_background`. Odmowa kończy próbę.
+
 | `action` | Wymagane argumenty poza `action` | Działanie |
 |---|---|---|
 | `windows` | `app` | Zwraca identyfikatory i tytuły dostępnych okien tej aplikacji. |
@@ -533,12 +549,29 @@ Wykluczone są m.in. okno logowania, ustawienia systemu, systemowe aplikacje
 do zarządzania hasłami, Terminal i Canopy Desktop. Nie używaj tego trybu
 do wprowadzania sekretów ani zatwierdzania próśb systemowych.
 
+Na zablokowanym Macu CoreGraphics może nadal widzieć okno, choć
+Accessibility zwraca jedynie obiekt aplikacji (`AXApplication`) w miejscu
+okna (`AXWindow`). Sam numer okna z CoreGraphics nie wystarcza do sterowania.
+Jeśli Agent Desktop widzi okna wskazanego procesu i żadnego nie oznacza jako
+dostępne, worker zwraca `error.kind = locked_window_unavailable` bez tytułów okien.
+Kolejna próba odczytu wymaga odrębnej autoryzacji.
+
+Pusta lista (`empty_window_list`), brak zgodności procesu
+(`window_owner_mismatch`), blokada zgłoszona przez Agent Desktop
+(`screen_locked`) i odmowa dostępu (`access_denied`) mają odrębne komunikaty.
+Worker nie ponawia tych operacji. Po odmowie agent powinien przerwać pracę.
+Jeśli przyczyną jest blokada, może zaczekać przez `desktop_session_state`
+z `wait_ms=30000`. Po odblokowaniu sprawdza okno i wynik ostatniej czynności.
+W zadaniach wymagających pracy przez cały czas blokady warto używać API usługi
+lub osobnej sesji Agent Browser w tle, jeśli zadanie dopuszcza tę metodę.
+Sesja przeglądarki ma własne logowanie.
+
 Również w wątku z włączonym wejściem fizycznym worker uruchamia te operacje
 bez `--headed`. Narzędzie nie wykonuje zrzutów, nie wysyła klawiszy ani kliknięć
 po współrzędnych i nie uruchamia mini Preview. Przy odmowie dostępu lub braku
 drzewa agent powinien przerwać operację i zgłosić ograniczenie. Po każdej zmianie
-powinien sprawdzić wynik. Nie ma automatycznego powtórzenia ani przejścia na
-sterowanie fizyczne. [Autoryzacja w protokole](protocol.md#dostęp-do-aplikacji-w-tle-na-macos)
+powinien sprawdzić wynik. Worker nie ponawia odczytu drzewa, kliknięcia ani
+edycji pola i nie przechodzi na sterowanie fizyczne. [Autoryzacja w protokole](protocol.md#dostęp-do-aplikacji-w-tle-na-macos)
 
 ### Wykrywanie blokady
 
@@ -576,9 +609,71 @@ CANOPY_LIVE=1 CANOPY_LIVE_LOCKED_MAC=1 bun test ./apps/worker/src/agent-tools/de
 Po otwarciu okna CanopyBackgroundProbe zablokuj Maca w ciągu minuty.
 Nie naciskaj przycisku w oknie. Wróć po około 30 sekundach. Próba używa
 własnej aplikacji AppKit i zastępuje decyzję gatewaya zgodą testową.
-Sprawdza odczyt drzewa i dostarczenie kliknięcia potwierdzone przez aplikację
+Sprawdza obecność okna na liście, odczyt drzewa i dostarczenie kliknięcia potwierdzone przez aplikację
 przy utrzymanej blokadzie. Tryby uprawnień sprawdzają testy integracyjne gatewaya.
 Wynik dla okna testowego nie przesądza o dostępności innych aplikacji.
+
+### Praca przeglądarki podczas blokady Maca
+
+W zwykłej turze worker sprawdza stan sesji Maca przy rozpoczęciu pracy
+z przeglądarką. Jeśli Mac jest zablokowany, nowa sesja startuje w trybie
+`headless`, także gdy blokada nastąpiła po pobraniu listy narzędzi.
+Odblokowanie nie przełącza działającej przeglądarki. Ustawienia właściciela
+pozostają bez zmian. Agent korzysta z osobnej sesji wątku i jej Browser Preview.
+Nie przejmuje kart, profilu ani logowania z osobistej przeglądarki. Dostęp do Agent Browser
+wymaga własnej zgody. Ustawienie **Allow use while locked** dotyczy Agent Desktop.
+
+Gdy odczyt stanu istniejącej przeglądarki zawiedzie, worker zatrzymuje próbę
+przed uruchomieniem Chrome. Właściciel może dokończyć logowanie na zaufanym
+workerze przez przejęcie przeglądarki. Agent czeka na zwrot kontroli, następnie odczytuje aktualny stan strony
+i sprawdza konto oraz cel. Przy braku dostępu do konkretnej karty na pulpicie
+agent może kontynuować niezależne kroki i zaczekać na odblokowanie.
+Blokada nie zastępuje zgody na czynność. Mac musi pozostać aktywny.
+
+W zwykłej sesji MCP tuż przed wysłaniem `agent_browser_click` lub
+`agent_browser_press` na zablokowanym Macu worker zapisuje pusty znacznik
+dla sesji w swoim prywatnym katalogu. Jeśli utraci połączenie, nie otrzyma
+odpowiedzi narzędzia lub napotka błąd o niepewnym skutku, wstrzymuje kolejne
+zmiany także po restarcie. Jednoznaczny błąd wyszukiwania wskazanego elementu
+pozwala pobrać świeże referencje i kontynuować.
+Można sprawdzić bieżącą stronę przez `agent_browser_snapshot`.
+Właściciel sprawdza wynik i zwraca sterowanie przez Browser Preview.
+Dla prywatnych formularzy nadal obowiązują osobne ograniczenia po przejęciu.
+Odpowiedź narzędzia potwierdza zakończenie wywołania. Skutek na stronie wymaga
+oddzielnej weryfikacji. Worker nie ponawia kliknięcia po utracie odpowiedzi.
+
+#### Próba z lokalnym formularzem
+
+Scenariusz integracyjny uruchamia osobny gateway SQLite, testową turę ze
+sterowanym programowo workerem oraz produkcyjny most `automationMcp`.
+Przy rzeczywistej blokadzie konto testowe żąda widocznego okna Chrome.
+Test sprawdza tryb wybrany przez workera i nagłówek HTTP z przeglądarki.
+
+Do próby z przeglądarką przygotuj Agent Browser w wersji przypiętej przez workera
+oraz Chrome for Testing. Ustaw `CANOPY_LIVE_BROWSER` na bezwzględną ścieżkę do
+pliku wykonywalnego Agent Browser, `CANOPY_LIVE_CHROME_DIR` na katalog wydania
+`chrome-<wersja>`, a `AGENT_BROWSER_EXECUTABLE_PATH` na plik wykonywalny Chrome
+w tym katalogu. Test wymaga zaufanych plików wykonywalnych, krótkiej ścieżki
+`TMPDIR` dla gniazd systemowych oraz katalogu roboczego bez `agent-browser.json`.
+Używa osobnego katalogu domowego i oddzielnych gniazd. Katalog programu Chrome
+jest udostępniony na potrzeby sprawdzania dostępności bez sieci.
+
+```sh
+CANOPY_LIVE=1 CANOPY_LIVE_BACKGROUND=1 CANOPY_LIVE_LOCKED_MAC=1 \
+  bun test ./tests/integration/locked-background.live.test.ts
+```
+
+Zablokuj ekran w ciągu dwóch minut i pozostaw komputer aktywny. Próba nie zmienia
+ustawień zasilania ani blokady. Sprawdza stan sesji przed działaniami, po nich i co
+100 ms w trakcie próby. Bez `CANOPY_LIVE_LOCKED_MAC=1` scenariusz działa również
+na innych systemach i pomija kontrolę blokady. Opcjonalna flaga
+`CANOPY_LIVE_SIMULATE_MAC_LOCK=1` podstawia stan zablokowanego Maca w teście
+na innym systemie. Przy `CANOPY_LIVE_LOCKED_MAC=1` zawsze działa natywny odczyt.
+
+Po zapisie formularza test zamyka sesję i odczytuje wynik w nowej przeglądarce.
+Sprawdza, czy agent wykonał jedno kliknięcie, a serwer odebrał jedno żądanie POST.
+Następnie odbiera dostęp do Agent Browser i sprawdza, czy gateway odrzucił
+kolejną próbę nawigacji. Test nie korzysta z zewnętrznych kont.
 
 ### Dalsze prace
 

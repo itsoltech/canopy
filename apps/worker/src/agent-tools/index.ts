@@ -28,8 +28,8 @@ import { DesktopCursors } from "./desktop-cursor.ts";
 import { macSessionReader } from "./mac-session.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
 import type { DesktopTarget } from "./desktop-window.ts";
-import { BrowserLaunches, configureBrowser } from "./browser-launch.ts";
-import { browserDefaultsInitializer } from "./browser-defaults.ts";
+import { BrowserLaunches } from "./browser-launches.ts";
+import { browserDefaultsInitializer, settleBrowserOperation } from "./browser-defaults.ts";
 import { browserServer } from "./browser-server.ts";
 
 import {
@@ -59,13 +59,15 @@ export class AgentTools {
   #last: ReportInit | undefined;
   #installRevision = 0;
   #browserExecutable: string | undefined;
-  readonly #browsers = new BrowserLaunches(() => this.#probeOptions());
+  readonly #browsers: BrowserLaunches;
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
+    const readSession = options.macSessionReader ?? macSessionReader(options.probe?.platform);
+    this.#browsers = new BrowserLaunches(() => this.#probeOptions(), readSession);
     this.#desktopCursors = new DesktopCursors(
       options.desktopPointer ?? new DesktopPointerPresentation(options.dataDir),
-      macSessionReader(options.probe?.platform),
+      readSession,
     );
     this.#devices = new DeviceAutomation(
       options.dataDir,
@@ -76,7 +78,7 @@ export class AgentTools {
         if (report) void deliver(() => this.#publishInventory(report));
       },
     );
-    this.browserHandoffs = new BrowserHandoffs(options.dataDir);
+    this.browserHandoffs = new BrowserHandoffs(options.dataDir, readSession);
     configureBrowserLogins(options.dataDir, options.projectLogins);
   }
 
@@ -323,7 +325,7 @@ export class AgentTools {
         await this.#cleanup.close(session);
 
         await this.browserHandoffs.archive(session, () => closeBrowserSession(this.#probeOptions(), session));
-        this.#browsers.release(session);
+        this.#browsers.forget(session);
         await this.#devices.release(threadId);
       }
     });
@@ -367,6 +369,8 @@ export class AgentTools {
         command.tool === AgentTool.BROWSER
           ? this.#browsers.resolve(session, found.browserExecutable, command.showBrowserWindow)
           : undefined;
+
+      if (launch && command.operation !== "close") await settleBrowserOperation(found.path, env, session, launch);
 
       const run = () =>
         runAgentToolOperation(command, found.path, env, () => this.#lifecycle.assertOpen(command.session), launch);
@@ -435,7 +439,6 @@ export class AgentTools {
     const source = this.#probeOptions().env ?? process.env;
     const { secrets } = installEnv(source);
 
-    const env: NodeJS.ProcessEnv = toolEnvironment(source);
     const session = agentToolSession(scope.session);
 
     const launch =
@@ -443,7 +446,12 @@ export class AgentTools {
         ? this.#browsers.resolve(session, found.browserExecutable, defaults?.browser?.showWindow)
         : undefined;
 
-    if (launch) configureBrowser(env, launch);
+    // Preview can stream or close a tab before its first open. Respect a surviving Chrome after restart.
+    const env: NodeJS.ProcessEnv = launch
+      ? await settleBrowserOperation(found.path, source, session, launch)
+      : toolEnvironment(source);
+
+    this.#lifecycle.assertOpen(scope.session);
 
     return {
       ...(scope.tool === AgentTool.DESKTOP && {

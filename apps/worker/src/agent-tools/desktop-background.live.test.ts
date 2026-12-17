@@ -132,15 +132,23 @@ test.skipIf(!live)(
 
         while (read() !== "locked" && performance.now() < deadline) await Bun.sleep(200);
         expect(read()).toBe("locked");
-        const name = "desktop_background";
-        const result = await client.callTool({ name, arguments: { app, window_id, action: "snapshot" } });
+        // Ordinary reads must become separately approved background actions before native dispatch.
+        const listing = await client.callTool({ name: "desktop_list_windows", arguments: { app } });
+        expect(listing.structuredContent).toMatchObject({ windows: [{ window_id }] });
+        expect(read()).toBe("locked");
+        const result = await client.callTool({ name: "desktop_snapshot", arguments: { app, window_id } });
         expect(result.isError).toBe(false);
         const data = z.object({ data: z.object({ tree: z.json() }) }).parse(result.structuredContent);
         const ref_id = buttonRef(data.data.tree);
 
         if (!ref_id) throw new Error("Missing sample button");
         expect(read()).toBe("locked");
-        const click = await client.callTool({ name, arguments: { app, window_id, action: "click", ref_id } });
+
+        const click = await client.callTool({
+          name: "desktop_background",
+          arguments: { app, window_id, action: "click", ref_id },
+        });
+
         expect(click.isError).toBe(false);
         expect((await lines.next()).value).toBe("confirmed");
         expect(read()).toBe("locked");

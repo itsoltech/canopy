@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { executableFile, type ToolEnv } from "./paths.ts";
-import type { AgentToolProbe } from "./probe.ts";
 
 function chromeLocations(env: ToolEnv, platform: NodeJS.Platform) {
   if (platform === "linux")
@@ -43,12 +42,12 @@ export function systemChrome(env: ToolEnv, platform: NodeJS.Platform): string | 
   return chromeLocations(env, platform).find((path) => isAbsolute(path) && executableFile(path, platform));
 }
 
-interface BrowserMode {
+export interface BrowserMode {
   mode: "headless" | "virtual" | "window";
   executable: string | undefined;
 }
 
-function browserLaunch(
+export function browserLaunch(
   env: ToolEnv,
   platform: NodeJS.Platform,
   executable: string | undefined,
@@ -67,15 +66,27 @@ function browserLaunch(
   return { mode: virtual ? "virtual" : "headless", executable };
 }
 
-/** Apply only to the private environment of a browser process, never to the worker or Agent Desktop. */
-export function configureBrowser(env: NodeJS.ProcessEnv, launch: BrowserLaunch) {
-  if (launch.executable) env["AGENT_BROWSER_EXECUTABLE_PATH"] = launch.executable;
-  env["AGENT_BROWSER_HEADED"] = launch.mode === "headless" ? "0" : "1";
+// Every key a launch mode writes. A later mode starts again from the values before the first launch.
+export const LAUNCH_KEYS = [
+  "AGENT_BROWSER_EXECUTABLE_PATH",
+  "AGENT_BROWSER_HEADED",
+  "AGENT_BROWSER_IDLE_TIMEOUT_MS",
+  "AGENT_BROWSER_ARGS",
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XAUTHORITY",
+] as const;
+
+export type LaunchSnapshot = Map<(typeof LAUNCH_KEYS)[number], string | undefined>;
+
+export function applyLaunch(env: NodeJS.ProcessEnv, { mode, executable }: BrowserMode) {
+  if (executable) env["AGENT_BROWSER_EXECUTABLE_PATH"] = executable;
+  env["AGENT_BROWSER_HEADED"] = mode === "headless" ? "0" : "1";
 
   // agent-browser otherwise exempts headed sessions from its one-hour idle cleanup.
-  if (launch.mode !== "headless") env["AGENT_BROWSER_IDLE_TIMEOUT_MS"] ??= "3600000";
+  if (mode !== "headless") env["AGENT_BROWSER_IDLE_TIMEOUT_MS"] ??= "3600000";
 
-  if (launch.mode !== "virtual") return;
+  if (mode !== "virtual") return;
   delete env["DISPLAY"];
   delete env["WAYLAND_DISPLAY"];
   delete env["XAUTHORITY"];
@@ -91,47 +102,34 @@ export function configureBrowser(env: NodeJS.ProcessEnv, launch: BrowserLaunch) 
     .join("\n");
 }
 
+/** Apply only to the private environment of a browser process, never to the worker or Agent Desktop. */
+export function configureBrowser(env: NodeJS.ProcessEnv, launch: BrowserLaunch) {
+  launch.configure(env);
+}
+
 export function browserFlags(env: ToolEnv): string[] {
   return ["--headed", String(env["AGENT_BROWSER_HEADED"] === "1")];
 }
 
-export interface BrowserLaunch extends BrowserMode {
-  activate(): void;
-  release(): void;
+/** What one lock sample says about a window request; absent when the launch cannot change. */
+export interface LaunchSample {
+  readonly locked: boolean;
+  /** This worker pinned the session headless on a locked Mac, and that browser may still run. */
+  readonly marked: boolean;
 }
 
-/** A launch change discards open tabs. Pin only on active use, never while listing tools or waiting in Preview. */
-export class BrowserLaunches {
-  readonly #threads = new Map<string, BrowserLaunch>();
-
-  constructor(private readonly probe: () => AgentToolProbe) {}
-
-  resolve(session: string, executable?: string, showWindow?: boolean) {
-    const current = this.#threads.get(session);
-
-    if (current) return current;
-
-    const probe = this.probe();
-    const options = browserLaunch(probe.env ?? process.env, probe.platform ?? process.platform, executable, showWindow);
-
-    const launch: BrowserLaunch = {
-      ...options,
-      activate: () => {
-        if (!session) return;
-        const active = this.#threads.get(session);
-
-        if (active && (active.mode !== options.mode || active.executable !== options.executable))
-          throw new Error("The browser session changed. Reopen Preview or start a new turn to reconnect.");
-
-        this.#threads.set(session, launch);
-      },
-      release: () => this.release(session),
-    };
-
-    return launch;
-  }
-
-  release(session: string) {
-    this.#threads.delete(session);
-  }
+export interface BrowserLaunch {
+  /** The effective mode. Until the first active use pins it, it follows the session's pin or the Mac lock. */
+  readonly mode: BrowserMode["mode"];
+  readonly executable: string | undefined;
+  /** Sample the lock once for an authorized call. */
+  sample(): LaunchSample | undefined;
+  /** Fix the choice for that sample. `running` says whether the native session still runs Chrome. */
+  choose(sample: LaunchSample | undefined, running: boolean): void;
+  /** Bind this environment to the launch: pinning a different mode updates it in place. */
+  configure(env: NodeJS.ProcessEnv): void;
+  /** Apply the current mode to every bound environment, without pinning it. */
+  refresh(): void;
+  activate(): void;
+  release(): void;
 }
