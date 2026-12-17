@@ -27,6 +27,7 @@ import { SqlClient } from "effect/sql";
 import { Invalid } from "../store/store.ts";
 import { RequestExpired } from "../store/errors.ts";
 import { routineActivity } from "./routine-activity.ts";
+import { parkThreadChoice } from "./thread-answer.ts";
 import { botQuestionPrompt } from "./ask-user.ts";
 import { proposedBot } from "./creation.ts";
 import type { BotRow, BotTurn, ModelMessage, StoredCall, ToolSpec } from "./types.ts";
@@ -339,7 +340,8 @@ export function botApprovals(sql: SqlClient.SqlClient, core: BotCore) {
             !matched &&
             parksTool(call.tool.name) &&
             (call.tool.sourceSlackReply ||
-              (question && parksPrivateQuestion(live)) ||
+              (question &&
+                (parksPrivateQuestion(live) || (yield* parkThreadChoice(sql, bot.owner_user_id, live, call)))) ||
               (yield* parksInteractions(sql, live)));
 
           const deadline =

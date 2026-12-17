@@ -6,7 +6,7 @@ import { BOT_READ_ATTACHMENT_TOOL, type JsonObject } from "@canopy/domain";
 import { canonicalJson } from "../store/instance-config.ts";
 import type { BotRuntimeOptions } from "./runtime.ts";
 import type { BotsRuntime } from "./runtime.ts";
-import { currentBotTools } from "./policy.ts";
+import { turnCatalog } from "./policy.ts";
 import { runToolCall, WAITING } from "./turn-steps.ts";
 import type { BotTurn } from "./types.ts";
 import { botConfiguration } from "./store-views.ts";
@@ -119,7 +119,7 @@ export class HarnessTools {
 
       try {
         const access = await this.run((s) => s.memoryAccess(this.options.userId, turn));
-        const tools = await currentBotTools(this.options, config, turn, access);
+        const { tools } = await turnCatalog(this.options, config, turn, access);
 
         const result = await runToolCall(
           { options: this.options, run: this.run, keepLease: true, ...(expiresAt && { expiresAt }) },

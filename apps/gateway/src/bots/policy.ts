@@ -1,3 +1,4 @@
+import { threadChoice, pendingChoiceReport } from "./thread-answer.ts";
 import { continuationCatalog } from "./continuation-catalog.ts";
 import {
   batchToolNames,
@@ -33,22 +34,24 @@ import { schedulePageDescription, schedulePageFields } from "./tools/schedules.t
 import { SKIP_SLACK_REPLY } from "../messengers/provider.ts";
 import { slackCallbackTarget } from "./slack-callback-target.ts";
 
-export async function currentBotTools(
-  options: BotRuntimeOptions,
-  config: bots.BotConfiguration,
-  turn: BotTurn,
-  memory: BotMemoryAccess,
-): Promise<ToolSpec[]> {
-  return (await turnCatalog(options, config, turn, memory)).tools;
-}
-
 export async function turnCatalog(
   options: BotRuntimeOptions,
   config: bots.BotConfiguration,
   turn: BotTurn,
   memory: BotMemoryAccess,
-): Promise<{ tools: ToolSpec[]; withheldTools?: ToolSpec[]; loginGrantId?: string }> {
+  resuming = false,
+): Promise<{ tools: ToolSpec[]; withheldTools?: ToolSpec[]; loginGrantId?: string; pendingChoice?: boolean }> {
   if (turn.handoff_configuration || turn.reaction_input) return { tools: [] };
+
+  if (
+    !resuming &&
+    turn.client_request_id.startsWith("parked:") &&
+    (await runDatabase(options.runtime, threadChoice(turn)))
+  )
+    return { tools: [] };
+
+  if (turn.client_request_id.startsWith("thread:") && (await runDatabase(options.runtime, pendingChoiceReport(turn))))
+    return { tools: [], pendingChoice: true };
 
   if (memory.browserReport) {
     // Compare against the private chat's current catalog. No descriptor is callable by this report.
