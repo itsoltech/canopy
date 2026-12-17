@@ -505,13 +505,7 @@ test("only a cold worker releases a lost Codex admission and pending journal res
   let worker = gateway.worker;
 
   const reconnect = async (capabilities: string[], threads: { threadId: string; lastSeq: bigint }[] = []) => {
-    worker.link.close();
-    expect(
-      await eventually(
-        async () => gateway.core.online.has(gateway.workerId),
-        (online) => !online,
-      ),
-    ).toBe(false);
+    await disconnectWorker(gateway, worker);
     worker = await gateway.connect(gateway.workerId, gateway.workerCredential, undefined, {
       resumeJournal: true,
       hello: { capabilities, threads },
@@ -577,6 +571,204 @@ test("only a cold worker releases a lost Codex admission and pending journal res
         )
       )[0]?.status,
     ).toBe("completed");
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+async function disconnectWorker(gateway: ScriptedTestGateway, worker = gateway.worker) {
+  worker.link.close();
+  expect(
+    await eventually(
+      async () => gateway.core.online.has(gateway.workerId),
+      (online) => !online,
+    ),
+  ).toBe(false);
+}
+
+async function expireStart(gateway: ScriptedTestGateway, id: string, expected: "pending" | "delivered") {
+  const starts = await gateway.runtime.runPromise(
+    SqlClient.SqlClient.use(
+      (sql) => sql<{ status: string }>`
+      UPDATE worker_commands SET expires_at='2000-01-01T00:00:00.000000Z'
+      WHERE turn_id=${id} AND kind='startTurn' RETURNING status`,
+    ),
+  );
+
+  expect(starts.map((row) => row.status)).toEqual([expected]);
+}
+
+const resumeCapabilities = ["running_turns", SERVICE_TIERS_CAPABILITY];
+
+test("an expired unsent start keeps its turn, files and place on reconnect", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+
+  try {
+    const threadId = await thread(gateway);
+
+    const file = (await gateway.api.uploadAttachment({ name: "note.txt", data: new TextEncoder().encode("note") }))
+      .attachment!;
+
+    await disconnectWorker(gateway);
+    const first = (await gateway.api.sendMessage({ threadId, text: "Read this", attachmentIds: [file.id] })).turn!;
+    const next = await send(gateway, threadId, "Summarize");
+    await expireStart(gateway, first.id, "pending");
+
+    const worker = await gateway.connect(gateway.workerId, gateway.workerCredential, undefined, {
+      resumeJournal: true,
+      hello: { capabilities: resumeCapabilities },
+    });
+
+    const done = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[1]?.status === "completed",
+    );
+
+    expect(done.map((row) => [row.id, row.status])).toEqual([
+      [first.id, "completed"],
+      [next.id, "completed"],
+    ]);
+    expect(worker.attachments.get(first.id)?.map((file) => file.attachmentId)).toEqual([file.id]);
+    expect(worker.inputs.get(threadId)).toEqual([expect.stringContaining("Read this"), "Summarize"]);
+    expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(false);
+  } finally {
+    await gateway.close();
+  }
+}, 20_000);
+
+async function deliveredWithoutReceipt(gateway: ScriptedTestGateway, threadId: string) {
+  const received = Promise.withResolvers<void>();
+  gateway.worker.handlers.set("startTurn", () => received.resolve());
+  const first = await send(gateway, threadId, "Already sent");
+  await received.promise;
+  gateway.worker.handlers.delete("startTurn");
+  await expireStart(gateway, first.id, "delivered");
+  const second = await send(gateway, threadId, "Next");
+  expect(second.dispatched).toBe(false);
+
+  return { first, second };
+}
+
+test("expired delivery waits for a cold, idle worker and replay without repeating the input", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+
+  try {
+    const threadId = await thread(gateway);
+    const replay = await thread(gateway, "Recorded outcome");
+    const active = await thread(gateway, "Live work");
+    const lost = await deliveredWithoutReceipt(gateway, threadId);
+    const recorded = await deliveredWithoutReceipt(gateway, replay);
+    const live = await deliveredWithoutReceipt(gateway, active);
+    const legacy = await thread(gateway, "Unknown delivery");
+    const unknown = await deliveredWithoutReceipt(gateway, legacy);
+    // Older outboxes did not record an epoch before sending a pending command.
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`
+      UPDATE worker_commands SET status='pending',delivered_epoch=NULL
+        WHERE turn_id=${unknown.first.id} AND kind='startTurn'`,
+      ),
+    );
+    await disconnectWorker(gateway);
+
+    const warm = await gateway.connect(gateway.workerId, gateway.workerCredential, undefined, {
+      resumeJournal: true,
+      hello: { capabilities: resumeCapabilities },
+    });
+
+    const barrier = warm.emit(threadId, lost.first.id, { case: "notice", value: { message: "Connected" } });
+    expect(
+      await eventually(
+        async () => warm.acks.get(threadId),
+        (seq) => seq === barrier.journalSeq,
+      ),
+    ).toBe(barrier.journalSeq);
+    expect((await turns(gateway, threadId))[0]?.status).toBe("queued");
+    expect(warm.inputs.size).toBe(0);
+    expect((await turns(gateway, legacy))[0]?.status).toBe("queued");
+    const through = warm.link.welcome.persisted.find((cursor) => cursor.threadId === replay)!.lastSeq + 2n;
+    await disconnectWorker(gateway, warm);
+
+    const worker = await gateway.connect(gateway.workerId, gateway.workerCredential, undefined, {
+      resumeJournal: true,
+      hello: {
+        capabilities: [...resumeCapabilities, WORKER_COLD_START],
+        runningTurns: [{ threadId: active, turnId: live.first.id }],
+        threads: [
+          { threadId: replay, lastSeq: through },
+          { threadId, lastSeq: barrier.journalSeq + 1n },
+        ],
+      },
+    });
+
+    worker.holdTurns = true;
+    const partial = worker.emit(replay, recorded.first.id, { case: "notice", value: { message: "Replaying" } });
+    expect(
+      await eventually(
+        async () => worker.acks.get(replay),
+        (seq) => seq === partial.journalSeq,
+      ),
+    ).toBe(through - 1n);
+
+    for (const id of [threadId, replay, active]) {
+      expect((await turns(gateway, id)).map((row) => [row.status, row.dispatched])).toEqual([
+        ["queued", true],
+        ["queued", false],
+      ]);
+    }
+
+    expect(worker.inputs.has(threadId)).toBe(false);
+    expect(worker.inputs.has(replay)).toBe(false);
+
+    worker.emit(replay, recorded.first.id, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
+    worker.emit(threadId, lost.first.id, { case: "notice", value: { message: "Caught up" } });
+
+    const result = await eventually(
+      () => turns(gateway, replay),
+      (rows) => rows[1]?.status === "running",
+    );
+
+    expect(result.map((row) => [row.id, row.status])).toEqual([
+      [recorded.first.id, "completed"],
+      [recorded.second.id, "running"],
+    ]);
+
+    const released = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[1]?.status === "running",
+    );
+
+    expect(released.map((row) => [row.id, row.status])).toEqual([
+      [lost.first.id, "interrupted"],
+      [lost.second.id, "running"],
+    ]);
+    expect(released[0]?.interrupt_source).toBe("system");
+    expect(released[0]?.input.text).toBe("Already sent");
+    expect((await gateway.api.getThread({ threadId })).thread?.turnStarting).toBe(false);
+
+    // A delayed start cannot supersede newer work. Its actual outcome replaces the provisional interruption.
+    worker.emit(threadId, lost.first.id, { case: "turnStarted", value: { providerTurnRef: "late" } });
+    worker.emit(threadId, lost.first.id, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
+
+    const late = await eventually(
+      () => turns(gateway, threadId),
+      (rows) => rows[0]?.status === "completed",
+    );
+
+    expect(late.map((row) => row.status)).toEqual(["completed", "running"]);
+    expect((await gateway.api.getThread({ threadId })).thread?.status).toBe("running");
+    expect(worker.inputs.get(threadId)).toEqual(["Next"]);
+    expect(worker.inputs.get(replay)).toEqual(["Next"]);
+    expect(worker.inputs.has(active)).toBe(false);
+
+    const legacyResult = await eventually(
+      () => turns(gateway, legacy),
+      (rows) => rows[1]?.started_at != null,
+    );
+
+    expect(legacyResult[0]?.status).toBe("interrupted");
+    expect(worker.inputs.get(legacy)).toEqual(["Next"]);
+    expect((await turns(gateway, active))[0]?.status).toBe("queued");
   } finally {
     await gateway.close();
   }

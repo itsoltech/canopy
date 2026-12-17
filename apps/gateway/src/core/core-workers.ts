@@ -1,3 +1,4 @@
+import type { StartRecovery } from "../store/start-recovery.ts";
 import { lockThreadsModule } from "../store/thread-module-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
@@ -260,41 +261,51 @@ export { coreIngest };
 
 function ingestQueue(host: GatewayCore, connection: WorkerConnection, epoch: bigint) {
   const { hello, workerId } = connection;
-  const pending = new Map<string, { through: bigint; turnId: string }>();
+  const pending = new Map<string, StartRecovery>();
+  const link = { epoch, journalId: hello.journalId, cold: hello.capabilities.includes(WORKER_COLD_START) };
 
-  const settle = (turnIds: string[]) =>
-    coreEndLostTurns(host, { workerId, turnIds, coldStartEpoch: epoch, reason: WORKER_RESTARTED });
+  async function settle(start: StartRecovery) {
+    if (!connection.isOpen || host.link.connections.get(workerId) !== connection) return;
 
-  // A reconnect alone cannot rule out a live turn between turn/start and turn/started.
+    const reason =
+      start.candidate.status === "completed"
+        ? WORKER_RESTARTED
+        : "Canopy couldn’t confirm the result. Check the work before retrying.";
+
+    await coreEndLostTurns(host, { workerId, start, reason });
+  }
+
   async function recover() {
-    if (!hello.capabilities.includes(WORKER_COLD_START) || !hello.capabilities.includes("running_turns")) return;
-    const candidates = await coreRun(host, (store) => store.unstartedCodexTurns(workerId, hello.journalId, epoch));
+    if (!hello.capabilities.includes("running_turns")) return;
+    const candidates = await coreRun(host, (store) => store.recoveryStarts(workerId, link));
 
     if (!candidates.length) return;
-    const running = new Set(hello.runningTurns.map(({ turnId }) => turnId));
-    const replay = new Map(hello.threads.map(({ threadId, lastSeq }) => [threadId, lastSeq]));
-    const lost: string[] = [];
 
-    for (const turn of candidates) {
-      if (running.has(turn.id)) continue;
-      const through = replay.get(turn.thread_id);
+    const running = new Set(
+      hello.runningTurns.flatMap(({ threadId, turnId }) => [threadId.toLowerCase(), turnId.toLowerCase()]),
+    );
 
-      if (through && through > BigInt(turn.acked)) pending.set(turn.thread_id, { through, turnId: turn.id });
-      else lost.push(turn.id);
+    const replay = new Map(hello.threads.map(({ threadId, lastSeq }) => [threadId.toLowerCase(), lastSeq]));
+
+    for (const candidate of candidates) {
+      if (running.has(candidate.thread_id) || running.has(candidate.id)) continue;
+      const through = replay.get(candidate.thread_id) ?? 0n;
+      const start = { ...link, candidate, through };
+
+      if (through > BigInt(candidate.acked)) pending.set(candidate.thread_id, start);
+      else await settle(start);
     }
-
-    if (lost.length) await settle(lost);
   }
 
   const queue = new WorkerIngestQueue(connection, async (events, fallback) => {
     const failure = await coreIngest(host, connection, events, fallback);
     // Only recheck the original command, after the last journal entry advertised at startup.
     const last = events.at(-1);
-    const candidate = last && pending.get(last.threadId);
+    const candidate = last && pending.get(last.threadId.toLowerCase());
 
     if (!failure && last && candidate && last.journalSeq >= candidate.through) {
-      pending.delete(last.threadId);
-      await settle([candidate.turnId]).catch(coreBackgroundFailure(host, "Could not reconcile a Codex start"));
+      pending.delete(last.threadId.toLowerCase());
+      await settle(candidate).catch(coreBackgroundFailure(host, "Could not reconcile a turn start"));
     }
 
     return failure;

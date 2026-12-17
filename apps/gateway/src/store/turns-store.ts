@@ -1,3 +1,10 @@
+import {
+  claimStart,
+  recoveryStarts,
+  type StartCandidate,
+  type StartRecovery,
+  type StartRecoveryLink,
+} from "./start-recovery.ts";
 import { bindTurnAttachments } from "./attachments.ts";
 import { forkChain } from "./range-seed.ts";
 import { interactionRows } from "./interaction-record.ts";
@@ -65,15 +72,10 @@ export interface TurnStore {
     source: "platform" | "harness",
     code?: string,
   ): Fx<Pick<TurnRow, "thread_id" | "trigger"> | undefined>;
-  /** Codex commands acknowledged before the current connection, still waiting for turn_started. */
-  unstartedCodexTurns(
-    workerId: string,
-    journalId: string,
-    epoch: bigint,
-  ): Fx<readonly { id: string; thread_id: string; acked: string }[]>;
+  recoveryStarts(workerId: string, link: StartRecoveryLink): Fx<readonly StartCandidate[]>;
   /**
    * Ends running worker turns that no longer run on their worker (docs/durability.md, 3.4): the given turns,
-   * including accepted starts from an earlier process when coldStartEpoch is set,
+   * including a start reconciled after replay of the worker journal,
    * or every running turn of the worker's threads except `keep` (its Hello.running_turns). The turn ends as
    * interrupted by the system with the reason and the thread is idle again; its pending interactions expire and
    * its steers that did not join it are dropped (pump queues them). A late turn_finished from the worker (e.g. the
@@ -81,10 +83,12 @@ export interface TurnStore {
    */
   endLostTurns(
     input: { workerId: string; reason: string } & (
-      | { turnIds: readonly string[]; coldStartEpoch?: bigint }
+      | { turnIds: readonly string[] }
+      | { start: StartRecovery }
       | { keep: readonly { threadId: string; turnId: string }[] }
     ),
   ): Fx<{
+    requeued?: { threadId: string; turnId: string };
     turns: { threadId: string; turnId: string }[];
     interactions: ui.Interaction[];
     notices: StoredEvent[];
@@ -228,29 +232,34 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
                WHERE id = ${turnId} AND status IN ('queued', 'running')
                RETURNING thread_id, trigger`.pipe(Effect.map((rows) => rows[0])),
 
-    unstartedCodexTurns: (workerId, journalId, epoch) =>
-      sql<{ id: string; thread_id: string; acked: string }>`
-        SELECT u.id, u.thread_id, CAST(coalesce(j.acked_seq,0) AS TEXT) AS acked
-        FROM threads t JOIN turns u ON u.thread_id=t.id JOIN worker_connections w ON w.worker_id=t.worker_id
-        LEFT JOIN worker_journal_cursors j ON j.worker_id=w.worker_id AND j.thread_id=t.id AND j.journal_id=${journalId}
-        WHERE t.worker_id=${workerId} AND w.epoch=${epoch} AND t.runtime='worker'
-          AND u.status='queued' AND u.provider='codex' AND u.started_at IS NULL AND u.rewind_id IS NULL
-          AND EXISTS (SELECT 1 FROM worker_commands c WHERE c.thread_id=t.id AND c.turn_id=u.id
-            AND c.worker_id=t.worker_id AND c.kind='startTurn' AND c.status='completed'
-            AND c.delivered_epoch < w.epoch AND c.completed_at < w.connected_at)`,
+    recoveryStarts: (workerId, link) => recoveryStarts(sql, workerId, link),
 
     endLostTurns: (input) =>
       sql.withTransaction(
         Effect.gen(function* () {
           // Only ids that can be turns here (a malformed report must not fail the reconcile).
           const keep = "keep" in input ? input.keep.map((t) => t.turnId).filter((id) => UUID.test(id)) : [];
-          const only = "turnIds" in input ? [...input.turnIds] : null;
+          const start = "start" in input ? input.start : undefined;
 
-          const lost =
-            "turnIds" in input && input.coldStartEpoch !== undefined
-              ? sql`u.status IN ('queued','running') AND u.provider='codex' AND u.rewind_id IS NULL
-                AND EXISTS (SELECT 1 FROM worker_connections w WHERE w.worker_id=t.worker_id AND w.epoch=${input.coldStartEpoch})`
-              : sql`u.status = 'running'`;
+          if (start) {
+            const action = yield* claimStart(sql, input.workerId, start);
+
+            if (!action) return { turns: [], interactions: [], notices: [] };
+
+            if (action === "requeue")
+              return {
+                turns: [],
+                interactions: [],
+                notices: [],
+                requeued: { threadId: start.candidate.thread_id, turnId: start.candidate.id },
+              };
+          }
+
+          const only = start ? [start.candidate.id] : "turnIds" in input ? [...input.turnIds] : null;
+
+          const lost = start
+            ? sql`u.status IN ('queued','running') AND u.rewind_id IS NULL`
+            : sql`u.status = 'running'`;
 
           const selected = sql`${only === null ? sql`` : sql`AND u.id IN (${uuidSet(sql, only)})`} AND u.id NOT IN (${uuidSet(sql, keep)})`;
           yield* sql`SELECT t.id FROM threads t WHERE t.worker_id = ${input.workerId} AND t.runtime = 'worker'

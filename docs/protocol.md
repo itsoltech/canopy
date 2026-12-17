@@ -1,5 +1,7 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-17, kod źródłowy). Gateway korzysta z listy aktywnych tur i kursorów z `Hello` przy [odzyskiwaniu przeterminowanych startów](durability.md#34-start-po-awarii). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Po [zmianie katalogu](#katalog-kolejnej-tury) w ACP gateway przygotowuje sesję na tym samym profilu i przekazuje historię w pierwszej turze. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). [Browser Preview](#interaktywny-podgląd-wątku)
@@ -1358,7 +1360,7 @@ Numer `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
   - Oczekiwanie kończą termin polecenia, rozłączenie i zwolnienie zdarzeń nieznanego wątku. Bez wyniku polecenie zostaje w outboxie i trafi do workera ponownie.
 - `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Bieżący adapter Codexa używa tej ścieżki po utracie pustego rolloutu. Dla starszych workerów gateway przyjmuje również wymianę sesji po zakończonej turze z wydanym sekretem lub loginem projektu. Sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swoje identyfikatory.
 - Gateway czeka na `CommandResult` z timeoutem (np. 10 s). Brak odpowiedzi to błąd w UI, nie cicha porażka.
-- Komendy są trwałe: outbox w PostgreSQL z `expires_at` zależnym od typu. Po `Welcome` gateway dosyła niepotwierdzone komendy, worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowana komenda kończy się błędem w UI. Szczegóły: [durability.md](durability.md#42-outbox-komend).
+- Gateway zapisuje komendy w outboxie z `expires_at` zależnym od typu. Po `Welcome` dosyła niepotwierdzone komendy, które nadal można dostarczyć. Worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowany `StartTurn` o niepewnym wyniku wymaga `worker_cold_start_v1`, pełnej listy `running_turns` i odtworzenia dziennika wątku. Szczegóły: [durability.md](durability.md#42-outbox-komend).
 - `WORKER_DRAINING`: worker w trakcie zatrzymania nie przyjmuje nowych tur. Komenda zostaje w outboxie i trafi do workera po restarcie.
 
 ## Interakcje z użytkownikiem (zgody, pytania, formularze)
