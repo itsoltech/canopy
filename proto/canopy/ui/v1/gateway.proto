@@ -2577,6 +2577,8 @@ message Steer {
   google.protobuf.Timestamp created_at = 8;
   // Autor: użytkownik albo wątek agenta (send_message z delivery = steer).
   string source_thread_id = 9;
+  // Jak w Turn: „answer” oznacza odpowiedź na pytanie. Puste, gdy źródło nie jest określone.
+  string source_kind = 10;
   // Numery od 160: steer zrobiony z tury w kolejce (SteerQueuedTurn). Gdy nie wejdzie, ta tura wraca do kolejki
   // na swoje miejsce (queued_turn_id = from_turn_id) zamiast nowej tury na końcu.
   string from_turn_id = 160;

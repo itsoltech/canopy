@@ -27,7 +27,7 @@ export function steerRows(sql: SqlClient.SqlClient) {
 export function readSteers(sql: SqlClient.SqlClient, where: Statement.Fragment) {
   // An answer comes from whoever answered, which can be a parent thread, a bot or the owner.
   const source = sql`CASE WHEN s.notification_call_id IS NOT NULL THEN c.target_thread_id
-  WHEN c.tool = 'ask_user' THEN (SELECT q.answered_by_thread_id FROM interaction_requests q WHERE q.question_call_id = c.id)
+  WHEN c.tool = 'ask_user' THEN q.answered_by_thread_id
   ELSE c.source_thread_id END`;
 
   const itemIds = isSqlite(sql)
@@ -36,6 +36,7 @@ export function readSteers(sql: SqlClient.SqlClient, where: Statement.Fragment) 
 
   return sql<SteerRow>`
   SELECT s.*, ${source} AS source_thread_id,
+         CASE WHEN q.id IS NOT NULL THEN 'answer' END AS source_kind,
          st.title AS source_title, st.provider AS source_provider, st.provider_profile_id AS source_profile_id,
          coalesce(nullif(su.model, ''), st.settings ->> 'model', '') AS source_model, st.project_id AS source_project_id,
          st.worker_id AS source_worker_id,
@@ -43,10 +44,12 @@ export function readSteers(sql: SqlClient.SqlClient, where: Statement.Fragment) 
          b.configuration ->> 'shape' AS source_bot_shape, b.configuration ->> 'color' AS source_bot_color,
          CASE WHEN s.background_note THEN ${itemIds} END AS background_item_ids
     FROM turn_steers s LEFT JOIN agent_bus_calls c ON c.id = coalesce(s.agent_call_id, s.notification_call_id)
+    LEFT JOIN interaction_requests q ON c.tool = 'ask_user' AND q.question_call_id = s.agent_call_id
     LEFT JOIN threads st ON st.id = ${source}
-    LEFT JOIN turns su ON su.id = CASE WHEN s.notification_call_id IS NOT NULL THEN c.target_turn_id ELSE c.source_turn_id END
+    LEFT JOIN turns su ON su.id = CASE WHEN s.notification_call_id IS NOT NULL THEN c.target_turn_id
+      WHEN c.tool <> 'ask_user' THEN c.source_turn_id END
     LEFT JOIN bot_tool_calls bc ON bc.id = s.bot_call_id
     LEFT JOIN bot_turns bt ON bt.id = bc.turn_id
-    LEFT JOIN bots b ON b.id = bt.bot_id
+    LEFT JOIN bots b ON b.id = coalesce(q.answered_by_bot_id, bt.bot_id)
     ${where}`.pipe(steerRows(sql));
 }

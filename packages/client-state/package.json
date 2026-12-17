@@ -40,6 +40,7 @@
     "./schedule-display": "./src/schedule-display.ts",
     "./sidebar-rows": "./src/sidebar-rows.ts",
     "./sidebar-threads": "./src/sidebar-threads.ts",
+    "./steer-note": "./src/steer-note.ts",
     "./thread-cache-tail": "./src/thread-cache-tail.ts",
     "./thread-scroll": "./src/thread-scroll.ts",
     "./thread-warm-set": "./src/thread-warm-set.ts",

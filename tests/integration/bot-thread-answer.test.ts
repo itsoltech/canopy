@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SqlClient } from "effect/sql";
-import { eventually } from "./support/gateway.ts";
+import { eventually, watchUntil } from "./support/gateway.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 
 describe("private answers to asynchronous delegated questions", () => {
@@ -107,6 +107,12 @@ describe("private answers to asynchronous delegated questions", () => {
     expect(row.answer_turn_id).toBeNull();
     expect(await eventually(async () => task.worker.steered.get(row.answer_steer_id!), Boolean)).toContain(choice);
     expect(await receipt(task.id, task.answer.approvalId)).toContain('"delivery":"delivered"');
+    const [update] = await watchUntil(suite.gw.api, task.threadId, (updates) => updates.length > 0);
+    const snapshot = update?.change.case === "snapshot" ? update.change.value : undefined;
+    expect(snapshot?.steers.find((s) => s.id === row.answer_steer_id)).toMatchObject({
+      sourceKind: "answer",
+      sender: { botId: task.id },
+    });
     expect((await read(task.id)).approvals.filter((a) => a.kind === "approval")).toHaveLength(0);
     task.worker.finish(task.threadId, task.turnId, "Got it.");
     expect(await eventually(async () => task.reports[0], Boolean)).toContain("read_thread");

@@ -68,6 +68,8 @@ export interface SteerRow {
   created_at: Date;
   /** Made from this queued turn (SteerQueuedTurn): it comes back instead of a new turn when the steer falls back. */
   from_turn_id?: string | null;
+  /** Joined from the question that generated this steer, including historical answers. */
+  source_kind?: string | null;
   /** Joined: the calling thread of an agent's steer, and who it is (AgentSender). */
   source_thread_id?: string | null;
   /** Joined: the local bot that sent this steer. */
@@ -281,6 +283,7 @@ export function toUiSteer(row: SteerRow & SenderColumns): ui.Steer {
     queuedTurnId: row.queued_turn_id ?? "",
     createdAt: timestampFromDate(new Date(row.created_at)),
     sourceThreadId: sender?.threadId || row.source_thread_id || "",
+    sourceKind: row.input.sourceKind ?? row.source_kind ?? "",
     fromTurnId: row.from_turn_id ?? "",
     quotes: (row.input.quotes ?? []).map(toUiQuote),
     attachments: (row.input.attachments ?? []).map(toUiAttachment),

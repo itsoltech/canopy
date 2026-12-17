@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-17, kod źródłowy). Web, Desktop i aplikacja mobilna pokazują autora
+[odpowiedzi na pytanie](#pytania-nad-kompozytorem) także wtedy, gdy trafia ona
+do trwającej tury. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). [Współdzielone odczyty](#współdzielone-odczyty)
 obsługują duże migawki połączonych komputerów również przed pierwszą migawką
 lokalną. BFF wstrzymuje odtwarzanie danych po zapełnieniu bufora SSE.
@@ -3331,6 +3335,12 @@ grupy przetrwa streaming i wirtualizację. Zwinięty nagłówek zachowuje bież�
 status pracy. Szczegóły: [timeline-folding.md](timeline-folding.md).
 
 ### Pytania nad kompozytorem
+
+Odpowiedź dostarczona w trakcie pracy ma `Steer.source_kind = "answer"` (pole **10**),
+tak jak `Turn.source_kind` dla odpowiedzi rozpoczynającej nową turę. Oś czasu pokazuje
+**Your answer** dla właściciela lub **Answer from** z nazwą wątku albo bota.
+Gateway odczytuje źródło i autora z powiązanej interakcji również przy pobieraniu
+historii. Bez tej informacji klient zachowuje zwykłe oznaczenie dostarczenia.
 
 `Interaction.asynchronous` i `InteractionPrompt.asynchronous` (pole **250** w odpowiednich wiadomościach) oznaczają pytanie, przy którym agent pracuje dalej. Domyślne `false` zachowuje zachowanie natywnych interakcji. Async pozostaje w `snapshot.interactions` i strumieniu interakcji, lecz nie zwiększa `Thread.pending_interactions` ani komunikatu czytnika ekranu „waiting for you”.
 
