@@ -1,0 +1,69 @@
+name: One-off Expo Android APK
+
+on:
+  push:
+    branches: [build/android-apk-nightly-57-m2g4ms]
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: 1.4.5
+  EAS_CLI: eas-cli@27.4.1
+  RELEASE_TAG: v0.16.0-nightly.57
+  RELEASE_SHA: 1213fe7b9385d7fde157ed2084d2a687c291ca56
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Verify the release revision
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-bun
+      - name: Prepare the nightly build version
+        run: |
+          set -euo pipefail
+          bash scripts/mobile-version.sh "$RELEASE_TAG"
+      - name: Queue a signed Expo APK
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          bunx "$EAS_CLI" build --platform android --profile preview --non-interactive --json --no-wait \
+            --message "Canopy Android APK $RELEASE_TAG" > "$RUNNER_TEMP/queue.json" 2> "$RUNNER_TEMP/queue.err"
+          jq -er '.[0].id' "$RUNNER_TEMP/queue.json" > "$RUNNER_TEMP/build-id"
+          cat "$RUNNER_TEMP/build-id"
+      - name: Wait for the matching Android build
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/build.json"
+          while true; do
+            sleep 35
+            if ! bunx "$EAS_CLI" build:view "$(cat "$RUNNER_TEMP/build-id")" --json > "$result" 2> "$RUNNER_TEMP/view.err"; then continue; fi
+            status=$(jq -er .status "$result")
+            echo "$status"
+            case "$status" in
+              FINISHED) break ;;
+              ERRORED|CANCELED|FAILED) jq '.error.errorCode' "$result"; exit 1 ;;
+            esac
+          done
+          jq -e --arg sha "$RELEASE_SHA" 'select(.platform == "ANDROID" and .gitCommitHash == $sha and .buildProfile == "preview" and .message == "Canopy Android APK v0.16.0-nightly.57") | {id,status,buildProfile,updateChannel,gitCommitHash,appVersion,appBuildVersion,runtimeVersion}' "$result"
+      - name: Return encrypted install link
+        run: |
+          set -euo pipefail
+          echo 'LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUF5ODlhWmZYb3BvUGZWQVc5RkVtcQpzc0ZqY1FYZ3kzUTNjbW5pcitJUlBCM05KeERqa0RyMjYzWXlzNDI4cUZtbHE5YW1EcUhOZkJROWRSdlNUalVkCnh1ZHB3ZTlpbEpYTzlvQzFrSmM0V2NTdmxiRDZXQkF6WThIV3A3YWd0SmFGaWRXSTE2UGZHVWZkNzZKU2ozUnoKL3FrSENNZnNHNjRxSTdNeGowOFRSam0xZWY2NzdLclI1a21JbVloWXIzMWdrOStZZUk2ZVdsN3h6OXh5UHc3ZgpRaDBmaXhKb05PNnZpVTllSHZCdGg5L1dqK3hpaGd5aUFGSVlUSkNsRUExRmtQeGJIR2VHTm5KNVlGNnZZVDdKCnliWUZ5NXRyd1Q3ZkpHREFJZk5jUTBjdVFJemRYL2d5VlFUOWh6OTY0eUhoUFRIbHRlSU5CR3lKUG93eXBvMzgKekhwN09LaHNrY2E4QTVKNW9zRFJaQnRmRFAxV2hkYTZPRXIwNkg5OUJxN3REMkRRR2pwWHZwRm95TkZ2QWFmOQpSc0hSWGhTWWwxVGJjM2NMQnJJbUdpNC9sY2Uyd0p4Q2lmMVFKcUVPdkdiUlJCU0wrUkN5YUxkRGlDMWZvbEFICjd1TytyS1FRR09Fb2pIM3E3N1FUc0hVRUwrVEVGeW9SNHpzajNwVVQ3ajhCQWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==' | base64 -d > "$RUNNER_TEMP/public.pem"
+          jq -er '.artifacts | (.applicationArchiveUrl // .buildUrl) | select(startswith("https://expo.dev/artifacts/") and endswith(".apk"))' "$RUNNER_TEMP/build.json" |
+            openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/public.pem" -pkeyopt rsa_padding_mode:oaep |
+            base64 -w0 | sed 's/^/INSTALL_LINK=/'
