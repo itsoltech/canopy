@@ -129,6 +129,7 @@ export interface OutboundMessage {
 export interface OutboundResult {
   /** Provider explicitly refused the write, so it is known not to have been sent. */
   refused?: boolean;
+  refusalCode?: string;
   sent: boolean;
   channelId?: string;
   messageId?: string;

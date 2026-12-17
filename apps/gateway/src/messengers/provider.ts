@@ -15,6 +15,8 @@ export function messengerProvider(value: string): MessengerProvider | undefined 
 
 /** The tool kept its original name across providers; durable tool calls refer to it. */
 export const SKIP_SLACK_REPLY = "skip_slack_reply";
+export const PLAN_SLACK_REPLY_RETRY = "plan_slack_reply_retry";
+export const MAX_REPLY_RETRY_MINUTES = 60;
 
 const labels: Record<MessengerProvider, string> = { slack: "Slack", telegram: "Telegram", discord: "Discord" };
 

@@ -1,4 +1,9 @@
-import { messengerLabel, SKIP_SLACK_REPLY, type MessengerProvider } from "../messengers/provider.ts";
+import {
+  messengerLabel,
+  PLAN_SLACK_REPLY_RETRY,
+  SKIP_SLACK_REPLY,
+  type MessengerProvider,
+} from "../messengers/provider.ts";
 import type { ConversationContext } from "../messengers/types.ts";
 import { Invalid } from "../store/store.ts";
 import type { BotTurn, ToolSpec } from "./types.ts";
@@ -112,6 +117,8 @@ export function botToolGuidance(
     conversation &&
       names.has("message_user") &&
       "Use message_user for private owner updates in Canopy. If sign-in blocks a delegated check, distinguish the thread's reported blocker from your own worker selection permissions. Identify the unverified step and any independent results. For a private sign-in ask the owner to initiate that check in private Canopy chat. Never ask anyone to share a browser profile, cookies or credentials. Keep worker and secret names out of external replies.",
+    names.has(PLAN_SLACK_REPLY_RETRY) &&
+      `When a delayed reply would still help and Slack access may change, call ${PLAN_SLACK_REPLY_RETRY} before your final answer. Canopy retries the same reply once after an explicit access refusal. Never schedule a separate reminder to resend it. Canopy already handles rate limits.`,
     conversation &&
       names.has(SKIP_SLACK_REPLY) &&
       `If there is nothing else to deliver to the default destination, call ${SKIP_SLACK_REPLY} and finish quietly.`,

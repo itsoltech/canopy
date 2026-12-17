@@ -8,7 +8,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
-import { SKIP_SLACK_REPLY } from "../messengers/provider.ts";
+import { PLAN_SLACK_REPLY_RETRY, SKIP_SLACK_REPLY } from "../messengers/provider.ts";
 import { SLACK_SUBSCRIPTION_POST_TOOL } from "../messengers/direct-slack-post.ts";
 import { TELEGRAM_SUBSCRIPTION_POST_TOOL } from "../messengers/telegram-text.ts";
 import { DISCORD_SUBSCRIPTION_POST_TOOL } from "../messengers/discord-text.ts";
@@ -46,6 +46,7 @@ const EXTERNAL_WORK_TOOLS = new Set([
   "ask_user",
   "message_user",
   SKIP_SLACK_REPLY,
+  PLAN_SLACK_REPLY_RETRY,
 ]);
 
 export const batchToolNames = new Set(["run_connector_batch", "resume_connector_batch", "get_connector_batch"]);

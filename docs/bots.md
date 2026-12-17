@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). W prywatnym czacie bot może [przekazać wybór właściciela](#3-wykonanie-i-odtwarzanie) do lokalnego wątku także po zakończeniu pytającej tury i restarcie gatewaya. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie [panel bota](#panel-rozmowy) pokazuje pytania, zlecone wątki i najbliższe terminy. Można w nim zlecić nową rutynę. [Historia rutyny](#historia-rutyny) pokazuje przebiegi i działania bota poza prywatną rozmową. Dostępność zależy od [wydania](release.md).
@@ -1073,7 +1075,7 @@ Status gałęzi rozwojowej (2026-12-01). Podczas sprawdzania kolejki komunikator
 
 Konta komunikatorów mają dostawcę `slack`, `telegram` albo `discord`. Adapter dostawcy
 (`apps/gateway/src/messengers/provider.ts`) sprawdza konto, odbiera wiadomości
-i wysyła jedną odpowiedź bez ponawiania zapisu. Trasy, rozmowy, bufor, outbox
+i wysyła odpowiedź. O ponowieniu decyduje kolejka w gatewayu. Trasy, rozmowy, bufor, outbox
 i zgody są wspólne. Identyfikatory kanałów i użytkowników są natywne dla dostawcy;
 rozmowa zapisuje, czy jest wiadomością prywatną (`direct`).
 
@@ -1176,12 +1178,28 @@ które weszły do tury. Cofnięcie dostępu, gdy odpowiedź czekała w kolejce,
 zatrzymuje jej wysyłkę. Nadawca zajmuje z kolejki konta jedną odpowiedź naraz,
 dopiero gdy przychodzi jej kolej. Oznacza wpis jako wysyłany przed rozpoczęciem
 żądania i zwalnia blokady przed oczekiwaniem na wynik. Potwierdzony błąd
-przejściowy może odroczyć wysyłkę.
+przejściowy może odroczyć wysyłkę. Przy limicie liczby żądań Slacka gateway
+uwzględnia `Retry-After` niezależnie od decyzji bota.
+
+Na trasie Slack z `delivery=reply` bot może przed zakończeniem tury wywołać
+`plan_slack_reply_retry` z opóźnieniem `delay_minutes` od 1 do 60 minut.
+Ma to sens, gdy dostęp może wkrótce wrócić i odpowiedź nadal będzie przydatna.
+Tylko jawna odmowa dostępu do kanału (`not_in_channel`, `no_permission`,
+`restricted_action`) uruchamia ten plan. Gateway odlicza czas od odmowy
+i powiadamia właściciela o terminie próby. W tej samej transakcji zapisuje
+termin przy oryginalnej odpowiedzi i odnotowuje wykorzystanie planu.
+Po restarcie nadal obowiązuje ten sam termin. Gateway ponownie sprawdza
+uprawnienia i wysyła tę samą odpowiedź w to samo miejsce. Nie uruchamia kolejnej
+tury modelu ani nie tworzy osobnego przypomnienia. Druga odmowa kończy wysyłkę.
+Plan nie obejmuje bezpośrednich postów, zbyt długich wiadomości ani błędów
+formatowania. Przy takich błędach odpowiedzi właściciel dostaje wskazówkę,
+co poprawić.
+
 Nieznany wynik zapisu lub przerwany proces nie powoduje automatycznego wysłania
 kolejnej kopii. Po restarcie niepewna jest tylko odpowiedź przerwana w trakcie
 wysyłki; kolejne odpowiedzi z kolejki nowy proces wysyła normalnie. Właściciel
-otrzymuje jedną prywatną notkę o niepotwierdzonym dostarczeniu albo o jawnej
-odmowie dostawcy; pełna odpowiedź pozostaje w outboxie.
+otrzymuje prywatną notkę o niepotwierdzonym dostarczeniu albo o ostatecznej
+odmowie dostawcy. Pełna odpowiedź pozostaje w outboxie.
 Przy przenoszeniu bota na inny komputer konta, trasy i powiązane z nimi tury
 komunikatorów pozostają na komputerze źródłowym. W nowym domu trzeba ponownie
 podłączyć konta i przypisać trasy. [Kanały komunikatorów botów](linked-computers.md#kanały-komunikatorów-botów)

@@ -5,7 +5,12 @@ import { MessengerStore } from "../../messengers/store.ts";
 import { slackChannels } from "../../messengers/slack-channels.ts";
 import { slackChannelMembers, slackUsers } from "../../messengers/slack-members.ts";
 import { Invalid, NotFound } from "../../store/errors.ts";
-import { messengerLabel, SKIP_SLACK_REPLY } from "../../messengers/provider.ts";
+import {
+  MAX_REPLY_RETRY_MINUTES,
+  messengerLabel,
+  PLAN_SLACK_REPLY_RETRY,
+  SKIP_SLACK_REPLY,
+} from "../../messengers/provider.ts";
 import { bool, decoded, define, object, str, strings, type ToolContext } from "./shared.ts";
 import { readSlackChannelHistory } from "./slack-history.ts";
 import { readTelegramChannelHistory } from "./telegram-history.ts";
@@ -60,6 +65,29 @@ async function mutation<A, E>(c: ToolContext, run: (s: MessengerStore["Service"]
 }
 
 export const messengerTools = [
+  define(
+    PLAN_SLACK_REPLY_RETRY,
+    `Before finishing, choose one delayed retry of this turn’s automatic Slack reply if Slack explicitly denies channel access. Use when access may be restored soon and the reply will still be useful. Choose 1 to ${MAX_REPLY_RETRY_MINUTES} minutes. No retry for unknown delivery, invalid messages or direct posts. This does not send anything now.`,
+    object({ delay_minutes: { type: "integer", minimum: 1, maximum: MAX_REPLY_RETRY_MINUTES } }, ["delay_minutes"]),
+    "Planning a Slack retry",
+    (c) => {
+      const minutes = c.integer("delay_minutes");
+
+      if (
+        !c.turn.conversation_id ||
+        !minutes ||
+        !Number.isSafeInteger(minutes) ||
+        minutes < 1 ||
+        minutes > MAX_REPLY_RETRY_MINUTES
+      )
+        throw new Invalid(`Choose a delay of 1 to ${MAX_REPLY_RETRY_MINUTES} minutes for a Slack reply.`);
+
+      return runDatabase(
+        c.host.runtime,
+        BotStore.use((s) => s.action(c.turn, c.call, Effect.succeed({ retry_if_access_denied_minutes: minutes }))),
+      );
+    },
+  ),
   define(
     SKIP_SLACK_REPLY,
     "Finish this external conversation turn without sending a reply or notifying the owner. Call after completing any needed work, when the owner's instructions and the conversation call for silence. Once this succeeds, any final text in this turn is suppressed.",

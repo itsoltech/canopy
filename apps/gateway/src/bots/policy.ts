@@ -31,7 +31,7 @@ import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
 import { schedulePageDescription, schedulePageFields } from "./tools/schedules.ts";
-import { SKIP_SLACK_REPLY } from "../messengers/provider.ts";
+import { PLAN_SLACK_REPLY_RETRY, SKIP_SLACK_REPLY } from "../messengers/provider.ts";
 import { slackCallbackTarget } from "./slack-callback-target.ts";
 
 export async function turnCatalog(
@@ -128,6 +128,7 @@ async function catalogDescriptors(
       (!messagingTools.has(tool.name) || messagingAccess) &&
       (tool.name !== "answer_interaction" || memory.ownerAccess || !turn.conversation_id || !!externalPermission) &&
       (tool.name !== SKIP_SLACK_REPLY || !!turn.conversation_id) &&
+      (tool.name !== PLAN_SLACK_REPLY_RETRY || memory.slackReply === true) &&
       (config.files !== false || tool.name !== BOT_READ_ATTACHMENT_TOOL) &&
       skillToolAvailable(tool.name, memory.skillAccess) &&
       (tool.name !== "create_bot_group" || groupsAvailable) &&

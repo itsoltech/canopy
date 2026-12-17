@@ -7,6 +7,41 @@ import { slackMessengerFixture } from "./support/slack-messenger.ts";
 
 type HarnessBots = Awaited<ReturnType<typeof harnessBotsFor>>;
 
+const planRetry = '<@UAPP> TOOL:plan_slack_reply_retry\nARGS:{"delay_minutes":5}';
+
+async function delayedReply(
+  f: HarnessBots,
+  slack: ReturnType<typeof slackMessengerFixture>,
+  botId: string,
+  advance: (milliseconds: number) => void,
+) {
+  slack.refuseNextSend("not_in_channel");
+  slack.emit("access", planRetry, "450.1", "450.1");
+  expect(await eventually(async () => slack.acknowledged.has("access"), Boolean)).toBe(true);
+  advance(4000);
+  await f.gw.core.messengers.tick();
+
+  const notices = () =>
+    f.read(botId).then((chat) => chat.messages.filter((m) => m.text.includes("retries once in 5 min")));
+
+  expect(await eventually(notices, (rows) => rows.length > 0)).toHaveLength(1);
+  const attempts = () => slack.sent.filter((fields) => fields.get("thread_ts") === "450.1");
+  expect(attempts()).toHaveLength(1);
+  const status = () => f.query<{ status: string }>("SELECT status FROM messenger_outbound WHERE thread_id='450.1'");
+
+  expect(await status()).toEqual([{ status: "pending" }]);
+  // Advancing beyond the account lease forces a new session to pick up the saved reply.
+  advance(300_000);
+  await f.gw.core.messengers.tick();
+  expect(await eventually(status, (rows) => rows[0]?.status === "sent")).toEqual([{ status: "sent" }]);
+  expect(attempts()).toHaveLength(2);
+  expect(attempts()[1]!.toString()).toBe(attempts()[0]!.toString());
+  const chat = await f.read(botId);
+  expect(
+    chat.messages.filter((m) => m.recipientId === "channel" && m.messengerLabel.endsWith("thread 450.1")),
+  ).toHaveLength(1);
+}
+
 async function refusedMessage(
   f: HarnessBots,
   slack: ReturnType<typeof slackMessengerFixture>,
@@ -15,17 +50,17 @@ async function refusedMessage(
   named: boolean,
 ) {
   slack.refuseNextSend("msg_too_long");
-  slack.emit("event-refused", "<@UAPP> a reply that Slack rejects", "300.1", "300.1");
+  slack.emit("event-refused", planRetry, "300.1", "300.1");
   expect(await eventually(async () => slack.acknowledged.has("event-refused"), Boolean)).toBe(true);
   advance();
   await f.gw.core.messengers.tick();
 
   const notices = await eventually(
     () => f.read(botId),
-    (r) => r.messages.some((m) => m.text.includes("The reply was not sent")),
+    (r) => r.messages.some((m) => m.text.includes("Shorten the message and try again.")),
   );
 
-  expect(notices.messages.some((m) => m.text.includes("The reply was not sent"))).toBe(true);
+  expect(notices.messages.some((m) => m.text.includes("Shorten the message and try again."))).toBe(true);
   expect(notices.messages.some((m) => m.recipientId === "channel" && m.messengerLabel.endsWith("thread 300.1"))).toBe(
     false,
   );
@@ -320,6 +355,10 @@ test.each(botTestDatabases)(
         },
         database === "sqlite",
       );
+
+      await delayedReply(f, slack, bot.id, (ms) => {
+        clockOffset += ms;
+      });
 
       slack.emit("event-revoked", "<@UAPP> HOLD:revoked another active request", "500.1", "500.1");
       expect(await eventually(async () => slack.acknowledged.has("event-revoked"), Boolean)).toBe(true);
