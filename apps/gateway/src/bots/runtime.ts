@@ -392,8 +392,7 @@ export class BotsRuntime {
     history?: bots.WatchBotConversationRequest,
   ): AsyncGenerator<bots.BotConversation> {
     yield* watchConversation(
-      (checkpoint) =>
-        this.run((s) => s.conversation(this.#options.userId, id, checkpoint, history?.pageSize, history?.beforeSeq)),
+      (checkpoint) => this.run((s) => s.conversation(this.#options.userId, id, checkpoint, history)),
       async () => (await this.#options.linkedThreadApprovals?.(id)) ?? [],
       signal,
       incremental,

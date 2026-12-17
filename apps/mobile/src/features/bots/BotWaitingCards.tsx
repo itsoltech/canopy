@@ -1,11 +1,9 @@
-import { View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { bots } from "@canopy/contracts";
-import { Button } from "../../ui/components";
-import { styles } from "../../ui/theme";
+import { Icon } from "../../ui/Icon";
+import { styles, useColors, useTypography } from "../../ui/theme";
 import { SettingsGroup } from "../settings/SettingsGroup";
-import { PanelRow } from "../threads/ThreadPanel";
 
-/** Parked cards of background runs that wait for the owner, each with a way to it in the chat. */
 export function BotWaitingCards({
   approvals,
   onReveal,
@@ -13,32 +11,45 @@ export function BotWaitingCards({
   approvals: readonly bots.BotApproval[];
   onReveal: (approvalId: string) => void;
 }) {
-  const waiting = approvals.filter((a) => a.parked && a.status === "pending");
+  const c = useColors("settings");
+  const type = useTypography();
+  const waiting = approvals.filter((a) => a.status === "pending");
 
   if (!waiting.length) return null;
 
   return (
-    <SettingsGroup title="Waiting for you" description="Your answer or decision starts a new background run.">
-      {waiting.map((card) => (
-        <View key={card.id} style={{ gap: 8 }}>
-          <PanelRow
-            title={`${card.kind === "question" ? "Question" : "Approval"} from ${
-              card.routineTitle
-                ? `${card.routineKind === "trigger" ? "event trigger" : "routine"} “${card.routineTitle}”`
-                : "a reminder"
-            }`}
-            value={
-              card.kind === "question"
-                ? card.prompt
-                : (card.prompt.split("\n", 1)[0] ?? "").replace(/^Needs approval · /, "") || "Approve an action"
-            }
-            icon={card.kind === "question" ? "hand-raised" : "shield-exclamation"}
-          />
-          <View style={styles.row}>
-            <Button title="Show in chat" onPress={() => onReveal(card.id)} />
-          </View>
-        </View>
-      ))}
+    <SettingsGroup title="Waiting for you">
+      {waiting.map((card) => {
+        const question = card.kind === "question";
+
+        const title = question
+          ? card.prompt
+          : (card.prompt.split("\n", 1)[0] ?? "").replace(/^Needs approval · /, "") || "Approve an action";
+
+        const origin = card.routineTitle || (card.threadId ? "Thread" : card.parked ? "Reminder" : "");
+        const caption = [question ? "Question" : "Approval", origin].filter(Boolean).join(" · ");
+
+        return (
+          <Pressable
+            key={card.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${caption}, ${title}, Show in chat`}
+            style={({ pressed }) => [styles.row, { minHeight: 48 }, pressed && { backgroundColor: c.pressed }]}
+            onPress={() => onReveal(card.id)}
+          >
+            <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={2} style={[type.chrome, { color: c.text }]}>
+                {title}
+              </Text>
+              <Text numberOfLines={1} style={[type.meta, { color: c.muted }]}>
+                {caption}
+              </Text>
+            </View>
+            <Icon name="chevron-right" color={c.faint} />
+          </Pressable>
+        );
+      })}
     </SettingsGroup>
   );
 }

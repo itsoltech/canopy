@@ -31,7 +31,7 @@
     bot: bots.Bot;
     snapshot: bots.BotConversation;
     disabled: boolean;
-    onsend: (id: string, text: string, source: ui.Quote) => Promise<boolean>;
+    onsend: (id: string, text: string, source?: ui.Quote) => Promise<boolean>;
     class?: ClassValue;
   } = $props();
 
@@ -43,15 +43,17 @@
   let busy = $state(false);
   let failed = $state(false);
   let confirmed = $state("");
-  const text = $derived(schedule ? routineRequest({ task, notification, ...schedule }) : "");
+  const text = $derived(schedule ? routineRequest({ task, notification, withoutExample: !source, ...schedule }) : "");
 
-  const available = $derived(source && hasRoutineSource(snapshot.messages, bot.id, source));
+  const available = $derived(!source || hasRoutineSource(snapshot.messages, bot.id, source));
 
   const previous = $derived(
     text &&
       snapshot.messages.findLast(
         (m) =>
-          m.senderId === "user" && m.text === text && m.quotes.some((q) => q.sourceItemId === source?.sourceItemId),
+          m.senderId === "user" &&
+          m.text === text &&
+          (source ? m.quotes.some((q) => q.sourceItemId === source?.sourceItemId) : !m.quotes.length),
       )?.id,
   );
 
@@ -66,11 +68,11 @@
       (!previous || confirmed === previous),
   );
 
-  export function show(message: ChatMessageView) {
+  export function show(message?: ChatMessageView) {
     if (busy || open) return;
-    source = routineSource(bot.id, message);
-    task = defaultRoutineTask;
-    notification = defaultRoutineNotification;
+    source = message ? routineSource(bot.id, message) : undefined;
+    task = message ? defaultRoutineTask : "";
+    notification = message ? defaultRoutineNotification : "Send me the result after every run.";
     confirmed = "";
     failed = false;
     schedule = undefined;
@@ -78,14 +80,14 @@
   }
 
   async function send() {
-    if (!ready || !source || !schedule || schedule.next <= Date.now()) return;
+    if (!ready || !schedule || schedule.next <= Date.now()) return;
     busy = true;
     failed = false;
 
     try {
       const request = text;
       const quote = source;
-      const id = await routineRequestId(quote, request, previous || "");
+      const id = await routineRequestId(quote ?? { sourceThreadId: bot.id, sourceItemId: "" }, request, previous || "");
 
       if (!(await onsend(id, request, quote))) {
         failed = true;
@@ -125,7 +127,16 @@
       </div>
     {/if}
     <Field label="Task">
-      <Textarea data-autofocus name="task" bind:value={task} rows={2} maxlength={16000} disabled={busy} required />
+      <Textarea
+        data-autofocus
+        name="task"
+        placeholder="What should the bot do?"
+        bind:value={task}
+        rows={2}
+        maxlength={16000}
+        disabled={busy}
+        required
+      />
     </Field>
     {#key source}<RoutineSchedule bind:schedule disabled={busy} />{/key}
     <Field label="When to notify me">

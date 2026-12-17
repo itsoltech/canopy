@@ -2,6 +2,8 @@
 
 Status (2026-12-17, kod źródłowy). W prywatnym czacie bot może [przekazać wybór właściciela](#3-wykonanie-i-odtwarzanie) do lokalnego wątku także po zakończeniu pytającej tury i restarcie gatewaya. Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-17, kod źródłowy). W webie, Desktopie oraz na iOS i Androidzie [panel bota](#panel-rozmowy) pokazuje pytania, zlecone wątki i najbliższe terminy. Można w nim zlecić nową rutynę. [Historia rutyny](#historia-rutyny) pokazuje przebiegi i działania bota poza prywatną rozmową. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W [rozmowie z botem](#wspólna-rozmowa-i-adres-odpowiedzi) karty ze Slacka, Telegrama i Discorda pokazują dostępne nazwy nadawców i kanałów. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Bot dostaje [powód ograniczenia wyboru narzędzi](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
@@ -199,7 +201,7 @@ Status (2026-11-29). Web i desktop udostępniają szeroki podgląd pojedynczej
 wiadomości w rozmowie, gdy tabela lub kod skorzystają z dodatkowej szerokości.
 
 Status (2026-11-28): lista Bots rozróżnia pracę bota od pracy uruchomionych
-przez niego wątków. Liczniki są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
+przez niego wątków. Zlecenia są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
 Dostępność w kanałach określa [promocja wydań](release.md).
 
 Status (2026-11-28): zapisane wiadomości botów i użytkownika mają widoczną datę
@@ -327,7 +329,7 @@ Status (2026-11-19): wyłączenie modułu Bots zatrzymuje pracę botów właści
 w tym tury na workerach, rutyny i dostarczanie przypomnień.
 W web/desktop akcja Delete bot jest dostępna także dla aktywnych botów.
 Usunięcie kończy pracę i odłącza źródła bota w tej samej transakcji co soft delete.
-Prywatny czat pokazuje odbiór wiadomości ze Slacka, przebieg rutyn i bieżącą czynność bota.
+Prywatny czat pokazuje odbiór wiadomości ze Slacka. W webie i Desktopie przebiegi rutyn są w [historii rutyny](#historia-rutyny).
 Na webie, desktopie i telefonie kolejne zdarzenia w historii można rozwijać i zwijać.
 Panel Bots w web/desktop oznacza pracujące boty na przypiętych kafelkach i zwykłych wierszach.
 Aktualizacja rozmowy zachowuje w panelu stan pracy i oczekującej zgody z podsumowania bota.
@@ -401,9 +403,13 @@ rozmów zewnętrznych, wymian botów oraz rutyn.
 
 Na liście Bots dotychczasowe **Working** opisuje turę samego bota. Osobny
 sygnał, np. **2 threads working**, pokazuje pracę wątków tego bota. Oba sygnały
-mogą wystąpić jednocześnie. W **Bot details → Delegated threads** widać
-**Working** i **Finished**. Przy braku aktualnych danych lista pokazuje
-**Threads unknown**, a szczegóły pokazują kreski. Zero oznacza potwierdzony odczyt.
+mogą wystąpić jednocześnie. W **Bot details → Delegated threads**
+wybranie tytułu otwiera wątek. Panel pokazuje projekt, stan, a podczas pracy
+także bieżące zadanie i postęp, jeśli agent udostępnia listę zadań.
+Najpierw widać do trzech wątków. Można rozwinąć listę do 20, z pierwszeństwem dla
+oczekujących na odpowiedź i pracujących. Starszy gateway przekazuje tylko liczniki.
+Panel pomija pustą listę. Przy braku aktualnych danych lista botów pokazuje
+**Threads unknown**, a szczegóły **Thread status unavailable**.
 
 Gateway domu bota liczy wątki ze zapisanym powiązaniem z bezpośrednim
 `start_thread` tego bota we wszystkich projektach. Wątki usunięte, zarchiwizowane,
@@ -1981,9 +1987,8 @@ w prywatnej rozmowie czekają w turze, która o nie poprosiła.
 
 Karta z przebiegu w tle pokazuje **From routine ‹title›** albo **From event trigger ‹title›**
 (`BotApproval.routine_kind`) i dopisek **· Your answer starts a new run** albo
-**· Your decision starts a new run**. Panel szczegółów bota w web/desktop i na telefonie
-ma sekcję **Waiting for you** z zaparkowanymi kartami i przyciskiem **Show in chat**,
-który przewija rozmowę do karty. Decyzja właściciela zapisuje się w tej samej
+**· Your decision starts a new run**. Wybranie wiersza w **Waiting for you**
+przewija rozmowę do karty. Sekcja obejmuje również pytania i zgody z prywatnego czatu. Decyzja właściciela zapisuje się w tej samej
 transakcji co tura-kontynuacja z pochodzeniem przebiegu i kluczem `parked:<id karty>`.
 Ponowienie decyzji zwraca zapisany wynik i nie tworzy drugiej kontynuacji.
 Kontynuacja dostaje pytanie lub proponowane działanie i decyzję. Notatkę przebiegu
@@ -2017,16 +2022,29 @@ kontynuacji, a wyłączenie modułu Bots je wygasza i przerywa oczekujące konty
 Archiwizacja i usunięcie bota wygaszają je jak pozostałe karty. Przeniesienie bota na
 inny komputer zabiera zakończone kontynuacje razem z ich kartami.
 
+### Historia rutyny
+
+Otwórz **Bot details → Routines** i wybierz **View history**
+przy rutynie. Zobaczysz harmonogram, strefę czasową, instrukcje oraz przebiegi od najnowszego.
+Wiersz podaje stan i czas rozpoczęcia (przed startem czas dodania do kolejki).
+Jeśli zapisano początek i koniec pracy, pokazuje też czas trwania. Kontynuacje mają oznaczenie
+**Follow-up**. Zwinięty wiersz pokazuje skrót wyniku lub błąd. Rozwiń przebieg, żeby odczytać
+listę działań z ich stanami i do 4000 znaków ostatniej odpowiedzi bota, jeśli jest dostępna.
+Zakończenie tury nie oznacza, że każda operacja się powiodła. **Show older runs** wczytuje
+kolejną stronę. Wstrzymanie rutyny zachowuje dostęp do historii. Usunięcie rutyny usuwa ją z listy.
+
+W prywatnym czacie pozostają wiadomości od bota, pytania i prośby o zgodę.
+Web, Desktop i aplikacja mobilna pomijają wpisy o rozpoczęciu, zakończeniu, błędzie i przerwaniu rutyny
+oraz jej kontynuacji. Zdarzenia wyzwalaczy i błędy komunikatora nadal są widoczne.
+Klienci połączeni ze starszym gatewayem bez oznaczeń przebiegów
+zachowują dotychczasowe wpisy na osi rozmowy. [Kontrakt historii](ui-api.md#historia-przebiegów-rutyny)
+
 ### Ukryty transkrypt i celowe efekty
 
 `routine_id` i kopia tytułu na turze rozróżniają wykonanie w tle od rozmowy.
-W prywatnym czacie wpisy z tytułem rutyny oznaczają rozpoczęcie, zakończenie, błąd
-lub przerwanie wykonania. Podczas pracy widać także bieżącą czynność. Surowe wejście,
-tekst asystenta i wyniki narzędzi pozostają w historii wykonania. Wpisy aktywności
-o błędach komunikatora oraz o przebiegu rutyn mają nadawcę `activity`
-i rodzaj `event`. Są widoczne na osi czasu
-po ponownym otwarciu rozmowy. Podgląd ostatniej wiadomości, licznik nieprzeczytanych,
-powiadomienia i historia dla modelu pomijają te wpisy.
+Gateway zapisuje wpisy przebiegu jako zdarzenia nadawcy `activity` rodzaju `event`.
+Podgląd ostatniej wiadomości, licznik nieprzeczytanych, powiadomienia i historia dla modelu
+pomijają te wpisy. Surowe wejście i wyniki narzędzi nie trafiają do widoku historii rutyny.
 
 Model dostaje aktualne stałe instrukcje bota (jego obecną formę pamięci), ostatnie
 **60 widocznych wiadomości** sprzed tej tury, kopię instrukcji rutyny, planowany/aktualny
@@ -2054,10 +2072,13 @@ zgodach i pytaniach botów opisuje [notifications.md](notifications.md#push-na-i
 
 `BotConversation` przenosi aktualne rutyny i niedostarczone, nieanulowane jednorazowe
 przypomnienia. Zmiana rewizji aktualizuje istniejący strumień `/api/bots/:id/events`,
-bez przeładowania i bez technicznego wpisu w czacie. UI API wystawia tylko włącz/wyłącz,
-usuń rutynę i anuluj przypomnienie; tworzenie/edycja treści odbywa się przez rozmowę.
+bez przeładowania i bez technicznego wpisu w czacie. UI API pozwala odczytać przebiegi, włączyć, wyłączyć lub usunąć rutynę i anulować przypomnienie.
+Tworzenie i edycja treści odbywają się przez rozmowę.
 
 ### Rutyna z odpowiedzi bota
+
+**Bot details → Routines → Add routine** otwiera ten sam
+formularz bez cytatu. Wpisz zadanie i wybierz, kiedy bot ma wysłać wynik.
 
 Przy zapisanej odpowiedzi tekstowej w prywatnym czacie wybierz **More → Turn into routine**.
 Na ekranie dotykowym, również w aplikacjach na iOS i Androida, przytrzymaj odpowiedź
@@ -2071,14 +2092,14 @@ raport o 9:00 w strefie urządzenia i powiadomienie po każdym przebiegu.
 Po zmianie harmonogramu formularz sprawdza następny termin w wybranej strefie.
 **Preview request** pokazuje pełny tekst prośby. Zamknięcie formularza, wysyłka
 i jej ponowienie pozostawiają szkic wiadomości w czacie bez zmian. Jeśli w historii
-widać już tę samą prośbę z tym samym cytatem, ponowna wysyłka wymaga zaznaczenia
+widać już identyczną prośbę (z tym samym cytatem lub obie bez cytatu), ponowna wysyłka wymaga zaznaczenia
 **Send this request again**. Dopiero **Send request** upoważnia bota do utworzenia rutyny przez
 `create_routine`. Narzędzie nie pyta ponownie o zgodę na utworzenie. Cytat nie udziela
 uprawnień, a kolejne przebiegi korzystają z aktualnych reguł bota bez jednorazowych
 zgód z wcześniejszej rozmowy. Warunek powiadomienia jest instrukcją dla bota.
 
 Potwierdzenie wysłania dotyczy wiadomości. Po utworzeniu rutyny jej faktyczny
-harmonogram i kolejny termin widać w **Bot details → Automation → Routines**.
+harmonogram i kolejny termin widać w **Bot details → Routines**.
 Jeżeli bot przetworzy prośbę po terminie z podglądu, gateway wyznaczy kolejne
 przyszłe wystąpienie. [Wysyłka i ochrona przed duplikatami](ui-api.md#szkice-i-załączniki-botów)
 
@@ -2093,13 +2114,18 @@ brak dostępu do storage nie blokuje UI. Poniżej `lg` przycisk otwiera istniej�
 (dolny panel na telefonie); przy wejściu na telefon modal pozostaje zamknięty. Grupy
 i podgląd wymian bot–bot nie dostają tego przycisku — rutyny należą do jednego bota.
 
-Profil pokazuje maskotkę, nazwę i model bota. **Edit bot** otwiera ustawienia.
-Prośby wymagające odpowiedzi są widoczne od razu. W sekcji **Automation** można rozwinąć
-rutyny, wyzwalacze i aktywne przypomnienia jednorazowe. Każdy wiersz podaje ich liczbę. Wiersz rutyny: tytuł, serwerowy opis crona,
-przełącznik z zestawu UI, menu usunięcia z potwierdzeniem, strefa/następny termin
-i dyskretny ostatni wynik. Brak formularza tworzenia lub edycji: pusty stan podaje
-przykład prośby do bota. Sekcje składa `DetailsSection`; `BotDetailsPanel` ma dodatkowy
-slot na przyszłe Connections. Nie zmienia komponentów ustawień połączeń.
+Na iOS i Androidzie dotknięcie nazwy lub awatara otwiera [panel bota](mobile.md#panel-bota-i-historia-rutyn).
+Historia zastępuje treść panelu. Przycisk **Routines** wraca do listy, a zamknięcie panelu do rozmowy.
+
+Nagłówek łączy maskotkę, nazwę, model i przycisk **Edit bot**. Pod nim widać obecną
+czynność bota, gdy jest dostępna. **Waiting for you** zbiera oczekujące pytania i zgody.
+Kliknięcie przenosi do odpowiedniej karty w czacie. Dalej panel pokazuje
+[zlecone wątki](#aktywność-zleconych-wątków), jednorazowe przypomnienia i rutyny.
+Pierwsze trzy rutyny są widoczne od razu, w kolejności najbliższego terminu.
+Wstrzymane rutyny trafiają na koniec. Wiersz pokazuje kolejny termin lub stan
+wstrzymania, ostatni wynik, przełącznik i opcję usunięcia z potwierdzeniem.
+**View history** otwiera [historię rutyny](#historia-rutyny).
+Niżej są wyzwalacze zdarzeń i ustawienia **Finish check**.
 
 Przegląd **componentize** wydzielił `BotDetailsLayout`, `BotDetailsPanel`, `DetailsSection`,
 `RoutineRow` i `ReminderRow`. Ruch z **transitions-dev**: card resize + panel reveal,

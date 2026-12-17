@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-17, kod źródłowy). [Panel bota](#panel-bota-i-historia-rutyn)
+zbiera oczekujące pytania i zgody, zlecone wątki oraz rutyny. Przebiegi rutyny
+mają własną historię poza czatem. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W [podglądzie Browser](#podgląd-automatyzacji-i-limity-kont)
 na iOS i Androidzie można zamknąć wybraną kartę, także podczas przejęcia sterowania.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -713,7 +717,8 @@ Wątki pokazują strumieniowany tekst linia po linii, tak jak web i desktop.
 Pobieranie historii wątku ma osobny stan synchronizacji.
 Na liście Bots jednoliniowy podgląd ostatniej wiadomości zachowuje formatowanie Markdown,
 a czas i licznik są wyrównane przy menu wiersza.
-W czacie bota widać odbiór wiadomości ze Slacka, przebieg rutyn i bieżącą czynność bota.
+W czacie bota widać odbiór wiadomości ze Slacka i bieżącą czynność bota.
+Przebiegi rutyn są w [panelu bota](#panel-bota-i-historia-rutyn).
 Czat bota domyślnie zwija serie zdarzeń, tak jak web i desktop. Po dotknięciu
 lista utrzymuje nagłówek w granicach dostępnego przewinięcia. Na Androidzie podczas
 ręcznego przełączenia grupy tylko korekta nagłówka steruje przewijaniem.
@@ -2490,6 +2495,24 @@ działającego OTA ustala wiersz telefonu w App updates; manifesty i historię g
   build w CI kończy się błędem `Credentials are not set up`. Wtedy trzeba je odnowić tą samą
   komendą.
 
+## Panel bota i historia rutyn
+
+Dotknij nazwy lub awatara w prywatnej rozmowie. W **Bot details** wybierz
+pytanie lub prośbę o zgodę z **Waiting for you**, żeby przejść do karty w czacie.
+W **Delegated threads** widać do trzech wątków z projektem i stanem oraz postęp,
+jeśli agent udostępnia zadania. Można rozwinąć listę do 20 pozycji i otworzyć wątek.
+
+**Routines** pokazuje do trzech rutyn w kolejności najbliższego terminu i pozwala rozwinąć pozostałe.
+Wstrzymane są na końcu. **Add routine** otwiera [formularz prośby](bots.md#rutyna-z-odpowiedzi-bota)
+bez cytatu. **View history** otwiera [historię rutyny](bots.md#historia-rutyny).
+Najnowszy przebieg jest rozwinięty. **Show older runs** wczytuje kolejną stronę,
+a **Routines** w nagłówku wraca do panelu. Starszy gateway może pokazać tylko
+liczniki wątków i pozostawić zdarzenia rutyn w rozmowie.
+
+Panel pozwala wstrzymać, wznowić i usunąć rutynę oraz anulować przypomnienie.
+Usunięcie rutyny wymaga potwierdzenia. Akcje są dostępne wyłącznie przy aktywnym
+odczycie rozmowy i dostępnym domu.
+
 ## Interfejs zgodny z web
 
 Notki **Changed on two computers** używają wspólnej prezentacji
@@ -2526,9 +2549,7 @@ Arkusz pokazuje run/attempt/SHA, skutki dla zależnych jobów i deploymentów or
 Accepted oznacza przyjęcie zlecenia; watch/polling dostarcza stan queued/in-progress.
 Wyłączona akcja wyjaśnia brak praw lub zewnętrznego dostawcę CI. Utrata połączenia nie kolejkuje zapisu.
 
-Panel bota pozwala wstrzymać/włączyć i usunąć rutynę oraz anulować przypomnienie.
-Usunięcie rutyny wymaga potwierdzenia. Akcje są dostępne wyłącznie przy aktywnym
-odczycie rozmowy i dostępnym domu. Menu bota (przycisk lub długie przytrzymanie
+Menu bota (przycisk lub długie przytrzymanie
 wiersza) obsługuje przypinanie, edycję, archiwizację, usuwanie i przenoszenie.
 Po potwierdzeniu usunięcia przez gateway klient usuwa bota ze wspólnej listy.
 Jeśli jego rozmowa jest otwarta, telefon wraca do listy Bots, a szeroki układ
@@ -3868,7 +3889,7 @@ kształtu. Jeśli dawnego kształtu brakuje w palecie, podgląd pokazuje Round.
 Poniżej można rozwinąć ustawienia modelu i workera, instrukcje, uprawnienia, dozwolone akcje,
 połączenia i zarządzanie botem. Link do reguły otwiera od razu **Allowed actions**
 z wybraną regułą na początku listy.
-Sekcja **Automation** pozwala rozwinąć listę rutyn, wyzwalaczy lub przypomnień.
+Pod [listą rutyn](#panel-bota-i-historia-rutyn) można rozwinąć wyzwalacze i przypomnienia, jeśli bot je ma.
 Przycisk **Create bot** obok wyszukiwarki otwiera formularz z maskotką nad polem nazwy.
 Po zmianie kształtu obrys i oczy dużej maskotki przechodzą do nowego położenia w 400 ms.
 Przy szybkim przełączaniu kolejne przejście zaczyna się od widocznego obrysu. Duża maskotka i wybrana miniatura

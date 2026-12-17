@@ -245,6 +245,8 @@ export const GATEWAY_RPC_POLICY = {
   deleteBotApprovalRule: { ...forwardHome, feedNudge: "delta" },
   interruptBot: { ...forwardHome, feedNudge: "delta" },
   retryBot: { ...forwardHome, feedNudge: "delta" },
+  listBotDelegatedThreads: forwardHome,
+  listBotRoutineRuns: forwardHome,
   setBotRoutineEnabled: { ...forwardHome, feedNudge: "delta" },
   deleteBotRoutine: { ...forwardHome, feedNudge: "delta" },
   setBotTriggerEnabled: { ...forwardHome, feedNudge: "delta" },

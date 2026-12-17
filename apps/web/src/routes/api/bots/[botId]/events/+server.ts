@@ -13,6 +13,7 @@ export const GET: RequestHandler = async ({ params, request, url }) => {
         {
           botId: params.botId,
           pageSize: 50,
+          omitRoutineActivity: url.searchParams.get("routineHistory") === "1",
           incremental: url.searchParams.get("incremental") === "1",
           cursor: url.searchParams.get("cursor") ?? "",
         },

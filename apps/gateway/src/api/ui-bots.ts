@@ -37,9 +37,11 @@ export function botsHandlers(
   | "answerBotApproval"
   | "listBotApprovalRules"
   | "listThreadApprovals"
+  | "listBotDelegatedThreads"
   | "deleteBotApprovalRule"
   | "interruptBot"
   | "retryBot"
+  | "listBotRoutineRuns"
   | "setBotRoutineEnabled"
   | "deleteBotRoutine"
   | "cancelBotReminder"
@@ -98,7 +100,7 @@ export function botsHandlers(
       guard(async () => create(bots.AnswerBotApprovalResponseSchema, { approval: await core.bots.answer(r) })),
     listBotApprovalRules: (r) =>
       guard(async () => create(bots.ListBotApprovalRulesResponseSchema, { rules: await core.bots.rules(r.botId) })),
-    ...threadApprovalHandlers(core),
+    ...botThreadHandlers(core),
     deleteBotApprovalRule: (r) =>
       guard(async () => {
         await core.bots.deleteRule(r);
@@ -120,22 +122,7 @@ export function botsHandlers(
         return create(bots.RetryBotResponseSchema);
       }),
 
-    setBotRoutineEnabled: (r) =>
-      guard(async () => create(bots.BotRoutineResponseSchema, { routine: await core.bots.setRoutineEnabled(r) })),
-
-    deleteBotRoutine: (r) =>
-      guard(async () => {
-        await core.bots.deleteRoutine(r);
-
-        return create(bots.DeleteBotRoutineResponseSchema);
-      }),
-
-    cancelBotReminder: (r) =>
-      guard(async () => {
-        await core.bots.cancelReminder(r);
-
-        return create(bots.CancelBotReminderResponseSchema);
-      }),
+    ...botScheduleHandlers(core),
 
     markBotRead: (r) => guard(async () => create(bots.GetBotResponseSchema, { bot: await core.bots.markRead(r) })),
 
@@ -158,6 +145,32 @@ export function botsHandlers(
       connectorGuard(async () =>
         create(bots.TestBotMcpServerResponseSchema, { tools: await core.bots.testServer(r.serverId) }),
       ),
+  };
+}
+
+function botScheduleHandlers(
+  core: GatewayCore,
+): Pick<UiHandlers, "listBotRoutineRuns" | "setBotRoutineEnabled" | "deleteBotRoutine" | "cancelBotReminder"> {
+  return {
+    listBotRoutineRuns: (r, context) =>
+      guard(() => core.bots.run((s) => s.listRoutineRuns(actorUserId(core, context), r))),
+
+    setBotRoutineEnabled: (r) =>
+      guard(async () => create(bots.BotRoutineResponseSchema, { routine: await core.bots.setRoutineEnabled(r) })),
+
+    deleteBotRoutine: (r) =>
+      guard(async () => {
+        await core.bots.deleteRoutine(r);
+
+        return create(bots.DeleteBotRoutineResponseSchema);
+      }),
+
+    cancelBotReminder: (r) =>
+      guard(async () => {
+        await core.bots.cancelReminder(r);
+
+        return create(bots.CancelBotReminderResponseSchema);
+      }),
   };
 }
 
@@ -220,8 +233,10 @@ function botInputHandlers(
   };
 }
 
-function threadApprovalHandlers(core: GatewayCore): Pick<UiHandlers, "listThreadApprovals"> {
+function botThreadHandlers(core: GatewayCore): Pick<UiHandlers, "listThreadApprovals" | "listBotDelegatedThreads"> {
   return {
+    listBotDelegatedThreads: (r, context) =>
+      guard(() => core.bots.run((s) => s.listDelegatedThreads(actorUserId(core, context), r.botId))),
     listThreadApprovals: (r) =>
       guard(async () =>
         create(bots.ListThreadApprovalsResponseSchema, {

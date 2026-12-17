@@ -10,7 +10,11 @@ export {
   routineSource,
 } from "@canopy/domain/bot-chat";
 
-export async function routineRequestId(source: ui.Quote, text: string, previousId: string) {
+export async function routineRequestId(
+  source: Pick<ui.Quote, "sourceThreadId" | "sourceItemId">,
+  text: string,
+  previousId: string,
+) {
   const identity = routineRequestIdentity(source, text, previousId);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
 

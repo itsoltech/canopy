@@ -33,6 +33,31 @@ import type { BotCore } from "./store-queue.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { botChatProjectionScope, botViewCursor } from "./view-cursor.ts";
 
+function scheduledRoutineActivity(sql: SqlClient.SqlClient) {
+  // Soft deletion ends scheduling. It must not put past lifecycle events back in the conversation.
+  return sql`CASE WHEN m.sender_id='activity' AND m.kind='event' AND m.recipient_id='user'
+    AND m.message_key IN ('activity:routine-started','activity:routine-completed',
+      'activity:routine-failed','activity:routine-interrupted')
+    THEN EXISTS(SELECT 1 FROM bot_routines r WHERE r.id=t.routine_id AND r.kind='routine'
+      AND r.bot_id=t.bot_id AND t.bot_id=m.bot_id) ELSE false END`;
+}
+
+type ChatPage = Partial<Pick<bots.WatchBotConversationRequest, "pageSize" | "beforeSeq" | "omitRoutineActivity">>;
+
+function pendingReminders(sql: SqlClient.SqlClient, id: string) {
+  return sql<{
+    id: string;
+    prompt: string;
+    run_at: Date;
+  }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id} AND NOT delivered AND NOT cancelled ORDER BY run_at`.pipe(
+    Effect.map((rows) =>
+      rows.map((r) =>
+        create(bots.BotReminderSchema, { id: r.id, prompt: r.prompt, runAt: timestampFromDate(new Date(r.run_at)) }),
+      ),
+    ),
+  );
+}
+
 /** Conversations: messages, reads, exchanges and bot-to-bot sends. */
 export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
   const { owned, changed, active, enqueue, routines } = core;
@@ -40,9 +65,11 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
   return {
     markRead: (user: string, id: string, throughSeq: bigint) => markBotRead(sql, core, user, id, throughSeq),
     botWithPendingApprovals: (user: string, id: string) => botWithPendingApprovals(sql, core, user, id),
-    conversation: (user: string, id: string, cursor?: string, pageSize = 0, beforeSeq = 0n) =>
+    conversation: (user: string, id: string, cursor?: string, page: ChatPage = {}) =>
       sql.withTransaction(
         Effect.gen(function* () {
+          const { pageSize = 0, beforeSeq = 0n, omitRoutineActivity = false } = page;
+
           if (cursor !== undefined && !isSqlite(sql))
             yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
           // Legacy callers may already be inside a writable bot action. UI checkpoints use one MVCC snapshot.
@@ -53,7 +80,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
               ? yield* botViewCursor(
                   sql,
                   bot.owner_user_id,
-                  botChatProjectionScope(bot.id, bot.history_generation),
+                  botChatProjectionScope(bot.id, bot.history_generation, omitRoutineActivity),
                   cursor,
                   bot.id,
                 )
@@ -64,16 +91,20 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const selection = beforeSeq > 0n ? undefined : checkpoint?.selection;
           const limit = !selection && pageSize ? Math.min(pageSize, 100) : 0;
 
+          const activityEvent = scheduledRoutineActivity(sql);
+
           const rows =
             yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status,
-          c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)},
+          c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)}, ${omitRoutineActivity ? sql`false` : activityEvent} AS routine_activity,
           CASE WHEN m.message_key='input' AND m.kind='event' AND m.sender_id NOT IN ('user','system','activity')
             AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL AND m.messenger_label IS NULL
             AND t.conversation_id IS NULL AND t.routine_id IS NULL
             AND (t.client_request_id LIKE 'thread:%' OR t.client_request_id LIKE 'report:%')
           THEN substr(t.input,1,8192) END AS thread_report
         FROM bot_messages m JOIN bot_turns t ON t.id = m.turn_id LEFT JOIN bot_tool_calls c ON ${selfCall(sql)}
-        WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)}) AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
+        WHERE m.bot_id = ${id} AND (m.sender_id='activity' OR ${chatPreview(sql)})
+          ${omitRoutineActivity ? sql`AND NOT (${activityEvent})` : sql``}
+          AND (${!selection} OR m.id IN (${uuidSet(sql, selection?.ids ?? [])})
           OR m.turn_id IN (${uuidSet(sql, selection?.turns ?? [])}))
           AND (${before === 0n} OR m.seq<${before}) ORDER BY m.seq DESC ${limit ? sql`LIMIT ${limit + 1}` : sql``}) recent ORDER BY seq`.pipe(
               messageRows(sql),
@@ -98,12 +129,6 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
 
           const activity = yield* conversationActivity(sql, bot);
 
-          const reminders = yield* sql<{
-            id: string;
-            prompt: string;
-            run_at: Date;
-          }>`SELECT id, prompt, run_at FROM bot_wakeups WHERE bot_id = ${id} AND NOT delivered AND NOT cancelled ORDER BY run_at`;
-
           return create(bots.BotConversationSchema, {
             bot: create(bots.BotSchema, {
               ...botView(bot),
@@ -127,13 +152,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             removedMessageIds: selection?.ids ?? [],
             routines: yield* routines.routines(user, id),
             triggers: yield* triggerStore(sql, core).triggers(user, id),
-            reminders: reminders.map((r) =>
-              create(bots.BotReminderSchema, {
-                id: r.id,
-                prompt: r.prompt,
-                runAt: timestampFromDate(new Date(r.run_at)),
-              }),
-            ),
+            reminders: yield* pendingReminders(sql, id),
           });
         }),
       ),

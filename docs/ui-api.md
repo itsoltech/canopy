@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-17, kod źródłowy). Web, Desktop i aplikacja mobilna pobierają na żądanie [historię przebiegów rutyny](#historia-przebiegów-rutyny) przez `ListBotRoutineRuns` i [listę wątków zleconych przez bota](#wątki-zlecone-przez-bota) przez `ListBotDelegatedThreads`. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W [rozmowie z botem](bots.md#wspólna-rozmowa-i-adres-odpowiedzi) gateway uzupełnia `BotMessage.messenger_label` o dostępne nazwy nadawcy i kanału. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Web i Desktop pozwalają zamykać karty w Browser Preview
@@ -538,7 +540,7 @@ Web/desktop sygnalizuje wysyłanie w wątku na przycisku wysyłki,
 a w czacie bota przez przygaszenie dymka. Potwierdzenie dostarczenia zachowuje wysokość wiadomości.
 Jawnie zapisany tryb uprawnień wątku ma pierwszeństwo przed historią tur w web/desktop i mobile.
 Kompozytor web/desktop utrzymuje dostępne potwierdzenie Full access podczas nadejścia lub zniknięcia prośby o zgodę.
-Prywatny czat bota pokazuje aktywność tur ze Slacka i rutyn.
+W webie i Desktopie prywatny czat bota pokazuje aktywność ze Slacka, a przebiegi rutyn mają własny widok.
 Właściciel ustawia kolejność zakładek i może zatrzymać pracę wybranego modułu.
 Po zamknięciu panelu PR zaplanowane odświeżenie awatarów wykonuje się
 tylko wtedy, gdy inny otwarty widok nadal ich potrzebuje. Dolna sekcja szyny nawigacji w web/desktop (i stopka sidebara na mobile) pokazuje tylko jeden z paneli Usage, Workers, Updates i Provider limits,
@@ -2382,6 +2384,44 @@ zostają, UI pokazuje maszynę i przyczynę, blokuje composer, karty, edycję i 
 autoryzuje się w domu bota; lokalne konta nie są jego katalogiem. Szczegóły capability,
 allowlisty i błędów: [etap 5](linked-computers.md#konkretny-protokół-etapu-5).
 
+### Wątki zlecone przez bota
+
+`GET /api/bots/:botId/delegated-threads` wywołuje `ListBotDelegatedThreads` w domu bota.
+Aplikacja mobilna wywołuje tę metodę bezpośrednio przez Connect po otwarciu panelu.
+Oba moduły, Threads i Bots, muszą być włączone u wywołującego i w domu bota. Z połączonego
+komputera wymagany jest odczyt na żywo. Identyfikatory wątków w odpowiedzi dostają
+oznaczenie komputera tak jak w overview.
+
+Gateway stosuje te same reguły co [liczniki aktywności](bots.md#aktywność-zleconych-wątków).
+Uwzględnia bezpośrednie powiązania w `bot_started_threads` w domu bota. Pomija cudze,
+usunięte, przeniesione i zarchiwizowane wątki oraz wątki z archiwalnych projektów.
+Zwraca do 20 par `thread_id` i `state`. Najpierw są wątki czekające na odpowiedź lub zgodę
+(`waiting`), potem pracujące (`working`), następnie wątki w kolejce lub z zadaniem w tle
+(`queued`, `background`), a na końcu zakończone lub bezczynne (`finished`, `idle`).
+W każdej grupie decydują malejąco czas aktualizacji i identyfikator.
+`has_more` wskazuje, że lista zawiera tylko część wyników. Tytuły i projekty pochodzą z overview.
+
+### Historia przebiegów rutyny
+
+`GET /api/bots/:botId/routines/:routineId/runs` wywołuje `ListBotRoutineRuns`.
+Gateway sprawdza właściciela, bota i przynależność nieusuniętej rutyny. Zwraca do 20 tur
+od najnowszej według czasu utworzenia i identyfikatora. Klient przekazuje niepuste
+`next_before` jako parametr `before` następnego żądania. Kursor musi należeć do tej samej
+rutyny. Odczyt obejmuje również kontynuacje. Opis działania i jego wynik nie zawierają
+surowych argumentów ani odpowiedzi narzędzia. Dla zakończonej tury klient może otrzymać
+do 4000 znaków ostatniej zapisanej odpowiedzi asystenta po zamaskowaniu poświadczeń.
+
+Web i Desktop przekazują `routineHistory=1` przy odczycie `/api/bots/:botId/events` i
+`/api/bots/:botId/history`. BFF ustawia `WatchBotConversationRequest.omit_routine_activity`
+(1112). Na iOS i Androidzie klient ustawia to pole bezpośrednio w strumieniu i przy odczycie
+starszych stron. Historię pobiera przez Connect metodą `ListBotRoutineRuns`.
+Gateway pomija zdarzenia rutyn czasowych i ich kontynuacji w zapytaniu SQL przed
+podziałem na strony, także przy aktualizacjach przyrostowych. Każdy wariant ma własny
+zakres kursora, więc po aktualizacji klient jednorazowo odświeża zapisaną końcówkę rozmowy.
+W pełnej rozmowie pole `BotMessage.routine_activity` (463) oznacza te zdarzenia.
+Dzięki temu gateway może je też pominąć w kopii rozmowy z komputera offline.
+[Historia rutyny w profilu bota](bots.md#historia-rutyny)
+
 Rutyny bota są częścią `BotConversation.routines` (pole 560), jednorazowe pobudki
 `reminders` (561). Ten sam strumień SSE aktualizuje panel bez wpisów technicznych
 w rozmowie. `SetBotRoutineEnabled` / `DeleteBotRoutine` i `CancelBotReminder` sprawdzają
@@ -2390,6 +2430,8 @@ właściciela i bota. BFF: `PUT|DELETE /api/bots/:botId/routines/:routineId` ora
 odbywa się wyłącznie przez narzędzia bota. `Bot.owner_user_id` (560) pozwala zapisać
 lokalną preferencję panelu osobno dla właściciela. `BotApproval.routine_title` (560)
 opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md).
+
+### Aktywność w rozmowie
 
 Status (2026-12-06, kod źródłowy). Web, Desktop i mobile renderują wiersz nad polem
 wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zestaw
@@ -2407,7 +2449,6 @@ wiadomości, klient może ją odebrać w aktualizacji przyrostowej tej tury.
 Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
 `message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
 temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
-Przebieg rutyny jest nadal prezentowany jako zdarzenie nadawcy `activity`.
 
 Status (2026-12-06, kod źródłowy). `BotMessage.thread_reply_excerpt` (458)
 przenosi krótki fragment odpowiedzi zapisanej w raporcie z tury wątku dla
@@ -3022,7 +3063,7 @@ samej nazwie, żądaniu i odpowiedzi; kontrakt `GatewayService` się nie zmienia
 
 | Usługa | Zakres | Metody |
 |---|---|---|
-| `BotService` | boty, rozmowa, zgody, wyzwalacze, rutyny, przypomnienia, harmonogramy, komunikatory, MCP botów, aktywność dla pluginów | 43 |
+| `BotService` | boty, rozmowa, zlecone wątki, zgody, wyzwalacze, rutyny, przypomnienia, harmonogramy, komunikatory, MCP botów, aktywność dla pluginów | 60 |
 | `GitHubService` | konta i autoryzacja GitHub, dostęp agentów, katalog, konto repozytorium, odczyty, obserwacja, mutacje i tworzenie PR | 60 |
 | `DiagnosticsService` | przegląd, historia, analiza, zgody, raporty, logi, źródła logów, śledzenie, diagnostyka synchronizacji wątku | 17 |
 | `ComputerService` | połączone komputery, parowanie, zarządzanie, wspólna konfiguracja, przeniesienia i transfery wątków | 13 |
@@ -3411,13 +3452,16 @@ obsługiwanych wiadomościach. `BotMessage.reactions` zawiera wybrane emoji.
 
 ### Szkice i załączniki botów
 
-**Turn into routine** otwiera osobne okno w prywatnym czacie. `PreviewSchedule`
+**Turn into routine** otwiera osobne okno w prywatnym czacie.
+**Bot details → Routines → Add routine** otwiera ten sam formularz bez przykładu. `PreviewSchedule`
 oblicza następny termin dla pięciopolowego crona i strefy IANA. Klient pokazuje
 go w wybranej strefie, pomija spóźnione odpowiedzi i odświeża podgląd po upływie
 terminu. Wysyłka czeka na prawidłowy podgląd i dostępność rozmowy.
 
-**Send request** wysyła `SendBotMessage` z jednym cytatem `agent_message_markdown`
-ze wskazaniem bota i odpowiedzi. Pomija `draft_revision`, wzmianki i załączniki.
+**Send request** wysyła `SendBotMessage`. Dla **Turn into routine** dołącza jeden cytat
+`agent_message_markdown` ze wskazaniem bota i odpowiedzi. Dla **Add routine** klient
+pomija cytaty i używa pustego identyfikatora odpowiedzi w kluczu prośby.
+W obu wariantach pomija `draft_revision`, wzmianki i załączniki.
 Wartość `client_request_id` ma przedrostek `routine-request:` i skrót SHA-256
 identyfikatorów bota i odpowiedzi, tekstu prośby oraz identyfikatora poprzedniej
 identycznej prośby (pusty przy pierwszym wysłaniu). Ponowienie po utracie

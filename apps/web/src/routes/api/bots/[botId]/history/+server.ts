@@ -16,6 +16,7 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
         botId: params.botId,
         incremental: true,
         pageSize: 50,
+        omitRoutineActivity: url.searchParams.get("routineHistory") === "1",
         beforeSeq: BigInt(before),
         cursor: (url.searchParams.get("cursor") ?? "").slice(0, 256),
       },

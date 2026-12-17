@@ -155,7 +155,7 @@ function useBotConversation(id: string, rule: string) {
   const connected = stream.connection === "live" && !home.away;
   const live = connected && !bot?.archived;
   const { visible, onViewableItemsChanged } = useBotViewport();
-  const [routine, setRoutine] = useState<ui.Quote>();
+  const [routine, setRoutine] = useState<ui.Quote | "new">();
   const routineAction = useMemo(() => ({ botId: id, open: setRoutine }), [id]);
   const reading = connected && !chat.details && !rule && !routine;
   useBotRead(conversation, reading && following.atBottom, visible);
@@ -363,11 +363,14 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
       )}
       {state.routine && (
         <RoutineRequestSheet
-          source={state.routine}
+          source={state.routine === "new" ? undefined : state.routine}
           conversation={conversation}
           disabled={!live || busy}
           onClose={() => state.setRoutine(undefined)}
-          onSent={following.resumeFollowing}
+          onSent={() => {
+            setDetails(false);
+            following.resumeFollowing();
+          }}
         />
       )}
       {detailsOpened && (
@@ -401,7 +404,10 @@ function ConversationDetails({
       mascotState={state.mascotState}
       delegatedThreads={state.delegatedThreads}
       readOnly={!live}
-      visible={detailsVisible}
+      visible={detailsVisible && !state.routine}
+      approvals={state.approvals}
+      activity={state.activity?.text}
+      onCreate={live && chat.online && !busy ? () => state.setRoutine("new") : undefined}
       selectedRule={rule}
       onLearn={
         live && chat.online && draftLoaded && !busy
@@ -420,7 +426,10 @@ function ConversationDetails({
         setDetails(false);
         const index = state.rows.latestFirst.findIndex((row) => row.id === approvalId);
 
-        if (index >= 0) following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+        if (index >= 0) {
+          following.reader.seek(true);
+          following.list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+        }
       }}
       onClose={() => {
         setDetails(false);

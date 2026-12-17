@@ -146,7 +146,7 @@ function inputOperations(size: Dataset): Operation[] {
       run: async (runtime) => {
         const hash = createHash("md5").update("bot-1").digest("hex");
         const bot = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20)}`;
-        await runtime.runPromise(BotStore.use((s) => s.conversation(ids.owner, bot, "", 20)));
+        await runtime.runPromise(BotStore.use((s) => s.conversation(ids.owner, bot, "", { pageSize: 20 })));
       },
     },
     {

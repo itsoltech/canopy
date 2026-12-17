@@ -238,6 +238,8 @@ export async function* home(
             snapshot.historyReset = watch.beforeSeq > 0n;
 
             if (!watch.incremental) snapshot.cursor = "";
+
+            if (watch.omitRoutineActivity) snapshot.messages = snapshot.messages.filter((m) => !m.routineActivity);
             yield snapshot;
 
             if (!signal.aborted && !computers.reachable().includes(nodeId))

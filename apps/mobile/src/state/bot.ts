@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { applyBotConversation, answerLiveBotApproval } from "@canopy/client-state/bot-snapshot";
@@ -6,6 +6,8 @@ import { botViewKey } from "@canopy/client-state/bot-cache";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 import { firstHistoryPage, useBotHistoryPage } from "./history-page";
+
+const chatPage = { pageSize: 50, omitRoutineActivity: true, incremental: true };
 
 /** Load disk before opening the watch. A ref keeps retries on the last atomically applied checkpoint. */
 export function useBotSnapshot(id: string) {
@@ -44,7 +46,7 @@ export function useBotSnapshot(id: string) {
           live.current = false;
 
           return client.api.watchBotConversation(
-            { botId: id, pageSize: 50, incremental: true, cursor: current.current?.cursor ?? "" },
+            { ...chatPage, botId: id, cursor: current.current?.cursor ?? "" },
             { signal },
           );
         }
@@ -84,7 +86,7 @@ export function useBotSnapshot(id: string) {
       return firstHistoryPage(
         (signal) =>
           client.api.watchBotConversation(
-            { botId: id, pageSize: 50, incremental: true, beforeSeq: base.historyBeforeSeq, cursor: base.cursor },
+            { ...chatPage, botId: id, beforeSeq: base.historyBeforeSeq, cursor: base.cursor },
             { signal },
           ),
         signal,
@@ -124,7 +126,9 @@ export function useBotSnapshot(id: string) {
   }, [active, botCache, key]);
 
   const streamLiveRef = useRef(false);
-  streamLiveRef.current = stream.connection === "live";
+  useLayoutEffect(() => {
+    streamLiveRef.current = stream.connection === "live";
+  }, [stream.connection]);
 
   const answer = useCallback(
     (request: bots.AnswerBotApprovalRequest) => {

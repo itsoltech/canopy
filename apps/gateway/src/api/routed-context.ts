@@ -103,6 +103,8 @@ export const READS = new Set([
   "ListWorktrees",
   "ListBots",
   "ListBotApprovalRules",
+  "ListBotDelegatedThreads",
+  "ListBotRoutineRuns",
   "ListThreadApprovals",
   "GetBot",
   "GetBotDraft",

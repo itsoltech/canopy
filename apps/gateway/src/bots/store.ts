@@ -23,6 +23,7 @@ import { botApprovals, botTurns } from "./store-turns.ts";
 import { botDeliveries, botWakeups } from "./store-wakeups.ts";
 import { botHarnessStore } from "./store-harness.ts";
 import { botRules } from "./store-rules.ts";
+import { listDelegatedThreads } from "./store-delegation.ts";
 import { botThreadApprovals } from "./thread-approvals.ts";
 import { botExchange } from "./store-exchange.ts";
 import { botDrafts } from "./drafts.ts";
@@ -146,6 +147,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
           Effect.andThen(flushTriggerBatches(sql, core, user, now)),
         ),
     ...botRules(sql, core),
+    listDelegatedThreads: (owner: string, botId: string) => listDelegatedThreads(sql, owner, botId),
     ...botThreadApprovals(sql),
     ...botWakeups(sql, core),
     ...botDeliveries(sql, core),

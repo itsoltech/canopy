@@ -108,6 +108,8 @@ message BotMessage {
   string vault_request_id = 460;
   string browser_handoff_id = 461;
   string browser_thread_id = 462;
+  // Persisted lifecycle events for scheduled routines and their continuations.
+  bool routine_activity = 463;
 }
 message BotSettingChange {
   string field = 1;
@@ -356,6 +358,8 @@ message WatchBotConversationRequest {
   string cursor = 1101;
   uint32 page_size = 1110;
   uint64 before_seq = 1111;
+  // Clients with run history omit scheduled routine lifecycle events before pagination.
+  bool omit_routine_activity = 1112;
 }
 message ReadBotExchangeRequest {
   string exchange_id = 1;
@@ -496,4 +500,40 @@ message UpdatePersonalVaultRequest {
   string origin = 7;
   string kind = 8;
   map<string, string> values = 9;
+}
+
+message ListBotRoutineRunsRequest {
+  string bot_id = 1;
+  string routine_id = 2;
+  string before = 3; // Opaque cursor from the previous page.
+}
+message ListBotRoutineRunsResponse {
+  repeated BotRoutineRun runs = 1; // Newest first.
+  string next_before = 2;
+}
+message BotRoutineRun {
+  string id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp finished_at = 4;
+  string status = 5; // queued | running | waiting | completed | failed | interrupted
+  bool follow_up = 6;
+  string summary = 7;
+  repeated BotRoutineAction actions = 8;
+}
+message BotRoutineAction {
+  string label = 1;
+  string status = 2;
+}
+
+message ListBotDelegatedThreadsRequest {
+  string bot_id = 1;
+}
+message ListBotDelegatedThreadsResponse {
+  repeated BotDelegatedThread threads = 1; // Up to 20, active first.
+  bool has_more = 2;
+}
+message BotDelegatedThread {
+  string thread_id = 1;
+  string state = 2; // waiting | working | queued | background | finished | idle
 }

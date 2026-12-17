@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { tempDir } from "@canopy/testing";
+import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { DEFAULT_BUS_LIMITS, type JsonObject } from "@canopy/domain";
-import { create } from "@bufbuild/protobuf";
+import { create, toJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { bots, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
@@ -281,6 +285,20 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     const final = await idle(id);
     expect(activity(final)).toEqual([`Routine “${r.title}” started`, `Routine “${r.title}” completed`]);
     expect(messages(final)).toHaveLength(baseline + 1);
+    expect(final.messages.filter((m) => m.routineActivity).map((m) => m.text)).toEqual(activity(final));
+    const historyPage = await gw.api.listBotRoutineRuns({ botId: id, routineId: r.id });
+    expect(historyPage.runs).toMatchObject([
+      {
+        id: turn.id,
+        followUp: false,
+        status: "completed",
+        summary: "Invisible completed",
+        actions: [{ label: "Sending you a message", status: "completed" }],
+      },
+    ]);
+    expect(historyPage.runs[0]?.startedAt).toBeDefined();
+    expect(historyPage.runs[0]?.finishedAt).toBeDefined();
+    expect(toJsonString(bots.ListBotRoutineRunsResponseSchema, historyPage)).not.toContain("Important Y happened");
     expect(messages(final).at(-1)?.text).toBe("Important Y happened");
     expect(messages(final).at(-1)?.recipientId).toBe("user");
     expect(final.approvals).toHaveLength(0);
@@ -333,6 +351,12 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     const partial = await idle(id);
     expect(messages(partial).at(-1)?.text).toBe("Important update");
     expect(partial.routines[0]?.lastOutcome).toBe("Run failed · Sent you a message");
+    const page = await gw.api.listBotRoutineRuns({ botId: id, routineId: r.id });
+    expect(page.runs.map((run) => run.status)).toEqual(["failed", "failed"]);
+    expect(page.runs[0]?.actions).toMatchObject([{ status: "completed" }]);
+    expect(toJsonString(bots.ListBotRoutineRunsResponseSchema, page)).not.toMatch(
+      /Private failure details|Important update|Internal progress/,
+    );
   });
 
   test("disabled/deleted routines cannot run, including an occurrence already queued", async () => {
@@ -441,13 +465,21 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     expect(parked.statusLine).toBe("");
     expect(messages(parked).at(-1)?.text).toBe("Visible answer");
     expect(activity(parked)).toEqual([`Routine “${r.title}” started`, `Routine “${r.title}” completed`]);
+    const runs = async () => (await gw.api.listBotRoutineRuns({ botId: id, routineId: r.id })).runs;
+    expect(await runs()).toMatchObject([{ status: "waiting", actions: [{ status: "waiting" }] }]);
+    model = async () => reply("Continued");
     await gw.api.answerBotApproval({ approvalId: card!.id, approve: true, answer: "Proceed" });
     await core.bots.tick();
-    expect(activity(await idle(id))).toEqual([
+    const resumed = await idle(id);
+    expect(resumed.messages.filter((m) => m.routineActivity).map((m) => m.text)).toEqual([
       `Routine “${r.title}” started`,
       `Routine “${r.title}” completed`,
       `Follow-up for routine “${r.title}” started`,
       `Follow-up for routine “${r.title}” completed`,
+    ]);
+    expect(await runs()).toMatchObject([
+      { status: "completed", followUp: true },
+      { status: "completed", followUp: false, actions: [{ status: "completed" }] },
     ]);
   });
 
@@ -455,11 +487,20 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     const id = await add();
     const r = await make(id);
     const other = await add();
+    expect(await failure(gw.api.listBotRoutineRuns({ botId: other, routineId: r.id }))).toContain("routine not found");
     expect(await failure(gw.api.setBotRoutineEnabled({ botId: other, routineId: r.id, enabled: false }))).toContain(
       "not found",
     );
     expect(await failure(gw.api.deleteBotRoutine({ botId: other, routineId: r.id }))).toContain("not found");
-    const stranger = new GatewayCore({ runtime: gw.runtime, instanceId: "stranger", userId: Bun.randomUUIDv7() });
+    const strangerId = Bun.randomUUIDv7();
+    const stranger = new GatewayCore({ runtime: gw.runtime, instanceId: "stranger", userId: strangerId });
+    expect(
+      await failure(
+        stranger.bots.run((s) =>
+          s.listRoutineRuns(strangerId, create(bots.ListBotRoutineRunsRequestSchema, { botId: id, routineId: r.id })),
+        ),
+      ),
+    ).toContain("bot not found");
     expect(
       await failure(
         stranger.bots.setRoutineEnabled(
@@ -622,4 +663,93 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
       JSON.stringify(await query("SELECT c.result FROM bot_tool_calls c WHERE c.turn_id = $1", [turnId])),
     ).toContain("Send a new message to continue.");
   }, 30_000);
+});
+
+test("SQLite routine history pages legacy checkpoints across tied timestamps and excludes triggers", async () => {
+  const gw = await startSqliteTestGateway(join(tempDir("canopy-routine-runs-"), "gateway.sqlite"), randomBytes(32));
+  const botId = Bun.randomUUIDv7();
+  const routineId = Bun.randomUUIDv7();
+  const trigger = Bun.randomUUIDv7();
+  const triggered = Bun.randomUUIDv7();
+
+  const ids = Array.from({ length: 21 }, () => crypto.randomUUID())
+    .sort()
+    .reverse();
+
+  const runs = (before = "") => gw.api.listBotRoutineRuns({ botId, routineId, before });
+
+  try {
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
+              VALUES(${botId},${gw.userId},'bot','{}','codex','native')`;
+            yield* sql`INSERT INTO bot_routines(id,bot_id,title,instructions,schedule_text,hops,enabled,cron,kind,event,filter)
+              VALUES(${routineId},${botId},'Review','Review','Daily',1,false,'0 8 * * *','routine',NULL,NULL),
+              (${trigger},${botId},'Review','Review','',1,false,NULL,'trigger','habit.suggested','{}')`;
+            yield* sql`INSERT INTO bot_turns(id,bot_id,routine_id,client_request_id,input,status)
+              VALUES(${triggered},${botId},${trigger},'trigger:review','Review','completed')`;
+
+            for (const id of ids) {
+              const messages = [
+                { role: "tool", text: "private output" },
+                { role: "assistant", text: "Review finished", calls: [] },
+              ];
+
+              if (id === ids[1]) messages.pop();
+              const checkpoint = id === ids[0] ? { ownerContext: true, messages } : messages;
+
+              yield* sql`INSERT INTO bot_turns(id,bot_id,routine_id,client_request_id,input,status,created_at,checkpoint)
+                VALUES(${id},${botId},${routineId},${`routine:${routineId}:${id}`},'Review','completed',
+                  '2026-03-01T10:00:00.001234Z',${JSON.stringify(checkpoint)})`;
+            }
+
+            yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text)
+              VALUES(${Bun.randomUUIDv7()},${botId},${ids[0]!},'activity:routine-started','activity','user','event','Same title'),
+              (${Bun.randomUUIDv7()},${botId},${triggered},'activity:routine-started','activity','user','event','Same title'),
+              (${Bun.randomUUIDv7()},${botId},${ids[0]!},'activity:other','activity','user','event','Same title'),
+              (${Bun.randomUUIDv7()},${botId},${ids[0]!},'activity:routine-completed','activity','user','event','Same title')`;
+            yield* sql`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments,status,result)
+              VALUES(${Bun.randomUUIDv7()},${ids[0]!},'read','{"source":"platform","name":"list_threads","readOnly":true}',
+              '{"query":"private query"}','completed','{"error":"private error"}'),
+              (${Bun.randomUUIDv7()},${ids[0]!},'search','{"source":"mcp","serverName":"Notes","name":"mcp_notes","remoteName":"search","readOnly":true}',
+              '{}','completed','{"content":[{"type":"text","text":"private match"}]}')`;
+          }),
+        ),
+      ),
+    );
+    const first = await runs();
+    expect(first.nextBefore).not.toBe("");
+    expect(first.runs[0]?.createdAt?.nanos).toBe(1234000);
+    expect(first.runs[0]?.summary).toBe("Review finished");
+    expect(first.runs[1]?.summary).toBe("");
+    expect(first.runs[0]?.actions).toMatchObject([
+      { label: "Checking threads", status: "failed" },
+      { label: "Searching Notes", status: "completed" },
+    ]);
+    expect(toJsonString(bots.ListBotRoutineRunsResponseSchema, first)).not.toContain("private");
+    const last = await runs(first.nextBefore);
+    expect([...first.runs, ...last.runs].map((r) => r.id)).toEqual(ids);
+    expect(last.runs[0]?.summary).toBe("Review finished");
+    expect(last.nextBefore).toBe("");
+    expect(await failure(runs(triggered))).toContain("Invalid routine history cursor");
+    expect(await failure(gw.api.listBotRoutineRuns({ botId, routineId: trigger }))).toContain("routine not found");
+    await gw.api.deleteBotRoutine({ botId, routineId });
+    expect(await failure(runs())).toContain("routine not found");
+    const chat = await gw.core.bots.run((s) => s.conversation(gw.userId, botId, ""));
+    expect(chat.messages.map((m) => m.routineActivity)).toEqual([true, false, false, true]);
+
+    const filtered = await gw.core.bots.run((s) =>
+      s.conversation(gw.userId, botId, chat.cursor, { pageSize: 2, omitRoutineActivity: true }),
+    );
+
+    expect(filtered.messages.map((m) => m.id)).toEqual(chat.messages.slice(1, 3).map((m) => m.id));
+    expect(filtered.historyHasMore).toBe(false);
+    const old = chat.cursor.replace(/:[^:]+$/, ":thread-excerpts");
+    const refreshed = await gw.core.bots.run((s) => s.conversation(gw.userId, botId, old));
+    expect(refreshed.messages.filter((m) => m.routineActivity)).toHaveLength(2);
+  } finally {
+    await gw.close();
+  }
 });
