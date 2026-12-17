@@ -10,7 +10,8 @@ import { TurnDay } from "./TurnStart";
 import type { StandaloneMessage } from "../threads/timeline-entries";
 import { BackgroundNoteRow, ChecksNoteRow, NoticeRow } from "./NoticeRows";
 import type { BodyRow } from "./turn-plan";
-import { STEERED, UserMessageView } from "./UserMessageView";
+import { deliveredSteerNote } from "@canopy/client-state/steer-note";
+import { UserMessageView } from "./UserMessageView";
 import { ThreadScrollItem } from "../../ui/thread-scroll-items";
 
 const styles = StyleSheet.create({
@@ -83,7 +84,7 @@ function BodyRowContent({ row, steers, ended }: { row: BodyRow; steers: readonly
           text={steer?.text ?? content.value.text}
           mentions={steer?.mentions ?? content.value.mentions}
           attachments={steer?.attachments ?? []}
-          note={STEERED}
+          note={deliveredSteerNote(steer)}
           sourceThreadId={steer?.sourceThreadId || content.value.authorAgentId}
           sender={steer?.sender}
           quotes={steer?.quotes}

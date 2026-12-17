@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-17, kod źródłowy). Oś czasu oznacza [odpowiedzi na pytania agenta](ui-api.md#pytania-nad-kompozytorem)
+również w trwającej turze. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). [Panel bota](#panel-bota-i-historia-rutyn)
 zbiera oczekujące pytania i zgody, zlecone wątki oraz rutyny. Przebiegi rutyny
 mają własną historię poza czatem. Dostępność zależy od [wydania](release.md).

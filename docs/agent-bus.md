@@ -1,5 +1,8 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-17, kod źródłowy). Gateway przekazuje [źródło odpowiedzi](ui-api.md#pytania-nad-kompozytorem)
+również przy dostarczeniu jej do trwającej tury. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). `switch_worktree` działa w wątkach Codexa, Claude, Groka, Antigravity i konfigurowalnych agentów ACP. Gdy zadanie właściciela jednoznacznie dotyczy innego projektu, agent może [zmienić projekt własnego wątku](worktrees.md#zmiana-projektu-przez-agenta). W prywatnym wątku `list_agents` podaje też `current_worker_id` i `current_workspace_id`. Agent wybiera `workspace_id` na tym samym workerze i przekazuje go do `switch_worktree` razem z `continuation` oraz `branch` albo `path`. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Właściciel może dołączać pliki do odpowiedzi na `ask_user` i cytować fragmenty rozmowy.
@@ -825,8 +828,6 @@ Nie należy tworzyć drugiej prośby, gdy pierwsza nadal czeka na odpowiedź.
 
 `ask_user({questions, wait: false})` od razu zwraca `question_set_id` i `status: pending`. `get_answers({question_set_id, wait?})` odczytuje stan. Odpowiedź zawiera `status: answered | dismissed` i uporządkowaną listę `answers`; każdy element ma `id` i jedną z postaci:
 
-Tura albo steer z odpowiedzią ma w osi czasu własne źródło `answer` (widok `turn_sources`, migracja 0042): „Your answer”, „Answer from ‹wątek›” (rodzic) albo „Answer from ‹bot›” — gdy odpowiedział bot narzędziem `answer_interaction` w imieniu użytkownika (`interaction_requests.answered_by_bot_id`, `Turn.bot_id`). Wcześniej taka tura wyglądała jak wiadomość od samego pytającego wątku.
-
 ```json
 {"id":"auth","kind":"choice","labels":["OAuth"]}
 {"id":"notes","kind":"text","text":"Wymagane SSO"}
@@ -834,6 +835,12 @@ Tura albo steer z odpowiedzią ma w osi czasu własne źródło `answer` (widok 
 ```
 
 To trzy osobne przykłady elementów tablicy. `dismissed` oznacza odrzucenie całego zestawu (`answers: []`); „Skip all” daje jawne `skipped` dla każdego pytania. Gateway waliduje kompletność, etykiety, jedno/wiele zaznaczeń i brak duplikatów. Rodzic używa `answer_interaction` z `answer_json: "{\"answers\":[...]}"`; użytkownik może odpowiedzieć zamiast niego. Odpowiadający, treść i pominięcia zostają w `interaction_prompt`.
+
+Odpowiedź ma źródło `answer` w `Turn.source_kind` (widok `turn_sources`) lub `Steer.source_kind`
+(powiązanie przez `interaction_requests.question_call_id`). Oś czasu podpisuje ją
+„Your answer”, „Answer from ‹wątek›” (rodzic) lub „Answer from ‹bot›”.
+Gdy bot odpowiedział w imieniu użytkownika, gateway przekazuje jego identyfikator
+z `interaction_requests.answered_by_bot_id` w `Turn.bot_id` lub `Steer.sender.bot_id`.
 
 W odpowiedzi typu `text` klient rozwija cytaty i numeruje pliki w kolejności wysyłanych kroków.
 `ask_user` i `get_answers` zwracają z odpowiedziami zawierającymi pliki także `attachment_note`

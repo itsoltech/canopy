@@ -325,7 +325,10 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       await answerQuestions(phone, request, [currentAnswer(form[0]!, [jsonOption], "")!]);
       await view.until((s) => !s.interactions.length && s.steers.some((steer) => steer.status === "delivered"));
       expect(view.state.turns).toMatchObject([{ id: turnId, status: "running" }]);
-      expect(view.state.steers).toMatchObject([{ turnId, status: "delivered" }]);
+      expect(view.state.steers).toMatchObject([
+        { turnId, status: "delivered", sourceKind: "answer", sourceThreadId: "" },
+      ]);
+      expect(view.state.steers[0]?.sender).toBeUndefined();
       expect(gw.worker.steered.get(view.state.steers[0]!.id)).toContain(`${choice.title}\n${jsonOption}`);
 
       const checkpoint = view.state;

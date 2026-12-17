@@ -7,6 +7,7 @@
     /** "spinner" while it is on its way. */
     readonly icon: IconName | "spinner";
     readonly tone?: "neutral" | "amber";
+    readonly answer?: boolean;
   }
 </script>
 
@@ -98,7 +99,7 @@
   );
 </script>
 
-{#if fromAgent && note}
+{#if fromAgent && note && !note.answer}
   <CompactAgentMessage
     {sender}
     threadId={message.authorAgentId}
@@ -115,24 +116,25 @@
   <div class="flex flex-col items-end gap-1">
     {#if fromAgent || note}
       <p
+        role={pending ? "status" : undefined}
         class={[
           "flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-sm/5 sm:text-xs/5",
           note?.tone === "amber"
             ? "text-amber-700 dark:text-amber-400"
-            : fromAgent
+            : fromAgent || note?.answer
               ? "text-violet-700 dark:text-violet-400"
               : "text-zinc-500 dark:text-zinc-400",
         ]}
       >
         <!-- A steer's note changes as it travels (sending, accepted, delivered): each state swaps in. -->
         {#key note?.text}
-          <span class="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1" in:swap>
-            {#if sender}
+          <span class="flex max-w-full min-w-0 items-center justify-end gap-1" in:swap>
+            {#if fromAgent && note?.answer}
               <AgentSenderLabel
-                verb="Message from"
-                threadId={sender.threadId}
+                verb={note.text}
+                threadId={sender?.threadId || message.authorAgentId}
                 {sender}
-                leading={sender.botId ? undefined : noteIcon}
+                leading={sender?.botId ? undefined : noteIcon}
               />
             {:else}
               {@render noteIcon()}
@@ -161,7 +163,10 @@
         data-quote-item={itemId}
         data-quote-thread={directory.currentId}
         class={[
-          "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md bg-zinc-100 theme-message-padding text-base/6 break-words text-zinc-950 sm:text-sm/6 dark:bg-white/10 dark:text-white",
+          "relative max-w-[min(85%,42rem)] rounded-2xl rounded-br-md theme-message-padding text-base/6 break-words sm:text-sm/6",
+          note?.answer
+            ? "bg-violet-50 text-violet-950 ring-1 ring-violet-600/10 ring-inset dark:bg-violet-400/10 dark:text-violet-50 dark:ring-violet-400/20"
+            : "bg-zinc-100 text-zinc-950 dark:bg-white/10 dark:text-white",
           pending && "opacity-70",
         ]}
       >
@@ -209,6 +214,7 @@
 {#snippet noteIcon()}
   {#if note?.icon === "spinner"}<Spinner class="size-3.5 shrink-0" />{:else}<Icon
       name={note?.icon ?? "sparkles"}
+      tone={note?.answer ? "inherit" : "muted"}
       class="size-3.5 shrink-0"
     />{/if}
 {/snippet}

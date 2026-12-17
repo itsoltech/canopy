@@ -6,7 +6,7 @@
   import { useThreadDirectory } from "../thread-directory.ts";
   import ThreadLink from "./items/ThreadLink.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
-  import { steeringNote } from "./message-notes.ts";
+  import { steeringNote } from "@canopy/client-state/steer-note";
   import TimelineRowView from "./TimelineRowView.svelte";
   import WorkFold from "./WorkFold.svelte";
   import WorkGroup from "./WorkGroup.svelte";

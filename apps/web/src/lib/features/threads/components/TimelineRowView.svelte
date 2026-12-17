@@ -7,7 +7,7 @@
   import ChecksNoteRow from "./ChecksNoteRow.svelte";
   import ItemNodeView from "./items/ItemNodeView.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
-  import { STEERED } from "./message-notes.ts";
+  import { deliveredSteerNote } from "@canopy/client-state/steer-note";
   import NoticeRow from "./NoticeRow.svelte";
   import TurnEnd from "./TurnEnd.svelte";
   import TurnInput from "./TurnInput.svelte";
@@ -58,10 +58,17 @@
   <!-- An agent's steer: its own text (the agent got it after a platform note naming the sender) and who sent it. -->
   <UserMessageView
     itemId={row.node.entry.id}
-    message={steer ? { ...message, text: steer.text, mentions: steer.mentions } : message}
+    message={steer
+      ? {
+          ...message,
+          text: steer.text,
+          mentions: steer.mentions,
+          authorAgentId: steer.sourceThreadId || message.authorAgentId,
+        }
+      : message}
     files={steer?.attachments ?? []}
     quotes={steer?.quotes ?? []}
-    note={STEERED}
+    note={deliveredSteerNote(steer)}
     sender={steer?.sender}
   />
   {#if steer?.createdAt}

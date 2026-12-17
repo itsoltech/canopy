@@ -9,7 +9,8 @@ import { ConversationSkeleton } from "../../ui/Skeleton";
 import { ThreadPreparationProgress } from "../new-thread/ThreadPreparationRow";
 import type { ThreadCreation } from "../new-thread/thread-creations";
 import { NoticeRow } from "../timeline/NoticeRows";
-import { steeringNote, UserMessageView } from "../timeline/UserMessageView";
+import { steeringNote } from "@canopy/client-state/steer-note";
+import { UserMessageView } from "../timeline/UserMessageView";
 import type { ThreadState } from "./ThreadScreen";
 
 export function TimelineHead({
