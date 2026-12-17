@@ -1,15 +1,8 @@
 import { ui } from "@canopy/contracts";
 import { toBinary } from "@bufbuild/protobuf";
-import { AsyncChannel } from "@canopy/transport";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { WatchChannel, watchOverflow, type ThreadSource } from "./watch-channel.ts";
 import { threadUpdateBytes } from "../thread-update-bytes.ts";
 import { compactOverview } from "./overview-queue.ts";
-
-const limits = {
-  maxItems: 256,
-  maxBytes: 8 * 1024 * 1024,
-  overflow: () => new ConnectError("Stream fell behind; resume from its checkpoint", Code.DataLoss),
-};
 
 /**
  * In-process fan-out of live changes to UI subscribers. One gateway process serves each database,
@@ -19,10 +12,16 @@ export class Hub {
   constructor(
     readonly defer?: (action: () => void) => boolean,
     readonly observe?: (metric: number, value: number) => void,
-  ) {}
-  readonly #threads = new Map<string, Set<AsyncChannel<ui.ThreadUpdate>>>();
+    log?: (message: string) => void,
+  ) {
+    this.#threadOverflow = watchOverflow("WatchThread", log);
+    this.#overviewOverflow = watchOverflow("WatchOverview", log);
+  }
+  readonly #threadOverflow;
+  readonly #overviewOverflow;
+  readonly #threads = new Map<string, Set<WatchChannel<ui.ThreadUpdate>>>();
   readonly #threadObservers = new Map<string, Set<(update: ui.ThreadUpdate) => void>>();
-  readonly #overview = new Set<AsyncChannel<ui.OverviewUpdate>>();
+  readonly #overview = new Set<WatchChannel<ui.OverviewUpdate>>();
   #peakItems = 0;
   #peakBytes = 0;
   #publications = 0;
@@ -78,7 +77,12 @@ export class Hub {
     return result;
   }
 
-  #publish<A>(channels: Set<AsyncChannel<A>>, update: A, bytes: number) {
+  #publish<A extends ui.ThreadUpdate | ui.OverviewUpdate>(
+    channels: Set<WatchChannel<A>>,
+    update: A,
+    bytes: number,
+    source?: ThreadSource,
+  ) {
     this.#attempts += channels.size;
     this.#lastRecipients = channels.size;
     this.#peakRecipients = Math.max(this.#peakRecipients, channels.size);
@@ -86,7 +90,7 @@ export class Hub {
     for (const channel of channels) {
       const closed = channel.closed;
 
-      if (!channel.push(update, bytes)) {
+      if (!channel.push(update, bytes, source)) {
         channels.delete(channel);
 
         if (!closed) this.#overflows++;
@@ -111,7 +115,7 @@ export class Hub {
   }
 
   subscribeThread(threadId: string) {
-    const channel = new AsyncChannel<ui.ThreadUpdate>(limits);
+    const channel = new WatchChannel<ui.ThreadUpdate>(this.#threadOverflow);
     const set = this.#threads.get(threadId) ?? new Set();
     set.add(channel);
     this.#threads.set(threadId, set);
@@ -131,7 +135,7 @@ export class Hub {
   }
 
   subscribeOverview() {
-    const channel = new AsyncChannel<ui.OverviewUpdate>({ ...limits, compact: compactOverview });
+    const channel = new WatchChannel<ui.OverviewUpdate>(this.#overviewOverflow, compactOverview);
     this.#overview.add(channel);
 
     return {
@@ -143,8 +147,8 @@ export class Hub {
     };
   }
 
-  publishThread(threadId: string, update: ui.ThreadUpdate): void {
-    if (this.defer?.(() => this.publishThread(threadId, update))) return;
+  publishThread(threadId: string, update: ui.ThreadUpdate, source?: ThreadSource): void {
+    if (this.defer?.(() => this.publishThread(threadId, update, source))) return;
     this.#publications++;
 
     for (const notify of this.#threadObservers.get(threadId) ?? []) notify(update);
@@ -153,18 +157,18 @@ export class Hub {
     if (!channels?.size) return;
     const bytes = threadUpdateBytes(update).length;
 
-    this.#publish(channels, update, bytes);
+    this.#publish(channels, update, bytes, source);
 
     if (!channels.size) this.#threads.delete(threadId);
   }
 
-  publishOverview(update: ui.OverviewUpdate): void {
-    if (this.defer?.(() => this.publishOverview(update))) return;
+  publishOverview(update: ui.OverviewUpdate, source?: ThreadSource): void {
+    if (this.defer?.(() => this.publishOverview(update, source))) return;
     this.#publications++;
 
     if (!this.#overview.size) return;
     const bytes = toBinary(ui.OverviewUpdateSchema, update).length;
 
-    this.#publish(this.#overview, update, bytes);
+    this.#publish(this.#overview, update, bytes, source);
   }
 }

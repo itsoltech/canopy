@@ -33,7 +33,12 @@ export class GitHubAccess {
     readonly http: GitHubHttp,
     readonly owner: string,
     readonly pat: (row: AccountRow) => Promise<string>,
+    readonly revoked?: (account: string) => Promise<void>,
   ) {}
+
+  async revoke(row: AccountRow) {
+    if (await this.run((s) => s.clearRevision(row))) await this.revoked?.(row.id);
+  }
 
   rotated(id: string, before: string, after: string) {
     const revision = this.#rotations.get(id);
@@ -76,7 +81,7 @@ export class GitHubAccess {
       if (row.refresh_lease) {
         // SAFETY: the database enforces refresh_lease and refresh_lease_until as an inseparable pair.
         if (Number(new Date(row.refresh_lease_until!)) <= now) {
-          await this.run((s) => s.clearRevision(row));
+          await this.revoke(row);
           throw reconnect();
         }
 
@@ -88,7 +93,7 @@ export class GitHubAccess {
         return { row, token: tokens.accessToken, secrets: [tokens.refreshToken] };
 
       if (tokens.refreshExpiresAt <= now) {
-        await this.run((s) => s.clearRevision(row));
+        await this.revoke(row);
         throw reconnect();
       }
 
@@ -114,7 +119,7 @@ export class GitHubAccess {
         return { row: saved, token: pair.accessToken, secrets: [pair.refreshToken] };
       } catch {
         // A timeout can mean GitHub rotated the pair. Never reuse the previous refresh token.
-        await this.run((s) => s.clearRevision(row));
+        await this.revoke(row);
         throw reconnect();
       }
     }
@@ -137,7 +142,7 @@ export class GitHubAccess {
     }
 
     if (access.row.auth_kind === "pat") {
-      await this.run((s) => s.clearRevision(access.row));
+      await this.revoke(access.row);
       throw reconnect();
     }
 
@@ -150,7 +155,7 @@ export class GitHubAccess {
       return { value, row: access.row };
     } catch (cause) {
       if (cause instanceof GitHubHttpFailure && cause.status === 401) {
-        await this.run((s) => s.clearRevision(access.row));
+        await this.revoke(access.row);
         throw reconnect();
       }
 

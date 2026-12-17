@@ -37,7 +37,7 @@ export class GitHubCatalogue {
   constructor(
     readonly access: GitHubAccess,
     readonly client: GitHubClient,
-    readonly changed: () => Promise<void> = async () => {},
+    readonly changed: (account: string) => Promise<void> = async () => {},
   ) {}
   async stop() {
     this.#stopped = true;
@@ -176,7 +176,7 @@ export class GitHubCatalogue {
 
     if (saved.changed) {
       this.client.memory.clear(`${this.access.owner}:${id}:`);
-      await this.changed();
+      await this.changed(id);
     }
   }
   async #read(id: string, path: string, signal: AbortSignal) {

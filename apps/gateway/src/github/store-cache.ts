@@ -5,7 +5,7 @@ import { databaseNow, isSqlite, rowLock, secondsFromNow } from "../store/storage
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { AccountRow } from "./records.ts";
-import { pruneGitHubCache } from "./prune-cache.ts";
+import { cachePayloadBytes, pruneGitHubCache } from "./prune-cache.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 export interface CacheRow {
@@ -108,9 +108,9 @@ export function githubCache(sql: SqlClient.SqlClient) {
             if (!current.length) return [];
           }
 
-          yield* checkCacheSize(sql, row, key, payload);
+          const serialized = yield* serializeCachePayload(sql, row, key, payload);
 
-          return yield* sql`UPDATE github_pr_cache AS c SET payload=${JSON.stringify(payload)},etag=${etag},verified_at=${new Date(now)},
+          return yield* sql`UPDATE github_pr_cache AS c SET payload=${serialized},etag=${etag},verified_at=${new Date(now)},
         expires_at=${new Date(now + ttl)},generation=generation+1,lease_id=NULL,lease_until=NULL
         WHERE c.owner_user_id=${row.owner_user_id} AND c.account_id=${row.id}
         AND c.access_revision=CAST(${row.revision} AS BIGINT) AND c.cache_key=${key} AND c.lease_id=${lease}
@@ -183,28 +183,30 @@ export function githubCache(sql: SqlClient.SqlClient) {
   };
 }
 
-function checkCacheSize(sql: SqlClient.SqlClient, row: AccountRow, key: string, payload: Schema.JsonObject) {
+function serializeCachePayload(sql: SqlClient.SqlClient, row: AccountRow, key: string, value: Schema.JsonObject) {
   return Effect.gen(function* () {
+    const storedBytes = cachePayloadBytes(sql);
+
     const size = (yield* sql<{
       bytes: string;
       logs: string;
-    }>`SELECT CAST(coalesce(sum(octet_length(CAST(payload AS TEXT))),0) AS TEXT) AS bytes,
-        CAST(coalesce(sum(CASE WHEN cache_key LIKE 'logs:%' THEN octet_length(CAST(payload AS TEXT)) ELSE 0 END),0) AS TEXT) AS logs
+    }>`SELECT CAST(coalesce(sum(${storedBytes}),0) AS TEXT) AS bytes,
+        CAST(coalesce(sum(CASE WHEN cache_key LIKE 'logs:%' THEN ${storedBytes} ELSE 0 END),0) AS TEXT) AS logs
         FROM github_pr_cache WHERE owner_user_id=${row.owner_user_id}
         AND (account_id,access_revision,cache_key)<>(${row.id},CAST(${row.revision} AS BIGINT),${key})`)[0]!;
 
-    const [payloadSize] = yield* sql<{ bytes: number }>`SELECT ${
-      isSqlite(sql)
-        ? sql`octet_length(${JSON.stringify(payload)})`
-        : sql`octet_length(${JSON.stringify(payload)}::jsonb::text)`
-    } AS bytes`;
+    const payload = JSON.stringify(value);
 
-    const bytes = payloadSize!.bytes;
+    const bytes = isSqlite(sql)
+      ? Buffer.byteLength(payload)
+      : (yield* sql<{ bytes: number }>`SELECT octet_length(${payload}::jsonb::text) AS bytes`)[0]!.bytes;
 
     if (Number(size.bytes) + bytes > 104857600 || (key.startsWith("logs:") && Number(size.logs) + bytes > 16777216))
       return yield* Effect.fail(
         new ConnectError("GitHub cache is full. Retry after older summaries expire.", Code.ResourceExhausted),
       );
+
+    return payload;
   });
 }
 
@@ -254,7 +256,9 @@ function invalidateRepository(
 
       const threads = yield* sql<{ id: string }>`SELECT DISTINCT l.thread_id AS id FROM thread_pull_requests l
         JOIN github_pull_requests p ON p.owner_user_id=l.owner_user_id AND p.id=l.pull_request_id
-        WHERE l.owner_user_id=${owner} AND p.repository_id=${repositoryId} AND l.unlinked_at IS NULL ORDER BY id`;
+        JOIN threads t ON t.owner_user_id=l.owner_user_id AND t.id=l.thread_id
+        WHERE l.owner_user_id=${owner} AND p.repository_id=${repositoryId} AND l.unlinked_at IS NULL
+          AND t.deleted_at IS NULL ORDER BY l.thread_id`;
 
       const { lockedProject } = projectionStore(sql);
       const changed: string[] = [];

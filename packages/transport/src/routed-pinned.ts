@@ -219,7 +219,7 @@ export function routedPinnedTransport(initial: PinnedRoutes, token?: string, int
 }
 
 /** Observe the pending Connect read directly. Preserve return/throw so cancellation can drain the same iterator. */
-function observeReads<T>(messages: AsyncIterable<T>, failed: (cause: unknown) => void): AsyncIterable<T> {
+export function observeReads<T>(messages: AsyncIterable<T>, failed: (cause: unknown) => void): AsyncIterable<T> {
   return {
     [Symbol.asyncIterator]() {
       const iterator = messages[Symbol.asyncIterator]();

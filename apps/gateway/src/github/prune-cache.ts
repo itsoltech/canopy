@@ -1,15 +1,21 @@
-import { rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
+import { isSqlite, rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { Effect, Metric } from "effect";
 import { githubMetrics } from "./metrics.ts";
 import type { SqlClient } from "effect/sql";
 
+// SQLite stores JSON as TEXT. A cast forces a read of every overflow page just to measure a value.
+export const cachePayloadBytes = (sql: SqlClient.SqlClient) =>
+  isSqlite(sql) ? sql`octet_length(payload)` : sql`octet_length(CAST(payload AS TEXT))`;
+
 /** Bounded LRU maintenance. Identity/link/tombstone rows are never expired. */
 export const pruneGitHubCache = (sql: SqlClient.SqlClient, owner: string, reserve = 0) =>
   Effect.gen(function* () {
+    const size = cachePayloadBytes(sql);
+
     const deleted = yield* sql`WITH ranked AS (
       SELECT account_id,access_revision,cache_key,last_read_at,
-        sum(octet_length(CAST(payload AS TEXT))) OVER(ORDER BY last_read_at DESC,account_id,access_revision,cache_key) AS bytes,
-        sum(CASE WHEN cache_key LIKE 'logs:%' THEN octet_length(CAST(payload AS TEXT)) ELSE 0 END)
+        sum(${size}) OVER(ORDER BY last_read_at DESC,account_id,access_revision,cache_key) AS bytes,
+        sum(CASE WHEN cache_key LIKE 'logs:%' THEN ${size} ELSE 0 END)
           OVER(ORDER BY last_read_at DESC,account_id,access_revision,cache_key) AS log_bytes
       FROM github_pr_cache WHERE owner_user_id=${owner}
     ) DELETE FROM github_pr_cache WHERE (owner_user_id,account_id,access_revision,cache_key) IN (

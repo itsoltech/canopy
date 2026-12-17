@@ -1,5 +1,8 @@
 # Pomiar wydajności klientów
 
+Status (2026-12-17, kod źródłowy). BFF czeka na zwolnienie miejsca w buforze SSE
+podczas odtwarzania migawki i wyników odczytów. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-12, kod źródłowy). BFF odtwarza pamięć podręczną odczytów
 w tempie odbiorcy SSE i przerywa trwające RPC przy zamykaniu sesji.
 
@@ -463,6 +466,14 @@ odczytów mają niezależne limity 8 MiB. Bieżące zdarzenia czekają w ogranic
 kolejce. Zamknięcie sesji anuluje również odświeżenia i odczyty poza cache.
 Cofnięcie dostępu przerywa odczyty prywatne w danym zakresie. Odłączenie jednej
 karty pozostawia współdzielone RPC dostępne dla pozostałych kart.
+
+Próg kolejki SSE wynosi domyślnie 1 MiB zakodowanych danych. Pojedyncza ramka
+może przekroczyć próg. BFF czeka wtedy do 3 s na zwolnienie miejsca przez
+odbiorcę (`pull`). W tym czasie nie pobiera kolejnej ramki i pomija heartbeat.
+Po przekroczeniu czasu zamyka strumień i anuluje jego subskrypcję. Anulowanie
+żądania lub odczytu przerywa oczekiwanie od razu. Przy diagnozie powtórnych
+połączeń sprawdź w logach BFF `Event stream stalled` oraz [limity buforów
+overview](ui-api.md#współdzielone-odczyty).
 
 BFF współdzieli jeden `WatchOverview(includeSnapshot: true)` między oknami i kartami
 danego procesu oraz celu gatewaya. Materializuje overview, indeks wątków i ustawienia;

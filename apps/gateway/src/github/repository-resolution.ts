@@ -34,7 +34,7 @@ export type RepositoryResolution = "normal" | "cached" | "refresh";
 export async function resolveRepository(
   accounts: GitHubAccounts,
   name: string,
-  changed: (repo?: string) => Promise<void>,
+  changed: (repo: string) => Promise<void>,
   mode: RepositoryResolution,
 ) {
   const { run, owner } = accounts;

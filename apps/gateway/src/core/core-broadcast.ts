@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { GatewayStore, toUiTurn } from "../store/index.ts";
 import type { BotTurn, StoredCall } from "../bots/types.ts";
 import { coreState } from "./core-context.ts";
+import type { ThreadSource } from "./watch-channel.ts";
 import type { GatewayCore } from "./core.ts";
 import { corePublishDeliveries } from "./core-messages.ts";
 import { coreWorkers } from "./core-providers.ts";
@@ -14,21 +15,29 @@ import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { coreBroadcastGoal } from "./core-goals.ts";
 import { publishWorkerThreadLifecycle } from "./worker-thread-lifecycle.ts";
 
-export async function coreBroadcastThread(hostContext: GatewayCore, threadId: string): Promise<void> {
+export async function coreBroadcastThread(
+  hostContext: GatewayCore,
+  threadId: string,
+  source?: ThreadSource,
+): Promise<void> {
   const row = await coreRun(hostContext, (s) => s.thread(threadId, true, true));
   publishWorkerThreadLifecycle(hostContext, row);
 
   if ((row.archived_at || row.deleted_at) && row.goal_status === "paused")
     await coreBroadcastGoal(hostContext, threadId);
-  corePublishThreadHeader(hostContext, coreUiThread(hostContext, row));
+  corePublishThreadHeader(hostContext, coreUiThread(hostContext, row), source);
 }
 
-export function corePublishThreadHeader(hostContext: GatewayCore, thread: ui.Thread): void {
+export function corePublishThreadHeader(hostContext: GatewayCore, thread: ui.Thread, source?: ThreadSource): void {
   hostContext.hub.publishThread(
     thread.id,
     create(ui.ThreadUpdateSchema, { change: { case: "thread", value: thread } }),
+    source,
   );
-  hostContext.hub.publishOverview(create(ui.OverviewUpdateSchema, { change: { case: "thread", value: thread } }));
+  hostContext.hub.publishOverview(
+    create(ui.OverviewUpdateSchema, { change: { case: "thread", value: thread } }),
+    source,
+  );
 }
 
 export async function coreBroadcastTurn(
@@ -118,15 +127,21 @@ export function coreBackgroundFailure(core: GatewayCore, operation: string) {
 }
 
 export interface CoreBroadcastMethods {
-  threadsChanged(ids: readonly string[]): Promise<void>;
+  threadsChanged(ids: readonly string[], source?: ThreadSource): Promise<void>;
   botAction<A>(turn: BotTurn, call: StoredCall, perform: () => Promise<A>): Promise<A>;
 }
 
 export const coreBroadcastMethods: CoreBroadcastMethods = {
-  /** Threads changed outside the core's own actions (a move to or from a linked computer). */
-  async threadsChanged(this: GatewayCore, ids: readonly string[]): Promise<void> {
+  /** Threads changed outside the core's own actions (GitHub, imports, maintenance or moves). */
+  async threadsChanged(
+    this: GatewayCore,
+    ids: readonly string[],
+    source: ThreadSource = "threadsChanged",
+  ): Promise<void> {
     for (const id of ids)
-      await coreBroadcastThread(this, id).catch(coreBackgroundFailure(this, "Could not broadcast a changed thread"));
+      await coreBroadcastThread(this, id, source).catch(
+        coreBackgroundFailure(this, "Could not broadcast a changed thread"),
+      );
   },
 
   /** Reuse UI validation/mutations inside the bot's fenced, idempotent SQL action. */

@@ -2,13 +2,35 @@ import { describe, expect, test } from "bun:test";
 import type { Http2Session } from "node:http2";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { createClient } from "@connectrpc/connect";
+import { setBffTarget } from "@canopy/domain/bff-target";
+import { Code, ConnectError, createClient, type ServiceImpl } from "@connectrpc/connect";
+import { createAsyncIterable } from "@connectrpc/connect/protocol";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { startGrpcServer, routedPinnedTransport } from "@canopy/transport";
 import { generateIdentity } from "@canopy/transport/computer-identity";
 import { openListener } from "../../apps/gateway/src/network/listener.ts";
 import { desktopGateway, type GatewayCompatibility } from "../../apps/web/src/lib/server/desktop-gateway.ts";
 import { failure } from "./support/gateway.ts";
+
+const codeOf = (call: Promise<unknown>) =>
+  call.then(
+    () => undefined,
+    (cause: unknown) => ConnectError.from(cause).code,
+  );
+
+async function remoteDesktop(handlers: Partial<ServiceImpl<typeof ui.GatewayService>>, now = Date.now) {
+  const identity = await generateIdentity();
+
+  const server = await startGrpcServer({
+    tls: { cert: identity.certificate, key: identity.privateKey },
+    routes: (router) => router.service(ui.GatewayService, handlers),
+  });
+
+  const routes = JSON.stringify({ fingerprint: identity.fingerprint, addresses: [server.url] });
+  const bff = desktopGateway(routes, "test-desktop-token", now);
+
+  return { bff, api: createClient(ui.GatewayService, bff.transport), [Symbol.asyncDispose]: () => server.close(0) };
+}
 
 describe("bundled desktop BFF protocol negotiation over real TLS", () => {
   const methods = ui.GatewayService.methods.map((m) => m.name);
@@ -127,6 +149,242 @@ describe("bundled desktop BFF protocol negotiation over real TLS", () => {
       } finally {
         await server.close(0);
       }
+    }
+  });
+
+  const ready = { minProtocol: 1, maxProtocol: 1, methods };
+
+  test("one timed-out handshake shares its retry across calls and a subscription, without replaying the mutation", async () => {
+    const retry = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const mutations: string[] = [];
+    let probes = 0;
+    let streams = 0;
+
+    await using desktop = await remoteDesktop({
+      async getClientCapabilities(_request, context) {
+        if (context.requestHeader.get("authorization") !== "Bearer test-desktop-token")
+          throw new ConnectError("Missing credential", Code.Unauthenticated);
+
+        probes++;
+
+        if (probes === 1) throw new ConnectError("Busy", Code.DeadlineExceeded);
+
+        retry.resolve();
+        await release.promise;
+
+        return ready;
+      },
+      async *watchOverview() {
+        streams++;
+        yield {};
+      },
+      createProject(request) {
+        mutations.push(request.name);
+        throw new ConnectError("Lost response", Code.DeadlineExceeded);
+      },
+      getOverview: () => ({}),
+    });
+
+    const { api } = desktop;
+    const watch = api.watchOverview({}, { timeoutMs: 0 })[Symbol.asyncIterator]();
+    const first = watch.next();
+    const overview = api.getOverview({});
+
+    try {
+      await Promise.race([retry.promise, first, overview]);
+      const abort = new AbortController();
+      const canceled = api.createProject({ name: "Canceled" }, { signal: abort.signal });
+      abort.abort();
+      expect(await codeOf(canceled)).toBe(Code.Canceled);
+      expect(await codeOf(api.createProject({ name: "Expired" }, { timeoutMs: 30 }))).toBe(Code.DeadlineExceeded);
+
+      const mutation = api.createProject({ name: "Once" });
+      release.resolve();
+      expect(await codeOf(mutation)).toBe(Code.DeadlineExceeded);
+      await overview;
+      expect((await first).done).toBe(false);
+      expect((await watch.next()).done).toBe(true);
+      await api.getOverview({});
+      expect(probes).toBe(2);
+      expect(streams).toBe(1);
+      expect(mutations).toEqual(["Once"]);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([overview, first, watch.return?.()]);
+    }
+  });
+
+  test("a persistent timeout stops after one retry and recovers on demand after the cooldown", async () => {
+    let now = 0;
+    let probes = 0;
+    let calls = 0;
+    let offline = false;
+
+    await using desktop = await remoteDesktop(
+      {
+        getClientCapabilities() {
+          probes++;
+
+          if (offline) throw new ConnectError("Busy", Code.DeadlineExceeded);
+
+          return ready;
+        },
+        getOverview() {
+          calls++;
+
+          return {};
+        },
+      },
+      () => now,
+    );
+
+    expect((await desktop.bff.compatibility()).state).toBe("ready");
+    now += 60_000;
+    offline = true;
+    expect(await codeOf(desktop.api.getOverview({}))).toBe(Code.DeadlineExceeded);
+    offline = false;
+    now += 999;
+    expect(await codeOf(desktop.api.getOverview({}))).toBe(Code.DeadlineExceeded);
+    expect(probes).toBe(3);
+    expect(calls).toBe(0);
+    now++;
+    await desktop.api.getOverview({});
+    expect(calls).toBe(1);
+    expect(probes).toBe(4);
+  });
+
+  test("a pre-sleep reply cannot authorize a call after revocation during sleep", async () => {
+    let now = 0;
+    let probes = 0;
+    let calls = 0;
+
+    await using desktop = await remoteDesktop(
+      {
+        getClientCapabilities() {
+          probes++;
+
+          if (probes > 1) throw new ConnectError("Revoked", Code.Unauthenticated);
+          now += 120_000;
+
+          return ready;
+        },
+        getOverview() {
+          calls++;
+
+          return {};
+        },
+      },
+      () => now,
+    );
+
+    expect(await codeOf(desktop.api.getOverview({}))).toBe(Code.Unauthenticated);
+    expect((await desktop.bff.compatibility()).state).toBe("pairing");
+    expect(probes).toBe(2);
+    expect(calls).toBe(0);
+  });
+
+  test("mid-stream restart invalidates the handshake and the new protocol gates the next call", async () => {
+    let probes = 0;
+    let calls = 0;
+
+    await using desktop = await remoteDesktop({
+      getClientCapabilities() {
+        probes++;
+
+        return probes === 1 ? ready : { minProtocol: 2, maxProtocol: 2, methods };
+      },
+      async *watchOverview() {
+        yield {};
+        throw new ConnectError("Restart", Code.Unavailable);
+      },
+      getOverview() {
+        calls++;
+
+        return {};
+      },
+    });
+
+    const watch = desktop.api.watchOverview({})[Symbol.asyncIterator]();
+    expect((await watch.next()).done).toBe(false);
+    expect(await codeOf(watch.next())).toBe(Code.Unavailable);
+    expect(await codeOf(desktop.api.getOverview({}))).toBe(Code.FailedPrecondition);
+    expect(probes).toBe(2);
+    expect(calls).toBe(0);
+  });
+
+  test("return and throw reach the gateway while the next subscription read is pending", async () => {
+    await using desktop = await remoteDesktop({
+      getClientCapabilities: () => ready,
+      async *watchOverview(_request, context) {
+        const stopped = Promise.withResolvers<void>();
+        context.signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+        yield {};
+        await stopped.promise;
+      },
+    });
+
+    for (const action of ["return", "throw"]) {
+      // A client generator would serialize next and return. Exercise the BFF transport directly.
+      const safety = AbortSignal.timeout(1500);
+
+      const response = await desktop.bff.transport.stream(
+        ui.GatewayService.method.watchOverview,
+        safety,
+        0,
+        undefined,
+        createAsyncIterable([{}]),
+      );
+
+      const iterator = response.message[Symbol.asyncIterator]();
+      expect((await iterator.next()).done).toBe(false);
+      const pending = codeOf(iterator.next());
+
+      try {
+        if (action === "return") expect((await iterator.return?.())?.done).toBe(true);
+        else {
+          const reason = new ConnectError("Stop watching", Code.Aborted);
+
+          if (!iterator.throw) throw new Error("Missing stream throw");
+          expect(await codeOf(iterator.throw(reason))).toBe(Code.Aborted);
+        }
+      } finally {
+        await pending;
+      }
+
+      expect(safety.aborted).toBe(false);
+    }
+  });
+
+  test("switching targets while negotiating prevents a retry and dispatch to the previous gateway", async () => {
+    const previous = globalThis.canopyBffTarget;
+    let probes = 0;
+    let calls = 0;
+
+    await using desktop = await remoteDesktop({
+      getClientCapabilities() {
+        probes++;
+
+        if (probes === 1) {
+          setBffTarget({ mode: "offline" });
+          throw new ConnectError("Busy", Code.DeadlineExceeded);
+        }
+
+        return ready;
+      },
+      createProject() {
+        calls++;
+
+        return {};
+      },
+    });
+
+    try {
+      expect(await codeOf(desktop.api.createProject({ name: "Old target" }))).toBe(Code.Aborted);
+      expect(probes).toBe(1);
+      expect(calls).toBe(0);
+    } finally {
+      globalThis.canopyBffTarget = previous;
     }
   });
 

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { startGrpcServer } from "@canopy/transport";
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { github, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { onBffTargetChange, setBffTarget } from "@canopy/domain/bff-target";
@@ -10,6 +10,7 @@ import { QueryCacheDisposed } from "@canopy/domain/shared-query";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { BffSession, type BffEvent } from "../../apps/web/src/lib/server/bff-state.ts";
+import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { threadPullRequestsKey } from "../../apps/web/src/lib/shared/bff-reads.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -81,7 +82,7 @@ test("thread navigation uses GetThread during overview recovery and the shared s
   }
 });
 
-test("a large sidebar snapshot replays cached PRs on demand and skips revoked private content", async () => {
+function sidebarSession(imageBytes: number) {
   const stopped = Promise.withResolvers<void>();
 
   const transport = createRouterTransport((router) =>
@@ -91,7 +92,7 @@ test("a large sidebar snapshot replays cached PRs on demand and skips revoked pr
         yield create(ui.OverviewUpdateSchema, {
           change: {
             case: "mobileSnapshot",
-            value: { overview: { projects: [{ id: "project", imageBase64: "A".repeat(1024 * 1024) }] }, settings: {} },
+            value: { overview: { projects: [{ id: "project", imageBase64: "A".repeat(imageBytes) }] }, settings: {} },
           },
         });
         await stopped.promise;
@@ -100,6 +101,12 @@ test("a large sidebar snapshot replays cached PRs on demand and skips revoked pr
   );
 
   const session = new BffSession(createClient(ui.GatewayService, transport));
+
+  return { session, stopped };
+}
+
+test("a large sidebar snapshot replays cached PRs on demand and skips revoked private content", async () => {
+  const { session, stopped } = sidebarSession(1024 * 1024);
   const stream = session.subscribe([], "", AbortSignal.timeout(5000));
 
   try {
@@ -124,6 +131,109 @@ test("a large sidebar snapshot replays cached PRs on demand and skips revoked pr
   } finally {
     stopped.resolve();
     await stream.return(undefined);
+    session.close();
+  }
+});
+
+test("overview SSE pauses a cached replay until the reader drains the snapshot, then delivers live events", async () => {
+  const { session, stopped } = sidebarSession(512 * 1024);
+  const abort = new AbortController();
+  const filled = Promise.withResolvers<void>();
+  const schema = github.ThreadPullRequestsResponseSchema;
+  const keys = Array.from({ length: 6 }, (_, index) => threadPullRequestsKey(String(index), 0));
+  const encoded: string[] = [];
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+  try {
+    await session.overview.overview();
+
+    for (const key of keys)
+      await session.reads.read(key, schema, async () => create(schema, { detail: "x".repeat(320 * 1024) }));
+
+    const response = sseResponse(
+      new Request("http://localhost/events", { signal: abort.signal }),
+      (signal) => session.subscribe([], "", signal),
+      (event) => {
+        if (event.kind === "subscription") return { id: event.id };
+
+        if (event.kind === "overview") return toJson(ui.OverviewUpdateSchema, event.update);
+        encoded.push(event.projection.key);
+
+        if (encoded.length === 2) setImmediate(filled.resolve);
+
+        return event.projection;
+      },
+      (event) => event.kind,
+    );
+
+    reader = response.body!.getReader();
+    await filled.promise;
+    expect(encoded).toEqual(keys.slice(0, 2));
+    const decoder = new TextDecoder();
+    const read = async () => decoder.decode((await reader!.read()).value);
+    expect(await read()).toContain("event: ready");
+    expect(await read()).toContain("event: subscription");
+    expect(await read()).toContain("event: overview");
+
+    for (const key of keys) expect(await read()).toContain(key);
+
+    const live = threadPullRequestsKey("live", 0);
+    await session.reads.read(live, schema, async () => create(schema, { detail: "after replay" }));
+    expect(await read()).toContain(live);
+  } finally {
+    abort.abort();
+    await reader?.cancel();
+    stopped.resolve();
+    session.close();
+  }
+});
+
+test.each(["timeout", "request", "reader"])("blocked SSE releases its subscription on %s", async (stop) => {
+  const { session, stopped } = sidebarSession(1024);
+  const abort = new AbortController();
+  const blocked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  let lease = "";
+
+  const response = sseResponse(
+    new Request("http://localhost/events", { signal: abort.signal }),
+    async function* (signal) {
+      try {
+        yield* session.subscribe([], "", signal);
+      } finally {
+        released.resolve();
+      }
+    },
+    (event) => {
+      if (event.kind === "subscription") lease = event.id;
+
+      if (event.kind !== "overview") return null;
+      blocked.resolve();
+
+      return toJson(ui.OverviewUpdateSchema, event.update);
+    },
+    undefined,
+    128,
+    // The fallback timeout must never release the lease on behalf of a broken cancellation path.
+    stop === "timeout" ? 20 : 60_000,
+  );
+
+  const reader = response.body!.getReader();
+
+  try {
+    await blocked.promise;
+    expect(session.select(lease, [], "")).toBe(true);
+
+    if (stop === "request") abort.abort();
+    else if (stop === "reader") await reader.cancel();
+    else await expect(reader.closed).rejects.toThrow("Event stream fell behind");
+
+    await released.promise;
+    expect(session.select(lease, [], "")).toBe(false);
+  } finally {
+    abort.abort();
+    await reader.cancel().catch(() => {});
+    stopped.resolve();
     session.close();
   }
 });

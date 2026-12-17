@@ -229,7 +229,7 @@ export function createCoreBackgroundTasks(core: GatewayCore, options: GatewayCor
 
 export function coreGitHubHost(core: GatewayCore): GitHubHost {
   return {
-    publishThreads: (ids) => core.threadsChanged(ids),
+    publishThreads: (ids) => core.threadsChanged(ids, "github"),
     archiveMergedThread: (id) => coreArchiveThread(core, id, true, "merge"),
     reportDetectionFailure: coreBackgroundFailure(core, "GitHub pull request detection failed"),
     scheduleDetectionRepair: (id) => threadRepairs(core).schedule(id, { ...emptyRepairPlan(), detect: true }),

@@ -18,7 +18,7 @@ export {
   type TlsMaterial,
 } from "./server.ts";
 
-export { routedPinnedTransport, pinnedOrigins, type PinnedRoutes } from "./routed-pinned.ts";
+export { routedPinnedTransport, pinnedOrigins, observeReads, type PinnedRoutes } from "./routed-pinned.ts";
 
 export { WorkerLinkChannel } from "./worker-link-channel.ts";
 

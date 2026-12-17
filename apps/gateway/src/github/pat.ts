@@ -15,6 +15,7 @@ export class GitHubPat {
   constructor(
     runtime: GitHubRuntime,
     readonly owner: string,
+    readonly invalidated: (account: string) => Promise<void>,
   ) {
     this.run = async (effect) => {
       const result = await runDatabase(runtime, Effect.exit(effect.pipe(queryFamily("github.accounts"), queryRpc)));
@@ -24,19 +25,24 @@ export class GitHubPat {
       return result.value;
     };
   }
-  invalidate() {
+  async invalidate() {
     const owner = this.owner;
 
-    return this.run(
+    const rows = await this.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE github_accounts AS a SET status='needs_reconnect',revision=a.revision+1,updated_at=${databaseNow(sql)}
+
+        return yield* sql<{
+          id: string;
+        }>`UPDATE github_accounts AS a SET status='needs_reconnect',revision=a.revision+1,updated_at=${databaseNow(sql)}
         WHERE a.owner_user_id=${owner} AND a.auth_kind='pat' AND a.status='connected' AND NOT EXISTS
         (SELECT 1 FROM connector_accounts c WHERE c.owner_user_id=a.owner_user_id AND c.id=a.connector_account_id
         AND c.revision=a.connector_revision AND c.status='connected' AND c.connector_type='github'
-        AND c.auth_kind='headers' AND c.url='https://api.githubcopilot.com/mcp/')`;
+        AND c.auth_kind='headers' AND c.url='https://api.githubcopilot.com/mcp/') RETURNING id`;
       }),
     );
+
+    for (const row of rows) await this.invalidated(row.id);
   }
   candidates() {
     const owner = this.owner;

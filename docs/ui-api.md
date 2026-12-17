@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-17, kod źródłowy). [Współdzielone odczyty](#współdzielone-odczyty)
+obsługują duże migawki połączonych komputerów również przed pierwszą migawką
+lokalną. BFF wstrzymuje odtwarzanie danych po zapełnieniu bufora SSE.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Web, Desktop i aplikacja mobilna pobierają na żądanie [historię przebiegów rutyny](#historia-przebiegów-rutyny) przez `ListBotRoutineRuns` i [listę wątków zleconych przez bota](#wątki-zlecone-przez-bota) przez `ListBotDelegatedThreads`. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). W [rozmowie z botem](bots.md#wspólna-rozmowa-i-adres-odpowiedzi) gateway uzupełnia `BotMessage.messenger_label` o dostępne nazwy nadawcy i kanału. Dostępność zależy od [wydania](release.md).
@@ -4312,6 +4317,15 @@ potem zmiany; reconnect BFF odbudowuje model ze świeżego snapshotu. Odczyt got
 wątku po id i wpisu cache to O(1); listowanie, klonowanie i kodowanie odpowiedzi
 kosztuje O(rozmiar odpowiedzi). Zimny odczyt czeka na dane. Archiwum, starsza historia,
 pliki i bloby pozostają stronicowane lub pobierane na żądanie.
+
+BFF przyjmuje do 8 MiB protobuf na `mobileSnapshot` i `computerSnapshot`,
+a na pojedynczą zmianę do 1 MiB. Przed pierwszym `mobileSnapshot` buforuje
+do 64 zdarzeń o łącznym rozmiarze do 8 MiB, w tym do 1 MiB zmian poza migawkami.
+Stosuje je po migawce lokalnej w kolejności odbioru. Gateway dla starszych klientów
+powtarza po `computerSnapshot` wpisy workerów, projektów i wątków. BFF pomija
+identyczne wpisy w tej kolejności do pierwszej różnicy. Kolejka każdego odbiorcy
+w BFF mieści do 128 zdarzeń i 8 MiB. Po jej przepełnieniu ten odbiorca wznawia
+strumień od świeżej migawki.
 
 Gdy następna ramka przekroczyłaby limit kolejki odbiorcy overview (256 ramek lub 8 MiB), gateway próbuje
 zwolnić miejsce wśród oczekujących podsumowań lokalnych wątków. Może pominąć

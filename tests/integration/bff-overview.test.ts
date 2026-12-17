@@ -213,6 +213,81 @@ test("materializes and replays an overview snapshot with many project thumbnails
   }
 });
 
+test("large linked snapshots before and after the baseline preserve real changes and skip legacy copies", async () => {
+  const nodeId = "b".repeat(64);
+  const imageBase64 = "A".repeat(18 * 1024);
+  const worker = create(ui.WorkerSchema, { id: qualifyId("worker", nodeId), nodeId });
+  const thread = create(ui.ThreadSchema, { id: qualifyId("thread", nodeId), nodeId, title: "Initial" });
+
+  const projects = Array.from({ length: 70 }, (_, index) =>
+    create(ui.ProjectSchema, { id: qualifyId("project-" + index, nodeId), nodeId, imageBase64 }),
+  );
+
+  const linked = create(ui.OverviewUpdateSchema, {
+    change: {
+      case: "computerSnapshot",
+      value: { nodeId, overview: { workers: [worker], projects }, threads: [thread] },
+    },
+  });
+
+  const local = create(ui.OverviewUpdateSchema, {
+    change: { case: "mobileSnapshot", value: { overview: { projects: [{ id: "local" }] }, settings: {} } },
+  });
+
+  const changed = create(ui.OverviewUpdateSchema, {
+    change: { case: "thread", value: { ...thread, title: "Changed" } },
+  });
+
+  const stopped = Promise.withResolvers<void>();
+
+  const server = await startGrpcServer({
+    routes: (router) =>
+      router.service(ui.GatewayService, {
+        async *watchOverview(_request, context) {
+          context.signal.addEventListener("abort", () => stopped.resolve(), { once: true });
+          yield linked;
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } });
+
+          for (const value of projects) yield create(ui.OverviewUpdateSchema, { change: { case: "project", value } });
+
+          yield create(ui.OverviewUpdateSchema, { change: { case: "thread", value: thread } });
+          yield changed;
+          yield local;
+          yield linked;
+          // A real update in place of an expected copy, followed by a return to the original value.
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: { ...worker, online: true } } });
+          yield create(ui.OverviewUpdateSchema, { change: { case: "worker", value: worker } });
+          await stopped.promise;
+        },
+      }),
+  });
+
+  const bff = new BffOverview(createClient(ui.GatewayService, createGrpcTransport({ baseUrl: server.url })));
+  const abort = new AbortController();
+  const subscription = bff.subscribe([], abort.signal)[Symbol.asyncIterator]();
+
+  try {
+    expect((await subscription.next()).value?.change.case).toBe("mobileSnapshot");
+    expect((await subscription.next()).value?.change.case).toBe("computerSnapshot");
+    expect((await subscription.next()).value?.change).toMatchObject({ case: "thread", value: { title: "Changed" } });
+    expect((await subscription.next()).value?.change.case).toBe("computerSnapshot");
+
+    for (const online of [true, false])
+      expect((await subscription.next()).value?.change).toMatchObject({ case: "worker", value: { online } });
+
+    const overview = await bff.overview();
+    expect(overview.projects.map((project) => project.id)).toEqual(["local", ...projects.map((project) => project.id)]);
+    expect(overview.workers[0]?.online).toBe(false);
+    expect(bff.revision).toBe(0);
+  } finally {
+    abort.abort();
+    stopped.resolve();
+    await subscription.return?.();
+    bff.close();
+    await server.close();
+  }
+});
+
 test("BFF sidebar releases an archived family and replays previous agents after a cold restore", async () => {
   const gw = await startScriptedSqliteTestGateway();
   let bff = new BffOverview(gw.api);

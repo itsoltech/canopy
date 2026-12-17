@@ -48,11 +48,10 @@ const conflict = () => new ConnectError("Pull requests changed. Refresh, then re
 const missing = () => new ConnectError("Pull request or thread not found", Code.NotFound);
 
 export function githubPullRequests(sql: SqlClient.SqlClient) {
-  const { thread, project, linked, lockedProject } = projectionStore(sql);
+  const { thread, project, page, lockedProject } = projectionStore(sql);
 
   return {
     prThread: thread,
-    prLinkedThreads: linked,
     prNewestSummaryChanged: (owner: string, id: string) =>
       sql<{ id: string }>`
       SELECT t.id FROM threads t JOIN github_pr_projection_summaries s
@@ -93,7 +92,7 @@ export function githubPullRequests(sql: SqlClient.SqlClient) {
         WHERE owner_user_id=${row.owner_user_id} AND repository_id=${repo} AND summary_account_id<>${row.id}`;
           // The account can change while two accounts expose identical small summaries.
           yield* sql`UPDATE threads SET pull_request_revision=pull_request_revision+1
-            WHERE owner_user_id=${row.owner_user_id} AND id IN (
+            WHERE owner_user_id=${row.owner_user_id} AND deleted_at IS NULL AND id IN (
               SELECT l.thread_id FROM thread_pull_requests l JOIN github_pull_requests p
               ON p.owner_user_id=l.owner_user_id AND p.id=l.pull_request_id
               WHERE l.owner_user_id=${row.owner_user_id} AND p.repository_id=${repo} AND l.unlinked_at IS NULL)`;
@@ -147,12 +146,7 @@ export function githubPullRequests(sql: SqlClient.SqlClient) {
           yield* project(owner, id);
         }),
       ),
-    prThreads: (owner: string, repo?: string) =>
-      sql<{
-        id: string;
-      }>`SELECT DISTINCT l.thread_id AS id FROM thread_pull_requests l
-      JOIN github_pull_requests p ON p.owner_user_id=l.owner_user_id AND p.id=l.pull_request_id WHERE l.owner_user_id=${owner}
-      AND l.unlinked_at IS NULL AND (CAST(${repo ?? null} AS TEXT) IS NULL OR p.repository_id=${repo ?? null})`,
+    prThreads: page,
     ...githubPrList(sql),
     ...githubPrSummaries(sql),
   };
