@@ -324,7 +324,7 @@
 >
   {#if voice.session && (hideMessage || editing)}<VoiceBar session={voice.session} standalone class="mb-2" />{/if}
   {#if session && !session.done}
-    <QuestionForm {session} {disabled} {note} more={pending.length - 1} compact={folded} {tray} />
+    <QuestionForm {session} {disabled} {note} more={pending.length - 1} compact={folded} {tray} {onexpand} />
   {:else if top || status || showUsageWarning}
     {@render tray(undefined, false)}
   {/if}
@@ -400,8 +400,8 @@
 </div>
 
 {#snippet tray(question: Snippet | undefined, editor: boolean)}
-  <div class={["px-2 pt-px sm:px-3", (!answering || editor) && "-mb-4"]} data-feed-edge data-composer-tray>
-    <ComposerTop decision={Boolean(answering && !editor)}>
+  <div class={["px-2 pt-px sm:px-3", !answering && "-mb-4"]} data-feed-edge data-composer-tray>
+    <ComposerTop decision={Boolean(answering)} class={[answering && "t-question-tray", editor && "rounded-b-none"]}>
       {#if !answering}{@render top?.()}{/if}
       {@render status?.()}
       {#if showUsageWarning}

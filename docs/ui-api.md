@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [panel pytania](#pytania-nad-kompozytorem)
+zwija się i rozwija razem z polem odpowiedzi. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Habits](#refleksja) udostępnia
 przegląd zapisanych notatek z opcjonalnymi cytatami z wątków i zatwierdzanie propozycji zmian w webie,
 Desktopie i aplikacji mobilnej. Dostępność zależy od [wydania](release.md).
@@ -3496,14 +3499,25 @@ o jeden stopień mniejszego od nagłówka; wysokość wiersza i kontrolki pozost
 Ikona kolejki i zastępujący ją uchwyt mają 14 px, tak jak ikona w nagłówku;
 slot uchwytu zachowuje 16 px i dotychczasowy cel dotykowy.
 
-Panele nad composerem i menu zadań w tle używają wspólnego `ComposerDisclosureChevron`:
-zwinięty wskazuje w górę, rozwinięty w dół. Nagłówek ma 28 px na desktopie, wiersz kolejki
-32 px; na telefonie oba mają minimum 48 px. Obrys fokusu nagłówka mieści się wewnątrz rogu.
-`ComposerPanelBody` rozwija siatkę 0fr → 1fr, z przenikaniem i przesunięciem `distance.micro`:
-otwarcie `slow`, zamknięcie `medium`, `smoothOut`; ograniczenie ruchu wyłącza przejścia.
-Podczas tego rozwijania `footerMotion` aktualizuje rezerwę na każdej zmierzonej klatce bez
-drugiej animacji wysokości. Pozostałe zmiany naturalnej wysokości composera nadal zatwierdzają
-rezerwę raz i animują powłokę. Czytelnik historii zachowuje pozycję, a koniec śledzi wysokość panelu.
+Panele nad kompozytorem i menu zadań w tle używają wspólnego `ComposerDisclosureChevron`.
+Strzałka zmienia kierunek w pionie razem z panelem. Po zwinięciu wskazuje w górę, po
+rozwinięciu w dół. Nagłówek ma 28 px na desktopie, wiersz kolejki 32 px. Na telefonie
+oba mają minimum 48 px. Obrys fokusu nagłówka mieści się wewnątrz rogu.
+`ComposerPanelBody` rozwija wiersz siatki od 0fr do 1fr z przenikaniem treści.
+Otwarcie trwa `slow`, zamknięcie `medium`, oba używają `smoothOut`.
+Przy ograniczonym ruchu zmiana jest natychmiastowa.
+
+W wątku i w **Decisions** kliknięcie nagłówka zwija treść pytania i pole odpowiedzi.
+Przyciski edytora pozostają przy dolnej krawędzi. Zwinięte części są `inert`.
+Po rozwinięciu wracają zaznaczenia, szkic i pozycja na liście opcji.
+Podczas czytania historii wątku pytanie asynchroniczne podąża za przewijaniem
+w obie strony. Pytanie blokujące pozostaje otwarte, dopóki użytkownik sam go nie zwinie.
+
+Listy nad kompozytorem oznaczone `data-feed-overlay` rozwijają się nad historią.
+Pytanie i edytor w wariancie `inline` wliczają się do wysokości stopki.
+Przy ręcznym zwijaniu na końcu rozmowy `FooterReserve` dostosowuje rezerwę
+do zmierzonej wysokości. Podczas zwijania sterowanego przewijaniem rezerwa
+pozostaje stała, więc animacja nie przesuwa czytanej wiadomości.
 
 Podgląd wiersza kolejki pomija znaczniki załączników, a cytaty w tekście zastępuje krótką
 etykietą `citationTokenLabel`. Web i mobile używają wspólnego `domain/queue-preview.ts`.

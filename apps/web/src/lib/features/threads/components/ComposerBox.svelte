@@ -385,7 +385,7 @@
 <div class={["@container/composer relative grid grid-cols-1", className]}>
   {#if drafts}<div class="relative h-8" data-drafts-slot>{@render drafts()}</div>{/if}
   <div
-    data-feed-edge
+    data-feed-edge={!answer || undefined}
     class={[
       "group/composer relative isolate rounded-2xl [--composer-send-width:--spacing(9)] sm:[--composer-send-width:--spacing(8)]",
       disabled && (!stopMode || stopDisabled) && "*:opacity-70",

@@ -11,6 +11,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
+  import ComposerPanelBody from "../ComposerPanelBody.svelte";
   import ComposerBox from "../ComposerBox.svelte";
   import QuestionOption from "./QuestionOption.svelte";
   import type { QuestionSession } from "./question-session.svelte.ts";
@@ -25,6 +26,7 @@
     compact = false,
     tray,
     onreturned,
+    onexpand,
     disabled = false,
     note,
     class: className,
@@ -34,6 +36,7 @@
     compact?: boolean;
     tray?: Snippet<[Snippet, boolean]>;
     onreturned?: () => void;
+    onexpand?: (() => void) | undefined;
     disabled?: boolean;
     note?: string | undefined;
     class?: ClassValue;
@@ -42,12 +45,13 @@
   const expanded = $derived(!session.collapsed && !compact && !session.messaging);
   const question = $derived(session.question);
   const draft = $derived(session.draft);
-  const editor = $derived(expanded && !session.browserHandoff && !session.expired && !question.secret);
+  const hasEditor = $derived(!session.messaging && !session.browserHandoff && !session.expired && !question.secret);
   const multipleSteps = $derived(session.questions.length > 1);
   const choiceHint = $derived(question.kind === "multiple_choice" ? "Choose any" : "Choose one");
   const answerLabel = $derived(question.options.length ? "Or write your own answer" : "Your answer");
   const submitLabel = $derived(session.step + 1 < session.questions.length ? "Submit and continue" : "Submit answer");
   let form = $state<HTMLFormElement>();
+  let headerHeight = $state(0);
   let editorSize = $state.raw<readonly ResizeObserverSize[]>([]);
   const id = $props.id();
   let panel = $state<HTMLElement>();
@@ -90,14 +94,16 @@
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
 
-    if (!disabled && !session.busy && !session.expired) void session.submit();
+    if (expanded && !disabled && !session.busy && !session.expired) void session.submit();
   }
 
   $effect.pre(() => {
     void draft;
     untrack(() => {
       if (panel?.contains(document.activeElement) || form?.contains(document.activeElement)) {
-        void tick().then(() => prompt?.querySelector("legend")?.focus());
+        void tick().then(() => {
+          if (expanded) prompt?.querySelector("legend")?.focus();
+        });
       }
     });
   });
@@ -105,8 +111,7 @@
   function keyboard(event: KeyboardEvent) {
     if (
       session.browserHandoff ||
-      session.collapsed ||
-      session.messaging ||
+      !expanded ||
       session.busy ||
       session.expired ||
       disabled ||
@@ -141,121 +146,143 @@
 <svelte:window onkeydown={keyboard} />
 
 {#if tray}
-  {@render tray(details, editor)}
+  {@render tray(details, hasEditor && expanded)}
 {:else}
   {@render details()}
 {/if}
 
-{#if editor}
+{#if hasEditor}
   {#key draft}
-    {#if !disabled && !session.busy}
+    {#if expanded && !disabled && !session.busy}
       <CiteLayer root={viewport} threadId={draft.quoteKey} select={selectPrompt} />
     {/if}
-    <form
-      bind:this={form}
-      bind:borderBoxSize={editorSize}
-      class="relative min-w-0"
-      onsubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!disabled) void session.submit();
-      }}
+    <ComposerPanelBody
+      inline
+      id="{id}-editor"
+      open={expanded}
+      class="t-question-editor rounded-2xl [overflow-clip-margin:--spacing(1)] *:translate-none"
     >
-      <ComposerBox
-        answer
-        label={answerLabel}
-        placeholder={answerLabel}
-        bind:value={draft.text}
-        bind:mentions={draft.mentions}
-        draft={draft.files}
-        quoteKey={draft.quoteKey}
-        elementCount={draft.quotes.length}
-        allowEmpty={draft.labels.length > 0}
-        sendLabel={submitLabel}
-        sending={session.busy}
-        disabled={disabled || session.busy}
-        blockedReason={disabled ? note : undefined}
-      />
-    </form>
+      <form
+        bind:this={form}
+        bind:borderBoxSize={editorSize}
+        class="relative min-w-0"
+        onsubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (expanded && !disabled) void session.submit();
+        }}
+      >
+        <ComposerBox
+          answer
+          readonly={!expanded}
+          label={answerLabel}
+          placeholder={answerLabel}
+          bind:value={draft.text}
+          bind:mentions={draft.mentions}
+          draft={draft.files}
+          quoteKey={draft.quoteKey}
+          elementCount={draft.quotes.length}
+          allowEmpty={draft.labels.length > 0}
+          sendLabel={submitLabel}
+          sending={session.busy}
+          disabled={disabled || session.busy}
+          blockedReason={disabled ? note : undefined}
+        />
+      </form>
+    </ComposerPanelBody>
   {/key}
 {/if}
 
 {#snippet details()}
   <section
     bind:this={panel}
-    style:--answer-height={`${editorSize[0]?.blockSize ?? 0}px`}
+    style:--answer-height="{editorSize[0]?.blockSize ?? 0}px"
+    style:--header-height="{headerHeight}px"
     class={[
-      "flex min-w-0 flex-col",
-      editor ? "max-h-[clamp(12rem,calc(var(--window-safe-height)-var(--answer-height)-7rem),60dvh)]" : "max-h-[70dvh]",
+      "min-w-0",
+      hasEditor
+        ? "[--panel-limit:clamp(12rem,var(--window-safe-height)-var(--answer-height)-7rem,60dvh)]"
+        : "[--panel-limit:70dvh]",
       className,
     ]}
     aria-label="Questions from the agent"
   >
-    <ComposerPanelHeader
-      {expanded}
-      controls="{id}-body"
-      onclick={(wasExpanded) => {
-        session.collapsed = wasExpanded;
-        session.messaging = false;
-      }}
-    >
-      <span class="flex h-lh shrink-0 items-center">
-        <Icon name="question-mark-circle" size="sm" class="text-amber-600 dark:text-amber-400" />
-      </span>
-      <RequestHeader
-        expiresAt={session.interaction.expiresAt ? timestampDate(session.interaction.expiresAt) : undefined}
-        pending={!session.done && !session.expired && session.interaction.status === "pending"}
+    <div bind:clientHeight={headerHeight}>
+      <ComposerPanelHeader
+        {expanded}
+        class={[!expanded && "rounded-b-2xl"]}
+        controls={hasEditor ? `${id}-body ${id}-editor` : `${id}-body`}
+        onclick={(wasExpanded) => {
+          session.collapsed = wasExpanded;
+          session.messaging = false;
+          if (!wasExpanded && compact) onexpand?.();
+        }}
       >
-        <div class="flex min-w-0 items-center gap-2">
-          <span class="min-w-0 truncate font-medium text-zinc-950 dark:text-white"
-            >{session.browserHandoff ? "Browser control" : question.header || "Question"}</span
-          >
-          {#if !session.browserHandoff && question.options.length}<span
-              class="shrink-0 text-zinc-500 dark:text-zinc-400"
-              >{expanded
-                ? choiceHint
-                : `${question.options.length} ${question.options.length === 1 ? "option" : "options"}`}</span
-            >{/if}
-          {#if multipleSteps}<span
-              class="ml-auto shrink-0 text-zinc-500 tabular-nums dark:text-zinc-400"
-              aria-live="polite">{session.step + 1} of {session.questions.length}</span
-            >{/if}
-          {#if more}<span class="text-zinc-500 dark:text-zinc-400">+{more} pending</span>{/if}
+        <span class="flex h-lh shrink-0 items-center">
+          <Icon name="question-mark-circle" size="sm" class="text-amber-600 dark:text-amber-400" />
+        </span>
+        <RequestHeader
+          expiresAt={session.interaction.expiresAt ? timestampDate(session.interaction.expiresAt) : undefined}
+          pending={!session.done && !session.expired && session.interaction.status === "pending"}
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="min-w-0 truncate font-medium text-zinc-950 dark:text-white"
+              >{session.browserHandoff ? "Browser control" : question.header || "Question"}</span
+            >
+            {#if !session.browserHandoff && question.options.length}
+              <span class="h-lh shrink-0 overflow-clip mask-y-from-75% text-zinc-500 dark:text-zinc-400">
+                <span class="t-question-hint grid" data-open={expanded || undefined}>
+                  <span aria-hidden={!expanded}>{choiceHint}</span>
+                  <span aria-hidden={expanded}
+                    >{question.options.length} {question.options.length === 1 ? "option" : "options"}</span
+                  >
+                </span>
+              </span>
+            {/if}
+            {#if multipleSteps}<span
+                class="ml-auto shrink-0 text-zinc-500 tabular-nums dark:text-zinc-400"
+                aria-live="polite">{session.step + 1} of {session.questions.length}</span
+              >{/if}
+            {#if more}<span class="text-zinc-500 dark:text-zinc-400">+{more} pending</span>{/if}
+          </div>
+        </RequestHeader>
+      </ComposerPanelHeader>
+    </div>
+    <!-- Cap the content inside the fold so scrolling the thread never resizes the options viewport. -->
+    <ComposerPanelBody inline open={expanded} id="{id}-body">
+      {#if session.expired}
+        <p
+          role="status"
+          class="flex min-h-16 items-center p-3 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400"
+        >
+          Expired. The agent no longer needs an answer.
+        </p>
+      {:else if session.browserHandoff}
+        <div
+          class="max-h-[calc(var(--panel-limit)-var(--header-height))] overflow-y-auto overscroll-contain px-4 pt-1 pb-3"
+        >
+          {#key session.interaction.requestId}
+            <BrowserRequest
+              threadId={session.interaction.threadId}
+              requestId={session.interaction.requestId}
+              purpose={question.question}
+              {disabled}
+              busy={session.busy}
+              onreturned={() => {
+                session.done = true;
+                onreturned?.();
+              }}
+              ondismiss={() => void session.finish(false, true)}
+              onmessage={tray ? () => (session.messaging = true) : undefined}
+            />
+          {/key}
+          {#if session.error}<Alert tone="error" class="mt-2">{session.error}</Alert>{/if}
+          {#if disabled && note}<p class="mt-2 text-sm/5 text-muted">{note}</p>{/if}
         </div>
-      </RequestHeader>
-    </ComposerPanelHeader>
-    {#if session.expired && expanded}
-      <p
-        id="{id}-body"
-        role="status"
-        class="flex min-h-16 items-center p-3 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400"
-      >
-        Expired. The agent no longer needs an answer.
-      </p>
-    {:else if session.browserHandoff}
-      <div id="{id}-body" hidden={!expanded} class="min-h-0 overflow-y-auto overscroll-contain px-4 pt-1 pb-3">
-        {#key session.interaction.requestId}
-          <BrowserRequest
-            threadId={session.interaction.threadId}
-            requestId={session.interaction.requestId}
-            purpose={question.question}
-            {disabled}
-            busy={session.busy}
-            onreturned={() => {
-              session.done = true;
-              onreturned?.();
-            }}
-            ondismiss={() => void session.finish(false, true)}
-            onmessage={tray ? () => (session.messaging = true) : undefined}
-          />
-        {/key}
-        {#if session.error}<Alert tone="error" class="mt-2">{session.error}</Alert>{/if}
-        {#if disabled && note}<p class="mt-2 text-sm/5 text-muted">{note}</p>{/if}
-      </div>
-    {:else if expanded}
-      <div id="{id}-body" class="flex min-h-0 flex-col">
+      {:else}
         <DecisionContent
           bind:viewport
+          class="max-h-[calc(var(--panel-limit)-var(--header-height))]"
           label="Question details"
           moreLabel={question.options.length ? "More options below" : "More question details below"}
         >
@@ -366,7 +393,7 @@
             </div>
           {/snippet}
         </DecisionContent>
-      </div>
-    {/if}
+      {/if}
+    </ComposerPanelBody>
   </section>
 {/snippet}
