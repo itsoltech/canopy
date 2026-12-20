@@ -4,7 +4,6 @@ import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { useArrivals } from "../../ui/MotionViews";
 import { Redirect, router } from "expo-router";
 import { bots, type connectors, type ui } from "@canopy/contracts";
 import { botChatStep } from "@canopy/client-state/bot-chat-activity";
@@ -27,7 +26,7 @@ import { MessageSwipeScope } from "../../ui/MessageSwipe";
 import { ConnectionBanner } from "../navigation/ConnectionStatus";
 import { styles } from "../../ui/theme";
 import { ChatKeyboard } from "../composer/ChatKeyboard";
-import { useChatRows } from "./ChatTimeline";
+import { useChatRows } from "./useChatRows";
 import { BotQuestionDraftProvider } from "./BotQuestionWizard";
 import { OpenMessengerMessages } from "./MessengerMessage";
 import { BotDetailsPanel } from "./BotDetailsPanel";
@@ -46,8 +45,6 @@ import { RoutineAction } from "./ChatMessageActions";
 import { RoutineRequestSheet } from "./RoutineRequestSheet";
 
 export type BotConversationState = ReturnType<typeof useBotConversation>;
-
-const chatRowId = (row: BotTimelineRow) => row.id;
 
 function useBotChat(id: string) {
   const { session, client, online } = useSession();
@@ -173,12 +170,15 @@ function useBotConversation(id: string, rule: string) {
       conversation?.approvals.filter(
         (a) =>
           (threadsEnabled || !a.threadId) &&
-          (a.allowedByRule || a.status === "pending" || (a.status === "expired" && seen.has(a.id))),
+          (a.allowedByRule ||
+            (a.kind === "question" && a.status === "approved" && !!a.answer && !a.threadId) ||
+            a.status === "pending" ||
+            (a.status === "expired" && seen.has(a.id))),
       ) ?? [],
     [conversation?.approvals, threadsEnabled, seen],
   );
 
-  const rows = useChatRows(conversation, approvals, known);
+  const rows = useChatRows(conversation, approvals, known, composerState);
   const finishAccess = useFinishAccess();
 
   const findings = useFinishFindings(
@@ -201,9 +201,6 @@ function useBotConversation(id: string, rule: string) {
 
   const step = live ? currentActivity(conversation, waiting) : undefined;
   const mascotState = conversationMascotState(rows.last, id, busy, waiting, step?.state);
-
-  const rowIds = useMemo(() => rows.latestFirst.map(chatRowId), [rows.latestFirst]);
-  const arrival = useArrivals(rowIds, Boolean(conversation), { newestFirst: true });
 
   const composer = useFloatingComposer(following, hasDraft);
   const { expand } = composer;
@@ -265,7 +262,6 @@ function useBotConversation(id: string, rule: string) {
     activity,
     mascotState,
     rows,
-    arrival,
     composer,
     onViewableItemsChanged,
   };
@@ -289,11 +285,13 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
   const content = (
     <ChatScreenFrame
       blurContent={false}
+      privateChat
       header={
         <>
           <BotChatHeader
             bot={bot}
             state={state.mascotState}
+            compact={composer.compact}
             event={state.rows.messageEvent}
             alive={live && Boolean(conversation)}
             onDetails={() => setDetails(true)}
@@ -327,7 +325,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               bot={bot}
               live={live}
               online={chat.online}
-              lastSentId={conversation?.messages.findLast((message) => message.senderId === "user")?.id}
+              lastSentSeq={conversation?.messages.findLast((message) => message.senderId === "user")?.seq ?? 0n}
               hasConversation={Boolean(conversation)}
               running={conversation?.working ?? false}
               stopping={chat.stopping}

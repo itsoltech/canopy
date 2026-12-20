@@ -1,12 +1,14 @@
 import type { ui } from "@canopy/contracts";
-import type { ChatRow } from "@canopy/domain/bot-chat";
-import { formatLocalDateTime } from "#lib/shared/format.ts";
-import { timeLabel } from "./chat-timeline.ts";
+import type { ChatRow } from "./layout.ts";
 
 type Occurrence = { file: ui.Attachment; at: Date };
 
 /** Same name and different bytes establish distinct copies, not a version number or a preferred download. */
-export function attachmentLabels(rows: readonly ChatRow[]) {
+export function attachmentLabels(
+  rows: readonly ChatRow[],
+  timeLabel: (at: Date) => string,
+  formatLocalDateTime: (at: Date) => string,
+) {
   const groups = new Map<string, Occurrence[]>();
   const labels = new Map<ui.Attachment, string>();
 
@@ -32,7 +34,16 @@ export function attachmentLabels(rows: readonly ChatRow[]) {
 
     if (group.every(({ file }) => file.sha256 === first.file.sha256)) continue;
     const sameDay = group.every(({ at }) => at.toDateString() === first.at.toDateString());
-    const byTime = Map.groupBy(group, ({ at }) => (sameDay ? timeLabel(at) : formatLocalDateTime(at)));
+    const byTime = new Map<string, Occurrence[]>();
+    const stampFor = sameDay ? timeLabel : formatLocalDateTime;
+
+    for (const occurrence of group) {
+      const stamp = stampFor(occurrence.at);
+      const copies = byTime.get(stamp);
+
+      if (copies) copies.push(occurrence);
+      else byTime.set(stamp, [occurrence]);
+    }
 
     for (const [stamp, copies] of byTime) {
       // Only disambiguate different files that share the same displayed time.

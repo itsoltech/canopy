@@ -4,8 +4,11 @@ Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-starte
 grupuje wątki według bota, który je utworzył. Zakres narzędzi archiwizacji bota
 pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). W webie i Desktopie [czat bota](#7-ui-czatu)
-pokazuje samodzielny załącznik bez pustego dymka i grupuje powtarzające się godziny.
+Status (2026-12-20, kod źródłowy). W webie, Desktopie i aplikacji mobilnej
+[czat bota](#7-ui-czatu) pokazuje samodzielny załącznik bez pustego dymka.
+Web i Desktop grupują powtarzające się godziny.
+Potwierdzone [publikacje w komunikatorach](#wspólna-rozmowa-i-adres-odpowiedzi)
+mają wspólny nagłówek i osobną godzinę przy każdej wiadomości.
 Odpowiedź na zaparkowane pytanie pojawia się przy wznowieniu rozmowy
 i prowadzi do pytania. Podczas czytania historii nagłówek zajmuje mniej miejsca.
 Po wysłaniu wiadomość od razu pojawia się w rozmowie, a pole pisania jest puste.
@@ -1010,19 +1013,30 @@ Kolejka bota obsługuje tury po kolei także wtedy, gdy wiadomości nadejdą
 jednocześnie. Bot ma kontekst wcześniejszych wypowiedzi z tych miejsc. Uczestnik
 komunikatora widzi wiadomości wysłane do rozmowy, do której ma dostęp.
 
-W web, desktop i na telefonie wpis z komunikatora jest domyślnie zwinięty do jednego
-obramowanego wiersza: ikona komunikatora, autor (przy wysłanej odpowiedzi
-„Sent to Telegram”) i pierwszy wiersz treści, a bez tekstu liczba załączników
-lub linków. Kliknięcie lub dotknięcie rozwija wpis. Rozwinięty ma nagłówek np. „From Telegram”
-lub „Sent to Telegram”. Pod nim widać nadawcę, konto i kanał, np. „Ana Ruiz · Studio · #general”.
-W odpowiedzi widać konto i miejsce dostarczenia. Rozmowa prywatna ma oznaczenie
-„Direct message”. Karta pomija techniczny identyfikator wątku. Jeśli brakuje
-nazwy osoby lub kanału, pozostaje odpowiedni identyfikator.
-Załączniki są w tym samym obramowaniu co treść. Wyszukiwanie
-w przeglądarce rozwija pasujący wpis, a stan rozwinięcia przetrwa przewinięcie
-osi.
-Treść przychodząca i wychodząca używa tej samej typografii.
-Prywatne powiadomienie wysłane do właściciela w Canopy nadal ma formę dymku.
+W webie, Desktopie, na iOS i Androidzie przychodzący wpis z komunikatora
+pokazuje ikonę, autora i początek treści. Po rozwinięciu widać źródło,
+np. „From Telegram”, oraz nadawcę, konto i kanał, np. „Ana Ruiz · Studio · #general”.
+Prywatna rozmowa ma oznaczenie „Direct message”. Jeśli brakuje nazwy osoby
+lub kanału, pozostaje odpowiedni identyfikator.
+
+Kolejne potwierdzone wysyłki do tego samego miejsca mają jeden nagłówek
+z ikoną, nazwą komunikatora, kontem i datą, np. „Sent to Slack as Canopy”.
+Grupę kończy zmiana dnia według zegara urządzenia, konta, kanału, odbiorcy
+lub wątku, inny wpis w rozmowie albo granica nieprzeczytanych wiadomości.
+Dłuższa przerwa w tym samym dniu nie rozdziela grupy. Każda publikacja
+ma własny wiersz z początkiem treści i godziną wysyłki. Przy nagłówku wersji
+podgląd pomija końcową datę z godziną i strefą czasową. Przy wysyłce bez
+tekstu podaje liczbę załączników lub linków.
+
+Kliknięcie lub dotknięcie wiersza odsłania pełną treść, konto, miejsce
+dostarczenia i załączniki. **Allowed by rule** rozwija nazwę reguły
+z odnośnikiem do jej ustawień. Wpis o automatycznej zgodzie przechodzi
+do szczegółów tylko po [powiązaniu z konkretną wysyłką](ui-api.md#aktywność-w-rozmowie).
+Oczekujące prośby i błędy są widoczne osobno. Przy braku potwierdzenia celu
+klient pozostawia osobną kartę wiadomości i dotychczasowy wpis o zgodzie.
+Wyszukiwanie w przeglądarce rozwija pasujący wpis. Stan rozwinięcia
+wiadomości przetrwa przewinięcie listy. Prywatne powiadomienie wysłane
+do właściciela w Canopy nadal ma formę dymku.
 
 Telegram przekazuje tytuł czatu i nazwę autora. Discord podaje pseudonim na serwerze,
 nazwę wyświetlaną lub login oraz nazwę kanału nadrzędnego dla wątków. Po zapisaniu
@@ -2708,8 +2722,10 @@ reguła projektu nie może posłużyć do przekierowania pracy do innego katalog
 
 W ustawieniach obok „Ask for approval” lista „Allowed actions” pokazuje zakres, czas i źródło
 („Added from an approval card”). „Remove rule” cofa zgodę od następnego żądania; historia
-zachowuje kopię reguły. Każda akcja przepuszczona regułą zostawia w czacie zwięzłą linię
-„Allowed by rule: …” z odnośnikiem do zarządzania regułą.
+zachowuje kopię reguły. Przy [potwierdzonej publikacji](#wspólna-rozmowa-i-adres-odpowiedzi)
+odnośnik do reguły jest w szczegółach wiadomości pod **Allowed by rule**.
+Pozostałe akcje przepuszczone regułą mają osobny wpis „Allowed by rule: …”
+z odnośnikiem do zarządzania regułą.
 Poza [dostępem do pulpitu](#dostęp-bota-do-pulpitu) już utrwalona zgoda pozostaje ważna po cofnięciu reguły i restarcie gatewaya.
 Zatwierdzona akcja wykona się raz. Cofnięcie dotyczy nowych żądań.
 Reguły bota archiwalnego lub przeniesionego nie zatwierdzają nowych żądań.
@@ -3401,21 +3417,27 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   z nich. Najechanie na godzinę pokazuje pełną datę. Czytnik ekranu ma dostęp do
   daty i godziny każdej wiadomości.
   W prywatnym czacie mobilnym godzina pojawia się po prawej podczas przesuwania rozmowy w lewo.
+  Każda [publikacja w komunikatorze](#wspólna-rozmowa-i-adres-odpowiedzi)
+  pokazuje godzinę w swoim wierszu, również na telefonie.
   Czas jest lokalny i uwzględnia ustawienie **Time format**.
 - **Separatory czasu**. W webie i Desktopie na początku i po zmianie dnia
   widać samą datę, np. „Today”. Po co najmniej godzinie ciszy tego samego dnia
   wiadomości dzieli większy odstęp. Przy wpisach bez własnej godziny pokazuje ją
-  separator.
+  separator. Na telefonie separator pokazuje dzień, a po takiej przerwie samą godzinę.
+  Grupy publikacji mają datę w nagłówku i pomijają te separatory.
 - **Czytanie historii**. W webie i Desktopie po przewinięciu prywatnej rozmowy
   w górę awatar i nazwa zajmują jeden wiersz. Powrót do najnowszych wiadomości
   przywraca pełny nagłówek. Nowe wiadomości pojawiają się bez przesuwania czytanego
   fragmentu. Przy włączonym ruchu nowy dymek stopniowo się pojawia. Potwierdzenie
   wysyłki i zakończenie transmisji odpowiedzi nie powtarzają tego efektu.
-- **Załączniki w webie i Desktopie**. Gdy wiadomość zawiera tylko plik, akcje
+  W aplikacji mobilnej na Androidzie nagłówek ma zawsze jeden wiersz.
+  Na iOS zwija się razem z polem pisania podczas czytania historii.
+- **Załączniki**. Gdy wiadomość zawiera tylko plik, akcje
   wiadomości są przy pliku. **Reply** cytuje jego nazwę i zachowuje odnośnik do
-  wiadomości. **Copy text** jest dostępne tylko przy treści tekstowej.
+  wiadomości. **Copy text** w webie i Desktopie oraz **Copy message** na
+  telefonie są dostępne tylko przy treści tekstowej.
   [Podgląd i pobieranie](ui-api.md#szkice-i-załączniki-botów)
-- **Odpowiedzi w webie i Desktopie**. W prywatnym czacie odpowiedź na
+- **Odpowiedzi**. W prywatnym czacie odpowiedź na
   [zaparkowane pytanie](#parkowane-pytania-i-zgody) widać po prawej w miejscu
   wpisu wznawiającego pracę bota. **Your answer** przewija rozmowę do pytania
   i na chwilę je wyróżnia. Dymek pozostaje widoczny także między zwiniętymi
@@ -3493,10 +3515,12 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   z przejściem promienia na tokenach ruchu i obsługą reduced motion. Przycisk wysyłki
   jest stale widoczny i uaktywnia się, gdy można wysłać tekst, cytat lub załącznik.
   Enter wysyła, Shift+Enter dodaje nową linię. Na klawiaturze dotykowej Enter dodaje
-  nową linię. W webie i Desktopie po użyciu „Send” wiadomość od razu widać
-  w rozmowie. Pod dymkiem w miejscu godziny widnieje „Sending…”. Pole jest
+  nową linię. W webie, Desktopie i aplikacji mobilnej po użyciu „Send” wiadomość od razu widać
+  w rozmowie. Pod dymkiem widnieje „Sending…”. Pole jest
   puste i chwilowo zablokowane podczas [zapisu i wysyłania szkicu](#szkice-i-załączniki-w-rozmowie).
-  Przy błędzie treść wraca do pola. Po błędzie wysyłki „Send again” ponawia
+  Przy błędzie treść wraca do pola. Na telefonie ponowne wysłanie bez edycji
+  korzysta z tego samego identyfikatora żądania.
+  W webie i Desktopie po błędzie wysyłki „Send again” ponawia
   wiadomość z tym samym `client_request_id`. Po zmianie szkicu niewysłaną
   wersję widać w rozmowie jako „Not sent”.
 - **Autouzupełnianie**: tylko `@`, pozostałe boty użytkownika bez bieżącego: awatar,

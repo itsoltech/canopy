@@ -17,6 +17,7 @@
   import BotChip from "./BotChip.svelte";
   import LinkChip from "./LinkChip.svelte";
   import MessageActions from "./MessageActions.svelte";
+  import MessengerPost from "./MessengerPost.svelte";
   import MessengerMessageHeader from "./MessengerMessageHeader.svelte";
   import { botReactionOptions } from "@canopy/domain/bot-reactions";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
@@ -33,7 +34,7 @@
    * on a dark background (light in dark mode). The corners facing the rest of the run are tighter, the avatar sits beside the last bubble and
    * the sender's name above the first (groups and watched chats). Actions (reply, copy, …) appear beside
    * the bubble on hover or focus; on touch screens a long press opens them as a menu. Slack, Telegram and
-   * Discord messages are folded to one line until opened, so they don't crowd the conversation.
+   * Discord messages open individually. Consecutive posts can share a destination heading.
    */
   let {
     message,
@@ -203,6 +204,13 @@
     </div>{/if}
 {/snippet}
 
+{#snippet messengerContent()}
+  {#if hasBody}{@render messageContent()}{/if}
+  {#if hasExtras}
+    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
+  {/if}
+{/snippet}
+
 <MessageRow
   {sender}
   {side}
@@ -237,7 +245,10 @@
           class={[
             "min-w-[var(--chat-stream-width,0px)] wrap-anywhere select-text",
             messenger
-              ? "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))] overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15"
+              ? [
+                  "w-full max-w-[min(var(--chat-bubble-width),var(--chat-user-bubble-width))]",
+                  !message.publication && "overflow-clip rounded-xl border border-zinc-950/15 dark:border-white/15",
+                ]
               : hasBody
                 ? [
                     "px-[calc(var(--theme-space)*4)] py-[calc(var(--theme-space)*2)]",
@@ -259,7 +270,18 @@
               })
             : undefined}
         >
-          {#if messenger}
+          {#if message.publication && sentAt}
+            <MessengerPost
+              publication={message.publication}
+              at={sentAt}
+              senderId={message.senderId}
+              label={message.messengerLabel}
+              id={messengerBodyId}
+              bind:expanded={messengerOpen}
+            >
+              {@render messengerContent()}
+            </MessengerPost>
+          {:else if messenger}
             <MessengerMessageHeader
               direction={messenger}
               label={message.messengerLabel}
@@ -270,10 +292,7 @@
             <FindableMessagePanel id={messengerBodyId} bind:expanded={messengerOpen}>
               {#if hasBody || hasExtras}
                 <div class="grid min-w-0 grid-cols-1 gap-2 px-3 py-2 sm:px-4">
-                  {#if hasBody}{@render messageContent()}{/if}
-                  {#if hasExtras}
-                    <div class="grid min-w-0 gap-2" data-quote-skip>{@render supplementalContent()}</div>
-                  {/if}
+                  {@render messengerContent()}
                 </div>
               {/if}
             </FindableMessagePanel>
@@ -292,7 +311,7 @@
       bind:pickerOpen
       onreply={reply}
       {replyDisabled}
-      text={hasText || streaming ? message.text : undefined}
+      text={hasText || streaming || message.publication ? message.text : undefined}
       {more}
     />
     {#if !mine && !streaming && hasText}
@@ -335,7 +354,7 @@
         {/each}
       </ul>
     {/if}
-    {#if sentAt}
+    {#if sentAt && !message.publication}
       <time
         datetime={sentAt.toISOString()}
         title={timestamp}

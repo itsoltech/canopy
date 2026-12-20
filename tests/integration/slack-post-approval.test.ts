@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, PermissionMode, Provider } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { botEntries, layoutChat } from "@canopy/domain/bot-chat";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { eventually } from "./support/gateway.ts";
 import { fakeConnector } from "./support/connector.ts";
@@ -394,6 +395,17 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     await f.tool(bot.id, "post_slack_message", { account_id: accountId, channel, message: "Release update" });
     const allowed = await f.settled(bot.id);
     expect(allowed.approvals.at(-1)?.allowedByRule).toMatchObject({ id: rule.id });
+    const history = layoutChat({ entries: botEntries(allowed), participants: new Map(), me: "me", kind: "direct" });
+
+    const deliveries = history.flatMap((row) =>
+      row.kind === "message" && row.message.publication ? [row.message.publication] : [],
+    );
+
+    expect(deliveries.map((post) => [post.preview, post.rule?.id])).toEqual([
+      ["Release announced", undefined],
+      ["Release update", rule.id],
+    ]);
+    expect(history.filter((row) => row.kind === "approval").map((row) => row.id)).toEqual([first!.id]);
     expect(posts).toHaveLength(postsBefore + 2);
     expect(posts.at(-1)!.fields.has("thread_ts")).toBe(false);
 

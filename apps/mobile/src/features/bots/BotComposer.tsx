@@ -1,3 +1,4 @@
+import { useWindowDimensions } from "react-native";
 import { Provider, type bots } from "@canopy/contracts";
 import { useOverview } from "../../state/overview";
 import { VoiceBar } from "../voice/VoiceBar";
@@ -29,6 +30,7 @@ export function BotComposer({
   onStop: () => void;
 }) {
   const { draft, quotes, busy } = message;
+  const { width } = useWindowDimensions();
   const name = bot?.configuration?.name;
   const config = bot?.configuration;
   const enabled = config?.provider === Provider.CODEX && !bot?.archived;
@@ -56,18 +58,18 @@ export function BotComposer({
         />
       ) : null}
       <VoiceBar session={voice} retry={voiceButton(true)} />
-      <AttachmentChips files={draft.files.files} onRemove={draft.remove} />
+      {!busy && <AttachmentChips files={draft.files.files} onRemove={draft.remove} />}
       {draft.files.blocker ? <Notice>{draft.files.blocker}</Notice> : null}
       <PasteTarget draft={draft.files} disabled={disabled || busy || !message.loaded}>
         <ComposerBox
           compact={compact}
           inline
           onExpand={onExpand}
-          placeholder={name ? `Message ${name}` : ""}
-          text={draft.value.text}
-          onChange={draft.setText}
-          badges={draft.badges}
-          files={quotes.length + draft.files.files.length}
+          placeholder={width >= 480 && name && name.length <= 24 ? `Message ${name}` : "Message"}
+          text={busy ? "" : draft.value.text}
+          onChange={message.changeText}
+          badges={busy ? { ...draft.badges, mentions: [], quotes: [] } : draft.badges}
+          files={busy ? 0 : quotes.length + draft.files.files.length}
           attachment={<AttachButton draft={draft.files} disabled={disabled || busy || !message.loaded} hitSlop={6} />}
           beforeSend={
             running && !voice.active ? (

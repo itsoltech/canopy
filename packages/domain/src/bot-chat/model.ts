@@ -68,11 +68,23 @@ export interface LinkView {
   subtitle?: string | undefined;
 }
 
+/** A confirmed outbound post keeps its own row even when it shares a heading with its neighbours. */
+export interface ChatPublication {
+  first: boolean;
+  last: boolean;
+  provider: string;
+  accountName: string;
+  preview: string;
+  rule?: ApprovalView["allowedByRule"];
+}
+
 export interface ChatMessageView {
   /** Actor and source of a messenger input, or destination of a confirmed bot post. */
   messengerLabel?: string | undefined;
   /** Direction of an external message. A private notification may carry a label for its source. */
   messengerDirection?: "received" | "sent" | undefined;
+  messengerPost?: { destinationKey: string; approvalId: string; accountName: string } | undefined;
+  publication?: ChatPublication | undefined;
   id: string;
   senderId: string;
   /** The recorded send time, if available. */
@@ -98,6 +110,8 @@ export interface ChatMessageView {
 export interface ChatEventView {
   id: string;
   at: Date;
+  /** A failed external request stays visible outside folded activity. */
+  failed?: boolean | undefined;
   /** Private continuation of a specific question answered by the owner. */
   answeredQuestionId?: string | undefined;
   kind: "routine_created" | "routine_deleted" | "routines_disabled" | "relayed_message" | "joined" | "info";

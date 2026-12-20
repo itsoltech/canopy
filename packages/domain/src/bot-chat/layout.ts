@@ -12,6 +12,7 @@ import {
   type ParticipantView,
   type QuestionView,
 } from "./model.ts";
+import { samePublicationGroup, withPublications } from "./publications.ts";
 
 /** One exchange with another bot inside a marker line: how many messages went each way. */
 export interface ExchangeSegment {
@@ -67,16 +68,21 @@ export interface ChatLayoutInput {
 
 export function layoutChat({ entries, participants, me, kind, endSideId, firstUnreadId }: ChatLayoutInput): ChatRow[] {
   const sorted = [...entries].sort(compareEntryTime);
+  const visible = kind === "direct" ? withPublications(sorted, firstUnreadId) : sorted;
   const rows: ChatRow[] = [];
   let previousAt: Date | undefined;
 
-  for (const entry of sorted) {
+  for (const entry of visible) {
     const id = entryId(entry);
-    const at = entryAt(entry);
+    const publication = entry.kind === "message" && entry.message.publication;
+    const at = publication ? entry.message.at : entryAt(entry);
 
-    if (at && (!previousAt || !sameDay(previousAt, at))) rows.push({ kind: "date", id: `date:${id}`, at });
-    else if (at && previousAt && at.getTime() - previousAt.getTime() >= DATE_GAP_MS)
-      rows.push({ kind: "date", id: `date:${id}`, at, afterPause: true });
+    // Every publication group carries its own date, and every post its own send time.
+    if (at && !publication) {
+      if (!previousAt || !sameDay(previousAt, at)) rows.push({ kind: "date", id: `date:${id}`, at });
+      else if (at.getTime() - previousAt.getTime() >= DATE_GAP_MS)
+        rows.push({ kind: "date", id: `date:${id}`, at, afterPause: true });
+    }
 
     if (id === firstUnreadId) rows.push({ kind: "unread", id: `unread:${id}` });
 
@@ -103,10 +109,13 @@ export function layoutChat({ entries, participants, me, kind, endSideId, firstUn
       const continues =
         before?.kind === "message" &&
         before.message.senderId === message.senderId &&
-        before.message.messengerLabel === message.messengerLabel &&
         at !== undefined &&
         previousAt !== undefined &&
-        at.getTime() - previousAt.getTime() < RUN_GAP_MS;
+        (publication
+          ? sameDay(previousAt, at) && samePublicationGroup(before.message, message)
+          : !before.message.publication &&
+            before.message.messengerLabel === message.messengerLabel &&
+            at.getTime() - previousAt.getTime() < RUN_GAP_MS);
 
       const participant = participants.get(message.senderId);
 
@@ -116,7 +125,15 @@ export function layoutChat({ entries, participants, me, kind, endSideId, firstUn
           : { id: message.senderId, kind: "user" as const, name: message.messengerLabel }
         : participant;
 
-      if (continues) before.last = false;
+      if (continues) {
+        before.last = false;
+
+        if (publication && before.message.publication) {
+          publication.first = false;
+          before.message.publication.last = false;
+        }
+      }
+
       rows.push({
         kind: "message",
         id,
@@ -126,7 +143,7 @@ export function layoutChat({ entries, participants, me, kind, endSideId, firstUn
         mine,
         first: !continues,
         last: true,
-        showName: !continues && !mine && (kind !== "direct" || !!message.messengerLabel),
+        showName: !publication && !continues && !mine && (kind !== "direct" || !!message.messengerLabel),
       });
     }
 

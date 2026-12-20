@@ -107,7 +107,7 @@ export function ChatMessageActions({
             visible &&
             setReaction &&
             reactions && (
-              <View style={[s.row, { paddingHorizontal: 16, paddingVertical: 4 }]}>
+              <View style={[s.row, { justifyContent: "space-evenly", paddingHorizontal: 8, paddingVertical: 4 }]}>
                 {botReactionOptions.map(({ emoji, label }) => (
                   <ReactionChip
                     key={emoji}

@@ -135,7 +135,8 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const hasMore = !!limit && rows.length > limit;
           const messages = yield* namedMessengerMessages(sql, user, id, hasMore ? rows.slice(1) : rows);
 
-          const tail = messages.at(-1);
+          // The preview participates in the controls digest. Keep it identical to lastChatMessage on a delta.
+          const tail = rows.at(-1);
 
           const latest =
             selection || before > 0n || (tail?.sender_id === "activity" && !tail.messenger_label)

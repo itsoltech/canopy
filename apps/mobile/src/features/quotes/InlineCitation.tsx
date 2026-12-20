@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { BubbleMentionColor } from "../composer/bubble-color";
 import { Text } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { citationTokenLabel } from "@canopy/domain";
@@ -11,6 +12,7 @@ export function InlineCitation({ quote }: { quote: ui.Quote }) {
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState(false);
   const comment = quote.comment.trim();
+  const foreground = useContext(BubbleMentionColor);
 
   return (
     <>
@@ -18,7 +20,11 @@ export function InlineCitation({ quote }: { quote: ui.Quote }) {
         accessibilityRole="button"
         accessibilityLabel={`Citation: ${citationTokenLabel(quote)}`}
         onPress={() => setOpen(true)}
-        style={{ fontFamily: font.medium, color: c.accent, backgroundColor: c.softAccent }}
+        style={{
+          fontFamily: font.medium,
+          color: foreground ?? c.accent,
+          backgroundColor: foreground ? `${foreground}1a` : c.softAccent,
+        }}
       >
         {`${quote.pullRequest ? "⑂ " : "“"}${citationTokenLabel(quote)}${quote.pullRequest ? "" : "”"}`}
       </Text>

@@ -762,6 +762,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
       "Investigate the login issue",
       "Could not finish the Slack request · Origin workspace · channel CPRODUCT · thread 100.1",
     ]);
+    expect(chat.messages.at(-1)?.errorCode).toBe("MESSENGER_REQUEST_FAILED");
     expect(chat.messages.map((m) => [m.senderId, m.kind])).toEqual([
       ["channel", "message"],
       ["activity", "event"],

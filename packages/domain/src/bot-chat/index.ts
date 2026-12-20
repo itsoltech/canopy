@@ -23,3 +23,7 @@ export const learnFromConversation = {
 };
 
 export * from "./summary.ts";
+
+export * from "./presentation.ts";
+
+export * from "./attachment-labels.ts";

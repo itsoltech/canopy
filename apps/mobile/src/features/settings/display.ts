@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useDevicePreferences } from "./device-preferences";
 import { effortLabel } from "../models/catalog";
 
@@ -31,6 +32,11 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export function useClock() {
   const { values } = useDevicePreferences();
   const hour12 = values.timeFormat === "system" ? undefined : values.timeFormat === "12h";
+
+  return useMemo(() => clockFor(hour12), [hour12]);
+}
+
+function clockFor(hour12: boolean | undefined) {
   const time = (at: Date) => at.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit", hour12 });
   const days = (at: Date, now: Date) => Math.round((midnight(now) - midnight(at)) / 86_400_000);
 

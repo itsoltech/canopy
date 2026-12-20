@@ -6,10 +6,14 @@ Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [załączniki w rozmowie](#szkice-i-załączniki-botów)
 mają osobne akcje podglądu i pobierania, jeśli format obsługuje podgląd.
-Wiadomość do bota pojawia się na liście już podczas zapisu szkicu.
+W prywatnym czacie mobilnym karta pliku udostępnia podgląd i osobną akcję
+zapisu lub udostępnienia. Na wszystkich trzech klientach wiadomość do bota
+pojawia się na liście już podczas zapisu szkicu.
 Klienci uzgadniają rewizje pustego szkicu po wysyłce z innego urządzenia.
 Gateway wskazuje [pytanie powiązane z odpowiedzią](bots.md#7-ui-czatu)
-przy wznowieniu prywatnej rozmowy.
+przy wznowieniu prywatnej rozmowy. W [historii wysyłek](#aktywność-w-rozmowie)
+`BotMessage.messenger_post` pozwala grupować publikacje i pokazać regułę przy
+wiadomości, której dotyczy.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W czacie bota w webie i Desktopie właściciel
@@ -2488,6 +2492,22 @@ Wpis potwierdzonej bezpośredniej wysyłki oraz prywatna wiadomość
 `message_user` z komunikatora korzystają z `BotMessage.attachments`. Dzięki
 temu klient pokazuje pliki także w wiadomości wysłanej bez tekstu.
 
+Opcjonalne pole `BotMessage.messenger_post` (465) dotyczy potwierdzonej
+wysyłki narzędziem lub dostarczonej odpowiedzi. Gateway sprawdza właściciela,
+bota, turę i zapis dostarczenia. `destination_key` to klucz do porównywania
+komunikatora, konta, kanału lub rozmowy prywatnej i wątku. `account_name`
+podaje nazwę konta z chwili wysyłki, o ile zachowała się w etykiecie.
+`approval_id` wskazuje `BotApproval.id` tylko dla automatycznej zgody na to
+samo wywołanie i cel. Na połączonym komputerze oba identyfikatory zgody
+mają ten sam przyrostek komputera.
+
+Klient zachowuje identyfikator każdej wiadomości. Włącza regułę do jej
+szczegółów dopiero po odczytaniu obu wpisów. Brak pola, np. przy starszym
+gatewayu, zachowuje osobne karty. Zdarzenie o kodzie
+`MESSENGER_REQUEST_FAILED` pozostaje widoczne poza zwiniętymi grupami zdarzeń.
+Zmiana wersji kursora jednorazowo odświeża zapisaną końcówkę rozmowy
+z aktywnością rutyn i bez niej.
+
 Status (2026-12-06, kod źródłowy). `BotMessage.thread_reply_excerpt` (458)
 przenosi krótki fragment odpowiedzi zapisanej w raporcie z tury wątku dla
 prywatnego czatu bota. Fragment dotyczy raportowanej tury także po późniejszej
@@ -3578,7 +3598,7 @@ expected_revision})` zapisuje pełny szkic w DB domu bota; konflikt rewizji daje
 publicznego cache rozmowy i nie jest przechowywany w localStorage.
 
 `BotComposerSync` odświeża szkic przy powrocie do rozmowy i po zmianie
-identyfikatora ostatniej zapisanej wiadomości właściciela. Pomija spóźnione
+ostatniej zapisanej wiadomości właściciela (ID w webie i Desktopie, numer sekwencyjny na telefonie). Pomija spóźnione
 odpowiedzi i błędy odświeżenia w tle, jeśli edytor ma już działającą kopię.
 Samo wyświetlenie starszego cytatu lub załącznika w tekście nie wywołuje zapisu.
 Po konflikcie rewizji klient pobiera aktualny szkic. Jeśli użytkownik zaczął
@@ -3596,6 +3616,17 @@ tymczasowy wpis i przywraca widok szkicu. Po błędzie wysyłki klient ukrywa
 nieudany wpis, dopóki ten sam szkic jest w polu. Ponowienie starszej wiadomości
 po zmianie szkicu zachowuje nową treść w edytorze.
 
+W prywatnej rozmowie na telefonie `PendingBotMessages` pokazuje tymczasowy
+dymek od chwili naciśnięcia **Send**. Edytor ukrywa treść do zakończenia
+wysyłki. Po błędzie wraca do szkicu. Historia zastępuje dymek, gdy po ostatnim
+znanym numerze sekwencyjnym wiadomości właściciela pojawi się jego wpis z tym
+samym tekstem, plikami, wzmiankami i cytatami. Każdy wpis zastępuje najwyżej
+jeden dymek. Przy ponowieniu bez edycji klient zachowuje pierwotny numer
+i `client_request_id`. To dopasowanie służy wyłącznie do wyświetlania.
+Dopiero potwierdzenie `SendBotMessage` pozwala wyczyścić wysłany szkic.
+Gdy potwierdzenie wyprzedzi historię, klient czeka na wpis najwyżej 15 sekund,
+po czym usuwa tymczasowy dymek.
+
 `UploadAttachment.bot_id` (3) kieruje upload do domu bota i akceptuje te same typy
 plików co wątki. `SendBotMessage.attachment_ids` (452) wiąże pliki z wiadomością,
 `BotMessage.attachments` (452) udostępnia wspólne miniatury i viewer. Opcjonalne
@@ -3611,6 +3642,10 @@ otwiera podgląd, a osobny przycisk **Download** pobiera plik przez `?download`.
 Dla plików bez podglądu cała karta pobiera plik. Miniatury obrazów i odtwarzacze
 audio mają własne kontrolki.
 Karta wyróżnia numer wersji zapisany przed rozszerzeniem, np. `v2` albo `rev3`.
+W prywatnym czacie mobilnym `BotFileCard` zachowuje końcówkę długiej nazwy,
+w tym rozszerzenie. Nazwa otwiera podgląd. Osobny przycisk zapisuje plik
+na Androidzie lub udostępnia go na iOS. Wspólna funkcja `attachmentLabels`
+rozróżnia kopie na podstawie zawartości.
 Gdy w załadowanej rozmowie botów ten sam nadawca przesłał pod tą samą nazwą
 pliki o różnych sumach SHA-256, karty pokazują czas wysłania, a przy różnych
 dniach również datę. Przy identycznej etykiecie czasu i różnej zawartości
@@ -3621,7 +3656,7 @@ systemowym wskazuje zatwierdzone zaparkowane pytanie tego samego bota.
 Gateway sprawdza źródło obu tur i śledzi ponowienia po błędzie wykonania.
 Do klienta trafia identyfikator pytania, bez wewnętrznego klucza żądania.
 Zmiana wersji kursora wymusza jednorazowe odświeżenie migawki. Starszy gateway
-pomija pole. Web i Desktop rozdzielają pytanie i odpowiedź tylko wtedy, gdy
+pomija pole. Web, Desktop i aplikacja mobilna rozdzielają pytanie i odpowiedź tylko wtedy, gdy
 oba wpisy są załadowane i połączone tym identyfikatorem.
 
 ### Tryb głosowy

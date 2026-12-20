@@ -17,7 +17,9 @@ import { ChatRowView } from "./ChatTimeline";
 import type { BotConversationState } from "./BotChatScreen";
 
 const chatRowId = (row: BotTimelineRow) => row.id;
-const botChatContentStyle = [styles.page, { gap: 0, flexGrow: 1 }];
+
+// Inverted: keep the latest bubble above the expanded composer’s 32 dp fade.
+const botChatContentStyle = [styles.page, { gap: 0, flexGrow: 1, paddingTop: 32 }];
 
 interface FeedProps {
   state: BotConversationState;
@@ -27,9 +29,10 @@ interface FeedProps {
 }
 
 function useChatItem({ state, localBotId, onSetup, onVault }: FeedProps) {
-  const { chat, live, setReaction, approvals, rows, arrival } = state;
+  const { chat, live, setReaction, approvals, rows } = state;
   const { conversation } = chat;
-  const { open, toggle, participants } = rows;
+  const { open, toggle, participants, answers, fileLabels, arrival } = rows;
+  const { highlightedQuestionId } = state.findingNav;
   const canReply = !state.busy && state.draftLoaded && chat.online;
   const onReply = canReply ? state.reply : undefined;
   const firstRowId = rows.latestFirst.at(-1)?.id;
@@ -78,6 +81,10 @@ function useChatItem({ state, localBotId, onSetup, onVault }: FeedProps) {
           <ChatRowView
             row={item}
             swipeMessages
+            fileLabels={item.kind === "message" && item.message.attachments?.length ? fileLabels : undefined}
+            linked={answers.questions.has(item.id)}
+            answer={answers.replies.get(item.id)}
+            highlighted={highlightedQuestionId === item.id}
             findings={state.findings}
             onJump={state.findingNav.open}
             participants={participants}
@@ -96,6 +103,9 @@ function useChatItem({ state, localBotId, onSetup, onVault }: FeedProps) {
       open,
       toggle,
       participants,
+      answers,
+      fileLabels,
+      highlightedQuestionId,
       state.findings,
       state.findingNav.open,
       firstRowId,

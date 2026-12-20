@@ -37,6 +37,7 @@ export function useMessageDraft(
     onChange?: () => void;
     botId?: string;
     keepAlive?: boolean;
+    filesLocked?: () => boolean;
     persistent?: MobileComposerState;
   } = {},
 ) {
@@ -84,7 +85,7 @@ export function useMessageDraft(
       keepAlive: Boolean(options.botId) || options.keepAlive,
       botId: options.botId,
       onChange: options.onChange,
-      locked: () => Boolean(options.persistent?.locked),
+      locked: () => Boolean(options.persistent?.locked || options.filesLocked?.()),
     },
   );
 

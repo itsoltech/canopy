@@ -26,7 +26,7 @@ export function BotComposerDock({
   bot,
   live,
   online,
-  lastSentId,
+  lastSentSeq,
   hasConversation,
   running,
   stopping,
@@ -45,7 +45,7 @@ export function BotComposerDock({
   bot?: bots.Bot;
   live: boolean;
   online: boolean;
-  lastSentId: string | undefined;
+  lastSentSeq: bigint;
   hasConversation: boolean;
   running: boolean;
   stopping: boolean;
@@ -59,7 +59,7 @@ export function BotComposerDock({
   homeStatus: string;
   bridge: RefObject<BotComposerBridge | null>;
 }) {
-  const message = useBotMessage(composerState, live, lastSentId, onSend, bot?.configuration?.name || "Bot");
+  const message = useBotMessage(composerState, live, lastSentSeq, onSend, bot?.configuration?.name || "Bot");
   const { draft, busy, error, setError } = message;
 
   useLayoutEffect(() => {

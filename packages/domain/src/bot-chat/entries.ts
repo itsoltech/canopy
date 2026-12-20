@@ -100,6 +100,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           text: m.senderId === "system" ? "Reminder" : displayText(m),
           ...(m.senderId === "system" && { detail: m.text }),
           actorId: m.senderId,
+          failed: m.errorCode === "MESSENGER_REQUEST_FAILED" || undefined,
           answeredQuestionId: m.answeredQuestionId || undefined,
           // A thread sends reports, requests and messages into the bot's conversation as inputs.
           threadId: m.recipientId === botId && m.senderId !== botId && isEntityId(m.senderId) ? m.senderId : undefined,
@@ -120,6 +121,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
         at: createdAt,
         senderId: m.senderId === "user" ? "me" : m.senderId,
         messengerLabel: m.messengerLabel || undefined,
+        messengerPost: m.messengerPost,
         messengerDirection: m.senderId === "channel" ? "received" : m.recipientId === "channel" ? "sent" : undefined,
         text: m.text,
         mentions: m.mentions,

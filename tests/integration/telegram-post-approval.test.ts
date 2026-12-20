@@ -92,6 +92,21 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     return card;
   }
 
+  async function page(botId: string, cursor = "", beforeSeq = 0n) {
+    const abort = new AbortController();
+
+    try {
+      for await (const chat of f.gw.api.watchBotConversation(
+        { botId, incremental: true, cursor, beforeSeq, pageSize: 5 },
+        { signal: abort.signal, timeoutMs: 5000 },
+      ))
+        return chat;
+      throw new Error("Missing bot conversation");
+    } finally {
+      abort.abort();
+    }
+  }
+
   test("a Canopy file becomes a standalone Telegram document and stays available on the following turn", async () => {
     const { api } = f.gw;
     const { botId } = await subscribe();
@@ -200,13 +215,18 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     const rule = card.ruleOptions[0]!;
     await api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: rule.id });
     await f.settled(botId);
-    expect((await f.read(botId)).messages.filter((m) => m.recipientId === "channel")).toMatchObject([
+    const initial = await page(botId);
+    const replies = initial.messages.filter((m) => m.recipientId === "channel");
+    expect(replies).toMatchObject([
       {
         senderId: botId,
         text: message,
         messengerLabel: "Telegram · Team Telegram · channel -100200 · thread 41",
+        messengerPost: { accountName: "Team Telegram", approvalId: "" },
       },
     ]);
+    const thread = replies[0]!.messengerPost!.destinationKey;
+    expect(thread).toMatch(/^[a-f0-9]{64}$/);
     expect(telegram.sent).toHaveLength(before + 1);
     const sent = telegram.sent[before]!;
     expect(sent).toMatchObject({ method: "sendMessage", chat_id: channel, text: message });
@@ -223,11 +243,30 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     ]);
 
     const fullMessage = "x".repeat(4096);
-    await post(fullMessage);
-    expect((await f.settled(botId)).approvals.at(-1)?.allowedByRule?.id).toBe(rule.id);
+    const top = await post(fullMessage);
+    await f.settled(botId);
+    const delta = await page(botId, initial.cursor);
+    expect(delta.delta).toBe(true);
+    const automatic = delta.approvals.find((a) => a.turnId === top.turnId)!;
+    expect(automatic.allowedByRule?.id).toBe(rule.id);
+    const published = delta.messages.find((m) => m.recipientId === "channel")!.messengerPost!;
+    expect(published.approvalId).toBe(automatic.id);
+    expect(published.destinationKey).not.toBe(thread);
     expect(telegram.sent).toHaveLength(before + 2);
     expect(telegram.sent.at(-1)).toMatchObject({ chat_id: channel, text: fullMessage });
     expect(telegram.sent.at(-1)).not.toHaveProperty("reply_parameters");
+
+    const again = await post(message, channel, "41");
+    await f.settled(botId);
+    const latest = await page(botId);
+    const repeated = latest.messages.findLast((m) => m.recipientId === "channel")!.messengerPost!;
+    expect(repeated.destinationKey).toBe(thread);
+    expect(repeated.approvalId).toBe(latest.approvals.find((a) => a.turnId === again.turnId)!.id);
+    const earlier = await page(botId, latest.cursor, replies[0]!.seq + 1n);
+    expect(earlier.messages.at(-1)?.messengerPost).toEqual(replies[0]!.messengerPost);
+    const legacy = await page(botId, latest.cursor.replace(/:routine-activity-v\d+:/, ":routine-activity-v2:"));
+    expect(legacy.delta).toBe(false);
+    expect(legacy.messages.findLast((m) => m.recipientId === "channel")?.messengerPost).toEqual(repeated);
 
     await post("Post the schedule", otherChannel);
     const other = await pending(botId);
@@ -235,7 +274,7 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
     await api.deleteBotMessengerRoute({ routeId: route.id });
     await api.answerBotApproval({ approvalId: other.id, approve: true });
     expect((await f.settled(botId)).messages.at(-1)?.text).toMatch(/subscription/i);
-    expect(telegram.sent).toHaveLength(before + 2);
+    expect(telegram.sent).toHaveLength(before + 3);
   }, 30_000);
 
   test("replaying a tool call preserves Telegram's refusal or uncertain result without posting again", async () => {
@@ -697,6 +736,11 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
       await api.answerBotApproval({ approvalId: firstDM.id, approve: true });
       expect(await enrolled).toMatchObject({ isError: false, content: expect.stringMatching(/Posted to Telegram/) });
       expect(telegram.sent.at(-1)).toMatchObject({ chat_id: "42", text: dmMessage.message });
+      const chat = await f.read(bot.id);
+      expect(chat.messages.filter((m) => m.messengerPost)).toMatchObject([
+        { text: args.message, messengerPost: { accountName: "Team Discord", approvalId: "" } },
+        { text: dmMessage.message, messengerPost: { accountName: "Team Telegram", approvalId: "" } },
+      ]);
 
       const before = telegram.sent.length;
       const toDM = invoke(toolName, { ...dmMessage, message: "Second DM" });
@@ -767,6 +811,17 @@ describe.each(botTestDatabases)("posts to subscribed messengers on %s", (databas
           ).toHaveLength(1);
           const queued = await f.query("SELECT thread_id,text FROM messenger_outbound WHERE turn_id=$1", [turnId]);
           expect(queued).toEqual(mode === "other-message" ? [{ thread_id: String(messageId), text }] : []);
+
+          if (mode === "other-message") {
+            const posts = await eventually(
+              async () => (await f.read(bot.id)).messages.filter((m) => m.recipientId === "channel"),
+              (rows) => rows.length === 3,
+            );
+
+            expect(posts).toHaveLength(3);
+            expect(posts[2]?.messengerPost).toMatchObject({ approvalId: "", accountName: "Team Telegram" });
+            expect(posts[2]!.messengerPost!.destinationKey).not.toBe(posts[1]!.messengerPost!.destinationKey);
+          }
 
           if (mode === "notify") {
             expect(
