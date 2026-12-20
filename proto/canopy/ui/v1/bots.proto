@@ -175,9 +175,23 @@ message ListBotApprovalRulesRequest { string bot_id = 1; }
 message ListBotApprovalRulesResponse { repeated BotApprovalRule rules = 1; }
 message DeleteBotApprovalRuleRequest { string bot_id = 1; string rule_id = 2; }
 message DeleteBotApprovalRuleResponse {}
-// Batch pending permission requests only; thread_id also selects the linked home.
-message ListThreadApprovalsRequest { string thread_id = 1; repeated string other_thread_ids = 2; }
-message ListThreadApprovalsResponse { repeated BotApproval approvals = 1; }
+// Batch live controls. thread_id also selects the linked home.
+message ListThreadApprovalsRequest {
+  string thread_id = 1;
+  repeated string other_thread_ids = 2;
+  optional bool include_preview_turns = 3;
+}
+message ListThreadApprovalsResponse {
+  repeated BotApproval approvals = 1;
+  repeated LinkedBotPreviewTurn preview_turns = 2;
+}
+// The bot home verifies its own call receipt and current project scope before publishing a pair.
+message LinkedBotPreviewTurn {
+  string thread_id = 1;
+  string turn_id = 2;
+  string project_id = 3;
+  string call_id = 4;
+}
 message BotApprovalField { string label = 1; string value = 2; }
 enum BotChatActivity {
   BOT_CHAT_ACTIVITY_UNSPECIFIED = 0;
@@ -205,13 +219,20 @@ message BotConversation {
   string base_cursor = 1101;
   bool delta = 1102;
   repeated string removed_message_ids = 1103;
-  // Control state hash matches the client's checkpoint; retain all non-history fields.
+  // Control state hash matches the client's checkpoint. Retain all non-history fields.
+  // preview_turns is repeated even on these updates so live watchers can resume independently.
   bool controls_unchanged = 1104;
   uint64 history_before_seq = 1110;
   bool history_has_more = 1111;
   bool history_reset = 1112;
   // Live activity of this private chat, independent of the bot's background activity and tool names.
   BotChatActivity chat_activity = 1115;
+  // Live private chat delegations. A matching automation admission starts the preview.
+  repeated BotPreviewTurn preview_turns = 1116;
+}
+message BotPreviewTurn {
+  string thread_id = 1;
+  string turn_id = 2;
 }
 message BotRoutine {
   string id = 1;

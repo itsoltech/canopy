@@ -190,8 +190,9 @@ export function privateBotRun(sql: SqlClient.SqlClient, delegationAccess?: State
 export function provenBotRun(
   sql: SqlClient.SqlClient,
   delegationAccess?: Statement.Fragment,
-  external?: { enabled: Statement.Fragment; root: Statement.Fragment; parent: Statement.Fragment },
+  origin?: "chat" | { enabled: Statement.Fragment; root: Statement.Fragment; parent: Statement.Fragment },
 ) {
+  const external = origin === "chat" ? undefined : origin;
   const relay = sql`(child.exchange_id IS NOT NULL OR child.reply_to_bot_id IS NOT NULL OR child.remote_recipient_ref IS NOT NULL)`;
   const root = external && sql`CASE WHEN ${external.enabled} THEN (${external.root}) ELSE false END`;
   const parent = parentId(sql, delegationAccess, root);
@@ -218,13 +219,21 @@ export function provenBotRun(
       SELECT t.id,t.bot_id UNION
       SELECT ${edge},s.bot_id FROM sources s JOIN bot_turns child ON child.id=s.id AND child.bot_id=s.bot_id
         LEFT JOIN bot_messages m ON m.turn_id=${receiptTurn(sql, sql`child`)} AND m.message_key IN ('input','reset-origin')
-      WHERE ${childRoute} AND ((child.routine_id IS NOT NULL AND m.turn_id IS NULL) OR (child.routine_id IS NULL AND m.bot_id=child.bot_id
+      WHERE ${childRoute}
+        ${
+          origin === "chat"
+            ? sql`AND child.routine_id IS NULL AND child.client_request_id NOT LIKE 'wakeup:%'
+          AND child.client_request_id NOT LIKE 'vault:%' AND m.message_key='input' AND m.messenger_label IS NULL`
+            : sql``
+        }
+        AND ((child.routine_id IS NOT NULL AND m.turn_id IS NULL) OR (child.routine_id IS NULL AND m.bot_id=child.bot_id
         AND m.recipient_id=CAST(child.bot_id AS TEXT) AND m.exchange_id IS NOT DISTINCT FROM child.exchange_id
         AND (m.message_key='input' OR child.status IN ('completed','failed','interrupted'))))
     ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id AND t.bot_id=s.bot_id WHERE
       EXISTS (SELECT 1 FROM bot_messages m WHERE m.id=(
         SELECT orig.id FROM bot_messages orig WHERE orig.turn_id=${receiptTurn(sql, sql`t`)}
-          AND orig.message_key IN ('input','reset-origin') LIMIT 1) AND ${ownerBotInput(sql, true)})
+          AND orig.message_key IN ('input','reset-origin') LIMIT 1) AND ${ownerBotInput(sql, origin !== "chat")}
+        ${origin === "chat" ? sql`AND m.messenger_label IS NULL` : sql``})
       ${root ? sql`OR (${root})` : sql``}
   ))`;
 }

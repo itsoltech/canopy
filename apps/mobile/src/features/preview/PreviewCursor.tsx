@@ -17,10 +17,12 @@ export function PreviewCursor({
   cursor,
   width,
   height,
+  scale = 1,
 }: {
   cursor?: AgentPreviewCursor;
   width: number;
   height: number;
+  scale?: number;
 }) {
   const reduced = useReducedMotion();
   const painted = useRef(false);
@@ -80,7 +82,7 @@ export function PreviewCursor({
 
   const marker = useAnimatedStyle(() => ({
     opacity: visible.get(),
-    transform: [{ translateX: position.get().x * width }, { translateY: position.get().y * height }],
+    transform: [{ translateX: position.get().x * width }, { translateY: position.get().y * height }, { scale }],
   }));
 
   const ring = useAnimatedStyle(() => ({
@@ -129,7 +131,7 @@ function CursorArrow() {
 }
 
 const styles = StyleSheet.create({
-  marker: { position: "absolute", left: 0, top: 0 },
+  marker: { position: "absolute", left: 0, top: 0, transformOrigin: "top left" },
   arrow: { left: -16, top: -16 },
   ring: {
     position: "absolute",

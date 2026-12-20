@@ -25,6 +25,22 @@ export interface FrameImage {
   uri: string;
 }
 
+export function validPreviewImage(event: AgentPreviewEvent) {
+  return (
+    event.data.byteLength > 0 &&
+    event.data.byteLength <= 2 * 1024 * 1024 &&
+    ["image/png", "image/jpeg"].includes(event.mimeType) &&
+    event.width > 0 &&
+    event.height > 0 &&
+    event.width <= 8192 &&
+    event.height <= 8192
+  );
+}
+
+export function previewImageUri(event: AgentPreviewEvent) {
+  return `data:${event.mimeType};base64,${base64Encode(event.data)}`;
+}
+
 export type PreviewReportFrame = FrameImage & { controller: AbortController };
 
 export interface PreviewSnapshot {
@@ -277,14 +293,7 @@ export class NativePreviewSession {
     }
 
     if (event.data.byteLength) {
-      if (
-        event.data.byteLength > 2 * 1024 * 1024 ||
-        !["image/png", "image/jpeg"].includes(event.mimeType) ||
-        !event.width ||
-        !event.height ||
-        event.width > 8192 ||
-        event.height > 8192
-      ) {
+      if (!validPreviewImage(event)) {
         this.#fail("Could not display the preview image. Retry to reconnect.");
 
         return;
@@ -326,7 +335,7 @@ export class NativePreviewSession {
       cursor,
       firstFrameId: snapshot.frame?.firstFrameId ?? frameId,
     };
-    snapshot.uri = `data:${event.mimeType};base64,${base64Encode(event.data)}`;
+    snapshot.uri = previewImageUri(event);
   }
 
   imageFailed(frame: PreviewFrame): void {

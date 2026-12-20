@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). `WatchBotConversation` wskazuje w [prywatnym czacie](#aktywność-w-rozmowie)
+bieżące tury zlecone przez bota, które można obserwować na potrzeby mini Preview.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [panel pytania](#pytania-nad-kompozytorem)
 zwija się i rozwija razem z polem odpowiedzi. Dostępność zależy od [wydania](release.md).
 
@@ -2506,6 +2510,32 @@ w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE`.
 Przy `UNSPECIFIED` starszego gatewaya telefon korzysta z `status_line` i `working`.
 `status_line` pozostaje dostępne dla podglądu pracy w tle, a dostępność
 przycisku Stop nadal zależy od `working`.
+
+`BotConversation.preview_turns` (1116) zawiera do czterech par
+`BotPreviewTurn.thread_id` i `turn_id`, po jednej na wątek. Gateway sprawdza
+właściciela, moduły Bots i Threads, bieżący zakres projektów oraz pochodzenie
+zlecenia z prywatnego czatu. Uwzględnia wątki uruchomione przez tego bota
+z `required_agent_tool` ustawionym na `browser`, `desktop` lub `device`.
+Może wskazać pierwszą turę albo kolejną zleconą przez bota osobną turę
+w tym wątku. Wykonywana tura ma pierwszeństwo przed oczekującą w kolejce.
+Dopisek do cudzej tury, praca w tle, wiadomość z komunikatora i sesja
+z sejfem nie są źródłami podglądu.
+
+Lista wchodzi do skrótu stanu sterowania. Zakończenie delegowanej tury
+zmienia stan także przy tej samej historii i `chat_activity`. Gateway
+przesyła całą listę również przy `controls_unchanged`, aby nowy odbiorca
+z zapisanym kursorem mógł wznowić obserwację. Strony starszych wiadomości
+(`before_seq > 0`) i [lustra offline](linked-computers.md#podgląd-zleceń-bota)
+mają pustą listę.
+
+BFF otwiera `WatchThread` dla wskazanych wątków i przekazuje zmiany
+aktywności przez strumień rozmowy. Aplikacja mobilna otwiera `WatchThread`
+bezpośrednio. W obu przypadkach `watchPreviewActivity` zaczyna obserwację
+bez poprzedniego źródła obrazu po każdym połączeniu. Dopiero bieżące
+zdarzenie automatyzacji dla zgodnej pary identyfikatorów może uruchomić
+[automatyczny mini Preview](automation-tools.md#automatyczny-mini-preview).
+Odczyt historii i samo zlecenie nie uruchamiają transmisji obrazu.
+
 Przyjęte wypowiedzi z komunikatorów i potwierdzone wysyłki przechodzą przez
 zwykłą paginację oraz przyrostowe aktualizacje historii. Pole
 `BotMessage.messenger_label` (456) podaje autora i źródło lub miejsce publikacji.

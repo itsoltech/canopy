@@ -444,6 +444,8 @@ describe("personal vault sign-in through a delegated browser", () => {
     );
 
     const active = await running(await invoke(botId, "start_thread", start));
+    const chat = await gw.core.bots.run((s) => s.conversation(gw.userId, botId));
+    expect(chat.previewTurns).toEqual([]);
     const before = deliveries.length;
     const authorization = await admission(active, grantId);
     expect(await lease(active, grantId, authorization, origin, worker)).toMatchObject(deniedLease);

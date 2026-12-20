@@ -21,7 +21,7 @@ import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activ
 import { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { lastResult } from "#lib/shared/last-result.ts";
 import { ReplySuggestionsState } from "./reply-suggestions.svelte.ts";
-import { ThreadPreviewActivity } from "#lib/features/preview/thread-preview-activity.svelte.ts";
+import { ThreadPreviewActivity, type PreviewActivity } from "@canopy/client-state/thread-preview-activity";
 
 import type { TimelineEntry, TimelineNotice, TurnResult } from "./thread-types.ts";
 
@@ -72,7 +72,8 @@ export class ThreadState {
   readonly replySuggestions = new ReplySuggestionsState();
   lockedTurnId = $state("");
   readonly #locked = new LockedDesktopActivity((id) => (this.lockedTurnId = id));
-  readonly previewActivity = new ThreadPreviewActivity();
+  readonly #preview = new ThreadPreviewActivity();
+  previewActivity = $state.raw<PreviewActivity>();
   #snapshot: ui.ThreadSnapshot | undefined;
   readonly #entryPositions = new Map<string, number>();
   readonly history = new ThreadHistory(
@@ -198,7 +199,8 @@ export class ThreadState {
   }
 
   clearLiveActivity() {
-    this.previewActivity.clear();
+    this.#preview.clear();
+    this.previewActivity = undefined;
     this.#locked.clear();
   }
 
@@ -207,7 +209,8 @@ export class ThreadState {
     this.#snapshot = applyThreadUpdate(previous, update);
     this.supplementalTasks = this.#snapshot.supplementalTasks;
     this.#locked.apply(this.#snapshot, update, previous);
-    this.previewActivity.apply(this.#snapshot, update, previous);
+    this.#preview.apply(this.#snapshot, update, previous);
+    this.previewActivity = this.#preview.current;
 
     if (this.loaded && update.change.case === "batch") {
       if (this.#snapshot === previous) return;

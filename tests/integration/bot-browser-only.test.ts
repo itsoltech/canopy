@@ -1,6 +1,7 @@
 import type { JsonObject } from "@canopy/domain";
 import { describe, expect, test } from "bun:test";
 import { AgentTool } from "@canopy/contracts";
+import { watchPreviewActivity } from "@canopy/client-state/thread-preview-activity";
 import { BROWSER_ONLY_CAPABILITY, AGENT_BROWSER_HANDOFF_CAPABILITY } from "@canopy/domain/release/protocol";
 import { botsSuite, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
@@ -51,7 +52,8 @@ describe("browser-only bot delegation", () => {
             prompt: "Review a booking",
           });
     await send(bot.id, "Review a booking");
-    expect((await settled(bot.id)).working).toBe(false);
+    const chat = await settled(bot.id);
+    expect(chat.working).toBe(false);
     const start = await eventually(async () => worker.commands.find((c) => c.case === "startTurn"), Boolean);
 
     if (start?.case !== "startTurn" || !start.value.thread) throw new Error("No browser delegation delivered.");
@@ -60,6 +62,7 @@ describe("browser-only bot delegation", () => {
     expect(start.value.input?.text).not.toContain("Use Agent Desktop");
     const { turnId, thread } = start.value;
     const { threadId } = thread;
+    expect(chat.previewTurns).toMatchObject([{ threadId, turnId }]);
 
     const created = worker.commands.find((c) => c.case === "createThread" && c.value.thread?.threadId === threadId);
 
@@ -110,10 +113,26 @@ describe("browser-only bot delegation", () => {
         }),
     ])
       expect(await call()).toMatchObject({ isError: true, content: expect.stringContaining(denied) });
-    expect(await automation(AgentTool.BROWSER, "agent_browser_snapshot")).toMatchObject({
-      isError: false,
-      content: "allowed",
-    });
-    worker.finish(threadId, turnId);
+    const abort = new AbortController();
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]);
+    const preview = watchPreviewActivity(gw.api, chat.previewTurns[0]!, signal);
+
+    try {
+      // The delegated turn is running, but the live watch has no source until an action is admitted.
+      expect(await preview.next()).toMatchObject({ done: false, value: undefined });
+      expect(await automation(AgentTool.BROWSER, "agent_browser_snapshot")).toMatchObject({
+        isError: false,
+        content: "allowed",
+      });
+      expect(await preview.next()).toMatchObject({
+        done: false,
+        value: { activity: { tool: AgentTool.BROWSER, workerId, turnId } },
+      });
+      worker.finish(threadId, turnId);
+      expect(await preview.next()).toMatchObject({ done: false, value: undefined });
+    } finally {
+      abort.abort();
+      await preview.return(undefined);
+    }
   }, 15000);
 });

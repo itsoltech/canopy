@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
   import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
   import Button from "#lib/shared/ui/Button.svelte";
+  import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
@@ -14,7 +15,7 @@
   import { PreviewSession } from "./preview-session.svelte.ts";
 
   /**
-   * Passive watch beneath the thread summary. The parent owns activity, placement and sidebar handoff;
+   * Passive watch in the thread or in bot chat. The parent owns activity, placement and sidebar handoff;
    * `active` must be false while the sidebar preview is open. `onminimize` toggles both minimize and restore.
    * Page visibility, intersection, online state and access gate the stream. Effect cleanup aborts the watch
    * and discards its frame on every scope change or unmount; object URLs and observers are disposed separately.
@@ -30,6 +31,8 @@
     minimized,
     onminimize,
     onexpand,
+    moveHandle,
+    next,
     offline = "",
   }: {
     threadId: string;
@@ -41,7 +44,9 @@
     active: boolean;
     minimized: boolean;
     onminimize: () => void;
-    onexpand: (target?: AgentPreviewTarget) => void;
+    onexpand?: (target?: AgentPreviewTarget) => void;
+    moveHandle?: Snippet | undefined;
+    next?: Snippet | undefined;
     offline?: string;
   } = $props();
 
@@ -50,6 +55,8 @@
   let foreground = $state(false);
   let visible = $state<boolean>();
   let connected = $state<boolean>();
+  let enlarged = $state(false);
+  let actualSize = $state(false);
   let retry = $state(0);
   let stopWatch: (() => void) | undefined;
   let watchedScope = $state("");
@@ -77,7 +84,7 @@
     active &&
       !minimized &&
       foreground &&
-      visible &&
+      (visible || enlarged) &&
       allowed &&
       !(tool === AgentTool.BROWSER && browserControl.paused(threadId)),
   );
@@ -116,9 +123,9 @@
 
     if (!leased && !item?.enabled) return { title: "Access needed", detail: "Open Preview to allow agent access." };
 
-    if (!active || !foreground || visible === false) return { title: "Preview paused", detail: "" };
+    if (!active || !foreground || (!enlarged && visible === false)) return { title: "Preview paused", detail: "" };
 
-    if (!visible || !currentSession) return { title: "Connecting…", detail: "" };
+    if ((!visible && !enlarged) || !currentSession) return { title: "Connecting…", detail: "" };
 
     if (session.state === "reconnecting") return { title: "Reconnecting…", detail: "" };
 
@@ -198,6 +205,13 @@
   }
 
   function expand(): void {
+    if (!onexpand) {
+      actualSize = false;
+      enlarged = true;
+
+      return;
+    }
+
     if (!canExpand) return;
     const destination = selected ?? target;
     handoff(() => onexpand(destination));
@@ -215,21 +229,30 @@
 <section
   bind:this={root}
   aria-label={`${name} preview`}
-  class="density-chrome pointer-events-auto flex max-h-[45dvh] w-80 max-w-full flex-col overflow-hidden rounded-xl bg-surface text-ink shadow-sm ring-1 ring-divider dark:shadow-none"
+  class={[
+    "density-chrome pointer-events-auto flex max-w-full flex-col overflow-hidden rounded-xl bg-surface text-ink shadow-sm ring-1 ring-divider dark:shadow-none",
+    moveHandle ? "max-h-(--pip-height) w-full touch-none" : "max-h-[45dvh] w-80",
+  ]}
 >
   <div
-    class="flex h-10 shrink-0 items-center gap-2 border-b border-divider pr-1.5 pl-3 sm:h-9"
+    class={[
+      "flex h-10 shrink-0 items-center border-b border-divider sm:h-9",
+      moveHandle ? "gap-1 pr-2 pl-1" : "gap-2 pr-1.5 pl-3",
+    ]}
     class:border-transparent={minimized}
   >
-    <Icon name={icon} />
-    <span class="shrink-0 text-sm/5 font-medium">{name}</span>
-    <div class="flex min-w-0 flex-1 gap-1 text-sm/5 text-muted sm:text-xs/5">
-      {#if !minimized}
-        {#if lastImage}<span class="shrink-0">Last view{caption ? " ·" : ""}</span>{/if}
-        <TruncatedText text={caption} />
-      {/if}
-    </div>
-    <div class="flex shrink-0 items-center gap-1">
+    {#if moveHandle}{@render moveHandle()}{:else}<Icon name={icon} />{/if}
+    <span class={["text-sm/5 font-medium", moveHandle ? "truncate" : "shrink-0"]}>{name}</span>
+    {#if !next}
+      <div class="flex min-w-0 flex-1 gap-1 overflow-hidden text-sm/5 text-muted sm:text-xs/5">
+        {#if !minimized}
+          {#if lastImage && !moveHandle}<span class="shrink-0">Last view{caption ? " ·" : ""}</span>{/if}
+          <TruncatedText text={caption || (!onexpand ? (worker?.name ?? "") : "")} />
+        {/if}
+      </div>
+    {/if}
+    <div class={["ml-auto flex shrink-0 items-center", !next && "gap-1"]}>
+      {@render next?.()}
       <IconButton
         size="sm"
         icon="chevron-down"
@@ -241,48 +264,84 @@
       />
       <IconButton
         size="sm"
-        icon="arrow-top-right-on-square"
-        label="Open in sidebar"
-        disabled={!canExpand}
+        icon={onexpand ? "arrow-top-right-on-square" : "arrows-pointing-out"}
+        label={onexpand ? "Open in sidebar" : "Enlarge preview"}
+        disabled={onexpand ? !canExpand : minimized}
         onclick={expand}
       />
     </div>
   </div>
-  {#if !minimized}
+  <!-- Keep the image binding live across restore, even when the compact header omits the caption.
+       The watch still stops and drops its frame while minimized. -->
+  <div
+    hidden={minimized}
+    class={[
+      "[container-type:size] relative aspect-2/1 min-h-0 place-items-center overflow-hidden bg-panel",
+      !minimized && "grid",
+      !moveHandle && "max-h-40",
+    ]}
+  >
+    {#if !enlarged}{@render image(false)}{/if}
+    {#if moveHandle && lastImage}
+      <span class="absolute right-1.5 bottom-1.5 rounded bg-surface px-1.5 py-0.5 text-xs">Last view</span>
+    {/if}
+  </div>
+</section>
+
+{#if !onexpand}
+  <Dialog bind:open={enlarged} title={`${name} preview`} size="wide">
+    <div class="mb-2 flex min-w-0 items-center gap-2 text-sm text-muted">
+      <TruncatedText text={worker?.name ?? ""} class={caption && "max-w-1/3 shrink-0"} />
+      {#if lastImage}<span class="shrink-0">Last view</span>{/if}
+      {#if caption}<TruncatedText text={caption} />{/if}
+      <div class="ml-auto shrink-0">
+        <IconButton
+          size="sm"
+          icon={actualSize ? "arrows-pointing-in" : "arrows-pointing-out"}
+          label={actualSize ? "Fit to window" : "Show actual size"}
+          disabled={!frame}
+          onclick={() => (actualSize = !actualSize)}
+        />
+      </div>
+    </div>
     <div
-      class="[container-type:size] relative grid aspect-2/1 max-h-40 min-h-0 place-items-center overflow-hidden bg-panel"
+      class="[container-type:size] relative flex h-[min(66dvh,100vw)] overflow-auto overscroll-contain rounded-lg bg-panel"
     >
-      {#if frame}
-        <div
-          class="relative"
-          style:width={`min(100cqw, ${(100 * frame.width) / frame.height}cqh)`}
-          style:aspect-ratio={`${frame.width} / ${frame.height}`}
-        >
-          {#key frame.agentObservation && !frame.targetId ? frame : frame.targetId}
-            <PreviewFrame
-              {frame}
-              cursorScale={0.4}
-              aria-label={lastImage
-                ? `Last ${name} view`
-                : frame.agentObservation
-                  ? "Agent screenshot"
-                  : `Live ${name} preview`}
-              class="block size-full"
-              onpaint={(painted) => session.painted(painted)}
-              onframeerror={(failedFrame) => session.frameError(failedFrame)}
-            />
-          {/key}
-        </div>
-      {:else}
-        <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-5 text-center" role="status">
-          {#if watching && !failed && !status.detail}<Spinner class="mb-1 text-muted" />{/if}
-          <p class="text-sm/5 font-medium">{status.title}</p>
-          {#if status.detail}<p class="max-w-60 text-sm/5 text-muted sm:text-xs/5">{status.detail}</p>{/if}
-          {#if watching && failed}<div class="mt-1">
-              <Button size="sm" icon="arrow-path" onclick={() => retry++}>Retry preview</Button>
-            </div>{/if}
-        </div>
-      {/if}
+      {#if enlarged}{@render image(true)}{/if}
+    </div>
+  </Dialog>
+{/if}
+
+{#snippet image(large: boolean)}
+  {#if frame}
+    <div
+      class={["relative", large && "m-auto shrink-0"]}
+      style:width={large && actualSize ? `${frame.width}px` : `min(100cqw, ${(100 * frame.width) / frame.height}cqh)`}
+      style:aspect-ratio={`${frame.width} / ${frame.height}`}
+    >
+      {#key frame.agentObservation && !frame.targetId ? frame : frame.targetId}
+        <PreviewFrame
+          {frame}
+          cursorScale={large ? 0.6 : 0.4}
+          aria-label={lastImage
+            ? `Last ${name} view`
+            : frame.agentObservation
+              ? "Agent screenshot"
+              : `Live ${name} preview`}
+          class="block size-full"
+          onpaint={(painted) => session.painted(painted)}
+          onframeerror={(failedFrame) => session.frameError(failedFrame)}
+        />
+      {/key}
+    </div>
+  {:else}
+    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-5 text-center" role="status">
+      {#if watching && !failed && !status.detail}<Spinner class="mb-1 text-muted" />{/if}
+      <p class="text-sm/5 font-medium">{status.title}</p>
+      {#if status.detail}<p class="max-w-60 text-sm/5 text-muted sm:text-xs/5">{status.detail}</p>{/if}
+      {#if watching && failed}<div class="mt-1">
+          <Button size="sm" icon="arrow-path" onclick={() => retry++}>Retry preview</Button>
+        </div>{/if}
     </div>
   {/if}
-</section>
+{/snippet}

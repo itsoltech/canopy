@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-20, kod źródłowy). [Automatyczny mini Preview](#automatyczny-mini-preview)
+działa również w prywatnym czacie bota w webie, Desktopie i aplikacji mobilnej.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Worker [zamyka bezczynne procesy MCP](#wspólny-bridge-mcp-na-workerze)
 narzędzi Browser i Desktop, zachowując sesję wątku i jej katalog narzędzi.
 Przy wznowieniu sprawdza ważność zgody na akcję przed wysłaniem jej do narzędzia.
@@ -1272,8 +1276,9 @@ nawigację przez ten sam gateway. Zmiana zakresu, zamknięcie i tło aplikacji
 anulują subskrypcję oraz zwalniają wejście. Dolny pasek udostępnia arkusz źródła,
 nawigację i wpisywanie tekstu. Powiększenie i przesuwanie obrazu działają lokalnie,
 a zdalne stuknięcia i przeciągnięcia trafiają w odpowiadające im punkty klatki.
-Mobile nie ma automatycznego mini Preview ani zmiany
-wymiarów viewportu; szczegóły: [mobile.md](mobile.md#podgląd-automatyzacji-i-limity-kont).
+Automatyczny podgląd na telefonie działa w [czacie bota](bots.md#panel-rozmowy).
+Ręczny [podgląd wątku](mobile.md#podgląd-automatyzacji-i-limity-kont)
+nie zmienia wymiarów viewportu.
 
 ## Dialogi i Basic Auth
 
@@ -1389,7 +1394,18 @@ subskrypcję. Klient zapamiętuje minimizację dla maksymalnie 32 wątków w pam
 sesji. Ponowne otwarcie wątku lub wznowienie połączenia wymaga bieżącej
 aktywności agenta. Otwarcie Mini zachowuje fokus użytkownika.
 
-Nagłówek mini Preview ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
+W [prywatnym czacie bota](bots.md#panel-rozmowy) klient obserwuje aktywność
+maksymalnie czterech [zleconych wątków](ui-api.md#aktywność-w-rozmowie).
+Przesyła obraz tylko dla jednego z nich. Gdy kilka wątków korzysta z aplikacji,
+`Show next preview` przełącza między nimi. W webie i Desktopie
+`Enlarge preview` powiększa
+ten sam obraz bez otwierania drugiej sesji. `Show actual size` pozwala
+przewijać obraz w oryginalnym rozmiarze, a `Fit to window` znów mieści go
+w oknie. Żaden z tych przycisków nie wysyła poleceń do aplikacji agenta.
+Po ponownym otwarciu czatu trzeba poczekać na kolejne dopuszczone
+wywołanie. Praca przez `desktop_background` nie uruchamia transmisji obrazu.
+
+W wątku nagłówek mini Preview ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
 Ten sam przycisk pokazuje chevron w dół przy rozwiniętym podglądzie i w górę przy
 zwiniętym. Tooltip i dostępna nazwa to odpowiednio `Minimize preview` i `Restore preview`;
 `aria-expanded` odzwierciedla stan obrazu. Przełączenie zachowuje fokus na przycisku.

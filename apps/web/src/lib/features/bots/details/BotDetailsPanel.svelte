@@ -32,6 +32,7 @@
     active,
     oncreate,
     delegatedThreads,
+    preview,
     routines,
     triggers = [],
     waiting = [],
@@ -46,6 +47,7 @@
     active: boolean;
     oncreate: (() => void) | undefined;
     delegatedThreads?: bots.Bot["delegatedThreads"] | null;
+    preview?: Snippet;
     routines: readonly bots.BotRoutine[];
     triggers?: readonly bots.BotTrigger[];
     /** Pending questions and approvals visible in the conversation. */
@@ -208,6 +210,7 @@
       </ul>
     </DetailsSection>
   {/if}
+  {#if active && !current}{@render preview?.()}{/if}
   {#if delegatedThreads !== undefined}
     <DelegatedThreadsDetails botId={bot.id} counts={delegatedThreads} active={active && !current} />
   {/if}

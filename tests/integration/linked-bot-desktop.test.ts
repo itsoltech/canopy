@@ -45,6 +45,19 @@ describe("bot Desktop consent across a pinned gateway link", () => {
   const chat = () => a.core.bots.run((s) => s.conversation(a.userId, botId));
   const actor = () => ({ kind: "bot" as const, id: botId, name: "Desk", hops: 1 });
 
+  async function previews(waitForActive = false) {
+    const controller = new AbortController();
+
+    try {
+      for await (const view of a.api.watchBotConversation({ botId }, { signal: controller.signal, timeoutMs: 5000 }))
+        if (!waitForActive || view.previewTurns.length) return view.previewTurns;
+
+      throw new Error("Missing bot conversation on the originating gateway");
+    } finally {
+      controller.abort();
+    }
+  }
+
   const snapshot = (threadId: string, turnId: string) =>
     b.worker.callTool({
       threadId,
@@ -218,6 +231,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
   test("the same bot cannot reuse a computer approval in a follow-up on the same thread", async () => {
     const { threadId, turnId } = await delegate(true);
+    expect(await previews(true)).toMatchObject([{ threadId: remote(threadId), turnId: remote(turnId) }]);
     expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
     b.worker.finish(threadId, turnId, "Done");
 
@@ -232,12 +246,15 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       ),
     );
 
+    expect(next.turnId).not.toBe(turnId);
+    expect(await previews()).toEqual([]);
     expect(await snapshot(threadId, next.turnId)).toMatchObject(denied);
     b.worker.finish(threadId, next.turnId);
   }, 20000);
 
   test("a general bot task gets no Desktop and a forged worker claim cannot create a delegation", async () => {
     const { threadId, turnId } = await delegate(false);
+    expect(await previews()).toEqual([]);
     expect(await snapshot(threadId, turnId)).toMatchObject(denied);
     b.worker.finish(threadId, turnId);
 
@@ -319,6 +336,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     );
 
     expect(sent.turn_id).toBe(remote(turnId));
+    expect(await previews()).toEqual([]);
     expect(await snapshot(threadId, turnId)).toMatchObject(denied);
     b.worker.finish(threadId, turnId);
 

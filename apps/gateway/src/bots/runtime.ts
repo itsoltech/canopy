@@ -397,8 +397,11 @@ export class BotsRuntime {
     history?: bots.WatchBotConversationRequest,
   ): AsyncGenerator<bots.BotConversation> {
     yield* watchConversation(
-      (checkpoint) => this.run((s) => s.conversation(this.#options.userId, id, checkpoint, history)),
-      async () => (await this.#options.linkedThreadApprovals?.(id)) ?? [],
+      async (checkpoint) => {
+        const linked = await this.#options.linkedThreadControls?.(id);
+
+        return this.run((s) => s.conversation(this.#options.userId, id, checkpoint, { ...history, linked }));
+      },
       signal,
       incremental,
       cursor,
@@ -451,9 +454,6 @@ export class BotsRuntime {
   }
   rules(botId: string) {
     return this.run((s) => s.rules(this.#options.userId, botId));
-  }
-  pendingThreadApprovals(request: bots.ListThreadApprovalsRequest) {
-    return this.run((s) => s.pendingThreadApprovals(this.#options.userId, request));
   }
   deleteRule(request: bots.DeleteBotApprovalRuleRequest) {
     return this.run((s) => s.deleteRule(this.#options.userId, request.botId, request.ruleId));

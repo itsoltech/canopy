@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). [Prywatny czat](#panel-rozmowy) pokazuje
+aplikację, z której korzysta agent, w prawym panelu lub pływającym oknie na telefonie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
 grupuje wątki według bota, który je utworzył. Zakres narzędzi archiwizacji bota
 pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
@@ -2175,6 +2179,25 @@ przyszłe wystąpienie. [Wysyłka i ochrona przed duplikatami](ui-api.md#szkice-
 
 ### Panel rozmowy
 
+Gdy bot zleci pracę w przeglądarce, na pulpicie lub na urządzeniu, po dopuszczeniu
+działania przez gateway pojawia się [podgląd aplikacji](automation-tools.md#automatyczny-mini-preview).
+
+- W webie i Desktopie od 1024 px podgląd jest w prawym panelu **Bot details**
+  nad listą zleconych wątków. Przy zamkniętym panelu **Show app preview**
+  w nagłówku rozmowy otwiera go na życzenie.
+- W węższym oknie przeglądarki można przeciągać miniaturę po rozmowie
+  i zmieniać jej rozmiar uchwytem w lewym dolnym rogu.
+- W aplikacji na iOS i Androida można przesuwać okno jednym palcem
+  i zmieniać rozmiar dwoma palcami lub przyciskiem w nagłówku.
+
+Możesz przełączyć podgląd na inne trwające zadanie. Zwijanie wstrzymuje
+przesyłanie obrazu. Agent nadal pracuje. Zakończenie zadania zamyka jego
+podgląd. Obraz nie trafia do historii rozmowy.
+
+Podgląd dotyczy zadań z prywatnego czatu Canopy. Nie obejmuje rutyn,
+komunikatorów, grup ani sesji korzystających z sejfu. Działa również dla
+[obsługiwanych zadań na połączonym komputerze](linked-computers.md#podgląd-zleceń-bota).
+
 W webie i Desktopie maskotka prywatnej rozmowy jest wyśrodkowana względem kolumny czatu, z nazwą i modelem poniżej. Podczas przewijania tekst wiadomości pozostaje ostry poniżej nagłówka i rozmywa się coraz mocniej w miarę zbliżania się do jego górnej krawędzi. W przeglądarce na telefonie maskotka i przyciski mieszczą się poniżej bezpiecznego obszaru ekranu.
 
 Na `/bots/:botId` kliknięcie nazwy, awatara lub przycisku **Bot details** w nagłówku otwiera prawą kolumnę
@@ -3612,6 +3635,8 @@ gatewayów SQLite i danych przykładowych.
   Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
 - `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`
   sprawdza przekazanie kontroli i powrót do pracy na lokalnych stronach.
+  W scenariuszu koszyka sprawdza też, czy klient czatu otrzymuje obraz sklepu
+  z właściwej tury i czy źródło znika przed przejęciem przeglądarki.
   Podaj bezwzględną ścieżkę do agent-browser w `CANOPY_LIVE_BROWSER`
   i w razie potrzeby do Chrome w `CANOPY_LIVE_CHROME`.
   W tym samym pliku `CANOPY_LIVE_BROWSER_VAULT=1` włącza testy logowania

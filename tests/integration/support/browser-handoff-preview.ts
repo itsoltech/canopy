@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { join } from "node:path";
 import { AgentTool, type ToolCall } from "@canopy/contracts";
+import { previewSelection, watchPreviewActivity } from "@canopy/client-state/thread-preview-activity";
 import { objectsOf, parseJson, parseObject, str } from "@canopy/domain/json";
 import { eventually, type ScriptedTestGateway } from "./gateway.ts";
 import { snapshot } from "./thread-move.ts";
@@ -14,6 +15,61 @@ type Subscription = ReturnType<typeof subscription>;
 export type Shop = Checkout | Subscription | VaultSite | ProfileSite | RecoverySite;
 
 export type Thread = { gw: ScriptedTestGateway; threadId: string };
+
+// Discover the browser from the live private chat, before the owner has a handoff card.
+// Neither the worker session nor an id from the test database can stand in for that source.
+export async function checkoutPreview(gw: ScriptedTestGateway, botId: string, shop: Checkout) {
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(180_000)]);
+
+  try {
+    for await (const chat of gw.api.watchBotConversation({ botId }, { signal, timeoutMs: 0 })) {
+      if (chat.messages.some((m) => m.browserHandoffId || m.failed)) break;
+      const turn = chat.previewTurns[0];
+
+      if (!turn) continue;
+      expect(chat.previewTurns.length).toBe(1);
+
+      for await (const current of watchPreviewActivity(gw.api, turn, signal)) {
+        if (!current) continue;
+        const selected = previewSelection(current.activity, current.nodeId);
+
+        if (selected?.tool !== AgentTool.BROWSER) throw new Error("Expected browser activity");
+        const { threadId, turnId } = turn;
+
+        const scope = {
+          tool: selected.tool,
+          app: selected.target?.app ?? "",
+          windowId: selected.target?.windowId ?? "",
+          platform: selected.target?.platform ?? "",
+          deviceId: selected.target?.deviceId ?? "",
+        };
+
+        for await (const event of gw.api.watchAgentPreview(
+          { threadId, scope, maxFps: 4 },
+          { signal, timeoutMs: 40_000 },
+        )) {
+          if (event.browserHandoffId || event.browserReturned || event.state === "error") break;
+
+          if (event.state !== "frame" || (event.url !== shop.site.url.href && event.url !== shop.cart)) continue;
+          expect(event.width > 0 && event.height > 0 && event.frameId > 0n).toBe(true);
+          expect(event.mimeType).toBe("image/jpeg");
+          expect(event.data[0] === 0xff && event.data[1] === 0xd8 && event.data.at(-1) === 0xd9).toBe(true);
+
+          return { threadId, turnId };
+        }
+
+        throw new Error("Missing checkout frame");
+      }
+
+      throw new Error("Missing live browser activity");
+    }
+
+    throw new Error("Missing delegated checkout");
+  } finally {
+    stop.abort();
+  }
+}
 
 export function checkPrivate(shop: Shop, text: string) {
   const normalized = text.toLowerCase();

@@ -42,6 +42,7 @@
     "./sidebar-threads": "./src/sidebar-threads.ts",
     "./steer-note": "./src/steer-note.ts",
     "./thread-cache-tail": "./src/thread-cache-tail.ts",
+    "./thread-preview-activity": "./src/thread-preview-activity.ts",
     "./thread-scroll": "./src/thread-scroll.ts",
     "./thread-warm-set": "./src/thread-warm-set.ts",
     "./thread-warmer": "./src/thread-warmer.ts",
