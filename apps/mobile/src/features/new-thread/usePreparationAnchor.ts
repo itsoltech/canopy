@@ -37,7 +37,7 @@ export function usePreparationAnchor<Item>(
     const minimum = following.minimum.get();
     const oldest = Math.max(minimum, content - viewport);
     const offset = Math.max(minimum, oldest - anchor.fromOldest);
-    anchor.distance = following.distance(offset);
+    job.preparationAnchor = { ...anchor, distance: following.distance(offset) };
     following.finishReading(offset, replay);
   }, []);
 
@@ -108,8 +108,13 @@ export function usePreparationAnchor<Item>(
 
   return {
     onTouchStart: job && !staging ? cancel : undefined,
-    maintainVisibleContentPosition:
-      job && !following.atBottom ? firstTurnReadingAnchor : following.listProps.maintainVisibleContentPosition,
+    // In the top-aligned inverted list, a growing first turn moves its native origin.
+    // Anchoring that origin on iOS pushes the prompt past the header while there is still room below.
+    maintainVisibleContentPosition: job
+      ? following.atBottom
+        ? undefined
+        : firstTurnReadingAnchor
+      : following.listProps.maintainVisibleContentPosition,
     onLayout(event: LayoutChangeEvent) {
       dimensions.current.viewport = event.nativeEvent.layout.height;
       align();
