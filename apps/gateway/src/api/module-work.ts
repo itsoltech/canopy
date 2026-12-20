@@ -68,6 +68,7 @@ const threadWork = new Set<string>([
   "getThreadFileHighlight",
   "watchThreadFiles",
   "revealThreadFile",
+  "revealDesktopThreadFile",
   "searchFiles",
   "searchIssues",
   "getNewThreadSuggestion",

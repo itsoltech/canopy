@@ -139,6 +139,14 @@ export class DesktopControl {
 
     return identity;
   }
+  /** Only the current stream proved with this worker's separate credential can authorize a native action. */
+  confirmedWorker(deviceId: string, sessionId: string): string | undefined {
+    const session = this.sessions.get(deviceId);
+
+    return session?.confirmed && !session.channel.closed && session.id === sessionId
+      ? session.hello.workerId
+      : undefined;
+  }
   routes(router: ConnectRouter) {
     router.service(ui.DesktopControlService, {
       watch: (hello, ctx) => this.watch(hello, ctx),

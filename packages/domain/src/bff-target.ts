@@ -12,10 +12,20 @@ export interface LocalBffTarget {
   serviceToken: string;
 }
 
+/** Private to one remote BFF target and its controller. Empty until the worker confirms the control stream. */
+export interface DesktopControlSession {
+  id: string;
+}
+
 export type BffTarget =
   | { mode: "offline" }
   | LocalBffTarget
-  | { mode: "remote"; gatewayUrl: string; desktopClient: { token: string; routes: string } };
+  | {
+      mode: "remote";
+      gatewayUrl: string;
+      desktopClient: { token: string; routes: string };
+      control: DesktopControlSession;
+    };
 
 export interface BffTargetState {
   target: BffTarget;

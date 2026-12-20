@@ -63,7 +63,7 @@
   const parent = $derived(slash >= 0 ? state.path.slice(0, slash + 1) : "");
   const leaf = $derived(state.path.slice(slash + 1));
   const native = useFileReveal();
-  const revealLabel = $derived(local ? native.label(document.target.threadId) : undefined);
+  const revealLabel = $derived(native.label(document.target.threadId));
 </script>
 
 <div class="@container flex h-10 shrink-0 items-center gap-2 border-b border-divider bg-surface pr-2 pl-3">

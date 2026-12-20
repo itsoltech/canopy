@@ -217,14 +217,21 @@ export class ThreadFiles {
     await this.#query(target.workerId, { case: "openFile", value: target.request });
   }
 
-  async reveal(request: ui.ThreadFileRequest): Promise<void> {
+  async reveal(
+    request: Pick<ui.ThreadFileRequest, "threadId" | "path" | "itemId">,
+    confirmedWorker?: () => string | undefined,
+  ): Promise<void> {
     const target = await this.#target(request.threadId, request.path);
 
-    if (!target.desktopBundled) throw new InvalidError("Reveal files on this computer only.");
+    if (!confirmedWorker && !target.desktopBundled) throw new InvalidError("Reveal files on this computer only.");
 
     if (!target.fileReveal) throw new InvalidError("Update Canopy on this computer to reveal files.");
 
     const preferredPaths = await referencePaths(this.core, request.threadId, request.itemId, request.path);
+
+    // The control stream can close or be replaced while resolving the thread and its path hints.
+    if (confirmedWorker && confirmedWorker() !== target.workerId)
+      throw new ConnectError("Reveal files on this computer only.", Code.PermissionDenied);
     await this.#query(
       target.workerId,
       {

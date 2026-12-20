@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). `RevealDesktopThreadFile` pozwala sparowanemu
+Desktopowi [wskazać plik wątku](#pliki-wątku) na własnym workerze. Dostępność
+w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Karty uprawnień wątków w czacie bota obsługują jednorazową decyzję właściciela. Web i Desktop wyjaśniają rolę projektu i sposób prowadzenia [rozmowy na żywo](#tryb-głosowy). W wątku można przygotować [szkic skilla](#skill-z-wątku). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). `WatchThread` w tle uwzględnia mniejsze `page_size`
@@ -584,7 +588,7 @@ porzucone notatki platformy nie udają oczekującego wejścia i nie blokują pó
 watch odzyskuje stan po powtarzającym się nieokreślonym błędzie gatewaya;
 usunięte worktree pokazuje wątek tylko do odczytu z kontynuacją w nowym worktree;
 Settings → Worktrees umożliwia ręczne sprzątanie zweryfikowanych niedokończonych checkoutów;
-API workspace udostępnia lokalne `RevealThreadFile`
+API workspace udostępnia `RevealThreadFile` i `RevealDesktopThreadFile`
 oraz stabilne, stronicowane zmiany Git wątku, podgląd dostępnych plików spoza workspace
 tylko do odczytu i pobieranie pełnych plików;
 Settings → Agent tools grupuje Browser/Desktop/Device z dostępem per worker,
@@ -5496,23 +5500,25 @@ przeciągnięcie zaznaczenia przez link nie otwiera podglądu.
 
 Menu kontekstowe ścieżki (`MarkdownFileLink`) udostępnia `Open file`,
 `Copy full path` i `Copy relative path`. Akcja `Download file` jest dostępna
-w przeglądarce oraz dla wątków, których pliki nie znajdują się na tym komputerze.
-Lokalny desktop może dodatkowo pokazać `Reveal in Finder` / `Reveal in Explorer` /
+w przeglądarce, w trybie Remote i dla innych workerów w trybie Local.
+Desktop może dodatkowo pokazać `Reveal in Finder` / `Reveal in Explorer` /
 `Reveal in file manager`.
 Otwiera się prawym przyciskiem, `Shift+F10`, klawiszem menu lub długim
 przytrzymaniem. Ta sama akcja reveal jest w menu `File actions` karty pliku.
-Akcja reveal wymaga bridge desktopu, własnego gatewaya, lokalnego wątku,
-flagi BFF `localDesktop` (dodatni lokalny cel; sama rola gatewaya nie wystarcza),
-połączonego workera `desktop_bundled` z `Worker.file_reveal` oraz RPC
-`RevealThreadFile` w negocjowanych metodach. Nazwa akcji pochodzi z OS workera.
+W obu trybach potrzebny jest bridge desktopu, wątek i worker bez `nodeId`,
+połączony worker z `Worker.file_reveal` oraz odpowiednia metoda w negocjacji.
+Nazwa akcji zależy od systemu workera. `POST /api/threads/:id/files/reveal`
+przyjmuje `path` i opcjonalne `itemId`. Interfejs usuwa numer linii. BFF wymaga
+chronionego origin desktopu i sprawdza, czy cel nie zmienił się podczas odczytu żądania.
 
-`POST /api/threads/:id/files/reveal` przyjmuje `path` i opcjonalne `itemId`,
-wywołując `RevealThreadFile(ThreadFileRequest)`. Pozycje linii są usuwane przed RPC.
-BFF wymaga chronionego origin desktopu i dodatniego lokalnego celu bez
-`desktopClient`; serwerowy web i desktop remote dostają 403. Gateway wymaga
-pozytywnego kontekstu uwierzytelnienia tokenem usługi, roli `desktop` i własnego
-wbudowanego workera w żywym Hello. Token telefonu, sparowanego desktopu ani
-wywołanie przez linked computers nie upoważniają do otwarcia okna na innym komputerze.
+- **Local** wymaga flagi `localDesktop` i własnego gatewaya. Przy `RevealThreadFile`
+  gateway sprawdza token usługi, rolę `desktop` i `desktop_bundled` w Hello workera.
+- **Remote** wymaga flagi `remoteDesktop`. Interfejs porównuje `DesktopStatus.workerId`
+  z workerem wątku i sprawdza `workerConfirmed`. BFF dodaje do `RevealDesktopThreadFile`
+  identyfikator sesji kontrolera. Gateway sprawdza [tożsamość aplikacji i aktywną sesję](network-access.md#uwierzytelnianie-na-listenerze)
+  oraz zgodność workera z wątkiem tuż przed wysłaniem polecenia.
+
+Żadna z tych metod nie przechodzi przez połączone komputery.
 Rozstrzyganie ścieżki i granice katalogu powtarza worker; niejednoznaczna nazwa
 nie wybiera pliku automatycznie. Niedostępna akcja jest ukryta; błąd wywołania
 pokazuje krótką informację z możliwością ponowienia po odświeżeniu wątku.

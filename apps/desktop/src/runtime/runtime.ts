@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { LocalBffTarget } from "@canopy/domain/bff-target";
 import { sameDesktopConfiguration, type DesktopConfiguration, type DesktopStatus } from "@canopy/ui/desktop";
 import type { DesktopClientCredential } from "../remote-client.ts";
-import { desktopWorkerIdle, readDesktopWorkerState, startDesktopWorker } from "./worker-runtime.ts";
+import { desktopWorkerIdle, readDesktopWorkerStatus, startDesktopWorker } from "./worker-runtime.ts";
 import { configuration, initialStatus, MissingDesktopVault, serviceEnvironment } from "./config.ts";
 import { localGatewayClient } from "./gateway-env.ts";
 import { startLocalServices } from "./local-services.ts";
@@ -34,7 +34,7 @@ export class DesktopRuntime {
   private workerStatusFile = "";
   private localGateway: LocalBffTarget | undefined;
   private localDatabase: LocalDatabase | undefined;
-  private remoteConnection: { client: DesktopClientCredential; directory: string } | undefined;
+  private remoteConnection: Awaited<ReturnType<typeof startRemoteServices>>["connection"];
   remoteControl() {
     return this.remoteConnection;
   }
@@ -151,7 +151,7 @@ export class DesktopRuntime {
   }
   private readWorkerStatus() {
     if (this.workerStatusFile && this.services.alive("worker"))
-      this.publish({ worker: readDesktopWorkerState(this.workerStatusFile) });
+      this.publish(readDesktopWorkerStatus(this.workerStatusFile, this.remoteConnection?.control));
   }
   private async checkHealth() {
     if (
@@ -287,6 +287,7 @@ export class DesktopRuntime {
       phase: "starting",
       worker: "offline",
       workerId: undefined,
+      workerConfirmed: false,
       error: undefined,
       database: undefined,
       needsPairing: false,
@@ -329,7 +330,7 @@ export class DesktopRuntime {
         gatewayUrl: remote?.workerAddress ?? gatewayUrl,
         token,
         fingerprint: config.mode === "remote" ? config.gatewayFingerprint || client?.fingerprint : undefined,
-        fallbackRoutes: remote?.client,
+        fallbackRoutes: remote?.connection?.client,
         local,
         logs: this.logs,
         services: this.services,
@@ -391,8 +392,7 @@ export class DesktopRuntime {
       this.probes = local ? livenessProbes(local) : [];
       this.activeClient = client;
 
-      if (remote?.client && this.workerStatusFile)
-        this.remoteConnection = { client: remote.client, directory: workerDirectory };
+      if (this.workerStatusFile) this.remoteConnection = remote?.connection;
       this.publish({ phase: "running", configuration: saved });
     } catch (error) {
       this.disconnect();

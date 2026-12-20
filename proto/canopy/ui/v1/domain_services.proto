@@ -273,6 +273,7 @@ service ThreadService {
   rpc DeleteThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   rpc RevealThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  rpc RevealDesktopThreadFile(RevealDesktopThreadFileRequest) returns (google.protobuf.Empty);
   rpc RevealThreadDirectory(ThreadBranchesRequest) returns (google.protobuf.Empty);
   rpc ListThreadBranches(ThreadBranchesRequest) returns (ListGitRefsResponse);
   rpc GetThreadGitStatus(ThreadBranchesRequest) returns (ThreadGitStatusResponse);
