@@ -1,5 +1,8 @@
 # Aktualizacje Canopy
 
+Status (2026-12-20, kod źródłowy). Zadania w tle nie blokują już [zdalnie zleconej aktualizacji Desktopu](#zdalna-aktualizacja-aplikacji-desktopowej).
+Worker zatrzymuje je przy restarcie aplikacji. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Przy aktualizacji serwera i lokalnego gatewaya Desktopu
 z bazy SQLite sprzed wersji schematu 22 [migracja kolumn kompresji](migracja-sqlite.md)
 pomija pełne skany zdarzeń i danych replikacji. Kompresja historii nadal działa partiami
@@ -579,10 +582,19 @@ starszą paczkę. Zasady Developer ID/codesign i walidacja Squirrel na macOS poz
 obowiązujące; brak podpisanego buildu wyłącza funkcję.
 
 Desktop pokazuje powiadomienie o żądaniu. Po pobraniu ustawia barierę przyjmowania
-pracy przez własnego workera i czeka na zakończenie tur, generacji i zadań w tle.
+pracy przez własnego workera. Blokuje też nowe tury inicjowane przez dostawcę.
+Czeka na zakończenie bieżących tur, generacji tekstu, poleceń powłoki użytkownika
+i operacji w toku przyjmowania. Zadania w tle mogą nadal działać. Jeśli przygotowanie
+restartu się nie powiedzie, worker znów przyjmuje pracę i zachowuje te zadania.
 App updates pokazuje „Restarts after its current turns end.”; **Restart now…** otwiera
 potwierdzenie przerwania pracy. Force wymaga id tego samego oczekującego żądania.
+Dopiero przy zamykaniu aplikacji do instalacji worker zapisuje w dzienniku powód
+`worker_update` i zamyka łącze. Tak jak przy [aktualizacji binarnej](#wymiana-restart-i-rollback)
+prosi o zakończenie zadań i wysyła `SIGTERM` do zweryfikowanych procesów.
+Po 3 s wysyła `SIGKILL` do tych, które nadal działają. Krótszy czas zostawia
+miejsce na zamknięcie dostawców w limicie 10 s kontrolera.
 Restart instaluje cały bundle, uruchamia aplikację i odtwarza połączenie.
+Nowy worker wysyła zapisane zdarzenia zakończenia zadań.
 Na Windows aktualizacja lokalna oraz zlecona przez gateway lub połączony komputer
 korzystają z tego samego cichego instalatora NSIS: bez kreatora i kliknięć użytkownika,
 z automatycznym ponownym uruchomieniem Canopy oraz usług. Instalacja dla bieżącego
@@ -700,7 +712,8 @@ aktualizuje obsługiwane workery, pomijając sam kontener.
 i raportuje stan przez `ReportAppControl`. Gateway odrzuca te RPC dla ról innych niż `desktop`
 oraz dla każdego tokenu urządzenia (telefon, sparowany desktop). Ten sam `RemoteAppUpdate` co
 w trybie zdalnym wykonuje żądanie: własny updater, własny kanał i ustawienia, ściśle nowszy
-podpisany SemVer, bariera workera, czekanie na koniec tur, generacji i zadań w tle, potem restart.
+podpisany SemVer i [te same warunki restartu](#zdalna-aktualizacja-aplikacji-desktopowej).
+Zadania w tle kończy worker przy zamykaniu aplikacji.
 Nie ma force ani downgrade'u z zewnątrz; **Restart now…** istnieje tylko lokalnie. Gateway trzyma
 ostatni raport w pamięci (restartuje się razem z aplikacją); źródłem prawdy jest lokalny journal
 aplikacji, który po restarcie zgłasza `succeeded` albo `failed` dla tego samego id żądania.

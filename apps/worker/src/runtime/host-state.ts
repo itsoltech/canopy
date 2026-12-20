@@ -121,7 +121,6 @@ export class HostState {
   readonly voice = new HostVoice();
   readonly turnAdmissions = new ThreadAdmissions();
   updateDraining = false;
-  updateNativeTurnFence = false;
   admitting = 0;
 
   readonly interactions = new Map<string, { request: InteractionRequest; resolve: (r: InteractionResponse) => void }>();

@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). Przy [zdalnej aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)
+Desktop czeka na bieżące tury i zatrzymuje pozostałe zadania w tle przy restarcie. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Na macOS i Windows Desktop usuwa zbędne
 [pliki aktualizatora](#automatyczne-aktualizacje-desktopu). Po imporcie lokalnego
 PostgreSQL [kontroler wyjaśnia w logu](#cykl-życia-i-katalogi), dlaczego zachował
@@ -1731,7 +1734,11 @@ oczekiwania na drain adapter-node.
 Worker kończy pracę przed gatewayem. Jeśli trwa import, PostgreSQL dostaje
 fast shutdown (`SIGINT`, na Windows `pg_ctl stop -m fast`).
 
-Worker anuluje kanał aktualizacji i przerywa oczekiwanie na reconnect. Kończy runtime
+Przy instalacji aktualizacji kontroler wysyła workerowi `canopy:shutdown-update`
+przez prywatne wejście procesu. Worker zamyka łącze i zatrzymuje zadania w tle.
+Po restarcie odtwarza z dziennika zdarzenia z powodem `worker_update`.
+
+Przy zwykłym zamknięciu worker anuluje kanał aktualizacji i przerywa oczekiwanie na reconnect. Kończy runtime
 dostawców, zapisuje zatrzymanie zadań w tle, czeka do 3 s na potwierdzenie dziennika
 przez gateway i dopiero potem zamyka WorkerLink. Po flush nie czeka bez końca na
 odpowiedź zdalnego serwera na half-close. Niepotwierdzone zdarzenia zostają w SQLite
@@ -2060,7 +2067,8 @@ potwierdzają podpisu, rzeczywistego staging Squirrel ani restartu macOS.
 
 W trybie zdalnym **Update Canopy app** w **Settings → App updates → Status** wysyła
 żądanie przez uwierzytelniony kanał desktopu. Main używa bieżącego kanału oraz wymaga wyższego
-SemVer do zdalnej instalacji i czeka na idle własnego workera przed restartem. Właściciel może
+SemVer do zdalnej instalacji. Przed restartem czeka na koniec tur, generacji, poleceń
+powłoki użytkownika i operacji w toku przyjmowania. Zadania w tle nie blokują restartu. Właściciel może
 jawnie wymusić restart oczekującego żądania; desktop pokazuje powiadomienie.
 Postęp i wynik są widoczne zdalnie i audytowane. Szczegóły:
 [updates.md](updates.md#zdalna-aktualizacja-aplikacji-desktopowej).

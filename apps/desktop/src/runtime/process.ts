@@ -173,7 +173,7 @@ export class Supervisor {
       });
     }
   }
-  async stopProcess(name: string) {
+  async stopProcess(name: string, message?: string) {
     this.quiesced.add(name);
     const entry = this.children.get(name);
 
@@ -182,20 +182,27 @@ export class Supervisor {
     const timeout = setTimeout(() => this.signal(child, "SIGKILL"), 10_000);
 
     try {
-      if (spec.stop) await spec.stop().catch(() => this.signal(child, "SIGTERM"));
+      if (message && child.stdin?.writable) {
+        // The worker can close its pipe between the writable check and the write.
+        child.stdin.once("error", () => {
+          if (child.exitCode === null && child.signalCode === null) this.signal(child, "SIGTERM");
+        });
+        // EOF also requests ordinary shutdown if the sidecar is still starting and misses the message.
+        child.stdin.end(message + "\n");
+      } else if (spec.stop) await spec.stop().catch(() => this.signal(child, "SIGTERM"));
       else this.signal(child, spec.stopSignal ?? "SIGTERM");
       await closed;
     } finally {
       clearTimeout(timeout);
     }
   }
-  async stop() {
+  async stop(messages?: Readonly<Record<string, string>>) {
     this.stopping = true;
 
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
 
-    for (const name of [...this.children.keys()].reverse()) await this.stopProcess(name);
+    for (const name of [...this.children.keys()].reverse()) await this.stopProcess(name, messages?.[name]);
 
     this.children.clear();
   }

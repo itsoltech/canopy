@@ -17,6 +17,7 @@ import { journalHello, openGatewayLink, type GatewayLink } from "./gateway-link/
 import { Journal } from "./journal/index.ts";
 import { workerServiceInvocation } from "./runtime/service-invocation.ts";
 import { serveLink, WorkerHost } from "./runtime/index.ts";
+import type { WorkerStop } from "./runtime/update-shutdown.ts";
 import { workerCommand, workerServiceSnippet } from "./worker-command.ts";
 import { enrollFromCli } from "./enrollment-cli.ts";
 import { desktopDrain, desktopStatus } from "./desktop-status.ts";
@@ -251,7 +252,8 @@ let currentLink: GatewayLink | undefined;
 let gracefulStop: Promise<void> | undefined;
 let restartExitCode: number | undefined;
 
-function stopWorker(updating = false, gracefulBackground = false): Promise<void> {
+function stopWorker(mode: WorkerStop = "shutdown"): Promise<void> {
+  const updating = mode !== "shutdown";
   stopping.abort();
   desktopStatus("offline");
 
@@ -264,7 +266,7 @@ function stopWorker(updating = false, gracefulBackground = false): Promise<void>
 
     try {
       // An update's task completions replay on the replacement worker's link.
-      tasks = await host.shutdown(updating, gracefulBackground, updating ? () => currentLink?.close() : undefined);
+      tasks = await host.shutdown(mode, updating ? () => currentLink?.close() : undefined);
     } catch (cause) {
       console.warn(`shutdown: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
@@ -289,6 +291,11 @@ function stopWorker(updating = false, gracefulBackground = false): Promise<void>
 
 desktopDrain({
   idle: () => host.updateIdle(),
+  install: () => {
+    if (stopping.signal.aborted) return;
+    host.setUpdateDraining(true);
+    void stopWorker("desktop-update");
+  },
   online: () => !!currentLink,
   drain: (value) => {
     host.setUpdateDraining(value);
@@ -309,7 +316,7 @@ const updates = new WorkerUpdates({
   signal: stopping.signal,
   activeWork: () => host.updateWork(),
   drain: (value) => {
-    host.setUpdateDraining(value, true);
+    host.setUpdateDraining(value);
 
     if (value)
       currentLink?.send({
@@ -323,7 +330,11 @@ const updates = new WorkerUpdates({
   restart: (exitCode = UPDATE_RESTART_EXIT_CODE, gracefulBackground = false) => {
     restartExitCode = exitCode;
 
-    return gracefulStop ?? stopWorker(exitCode === UPDATE_RESTART_EXIT_CODE, gracefulBackground);
+    if (gracefulStop) return gracefulStop;
+
+    if (exitCode !== UPDATE_RESTART_EXIT_CODE) return stopWorker();
+
+    return stopWorker(gracefulBackground ? "binary-update" : "forced-update");
   },
 });
 

@@ -46,8 +46,8 @@ import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
 import { admittedThread, failedCommand, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
-import { shutdownWorkerHost, workerUpdateWork } from "./update-shutdown.ts";
-import { hasUpdateWork } from "../update-work.ts";
+import { foregroundWork, shutdownWorkerHost, workerUpdateWork, type WorkerStop } from "./update-shutdown.ts";
+import { hasForegroundUpdateWork } from "../update-work.ts";
 import { startsWorkerWork } from "@canopy/domain";
 
 export type { WorkerHostOptions } from "./host-types.ts";
@@ -169,18 +169,18 @@ export class WorkerHost {
     this.#ctx.state.voice.accept(this.#ctx, link, command);
   }
 
-  setUpdateDraining(value: boolean, fenceNativeTurns = false): void {
+  setUpdateDraining(value: boolean): void {
     if (value) this.#ctx.state.voice.close();
     this.#ctx.state.updateDraining = value;
-    this.#ctx.state.updateNativeTurnFence = value && fenceNativeTurns;
   }
 
   updateWork() {
     return workerUpdateWork(this.#ctx.state);
   }
 
-  async updateIdle(): Promise<boolean> {
-    return !hasUpdateWork(await this.updateWork());
+  /** Desktop can restart once only background jobs remain. They stop on install, never during polling. */
+  updateIdle(): boolean {
+    return !hasForegroundUpdateWork(foregroundWork(this.#ctx.state));
   }
 
   attach(link: GatewayLink, delivery?: JournalWindow): void {
@@ -497,10 +497,11 @@ export class WorkerHost {
   /**
    * Graceful stop (SIGTERM: restart, deploy): the provider runtimes stop and the background tasks they ran end as
    * interrupted with stop_reason worker_shutdown and their end time, journaled and sent while the link is up.
+   * Updates close the link first and replay worker_update events when the replacement connects.
    * Commands after this find no runtime (not final: they wait for the next process). Returns how many tasks ended.
    */
-  shutdown(updating = false, gracefulBackground = false, disconnect?: () => void): Promise<number> {
-    return shutdownWorkerHost(this.#ctx, () => this.close(), updating, gracefulBackground, disconnect);
+  shutdown(mode: WorkerStop = "shutdown", disconnect?: () => void): Promise<number> {
+    return shutdownWorkerHost(this.#ctx, () => this.close(), mode, disconnect);
   }
 
   /** Waits until the gateway acked every journaled event (or the time is up); true when nothing is left. */
