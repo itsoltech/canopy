@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). Na iOS [pierwsza wiadomość](#przygotowanie-nowego-wątku) w nowym wątku
+pozostaje widoczna poniżej nagłówka, dopóki rozmowa mieści się nad polem wiadomości.
+Dostępność zależy od [wydania](release.md) aplikacji.
+
 Status (2026-12-20, kod źródłowy). [Pasek celu](#cel-wątku) pozostaje dostępny
 podczas pisania. Dotknięcie otwiera pływający panel nad klawiaturą, również po osiągnięciu celu.
 Dostępność zależy od [wydania](release.md) aplikacji.
@@ -1066,6 +1070,9 @@ ani tury. Szerokość rozmowy, safe area i wysokość rezerwy kompozytora są ws
 Przygotowanie używa jednorzędowego pola, tak jak otwarty wątek z pustym szkicem.
 Krótki prompt jest zakotwiczony u góry także w świeżym wątku z jedną turą,
 dopóki rozmowa mieści się nad kompozytorem. Checklista ma osobny wiersz listy.
+Podczas przygotowania i pierwszej tury, gdy lista śledzi koniec rozmowy,
+wyłączamy natywne kotwiczenie pierwszego widocznego wiersza. Na iOS wzrost
+tego wiersza przesuwał początek rozmowy za nagłówek.
 Po przewinięciu w górę przygotowanie zapamiętuje położenie promptu względem widoku
 i odtwarza je przy zmianach checklisty,
 po zmianie trasy i po nadejściu pierwszej tury. Kotwica pozostaje aktywna przy zmianach
