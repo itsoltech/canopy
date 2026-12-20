@@ -1,6 +1,7 @@
 import { jsonRows, uuidSet } from "./storage.ts";
 import { desktopCardDescription } from "../store/desktop-answer.ts";
 import { DESKTOP_BACKGROUND_PERMISSION, ownerDesktopPermission } from "../store/desktop-consent.ts";
+import { linkedPreviewTurns } from "./preview-turns.ts";
 import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -82,6 +83,24 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
       jsonRows(sql, "request", "allowed_by_bot_rule"),
     );
 
+  const pendingThreadApprovals = (user: string, request: bots.ListThreadApprovalsRequest) =>
+    Effect.gen(function* () {
+      const ids = [request.threadId, ...request.otherThreadIds];
+
+      if (ids.length > 512 || ids.some((id) => !Schema.is(Schema.String.check(Schema.isUUID()))(id)))
+        return yield* Effect.fail(new Invalid("Choose up to 512 threads on one computer."));
+
+      const pending =
+        yield* sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
+          JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
+          WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
+          AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
+          AND q.kind = 'permission' AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
+          ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
+
+      return pending.map(view);
+    });
+
   return {
     threadApprovals: (user: string, botId: string, pending = false) =>
       rows(user, botId, pending).pipe(Effect.map((r) => r.map(view))),
@@ -93,22 +112,17 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
         jsonRows(sql, "request", "allowed_by_bot_rule"),
         Effect.map((r) => (r[0] ? view(r[0]) : undefined)),
       ),
-    pendingThreadApprovals: (user: string, request: bots.ListThreadApprovalsRequest) =>
+    pendingThreadApprovals,
+    threadControls: (user: string, request: bots.ListThreadApprovalsRequest) =>
       Effect.gen(function* () {
-        const ids = [request.threadId, ...request.otherThreadIds];
+        const approvals = yield* pendingThreadApprovals(user, request);
 
-        if (ids.length > 512 || ids.some((id) => !Schema.is(Schema.String.check(Schema.isUUID()))(id)))
-          return yield* Effect.fail(new Invalid("Choose up to 512 threads on one computer."));
-
-        const pending =
-          yield* sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
-          JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
-          WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
-          AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
-          AND q.kind = 'permission' AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
-          ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
-
-        return pending.map(view);
+        return create(bots.ListThreadApprovalsResponseSchema, {
+          approvals,
+          previewTurns: request.includePreviewTurns
+            ? yield* linkedPreviewTurns(sql, user, [request.threadId, ...request.otherThreadIds])
+            : [],
+        });
       }),
   };
 }

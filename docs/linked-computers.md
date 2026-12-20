@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-20, kod źródłowy). [Podgląd zleceń bota](#podgląd-zleceń-bota)
+korzysta z potwierdzenia bieżącej tury przez komputer wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Zgoda na Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
 na drugim komputerze wymaga bezpośredniego połączenia i obsługi `bot_desktop_consent_v1`
 po obu stronach. Dostępność w kanałach zależy od [wydania](release.md).
@@ -2010,6 +2014,28 @@ Blokada wiersza partnera serializuje commit z Unlink. Tabele `computer_mirror_bo
 Offline `ListBots`, `GetBot`, `WatchBotConversation` i podgląd wymian czytają lustro. UI pokazuje
 powód z obecności i ostatni kontakt, wyszarza wiersz, blokuje composer, karty, ustawienia i akcje
 rutyn/przypomnień. Po powrocie łącza odczyt wraca do domu. Żaden zapis nie trafia do lustra.
+
+#### Podgląd zleceń bota
+
+Dom bota odczytuje bieżące tury razem z oczekującymi zgodami dla wątków
+utworzonych przez bota na osiągalnym komputerze. Ustawia
+`ListThreadApprovalsRequest.include_preview_turns` (3). Dom wątku sprawdza
+właściciela, moduły, aktywne powiązanie z botem i zgodność identyfikatora
+wywołania z turą w kolejce lub w trakcie pracy. W polu
+`ListThreadApprovalsResponse.preview_turns` (2) zwraca identyfikatory
+wątku, tury, projektu i wywołania. Starszy dom pomija to pole.
+
+Dom bota porównuje odpowiedź z zapisanym wynikiem zlecenia i sprawdza
+pochodzenie rozmowy oraz aktualny zakres projektów. Do
+[`BotConversation.preview_turns`](ui-api.md#aktywność-w-rozmowie) trafiają
+tylko identyfikatory wątku i tury. Oba wskazują komputer wątku, także gdy
+rozmowę otwarto przez komputer bota. Na komputerze wątku oba są lokalne.
+Podgląd używa zwykłej trasy do domu wątku. Utworzenie sesji Browser przez bota
+nadal wymaga workera podłączonego do jego gatewaya.
+
+Zakończenie tury usuwa ją z kolejnego odczytu bez oczekiwania na raport.
+Odłączenie relacji lub utrata połączenia również usuwa źródło.
+Lustro rozmowy pomija listę tur podglądu przy publikacji, zapisie i odczycie.
 
 ### Wywołania szyny i autoryzacja
 

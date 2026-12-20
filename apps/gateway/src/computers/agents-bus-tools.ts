@@ -32,6 +32,7 @@ import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 import { sendLinkedThreadMessage } from "./linked-thread-message.ts";
+import { invalidateLinkedThreadControls } from "./bot-thread-approvals.ts";
 import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 
 export interface AgentsBusToolsMethods {
@@ -380,6 +381,8 @@ async function acceptLinkedCall(
       JSON.stringify({ ...r, botOrigin }),
     ],
   );
+
+  if (actor.kind === "bot" && r["target_kind"] === "thread") invalidateLinkedThreadControls(host, actor.id);
 
   return result;
 }

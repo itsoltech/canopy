@@ -1,27 +1,33 @@
-import { create } from "@bufbuild/protobuf";
-import { AgentPreviewTargetSchema, AgentTool, type AgentPreviewTarget } from "@canopy/contracts";
-import { SvelteMap } from "svelte/reactivity";
-import type { ThreadState } from "#lib/features/threads/thread-state.svelte.ts";
-import { threadCache } from "#lib/features/threads/thread-cache.ts";
+import type { ui } from "@canopy/contracts";
+import {
+  previewSelection,
+  type PreviewActivity,
+  type PreviewSelection,
+} from "@canopy/client-state/thread-preview-activity";
 
-export interface PreviewSelection {
-  id: string;
-  tool: AgentTool;
-  target?: AgentPreviewTarget;
-}
+export type { PreviewSelection } from "@canopy/client-state/thread-preview-activity";
+
+import { SvelteMap } from "svelte/reactivity";
+import { threadCache } from "#lib/features/threads/thread-cache.ts";
 
 // Only a per-thread minimize preference survives leaving the screen. New activity supplies the source.
 const minimized = new SvelteMap<string, string>();
 
 threadCache.onRelease((id) => (id === undefined ? minimized.clear() : minimized.delete(id)));
 
+interface PreviewSource {
+  thread: Pick<ui.Thread, "id" | "workerId" | "nodeId" | "archivedAt" | "deletedAt"> | undefined;
+  connection: string;
+  previewActivity: PreviewActivity | undefined;
+}
+
 export class AutomaticPreview {
-  constructor(readonly source: () => ThreadState) {}
+  constructor(readonly source: () => PreviewSource) {}
 
   readonly #current = $derived.by(() => {
     const view = this.source();
     const thread = view.thread;
-    const current = view.previewActivity.current;
+    const current = view.previewActivity;
 
     // Admissions come only from the live watch, which clears them on disconnect. The
     // same watch can deliver several history batches before its cursor catches up.
@@ -37,35 +43,7 @@ export class AutomaticPreview {
   readonly selection: PreviewSelection | undefined = $derived.by(() => {
     const activity = this.#current?.activity;
 
-    if (!activity) return;
-    const { id, tool } = activity;
-
-    if (
-      (activity.executorWorkerId || activity.deviceLeaseId) &&
-      (tool !== AgentTool.DEVICE ||
-        this.source().thread?.nodeId ||
-        !activity.executorWorkerId ||
-        !activity.deviceLeaseId ||
-        !activity.deviceId ||
-        !activity.platform)
-    )
-      return;
-
-    // Desktop follows one verified worker source through scoped snapshots and qualified ref actions.
-    if (tool === AgentTool.DESKTOP) return { id, tool };
-
-    const target = create(AgentPreviewTargetSchema, {
-      id: activity.target,
-      label: activity.app || activity.deviceId || activity.windowId,
-      platform: activity.platform,
-      deviceId: activity.deviceId,
-      deviceWorkerId: activity.executorWorkerId,
-      deviceLeaseId: activity.deviceLeaseId,
-      windowId: activity.windowId,
-      app: activity.app,
-    });
-
-    return { id, tool, target };
+    return activity && previewSelection(activity, this.source().thread?.nodeId);
   });
 
   get settled(): boolean {

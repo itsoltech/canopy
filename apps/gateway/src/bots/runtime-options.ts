@@ -38,5 +38,5 @@ export interface BotRuntimeOptions {
     request: bots.AnswerBotApprovalRequest,
     owner?: string,
   ) => Promise<bots.BotApproval | undefined>;
-  linkedThreadApprovals?: (botId: string) => Promise<bots.BotApproval[]>;
+  linkedThreadControls?: (botId: string) => Promise<bots.ListThreadApprovalsResponse>;
 }

@@ -4,6 +4,7 @@
   import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
+  import IconButton from "#lib/shared/ui/IconButton.svelte";
   import BotApprovalRules from "#lib/features/bots/settings/BotApprovalRules.svelte";
   import { bots, Provider, ui } from "@canopy/contracts";
   import { create } from "@bufbuild/protobuf";
@@ -15,6 +16,7 @@
   import type { ApprovalPolicy } from "#lib/features/bots/components/ApprovalCard.svelte";
   import RoutineDialog from "#lib/features/bots/components/RoutineDialog.svelte";
   import BotSummaryDialog from "#lib/features/bots/components/BotSummaryDialog.svelte";
+  import BotChatPreview from "#lib/features/bots/components/BotChatPreview.svelte";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
   import BotDetailsPanel from "#lib/features/bots/details/BotDetailsPanel.svelte";
@@ -130,6 +132,8 @@
   const bot = $derived(listedBot ?? snapshot.bot ?? data.bot);
   const home = useBotHome(() => bot.nodeId);
   const canAct = $derived(history.live && !bot.archived && !home.reason);
+  const previews = $derived(canAct && settings.moduleEnabled("threads") ? history.previews : []);
+  const sidebar = $derived(detailsLayout?.hasSidebar());
   const config = $derived(bot.configuration ?? create(bots.BotConfigurationSchema));
   const conversation = $derived(botConversation(bot, settings.sidebar.pinnedBotIds));
   const directory = $derived(botList.list.filter((b) => b.id !== bot.id).map(botParticipant));
@@ -327,7 +331,13 @@
           reminders={snapshot.reminders}
           status={history.live && !home.reason ? snapshot.statusLine : ""}
           onclose={closeDetails}
-        />{/snippet}
+        >
+          {#snippet preview()}
+            {#if sidebar && previews.length}
+              <BotChatPreview {previews} class="border-b border-divider py-4" />
+            {/if}
+          {/snippet}
+        </BotDetailsPanel>{/snippet}
       <ChatView
         bind:this={chatView}
         {composerDraft}
@@ -369,6 +379,11 @@
         onchangeworker={canAct ? () => openBotSettings(bot.id) : undefined}
         class="flex-1"
       >
+        {#snippet preview()}
+          {#if sidebar === false && !detailsLayout?.isExpanded() && previews.length}
+            <BotChatPreview {previews} floating />
+          {/if}
+        {/snippet}
         {#snippet headerNotice()}<GatewayConnectionBanner />{/snippet}
         {#snippet notice()}
           <MovedBotNotice {bot} class="px-4 py-2 sm:px-6" />
@@ -382,6 +397,16 @@
           {/if}
         {/snippet}
         {#snippet actions()}
+          {#if sidebar && !detailsOpen && previews.length}
+            <IconButton
+              label="Show app preview"
+              icon="window"
+              onclick={(event) => {
+                detailsToggle = event.currentTarget;
+                void detailsLayout?.show();
+              }}
+            />
+          {/if}
           <BotActionsMenu
             {bot}
             pinned={conversation.pinned}

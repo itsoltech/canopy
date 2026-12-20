@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { AgentTool, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
+import { AgentTool, InteractionKind, PermissionMode, Provider, type bots } from "@canopy/contracts";
 import { parseObject, str } from "@canopy/domain/json";
 import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -25,12 +25,13 @@ const windows = {
 
 type Scope = { threadId: string; turnId: string };
 
-async function botCards(gw: ScriptedTestGateway, botId: string) {
+async function botChat(gw: ScriptedTestGateway, botId: string, ready?: (chat: bots.BotConversation) => boolean) {
   const controller = new AbortController();
 
   try {
     for await (const chat of gw.api.watchBotConversation({ botId }, { signal: controller.signal, timeoutMs: 5000 })) {
-      return chat.approvals.filter((card) => card.status === "pending");
+      if (!ready || ready(chat))
+        return { cards: chat.approvals.filter((card) => card.status === "pending"), previewTurns: chat.previewTurns };
     }
 
     throw new Error("Missing bot conversation");
@@ -122,11 +123,11 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     });
 
     // Full access does not cover this computer. The thread's own permissions still apply afterwards.
-    const cards = await eventually(
-      () => botCards(gw, botId),
-      (pending) => pending.length > 0,
+    const { cards, previewTurns } = await botChat(gw, botId, (chat) =>
+      chat.approvals.some((a) => a.status === "pending"),
     );
 
+    expect(previewTurns).toEqual([]);
     expect(cards).toMatchObject([
       {
         turnId,
@@ -141,6 +142,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     const target = parseObject(started.resultJson);
     const scope = await running(str(target["thread_id"]));
     expect(scope.turnId).toBe(str(target["turn_id"]));
+    expect((await botChat(gw, botId)).previewTurns).toMatchObject([scope]);
 
     return { source, scope };
   }
@@ -209,7 +211,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     try {
       for (const approve of [true, false]) {
         const result = await request(scope, async (requestId) => {
-          const cards = await botCards(gw, botId);
+          const { cards } = await botChat(gw, botId);
           expect(cards).toMatchObject([
             {
               ...scope,
@@ -248,7 +250,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
 
           const { approval } = await gw.api.answerBotApproval({ approvalId: requestId, approve });
           expect(approval).toMatchObject({ requestId, status: approve ? "approved" : "discarded" });
-          expect(await botCards(gw, botId)).toHaveLength(0);
+          expect((await botChat(gw, botId)).cards).toHaveLength(0);
           expect(await listed()).toBeUndefined();
 
           const saved = await gw.runtime.runPromise(
@@ -274,6 +276,14 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
       gw.worker.finish(scope.threadId, scope.turnId);
       gw.worker.finish(botId, source.turnId);
     }
+
+    const finished = await eventually(
+      () => gw.api.getThread({ threadId: scope.threadId }),
+      (r) => r.thread?.lastTurnStatus === "completed",
+    );
+
+    expect(finished.thread?.lastTurnStatus).toBe("completed");
+    expect((await botChat(gw, botId)).previewTurns).toEqual([]);
   }, 30_000);
 
   if (os === "darwin")

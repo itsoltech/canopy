@@ -1,4 +1,5 @@
 import { BrowserRequestHost } from "../preview/BrowserRequest";
+import { BotChatPreview } from "../preview/BotChatPreview";
 import { VaultRequestSheet } from "../vault/VaultRequest";
 import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
@@ -342,6 +343,9 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           </View>
         </DropZone>
       </ChatKeyboard>
+      {live && !detailsVisible && conversation?.bot?.id === id && conversation.previewTurns.length > 0 && (
+        <BotChatPreview turns={conversation.previewTurns} reserve={composer.reserve} />
+      )}
       {!!requestId && !!localBotId && (
         <VaultRequestSheet
           key={requestId}

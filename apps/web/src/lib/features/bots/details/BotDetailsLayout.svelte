@@ -100,6 +100,10 @@
   export function isExpanded() {
     return desktop ? open : mobileOpen;
   }
+
+  export function hasSidebar() {
+    return desktop;
+  }
 </script>
 
 <div class={["flex min-h-0 min-w-0 flex-1", className]} data-window-side-panel={desktop && open ? "shown" : undefined}>

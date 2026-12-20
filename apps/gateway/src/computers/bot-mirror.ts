@@ -58,6 +58,7 @@ export class BotMirror {
 
     return rows.map((row) => {
       const value = fromBinary(bots.BotConversationSchema, row.snapshot);
+      value.previewTurns = [];
       qualify(bots.BotConversationSchema, value, node);
 
       return value;
@@ -82,15 +83,17 @@ export class BotMirror {
         if (signal.aborted) return;
 
         try {
-          conversations.push(
-            await first<bots.BotConversation>(
-              serve(
-                methodNamed("WatchBotConversation")!,
-                create(bots.WatchBotConversationRequestSchema, { botId: bot.id, incremental: true }),
-                signal,
-              ),
+          const conversation = await first<bots.BotConversation>(
+            serve(
+              methodNamed("WatchBotConversation")!,
+              create(bots.WatchBotConversationRequestSchema, { botId: bot.id, incremental: true }),
+              signal,
             ),
           );
+
+          // Live thread subscriptions must never survive as offline bot history.
+          conversation.previewTurns = [];
+          conversations.push(conversation);
         } catch (error) {
           // Concurrent deletion: retry the whole projection, never commit a partial list.
           if (error instanceof ConnectError && error.code === Code.NotFound) {
@@ -170,6 +173,7 @@ export class BotMirror {
         if (conversation || !update.conversation?.bot)
           throw new ConnectError("Invalid bot mirror header", Code.DataLoss);
         conversation = update.conversation;
+        conversation.previewTurns = [];
       } else if (update.conversation) {
         if (!conversation) throw new ConnectError("Missing bot mirror header", Code.DataLoss);
         conversation.messages.push(...update.conversation.messages);

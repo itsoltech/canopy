@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). W prywatnym czacie z botem pojawia się
+[ruchomy podgląd pracy agenta](#podgląd-automatyzacji-i-limity-kont).
+Można go przesuwać, powiększać, zwijać i przełączać między zadaniami.
+Dostępność zależy od [wydania](release.md) aplikacji, gatewaya i workera.
+
 Status (2026-12-20, kod źródłowy). W [Settings → Memory → Habits](#pamięć-i-nawyki)
 można włączyć okresowy przegląd wszystkich notatek i rozstrzygać sugestie
 zmian. Osobna zgoda pozwala uwzględnić historię powiązanych wątków,
@@ -1527,6 +1532,24 @@ ekran wskazuje potrzebę aktualizacji. [Zakres i sposób liczenia](usage.md#stat
 
 ## Podgląd automatyzacji i limity kont
 
+W prywatnym czacie bota [automatyczny podgląd](automation-tools.md#automatyczny-mini-preview)
+działa jako pływające okno w obrębie rozmowy. Przeciągnij je jednym palcem.
+Zmień rozmiar dwoma palcami lub przyciskiem **Enlarge preview** / **Shrink preview**.
+Gdy agent pracuje w kilku wątkach, naciśnij licznik ze strzałką
+(**Show next preview**), aby przełączyć źródło. **Minimize preview** zatrzymuje
+przesyłanie obrazu, a **Restore preview** przywraca podgląd. Gesty w oknie
+zmieniają wyłącznie jego położenie i rozmiar. Telefon nie wysyła nimi poleceń
+do aplikacji agenta.
+
+Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Otwiera
+jeden strumień obrazu (do 4 klatek/s) po dopuszczeniu wywołania Browser,
+Desktop lub Device dla tej tury i jej workera. Desktop pokazuje okno
+potwierdzone przez workera albo obraz zwrócony agentowi. **Last view**
+oznacza zachowany zrzut po zakończeniu wywołania. Przejęcie przeglądarki
+przez właściciela wstrzymuje jej podgląd. Zmiana źródła, ukrycie rozmowy,
+rozłączenie lub koniec tury usuwają poprzedni obraz. Po powrocie do czatu
+aplikacja czeka na nowe dopuszczone wywołanie.
+
 `Open preview` obok Files otwiera natywny pełnoekranowy Preview. Browser, Desktop i Device
 korzystają z `WatchAgentPreview` i `SendAgentPreviewInput` przez ten sam Connect
 z przypiętym TLS co pozostałe odczyty aplikacji. Telefon nie dostaje adresu ani
@@ -1614,8 +1637,9 @@ pozwala wznowić podgląd po błędzie, a działający podgląd zachowuje połą
 Kolejka wejścia ma ograniczone partie, wykonuje je sekwencyjnie
 i nie odtwarza ich po zerwaniu łącza. Retry preview otwiera nową subskrypcję.
 Instalację i granty narzędzi ustawia się w Settings → Workers na web/desktop.
-Automatyczny mini Preview pod podsumowaniem i zmiana wymiarów viewportu pozostają
-funkcjami web/desktop; mobile udostępnia ręcznie otwierany pełny ekran.
+W samym wątku automatyczny mini Preview pod podsumowaniem i zmiana wymiarów
+viewportu pozostają funkcjami web/desktop. Na telefonie podgląd wątku
+otwiera się ręcznie na pełnym ekranie.
 
 Wskaźniki limitów w sidebarze mają 40 dp w stałym slocie 56 dp; nadejście odczytu
 nie przesuwa przycisków stopki. W wąskiej stopce licznik workerów i tekst stanu

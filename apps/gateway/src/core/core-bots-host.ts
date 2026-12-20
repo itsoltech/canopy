@@ -14,7 +14,7 @@ import {
   replayBotPlatform,
   type BotPlatformHost,
 } from "../bots/index.ts";
-import { linkedBotThreadApprovals } from "../computers/bot-thread-approvals.ts";
+import { linkedBotThreadControls } from "../computers/bot-thread-approvals.ts";
 import { runBotHarness, voiceBotWorker } from "./bot-harness.ts";
 import { deliverBotSteer } from "./bot-steer.ts";
 import { answerBotThreadApproval } from "./bot-thread-approval.ts";
@@ -77,7 +77,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     }),
     linkedTick: () => core.linkedAgents.tick(),
     answerThreadApproval: (request, owner) => answerBotThreadApproval(core, request, owner),
-    linkedThreadApprovals: (botId) => linkedBotThreadApprovals(core.linkedAgents, botId),
+    linkedThreadControls: (botId) => linkedBotThreadControls(core.linkedAgents, botId),
   });
 }
 

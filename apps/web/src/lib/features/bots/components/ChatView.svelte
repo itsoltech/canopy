@@ -65,6 +65,7 @@
     onattach,
     actions,
     headerNotice,
+    preview,
     notice,
     archived,
     class: className,
@@ -112,6 +113,7 @@
     onattach?: (() => void) | undefined;
     actions?: Snippet;
     headerNotice?: Snippet;
+    preview?: Snippet;
     /** Availability or migration notices scroll below the window's conversation header. */
     notice?: Snippet;
     archived?: Snippet;
@@ -125,6 +127,7 @@
   const composerUnavailable = $derived(syncing || Boolean(composerDisabledReason));
   const submitting = $derived(composerDraft?.sending ?? false);
   let composerRegion = $state<HTMLElement>();
+  let composerHeight = $state(0);
   const intake = new FileIntake();
 
   provideFileIntake(intake);
@@ -336,7 +339,7 @@
           {#if loading}<ConversationSkeleton />{/if}
         {/snippet}
         {#snippet footer()}
-          <div bind:this={composerRegion}>
+          <div bind:this={composerRegion} bind:clientHeight={composerHeight}>
             {#if conversation.kind === "direct" && !conversation.archived && conversation.bots[0]}
               <BotStatusRow bot={conversation.bots[0]} {activity} {onchangeworker} />
             {/if}
@@ -393,6 +396,15 @@
           </div>
         {/snippet}
       </ChatTimeline>
+      {#if direct && preview}
+        <div
+          class="pointer-events-none absolute inset-x-3 z-10"
+          style:top={`${overlayHeight + 8}px`}
+          style:bottom={`${composerHeight + 16}px`}
+        >
+          {@render preview()}
+        </div>
+      {/if}
     </div>
   </div>
   {#if intake.dragging}<div

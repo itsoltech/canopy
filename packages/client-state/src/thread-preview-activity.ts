@@ -1,4 +1,20 @@
-import { AgentTool, ItemStatus, type Item, type ui } from "@canopy/contracts";
+import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
+import { create } from "@bufbuild/protobuf";
+import {
+  AgentPreviewTargetSchema,
+  type AgentPreviewTarget,
+  AgentTool,
+  ItemStatus,
+  type Item,
+  type ui,
+} from "@canopy/contracts";
+
+export interface PreviewActivity {
+  activity: ui.ThreadAutomationActivity;
+  admissionId: string;
+  settled: boolean;
+}
 
 interface Admission {
   activity: ui.ThreadAutomationActivity;
@@ -106,7 +122,7 @@ function lastUse(use: TurnUse, snapshot: ui.ThreadSnapshot) {
 export class ThreadPreviewActivity {
   readonly #turns = new Map<string, TurnUse>();
   readonly #ended = new Set<string>();
-  current = $state.raw<{ activity: ui.ThreadAutomationActivity; admissionId: string; settled: boolean }>();
+  current: PreviewActivity | undefined;
 
   clear(): void {
     this.#turns.clear();
@@ -258,5 +274,84 @@ export class ThreadPreviewActivity {
 
       if (last) return last;
     }
+
+    return undefined;
+  }
+}
+
+export interface PreviewSelection {
+  id: string;
+  tool: AgentTool;
+  target?: AgentPreviewTarget;
+}
+
+export function previewSelection(activity: ui.ThreadAutomationActivity, nodeId?: string): PreviewSelection | undefined {
+  const { id, tool } = activity;
+
+  if (
+    (activity.executorWorkerId || activity.deviceLeaseId) &&
+    (tool !== AgentTool.DEVICE ||
+      nodeId ||
+      !activity.executorWorkerId ||
+      !activity.deviceLeaseId ||
+      !activity.deviceId ||
+      !activity.platform)
+  )
+    return;
+
+  // Desktop follows one verified worker source through scoped snapshots and qualified ref actions.
+  if (tool === AgentTool.DESKTOP) return { id, tool };
+
+  const target = create(AgentPreviewTargetSchema, {
+    id: activity.target,
+    label: activity.app || activity.deviceId || activity.windowId,
+    platform: activity.platform,
+    deviceId: activity.deviceId,
+    deviceWorkerId: activity.executorWorkerId,
+    deviceLeaseId: activity.deviceLeaseId,
+    windowId: activity.windowId,
+    app: activity.app,
+  });
+
+  return { id, tool, target };
+}
+
+export interface PreviewAdmission extends PreviewActivity {
+  nodeId: string;
+}
+
+/** Start with a fresh watch on every connection. A snapshot can identify the
+ * worker, but only a live admission for the exact turn can select a source. */
+export async function* watchPreviewActivity(
+  api: Pick<Client<typeof ui.GatewayService>, "watchThread">,
+  { threadId, turnId }: { threadId: string; turnId: string },
+  signal: AbortSignal,
+): AsyncGenerator<PreviewAdmission | undefined> {
+  const activity = new ThreadPreviewActivity();
+  let snapshot: ui.ThreadSnapshot | undefined;
+  let sent: PreviewActivity | undefined;
+
+  for await (const update of api.watchThread(
+    { threadId, pageSize: 1, incremental: true, sequence: true },
+    { signal, timeoutMs: 0 },
+  )) {
+    if (signal.aborted) return;
+
+    if (update.syncStatus?.reason) throw new ConnectError("Thread unavailable", Code.Unavailable);
+    const previous = snapshot;
+    snapshot = applyThreadUpdate(previous, update);
+    const thread = snapshot.thread;
+
+    if (thread && thread.id !== threadId) throw new ConnectError("Thread changed", Code.PermissionDenied);
+
+    if (previous?.thread && previous.thread.workerId !== thread?.workerId) activity.clear();
+
+    activity.apply(snapshot, update, previous);
+    const next = activity.current?.activity.turnId === turnId ? activity.current : undefined;
+
+    if (previous && sent === next) continue;
+    sent = next;
+
+    yield thread && next && next.activity.workerId === thread.workerId ? { ...next, nodeId: thread.nodeId } : undefined;
   }
 }

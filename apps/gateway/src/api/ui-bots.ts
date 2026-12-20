@@ -241,12 +241,8 @@ function botThreadHandlers(core: GatewayCore): Pick<UiHandlers, "listThreadAppro
   return {
     listBotDelegatedThreads: (r, context) =>
       guard(() => core.bots.run((s) => s.listDelegatedThreads(actorUserId(core, context), r.botId))),
-    listThreadApprovals: (r) =>
-      guard(async () =>
-        create(bots.ListThreadApprovalsResponseSchema, {
-          approvals: await core.bots.pendingThreadApprovals(r),
-        }),
-      ),
+    listThreadApprovals: (r, context) =>
+      guard(() => core.bots.run((s) => s.threadControls(actorUserId(core, context), r))),
   };
 }
 

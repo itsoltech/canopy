@@ -36,6 +36,7 @@ export function applyBotConversation(
 
   return {
     ...controls,
+    previewTurns: next.previewTurns,
     cursor: next.cursor,
     messages: merge(previous, next),
     delta: false,

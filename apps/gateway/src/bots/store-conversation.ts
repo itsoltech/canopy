@@ -8,6 +8,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { previewTurns } from "./preview-turns.ts";
 import { conversationActivity } from "./conversation-activity.ts";
 import { chatActivity, privateChatTurn } from "./chat-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
@@ -63,7 +64,9 @@ function answeredQuestionId(sql: SqlClient.SqlClient) {
     END`;
 }
 
-type ChatPage = Partial<Pick<bots.WatchBotConversationRequest, "pageSize" | "beforeSeq" | "omitRoutineActivity">>;
+type ChatPage = Partial<Pick<bots.WatchBotConversationRequest, "pageSize" | "beforeSeq" | "omitRoutineActivity">> & {
+  linked?: bots.ListThreadApprovalsResponse | undefined;
+};
 
 function pendingReminders(sql: SqlClient.SqlClient, id: string) {
   return sql<{
@@ -89,7 +92,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
     conversation: (user: string, id: string, cursor?: string, page: ChatPage = {}) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          const { pageSize = 0, beforeSeq = 0n, omitRoutineActivity = false } = page;
+          const { pageSize = 0, beforeSeq = 0n, omitRoutineActivity = false, linked } = page;
 
           if (cursor !== undefined && !isSqlite(sql))
             yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
@@ -162,9 +165,11 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
             approvals: [
               ...approvals.map(ownerApprovalView),
               ...(yield* botThreadApprovals(sql).threadApprovals(user, id)),
+              ...(linked?.approvals ?? []),
             ],
             ...activity,
             chatActivity: yield* chatActivity(sql, bot),
+            previewTurns: beforeSeq === 0n ? yield* previewTurns(sql, bot, linked?.previewTurns ?? []) : [],
             revision: BigInt(bot.revision),
             cursor: checkpoint?.cursor ?? "",
             historyBeforeSeq: BigInt(messages[0]?.message_seq ?? messages[0]?.seq ?? 0),
