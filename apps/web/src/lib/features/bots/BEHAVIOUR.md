@@ -29,8 +29,9 @@ typing and waiting, `MascotLayers` applies the same pose matrices to the glass, 
 eyes separately. The browser can reuse the glass while the eyes move. The SVG handles
 expression transitions and cheers. The action updates component state only when switching
 rendering modes or changing wave speed. Geometry is cached and read in a batch after scroll, resize or
-intersection changes. Loss of window focus, a hidden tab or reduced motion stops the clock
-and restores the static drawing. Unmounting the last mascot releases the listeners.
+intersection changes. Visible mascots keep moving when another window has focus.
+Hiding the tab or enabling reduced motion stops the clock and restores the static drawing.
+Unmounting the last mascot releases the listeners.
 
 The appearance preview keeps breathing at rest. Other idle mascots sleep between gestures.
 Blinks are independently sampled

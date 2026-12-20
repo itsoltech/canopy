@@ -61,12 +61,8 @@
       transform: translateX(-200%);
     }
   }
-  .live-text:global([data-motion-unfocused="true"]) .live-text-sweep {
+  .live-text:global([data-motion-paused="true"]) .live-text-sweep {
     display: none;
-    animation: none;
-  }
-  .live-text:global([data-motion-unfocused="true"]) .live-text-ink {
-    animation: none;
   }
   :global(:where(html:not([data-motion="full"]))) {
     .live-text-sweep {

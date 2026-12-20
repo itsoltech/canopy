@@ -6,18 +6,7 @@ interface Activity {
 }
 
 const activities = new Map<Element, Activity>();
-const focusListeners = new Set<(focused: boolean) => void>();
 let observer: IntersectionObserver | undefined;
-let windowFocused = true;
-
-function syncFocus(focused: boolean): void {
-  windowFocused = focused;
-
-  for (const listener of focusListeners) listener(focused);
-}
-
-const onWindowFocus = () => syncFocus(true);
-const onWindowBlur = () => syncFocus(false);
 
 export function refreshActivities(): void {
   for (const [element, activity] of activities)
@@ -54,46 +43,14 @@ export function observeActivity(element: Element, update: (active: boolean) => v
   };
 }
 
-/** Focus controls decoration only. Clocks and data subscriptions still follow visibility. */
-export function watchWindowFocus(listener: (focused: boolean) => void): () => void {
-  if (!focusListeners.size) {
-    windowFocused = document.hasFocus();
-    window.addEventListener("focus", onWindowFocus);
-    window.addEventListener("blur", onWindowBlur);
-  }
-
-  focusListeners.add(listener);
-  listener(windowFocused);
-
-  return () => {
-    focusListeners.delete(listener);
-
-    if (focusListeners.size) return;
-    window.removeEventListener("focus", onWindowFocus);
-    window.removeEventListener("blur", onWindowBlur);
-  };
-}
-
-/** Pause decorative loops outside the viewport or focus. Shimmers also release their masked layers. */
+/** Keep visible loops running even when another window has focus. */
 export const runningAnimation: Attachment<Element> = (element) => {
-  let visible = false;
-  const sync = () => element.setAttribute("data-motion-paused", String(!visible || !windowFocused));
-
-  const stopFocus = watchWindowFocus((focused) => {
-    if (focused) element.removeAttribute("data-motion-unfocused");
-    else element.setAttribute("data-motion-unfocused", "true");
-    sync();
-  });
-
   const stop = observeActivity(element, (active) => {
-    visible = active;
-    sync();
+    element.setAttribute("data-motion-paused", String(!active));
   });
 
   return () => {
     stop();
-    stopFocus();
     element.removeAttribute("data-motion-paused");
-    element.removeAttribute("data-motion-unfocused");
   };
 };

@@ -66,7 +66,7 @@
       pointer-events: none;
     }
 
-    :global(:where(html[data-motion="full"])) .status-shimmer:global([data-motion-unfocused="true"]) {
+    .status-shimmer:global([data-motion-paused="true"]) .status-shimmer-sweep {
       display: none;
     }
 

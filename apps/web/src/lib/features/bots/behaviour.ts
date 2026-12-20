@@ -1,4 +1,3 @@
-import { watchWindowFocus } from "#lib/shared/activity.ts";
 import { mascotClock, nextGesture } from "./mascot-clock.ts";
 import { watchTopModal } from "#lib/shared/ui/window-modal.ts";
 import { toStore } from "svelte/store";
@@ -62,7 +61,6 @@ let observer: IntersectionObserver | undefined;
 let sizes: ResizeObserver | undefined;
 let dispose: (() => void) | undefined;
 const clock = mascotClock(tick);
-let focused = false;
 let topModal: HTMLDialogElement | undefined;
 let geometryDirty = true;
 let reduced = false;
@@ -91,7 +89,7 @@ function awake(c: Character): boolean {
   return canAnimate({
     alive: c.options.alive ?? true,
     reduced: reduced || !enabled,
-    hidden: document.hidden || !focused,
+    hidden: document.hidden,
     visible: onScreen(c),
     size: Math.min(c.rect.width, c.rect.height),
   });
@@ -119,7 +117,7 @@ function reset(c: Character): void {
 }
 
 function paused() {
-  return reduced || !enabled || !focused || document.hidden;
+  return reduced || !enabled || document.hidden;
 }
 
 function schedule(): void {
@@ -134,6 +132,8 @@ function schedule(): void {
 }
 
 function reconcile(): void {
+  geometryDirty = true;
+
   for (const c of characters.values()) if (!awake(c)) reset(c);
 
   if (paused()) clock.stop();
@@ -294,12 +294,6 @@ function tick(now: number, dirty: boolean): number {
 }
 
 function connect(): void {
-  const stopFocus = watchWindowFocus((value) => {
-    focused = value;
-    geometryDirty = true;
-    reconcile();
-  });
-
   const stopMotion = toStore(() => (motionPreferences.reduced ? "off" : motionPreferences.speed)).subscribe((speed) => {
     reduced = speed === "off";
     timingsDirty = true;
@@ -349,7 +343,6 @@ function connect(): void {
 
   const stopModal = watchTopModal((dialog) => {
     topModal = dialog;
-    geometryDirty = true;
     reconcile();
   });
 
@@ -368,7 +361,6 @@ function connect(): void {
     preference();
     stopModal();
     stopMotion();
-    stopFocus();
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerdown", tap);
     window.removeEventListener("focusin", focus);

@@ -1,7 +1,8 @@
 # Pomiar wydajności klientów
 
-Status (2026-12-20, kod źródłowy). Web i Desktop wstrzymują dekoracyjne pętle
-po utracie fokusu okna. Bezczynne maskotki czekają na następny gest.
+Status (2026-12-20, kod źródłowy). W webie i Desktopie wskaźniki pracy i maskotki
+pozostają animowane w widocznym oknie także po przeniesieniu fokusu na drugi monitor.
+Ukrycie karty lub okna nadal wstrzymuje animacje. Bezczynne maskotki czekają na następny gest.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Telefon ogranicza pobieranie historii w tle
@@ -614,12 +615,12 @@ zmienionych wierszy, nie z liczbą wątków:
   odświeżeniu ekranu (do 120 Hz). Ciągłe pętle tła używają `runningAnimation` do
   wstrzymywania poza widokiem, a shimmer etykiet (`LiveText`, `BotStatusLine`,
   rozwinięty Activity notch) przesuwa warstwy wyłącznie przez `transform`, bez
-  animowania `mask-position` ani `background-position`. Gdy główne okno traci fokus,
-  `runningAnimation` zatrzymuje dekoracje i pozwala zdjąć warstwy `mask-image`.
-  Widoczne zegary i subskrypcje danych nadal reagują na zmiany.
+  animowania `mask-position` ani `background-position`. Przy wstrzymaniu animacji
+  `LiveText` i `BotStatusLine` ukrywają warstwę z maską. Obserwowany kontener
+  zachowuje rozmiar, dzięki czemu powrót do widoku wznawia animację.
 - Maskotki w webie i Desktopie współdzielą jeden zegar. Po ustaleniu pozy i kierunku
   wzroku zegar czeka do następnego mrugnięcia, spojrzenia lub końca reakcji na kursor.
-  Ruch kursora, zmiana stanu i powrót fokusu budzą go od razu. Podczas pisania,
+  Ruch kursora, zmiana stanu i ponowne pokazanie karty budzą go od razu. Podczas pisania,
   oczekiwania, gestów i w podglądzie wyglądu klatki nadal wyznacza przeglądarka.
   Aktywna postać nie wymusza obliczania macierzy SVG dla uśpionych sąsiadów.
   W stanie pracy po zakończeniu sprężystego przejścia `MascotWave` porusza
@@ -629,7 +630,7 @@ zmienionych wierszy, nie z liczbą wątków:
   Te same macierze sterują ruchem warstw, więc przeglądarka może wykorzystać
   gotowy obraz cieniowanej postaci przy zmianie spojrzenia. Wskazówka
   `will-change: transform` dotyczy tylko tych trzech małych warstw. Znikają
-  po zakończeniu animacji, utracie fokusu i wyjściu postaci poza widok.
+  po zakończeniu animacji, ukryciu karty lub wyjściu postaci poza widok.
 - Mobile: wiersze FlatList są w `memo` z komparatorem obejmującym dane wiersza.
   Status i wiek subskrybują jeden zegar przez `useTimeLabel`; snapshotem jest gotowy
   tekst, więc tyknięcie bez zmiany etykiety nie renderuje nawet komponentu statusu.
