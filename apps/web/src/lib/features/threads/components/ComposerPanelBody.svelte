@@ -10,9 +10,17 @@
     id,
     open,
     inline = false,
+    scrollClass = "max-h-[20dvh] border-t border-zinc-950/5 dark:border-white/10",
     children,
     class: className,
-  }: { id: string; open: boolean; inline?: boolean; children: Snippet; class?: ClassValue } = $props();
+  }: {
+    id: string;
+    open: boolean;
+    inline?: boolean;
+    scrollClass?: ClassValue;
+    children: Snippet;
+    class?: ClassValue;
+  } = $props();
 </script>
 
 <div
@@ -26,9 +34,7 @@
     {#if inline}
       {@render children()}
     {:else}
-      <div
-        class="max-h-[20dvh] scroll-stable overflow-y-auto overscroll-contain border-t border-zinc-950/5 dark:border-white/10"
-      >
+      <div class={["scroll-stable overflow-y-auto overscroll-contain", scrollClass]}>
         {@render children()}
       </div>
     {/if}

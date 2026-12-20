@@ -1,28 +1,92 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useMotion, useTween } from "../../../ui/motion";
 import { useColors } from "../../../ui/theme";
 import { ComposerLayoutMotion } from "../../composer/ComposerCoverage";
+import { useComposerMotion } from "../../composer/ComposerFold";
 import { TRAY_ROW } from "./TrayHeader";
 
 /** Full-width card above the dock. Taller stacks scroll within their available space. */
-export function ComposerTray({ children, visible }: { children: ReactNode; visible: boolean }) {
+export function ComposerTray({
+  pinned,
+  children,
+  hasPanels,
+}: {
+  /** The goal stays reachable while typing. The other panels stay mounted with their drafts. */
+  pinned: ReactNode;
+  children: ReactNode;
+  hasPanels: boolean;
+}) {
   const c = useColors();
-  const { motion: layoutMotion, accessoryHeight, panelPresence, panelsHidden } = useContext(ComposerLayoutMotion) ?? {};
+  const { holding } = useComposerMotion();
+
+  const {
+    motion: layoutMotion,
+    accessoryHeight,
+    panelPresence,
+    panelsHidden,
+    suggestionsOpen,
+  } = useContext(ComposerLayoutMotion) ?? {};
+
+  const keepPinned = Boolean(pinned) && !holding && !suggestionsOpen;
+  const visible = Boolean(pinned) || hasPanels;
+  const shown = visible && (keepPinned || !panelsHidden);
   const [present, setPresent] = useState(visible);
-  const [contentHeight, setContentHeight] = useState(TRAY_ROW);
-  const previous = useRef(children);
+  const [pinnedHeight, setPinnedHeight] = useState(TRAY_ROW);
+  const [panelsHeight, setPanelsHeight] = useState(TRAY_ROW);
+  const contentHeight = (pinned ? pinnedHeight : 0) + (hasPanels ? panelsHeight : 0);
   const height = useTween(visible ? contentHeight + 2 : 0);
-  const extent = useDerivedValue(() => height.get() * (panelPresence?.get() ?? 1));
-  const shown = visible && !panelsHidden;
+
+  // Measure only natural content. The keyboard controls both the visible card and its scroll range.
+  const extent = useDerivedValue(() => {
+    const full = height.get();
+    const fixed = keepPinned ? Math.min(full, pinnedHeight + 2) : 0;
+
+    return fixed + (full - fixed) * (panelPresence?.get() ?? 1);
+  });
+
+  const fold = useAnimatedStyle(() => {
+    const progress = keepPinned ? (panelPresence?.get() ?? 1) : 1;
+
+    return { height: panelsHeight * progress, opacity: progress };
+  });
+
+  const contents = (
+    <>
+      {pinned && <View onLayout={(event) => setPinnedHeight(event.nativeEvent.layout.height)}>{pinned}</View>}
+      <Animated.View
+        pointerEvents={panelsHidden ? "none" : "auto"}
+        accessibilityElementsHidden={panelsHidden}
+        importantForAccessibility={panelsHidden ? "no-hide-descendants" : "auto"}
+        style={[{ overflow: "hidden" }, fold]}
+      >
+        <View
+          onLayout={(event) => setPanelsHeight(event.nativeEvent.layout.height)}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            rowGap: 1,
+            paddingTop: pinned && hasPanels ? 1 : 0,
+            backgroundColor: c.line,
+          }}
+        >
+          {children}
+        </View>
+      </Animated.View>
+    </>
+  );
+
+  const previous = useRef(contents);
 
   if (visible && !present) setPresent(true);
 
   useLayoutEffect(() => {
-    if (visible) previous.current = children;
-  }, [children, visible]);
+    if (visible) previous.current = contents;
+  }, [contents, visible]);
 
   useAnimatedReaction(
     () => height.get(),
@@ -39,14 +103,14 @@ export function ComposerTray({ children, visible }: { children: ReactNode; visib
   );
 
   const shape = useAnimatedStyle(() => {
-    const presence = panelPresence?.get() ?? 1;
+    const opacity = keepPinned ? 1 : (panelPresence?.get() ?? 1);
     const size = extent.get();
 
     return {
       height: size,
-      opacity: presence,
-      borderWidth: Math.min(presence, size / 2),
-      marginTop: accessoryHeight?.get() ? Math.min(8 * presence, size) : 0,
+      opacity,
+      borderWidth: Math.min(opacity, size / 2),
+      marginTop: accessoryHeight?.get() ? Math.min(8 * opacity, size) : 0,
     };
   });
 
@@ -74,17 +138,9 @@ export function ComposerTray({ children, visible }: { children: ReactNode; visib
         keyboardShouldPersistTaps="always"
         keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
-        onContentSizeChange={
-          visible
-            ? (_width, next) => {
-                if (next > 0) setContentHeight(next);
-              }
-            : undefined
-        }
         style={{ flexGrow: 0, flexShrink: 1 }}
-        contentContainerStyle={{ rowGap: 1, backgroundColor: c.line }}
       >
-        {visible ? children : previous.current}
+        {visible ? contents : previous.current}
       </ScrollView>
     </Animated.View>
   );
