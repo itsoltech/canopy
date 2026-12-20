@@ -55,7 +55,7 @@ export function warmRangeMirror(store: ComputerStore, node: string, input: ui.Wa
             BigInt(rows.length) !== head - cursor.appliedSeq
           ) {
             const held = yield* readRangeWindow(sql, store.owner, node, thread, {
-              ...create(ui.WatchThreadRequestSchema, { pageSize: 24 }),
+              ...create(ui.WatchThreadRequestSchema, { pageSize: Math.min(input.pageSize || 24, 24) }),
               bounded: true,
             });
 

@@ -36,7 +36,11 @@ export async function* warmSequenceThread(
     if (signal.aborted) return;
 
     const snapshot = await ranges.window(
-      create(ui.WatchThreadRequestSchema, { threadId: input.threadId, sequence: true, pageSize: 24 }),
+      create(ui.WatchThreadRequestSchema, {
+        threadId: input.threadId,
+        sequence: true,
+        pageSize: Math.min(input.pageSize || 24, 24),
+      }),
     );
 
     if (!signal.aborted) yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });

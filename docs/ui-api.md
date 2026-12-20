@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). `WatchThread` w tle uwzględnia mniejsze `page_size`
+przy pobieraniu ogona wątku z gatewaya lub lokalnego lustra.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Web, Desktop i aplikacja mobilna pokazują autora
 [odpowiedzi na pytanie](#pytania-nad-kompozytorem) także wtedy, gdy trafia ona
 do trwającej tury. Dostępność zależy od [wydania](release.md).
@@ -1343,7 +1347,7 @@ Poniższy kontrakt jest wdrażany osobnym stosem zmian; dalszy opis kursora rewi
 dotyczy istniejącej ścieżki zgodności. Nowa ścieżka web/desktop/mobile nigdy nie
 przesyła pełnej historii w jednej odpowiedzi ani nie używa jej do naprawy błędu.
 
-Pierwsze otwarcie zwraca ograniczone ostatnie okno: domyślnie 24 tury, z limitem
+Pierwsze otwarcie zwraca ostatnie okno (domyślnie 24 tury, na telefonie 12), z limitem
 liczby rekordów i zakodowanych bajtów każdej wiadomości. `history_before_turn_id`
 i wersja historii służą wyłącznie do stronicowania starszych tur. Nie poszerzają
 automatycznie okna reconnect do całej wcześniej otwartej historii. Starsze strony
@@ -1449,7 +1453,8 @@ dostępu lub błędzie odczytu UI ukrywa nieaktualne formularze. Po niepewnym
 wyniku zapisu klient sprawdza stan bez automatycznego ponowienia odpowiedzi.
 
 Nowe web/desktop/mobile ustawiają `WatchThreadRequest.sequence` (811). Pierwszy
-odczyt to ograniczone okno: 24 ostatnie tury i do 128 itemów, maksymalnie 512 KiB
+odczyt obejmuje 24 ostatnie tury i do 128 itemów w web/desktop lub 12 tur
+i do 72 itemów na telefonie. Oba okna mieszczą maksymalnie 512 KiB
 publicznych rekordów (384 KiB itemów, po 64 KiB tur i metadanych). Naprawa po
 błędzie może zmniejszyć okno do 8 tur i 48 itemów. Starszą historię pobiera się
 osobno przez `before_turn_id` oraz `before_item_id` (813); niezależny kursor itemów
@@ -1494,8 +1499,10 @@ Dogrzewanie cache używa tej samej ścieżki `sequence`, z addytywnym
 `WatchThreadRequest.background` (814). Odczyt kończy się po najwyżej czterech
 partiach (256 rekordów, do 64 KiB każda); cel jest ustalony na początku odczytu,
 więc stale rosnący wątek nie utrzymuje zadania. Luka ponad 256 seq lub inna epoka
-daje wyłącznie nowe ograniczone okno 24 tur / 128 itemów. Starsza historia pozostaje
-stronicowana. Tło nie pobiera kontrolek z uprawnieniami ani treści blobów.
+daje nowe ograniczone okno. Przy braku kursora obowiązuje ta sama zasada.
+Gateway i lustro używają `page_size` do 24 tur (domyślnie 24) i do sześciu razy
+tyle wpisów, maksymalnie 128. Telefon prosi w tle o 8 tur i do 48 wpisów.
+Starsza historia pozostaje stronicowana. Tło nie pobiera kontrolek z uprawnieniami ani treści blobów.
 
 Jedyny `WatchOverview` klienta przyjmuje `thread_head_ids` (830), do 32 identyfikatorów.
 Co 2 s wykonuje ograniczony odczyt skalarów i emituje `OverviewUpdate.thread_heads`
@@ -5306,7 +5313,7 @@ wznawia od jej seq. Wątek ze starszym protokołem oraz rozmowy z botami
 i wymiany wznawiają watch od kursora sprzed odczytu strony.
 Wszystkie odczyty, granice i itemy pozostają w zakresie właściciela w gatewayu.
 
-Web i mobile proszą domyślnie o 24 pełne tury lub 50 wiadomości. W web pomocnicze
+Web i mobile proszą o 24 tury starszej historii wątku lub 50 wiadomości. W web pomocnicze
 `GET /api/threads/:id/history?before=…&version=…` i `/api/bots/:id/history?before=…&cursor=…`
 zamykają watch po pierwszym stanie; wymiany używają `GET /api/bot-exchanges/:id?before=…&incremental=1&cursor=…`.
 `VirtualFeed` kotwiczy widoczny wiersz przy dołączaniu starszej treści.

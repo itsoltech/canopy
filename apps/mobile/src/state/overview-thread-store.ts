@@ -28,7 +28,7 @@ function immediate(previous: ui.Thread | undefined, thread: ui.Thread) {
 
 /** Lists use the sequence only to enable title regeneration after the first event.
  * The conversation reads its own usage and detailed status from WatchThread. */
-function sameListRow(previous: ui.Thread, thread: ui.Thread) {
+export function sameListRow(previous: ui.Thread, thread: ui.Thread) {
   return (
     (previous.lastSeq === 0n) === (thread.lastSeq === 0n) &&
     equals(ui.ThreadSchema, previous, {

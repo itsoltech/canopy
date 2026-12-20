@@ -48,8 +48,6 @@ export class TimelineLookup {
   turns: readonly ui.Turn[] = [];
   thread: ui.Thread | undefined;
 
-  #indexedSnapshot: ui.ThreadSnapshot | undefined;
-  #indexedTurns: readonly ui.Turn[] | undefined;
   #items = new Map<string, Item>();
   #entriesByItemId = new Map<string, ui.TimelineItem>();
   #turnsById = new Map<string, ui.Turn>();
@@ -61,19 +59,32 @@ export class TimelineLookup {
   #looseNotices: readonly (ui.ThreadNotice & NoticeState)[] = EMPTY_NOTICES;
 
   sync(snapshot: ui.ThreadSnapshot | undefined, turns: readonly ui.Turn[], thread: ui.Thread | undefined) {
+    const previous = this.snapshot;
+    const turnsChanged = this.turns !== turns;
     this.snapshot = snapshot;
     this.turns = turns;
     this.thread = thread;
 
-    if (this.#indexedSnapshot === snapshot && this.#indexedTurns === turns) return;
-    this.#indexedSnapshot = snapshot;
-    this.#indexedTurns = turns;
+    const itemsChanged = previous?.items !== snapshot?.items;
 
+    if (itemsChanged) this.#indexItems(snapshot?.items ?? []);
+
+    if (turnsChanged) this.#turnsById = new Map(turns.map((turn) => [turn.id, turn]));
+
+    if (previous?.busDeliveries !== snapshot?.busDeliveries)
+      this.#deliveries = new Map((snapshot?.busDeliveries ?? []).map((delivery) => [delivery.callId, delivery]));
+
+    if (previous?.steers !== snapshot?.steers) this.#indexSteers(snapshot?.steers ?? EMPTY_STEERS);
+
+    if (itemsChanged || turnsChanged || previous?.notices !== snapshot?.notices) this.#indexNotices();
+  }
+
+  #indexItems(items: readonly ui.TimelineItem[]) {
     this.#items = new Map();
     this.#entriesByItemId = new Map();
     const nextTasks = new Map<string, Item>();
 
-    for (const entry of snapshot?.items ?? []) {
+    for (const entry of items) {
       const item = entry.item;
 
       if (!item) continue;
@@ -92,12 +103,10 @@ export class TimelineLookup {
     ) {
       this.#tasks = nextTasks;
     }
+  }
 
-    this.#turnsById = new Map(turns.map((turn) => [turn.id, turn]));
-    this.#deliveries = new Map((snapshot?.busDeliveries ?? []).map((delivery) => [delivery.callId, delivery]));
+  #indexSteers(rawSteers: readonly ui.Steer[]) {
     this.#queuedSteers = new Map();
-
-    const rawSteers = snapshot?.steers ?? EMPTY_STEERS;
 
     for (const steer of rawSteers) {
       if (steer.status === "queued" && steer.queuedTurnId && !this.#queuedSteers.has(steer.queuedTurnId)) {
@@ -107,8 +116,19 @@ export class TimelineLookup {
 
     if (rawSteers.length === 0) this.#steers = EMPTY_STEERS;
     else if (!sameSteers(this.#steers, rawSteers)) this.#steers = rawSteers;
+  }
 
-    const allNotices = turnNotices(snapshot?.notices ?? [], turns, snapshot?.items ?? []);
+  #indexNotices() {
+    const snapshot = this.snapshot;
+
+    if (!snapshot?.notices.length) {
+      this.#noticesByTurn.clear();
+      this.#looseNotices = EMPTY_NOTICES;
+
+      return;
+    }
+
+    const allNotices = turnNotices(snapshot.notices, this.turns, snapshot.items);
     const grouped = new Map<string, (ui.ThreadNotice & NoticeState)[]>();
     const loose: (ui.ThreadNotice & NoticeState)[] = [];
 

@@ -14,7 +14,7 @@ import { useLowPowerMode } from "./low-power";
 import { mobileMeasurements } from "../features/settings/client-diagnostics";
 import { whileForeground } from "./foreground-work";
 
-const limits = { recent: 10, count: 16, intervalMs: 5000, retryMs: 30_000 };
+const limits = { recent: 4, count: 6, intervalMs: 10_000, retryMs: 30_000 };
 
 /** Group changes to background candidates. Navigation still reads the latest selection immediately. */
 function useWarmCandidates(enabled: boolean) {
@@ -58,7 +58,7 @@ export function useThreadWarmerInstance() {
             threadCache.warming,
             (threadId, syncCursor, signal) =>
               client.api.watchThread(
-                { threadId, syncCursor, sequence: true, background: true, pageSize: 24 },
+                { threadId, syncCursor, sequence: true, background: true, pageSize: 8 },
                 { signal },
               ),
             { ...limits, requested: () => mobileMeasurements.record(14, 1) },
@@ -85,13 +85,15 @@ export function ThreadWarmingController({
 }) {
   const { threadCache, active, online } = useSession();
   const { sidebar, threadsEnabled } = useAppearance();
-  const threads = useWarmCandidates(threadsEnabled);
   const setHeadIds = useOverviewHeadSelection();
   const lowPower = useLowPowerMode();
   const pathname = usePathname();
+  // Only speculate on the list. A conversation still needs its own head for watch recovery.
+  const browsing = threadsEnabled && pathname === "/" && !lowPower;
+  const threads = useWarmCandidates(browsing);
 
   const ids = useMemo(() => {
-    if (!threadsEnabled) return [];
+    if (!browsing) return [];
     const choices = projectChoices(projects.filter((project) => !project.archivedAt));
     const settings = { ...sidebar, projectIds: expandProjectIds(sidebar.projectIds, choices) };
     const projectNames = new Map(projects.map((project) => [project.id, project.name]));
@@ -104,10 +106,10 @@ export function ThreadWarmingController({
       visible.map((thread) => thread.id),
       limits,
     );
-  }, [threads, projects, sidebar, query, threadsEnabled]);
+  }, [threads, projects, sidebar, query, browsing]);
 
   const open = threadsEnabled && pathname.startsWith("/thread/") ? decodeURIComponent(pathname.slice(8)) : "";
-  const selection = [...new Set([open, ...ids])].filter(Boolean).slice(0, 32).sort().join(",");
+  const selection = open || [...ids].sort().join(",");
   const priority = ids.join(",");
 
   useEffect(() => {
@@ -122,8 +124,8 @@ export function ThreadWarmingController({
     warming?.activate(open);
   }, [warming, open]);
   useEffect(() => {
-    warming?.enable(threadsEnabled && active && online && live && !lowPower && AppState.currentState === "active");
-  }, [warming, active, online, live, lowPower, threadsEnabled]);
+    warming?.enable(browsing && active && online && live && AppState.currentState === "active");
+  }, [warming, active, online, live, browsing]);
   useEffect(() => {
     const app = AppState.addEventListener("change", (state) => {
       if (state !== "active") warming?.enable(false);

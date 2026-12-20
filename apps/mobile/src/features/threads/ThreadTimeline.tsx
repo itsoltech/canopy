@@ -411,6 +411,9 @@ export function ThreadTimeline({
             <FeedAnchorProvider value={model.anchor}>
               <TimelineList
                 {...composer.listProps}
+                // Each cell can mount a whole turn of Markdown and tools. Keep the scroll window, fill it in smaller batches.
+                initialNumToRender={4}
+                maxToRenderPerBatch={3}
                 CellRendererComponent={FeedAnchorCell}
                 contentOffset={model.contentOffset}
                 onScroll={preparation.onScroll}
