@@ -133,7 +133,7 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
       view = <VisualView visual={content.value} />;
       break;
     case "contextCompaction":
-      view = <CompactionView compaction={content.value} />;
+      view = <CompactionView compaction={content.value} status={item.status} turnEnded={turnEnded} />;
       break;
     case "modelChange":
       view = <ModelChangeView change={content.value} />;

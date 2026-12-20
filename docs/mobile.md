@@ -1,5 +1,12 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
+[kompaktowanie kontekstu](transcript.md#bieżące-okno-kontekstu) i jego wynik
+w tym samym miejscu. Na wąskim ekranie aplikacja wyrównuje długość linii na
+Androidzie, a na iOS ogranicza pozostawianie pojedynczych słów w ostatniej
+linii. Dotyczy to też nagłówka rozwijanego podsumowania.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Na iOS i Androidzie otwarta rozmowa ma pierwszeństwo
 przed pobieraniem innych historii. Telefon grupuje odświeżenia tekstu i dzieli
 pracę przy zapisie i odczycie dużych rozmów.
@@ -3302,7 +3309,8 @@ Status (2026-11-28). Na iOS i Androidzie historia pokazuje zmianę modelu lub
 poziomu rozumowania przy turze, która używa nowego wyboru. Zmianę dostawcy lub profilu oznaczają również nazwy instancji,
 nawet gdy model pozostaje ten sam. Dotknięcie wpisu z opisem kontekstu
 pokazuje sposób kontynuacji i zakres historii przekazanej nowej sesji.
-Wiersz kompaktowania podaje liczbę tokenów przed i po operacji, o ile dostawca przekazał pomiary.
+Podczas kompaktowania widać „Compacting context…”. Po zakończeniu wiersz podaje
+liczbę tokenów przed i po operacji, o ile dostawca przekazał pomiary.
 
 Kompaktowanie kontekstu jest granicą segmentu, tak jak steer. Wiersz
 „Context compacted” stoi między poprzednią a dalszą pracą, poza zwijanymi foldami

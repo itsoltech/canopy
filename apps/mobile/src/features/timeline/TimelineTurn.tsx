@@ -5,6 +5,7 @@ import type { Item, Provider, ui } from "@canopy/contracts";
 import { voiceDelegation } from "@canopy/client-state/voice-transcript";
 import {
   foldId,
+  isCompacting,
   isPublishedReply,
   turnProgress,
   workFoldOpen,
@@ -253,6 +254,16 @@ function TurnSegment({
     </Fragment>
   );
 
+  const inputs = body.slice(segment.start, segment.start + segment.inputs);
+
+  if (
+    segment.live &&
+    !answer &&
+    !work.length &&
+    inputs.some((row) => row.kind === "item" && isCompacting(row.node.item))
+  )
+    return <View style={{ gap: 12 }}>{inputs.map(message)}</View>;
+
   const summary = summarize(
     work,
     {
@@ -271,7 +282,7 @@ function TurnSegment({
 
   return (
     <View style={{ gap: 12 }}>
-      {body.slice(segment.start, segment.start + segment.inputs).map(message)}
+      {inputs.map(message)}
       <View>
         <ThreadScrollItem id={`work:${id}`}>
           <WorkFold

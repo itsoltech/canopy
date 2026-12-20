@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-20, kod źródłowy). Oś czasu pokazuje [stan kompaktowania kontekstu](#bieżące-okno-kontekstu)
+i podaje liczbę tokenów dopiero po zakończeniu operacji. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-14, kod źródłowy). Gdy po wysłaniu polecenia brakuje zdarzenia
 startu, gateway [rozpoznaje pracę agenta](#5-zapis-po-stronie-gateway) i zmienia
 stan tury z „Starting” na „Working”.
@@ -157,7 +160,13 @@ Odczyt transkryptu Claude przy odzyskiwaniu tury i imporcie rozpoznaje ten sam n
 
 ### Bieżące okno kontekstu
 
-Wpis „Context compacted” zachowuje własne pomiary `pre_tokens` i `post_tokens`.
+Gdy dostawca zgłasza początek kompaktowania, wpis `context_compaction` ze statusem
+`IN_PROGRESS` pokazuje „Compacting context…” bez liczb. O zakończeniu decyduje
+stan wpisu, nawet jeśli pomiar po operacji nie dotarł. Błąd lub przerwanie
+ma osobną etykietę. Jeśli tura kończy się z nadal otwartym wpisem, klienci
+pokazują przerwanie i zatrzymują wskaźnik.
+
+Zakończony wpis „Context compacted” zachowuje własne pomiary `pre_tokens` i `post_tokens`.
 Pokazuje zajętość kontekstu w chwili kompaktowania. Każde pole jest opcjonalne:
 przy jednym pomiarze etykieta wskazuje, czy pochodzi sprzed, czy po kompaktowaniu.
 Starsze wpisy bez pomiarów zachowują dotychczasową etykietę. Późniejsze raporty

@@ -10,6 +10,7 @@ import type { IconName } from "@canopy/ui/icons";
 import { blank } from "./work-segments.ts";
 import {
   foldId,
+  isCompacting,
   isPublishedReply,
   turnProgress,
   workSegments,
@@ -54,6 +55,7 @@ export type FoldedRow =
       readonly turn: ui.Turn;
       readonly open: boolean;
       readonly summary: WorkSummary;
+      readonly compacting: boolean;
     }
   | {
       readonly kind: "work-group";
@@ -284,6 +286,8 @@ function segmentRows(
     fold: id,
     turn,
     open,
+    compacting:
+      rows.length === segment.inputs && rows.some((row) => row.kind === "item" && isCompacting(row.node.entry.item)),
     summary: summarize(work, tasksBySource, segmentTimes(fold, index), threadTitle),
   });
 

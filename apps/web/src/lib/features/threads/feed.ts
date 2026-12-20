@@ -228,10 +228,19 @@ export class FeedBuilder {
         )
       : this.#prefix.build(input, (part, context) => ownRows(part, this.#nodes, gaps, context, this.report));
 
-    next.push(...own);
+    let showWorking = input.working;
 
-    if (input.working && !next.some((r) => r.kind === "work" && r.summary.live))
-      next.push({ kind: "working", key: "working" });
+    for (const row of own) {
+      if (row.kind === "work" && row.summary.live) {
+        showWorking = false;
+
+        if (row.compacting) continue;
+      }
+
+      next.push(row);
+    }
+
+    if (showWorking) next.push({ kind: "working", key: "working" });
 
     for (const steer of input.steering) next.push({ kind: "steer", key: `steer:${steer.id}`, steer });
 

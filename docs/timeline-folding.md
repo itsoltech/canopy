@@ -1,5 +1,11 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-20, kod źródłowy). W webie, Desktopie i na telefonie wiersz
+„Compacting context…” zastępuje pusty nagłówek „Working” podczas
+[kompaktowania](transcript.md#bieżące-okno-kontekstu). Nagłówek wraca po
+zakończeniu operacji lub gdy pojawi się dalsza praca w segmencie.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-15, kod źródłowy). Web, Desktop, iOS i Android pokazują
 transkrypcję rozmowy i tekst agenta w kolejności pierwszego zapisu wiadomości
 (`first_seq`) w danym wątku. Jeśli w czasie pracy agenta rozmowa trwa dalej,
