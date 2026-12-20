@@ -1,5 +1,9 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek wątku](workspace.md#jeden-rząd-nagłówka-i-przepełnienie)
+i nagłówek zadokowanego panelu mają wspólną wysokość zależną od gęstości.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-12). W wąskim kompozytorze web i Desktopu
 przyciski modelu i doradcy przechodzą razem do kolejnego wiersza, gdy obok
 mikrofonu i [wyboru głosu](ui-api.md#tryb-głosowy) brakuje miejsca na obie ikony.
@@ -270,7 +274,9 @@ natywne działanie przeglądarki na zaznaczalnych obszarach.
   bez wskaźnika dotykowego główne stopnie tekstu zmieniają się z 14 na 13 px
   i z 13 na 12 px, wysokość linii Markdown z 24 na 22 px, a kontrolki oparte
   na `--control-chrome` z 32 na 28 px. Górny pasek aplikacji zmienia wysokość
-  z 48 na 40 px, zwykłe ikony nawigacji z 16 na 14 px, a znak Canopy w sidebarze
+  z 48 na 40 px, a w widoku z zakładkami wątku z 40 na 36 px przy domyślnej skali.
+  macOS zachowuje miejsce na przyciski okna. Zwykłe ikony nawigacji zmniejszają się
+  z 16 na 14 px, a znak Canopy w sidebarze
   z 32 na 26 px. Wymiary w rem skaluje **Interface size**, a tekst kodu
   **Monospace size**. [Rezerwa paska systemowego](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie)
 

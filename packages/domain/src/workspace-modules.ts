@@ -6,7 +6,7 @@ export const workspaceModules = [
   { id: "pull-requests", label: "Pull requests", icon: "git-fork" },
   { id: "tasks", label: "Tasks", icon: "queue-list" },
   { id: "preview", label: "Preview", icon: "globe-alt" },
-  { id: "diff", label: "Diff", icon: "arrows-right-left" },
+  { id: "diff", label: "Diff", icon: "file-diff" },
 ] as const;
 
 export type WorkspaceModuleId = (typeof workspaceModules)[number]["id"];

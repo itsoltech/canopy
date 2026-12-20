@@ -1,5 +1,10 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek](#jeden-rząd-nagłówka-i-przepełnienie)
+zajmuje mniej miejsca i dopasowuje liczbę kart do długości nazw. Widoki panelu
+mają podpisy **Files**, **Diff** i **Preview**. W wąskim oknie wybór widoku mieści
+się w menu **Side panel**. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W trybie Remote Desktop może [wskazać plik
 z rozmowy](#pliki-w-wiadomości) na komputerze, na którym działa aplikacja.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -258,35 +263,52 @@ i prawego panelu, obecnie z widokami Files, Diff i Preview.
 ### Jeden rząd nagłówka i przepełnienie
 
 Kolejność: **sygnet/avatar projektu → tytuł wątku jako pierwsza karta → karty plików
-i zasobów → przełącznik zakładek → akcje wątku → przełączniki `Files`, `Diff` i `Preview`**. Nie pokazujemy
+i zasobów → menu pozostałych kart → akcje wątku → widoki panelu**. Nie pokazujemy
 nazwy projektu, osobnego tytułu w breadcrumbs ani osobnego rzędu zakładek. Sygnet ma
 dostępną nazwę projektu i tooltip, karta tytułu pełną nazwę w tooltipie i dostępnej
 nazwie; kliknięcie wraca z pliku do rozmowy, a `Switch tab` używa tego samego tytułu.
-Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Nagłówek ma wysokość istniejącego
-headera. Standard używa 3 rem, Compact 2,5 rem od `sm` bez wskaźnika
-dotykowego. Obszary przeciągania okna i kontrolki systemowe desktopu mają odrębną
-rezerwę. Zakładki są klikalne w każdym stanie paska okna.
+Karta zachowuje animację generowania tytułu i wskaźnik aktywności. Od `sm` bez
+wskaźnika dotykowego nagłówek ma 2,5 rem w Standard i 2,25 rem w Compact.
+Na węższych ekranach i przy dotyku zachowuje 3 rem. Nagłówek zadokowanego
+panelu ma tę samą wysokość. Na macOS poza pełnym ekranem oba uwzględniają
+[miejsce na przyciski okna](desktop.md#okno-na-macos-pasek-tytułu-i-przeciąganie).
 
-Karta tytułu ma `min-width: 0`, ellipsis i maks. `min(20rem, 50%)`, gdy obok są
-widoczne inne karty, a 20 rem, gdy reszta jest w overflow lub kart nie ma. Jej
-zmierzona szerokość wchodzi do przydziału miejsca dla kart plików. Zakładki mają szerokość treści (do 12 rem),
-stały slot dirty/close i pełną ścieżkę w tooltipie. Pas używa `density-chrome`:
-etykiety kart mają 13 px (`--type-compact`) na telefonie i desktopie, a poziomy
-padding etykiety przy domyślnej skali wynosi 10 px w Standard i 8 px w Compact.
-Rozmiary skalują się razem z Interface size. Karta tytułu jest zawsze widoczna
-na pozycji 1. Aktywna karta zachowuje widoczność, ale jej nazwa także skraca się,
-gdy brakuje miejsca. Akcje po prawej mają niekurczące się
-sloty, a poniżej 40 rem przyciski panelu pokazują same ikony z dostępnymi nazwami.
+Karta wątku ma do 20 rem szerokości. Z pozostałymi kartami dzieli miejsce
+w obrębie jednego rzędu i zajmuje najwyżej połowę pasa. Każda karta pliku
+lub modułu ma szerokość treści do 12 rem i stałe miejsce na przycisk zamykania
+lub znacznik niezapisanych zmian. Podpowiedź zawiera pełną ścieżkę. Karta
+**Diff** ma ikonę pliku z plusem i minusem.
 
-Pas zakładek nie zawija się ani nie poszerza aplikacji. Po `Thread` pokazuje aktywną
-kartę i sąsiednie karty mieszczące się w reszcie miejsca. Pozostałe są pod chipem
-`+N`, który istnieje tylko wtedy, gdy coś jest ukryte; jego menu wymienia ukryte
-karty z pełną ścieżką i dirty. Aktywna nigdy nie trafia wyłącznie do overflow:
-zmiana karty, resize i zamknięcie przeliczają widoczny wycinek bez zmiany kolejności
-modelu. Roving tabindex obejmuje widoczne nagłówki, a wybór z menu przenosi fokus
-do nowego aktywnego nagłówka. Nagłówek nie ma `+` ani stałego przełącznika `⌄`.
-Na telefonie tytuł pozostaje skrócony, a nazwa aktywnej karty także ma ellipsis.
-Nie dokładamy drugiego rzędu ani poziomego scrolla strony.
+Pas używa `density-chrome`. Etykiety kart mają domyślnie 13 px w Standard
+i 12 px w Compact na komputerze. Poziomy odstęp przy etykiecie wynosi
+odpowiednio 10 i 8 px. Gdy na zakładki pozostaje mniej niż 16 rem, nazwa
+pliku zajmuje też miejsce ikony typu pliku. Poniżej 12 rem zmniejszają się
+odstępy wewnątrz kart. Rozmiary skalują się razem z Interface size.
+
+Po prawej od zakładek są akcje wątku, w tym **Archive thread** z ikoną
+i podpowiedzią. Za separatorem znajdują się podpisane skróty **Files**, **Diff**
+i **Preview** oraz **3D**, gdy agent udostępnił model. Poniżej 32 rem wewnątrz
+paska skróty zastępuje menu **Side panel**. Po zadokowaniu panelu wybór widoku
+przenosi się do jego nagłówka. Poniżej 13,5 rem dostępnej szerokości tego nagłówka
+menu z bieżącym widokiem zastępuje przełącznik **Files / Diff / Preview / 3D**.
+Przycisk zamknięcia zostaje obok. Poniżej 8 rem widoczna jest sama strzałka menu,
+a nazwę widoku można odczytać z podpowiedzi i czytnikiem ekranu. Przy obsłudze
+klawiaturą fokus przechodzi do przełącznika w panelu i wraca po zamknięciu.
+
+Pas mierzy tytuł, nazwy kart i miejsca na ich kontrolki niezależnie od widocznego
+zestawu. Najpierw próbuje zmieścić wszystkie karty bez rezerwy na menu. Dłuższe
+nazwy mogą się skrócić, zanim zniknie karta. Przy braku miejsca obok karty wątku
+zostaje najdłuższy ciąg sąsiednich kart zawierający aktywną kartę pliku lub modułu.
+Gdy aktywna jest rozmowa, pas pokazuje karty od początku listy. Zmiana szerokości
+okna, wybór i zamykanie kart zachowują kolejność w modelu.
+
+Menu **More tabs** pojawia się tuż za ostatnią widoczną kartą, tylko gdy są ukryte
+karty. Przycisk pokazuje ich liczbę, np. **2 more tabs**. Poniżej 20 rem szerokości
+pasa liczbę widać na symbolu stosu kart. Kropka sygnalizuje niezapisane zmiany.
+Menu pokazuje nazwy ukrytych kart, ich ścieżki i stan zapisu. Roving tabindex
+obejmuje widoczne karty. Po wyborze z menu lub ukryciu karty z fokusem przy
+zmniejszeniu okna fokus przechodzi na aktywną kartę. Na telefonie tytuł i nazwa
+aktywnej karty mogą mieć wielokropek. Pas nie zawija się ani nie poszerza strony.
 
 Środkowy przycisk myszy zamyka kartę pliku lub modułu po zwolnieniu przycisku,
 również nad jej ikoną zamknięcia, bez wcześniejszego przełączania na tę kartę
@@ -906,7 +928,7 @@ skrótów desktopu i webu korzystają z odrębnych wartości domyślnych.
 | Akcja | Proponowany skrót / dostępna alternatywa |
 | --- | --- |
 | Wybór zakładki | Left/Right, Home/End w `tablist`; Enter/Space aktywuje, bez uruchamiania odczytu samym fokusem |
-| Następna/poprzednia karta | Desktop: `Ctrl+Tab` / `Ctrl+Shift+Tab`; także web: `Alt+PageDown` / `Alt+PageUp`, również w polach tekstowych; menu `+N` dla ukrytych kart |
+| Następna/poprzednia karta | Desktop: `Ctrl+Tab` / `Ctrl+Shift+Tab`; także web: `Alt+PageDown` / `Alt+PageUp`, również w polach tekstowych; menu `More tabs` dla ukrytych kart |
 | Zamknięcie | Desktop: `Mod+W` zamyka aktywną kartę pliku lub modułu; stała karta rozmowy pozostaje otwarta. Delete przy fokusie nagłówka karty, menu i paleta; dirty guard zawsze działa |
 | Zapis i linia | `Mod+S` zapisuje szkic edytowalnego pliku; `Mod+G` tylko przy fokusie viewera/edytora, otwiera `Go to line` |
 | Podsumowanie i Files | `Toggle thread details` i `Toggle Files` w palecie; Escape w karcie podsumowania zwija ją do pigułki |

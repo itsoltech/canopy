@@ -6,15 +6,13 @@
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import type { ThreadState } from "#lib/features/threads/thread-state.svelte.ts";
   import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
-  import WorkspaceFilesToggle from "#lib/features/workspace/WorkspaceFilesToggle.svelte";
+  import WorkspacePanelActions from "#lib/features/workspace/WorkspacePanelActions.svelte";
   import WorkspaceTabs from "#lib/features/workspace/WorkspaceTabs.svelte";
-  import Button from "#lib/shared/ui/Button.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
-  import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import { useThreadActions } from "../thread-actions.svelte.ts";
   import ThreadMenuItems from "./ThreadMenuItems.svelte";
   import ThreadSyncProgress from "./ThreadSyncProgress.svelte";
@@ -31,8 +29,6 @@
     working,
     pending,
     onsearch,
-    ontogglefiles,
-    ontogglepreview,
   }: {
     thread: ui.Thread | undefined;
     project: ui.Project | undefined;
@@ -45,8 +41,6 @@
     /** Questions waiting for you. */
     pending: number;
     onsearch: () => void;
-    ontogglefiles: () => void;
-    ontogglepreview: () => void;
   } = $props();
 
   const threadActions = useThreadActions();
@@ -93,60 +87,33 @@
       {pending}
     />{/snippet}
   {#snippet actions()}
-    {#if thread && canArchive}
-      {@const target = thread}
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="archive-box"
-        aria-label="Archive thread"
-        disabled={Boolean(away)}
-        loading={archiving.has(target.id)}
-        onclick={() => void archive(target)}
-        {@attach tooltip("Archive thread", { placement: "bottom" })}
-      >
-        <span class="hidden lg:inline">Archive</span>
-      </Button>
-    {/if}
     <ThreadSyncProgress status={view.syncStatus} />
-    {#if thread}<div class="max-sm:hidden">
+    {#if thread}
+      {@const target = thread}
+      {#if canArchive}
+        <IconButton
+          size="sm"
+          icon="archive-box"
+          label="Archive thread"
+          disabled={Boolean(away)}
+          loading={archiving.has(target.id)}
+          onclick={() => void archive(target)}
+          tooltipOptions={{ placement: "bottom" }}
+        />
+      {/if}
+      <div class="max-sm:hidden">
         <DropdownMenu label="Thread actions" placement="bottom-end">
-          {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Thread actions" {...props} />{/snippet}
+          {#snippet trigger(props)}<IconButton
+              size="sm"
+              icon="ellipsis-horizontal"
+              label="Thread actions"
+              {...props}
+            />{/snippet}
           <ThreadMenuItems {thread} omit={canArchive ? ["open", "archive"] : ["open"]} />
           <MenuItem icon="magnifying-glass" onselect={onsearch}>Search thread</MenuItem>
         </DropdownMenu>
-      </div>{/if}
-    {#if workspaceState.models.latest && !worktreeRemoved}
-      {@const modelLabel = workspaceState.models.opened ? "Close 3D side panel" : "Show agent’s 3D model"}
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={modelLabel}
-        aria-pressed={workspaceState.models.opened}
-        onclick={() => {
-          if (workspaceState.models.opened) workspaceState.panelOpen = false;
-          else workspaceState.panelMode = "model";
-        }}
-        {@attach tooltip(modelLabel, { placement: "bottom" })}>3D</Button
-      >
+      </div>
     {/if}
-    <WorkspaceFilesToggle
-      pressed={workspaceState.wide ? workspaceState.filesOpen && workspaceState.panelMode === "files" : undefined}
-      onclick={ontogglefiles}
-    />
-    <IconButton
-      size="sm"
-      icon="arrows-right-left"
-      label={workspaceState.panelOpen && workspaceState.panelMode === "diff" ? "Close diff" : "Open diff"}
-      aria-pressed={workspaceState.panelOpen && workspaceState.panelMode === "diff"}
-      onclick={() => workspaceState.showPanel("diff")}
-    />
-    <IconButton
-      size="sm"
-      icon="computer-desktop"
-      label={workspaceState.filesOpen && workspaceState.panelMode === "preview" ? "Close preview" : "Open preview"}
-      aria-pressed={workspaceState.filesOpen && workspaceState.panelMode === "preview"}
-      onclick={ontogglepreview}
-    />
+    <WorkspacePanelActions workspace={workspaceState} {worktreeRemoved} />
   {/snippet}
 </TopBar>

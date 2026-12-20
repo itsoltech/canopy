@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { DesktopWindowControl } from "@canopy/ui/desktop";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import type { IconName } from "#lib/shared/ui/icons.ts";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
 
   /**
@@ -36,16 +35,16 @@
     return unsubscribe;
   });
 
-  const buttons = $derived<{ action: DesktopWindowControl; label: string; icon: IconName }[]>([
-    { action: "minimize", label: "Minimize", icon: "minus" },
-    { action: "toggle-maximize", label: maximized ? "Restore" : "Maximize", icon: maximized ? "copy" : "square" },
-    { action: "close", label: "Close", icon: "x-mark" },
+  const buttons = $derived<{ action: DesktopWindowControl; label: string }[]>([
+    { action: "minimize", label: "Minimize" },
+    { action: "toggle-maximize", label: maximized ? "Restore" : "Maximize" },
+    { action: "close", label: "Close" },
   ]);
 </script>
 
 <!-- After the app in the DOM and `no-drag`, so the buttons take clicks over a header's drag region. -->
 <div
-  class="window-controls fixed top-0 right-0 z-50 flex h-(--app-bar-height) items-center gap-0.5 pr-2 [[data-window-fullscreen]_&]:hidden"
+  class="window-controls fixed top-0 right-0 z-50 flex h-(--app-bar-height) before:pointer-events-none before:absolute before:h-4 before:w-px before:self-center before:bg-divider [[data-window-fullscreen]_&]:hidden"
   role="group"
   aria-label="Window"
 >
@@ -53,16 +52,20 @@
     <button
       type="button"
       class={[
-        "flex size-[var(--window-control-size,2rem)] items-center justify-center rounded-lg text-icon-muted focus-ring transition-colors duration-(--duration-fast) ease-smooth-out hover:text-icon-emphasis motion-reduce:transition-none",
+        "grid w-(--window-control-width) place-items-center text-icon-muted focus-ring focus-visible:-outline-offset-2",
         button.action === "close"
-          ? "hover:bg-rose-600 hover:text-white active:bg-rose-700 dark:hover:bg-rose-600"
-          : "hover:bg-zinc-950/5 active:bg-zinc-950/10 dark:hover:bg-white/10 dark:active:bg-white/15",
+          ? "hover:bg-rose-600 hover:text-white active:bg-rose-700"
+          : "hover:bg-zinc-950/5 hover:text-icon-emphasis active:bg-zinc-950/10 dark:hover:bg-white/10 dark:active:bg-white/15",
       ]}
       aria-label={button.label}
       onclick={() => void control(button.action).catch(() => undefined)}
       {@attach tooltip(button.label, { placement: "bottom" })}
     >
-      <Icon name={button.icon} size={button.action === "close" ? "md" : "sm"} tone="inherit" />
+      {#if button.action === "toggle-maximize"}
+        <span class="window-frame relative size-2.5" class:maximized aria-hidden="true"></span>
+      {:else}
+        <Icon name={button.action === "close" ? "x-mark" : "minus"} size="md" tone="inherit" />
+      {/if}
     </button>
   {/each}
 </div>
@@ -70,5 +73,33 @@
 <style>
   .window-controls {
     -webkit-app-region: no-drag;
+  }
+
+  /* The same frame shrinks into the front window of the Restore glyph. */
+  .window-frame::before,
+  .window-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid currentColor;
+  }
+  .window-frame::after {
+    inset: 0 0 20% 20%;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 75% 25%, 0 25%);
+    opacity: 0;
+  }
+  .window-frame.maximized::before {
+    transform: translate(-10%, 10%) scale(0.8);
+  }
+  .window-frame.maximized::after {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global([data-motion="full"]) .window-frame::before {
+      transition: transform var(--duration-quick) var(--ease-smooth-out);
+    }
+    :global([data-motion="full"]) .window-frame::after {
+      transition: opacity var(--duration-quick) var(--ease-smooth-out);
+    }
   }
 </style>
