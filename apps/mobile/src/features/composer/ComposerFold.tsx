@@ -17,8 +17,6 @@ export interface ComposerMotion {
   readonly onFocus: (focused: boolean) => void;
   /** A delivery or its picker is keeping the environment folded during keyboard dismissal. */
   readonly holding?: boolean;
-  /** Target state, used to wait for the fold before restoring the panels. */
-  readonly compact?: boolean;
   readonly onSendMenu?: (open: boolean) => void;
   /** A short visible viewport temporarily hides the toolbar while retaining its mounted controls. */
   readonly constrained?: boolean;
