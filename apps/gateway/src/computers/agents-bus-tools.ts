@@ -32,6 +32,7 @@ import { refuseRemoteAutomation } from "../worktrees/index.ts";
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { delegatedInstanceId, linkedProvider } from "./agents-provider.ts";
 import { sendLinkedThreadMessage } from "./linked-thread-message.ts";
+import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 
 export interface AgentsBusToolsMethods {
   extend(call: AgentBusCall, caller: ThreadRow, result: JsonValue): Promise<JsonValue>;
@@ -156,7 +157,14 @@ export const agentsBusToolsMethods: AgentsBusToolsMethods = {
     );
 
     if (facts.caller.archived) return fail("This thread is archived");
-    const actor: Actor = { id: caller.id, kind: "thread", hops: facts.callerHops + 1, name: caller.title };
+
+    const actor: Actor = {
+      id: caller.id,
+      kind: "thread",
+      hops: facts.callerHops + 1,
+      name: caller.title,
+      sourceTurnId: request.turnId,
+    };
 
     requireLinkedChainCapacity(actor.hops, true);
 
@@ -353,7 +361,10 @@ async function acceptLinkedCall(
 ) {
   let recipient = node;
 
-  const result = await host.call(node, operation, actor, callId, args, false, (home) => {
+  const botOrigin =
+    actor.kind === "bot" || !actor.sourceTurnId || (await host.scope.run(botDesktopOrigin(actor.sourceTurnId)));
+
+  const result = await host.call(node, operation, { ...actor, botOrigin }, callId, args, false, (home) => {
     recipient = home;
   });
 
@@ -366,7 +377,7 @@ async function acceptLinkedCall(
       callId,
       splitId(text(r, "thread_id")).id,
       r["target_kind"] ?? "thread",
-      JSON.stringify(result),
+      JSON.stringify({ ...r, botOrigin }),
     ],
   );
 

@@ -70,7 +70,7 @@ export async function botModelContext(
   const guidance = [
     botMemoryGuidance(access, turn),
     skillGuidance(access.skillAccess),
-    access.ownerInput && tools.some((tool) => tool.name === "start_thread") && ownerAutomationGuidance,
+    tools.some((tool) => tool.source === "platform" && tool.name === "use_desktop") && ownerAutomationGuidance,
     pendingChoice &&
       "Report only the completed part of this thread. Canopy already presented its question and handles the decision separately. Do not ask again, retry, or infer delivery or execution from the thread ending.",
     access.browserReport &&

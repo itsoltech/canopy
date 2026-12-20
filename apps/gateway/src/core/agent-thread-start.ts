@@ -242,7 +242,7 @@ async function startLinkedAgentThread(
     throw new BusRefusal(`${await host.machine(node)} needs an update to start an independent thread.`);
   const selected = await linkedProvider(host, node, placement.workspace.id, caller.provider, args.provider);
   const provider = await delegatedSelector(host, node, selected, "toGlobal");
-  const actor = { id: caller.id, kind: "thread" as const, hops, name: caller.title };
+  const actor = { id: caller.id, kind: "thread" as const, hops, name: caller.title, sourceTurnId: source.turnId };
   const sender = await localAgentSender(host, actor);
   sender.providerProfileId = await delegatedInstanceId(
     host,

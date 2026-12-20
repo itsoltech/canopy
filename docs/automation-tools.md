@@ -5,8 +5,9 @@ narzędzi Browser i Desktop, zachowując sesję wątku i jej katalog narzędzi.
 Przy wznowieniu sprawdza ważność zgody na akcję przed wysłaniem jej do narzędzia.
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). W prywatnym czacie instrukcje bota rozróżniają
-[pracę w aplikacji właściciela i osobną sesję przeglądarki](#zlecenie-bota-na-wskazanym-komputerze).
+Status (2026-12-20, kod źródłowy). Praca bota w otwartej aplikacji wymaga
+[zgody na wskazany komputer](#zlecenie-bota-na-wskazanym-komputerze).
+Właściciel może zapamiętać ją dla tego bota.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
@@ -411,8 +412,18 @@ Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#mo
 
 ## Zlecenie bota na wskazanym komputerze
 
-Po poleceniu „Sprawdź aplikację na moim Macu” bot może sam wybrać workera
-i założyć wątek, nawet jeśli sesja bota działa na innym workerze.
+Po poleceniu „Mam otwartą grupę w Teams. Znajdź moje zadania na dziś”
+bot może sam wybrać jedyny pasujący komputer z gotowym Agent Desktop.
+Użytkownik nie musi wybierać dostawcy ani tworzyć projektu. Komputer musi być
+online, mieć włączony Agent Desktop i wymagane uprawnienia systemowe.
+Bot może działać na innym workerze tego samego gatewaya albo skorzystać
+z [bezpośredniego połączenia dwóch instalacji](linked-computers.md#zgoda-na-agent-desktop-dla-bota).
+
+Gateway wymaga [zgody właściciela w prywatnym czacie](bots.md#dostęp-bota-do-pulpitu)
+przed utworzeniem wątku Desktop. Zgoda jednorazowa dotyczy pierwszej tury
+konkretnego zlecenia. Stała reguła łączy bota z identyfikatorem komputera.
+Każde nowe zadanie wymaga nowego zlecenia. Zmiana nazwy komputera nie przenosi
+uprawnienia na inny komputer o tej samej nazwie.
 
 W prywatnym czacie właściciel może wskazać, gdzie agent ma pracować.
 

@@ -11,6 +11,11 @@ import { Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  BOT_THREAD_SPAWN,
+  BOT_THREAD_SEND,
+  BOT_THREAD_START,
+  BOT_THREAD_QUESTION,
+  BOT_THREAD_REPORT,
   fail,
   qualifyResult,
   SEND_ISOLATED_BOT_MESSAGE,
@@ -32,6 +37,26 @@ import { PEER_MUTATION_TIMEOUT_MS } from "./timing.ts";
 import { unaryTimeout } from "../api/routed-context.ts";
 import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { movedAgentTarget } from "./redirect-ids.ts";
+
+function wireOperation(operation: string, actor: Actor, args: Arguments) {
+  if (actor.kind === "thread" && args["bot_origin"] === true) {
+    if (operation === "question") return BOT_THREAD_QUESTION;
+
+    if (operation === "report") return BOT_THREAD_REPORT;
+  }
+
+  if (actor.kind === "thread" && actor.botOrigin === false) return operation;
+
+  if (operation === START_INDEPENDENT_THREAD) return BOT_THREAD_START;
+
+  if (operation === "spawn") return BOT_THREAD_SPAWN;
+
+  if (operation !== "send") return operation;
+
+  if (args["target_kind"] !== "bot") return BOT_THREAD_SEND;
+
+  return actor.requiresIsolatedBot ? SEND_ISOLATED_BOT_MESSAGE : operation;
+}
 
 export async function agentsRemoteSnapshot(
   hostContext: LinkedAgents,
@@ -127,18 +152,22 @@ export const agentsTransportMethods: AgentsTransportMethods = {
         ? WORKTREE_CLIENT_TIMEOUT_MS
         : PEER_MUTATION_TIMEOUT_MS;
 
+    // send defaults to a thread. The restricted wire operation requires an explicit destination kind.
+    const wireArgs =
+      operation === "send" && args["target_kind"] === undefined ? { ...args, target_kind: "thread" } : args;
+
     try {
       for await (const result of computers.remote(
         node,
         link.LinkedAgentsService.method.callAgentBus,
         create(link.LinkedAgentCallSchema, {
-          operation: operation === "send" && actor.requiresIsolatedBot ? SEND_ISOLATED_BOT_MESSAGE : operation,
+          operation: wireOperation(operation, actor, wireArgs),
           callId,
           actorId: actor.id,
           actorKind: actor.kind,
           hops: actor.hops,
           ...(sender && { sender }),
-          argumentsJson: JSON.stringify({ ...args, sender_name: actor.name }),
+          argumentsJson: JSON.stringify({ ...wireArgs, sender_name: actor.name }),
         }),
         AbortSignal.timeout(timeout),
       ))

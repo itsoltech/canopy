@@ -41,11 +41,16 @@ export function desktopAction(
   });
 }
 
-export async function desktopSideThread(gw: TestGateway, parent: { threadId: string; turnId: string }) {
-  const spawn = await gw.worker.callTool({
+export async function desktopSideThread(
+  gw: ScriptedTestGateway,
+  parent: { threadId: string; turnId: string },
+  worker = gw.worker,
+  notify = false,
+) {
+  const spawn = await worker.callTool({
     ...parent,
     tool: "spawn_thread",
-    args: { title: "Desktop", prompt: "Inspect the window", notify: false },
+    args: { title: "Desktop", prompt: "Inspect the window", notify },
   });
 
   expect(spawn.isError).toBe(false);

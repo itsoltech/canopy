@@ -1,3 +1,4 @@
+import { desktopTask, desktopOption, desktopIncludesFiles, desktopRevision } from "./desktop-approval.ts";
 import { databaseNow } from "./storage.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -65,10 +66,14 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
       ),
     matchingRule: (user: string, botId: string, call: StoredCall, phrase: string) =>
       Effect.gen(function* () {
-        const options = ruleOptions(call.tool, call.arguments, phrase);
+        const options = desktopTask(call)
+          ? [yield* desktopOption(sql, user, botId, call)]
+          : ruleOptions(call.tool, call.arguments, phrase);
+
         const bot = yield* core.owned(user, botId);
 
-        if (!options.length || bot.archived_at || bot.moved_to) return { options, matched: undefined };
+        if (!options.length || bot.archived_at || bot.moved_to || desktopIncludesFiles(call))
+          return { options, matched: undefined };
         const rules = yield* list(user, botId);
 
         return { options, matched: rules.find((r) => options.some((o) => matchesRule(r, o))) };
@@ -78,6 +83,9 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
         const option = decodedRules(options).find((o) => o.id === optionId);
 
         if (!option) return yield* Effect.fail(new Invalid("Choose an allowed action shown on this request."));
+
+        if (option.kind === "desktop" && (yield* desktopRevision(sql, user, option.targetId)) !== option.toolName)
+          return yield* Effect.fail(new Invalid("Desktop access changed. Request access again."));
         yield* sql`INSERT INTO bot_approval_rules(id, owner_user_id, bot_id, kind, target_id, tool_name, label, source)
         VALUES (${option.id}, ${user}, ${botId}, ${option.kind}, ${option.targetId}, ${option.toolName}, ${option.label}, 'approval_card')
         ON CONFLICT(bot_id, kind, target_id, tool_name) WHERE revoked_at IS NULL DO NOTHING`;

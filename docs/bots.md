@@ -15,7 +15,7 @@ Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Gateway [sprawdza pochodzenie pytań](#bezczynna-kolejka) dopiero po wykryciu oczekującej prośby. [Komunikatory](#odbiór-i-kolejka-wiadomości) budzą kolejkę botów tylko po dodaniu tury. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). Właściciel może [zezwolić na jedną czynność Agent Desktop](#zgody-pytania-i-edycja) w czacie bota. W prywatnym czacie bot dostaje wskazówki, jak zlecić pracę w otwartym oknie na wskazanym komputerze. Dostępność zależy od [wydania](release.md).
+Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na użycie pulpitu](#dostęp-bota-do-pulpitu) na jedno zadanie albo zapamiętać zgodę dla tego bota i komputera. Wątek może nadal pytać o poszczególne czynności. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
 
@@ -96,7 +96,7 @@ także wtedy, gdy ta tura doprecyzowała bezpośredniego subagenta wiadomością
 ani odpowiedzi z interakcji.
 [Połączenie z wątkami](#połączenie-z-wątkami)
 
-Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart, polityki zgód puli, potwierdzenia adresu serwera wybranego przez bota oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
+Status (2026-12-07, kod źródłowy). Właściciel może ustawić politykę zgód bota na **Never (full access)** (`full_access`) w ustawieniach bota lub w menu karty zgody na webie, Desktopie, iOS i Androidzie po potwierdzeniu. W tym trybie dozwolone akcje bota wykonują się bez kart zgód, z zachowaniem pytań `ask_user`, istniejących oczekujących kart, polityki zgód puli, zgody na pulpit, potwierdzenia adresu serwera wybranego przez bota oraz granic dostępu do projektów, konektorów i komunikatorów. [Polityka zgód](#stałe-reguły-zgody)
 
 Status (2026-12-06, kod źródłowy). W webie i Desktopie pomiar szerokości tabeli
 na potrzeby podglądu zachowuje pozycję przewijania rozmowy.
@@ -2643,7 +2643,7 @@ o odczyty MCP. `ask_user` zawsze tworzy kartę pytania.
 **Full auto** (`full_auto`, „Only protected actions (full auto)”): zwykłe akcje i wywołania
 MCP działają bez karty. Chronione akcje **A** z opisanymi niżej wyjątkami, bezpośrednia wysyłka w komunikatorach, częste wyzwalacze, zmiany modelu i uprawnień nadal pytają.
 
-**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają pytania `ask_user`, wcześniej utworzone oczekujące karty, dodatkowe skutki usunięcia jednoznacznie wskazanego wątku, uruchomienia w puli z ustawieniem `ask`, odpowiedzi na Slacku przygotowane z prywatnego raportu oraz [dodanie konektora](connectors.md#konfiguracja-w-rozmowie-z-botem) pod adresem spoza katalogu, którego właściciel nie podał w bieżącej wiadomości. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
+**Full access** (`full_access`, „Never (full access)”): akcje, do których bot ma uprawnienia w bieżącej turze, wykonują się bez kart zgód. Dotyczy to akcji chronionych **A**, bezpośredniej wysyłki w subskrybowanych komunikatorach i Slacku, częstych wyzwalaczy, archiwizacji, samodzielnych zmian ustawień i tworzenia botów. Decyzji właściciela nadal wymagają [dostęp do pulpitu](#dostęp-bota-do-pulpitu) bez odpowiedniej reguły, pytania `ask_user`, wcześniej utworzone oczekujące karty, dodatkowe skutki usunięcia jednoznacznie wskazanego wątku, uruchomienia w puli z ustawieniem `ask`, odpowiedzi na Slacku przygotowane z prywatnego raportu oraz [dodanie konektora](connectors.md#konfiguracja-w-rozmowie-z-botem) pod adresem spoza katalogu, którego właściciel nie podał w bieżącej wiadomości. Pozostają w mocy wszystkie granice dostępu: dostęp do projektów, granty konektorów, trasy komunikatorów, przełączniki Files / Web access / outside requests, limit hops oraz blokada zmian podczas tury po przełączeniu z powrotem na ostrzejszy tryb. Tylko właściciel w UI Canopy może włączyć `full_access` (po potwierdzeniu); narzędzia `update_self` i `create_bot` odrzucają wartość `full_access`, a nowy bot utworzony bez podanej polityki przez bota z `full_access` dostaje domyślnie `safe`. Przeniesienie bota na inny komputer resetuje `full_access` do `safe`.
 
 Zmiana polityki w ustawieniach lub menu karty nie odpowiada na oczekujące karty. Istniejąca karta (w tym zaparkowana z przebiegu w tle) zawsze rozstrzyga swoje wywołanie zgodnie z zapisaną decyzją.
 
@@ -2672,7 +2672,9 @@ edytowalną przez model. Nie nadają dostępu do konta: istniejące granty conne
 obowiązują. Gateway sprawdza aktualne reguły przy następnym żądaniu, także przy obsłudze
 bota przez jego domowy gateway z połączonego komputera.
 
-Zakresy: `start_thread` dla konkretnego projektu albo wszystkich projektów (bez `pool_id`);
+Reguła `desktop` dotyczy jednego komputera. Reguła `start_thread` dla projektu
+lub wszystkich projektów nie obejmuje pulpitu ani zadań z `pool_id`.
+Pozostałe zakresy obejmują
 `connector` dla konkretnego konta, wszystkich narzędzi albo jednej nazwy narzędzia;
 `slack_post`, `telegram_post` i `discord_post` dla konkretnego konta i rozmowy,
 także w Full auto ([bezpośrednia wysyłka w Slacku](connectors.md#bezpośrednia-wysyłka-w-slacku));
@@ -2708,8 +2710,8 @@ W ustawieniach obok „Ask for approval” lista „Allowed actions” pokazuje 
 („Added from an approval card”). „Remove rule” cofa zgodę od następnego żądania; historia
 zachowuje kopię reguły. Każda akcja przepuszczona regułą zostawia w czacie zwięzłą linię
 „Allowed by rule: …” z odnośnikiem do zarządzania regułą.
-Już utrwalona zgoda pozostaje ważna po cofnięciu reguły i restarcie gatewaya:
-zatwierdzona akcja wykona się raz. Cofnięcie dotyczy nowych żądań, nie cofa przyjętych decyzji.
+Poza [dostępem do pulpitu](#dostęp-bota-do-pulpitu) już utrwalona zgoda pozostaje ważna po cofnięciu reguły i restarcie gatewaya.
+Zatwierdzona akcja wykona się raz. Cofnięcie dotyczy nowych żądań.
 Reguły bota archiwalnego lub przeniesionego nie zatwierdzają nowych żądań.
 
 Nowe boty mają „Threads started by this bot” ustawione na **Inherit default** (`user_default`):
@@ -2745,6 +2747,48 @@ wątków. Archiwalne i przeniesione boty nie są odpytywane; lista botów liczy 
 Przeniesienie bota na inny komputer zachowuje historię kart, ale nie przenosi stałych
 reguł ani powiązań z wcześniej uruchomionymi wątkami. Na nowym komputerze trzeba
 ponownie zatwierdzić zakresy; istniejące wątki pozostają obsługiwane w swoim widoku.
+
+### Dostęp bota do pulpitu
+
+W prywatnym czacie Canopy napisz na przykład „Mam otwartą grupę w Teams.
+Znajdź moje zadania na dziś”. Bot może wybrać [komputer z gotowym Agent Desktop](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
+i rozpocząć pracę bez zakładania projektu. Jeśli pasuje kilka komputerów,
+powinien pokazać ich nazwy do wyboru. Wybór komputera nie przyznaje dostępu.
+Model odpowiada za rozpoznanie celu i dobór narzędzia.
+
+Dla zwykłego zadania w otwartym oknie bot ma skrót `use_desktop`.
+Wybiera komputer i dostawcę z `list_workers` oraz workspace **No project**
+z `list_projects`. Gateway przed zapisaniem wywołania zamienia skrót na
+`start_thread` z `required_agent_tool="desktop"` i `project_id="scratch"`.
+Obie drogi mają wspólną kartę, kontrolę dostępu i zapis wyniku.
+
+Przed rozpoczęciem zadania karta pokazuje komputer, polecenie i zakres dostępu.
+Agent może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit
+komputera, nawet gdy prośba dotyczy jednej aplikacji.
+
+- **Deny** odrzuca zlecenie przed utworzeniem wątku.
+- **Allow once** pozwala wykonać jedno zlecenie. Kolejne wymaga nowej decyzji.
+- **Always allow** po potwierdzeniu pozwala temu botowi zlecać kolejne zadania
+  na tym komputerze bez ponownego pytania o pulpit. Przekazanie załączników
+  nadal wymaga osobnego zatwierdzenia zlecenia.
+
+Reguła wymaga bezpośredniej wiadomości właściciela w prywatnym czacie.
+Działa też po odpowiedzi właściciela na pytanie o tę wiadomość.
+Nie działa w rozmowach zewnętrznych, rutynach ani raportach wątków.
+**Full access** bota nie zastępuje tej zgody. Nadal obowiązują dostęp do projektu,
+uprawnienia wątku, systemu i [zgody na konkretną czynność](#zgody-pytania-i-edycja).
+Zlecenie w zwykłym wątku lub przekazanie zadania kolejnemu agentowi nie nadaje
+mu zgody na Agent Desktop. Gateway sprawdza również dopiski do aktywnej tury,
+raporty wątków pomocniczych i źródło automatycznego wznowienia. Nowa,
+niezależna wiadomość właściciela w wątku zachowuje jego własne uprawnienia.
+
+**Manage rule** przy automatycznej decyzji prowadzi do reguły w **Allowed actions**.
+**Remove rule** blokuje jej użycie w nowych zleceniach. Na tym samym gatewayu
+blokuje też kolejne czynności w turze dopuszczonej automatycznie na jej podstawie.
+Wyłączenie Agent Desktop na takim workerze unieważnia przypisane mu reguły.
+Na [drugim gatewayu](linked-computers.md#zgoda-na-agent-desktop-dla-bota)
+zgoda jest potwierdzana przy przyjęciu zadania. Aby przerwać już przyjęte
+zadanie lub zadanie zatwierdzone ręcznie, wybierz **Stop** w wątku.
 
 ### Projekty i workspaces
 
@@ -2788,7 +2832,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `list_threads` | Wszystkie projekty lub jeden projekt, wyszukiwanie fragmentu tytułu, statusy, archiwum i limit | R |
 | `get_thread` | Stan, miejsce, model, effort, permission | R |
 | `read_thread` | Ostatnie 100 wiadomości, widoczne turn ids (również odziedziczone) i oczekujące interakcje | R |
-| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C, A dla jawnego `accept_edits`/`full_auto`. Z `pool_id` obowiązuje [polityka puli](#zadanie-na-tymczasowym-workerze) |
+| `start_thread` | Nowy wątek i prompt, atomowy watch wyniku | C, A dla jawnego `accept_edits`/`full_auto`. Dla Agent Desktop obowiązuje [zgoda na komputer](#dostęp-bota-do-pulpitu). Z `pool_id` obowiązuje [polityka puli](#zadanie-na-tymczasowym-workerze) |
 | `send_message` | Kolejka lub steer z fallbackiem, watch zakończenia dla wysyłek w zakresie delegacji | P, z zachowaniem zgód na przekazywanie plików i wysyłkę do wątków **No project** |
 | `subscribe_thread` | Kolejne wyniki wskazanego lokalnego wątku wraz z wiadomościami właściciela | P, wyłącznie z prywatnego czatu właściciela |
 | `unsubscribe_thread` | Koniec obserwowania wskazanego wątku | P, wyłącznie z prywatnego czatu właściciela |
@@ -3236,6 +3280,9 @@ bota trafia na listę raz, z wątku. Dla kart bota klient ustawia `bot_approvals
 w `AnswerBotApproval`. Powtórne rozstrzygnięcie zwraca zapisany wynik, bez ponownego
 wykonania akcji lub wznowienia pracy. **Open chat** przewija do wybranej karty.
 
+Na karcie [dostępu do pulpitu](#dostęp-bota-do-pulpitu) w **Decisions** można
+odmówić lub zezwolić na jedno zadanie. Zgodę na przyszłość można zapisać w czacie.
+
 Gdy wątek prosi o zgodę, **Allow once** i **Deny** w czacie bota dotyczą
 jednego żądania. Karta Agent Desktop pokazuje aplikację i czynność.
 Można też wybrać **Open thread**. W trybie **Full access** bota wątek
@@ -3524,8 +3571,11 @@ gatewayów SQLite i danych przykładowych.
 
 - `CANOPY_LIVE=1 CANOPY_LIVE_BOT_DESKTOP=1 bun test tests/integration/bot-desktop.live.test.ts`
   sprawdza wybór między Agent Desktop i Canopy Browser na tym samym komputerze,
-  izolację zwykłej strony, korektę numeru sprawy, jednorazową zgodę dla Teams
-  i odmowę dla Brave. Skryptowany worker gRPC symuluje Maca.
+  izolację zwykłej strony, korektę numeru sprawy, zapamiętanie zgody przy pracy
+  w Teams i jej użycie w Excelu. Sprawdza też odmowę przed uruchomieniem
+  wątku, wybór jednego z dwóch komputerów i odmowę czynności w Brave
+  po jednorazowej zgodzie na komputer.
+  Skryptowany worker gRPC symuluje Maca.
   Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
 - `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`
   sprawdza przekazanie kontroli i powrót do pracy na lokalnych stronach.

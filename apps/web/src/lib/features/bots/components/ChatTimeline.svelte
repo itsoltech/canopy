@@ -348,6 +348,7 @@
         >
           <ApprovalCard
             approval={row.approval}
+            botName={row.sender?.name}
             answering={approvalAnswering(answering[row.approval.id])}
             onanswer={watching || !onapprove ? undefined : (answer) => onapprove(row.approval.id, answer)}
             {policy}

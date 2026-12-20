@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-20, kod źródłowy). [Zgoda na Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
+na drugim komputerze wymaga bezpośredniego połączenia i obsługi `bot_desktop_consent_v1`
+po obu stronach. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Lokalne lustro uwzględnia rozmiar strony wybrany
 przez klienta przy odczycie historii w tle.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2097,6 +2101,44 @@ pracownika, dostawcy ani konta connectora. **Polityka narzędzi bota nadal dzia�
 spawn/odpowiedzi. Karta wskazuje komputer. Dopiero zatwierdzone narzędzie wysyła żądanie do B;
 B stosuje własne walidacje i lokalne granty. Odpowiedź użytkownika z UI A na kartę bota B jest
 trasowana na B i dopiero B wznawia model lub narzędzie. Sekrety nie wchodzą do tych żądań ani luster.
+
+#### Zgoda na Agent Desktop dla bota
+
+Gdy bot w prywatnym czacie zleca pracę przez `start_thread` z
+`required_agent_tool="desktop"`, jego gateway sprawdza zgodę właściciela
+na użycie wskazanego komputera przez tego bota. Przed utworzeniem wątku
+gateway workera sprawdza zgodność workspace’u z workerem i wysyła
+`check_bot_desktop` bezpośrednio do gatewaya bota. Potwierdzenie wymaga
+aktywnego wywołania do tego partnera, właściwego identyfikatora bota, workera
+i workspace’u oraz zatwierdzonej karty lub nadal obowiązującej reguły.
+Przez pośrednika lub bez potwierdzenia nie można uruchomić takiego zadania.
+
+Gateway workera zapisuje potwierdzenie dla pierwszej tury wątku wraz
+z wersją uprawnienia workera. Przy każdej akcji Desktop sprawdza lokalnie
+powiązanie tury ze zleceniem i połączonym komputerem. Nadal obowiązują
+uprawnienia wątku, dostęp workera oraz zgody na poszczególne czynności.
+Wyłączenie i ponowne włączenie Agent Desktop na workerze unieważnia
+wcześniejsze potwierdzenie. Cofnięcie reguły na komputerze bota blokuje
+jej użycie przy kolejnych zleceniach. Aby przerwać już przyjęte zadanie,
+wybierz **Stop** w wykonującym je wątku.
+
+Zwykły start wątku przez bota, późniejsze wiadomości i dopiski bota
+do trwającej tury nie dają dostępu do pulpitu. Gdy wątek zleca pracę
+kolejnemu wątkowi, gateway sprawdza pochodzenie jego bieżącej tury.
+Jeśli uczestniczył w niej bot, odbiorca zapisuje to przy zleceniu.
+Dotyczy to także samodzielnego wątku, dopisku do trwającej tury oraz
+powrotnych raportów i pytań. Nowa, niezależna tura właściciela
+zachowuje własne uprawnienia.
+
+Zaktualizowany gateway nadal przyjmuje zwykłe `spawn` i `send` ze
+starszego komputera. Bez potwierdzonego pochodzenia tury nie pozwala
+jej użyć pulpitu. W przeciwnym kierunku gateway oznacza zlecenia
+z udziałem bota operacjami `spawn_bot_thread`, `send_bot_thread`
+i `start_bot_thread`. Pytania i raporty do wątku z takiej tury lub
+z tury o nieustalonym pochodzeniu wracają przez `question_from_bot_task`
+i `report_from_bot_task`. Starszy odbiorca odrzuca te operacje, bo nie
+potrafi zagwarantować ograniczenia dostępu do pulpitu. W takim przypadku
+wynik lub pytanie można odczytać w wątku wykonującym zadanie.
 
 ### Pytania, raporty i rozłączenie
 

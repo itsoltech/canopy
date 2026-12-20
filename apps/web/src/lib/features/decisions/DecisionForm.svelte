@@ -117,7 +117,8 @@
   {:else}
     {@const card = decision.approval}
     <ApprovalCard
-      approval={{ ...approvalView(card), ruleOptions: [] }}
+      approval={approvalView(card)}
+      singleRequest
       onanswer={(choice) => reply(approvalAnswer(card.id, choice))}
     />
   {/if}

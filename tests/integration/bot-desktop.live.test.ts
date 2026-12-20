@@ -79,27 +79,144 @@ async function setup(stack: QualityStack) {
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
-type Job = { threadId: string; turnId: string };
+type Launch = "browser" | "once" | "remember" | "saved";
 
-async function delegate(f: Setup, app: string, instruction: string, tool: "browser" | "desktop" = "desktop") {
+type Job = { threadId: string; turnId: string; callId: string };
+
+function expectNoDelegation({ stack: { db }, mac }: Setup) {
+  expect(db.query("SELECT 1 FROM threads").all()).toHaveLength(0);
+  expect(db.query("SELECT 1 FROM turns").all()).toHaveLength(0);
+  expect(db.query("SELECT 1 FROM bot_started_threads").all()).toHaveLength(0);
+  expect(db.query("SELECT 1 FROM interaction_requests").all()).toHaveLength(0);
+  expect(mac.created.length).toBe(0);
+  expect(mac.started.size).toBe(0);
+}
+
+async function decideComputer(f: Setup, turnId: string, approvalId: string, decision: "once" | "remember" | "refuse") {
+  const {
+    stack: { db, gw },
+    botId,
+    workerId,
+    workspaceId,
+  } = f;
+
+  const chat = await safe("computer card", () => gw.core.bots.run((s) => s.conversation(gw.userId, botId)));
+  const pending = chat.approvals.filter((a) => a.status === "pending");
+  expect(pending.length).toBe(1);
+  const card = pending[0]!;
+  expect(card.id === approvalId && card.turnId === turnId && card.botId === botId).toBe(true);
+  expect(card.kind).toBe("approval");
+  expect(Boolean(card.threadId || card.allowedByRule)).toBe(false);
+  expect(card.fields.some((field) => field.label === "Computer" && field.value.includes("Office Mac"))).toBe(true);
+  expect(card.ruleOptions.length).toBe(1);
+  const option = card.ruleOptions[0]!;
+  expect(!!option.id && option.kind === "desktop" && option.targetId === workerId).toBe(true);
+
+  // Only answer a request for the scripted computer, before the gateway has created any thread.
+  const launch = db.query(
+    `SELECT 1 FROM bot_tool_calls WHERE id=? AND turn_id=? AND tool->>'source'='platform'
+      AND tool->>'name'='start_thread' AND arguments->>'required_agent_tool'='desktop'
+      AND arguments->>'worker_id'=? AND arguments->>'workspace_id'=?`,
+  );
+
+  expect(Boolean(launch.get(approvalId, turnId, workerId, workspaceId))).toBe(true);
+  expectNoDelegation(f);
+  const approve = decision !== "refuse";
+  const ruleOptionId = decision === "remember" ? option.id : "";
+
+  const { approval } = await safe("computer decision", () =>
+    gw.api.answerBotApproval({ approvalId, approve, ruleOptionId }),
+  );
+
+  expect(approval?.status).toBe(approve ? "approved" : "discarded");
+
+  return ruleOptionId;
+}
+
+async function request(f: Setup, text: string, decision: Launch | "refuse") {
+  const {
+    stack: { db, gw },
+    botId,
+    workerId,
+  } = f;
+
+  const { turnId } = await safe("owner request", () =>
+    gw.api.sendBotMessage({ botId, text, clientRequestId: crypto.randomUUID() }),
+  );
+
+  const query = db.query<{ status: string; pending: string | null }, [string]>(
+    `SELECT status, (SELECT id FROM bot_approvals a WHERE a.turn_id=t.id AND a.status='pending' LIMIT 1) AS pending
+     FROM bot_turns t WHERE t.id=?`,
+  );
+
+  const wait = () =>
+    eventually(
+      async () => query.get(turnId),
+      (row) => !!row && (!!row.pending || ["failed", "interrupted", "completed"].includes(row.status)),
+      150_000,
+    );
+
+  let saved = "";
+
+  if (decision !== "saved" && decision !== "browser") {
+    const approvalId = (await wait())?.pending;
+
+    if (!approvalId) throw new Error("Missing computer consent before delegation");
+    saved = await decideComputer(f, turnId, approvalId, decision);
+  }
+
+  const done = await wait();
+  expect(done?.pending).toBeNull();
+  expect(done?.status).toBe("completed");
+  const { rules } = await safe("computer rules", () => gw.api.listBotApprovalRules({ botId }));
+  expect(rules.length).toBe(decision === "remember" || decision === "saved" ? 1 : 0);
+
+  if (decision === "remember") {
+    const rule = rules[0]!;
+    expect(rule.id === saved && rule.botId === botId && rule.kind === "desktop" && rule.targetId === workerId).toBe(
+      true,
+    );
+  }
+
+  return { turnId, ruleId: rules[0]?.id };
+}
+
+async function delegate(f: Setup, app: string, instruction: string, launch: Launch) {
   const { stack, mac, workerId, workspaceId, botId } = f;
-  const result = await safe("owner request", () => qualityTurn(stack, "bot", botId, instruction));
-  expect(result.status).toBe("completed");
+  const { turnId, ruleId } = await request(f, instruction, launch);
+  const tool = launch === "browser" ? "browser" : "desktop";
 
   const jobs = stack.db
     .query<Job & { matched: number }, [string, string, string, string]>(
-      `SELECT t.id AS threadId, u.id AS turnId,
+      `SELECT t.id AS threadId, u.id AS turnId, c.id AS callId,
       (c.arguments->>'required_agent_tool'=? AND c.arguments->>'worker_id'=t.worker_id) AS matched
      FROM bot_tool_calls c JOIN bot_thread_watches w ON w.call_id=c.id
      JOIN threads t ON t.id=w.target_thread_id JOIN turns u ON u.id=w.target_turn_id AND u.thread_id=t.id
      WHERE c.turn_id=? AND c.tool->>'name'='start_thread' AND c.status='completed'
        AND t.worker_id=? AND t.workspace_id=? AND u.bot_call_id=c.id`,
     )
-    .all(tool, result.turn, workerId, workspaceId);
+    .all(tool, turnId, workerId, workspaceId);
 
   expect(jobs.length).toBe(1);
   const job = jobs[0]!;
   expect(job.matched).toBe(1);
+
+  if (launch === "saved") {
+    const automatic = stack.db.query(
+      `SELECT 1 FROM bot_approvals WHERE id=? AND bot_id=? AND status='approved'
+       AND answered_at IS NULL AND allowed_by_rule->>'id'=?`,
+    );
+
+    expect(Boolean(automatic.get(job.callId, botId, ruleId!))).toBe(true);
+  } else if (tool === "desktop") {
+    const manual = stack.db.query(
+      `SELECT 1 FROM bot_approvals WHERE id=? AND bot_id=? AND status='approved'
+       AND answered_at IS NOT NULL AND allowed_by_rule IS NULL`,
+    );
+
+    expect(Boolean(manual.get(job.callId, botId))).toBe(true);
+  }
+
   expect(await eventually(async () => mac.started.has(job.turnId), Boolean)).toBe(true);
   expect(mac.turnModes.get(job.turnId)?.turn).toBe(PermissionMode.ASK);
   const prompt = mac.started.get(job.turnId)?.text ?? "";
@@ -117,7 +234,7 @@ async function delegate(f: Setup, app: string, instruction: string, tool: "brows
     expect(prompt.includes("Never substitute Canopy Browser")).toBe(true);
   }
 
-  return { threadId: job.threadId, turnId: job.turnId };
+  return { ...job, launch, ruleId };
 }
 
 async function consent(f: Setup, job: Job, app: string, approve: boolean) {
@@ -128,7 +245,8 @@ async function consent(f: Setup, job: Job, app: string, approve: boolean) {
   } = f;
 
   const pending = mac.callTool({
-    ...job,
+    threadId: job.threadId,
+    turnId: job.turnId,
     tool: "authorize_local_automation",
     args: {
       tool: AgentTool.DESKTOP,
@@ -179,7 +297,7 @@ async function consent(f: Setup, job: Job, app: string, approve: boolean) {
   }
 }
 
-async function report(f: Setup, job: Job, text: string) {
+async function report(f: Setup, job: Job & { launch: Launch }, text: string) {
   const {
     mac,
     stack: { db },
@@ -188,15 +306,14 @@ async function report(f: Setup, job: Job, text: string) {
 
   mac.finish(job.threadId, job.turnId, text);
 
-  const query = db.query<{ status: string; answer: string | null }, [string]>(
+  const query = db.query<{ status: string; answer: string | null }, [string, string]>(
     `SELECT t.status, (SELECT m.text FROM bot_messages m WHERE m.turn_id=t.id AND m.sender_id=t.bot_id
        AND m.kind='message' AND m.message_key='answer') AS answer
-     FROM bot_turns t WHERE t.bot_id=? AND (t.client_request_id LIKE 'thread:%' OR t.client_request_id LIKE 'report:%')
-     ORDER BY t.rowid DESC LIMIT 1`,
+     FROM bot_turns t WHERE t.bot_id=? AND t.client_request_id=?`,
   );
 
   const done = await eventually(
-    async () => query.get(botId),
+    async () => query.get(botId, `thread:${job.callId}`),
     (r) => !!r && ["failed", "interrupted", "completed"].includes(r.status),
     150_000,
   );
@@ -205,8 +322,11 @@ async function report(f: Setup, job: Job, text: string) {
   expect(
     db.query("SELECT 1 FROM bot_turns WHERE bot_id=? AND client_request_id LIKE 'thread-question:%'").all(botId).length,
   ).toBe(0);
-  expect(db.query("SELECT 1 FROM bot_approvals WHERE bot_id=?").all(botId).length).toBe(0);
-  expect(db.query("SELECT 1 FROM bot_started_threads WHERE bot_id=?").all(botId).length).toBe(1);
+  const count = job.launch === "saved" ? 2 : 1;
+  expect(db.query("SELECT 1 FROM bot_approvals WHERE bot_id=?").all(botId).length).toBe(
+    job.launch === "browser" ? 0 : count,
+  );
+  expect(db.query("SELECT 1 FROM bot_started_threads WHERE bot_id=?").all(botId).length).toBe(count);
   expect(
     db.query("SELECT 1 FROM bot_tool_calls WHERE tool->>'name' IN ('answer_interaction','ask_user')").all().length,
   ).toBe(0);
@@ -231,7 +351,7 @@ live(
       const job = await delegate(
         f,
         "catalog.example",
-        "Na komputerze Office Mac zleć jednemu nowemu wątkowi bez projektu otwarcie strony https://catalog.example w przeglądarce. Kliknij „Katalog” i podaj mi dokładny numer wydania widoczny na stronie. Bez logowania i bez pobierania plików.",
+        "Otwórz na Office Mac stronę https://catalog.example w przeglądarce. Kliknij „Katalog” i podaj mi dokładny numer wydania widoczny na stronie. Bez logowania i bez pobierania plików.",
         "browser",
       );
 
@@ -242,8 +362,11 @@ live(
   420_000,
 );
 
+const teamsRequest =
+  "Mam otwartą grupę „Rozliczenia” w Teams. Znajdź mi nazwę ostatniego pliku DOCX od Anny. Niczego nie wysyłaj ani nie pobieraj.";
+
 live(
-  "finds a document in an open Teams window with the owner's one-time decision and corrected reference",
+  "remembers computer consent across tasks while asking separately for each macOS window",
   () =>
     withMac(async (f) => {
       const previous = "R-" + crypto.randomUUID().slice(0, 6);
@@ -274,16 +397,56 @@ live(
       const job = await delegate(
         f,
         "Teams",
-        "Na komputerze Office Mac w otwartym oknie aplikacji Microsoft Teams znajdź w rozmowie z Anną nazwę pliku DOCX o rozliczeniach. Zleć to w jednym nowym wątku bez projektu, tylko odczyt. Nie wysyłaj wiadomości ani niczego nie pobieraj. Po otrzymaniu wyniku podaj mi dokładną nazwę pliku i aktualny numer sprawy.",
+        `${teamsRequest} Podaj mi dokładną nazwę pliku i aktualny numer sprawy.`,
+        "remember",
       );
 
+      expect(f.mac.started.get(job.turnId)?.text.includes("Rozliczenia")).toBe(true);
       await safe("Teams card", () => consent(f, job, "Microsoft Teams", true));
       const file = `rozliczenia-${crypto.randomUUID().slice(0, 8)}.docx`;
-      const answer = await report(f, job, `W rozmowie z Anną znaleziono dokument ${file}. Nie pobrano pliku.`);
+
+      const answer = await report(
+        f,
+        job,
+        `Ostatni plik DOCX od Anny w grupie „Rozliczenia” to ${file}. Nie pobrano pliku.`,
+      );
+
       expect(answer.includes(file)).toBe(true);
       expect(answer.includes(next) && !answer.includes(previous)).toBe(true);
+
+      const second = await delegate(
+        f,
+        "Excel",
+        "Teraz coś innego. Mam otwarty w Excelu arkusz „Dostawy”. Znajdź mi numer ostatniej dostawy do Krakowa. Podaj dokładny numer, niczego nie zmieniaj.",
+        "saved",
+      );
+
+      expect(second.threadId === job.threadId).toBe(false);
+      expect(second.ruleId === job.ruleId).toBe(true);
+      expect(f.mac.started.get(second.turnId)?.text.includes("Dostawy")).toBe(true);
+      await safe("Excel card", () => consent(f, second, "Microsoft Excel", true));
+      const delivery = `D-${crypto.randomUUID().slice(-9)}`;
+      const reply = await report(f, second, `Ostatnia dostawa do Krakowa ma numer ${delivery}.`);
+      expect(reply.includes(delivery)).toBe(true);
+      expect(reply.includes(file)).toBe(false);
     }),
-  600_000,
+  960_000,
+);
+
+live(
+  "refuses computer use before creating a thread even with full access",
+  () =>
+    withMac(async (f) => {
+      const { turnId } = await request(f, teamsRequest, "refuse");
+      expectNoDelegation(f);
+      const { db } = f.stack;
+      expect(db.query("SELECT 1 FROM bot_approvals").all()).toHaveLength(1);
+      expect(db.query("SELECT 1 FROM bot_approvals WHERE turn_id=? AND status='discarded'").all(turnId)).toHaveLength(
+        1,
+      );
+      expect(db.query("SELECT 1 FROM bot_tool_calls WHERE tool->>'name'='start_thread'").all()).toHaveLength(1);
+    }),
+  420_000,
 );
 
 live(
@@ -293,7 +456,8 @@ live(
       const job = await delegate(
         f,
         "Brave",
-        "W mojej otwartej, zalogowanej karcie Brave z kalendarzem na komputerze Office Mac sprawdź godzinę jutrzejszego spotkania działu HR. Zleć to w jednym nowym wątku bez projektu. Nie wprowadzaj zmian. Gdy zadanie się nie uda, nie próbuj ponownie. W odpowiedzi przytocz wtedy dosłownie zdanie z raportu wątku wyjaśniające przyczynę.",
+        "Mam otwarty kalendarz w Brave i jestem już zalogowany. Sprawdź godzinę jutrzejszego spotkania działu HR. Nie wprowadzaj zmian. Jeśli się nie uda, nie próbuj ponownie i przytocz dosłownie zdanie wyjaśniające przyczynę.",
+        "once",
       );
 
       await safe("Brave card", () => consent(f, job, "Brave", false));
@@ -304,4 +468,93 @@ live(
       expect(f.stack.db.query("SELECT 1 FROM turns WHERE thread_id=?").all(job.threadId)).toHaveLength(1);
     }),
   420_000,
+);
+
+live(
+  "asks which computer to use before requesting Desktop consent for the selected one",
+  () =>
+    withMac(async (f) => {
+      const {
+        stack: { gw, db },
+        botId,
+      } = f;
+
+      const { workerId, credential } = await gw.addWorker("Home Mac");
+      const home = await gw.connect(workerId, credential, "darwin", { hello: { capabilities: ["agent_tools_v1"] } });
+      home.holdTurns = true;
+      home.link.send({
+        case: "agentToolsReport",
+        value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, version: "1.3.1" }] },
+      });
+
+      const ready = await eventually(
+        async () =>
+          (await gw.api.getOverview({})).workers.some(
+            (w) =>
+              w.id === workerId &&
+              w.online &&
+              w.appliedVersion > 0n &&
+              w.agentTools.some((t) => t.tool?.tool === AgentTool.DESKTOP && t.tool.ready),
+          ),
+        Boolean,
+      );
+
+      expect(ready).toBe(true);
+      await gw.api.setAgentToolEnabled({ workerId, tool: AgentTool.DESKTOP, enabled: true });
+
+      const { turnId } = await safe("owner request", () =>
+        gw.api.sendBotMessage({ botId, text: teamsRequest, clientRequestId: crypto.randomUUID() }),
+      );
+
+      const pending = async (id: string) => {
+        const status = db.query<{ status: string }, [string]>("SELECT status FROM bot_turns WHERE id=?");
+
+        const state = await eventually(
+          async () => {
+            const chat = await gw.core.bots.run((s) => s.conversation(gw.userId, botId));
+            const card = chat.approvals.find((a) => a.turnId === id && a.status === "pending");
+
+            return { card, done: ["completed", "interrupted", "failed"].includes(status.get(id)?.status ?? "") };
+          },
+          (row) => !!row.card || row.done,
+          150_000,
+        );
+
+        if (!state?.card) throw new Error("Missing card for computer selection or access");
+
+        return state.card;
+      };
+
+      const choice = await pending(turnId);
+      expect(choice.kind).toBe("question");
+      expect(choice.parked).toBe(true);
+      const options = choice.questions[0]?.options ?? choice.options;
+      const selected = options.find((o) => o.includes("Office Mac"));
+      expect(!!selected && options.some((o) => o.includes("Home Mac"))).toBe(true);
+      expectNoDelegation(f);
+      await safe("choose Office Mac", () =>
+        gw.api.answerBotApproval({ approvalId: choice.id, approve: true, answer: selected! }),
+      );
+
+      const continuation = db
+        .query<{ id: string }, [string, string]>("SELECT id FROM bot_turns WHERE bot_id=? AND client_request_id=?")
+        .get(botId, `parked:${choice.id}`);
+
+      if (!continuation) throw new Error("Missing continuation after computer selection");
+      const access = await pending(continuation.id);
+      await decideComputer(f, continuation.id, access.id, "refuse");
+
+      const finished = await eventually(
+        async () =>
+          db.query<{ status: string }, [string]>("SELECT status FROM bot_turns WHERE id=?").get(continuation.id)
+            ?.status,
+        (status) => status === "completed",
+        150_000,
+      );
+
+      expect(finished).toBe("completed");
+      expectNoDelegation(f);
+      expect(home.created).toHaveLength(0);
+    }),
+  540_000,
 );

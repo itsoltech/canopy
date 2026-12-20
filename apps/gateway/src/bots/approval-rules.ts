@@ -72,6 +72,9 @@ export function ruleOptions(tool: ToolSpec, args: JsonObject, phrase: string): b
       : [choice("telegram_post", `posting to Telegram chat ${channel}`, account, channel)];
   }
 
+  // Desktop has its own worker-bound choice, never the project or all-projects rule.
+  if (tool.name === "start_thread" && text("required_agent_tool") === "desktop") return [];
+
   if (tool.name === "start_thread" && text("project_id"))
     return [
       choice("start_thread", phrase.replace(/^Starting a thread/, "starting threads"), text("project_id")),

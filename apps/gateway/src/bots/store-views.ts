@@ -1,3 +1,4 @@
+import { desktopAccessNotice, desktopComputer } from "./desktop-approval.ts";
 import { browserHandoffKey } from "./browser-handoff-receipt.ts";
 import { isUuid } from "../store/uuid.ts";
 import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
@@ -266,9 +267,36 @@ export function approvalDeadline(row: ApprovalRow) {
   return row.expires_at && !(row.parked && row.kind === "question") ? new Date(row.expires_at) : undefined;
 }
 
+function visibleFields(row: ApprovalRow, desktop: bots.BotApprovalRule | undefined, question: boolean) {
+  if (row.prompt_field) return [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }];
+
+  if (!row.arguments || question) return [];
+
+  const fields = desktop
+    ? [
+        { label: "Computer", value: desktopComputer(desktop) },
+        { label: "Task", value: String(row.arguments["prompt"] ?? "") },
+        { label: "Access", value: desktopAccessNotice },
+      ]
+    : [
+        ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
+        ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
+      ];
+
+  const ids = row.arguments["attachment_ids"];
+  const files = row.prompt.lastIndexOf("\nFiles:\n");
+
+  if (Array.isArray(ids) && ids.length && files >= 0)
+    fields.push({ label: "Files", value: row.prompt.slice(files + 8) });
+
+  return fields;
+}
+
 export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
   const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
   const deadline = approvalDeadline(row);
+  const ruleOptions = decodedRules(row.rule_options);
+  const desktop = ruleOptions.find((option) => option.kind === "desktop");
 
   return create(bots.BotApprovalSchema, {
     id: row.id,
@@ -278,19 +306,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
     prompt: row.prompt,
     sourceContext: row.source_context ?? "",
     questions,
-    fields: row.prompt_field
-      ? [{ label: row.prompt_field, value: row.prompt.slice(row.prompt.indexOf("\n") + 1) }]
-      : row.arguments && !questions.length
-        ? [
-            ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
-            ...approvalFields(row.arguments).filter((field) => field.label !== "Attachment ids"),
-            ...(Array.isArray(row.arguments["attachment_ids"]) &&
-            row.arguments["attachment_ids"].length &&
-            row.prompt.includes("\nFiles:\n")
-              ? [{ label: "Files", value: row.prompt.slice(row.prompt.lastIndexOf("\nFiles:\n") + 8) }]
-              : []),
-          ]
-        : [],
+    fields: visibleFields(row, desktop, questions.length > 0),
     status: row.status,
     answer: row.answer,
     expiresAt: deadline ? timestampFromDate(deadline) : undefined,
@@ -304,7 +320,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
     proposedBot: row.proposed_bot ? botConfigurationView(row.proposed_bot) : undefined,
     routineTitle: row.routine_title ?? "",
     routineKind: row.routine_kind ?? "",
-    ruleOptions: decodedRules(row.rule_options),
+    ruleOptions,
     allowedByRule: row.allowed_by_rule ? fromJson(bots.BotApprovalRuleSchema, row.allowed_by_rule) : undefined,
     parked: Boolean(row.parked),
   });

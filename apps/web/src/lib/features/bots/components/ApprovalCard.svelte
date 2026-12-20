@@ -16,6 +16,7 @@
   import { BOT_APPROVAL_OPTIONS, type ApprovalView, type BotApprovalPolicy } from "@canopy/domain/bot-chat";
   import ChatCard from "./ChatCard.svelte";
   import CreateBotPreview from "./CreateBotPreview.svelte";
+  import DesktopApprovalActions from "./DesktopApprovalActions.svelte";
 
   /**
    * A bot asks before it acts. The card shows what it wants to do and the details as labelled fields; the
@@ -23,6 +24,7 @@
    * rewrite the preview in place and send your version back (nothing runs, the bot proposes it again).
    * "Needs approval ⌄" chooses when this bot asks at all (`policy`), when the caller can save it.
    * A thread permission only answers the current request. Bot policy, rules and edits don't apply.
+   * A desktop request can also save a rule for this bot and computer from the chat.
    * Without `onanswer` (a watched chat, or answered) the card is read-only.
    */
   export type ApprovalAnswer =
@@ -37,6 +39,8 @@
     onanswer,
     policy,
     onpolicy,
+    botName,
+    singleRequest = false,
     class: className,
   }: {
     approval: ApprovalView;
@@ -45,11 +49,27 @@
     onanswer?: ((answer: ApprovalAnswer) => void) | undefined;
     policy?: ApprovalPolicy | undefined;
     onpolicy?: ((policy: ApprovalPolicy) => void) | undefined;
+    botName?: string | undefined;
+    /** Decisions only accepts one-time answers. Keep the options for identifying the request. */
+    singleRequest?: boolean;
     class?: ClassValue;
   } = $props();
 
   const id = $props.id();
   const settings = useSettings();
+
+  // approvalView preserves the gateway's rule objects. Never infer permission from the prompt.
+  function isDesktop(rule: ApprovalView["allowedByRule"]) {
+    return rule && "kind" in rule && rule.kind === "desktop";
+  }
+
+  const desktop = $derived(
+    !approval.threadId && approval.ruleOptions?.length === 1 && isDesktop(approval.ruleOptions[0])
+      ? approval.ruleOptions[0]
+      : undefined,
+  );
+
+  const permission = $derived(Boolean(approval.threadId || desktop));
 
   const preview = $derived(
     approval.fields.reduce<(typeof approval.fields)[number] | undefined>(
@@ -68,11 +88,11 @@
   $effect(() => memory?.set(editing && approval.status === "pending" ? draft : undefined));
 
   const outcome: Record<ApprovalView["status"], string> = $derived({
-    pending: approval.threadId ? "Waiting for permission." : "Waiting for approval.",
-    approved: approval.threadId ? "Allowed" : "Approved",
-    discarded: approval.threadId ? "Denied" : "Discarded",
+    pending: permission ? "Waiting for permission." : "Waiting for approval.",
+    approved: permission ? "Allowed" : "Approved",
+    discarded: permission ? "Denied" : "Discarded",
     edited: "Sent back with your edits",
-    expired: approval.threadId ? "This request expired." : "Expired. The bot no longer needs an answer.",
+    expired: permission ? "This request expired." : "Expired. The bot no longer needs an answer.",
   });
 
   function edit() {
@@ -86,19 +106,24 @@
 </script>
 
 {#if approval.allowedByRule}
+  {@const automaticDesktop = isDesktop(approval.allowedByRule)}
   <p class={["px-4 py-2 text-sm wrap-anywhere text-zinc-500 sm:text-xs dark:text-zinc-400", className]}>
-    {approval.action} ·
+    {#if automaticDesktop}
+      Allowed by rule · <bdi>{approval.allowedByRule.label}</bdi> ·
+    {:else}
+      {approval.action} ·
+    {/if}
     <a
       class="underline underline-offset-2 focus-ring"
       href="/bots/{approval.askedBy}?rule={encodeURIComponent(approval.allowedByRule.id)}"
-      >Allowed by rule: {approval.allowedByRule.label}</a
+      >{#if automaticDesktop}Manage rule{:else}Allowed by rule: {approval.allowedByRule.label}{/if}</a
     >
   </p>
 {:else}
   <ChatCard labelledby="{id}-title" class={className}>
     <header class="px-4 pt-3 text-sm/5 sm:text-xs/5">
       <RequestHeader expiresAt={approval.expiresAt} pending={approval.status === "pending"}>
-        {#if onpolicy && policy && !approval.threadId && !approval.botProposal && approval.status === "pending"}
+        {#if onpolicy && policy && !permission && !approval.botProposal && approval.status === "pending"}
           <DropdownMenu label="When this bot asks">
             {#snippet trigger(props)}
               <button
@@ -139,18 +164,27 @@
       id="{id}-title"
       class="px-4 pt-1 text-base/6 font-medium text-pretty wrap-anywhere text-zinc-950 sm:text-sm/6 dark:text-white"
     >
-      {approval.action}
+      {#if desktop}
+        {approval.status === "pending" ? "Allow desktop access?" : "Desktop access"}
+      {:else}
+        {approval.action}
+      {/if}
     </h3>
     {#if approval.botProposal}
       <CreateBotPreview proposal={approval.botProposal} class="px-4 pt-3" />
     {:else if approval.fields.length > 0}
-      <dl class="grid min-w-0 gap-2 px-4 pt-2 text-base/6 sm:text-sm/6">
+      <dl class={["grid min-w-0 gap-2 px-4 pt-2 text-base/6 sm:text-sm/6", desktop && "@container"]}>
         {#each approval.fields as field, index (index)}
           {@const path = /path|ref|directory|branch/i.test(field.label)}
           {@const long = field.value.includes("\n") || field.value.length > 50}
-          <RequestField label={field.label || "Detail"} stacked={long}>
+          <RequestField
+            label={field.label || "Detail"}
+            stacked={!!desktop || long}
+            class={desktop && "@min-[24rem]:grid-cols-[6rem_minmax(0,1fr)]"}
+          >
             {#if path}<code class="font-mono wrap-anywhere">{field.value}</code>
-            {:else if long && approval.threadId}<LongText text={field.value} />
+            {:else if desktop && field.label !== "Task"}<bdi class="whitespace-pre-wrap">{field.value}</bdi>
+            {:else if long && permission}<LongText text={field.value} />
             {:else if long}<RequestText text={field.value} />
             {:else}{field.value}{/if}
           </RequestField>
@@ -162,7 +196,15 @@
         href="/threads/{approval.threadId}">Open thread</a
       >{/if}
 
-    {#if !approval.threadId && editing && open}
+    {#if desktop && approval.status === "pending" && onanswer}
+      <DesktopApprovalActions
+        {botName}
+        rule={singleRequest ? undefined : desktop}
+        busy={!!answering}
+        {onanswer}
+        class="px-4 py-3"
+      />
+    {:else if !permission && editing && open}
       <form
         class="grid gap-2 px-4 pt-3"
         onsubmit={(event) => {
@@ -190,7 +232,7 @@
           {#if !approval.threadId}<Button size="sm" disabled={!open} loading={answering === "edit"} onclick={edit}
               >Edit</Button
             >{/if}
-          {#if !approval.threadId && approval.ruleOptions?.length}
+          {#if !singleRequest && !approval.threadId && approval.ruleOptions?.length}
             <DropdownMenu label="Always allow an action">
               {#snippet trigger(props)}<Button {...props} size="sm" disabled={!open}>Always allow…</Button>{/snippet}
               {#each approval.ruleOptions as rule (rule.id)}
@@ -218,6 +260,9 @@
               class="size-4 text-emerald-600 dark:text-emerald-400"
             />{/if}
           {outcome[approval.status]}
+          {#if desktop && approval.status === "approved"}
+            <a class="underline underline-offset-2 focus-ring" href="/bots/{approval.askedBy}?rule">Manage rules</a>
+          {/if}
         </p>
       {/if}
     {/if}

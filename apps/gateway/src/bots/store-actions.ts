@@ -1,3 +1,4 @@
+import { checkDesktopTask } from "./desktop-approval.ts";
 import { checkVaultDelegation } from "./vault-browser.ts";
 import { isDeepStrictEqual } from "node:util";
 import { reviewsOwnerCommand } from "./owner-action.ts";
@@ -55,6 +56,8 @@ function admitPlatformAction(
       (!isDeepStrictEqual(saved.arguments, call.arguments) || live.input !== turn.input)
     )
       return yield* Effect.fail(new Invalid("The request changed. Submit a new request."));
+
+    if (saved.status !== "completed" && saved.status !== "interrupted") yield* checkDesktopTask(sql, live, call, saved);
     yield* checkVaultDelegation(sql, live, call, saved, owner);
     yield* checkBotProjectMutation(sql, live, call, projectScope);
 

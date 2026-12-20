@@ -12,6 +12,10 @@ Gateway wskazuje [pytanie powiązane z odpowiedzią](bots.md#7-ui-czatu)
 przy wznowieniu prywatnej rozmowy.
 Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-20, kod źródłowy). W czacie bota w webie i Desktopie właściciel
+może zezwolić na [dostęp do pulpitu](#zgoda-na-dostęp-bota-do-pulpitu) jednorazowo
+albo zapisać zgodę dla tego bota i komputera. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). `RevealDesktopThreadFile` pozwala sparowanemu
 Desktopowi [wskazać plik wątku](#pliki-wątku) na własnym workerze. Dostępność
 w kanałach zależy od [wydania](release.md).
@@ -2569,6 +2573,28 @@ W transakcji odpowiedzi sprawdza właściciela, dostęp obu modułów, aktywną 
 i powiązanie wątku z botem, w tym aktualne powiązanie na połączonym komputerze.
 Do zgody potrzebny jest poprawny opis i cel czynności. Karta nie nadaje uprawnień
 na przyszłość. Samo `bot_thread_access` w `AnswerInteraction` nie upoważnia do tej decyzji.
+
+#### Zgoda na dostęp bota do pulpitu
+
+Przed uruchomieniem wątku z `required_agent_tool=desktop` gateway może przesłać
+kartę `BotApproval` rodzaju `approval`, bez `thread_id`, z jedną opcją
+`rule_options` rodzaju `desktop`. Jej `target_id` wskazuje workera. Karta pokazuje
+komputer, zadanie i zakres dostępu, w tym dostęp do innych okien i zalogowanych kont.
+Nie pozwala edytować zadania ani zmieniać polityki bota.
+
+**Deny** odrzuca zlecenie, a **Allow once** zatwierdza tylko to zadanie.
+Te same dwie akcje są dostępne w **Decisions**. W czacie **Always allow** otwiera
+osobne potwierdzenie z fokusem na **Cancel**. Dopiero potwierdzenie wysyła
+`rule_option_id` i pozwala botowi zlecać kolejne zadania na pulpicie tego komputera
+bez ponownego pytania o ten dostęp.
+
+Po zatwierdzeniu **Manage rules** otwiera listę **Allowed actions**.
+Przy automatycznej zgodzie (`allowed_by_rule.kind=desktop`) **Manage rule**
+pokazuje użytą regułę na początku listy. Właściciel może też wybrać
+**Edit bot → Allowed actions → Remove rule**, aby cofnąć zgodę na kolejne zadania.
+Prośby o uprawnienia z uruchomionego wątku nadal wymagają osobnej decyzji.
+
+#### Konfiguracja uprawnień bota
 
 `BotConfiguration.trusted_run_permissions` (1006) rozszerza uprawnienia dopuszczonych tur z komunikatorów i wymian między botami. Pole może ustawić właściciel. Przy tworzeniu domyślną wartością jest `false`, a pominięcie pola przy aktualizacji zachowuje poprzednią wartość, także przy zapisie ze starszego klienta.
 

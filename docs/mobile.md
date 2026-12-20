@@ -8,7 +8,7 @@ Status (2026-12-20, kod źródłowy). Aplikacja odświeża
 [szkic bota](bots.md#szkice-i-załączniki-w-rozmowie) po wysyłce z innego urządzenia.
 Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). W czacie bota można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja) na tej samej karcie co w webie. Dostępność zależy od [wydania](release.md).
+Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na korzystanie z pulpitu wybranego komputera](#dostęp-bota-do-pulpitu) przy jednym zadaniu lub zapamiętać zgodę. Osobno można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
 [kompaktowanie kontekstu](transcript.md#bieżące-okno-kontekstu) i jego wynik
@@ -2585,7 +2585,7 @@ Menu prywatnej rozmowy pozwala ją przywrócić. Historię zarchiwizowanej grupy
 Kreator podpowiada model z katalogu dostępnych instancji. Gdy workery tej samej instancji oferują różne modele,
 wybiera wspólny model lub przypina bota do workera z odpowiednim katalogiem. W **More options** można zmienić oba wybory. Walidacja nazwy (w tym duplikatów)
 i normalizacja koloru `#RGB`/`#RRGGBB` są wspólne z kreatorem web w `client-state/bot-draft`.
-Gateway nadal waliduje zapis. Oczekująca karta zgody oferuje **Change approval policy**
+Gateway nadal waliduje zapis. Zwykła karta zgody bota oferuje **Change approval policy**
 przez istniejący `UpdateBot`; zmiana polityki nie stanowi odpowiedzi na kartę.
 
 Telefon pokazuje szczegóły każdego importu (`GetImportRun`), błędy pozycji i akcję
@@ -3966,13 +3966,28 @@ ustawienia bota i dostęp konektorów korzystają z jednej listy botów parowani
 `feeds` z `bots` lista czyta się raz. Starszy gateway nie wypycha botów: wtedy zapasowy odczyt co 15 s
 na pierwszym planie oraz po powrocie na pierwszy plan i zmianie sieci. Alerty biorą za punkt odniesienia pierwszą
 listę odczytaną po każdym połączeniu, więc nie odtwarzają historii.
-Lista obejmuje przypinanie i sekcję Archived. Karta oczekującej zgody na działanie bota
+Lista obejmuje przypinanie i sekcję Archived. Zwykła karta zgody na działanie bota
 ma skrót do jego polityki. Karta uprawnienia wątku pokazuje szczegóły prośby
 oraz **Allow once**, **Deny** i **Open thread**. Dla Agent Desktop można
 jednorazowo zezwolić na czynność w tle na Macu lub sterowanie aplikacją
 jako administrator na Windows. Nowe wątki mają oddzielny tryb uprawnień
 również wtedy, gdy sam bot ma pełny dostęp.
 Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie z opisem powyżej.
+
+### Dostęp bota do pulpitu
+
+Przed rozpoczęciem zadania karta **Desktop access** pokazuje komputer, zadanie i zakres dostępu.
+Agent może widzieć inne okna i korzystać z kont, na których jesteś zalogowany.
+**Deny** odrzuca prośbę. **Allow once** pozwala rozpocząć tylko to zadanie.
+Karta nie oferuje edycji ani zmiany polityki zgód. W [Decisions](execution.md#kolejka-decyzji-właściciela)
+można podjąć tylko jednorazową decyzję.
+
+W prywatnym czacie **Always allow** wymaga dodatkowego potwierdzenia.
+Zatwierdzasz bieżące zadanie i zapisujesz regułę tylko dla tego bota na wskazanym komputerze.
+Wątek nadal może pytać o poszczególne czynności.
+Aby cofnąć zgodę na kolejne zadania, otwórz **Bot details → Edit bot → Allowed actions**
+i wybierz **Remove rule** przy odpowiednim komputerze.
+Po automatycznej zgodzie **Manage rule** w czacie otwiera tę regułę na początku listy.
 
 ### Logowanie bota z sejfu
 

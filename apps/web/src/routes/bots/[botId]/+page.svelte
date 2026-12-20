@@ -1,7 +1,7 @@
 <script lang="ts">
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { tick } from "svelte";
-  import { goto } from "$app/navigation";
+  import { goto, replaceState } from "$app/navigation";
   import { page } from "$app/state";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import BotApprovalRules from "#lib/features/bots/settings/BotApprovalRules.svelte";
@@ -79,8 +79,15 @@
   let summaryDialog = $state<ReturnType<typeof BotSummaryDialog>>();
 
   $effect(() => {
-    ruleDialog = !!page.url.searchParams.get("rule");
+    ruleDialog = page.url.searchParams.has("rule");
   });
+
+  function clearRuleLink() {
+    if (ruleDialog || !page.url.searchParams.has("rule")) return;
+    const url = new URL(page.url.href);
+    url.searchParams.delete("rule");
+    replaceState(url, page.state);
+  }
 
   let instances = $state.raw<ui.ProviderInstance[]>([]);
   let changingModel = $state(false);
@@ -275,8 +282,10 @@
 
 <Dialog
   bind:open={ruleDialog}
+  onexited={clearRuleLink}
+  stickyHeader
   title="Allowed actions"
-  description="Removing a rule makes the next matching request follow the bot’s approval setting."
+  description="Remove a rule to stop it from approving future requests."
 >
   <BotApprovalRules
     botId={bot.id}

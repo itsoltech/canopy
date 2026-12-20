@@ -10,6 +10,12 @@ import { Result, Schema } from "effect";
 import { AgentBusStore } from "../store/index.ts";
 
 import {
+  BOT_THREAD_SPAWN,
+  BOT_THREAD_SEND,
+  BOT_THREAD_START,
+  BOT_THREAD_QUESTION,
+  BOT_THREAD_REPORT,
+  CHECK_BOT_DESKTOP,
   isLinkedPermissionOperation,
   requireLinkedChainCapacity,
   SEND_ISOLATED_BOT_MESSAGE,
@@ -23,13 +29,14 @@ import {
 } from "./agents-context.ts";
 import { targetKind, requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { confirmDesktopCall, confirmDesktopSpawn } from "./bot-desktop.ts";
 import { receiveBotPermission } from "./bot-permission.ts";
 import { receivedAgentSender } from "./agents-senders.ts";
 import { ConfigIds } from "../api/routed-config.ts";
 import { threadNotice } from "../bots/thread-notice.ts";
 import { receiveDelegatingBotMessage } from "./delegating-bot.ts";
 import { deliverLinkedBotReport, enqueueLinkedBotInput } from "./bot-delivery-origin.ts";
-import { agentsLinkTurn, incomingTurn, type IncomingTurn } from "./agents-receive-turn.ts";
+import { incomingTurn, type IncomingTurn } from "./agents-receive-turn.ts";
 import { receiveAgentThreadStart } from "./agents-receive-start.ts";
 import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.ts";
 
@@ -109,12 +116,13 @@ export async function agentsDeliverAtHome(
     return deliverLinkedBotReport(hostContext, node, call, ref, { args, text: input, key, displayText });
   else
     await hostContext.scope.transaction(async () => {
-      if (call.operation === "question") {
-        const sent = await hostContext.gateway.sendMessage(
-          create(ui.SendMessageRequestSchema, { threadId: ref.actor_id, text: input, clientRequestId: key }),
-        );
+      const origin = { linkedBotOrigin: args["bot_origin"] !== false };
 
-        if (sent.turn) await agentsLinkTurn(hostContext, sent.turn.id, call.callId, call.hops);
+      if (call.operation === "question") {
+        await hostContext.gateway.sendMessage(
+          create(ui.SendMessageRequestSchema, { threadId: ref.actor_id, text: input, clientRequestId: key }),
+          { callId: call.callId, hops: call.hops, input: { text: input, ...origin } },
+        );
 
         return;
       }
@@ -133,6 +141,7 @@ export async function agentsDeliverAtHome(
           callId: call.callId,
           hops: call.hops,
           input: {
+            ...origin,
             text: input,
             message,
             note,
@@ -167,6 +176,35 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
       args = record(Schema.decodeUnknownSync(Schema.MutableJson)(JSON.parse(call.argumentsJson)));
     } catch {
       return fail("Invalid linked agent arguments");
+    }
+
+    if (call.operation === CHECK_BOT_DESKTOP) return confirmDesktopCall(this, node, call, args);
+
+    if (call.operation === BOT_THREAD_REPORT || call.operation === BOT_THREAD_QUESTION) {
+      if (call.actorKind !== "thread") return fail("Invalid linked callback");
+      const operation = call.operation === BOT_THREAD_REPORT ? "report" : "question";
+
+      return this.deliver(node, { ...call, operation }, { ...args, bot_origin: true });
+    }
+
+    if (args["desktop_worker_id"] !== undefined && (call.operation !== BOT_THREAD_SPAWN || call.actorKind !== "bot"))
+      return fail("Invalid linked Desktop request");
+
+    if ([BOT_THREAD_SPAWN, BOT_THREAD_SEND, BOT_THREAD_START].includes(call.operation)) {
+      if (
+        (call.operation === BOT_THREAD_START && call.actorKind !== "thread") ||
+        (call.operation === BOT_THREAD_SEND && args["target_kind"] !== "thread")
+      )
+        return fail("Invalid linked bot delegation");
+
+      const operation =
+        call.operation === BOT_THREAD_SPAWN
+          ? "spawn"
+          : call.operation === BOT_THREAD_SEND
+            ? "send"
+            : START_INDEPENDENT_THREAD;
+
+      return receiveLinkedTurn(this, node, { ...call, operation }, args, true);
     }
 
     if (isLinkedPermissionOperation(call.operation)) return receiveBotPermission(this, node, call, args);
@@ -311,6 +349,16 @@ async function spawnReceivedThread(
 
   if (!own.workers.some((w) => w.id === workspace.workspace.workerId && w.online))
     return fail("The target worker is offline; no work was queued");
+
+  const desktop = await confirmDesktopSpawn(
+    hostContext,
+    node,
+    call,
+    args,
+    request.workspaceId,
+    workspace.workspace.workerId,
+  );
+
   request.projectId = workspace.project;
   request.clientRequestId = `linked-spawn:${qualifyId(call.callId, node)}`;
   const source = qualifyId(call.actorId, node);
@@ -343,7 +391,7 @@ async function spawnReceivedThread(
         [turn, JSON.stringify({ sender: toJson(ui.AgentSenderSchema, sender), sourceKind: "task" })],
       );
 
-      return incoming.record({ target, turn });
+      return incoming.record({ target, turn, ...(desktop && { desktop }) });
     },
   });
 }
@@ -353,9 +401,10 @@ async function receiveLinkedTurn(
   node: string,
   call: link.LinkedAgentCall,
   args: Arguments,
+  botOrigin = false,
 ): Promise<JsonValue> {
   requireLinkedChainCapacity(call.hops, true);
-  const incoming = incomingTurn(hostContext, node, call, args);
+  const incoming = incomingTurn(hostContext, node, call, args, botOrigin);
 
   if (call.operation === "spawn" || call.operation === START_INDEPENDENT_THREAD) {
     const prior = await hostContext.scope.transaction(incoming.authorizeAndReplay);

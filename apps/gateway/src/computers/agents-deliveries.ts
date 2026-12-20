@@ -14,6 +14,7 @@ import type { LinkedAgents } from "./agents.ts";
 import { LINKED_BOT_PERMISSION } from "./capabilities.ts";
 import { localAgentSender } from "./agents-senders.ts";
 import { threadProjectArgs } from "./bot-delivery-origin.ts";
+import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 
 /** A thread ID identifies its conversation. A remote bot can send calls from several channels,
  * so only its original call can receive details. */
@@ -59,6 +60,7 @@ function reportMessage({ status, details, target_kind }: PendingReport): ReturnT
 
 type PendingQuestion = Reference & {
   request_id: string;
+  question_turn_id: string | null;
   request: unknown;
   title: string;
   tool_name: string;
@@ -66,6 +68,14 @@ type PendingQuestion = Reference & {
   created_at: Date;
   project_id: string;
 };
+
+// A later question can use an older parent link. Its producing turn must be checked separately.
+async function callbackOrigin(host: LinkedAgents, ref: Reference, turn: string | null) {
+  if (ref.actor_kind !== "thread") return {};
+  const bot = ref.target_kind === "bot" || !turn || (await host.scope.run(botDesktopOrigin(turn)));
+
+  return { bot_origin: bot };
+}
 
 async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
   const computers = host.gateway.computers;
@@ -101,6 +111,7 @@ async function deliverQuestion(host: LinkedAgents, q: PendingQuestion) {
       q.call_id,
       {
         event: q.request_id,
+        ...(await callbackOrigin(host, q, q.question_turn_id)),
         kind: q.kind,
         ...(q.actor_kind === "bot" && (await threadProjectArgs(host, q.peer_node_id, q.project_id))),
         ...(permission && { permission_origin_call_id: q.call_id, title }),
@@ -127,7 +138,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
       const questions = await this.query<PendingQuestion>(
         (
           d,
-        ) => `SELECT c.*,i.id AS request_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id,th.title FROM computer_agent_calls c
+        ) => `SELECT c.*,i.id AS request_id,i.turn_id AS question_turn_id,i.request,i.tool_name,i.kind,i.created_at,th.project_id,th.title FROM computer_agent_calls c
         JOIN threads th ON th.id=c.target_id AND th.owner_user_id=c.owner_user_id
         JOIN interaction_requests i ON i.thread_id=c.target_id AND i.status='pending'
         LEFT JOIN turns t ON t.id=i.turn_id AND t.thread_id=th.id
@@ -211,6 +222,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
             {
               text: `[canopy] ${r.target_kind} ${qualifyId(r.target_id, this.gateway.computers.hello().nodeId)} on ${this.gateway.computers.hello().name} ended: ${r.status}.\n${message}`,
               event: r.target_turn_id,
+              ...(await callbackOrigin(this, r, r.target_turn_id)),
               ...project,
               title: r.details?.title ?? "",
               status: r.status,
