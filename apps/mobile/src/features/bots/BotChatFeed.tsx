@@ -168,6 +168,7 @@ export function BotChatFeed(props: FeedProps) {
         disclosureAddsRows
         CellRendererComponent={FeedAnchorCell}
         {...composer.listProps}
+        onScroll={state.header.onScroll}
         composerInset={inset}
         onViewableItemsChanged={state.onViewableItemsChanged}
         onScrollToIndexFailed={state.findingNav.failed}

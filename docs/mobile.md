@@ -32,9 +32,17 @@ korzystają z jednego nagłówka na serię wysyłek do tego samego miejsca.
 Dostępność zależy od [wydania](release.md).
 
 Separator pokazuje dzień, a po godzinie ciszy w tym samym dniu tylko godzinę
-kolejnego wpisu. Na iOS podczas czytania historii nazwa i maskotka bota
-przechodzą do jednego wiersza razem ze zwinięciem pola pisania. Nagłówek
-zachowuje wysokość dla przewijanej listy.
+kolejnego wpisu.
+
+Status (2026-12-20, kod źródłowy). Na iOS przy przewijaniu prywatnego czatu
+do starszych wiadomości maskotka bota płynnie maleje i przesuwa się obok nazwy.
+Po powrocie do najnowszych wiadomości powiększa się i wraca nad nazwę.
+Nagłówek śledzi odległość od końca listy podczas przeciągania i przewijania
+z rozpędu, także przy rozwiniętym polu pisania. Przejście obejmuje zakres
+od 8 do 192 dp. Gdy przewijanie zatrzyma się w tym zakresie, nagłówek
+przyjmuje bliższy z dwóch układów. Przy włączonym ograniczeniu ruchu
+przełącza się bez animacji. Wysokość zarezerwowana nad listą wiadomości
+pozostaje stała. Dostępność zależy od [wydania](release.md).
 
 Wczytany szkic bota zachowuje typ załącznika. W prywatnym czacie z botem
 plik bez towarzyszącego tekstu ma własne menu
