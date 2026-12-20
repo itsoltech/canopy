@@ -20,6 +20,7 @@ import { createLocalAutomationMcp } from "../agent-tools-mcp/index.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import { AgentPreviews } from "../agent-preview/index.ts";
 import { eventually, previewFixture } from "../agent-preview/fixtures.test-support.ts";
+import { FrameDemand } from "../agent-preview/frame-demand.ts";
 import { PreviewRuntime } from "../agent-preview/runtime.ts";
 import { screenshotPreview } from "../agent-preview/screenshots.ts";
 import { DesktopCursors, type DesktopCursorSample } from "./desktop-cursor.ts";
@@ -217,8 +218,9 @@ test("authorized Desktop actions annotate matching Preview frames and follow a b
     expect(display.pointer.settings("thread")?.ripple).toBe(true);
     clear();
     await action("desktop_cursor_overlay_disable");
-    await eventually(() => Boolean(frame("follow")));
-    expect(frame("follow")?.cursor).toBeUndefined();
+    start("reopened");
+    await eventually(() => Boolean(frame("reopened")));
+    expect(frame("reopened")?.cursor).toBeUndefined();
     expect(display.shown.size).toBe(0);
     expect(readFileSync(join(f.dir, "cursor-calls"), "utf8")).not.toContain("desktop_cursor_overlay_enable");
     expect(existsSync(manifestPath(f.dir))).toBe(false);
@@ -250,7 +252,14 @@ test("one-shot Desktop input and Preview controls retire the session's legacy gl
   const settings = new DesktopPointerPreferences(f.dir);
   const stop = new AbortController();
   const runtime = new PreviewRuntime(await f.tools.resolvePreviewScope(f.scope), stop.signal);
-  const backend = screenshotPreview({ runtime, signal: stop.signal, active: () => false, emit: () => {} });
+  const demand = new FrameDemand();
+
+  const backend = screenshotPreview({
+    runtime,
+    signal: stop.signal,
+    waitForCapacity: (signal) => demand.wait(signal, () => Infinity),
+    emit: () => {},
+  });
 
   try {
     await backend.start();

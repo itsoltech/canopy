@@ -21,7 +21,11 @@ async function linkedAgentPreview(clientAck: boolean): Promise<void> {
 
   try {
     viewer = await configComputer("Preview viewer");
-    home = await configComputer("Preview home");
+    // Keep an older home on the original inline route. The client-ack case negotiates the dedicated transport.
+    home = await configComputer(
+      "Preview home",
+      clientAck ? undefined : viewer.links.hello().capabilities.filter((name) => name !== "preview_link_v1"),
+    );
     await pairConfig(viewer, home);
     const registered = await home.gateway.addWorker("Interactive preview worker");
 

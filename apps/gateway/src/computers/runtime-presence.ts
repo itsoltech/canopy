@@ -10,6 +10,7 @@ import {
   BOT_MASCOT_GENERATION,
   BOT_THREAD_ACCESS,
   AGENT_PREVIEW_CLIENT_ACK,
+  PREVIEW_LINK,
   PROJECT_CONNECTOR_ACCESS,
   PROJECT_ROLE_CATALOG,
   PROMPT_CAPABILITIES,
@@ -85,7 +86,7 @@ import {
 
 import { certificateIdentity, computerName, linkAddress } from "@canopy/transport/computer-identity";
 
-import { computersBroadcast, computersPulse, computersTick } from "./runtime-connection.ts";
+import { computersBroadcast, computersPulse, computersTick, computersRevokePeer } from "./runtime-connection.ts";
 import { computersState } from "./runtime-context.ts";
 import { computersAdvertise, computersDiscovery, computersLanState } from "./runtime-lan.ts";
 import { computersEmit } from "./runtime-mirrors.ts";
@@ -208,6 +209,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
         ...(this.moves && this.options.gateway ? [MOVE_NATIVE_SESSIONS] : []),
         // Peers with the 32-entry guard never see it, so they never receive a bot with event triggers.
         ...(this.moves ? [MOVE_BOT_TRIGGERS, MOVE_BOT_SKILLS] : []),
+        ...(this.options.serve ? [PREVIEW_LINK] : []),
       ],
     });
 
@@ -406,12 +408,7 @@ export const computersPresenceMethods: ComputersPresenceMethods = {
       await this.relay.refresh();
       computersEmit(this, nodeId, true);
 
-      for (const connection of this[computersState].active.get(nodeId) ?? [])
-        connection.send({ body: { case: "unlinked", value: {} } });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-
-      for (const connection of this[computersState].active.get(nodeId) ?? []) connection.close();
-      this[computersState].dialing.get(nodeId)?.abort();
+      await computersRevokePeer(this, nodeId);
       this[computersState].retry.delete(nodeId);
       void detachDatabaseScope(() =>
         this[computersState].lan?.refresh().catch(backgroundFailure("Could not refresh LAN discovery")),

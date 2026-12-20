@@ -121,7 +121,8 @@ export class RelocationRuntime {
   readonly interceptor: Interceptor = (next) => async (request) => {
     if (
       [WorkerLinkService.typeName, update.UpdateService.typeName].includes(request.service.typeName) ||
-      request.method === link.ComputerLinkService.method.connect
+      request.method === link.ComputerLinkService.method.connect ||
+      request.method === link.ComputerLinkService.method.connectPreview
     )
       return next(request);
     const release = this.admit(request.method);

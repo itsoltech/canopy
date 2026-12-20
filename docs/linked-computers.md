@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-20, kod źródłowy). Gatewaye z `preview_link_v1` przesyłają
+[podgląd wątków i zleceń botów](#osobne-połączenie-podglądu) przez osobną sesję HTTP/2.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Podgląd zleceń bota](#podgląd-zleceń-bota)
 korzysta z potwierdzenia bieżącej tury przez komputer wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -361,7 +365,9 @@ klienta połączonego z tym domem. Linked computers zachowuje dotychczasową
 obsługę lokalnego narzędzia w domu wątku. Połączenie dwóch gatewayów
 nie rozszerza katalogu urządzeń dostępnego agentowi.
 
-`WatchAgentPreview` i `SendAgentPreviewInput` są trasowane według domu wątku.
+### Osobne połączenie podglądu
+
+`WatchAgentPreview`, `SendAgentPreviewInput` i `AckAgentPreview` są trasowane według domu wątku.
 Dom wyprowadza sesję z lokalnego id wątku i sprawdza właściciela, grant oraz
 bieżący WorkerLink. `preview_id` i identyfikatory okien/urządzeń są nieprzezroczyste:
 przechodzą bez kwalifikowania ani zamiany, także gdy mają format UUID.
@@ -370,6 +376,26 @@ nie ma podglądu offline. Anulowanie, unlink lub odwołanie dostępu kończą st
 w domu i zwalniają pracę workera. Klient nadal używa BFF, bez bezpośredniego
 adresu lub portu narzędzia partnera. Granice:
 [protocol.md](protocol.md#interaktywny-podgląd-wątku).
+
+Dwa gatewaye z `preview_link_v1` i wspólnym dodatnim protokołem obsługują te trzy RPC
+wyłącznie przez `ComputerLinkService.ConnectPreview`. Dotyczy to także miniatury w rozmowie
+z botem. Każdy odcinek trasy przez pośrednika negocjuje funkcję niezależnie. Odcinek
+ze starszym partnerem nadal używa `Connect`. Po udanej negocjacji awaria podglądu
+kończy jego wywołania bez przenoszenia obrazu na główny strumień. Synchronizacja,
+heartbeat i pozostałe RPC mają własną sesję HTTP/2, kolejkę i okna kontroli przepływu.
+Oba połączenia nadal korzystają z tego samego łącza sieciowego.
+
+Pierwsze wywołanie otwiera drugą sesję mTLS pod tym samym adresem i z tymi samymi
+przypiętymi certyfikatami. Łączy się zawsze inicjator głównego połączenia. Gdy pierwszy
+podgląd otwiera druga strona, wysyła mu przez `Connect` pustą ramkę `preview_open`.
+Odbiorca sprawdza certyfikat partnera i porównuje nagłówek `canopy-preview-link`
+z losowym `LinkWelcome.preview_link_id` tego aktywnego połączenia. Odrzuca próbę użycia
+sesji HTTP/2 głównego strumienia oraz drugiego równoczesnego podłączenia.
+Obie strony potwierdzają gotowość ramką `preview_open` w ciągu 8 s. Potem
+`ConnectPreview` przyjmuje wyłącznie żądania tych trzech metod, odpowiedzi i anulowania.
+Podglądy w obu kierunkach współdzielą tę sesję. Gateway sprawdza ją co 30 s
+i zamyka, gdy nie ma wywołań ani ruchu od co najmniej 30 s. Zamknięcie głównego
+łącza zwalnia również jego sesję podglądu.
 
 Podgląd korzysta ze zwykłej polityki dostępu i relay wątku. Złożona wiadomość
 ma limit 2 MiB + 32 KiB; kolejka odpowiedzi mieści najwyżej dwie wiadomości
@@ -1683,7 +1709,8 @@ i buforami HTTP/2/TLS:
 | Hub: osobny watch wątku lub overview | 256 wiadomości, 8 MiB zakodowanego protobuf | Odrzucenie kolejki i `DataLoss` dla tego watcha |
 | Zsumowany overview | 256 wiadomości, 8 MiB protobuf | `DataLoss`; klient łączy się po świeży snapshot |
 | Publisher liveness wątku i odebrane odpowiedzi pojedynczego linked RPC | 256 wiadomości, 64 MiB protobuf | `DataLoss`; odebrany RPC jest natychmiast anulowany u domu |
-| Wyjście całego łącza | 16 oczekujących ramek danych RPC; 240 dodatkowych slotów sterujących, każda ramka do 64 KiB | Producent RPC czeka na opróżnienie kolejki; tylko przepełnienie ramek sterujących zamyka łącze |
+| Wyjście `Connect` | 16 oczekujących ramek danych RPC; 240 dodatkowych slotów sterujących, każda ramka do 64 KiB | Producent RPC czeka na opróżnienie kolejki; tylko przepełnienie ramek sterujących zamyka łącze |
+| Wyjście `ConnectPreview` | 4 oczekujące fragmenty po 32 KiB i 140 dodatkowych miejsc na ramki sterujące | Producent czeka na miejsce. Przepełnienie przez ramki sterujące zamyka tylko sesję podglądu |
 | BFF SSE | Próg kolejki 1 MiB UTF-8; dopuszczona jedna większa ramka snapshotu | Następna ramka przy nieopróżnionej kolejce przerywa stream i upstream |
 
 Hub liczy rozmiar raz na publikację, niezależnie od liczby odbiorców; odbiorcy współdzielą

@@ -355,3 +355,33 @@ export async function* watchPreviewActivity(
     yield thread && next && next.activity.workerId === thread.workerId ? { ...next, nodeId: thread.nodeId } : undefined;
   }
 }
+
+/** Resizing a bot preview keeps the same watch and device lease. Pace the next capture via its ACK.
+ * Only IDs survive the delay. Revocation, target updates and cancellation never wait for the timer. */
+export function paceBotPreviewAcks(
+  signal: AbortSignal,
+  smallFps: number,
+  send: (previewId: string, frameId: bigint) => void,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = performance.now();
+  let latest = 0n;
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+
+  return (previewId: string, frameId: bigint, enlarged: boolean) => {
+    if (signal.aborted || frameId <= latest) return;
+    latest = frameId;
+    clearTimeout(timer);
+
+    const acknowledge = () => {
+      if (signal.aborted) return;
+      last = performance.now();
+      send(previewId, frameId);
+    };
+
+    const wait = last + 1000 / smallFps - performance.now();
+
+    if (enlarged || wait <= 0) acknowledge();
+    else timer = setTimeout(acknowledge, Math.ceil(wait));
+  };
+}

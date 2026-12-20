@@ -45,22 +45,36 @@ const fileEncoding: Interceptor = (next) => (request) => {
 };
 
 export function isolatedGatewayTransport(factory: (interceptors: Interceptor[]) => Transport): Transport {
-  const local = factory([]);
-  const linked = factory([]);
-  const subscriptions = factory([]);
-  const linkedSubscriptions = factory([]);
+  function pools(interceptors: Interceptor[] = []) {
+    const local = factory([...interceptors]);
+    const linked = factory([...interceptors]);
+
+    return (remote: boolean) => (remote ? linked : local);
+  }
+
+  const actions = pools();
+  const subscriptions = pools();
+  // Keep frames off the sync connection and leave a stream slot for ACKs and input
+  // even when a long-lived watch occupies the last slot on its connection.
+  const previews = pools();
+  const previewControls = pools();
   // Keep the HTTP/2 connection window and stream slots available for interactive RPCs.
-  const files = factory([fileEncoding]);
-  const linkedFiles = factory([fileEncoding]);
+  const files = pools([fileEncoding]);
 
   const unary: Transport["unary"] = (...args) => {
     const message = create(args[0].input, args[4]);
+
+    if (
+      isMessage(message, ui.AckAgentPreviewRequestSchema) ||
+      isMessage(message, ui.SendAgentPreviewInputRequestSchema)
+    )
+      return previewControls(Boolean(splitId(message.threadId).node)).unary(...args);
+
     const remote = targetsLinkedComputer(args[0].input, message);
 
-    if (isMessage(message, ui.ThreadFileRequestSchema) && message.downloadRange)
-      return (remote ? linkedFiles : files).unary(...args);
+    if (isMessage(message, ui.ThreadFileRequestSchema) && message.downloadRange) return files(remote).unary(...args);
 
-    return (remote ? linked : local).unary(...args);
+    return actions(remote).unary(...args);
   };
 
   const stream: Transport["stream"] = async (...args) => {
@@ -70,9 +84,11 @@ export function isolatedGatewayTransport(factory: (interceptors: Interceptor[]) 
 
     if (first.done) throw new ConnectError("Missing stream request", Code.InvalidArgument);
 
-    const pool = targetsLinkedComputer(args[0].input, create(args[0].input, first.value))
-      ? linkedSubscriptions
-      : subscriptions;
+    const message = create(args[0].input, first.value);
+
+    const pool = isMessage(message, ui.WatchAgentPreviewRequestSchema)
+      ? previews(Boolean(splitId(message.threadId).node))
+      : subscriptions(targetsLinkedComputer(args[0].input, message));
 
     async function* messages() {
       try {

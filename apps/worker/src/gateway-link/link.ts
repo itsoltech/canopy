@@ -3,6 +3,8 @@ import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import {
   HelloSchema,
+  type AgentPreviewCommand,
+  type AgentPreviewEvent,
   workerFrameBytes,
   WorkerLinkService,
   type GatewayMessage,
@@ -10,7 +12,7 @@ import {
   gatewayFrameBytes,
   type Welcome,
 } from "@canopy/contracts";
-import { WorkerLinkChannel, createGrpcClientTransport } from "@canopy/transport";
+import { WorkerLinkChannel, createGrpcClientTransport, type GrpcClientOptions } from "@canopy/transport";
 import { workerMessage, type WorkerPayloadInit } from "./messages.ts";
 import { MIN_WORKER_LINK_PROTOCOL, WORKER_LINK_PROTOCOL } from "@canopy/domain/release/protocol";
 import { HeartbeatEcho } from "@canopy/domain/diagnostics";
@@ -50,6 +52,12 @@ function eventFrameBytes(eventBytes: number) {
 /** The worker side of one WorkerLinkService.Connect stream, after a successful handshake. */
 export interface GatewayLink {
   readonly welcome: Welcome;
+  /** A separate HTTP/2 session, shared only by this link's preview RPCs. */
+  previewStream?(
+    id: string,
+    events: AsyncIterable<AgentPreviewEvent>,
+    signal: AbortSignal,
+  ): AsyncIterable<AgentPreviewCommand>;
   /** Gateway messages after Welcome. Ends when the stream ends; throws ConnectError on failure. */
   readonly messages: AsyncIterable<GatewayMessage>;
   /** Consecutive ACKs already buffered after the frame just consumed, up to 32 frames including the first. */
@@ -65,18 +73,40 @@ export interface GatewayLink {
   close(): void;
 }
 
+function previewClient(
+  options: GrpcClientOptions,
+  credential: string,
+  streamId: string,
+  signal: AbortSignal,
+): NonNullable<GatewayLink["previewStream"]> {
+  const client = createClient(
+    WorkerLinkService,
+    createGrpcClientTransport({ ...options, idleConnectionTimeoutMs: 30_000 }),
+  );
+
+  return (id, events, watchSignal) =>
+    client.preview(events, {
+      headers: {
+        authorization: `Bearer ${credential}`,
+        "canopy-preview-stream": streamId,
+        "canopy-preview-id": id,
+      },
+      signal: AbortSignal.any([signal, watchSignal]),
+    });
+}
+
 /** Opens the bidi stream, sends Hello and waits for Welcome. Rejects with ConnectError on auth/handshake failure. */
 export async function openGatewayLink(
   options: GatewayLinkOptions,
 ): Promise<GatewayLink & Required<Pick<GatewayLink, "write" | "takeBufferedAcks">>> {
-  const transport = createGrpcClientTransport({
+  const transportOptions = {
     baseUrl: options.baseUrl,
     ...(options.fingerprint && { fingerprint: options.fingerprint }),
     ...(options.ca !== undefined && { ca: options.ca }),
     ...(options.pingIntervalMs !== undefined && { pingIntervalMs: options.pingIntervalMs }),
-  });
+  };
 
-  const client = createClient(WorkerLinkService, transport);
+  const client = createClient(WorkerLinkService, createGrpcClientTransport(transportOptions));
 
   const outbound = new WorkerLinkChannel(workerFrameBytes, true, ({ payload }) =>
     payload.case === "threadEvent" || payload.case === "interactionRequest" ? payload.value.threadId : undefined,
@@ -154,8 +184,11 @@ export async function openGatewayLink(
 
   report?.unref();
 
+  const streamId = first.value.payload.value.previewStreamId;
+
   const closed = receiveGatewayMessages(responses, inbound, echo, signal).finally(() => {
     clearInterval(report);
+    call.abort();
     outbound.close();
   });
 
@@ -164,6 +197,7 @@ export async function openGatewayLink(
   return {
     welcome: first.value.payload.value,
     messages: inbound,
+    ...(streamId && { previewStream: previewClient(transportOptions, options.credential, streamId, signal) }),
     takeBufferedAcks() {
       const acks: EventAck[] = [];
 

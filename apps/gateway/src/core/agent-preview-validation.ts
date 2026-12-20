@@ -1,4 +1,4 @@
-import { BROWSER_TAB_ID } from "@canopy/domain/agent-tool-settings";
+import { BROWSER_TAB_ID, MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import { create, equals, toBinary } from "@bufbuild/protobuf";
 import {
   AgentPreviewEventSchema,
@@ -64,7 +64,7 @@ export function agentPreviewScope(request: ui.WatchAgentPreviewRequest) {
   if (!scope || scope.operation || scope.target || scope.value || scope.session)
     throw invalid("Choose a preview tool and target without command or session arguments");
 
-  if (request.maxFps > 20) throw invalid("Preview frame rate must be between 1 and 20");
+  if (request.maxFps > MAX_PREVIEW_FPS) throw invalid(`Preview frame rate must be between 1 and ${MAX_PREVIEW_FPS}`);
 
   if (
     request.browserHandoffId &&

@@ -272,8 +272,19 @@ test("mini Desktop Preview follows the background app's AX snapshot, typing and 
     expect(first.cursor).toBeUndefined();
     await f.action("click", "@probe-first:e2");
     const mark = f.events.length;
+    const samples = () => f.calls().filter((call) => call.command === "screenshot" && call.event === "start").length;
+    const before = samples();
     f.ack(first);
+    await eventually(() => samples() >= before + 2);
+    expect(f.frame("automatic", mark)).toBeUndefined();
+    // Same pixels, new window title. Followed viewers learn the title only from a freshly verified frame.
+    f.inventory([
+      { ...foreground, is_focused: false },
+      { ...probe, title: "Updated" },
+      { ...editor, is_focused: true },
+    ]);
     await eventually(() => Boolean(f.frame("automatic", mark)));
+    expect(f.frame("automatic", mark)?.title).toContain("Updated");
 
     for (const event of f.events.filter((item) => item.state === "frame" && item.previewId !== "manual")) {
       expect(event.followingAgent).toBe(true);

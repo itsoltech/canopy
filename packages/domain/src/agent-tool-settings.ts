@@ -15,6 +15,8 @@ import {
 import { activeAgentToolVersion, agentToolVersionMatches } from "./release/agent-tools.ts";
 import { isShareablePhysicalDevice } from "./device-inventory.ts";
 
+export const MAX_PREVIEW_FPS = 60;
+
 // Only stable Agent Browser handles are safe to close. Bare numbers can select a different tab after a reorder.
 export const BROWSER_TAB_ID = /^t[1-9]\d{0,18}$/;
 export const CLOSE_TAB_FAILED = "Canopy couldn’t close the tab. Check the tab list and try again.";

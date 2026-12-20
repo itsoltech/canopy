@@ -162,6 +162,10 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
 
   test("heartbeats renew the lease with only the painted frame and cancellation removes its watch", async () => {
     const current = await watch();
+    expect(gateway.worker.previewCommands.find((command) => command.kind.case === "start")?.kind.value).toMatchObject({
+      previewId: current.previewId,
+      maxFps: 20,
+    });
     sendFrame(current.previewId, 1n);
     await eventually(
       async () => current.events.length,

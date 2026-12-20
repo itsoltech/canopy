@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import sharp, { type Metadata, type Region, type Sharp } from "sharp";
-import { MAX_FRAME_BYTES, MAX_IMAGE_BYTES } from "./types.ts";
+import { MAX_FRAME_BYTES, MAX_IMAGE_BYTES, MAX_PREVIEW_EDGE } from "./types.ts";
 
 export function readPreviewImage(path: string): Uint8Array {
   const entry = lstatSync(path);
@@ -66,7 +66,15 @@ async function windowRegion(image: Sharp, metadata: Metadata, geometry: WindowGe
   return right - left + 1 === width ? { left, top, width, height } : undefined;
 }
 
-export async function jpegFrame(data: Uint8Array, window?: WindowGeometry) {
+interface JpegFrame {
+  data: Uint8Array;
+  mimeType: string;
+  width: number;
+  height: number;
+  windowAligned?: boolean;
+}
+
+export async function jpegFrame(data: Uint8Array, source?: WindowGeometry | "browser"): Promise<JpegFrame> {
   if (!data.byteLength || data.byteLength > MAX_IMAGE_BYTES) throw new Error("Preview image exceeds its input limit");
   const image = sharp(data, { limitInputPixels: 32_000_000, failOn: "warning", animated: false });
   const metadata = await image.metadata();
@@ -81,13 +89,30 @@ export async function jpegFrame(data: Uint8Array, window?: WindowGeometry) {
   )
     throw new Error("Preview is not a supported bounded image");
 
+  // Chrome already encodes the screencast. Avoid a second lossy pass for complete, display-sized JPEGs.
+  if (
+    source === "browser" &&
+    metadata.format === "jpeg" &&
+    metadata.width <= MAX_PREVIEW_EDGE &&
+    metadata.height <= MAX_PREVIEW_EDGE &&
+    data.byteLength <= MAX_FRAME_BYTES &&
+    data.at(-2) === 0xff &&
+    data.at(-1) === 0xd9 &&
+    !metadata.exif &&
+    !metadata.iptc &&
+    !metadata.xmp &&
+    !metadata.comments
+  )
+    return { data, mimeType: "image/jpeg", width: metadata.width, height: metadata.height };
+
+  const window = source === "browser" ? undefined : source;
   const region = window && (await windowRegion(image, metadata, window));
 
   if (region && (region.width !== metadata.width || region.height !== metadata.height)) image.extract(region);
 
   const result = await image
     .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+    .resize({ width: MAX_PREVIEW_EDGE, height: MAX_PREVIEW_EDGE, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 75 })
     .toBuffer({ resolveWithObject: true });
 
@@ -95,7 +120,7 @@ export async function jpegFrame(data: Uint8Array, window?: WindowGeometry) {
 
   return {
     ...(window && { windowAligned: Boolean(region) }),
-    data: new Uint8Array(result.data),
+    data: result.data,
     mimeType: "image/jpeg",
     width: result.info.width,
     height: result.info.height,

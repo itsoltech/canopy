@@ -23,7 +23,9 @@ import { computersStatus } from "./runtime-remote.ts";
 import { computersServeRemote } from "./runtime-serving.ts";
 import { rpcMessages } from "../diagnostics/query-context.ts";
 import type { LinkedComputers } from "./runtime.ts";
-import { remoteCertificate } from "./transport.ts";
+import { PREVIEW_LINK } from "./capabilities.ts";
+import { PreviewLink } from "./preview-link.ts";
+import { claimTransport, remoteCertificate } from "./transport.ts";
 import type { PeerRow } from "./store.ts";
 import { exchangeConfigSharing, receiveConfigSharing } from "./runtime-config.ts";
 import { RESTART_PRESENCE } from "@canopy/domain/computer-presence";
@@ -55,6 +57,12 @@ export async function computersReceive(
     hostContext.options.gateway?.diagnostics.link(nodeId, "computer")?.heartbeat();
 
     return computersHeartbeat(hostContext, nodeId, connection);
+  }
+
+  if (body.case === "previewOpen" && connection.ready && connection.remote?.preview) {
+    connection.remote.preview.requested();
+
+    return;
   }
 
   if (body.case === "remoteRequest" || body.case === "remoteResponse" || body.case === "remoteCancel") {
@@ -171,6 +179,7 @@ export async function* computersAccept(
 ) {
   if (!hostContext[computersState].ready || hostContext[computersState].stopped)
     throw new ConnectError("Computer link is starting or stopping. Try again.", Code.Unavailable);
+  claimTransport(context, "primary");
   const remote = certificateIdentity(context.values.get(remoteCertificate));
   const peer = await hostContext.store.peer(remote.nodeId);
 
@@ -223,7 +232,12 @@ export async function* computersAccept(
   };
 
   const release = computersTrack(hostContext, peer.node_id, connection);
-  const abort = () => output.close();
+
+  const abort = () => {
+    connection.remote?.close();
+    output.close();
+  };
+
   context.signal.addEventListener("abort", abort, { once: true });
 
   const reader = (async () => {
@@ -240,10 +254,11 @@ export async function* computersAccept(
         if (output.closed) break;
       }
 
-      output.close();
+      abort();
     } catch (error) {
       if (!context.signal.aborted)
         console.warn("Computer link receive ended", { side: "listener", ...linkFailure(error) });
+      connection.remote?.close();
       output.close(error);
     }
   })();
@@ -304,7 +319,7 @@ async function receiveHandshake(
   hostContext[computersState].capabilities.set(nodeId, hello.capabilities);
   hostContext[computersState].names.set(nodeId, peer.display_name || hello.name);
 
-  if (protocol && !connection.remote)
+  if (protocol && !connection.remote) {
     connection.remote = new RemoteCalls({
       send: (f, grant) => connection.send(f, grant),
       write: (f, signal, grant) => connection.write(f, signal, grant),
@@ -324,11 +339,28 @@ async function receiveHandshake(
       observe: (method) => hostContext.options.gateway?.diagnostics.collector.start(registered(method, "home").id),
     });
 
+    if (hello.capabilities.includes(PREVIEW_LINK) && local.capabilities.includes(PREVIEW_LINK)) {
+      const dial = connection.route
+        ? { address: connection.route, certificate: peer.certificate, identity: hostContext.identity }
+        : undefined;
+
+      const id = body.case === "welcome" ? body.value.previewLinkId : crypto.randomUUID();
+
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new ConnectError("Invalid preview handshake", Code.InvalidArgument);
+      connection.remote.preview = new PreviewLink(id, connection.remote, connection, dial);
+    }
+  }
+
   // Queue the welcome before callers or mirror subscriptions can use this link.
   // Persisting status below can yield to a remote call while the peer still awaits its handshake.
   if (body.case === "hello") {
     connection.announced = local.addresses.join();
-    connection.send({ body: { case: "welcome", value: { hello: wireHello(local), protocol, updateNodeId } } });
+    connection.send({
+      body: {
+        case: "welcome",
+        value: { hello: wireHello(local), protocol, updateNodeId, previewLinkId: connection.remote?.preview?.id ?? "" },
+      },
+    });
 
     if (hostContext[computersState].announced !== "connected")
       connection.send({

@@ -2,6 +2,7 @@
 
 Status (2026-12-20, kod źródłowy). [Prywatny czat](#panel-rozmowy) pokazuje
 aplikację, z której korzysta agent, w prawym panelu lub pływającym oknie na telefonie.
+Obraz ma ten sam oddzielny kanał co podgląd wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
@@ -2189,6 +2190,11 @@ działania przez gateway pojawia się [podgląd aplikacji](automation-tools.md#a
   i zmieniać jej rozmiar uchwytem w lewym dolnym rogu.
 - W aplikacji na iOS i Androida można przesuwać okno jednym palcem
   i zmieniać rozmiar dwoma palcami lub przyciskiem w nagłówku.
+
+Miniatura odbiera do 15 klatek/s w webie i Desktopie oraz do 10 klatek/s
+na telefonie. Po powiększeniu obrazu na każdej z tych platform limit rośnie
+do 60 klatek/s bez ponownego łączenia. Dla tej samej sesji i celu worker współdzieli przechwytywanie
+z innymi widzami. Każdy widz potwierdza odbiór osobno. [Transport obrazu](protocol.md#interaktywny-podgląd-wątku)
 
 Możesz przełączyć podgląd na inne trwające zadanie. Zwijanie wstrzymuje
 przesyłanie obrazu. Agent nadal pracuje. Zakończenie zadania zamyka jego

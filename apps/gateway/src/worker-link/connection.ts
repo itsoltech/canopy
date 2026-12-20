@@ -19,7 +19,6 @@ import {
   type WorkerMessage,
   type NetworkRouteStatus,
   type ThreadFilesUpdate,
-  type AgentPreviewEvent,
   type CodexVoiceEvent,
 } from "@canopy/contracts";
 import type { AsyncChannel } from "@canopy/transport";
@@ -36,6 +35,7 @@ import type { RpcObservation } from "../diagnostics/collector.ts";
 import { LogPullClient } from "../diagnostics/log-pull.ts";
 import { TraceWorkerClient } from "../diagnostics/trace-worker.ts";
 import { harnessCommandProblem } from "./harness-commands.ts";
+import { PreviewWatches } from "./preview-watches.ts";
 import { WorkerConfigurationCompatibility } from "./configuration-compatibility.ts";
 
 const MAX_BATCH_EVENTS = 32;
@@ -73,7 +73,7 @@ export class WorkerConnection {
   readonly threadLifecycle = new Map<string, boolean>();
   readonly fileWatches = new Map<string, (update?: ThreadFilesUpdate) => void>();
   readonly voiceWatches = new Map<string, (event?: CodexVoiceEvent) => void>();
-  readonly previewWatches = new Map<string, (event?: AgentPreviewEvent) => void>();
+  readonly previewWatches: PreviewWatches;
   registrationEpoch: bigint | undefined;
   projectSecretLeasesReady = false;
   threadLifecycleRevision = 0;
@@ -113,6 +113,7 @@ export class WorkerConnection {
   ) {
     this.workerId = workerId;
     this.hello = hello;
+    this.previewWatches = new PreviewWatches(hello.capabilities);
     this.#configuration = new WorkerConfigurationCompatibility(hello.capabilities);
     this.networkRouteStatus = hello.networkRouteStatus;
     this.memoryPressure = hello.memoryPressure ?? false;
@@ -154,6 +155,8 @@ export class WorkerConnection {
   }
 
   send(payload: GatewayPayloadInit): void {
+    if (payload.case === "agentPreview" && this.previewWatches.route(payload.value)) return;
+
     if (payload.case === "eventAck" && payload.value.threadId)
       this.finishedIngest(payload.value.threadId, BigInt(payload.value.ackSeq ?? 0));
 
@@ -413,11 +416,7 @@ export class WorkerConnection {
       return;
     }
 
-    if (message.payload.case === "agentPreview") {
-      this.previewWatches.get(message.payload.value.previewId)?.(message.payload.value);
-
-      return;
-    }
+    if (message.payload.case === "agentPreview") return this.previewWatches.inline(message.payload.value);
 
     if (message.payload.case === "threadFilesUpdate") {
       this.fileWatches.get(message.payload.value.subscriptionId)?.(message.payload.value);
@@ -503,8 +502,7 @@ export class WorkerConnection {
     for (const close of this.fileWatches.values()) close();
     this.fileWatches.clear();
 
-    for (const close of this.previewWatches.values()) close();
-    this.previewWatches.clear();
+    this.previewWatches.close();
 
     for (const close of this.voiceWatches.values()) close();
     this.voiceWatches.clear();

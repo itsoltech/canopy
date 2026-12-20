@@ -50,7 +50,7 @@
     offline?: string;
   } = $props();
 
-  const session = new PreviewSession();
+  const session = new PreviewSession(undefined, () => untrack(() => enlarged));
   let root = $state<HTMLElement>();
   let foreground = $state(false);
   let visible = $state<boolean>();
@@ -177,7 +177,7 @@
 
     const stop = untrack(() =>
       session.connect(threadId, previewScope(tool, target), {
-        maxFps: followAgent ? 12 : 4,
+        maxFps: onexpand ? 15 : 0,
         followAgent,
         ...devicePreviewRequest(tool, false, target),
       }),

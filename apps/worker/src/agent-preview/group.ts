@@ -3,6 +3,7 @@ import type { AgentTools } from "../agent-tools/index.ts";
 import { browserPreview, PrivateReturnBlocked } from "./browser.ts";
 import { screenshotPreview } from "./screenshots.ts";
 import { followDesktopPreview } from "./desktop-follow-preview.ts";
+import { CapturePacing, type Capture } from "./capture-pacing.ts";
 import { FrameDemand } from "./frame-demand.ts";
 import { PreviewRuntime } from "./runtime.ts";
 import { PreviewInputQueue } from "./input-queue.ts";
@@ -31,6 +32,7 @@ function cancellable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 export class PreviewGroup {
   readonly watches = new Map<string, PreviewWatch>();
   readonly demand = new FrameDemand();
+  readonly pacing = new CapturePacing();
   readonly #input: PreviewInputQueue;
   readonly #browser;
   #returning = false;
@@ -49,6 +51,7 @@ export class PreviewGroup {
     tools: AgentTools,
     scope: RunAgentTool,
     fail: (detail: string) => void,
+    activeGroups: (source: Capture["source"]) => number,
     defaults?: AgentToolSessionDefaults,
     followAgent = false,
     leasedDevice = false,
@@ -70,7 +73,7 @@ export class PreviewGroup {
       );
     }
 
-    this.#ready = this.#open(tools, scope, fail, defaults, leasedDevice);
+    this.#ready = this.#open(tools, scope, fail, activeGroups, defaults, leasedDevice);
     void this.#ready.catch((error) => {
       if (!this.#abort.signal.aborted) fail(error instanceof Error ? error.message : "Preview could not start");
     });
@@ -101,6 +104,7 @@ export class PreviewGroup {
     tools: AgentTools,
     scope: RunAgentTool,
     fail: (detail: string) => void,
+    activeGroups: (source: Capture["source"]) => number,
     defaults: AgentToolSessionDefaults | undefined,
     leasedDevice: boolean,
   ): Promise<PreviewBackend> {
@@ -153,14 +157,15 @@ export class PreviewGroup {
             state: bounded.state === "connecting" ? "connecting" : "ready",
           };
 
+        if (bounded.state === "frame") this.pacing.observe(bounded);
+
         for (const watch of this.watches.values()) watch.offer(bounded, this.#currentCursor, stillCurrent);
 
         if (bounded.state === "error") fail(bounded.detail ?? "Preview backend failed");
       },
-      active: () => [...this.watches.values()].some((watch) => watch.capacity),
-      waitForCapacity: (sourceSignal: AbortSignal, captureMs = 0) =>
+      waitForCapacity: (sourceSignal: AbortSignal, previous?: Capture, refreshAt = Infinity) =>
         this.demand.wait(sourceSignal, () =>
-          Math.max(0, Math.min(...Array.from(this.watches.values(), (watch) => watch.nextFrameIn)) - captureMs),
+          Math.max(0, Math.min(refreshAt - Date.now(), this.pacing.waitMs(this.watches, activeGroups, previous))),
         ),
     };
 
@@ -185,9 +190,12 @@ export class PreviewGroup {
     if ((handoff || returning) && !handoff?.acquired) throw new Error("Wait for browser control before sending input.");
     this.#returning = returning;
     this.#input.enqueue(owner, inputs);
+
+    if (this.pacing.resume()) this.demand.changed();
   }
 
   add(watch: PreviewWatch): void {
+    this.pacing.resume();
     this.watches.set(watch.id, watch);
     this.#input.add(watch.id);
     watch.offer(this.#metadata);
