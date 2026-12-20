@@ -9,27 +9,65 @@ import { Button, IconButton, Notice } from "../../ui/components";
 import { SkeletonScope } from "../../ui/Skeleton";
 import { useColors, useTypography } from "../../ui/theme";
 import { useDateTime } from "./display";
-import { MemoryHabitReview, MemoryHabitRow } from "./MemoryHabitReview";
+import { MemoryHabitReview, type SuggestionDecision } from "./MemoryHabitReview";
 import { MemoryReflectionSheet } from "./MemoryReflectionSheet";
+import { MemorySuggestions } from "./MemorySuggestions";
+import type { SettingsApi } from "./resource";
 import { SettingsGroup, SettingsRow } from "./SettingsGroup";
 import { SettingsSkeletonRows } from "./SettingsSkeleton";
-import { MEMORY_HABITS, type useMemoryHabits } from "./memory-habits";
+import { MEMORY_HABITS, usesNote, type MemorySuggestion, type useMemoryHabits } from "./memory-habits";
 
 const defaultSettings = create(ui.MemoryReflectionSettingsSchema, { intervalMinutes: 1440 });
 
-type HabitsSheet = { kind: "settings" } | { kind: "suggestion"; suggestion: ui.MemoryHabitSuggestion };
+type HabitsSheet = { kind: "settings" } | MemorySuggestion;
+
+function resolveSuggestion(api: SettingsApi, target: MemorySuggestion, decision: SuggestionDecision) {
+  const approve = decision.kind !== "reject";
+  const body = decision.kind === "edit" ? decision.body : "";
+
+  if (target.kind === "note") {
+    return api.resolveMemoryNoteSuggestion({
+      suggestionId: target.suggestion.id,
+      expectedNoteRevision: target.suggestion.note.revision,
+      approve,
+      body,
+      confirmDelete: decision.kind === "delete",
+    });
+  }
+
+  return api.resolveMemoryHabit({
+    habitId: target.suggestion.id,
+    expectedRevision: target.suggestion.revision,
+    expectedNoteRevision: target.suggestion.noteRevision,
+    approve,
+    rule: body,
+  });
+}
+
+function isCurrent(snapshot: ui.MemoryHabitsSnapshot, target: MemorySuggestion) {
+  if (target.kind === "note") {
+    return snapshot.noteSuggestions.some(
+      ({ id, note }) => id === target.suggestion.id && note?.revision === target.suggestion.note.revision,
+    );
+  }
+
+  return snapshot.suggestions.some(
+    ({ id, revision, noteRevision }) =>
+      id === target.suggestion.id &&
+      revision === target.suggestion.revision &&
+      noteRevision === target.suggestion.noteRevision,
+  );
+}
 
 export function MemoryHabits({
   resource,
-  onApproved,
+  onNotesChanged,
 }: {
   resource: ReturnType<typeof useMemoryHabits>;
-  onApproved: () => void;
+  onNotesChanged: () => void;
 }) {
   const { client, queries } = useSession();
   const focused = useIsFocused();
-  const c = useColors();
-  const type = useTypography();
   const [sheet, setSheet] = useState<HabitsSheet>();
 
   const snapshot = resource.data;
@@ -43,30 +81,43 @@ export function MemoryHabits({
   async function save(draft: ui.MemoryReflectionSettings) {
     if (!client || !snapshot) return;
     const saved = await client.api.updateMemoryReflection({ settings: draft });
-    queries.set<ui.MemoryHabitsSnapshot | null>(MEMORY_HABITS, (current) => ({
-      ...(current ?? snapshot),
-      settings: saved,
-    }));
-    void reload();
-  }
-
-  async function resolve(suggestion: ui.MemoryHabitSuggestion, approve: boolean, rule: string) {
-    if (!client || !snapshot) return;
-    await client.api.resolveMemoryHabit({
-      habitId: suggestion.id,
-      expectedRevision: suggestion.revision,
-      expectedNoteRevision: suggestion.noteRevision,
-      approve,
-      rule: approve ? rule : "",
-    });
     queries.set<ui.MemoryHabitsSnapshot | null>(MEMORY_HABITS, (current) => {
       const latest = current ?? snapshot;
 
-      return { ...latest, suggestions: latest.suggestions.filter(({ id }) => id !== suggestion.id) };
+      if ((latest.settings?.revision ?? 0) > saved.revision) return latest;
+
+      // Drop quoted messages immediately, even if the follow-up read fails.
+      const noteSuggestions =
+        saved.reviewThreadHistory === false
+          ? latest.noteSuggestions.filter((item) => !item.threadEvidence)
+          : latest.noteSuggestions;
+
+      return { ...latest, settings: saved, noteSuggestions };
+    });
+    void reload();
+  }
+
+  async function resolve(target: MemorySuggestion, decision: SuggestionDecision) {
+    if (!client || !snapshot) return;
+    await resolveSuggestion(client.api, target, decision);
+    queries.set<ui.MemoryHabitsSnapshot | null>(MEMORY_HABITS, (current) => {
+      const latest = current ?? snapshot;
+
+      if (target.kind === "habit") {
+        return { ...latest, suggestions: latest.suggestions.filter(({ id }) => id !== target.suggestion.id) };
+      }
+
+      // Editing or deleting a note also invalidates proposals that used it as evidence.
+      const noteSuggestions = latest.noteSuggestions.filter(
+        (item) =>
+          item.id !== target.suggestion.id && (decision.kind === "reject" || !usesNote(item, target.suggestion.note)),
+      );
+
+      return { ...latest, noteSuggestions };
     });
     void reload();
 
-    if (approve) onApproved();
+    if (decision.kind !== "reject") onNotesChanged();
   }
 
   return (
@@ -87,14 +138,18 @@ export function MemoryHabits({
         >
           {snapshot ? (
             <SettingsRow
-              title="Learn from repeated requests"
-              description="Canopy suggests habits based on messages in selected projects."
+              title={snapshot.noteReview ? "Scheduled checks" : "Learn from repeated requests"}
+              description={
+                snapshot.noteReview
+                  ? "Canopy suggests habits and flags conflicting, repetitive or outdated notes."
+                  : "Canopy suggests habits based on messages in selected projects."
+              }
               control={<Button title="Configure habits" multiline onPress={() => setSheet({ kind: "settings" })} />}
             />
           ) : initialLoading ? (
             <SettingsSkeletonRows rows={1} controls />
           ) : null}
-          {snapshot && <ReflectionStatus settings={settings} usage={snapshot.usage} />}
+          {snapshot && <ReflectionStatus settings={settings} usage={snapshot.usage} review={snapshot.noteReview} />}
           {resource.error && (
             <View style={{ gap: 8 }}>
               <Notice error>Could not load habits. Check the connection.</Notice>
@@ -103,21 +158,7 @@ export function MemoryHabits({
           )}
         </SettingsGroup>
       </SkeletonScope>
-      {snapshot && (
-        <SettingsGroup title="Suggestions">
-          {snapshot.suggestions.length ? (
-            snapshot.suggestions.map((item) => (
-              <MemoryHabitRow
-                key={item.id}
-                suggestion={item}
-                onPress={() => setSheet({ kind: "suggestion", suggestion: item })}
-              />
-            ))
-          ) : (
-            <Text style={[type.chrome, { color: c.muted }]}>No suggestions to review</Text>
-          )}
-        </SettingsGroup>
-      )}
+      {snapshot && <MemorySuggestions snapshot={snapshot} onOpen={setSheet} />}
       {snapshot && sheet?.kind === "settings" && (
         <MemoryReflectionSheet
           settings={settings}
@@ -127,13 +168,17 @@ export function MemoryHabits({
           onClose={close}
         />
       )}
-      {sheet?.kind === "suggestion" && (
+      {snapshot && sheet && sheet.kind !== "settings" && (sheet.kind === "habit" || snapshot.noteReview) && (
         <MemoryHabitReview
-          key={sheet.suggestion.id}
+          key={`${sheet.kind}:${sheet.suggestion.id}`}
           visible={focused}
-          suggestion={sheet.suggestion}
-          onResolve={(approve, rule) => resolve(sheet.suggestion, approve, rule)}
-          onReload={reload}
+          target={sheet}
+          outdated={!isCurrent(snapshot, sheet)}
+          onResolve={(decision) => resolve(sheet, decision)}
+          onConflict={() => {
+            void reload();
+            onNotesChanged();
+          }}
           onClose={close}
         />
       )}
@@ -155,9 +200,11 @@ const checkStates = new Map([
 function ReflectionStatus({
   settings,
   usage,
+  review,
 }: {
   settings: ui.MemoryReflectionSettings;
   usage?: ui.MemoryReflectionUsage;
+  review?: ui.MemoryNoteReview;
 }) {
   const date = useDateTime();
   const c = useColors();
@@ -172,14 +219,70 @@ function ReflectionStatus({
       <Text style={[type.meta, { color: c.muted }]}>
         {settings.enabled
           ? settings.nextRunAt
-            ? `Next check ${date(settings.nextRunAt.seconds)}`
+            ? `Next habit check ${date(settings.nextRunAt.seconds)}`
             : "Habit checks on"
           : "Habit checks off"}
       </Text>
-      {!!lastCheck && <Text style={[type.meta, { color: c.muted }]}>Last check {lastCheck}</Text>}
+      {!!lastCheck && <Text style={[type.meta, { color: c.muted }]}>Last habit check {lastCheck}</Text>}
+      {review && <NoteReviewStatus review={review} enabled={settings.reviewNotes ?? false} />}
       <Text style={[type.meta, { color: c.muted }]}>
         Last 30 days · {usage ? formatUsage(usage) : "Usage unavailable"}
       </Text>
+    </View>
+  );
+}
+
+function reviewState(review: ui.MemoryNoteReview, enabled: boolean) {
+  if (!enabled) return "Note reviews off";
+
+  switch (review.state) {
+    case "running":
+      return "Reviewing notes…";
+    case "unavailable":
+      return "Note review paused. Connect a worker that supports the selected model or choose another model.";
+    case "completed":
+      return "Note review finished";
+    case "empty":
+      return "No memory notes to review";
+    case "":
+      return "Waiting to review notes";
+    default:
+      return "Note reviews on";
+  }
+}
+
+function NoteReviewStatus({ review, enabled }: { review: ui.MemoryNoteReview; enabled: boolean }) {
+  const c = useColors();
+  const type = useTypography();
+  const date = useDateTime();
+  const style = [type.meta, { color: c.muted }];
+  const { checked, total, skipped, failed, lastRunAt, nextRunAt } = review;
+
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={style}>{reviewState(review, enabled)}</Text>
+      {total > 0 && (
+        <Text style={[style, { fontVariant: ["tabular-nums"] }]}>
+          Model reviewed {checked.toLocaleString()} of {total.toLocaleString()} · Skipped {skipped.toLocaleString()} ·
+          Failed {failed.toLocaleString()}
+        </Text>
+      )}
+      {skipped > 0 && (
+        <Text style={style}>
+          Canopy can skip sensitive notes, notes that change during review and notes from disabled modules.
+        </Text>
+      )}
+      {failed > 0 && enabled && (
+        <Text style={style}>Failures include invalid model responses. Canopy tries again at the next review.</Text>
+      )}
+      {lastRunAt && <Text style={style}>Last note review started {date(lastRunAt.seconds)}</Text>}
+      {enabled && nextRunAt && (
+        <Text style={style}>
+          {review.state === "unavailable"
+            ? `Next attempt ${date(nextRunAt.seconds)}`
+            : `Next note review ${date(nextRunAt.seconds)}`}
+        </Text>
+      )}
     </View>
   );
 }

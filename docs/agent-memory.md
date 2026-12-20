@@ -1,5 +1,11 @@
 # Pamięć agentów i botów
 
+Status (2026-12-20, kod źródłowy). W webie, Desktopie i aplikacji mobilnej
+Habits obsługuje [przegląd wszystkich notatek](#przegląd-wszystkich-notatek)
+na gatewayu z SQLite. Właściciel osobno włącza analizę notatek i korzystanie
+z [historii wątków](#historia-wątków-i-subagentów). Decyduje o każdej zmianie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-06, kod źródłowy). Prywatna rutyna, wyzwalacz, pobudka i kontynuacja pracy właściciela mogą odczytywać i zapisywać notatki w zakresie **Bot** po potwierdzeniu pochodzenia tury. [Trwałe notatki bota](bots.md#trwałe-notatki-bota)
 
 Status (2026-12-01). Wspólna rozmowa bota obejmuje wiadomości z Canopy,
@@ -22,7 +28,7 @@ Okresową analizę wiadomości opisuje [Refleksja](#refleksja).
 
 ## Zakres
 
-Gateway przechowuje pojedyncze notatki w PostgreSQL. Identyfikatory zakresu
+Gateway przechowuje pojedyncze notatki w SQLite. Identyfikatory zakresu
 wyprowadza z aktywnej tury i danych właściciela.
 
 | Zakres | Dostęp |
@@ -96,7 +102,7 @@ własny cykl zapisu i odczytu.
 
 ## Trwałość i indeks
 
-PostgreSQL przechowuje notatki, rewizje dostępnych zakresów i potwierdzenia
+SQLite przechowuje notatki, rewizje dostępnych zakresów i potwierdzenia
 mutacji narzędzia. Ponowienie wywołania nie tworzy drugiego wpisu. Trwałe
 usunięcie usuwa treść wpisu. Klucz już wykonanej operacji pozwala rozpoznać
 późniejsze ponowienie także po usunięciu wpisu.
@@ -132,6 +138,86 @@ prostego języka inspirowanego ASD-STE100. Przykład:
 
 > After UI changes, capture a screenshot. Show it with `show_images`.
 
+### Przegląd wszystkich notatek
+
+W **Settings → Memory → Habits** włącz **Review all memory notes**, wybierz
+model i częstotliwość, a następnie zapisz ustawienia. Przegląd jest domyślnie
+wyłączony, również po aktualizacji z włączonym uczeniem nawyków. Wybór
+projektów dotyczy tylko nauki nawyków. Oba zadania korzystają z tego
+samego modelu, poziomu rozumowania i interwału. Możesz włączyć sam przegląd
+notatek bez wybierania projektów.
+
+Gateway przechodzi przez wszystkie notatki właściciela z tego komputera.
+Każda partia obejmuje jeden dokładny zakres (projekt, projekt na workerze,
+bot albo rozmowa bota z uwzględnieniem epoki kontekstu). Gateway dobiera
+powiązane notatki z tego samego zakresu przez lokalny indeks. Dzięki temu model
+może porównać wpisy z różnych partii. Do wybranego modelu trafiają tytuły,
+treści, aliasy, daty aktualizacji i tymczasowe oznaczenia wpisów. Gateway
+pomija wyłączone moduły, wpisy z rozpoznanymi sekretami i dane, których nie
+mieści w całości w poleceniu. Izolowany model nie czyta plików projektu
+ani źródeł zewnętrznych. Liczba przejrzanych notatek informuje
+o zakresie analizy. Nie oznacza potwierdzenia wszystkich faktów.
+
+W **Suggestions** można sprawdzić uzasadnienie, treść bieżącą, proponowaną
+i ewentualny wpis źródłowy. Model może zaproponować skrócenie lub doprecyzowanie
+treści. Aktualizacja faktu wymaga wskazania nowszej notatki lub cytatu
+z powiązanego wątku przy włączonej analizie historii. Propozycja
+usunięcia wymaga wskazania drugiego wpisu z tą samą informacją lub minionego
+terminu w formacie `RRRR-MM-DD` zapisanego w notatce. Sam wiek wpisu nie
+wystarcza. Przed zatwierdzeniem możesz poprawić proponowaną treść. Zapis
+zachowuje zakres, tytuł, aliasy i przypięcie. Trwałe usunięcie wymaga osobnego
+potwierdzenia. Odrzucenie pozostawia notatkę bez zmian i wycisza taką samą
+akcję na podstawie tych samych wpisów do czasu zmiany ich rewizji.
+
+Pierwszy przebieg zwykle zaczyna się w ciągu 30 sekund od zapisania ustawień.
+Co około 30 sekund gateway rezerwuje kolejną partię do sześciu notatek.
+Pełny przegląd może wymagać wielu płatnych wywołań modelu. Liczniki za
+ostatnie 30 dni obejmują obie analizy. Przy niedostępnym workerze gateway
+odkłada próbę o 15 minut. Po restarcie wznawia przebieg z zapisanego miejsca.
+Po utracie odpowiedzi nie wysyła ponownie tej samej partii w danym przebiegu.
+Następny pełny przegląd zaczyna się po wybranym interwale od zakończenia
+poprzedniego. Obejmuje także nowe, zmienione i wcześniej pominięte wpisy.
+
+Przed wysłaniem i zapisem wyniku gateway sprawdza właściciela, ustawienia,
+zakres, rewizje i dzierżawę. Zmiana notatki lub cytowanego źródła unieważnia
+oczekującą sugestię. Gdy kolejny przegląd wskaże nowsze źródło, nowa propozycja
+zastępuje poprzednią. Zatwierdzenie ponownie sprawdza obie wersje w tej samej
+transakcji co zmiana pamięci. Wyłączenie przeglądu zatrzymuje dalszą analizę.
+Wcześniejsze sugestie oparte wyłącznie na notatkach pozostają do decyzji właściciela.
+
+#### Historia wątków i subagentów
+
+Po włączeniu przeglądu można zaznaczyć **Use related thread history**.
+Ta zgoda jest domyślnie wyłączona. Dotyczy wszystkich projektów na tym gatewayu.
+Wyłączenie tej opcji lub całego przeglądu usuwa oczekujące propozycje oparte na historii.
+
+Gateway odszukuje turę, w której agent zapisał notatkę projektu lub workera.
+Sprawdza również bezpośrednio powiązane delegacje do subagentów, a dla wpisu
+subagenta także turę rodzica, który go uruchomił. Uwzględnia też powrót
+wyniku delegacji do rodzica w kolejnej turze. Dla każdej takiej tury
+uwzględnia do pięciu ostatnich późniejszych zakończonych tur tego wątku.
+[Archiwizacja](threads.md#filtr-menu-i-archiwum) zachowuje oś czasu.
+Nie trzeba przywracać wątku. Gateway pomija wątki usunięte, importowane,
+przeniesione na inny komputer, o ograniczonej grupie odbiorców i cofnięte tury.
+Przed użyciem delegacji sprawdza dostęp do obu powiązanych tur, zgodność
+projektu i właściciela, a dla notatek workera także zgodność workera.
+Wpisy bez dostępnego źródła, notatki botów i ich rozmów nadal podlegają
+porównaniu z innymi notatkami w swoim zakresie.
+
+Do modelu trafiają wybrane fragmenty wiadomości właściciela, w tym dostarczonych
+dopowiedzeń, oraz końcowych odpowiedzi agentów i subagentów. Gateway pomija
+wyniki narzędzi, załączniki, wewnętrzne rozumowanie i wiadomości, w których
+wykryje sekrety. Wybiera do ośmiu fragmentów na notatkę w ramach limitu partii.
+Model może wskazać nowszą informację lub poprawić pierwszą wersję wpisu
+na podstawie jego pierwotnej tury lub powiązanej delegacji. Sama wiadomość
+nie wystarcza do usunięcia notatki.
+
+Sugestia zawiera dosłowny cytat, autora, datę i tytuł wątku. **Open message**
+otwiera wiadomość na osi czasu. Gateway sprawdza, czy cytat jest częścią
+przekazanego fragmentu przypisanego do tej notatki. Przy rozpatrywaniu sugestii
+ponownie sprawdza dostęp do wiadomości i zgodność jej treści. Trafność interpretacji
+cytatu ocenia właściciel.
+
 ### Ustawienia i źródła
 
 - Refleksja jest domyślnie wyłączona. Właściciel wybiera projekty, których
@@ -159,7 +245,7 @@ prostego języka inspirowanego ASD-STE100. Przykład:
 
 ### Przebieg i dowody
 
-Gateway rezerwuje partię wiadomości jednego projektu w PostgreSQL. Partia
+Gateway rezerwuje partię wiadomości jednego projektu w SQLite. Partia
 mieści do 8 KiB wraz z poleceniem. Przy braku kwalifikujących się wiadomości
 gateway pomija wywołanie modelu. Inferencję wykonuje izolowany
 [GenerateText](thread-titles.md#izolacja-sdk). Gateway wybiera połączony worker
@@ -185,7 +271,7 @@ Właściciel widzi przykłady z nadal dostępnych rozmów. Rozstrzygnięcie
 sprawdza rewizje.
 Licznik w nawigacji obejmuje sugestie dostępne do przeglądu. Gdy w trakcie pracy
 pojawi się nowa, powiadomienie w aplikacji prowadzi do Settings → Memory akcją
-`Review habits`. W web/desktop otwiera zakładkę Habits. Po ponownym połączeniu licznik odzwierciedla aktualny stan.
+`Review suggestions`. W web/desktop otwiera zakładkę Habits. Po ponownym połączeniu licznik odzwierciedla aktualny stan.
 [Powiadomienia](notifications.md#sugestie-habits)
 
 Ponowna analiza dowodów nie odtwarza odrzuconej lub usuniętej reguły.

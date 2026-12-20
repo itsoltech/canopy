@@ -48,7 +48,7 @@
 
     if (missingSelection) return "This model is unavailable. Choose another model.";
 
-    if (draft.enabled && !provider) return "Choose a model to turn on habit checks.";
+    if ((draft.enabled || draft.reviewNotes) && !provider) return "Choose a model before saving.";
 
     if (!effortValid) return "This reasoning effort is unavailable. Reset it to Auto.";
 
@@ -73,7 +73,7 @@
   }
 </script>
 
-<SettingsRow title="Habit check model" {description}>
+<SettingsRow title="Model" {description}>
   <div class="min-w-0 pt-3">
     <SettingsModelControls
       {options}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Provider, ui } from "@canopy/contracts";
 import type { ReflectionModelChoice } from "@canopy/domain/reflection-models";
 import { ModelPickerSheet, EffortPickerSheet } from "../models/ModelPicker";
@@ -37,12 +37,14 @@ function pickerSections(choices: ReflectionModelChoice[]) {
 }
 
 export function MemoryReflectionModelFields({
+  children,
   choices,
   selected,
   draft,
   busy,
   onChange,
 }: {
+  children: ReactNode;
   choices: ReflectionModelChoice[];
   selected: ReflectionModelChoice | undefined;
   draft: ui.MemoryReflectionSettings;
@@ -65,6 +67,7 @@ export function MemoryReflectionModelFields({
 
   return (
     <SettingsGroup>
+      {children}
       <SettingSelectRow
         title="Model"
         description={hint}

@@ -9,6 +9,7 @@ import { queryFamily, queryRpc } from "../diagnostics/query-context.ts";
 import { Invalid, NotFound } from "../store/errors.ts";
 import { SettingsConflict } from "../store/settings.ts";
 import { uuid } from "./model.ts";
+import { noteReviewChanges } from "./note-review-ui.ts";
 import { saveNote } from "./mutations.ts";
 
 const SUGGESTION_LIMIT = 50;
@@ -38,9 +39,16 @@ interface SuggestionRow {
   noteRevision: number;
 }
 
-/** The owner's open habit review suggestions, read for the overview feed. */
-export const habitReviewSuggestions = (owner: string) =>
-  SqlClient.SqlClient.use((sql) => suggestionsFor(sql, owner)).pipe(queryFamily("overview.feeds"), queryRpc);
+/** The overview feed compares progress and open suggestions without retaining note or habit text. */
+export const memoryReviewFingerprint = (owner: string) =>
+  SqlClient.SqlClient.use((sql) =>
+    Effect.gen(function* () {
+      const habits = yield* suggestionsFor(sql, owner);
+      const notes = yield* noteReviewChanges(sql, owner);
+
+      return JSON.stringify({ habits: habits.map(({ id, revision }) => `${id}:${revision}`).sort(), notes });
+    }),
+  ).pipe(queryFamily("overview.feeds"), queryRpc);
 
 export function suggestionsFor(sql: SqlClient.SqlClient, owner: string) {
   const entries = isSqlite(sql)
