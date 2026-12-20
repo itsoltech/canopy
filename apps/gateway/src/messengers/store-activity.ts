@@ -118,22 +118,29 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
   });
 }
 
+/** The receipt and the owner timeline must agree on the call and its destination.
+ * The turn's own route can be for a different messenger entirely. */
+export function confirmedDirectPosts(sql: SqlClient.SqlClient) {
+  return sql`SELECT x.id AS call_id,t.id AS turn_id,t.bot_id,b.owner_user_id AS owner,
+      a.id AS account_id,a.name AS account,a.provider,
+      x.arguments->>'channel' AS channel,coalesce(x.arguments->>'reply_to','') AS thread,
+      EXISTS(SELECT 1 FROM bot_channel_routes r CROSS JOIN bot_channel_conversations c
+        WHERE c.route_id=r.id AND r.owner_user_id=b.owner_user_id AND r.bot_id=t.bot_id AND r.account_id=a.id
+          AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
+      coalesce(x.arguments->>'message','') AS body,coalesce(x.arguments->'attachment_ids','[]') AS files
+    FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
+    JOIN messenger_accounts a ON ${isSqlite(sql) ? sql`a.id` : sql`CAST(a.id AS TEXT)`}=lower(x.arguments->>'account_id')
+      AND a.owner_user_id=b.owner_user_id
+    WHERE x.status='completed' AND x.tool->>'source'='platform' AND x.tool->>'name'='post_' || a.provider || '_message'
+      AND ${confirmedPost(sql, sql`x.result`)}`;
+}
+
 /** Read the persisted, gateway-catalogued call. Connector results and unconfirmed writes cannot mint a post. */
 export function recordDirectPost(sql: SqlClient.SqlClient, turnId: string, callId: string) {
   return Effect.gen(function* () {
     const [post] = yield* sql<
       Source & { body: string; owner: string; files: string[] | string }
-    >`SELECT t.bot_id,a.provider,a.name AS account,
-      x.arguments->>'channel' AS channel,coalesce(x.arguments->>'reply_to','') AS thread,
-      EXISTS(SELECT 1 FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id
-        WHERE r.bot_id=t.bot_id AND r.account_id=a.id AND c.channel_id=x.arguments->>'channel' AND c.direct) AS direct,
-      coalesce(x.arguments->>'message','') AS body, b.owner_user_id AS owner,
-      coalesce(x.arguments->'attachment_ids','[]') AS files
-      FROM bot_tool_calls x JOIN bot_turns t ON t.id=x.turn_id JOIN bots b ON b.id=t.bot_id
-      JOIN messenger_accounts a ON CAST(a.id AS TEXT)=lower(x.arguments->>'account_id') AND a.owner_user_id=b.owner_user_id
-      WHERE x.id=${callId} AND x.turn_id=${turnId} AND x.status='completed'
-        AND x.tool->>'source'='platform' AND x.tool->>'name'='post_' || a.provider || '_message'
-        AND ${confirmedPost(sql, sql`x.result`)}`;
+    >`SELECT * FROM (${confirmedDirectPosts(sql)}) p WHERE p.call_id=${callId} AND p.turn_id=${turnId}`;
 
     if (!post) return;
 

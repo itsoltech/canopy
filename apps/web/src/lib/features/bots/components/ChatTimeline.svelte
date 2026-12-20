@@ -4,20 +4,27 @@
   import { untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import FeedFold from "#lib/shared/ui/FeedFold.svelte";
-  import { ChatEventGroups, containsChatMessage, visibleChatRows, type BotTimelineRow } from "@canopy/domain/bot-chat";
+  import {
+    answeredQuestions,
+    attachmentLabels,
+    ChatEventGroups,
+    containsChatMessage,
+    visibleChatRows,
+    type BotTimelineRow,
+  } from "@canopy/domain/bot-chat";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
   import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import {
+    timeLabel,
     estimateChatRow,
     layoutChat,
     repeatsTime,
     replacesChatTail,
     type ExchangeSegment,
   } from "../chat-timeline.ts";
-  import { answeredQuestions } from "../answered-questions.ts";
-  import { attachmentLabels } from "../attachment-labels.ts";
+  import { formatLocalDateTime } from "#lib/shared/format.ts";
   import AnswerBubble from "./AnswerBubble.svelte";
   import type { BotAction } from "../actions.ts";
   import type { ChatHistory } from "../chat-history.ts";
@@ -122,7 +129,7 @@
   const openGroups = new SvelteSet<string>();
 
   const layout = $derived(layoutChat({ entries, participants, me: me.id, kind: conversation.kind, firstUnreadId }));
-  const fileLabels = $derived(attachmentLabels(layout));
+  const fileLabels = $derived(attachmentLabels(layout, timeLabel, formatLocalDateTime));
 
   const answers = $derived(
     answeredQuestions(layout, conversation.kind === "direct" ? conversation.bots[0]?.id : undefined),
@@ -133,7 +140,10 @@
   const rows = $derived(loading ? [] : visibleChatRows(grouped, openGroups));
 
   const rowKey = (row: BotTimelineRow) => row.id;
-  const group = (row: BotTimelineRow) => row.kind;
+
+  const group = (row: BotTimelineRow) =>
+    row.kind === "message" && row.message.publication && !row.first ? "publication" : row.kind;
+
   const nameOf = (id: string) => participants.get(id)?.name;
 
   let feed: ReturnType<typeof VirtualFeed<BotTimelineRow>> | undefined;
@@ -359,7 +369,7 @@
     {:else if row.kind === "message"}
       {@const reactions =
         conversation.kind === "direct" && !conversation.archived && !row.mine ? row.message.reactions : undefined}
-      <div class={row.first ? "pt-3" : "pt-1"}>
+      <div class={row.message.publication ? (row.first && index > 0 ? "pt-6" : "") : row.first ? "pt-3" : "pt-1"}>
         {#if findings().some((finding) => finding.correctionEntryId === row.message.id)}
           <p class="mb-1 text-sm font-medium text-muted">Correction</p>
         {/if}

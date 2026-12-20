@@ -1,4 +1,5 @@
-import { createContext, useContext } from "react";
+import { useContext } from "react";
+import { BubbleMentionColor } from "./bubble-color";
 import { Linking, Text, type TextStyle } from "react-native";
 import { router } from "expo-router";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
@@ -25,9 +26,6 @@ function issueLabel(mention: Mention) {
 }
 
 export type BadgeTone = "uploading" | "failed" | undefined;
-
-/** Foreground of an inverted message bubble, shared by plain text and markdown mentions. */
-export const BubbleMentionColor = createContext<string | undefined>(undefined);
 
 /**
  * A message's text with each mention drawn as a badge in place ("[photo.png]" on a tinted ground). Children of a

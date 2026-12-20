@@ -12,6 +12,7 @@ import { confirm } from "../../ui/Confirm";
 import { Icon } from "../../ui/Icon";
 import { RequestHeader } from "../../ui/RequestHeader";
 import { ApprovalDetails, ApprovalReview } from "./ApprovalReview";
+import { ApprovalRuleLink } from "./ApprovalRuleLink";
 import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
@@ -120,9 +121,7 @@ function AllowedByRule({ approval, rule }: { approval: bots.BotApproval; rule: b
   return (
     <Text style={[styles.meta, { color: c.muted, paddingVertical: 8 }]}>
       {approval.prompt.split("\n")[0]?.replace(/^Needs approval · /, "")} ·{" "}
-      <Text accessibilityRole="link" style={{ color: c.accent }} onPress={manage}>
-        Allowed by rule: {rule.label}
-      </Text>
+      <ApprovalRuleLink botId={approval.botId} rule={rule} inline />
     </Text>
   );
 }

@@ -8,12 +8,14 @@ export function BotChatHeader({
   state,
   event,
   alive,
+  compact,
   onDetails,
 }: {
   bot: bots.Bot | undefined;
   state: MascotState;
   event: string | undefined;
   alive: boolean;
+  compact: boolean;
   onDetails: () => void;
 }) {
   const name = bot?.configuration?.name || "Bot";
@@ -21,6 +23,7 @@ export function BotChatHeader({
   return (
     <ChatIdentityHeader
       name={name}
+      compact={compact}
       label={`View profile for ${name}`}
       loading={!bot}
       onPress={onDetails}

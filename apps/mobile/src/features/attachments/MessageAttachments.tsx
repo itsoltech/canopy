@@ -7,6 +7,7 @@ import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
 import { ImagePreview } from "./ImagePreview";
 import { AttachmentViewer } from "./AttachmentViewer";
+import { BotFileCard } from "./BotFileCard";
 import { ImageViewer } from "./ImageViewer";
 import { VideoAttachment } from "./VideoAttachment";
 import { fileFormat, storedAttachmentKind } from "./attachment-display";
@@ -17,11 +18,18 @@ export function MessageAttachments({
   audioRef,
   pending,
   align = "end",
+  botChat,
 }: {
   files: readonly ui.Attachment[];
   pending: boolean;
   audioRef?: Ref<(id: string) => void>;
   align?: "start" | "end";
+  botChat?:
+    | {
+        labels?: ReadonlyMap<ui.Attachment, string> | undefined;
+        onLongPress?: (() => void) | undefined;
+      }
+    | undefined;
 }) {
   const c = useColors();
   const { active, play, stop } = useInlineAudio();
@@ -44,8 +52,8 @@ export function MessageAttachments({
         {
           flexWrap: "wrap",
           justifyContent: align === "end" ? "flex-end" : "flex-start",
-          gap: 4,
-          opacity: pending ? 0.7 : 1,
+          gap: botChat ? 8 : 4,
+          opacity: pending && !botChat ? 0.7 : 1,
           maxWidth: "100%",
         },
       ]}
@@ -61,6 +69,17 @@ export function MessageAttachments({
               active={active === file.id}
               onPlay={() => play(file.id)}
               onStop={stop}
+            />
+          );
+
+        if (kind === "file" && botChat)
+          return (
+            <BotFileCard
+              key={file.id}
+              file={file}
+              label={botChat.labels?.get(file)}
+              onOpen={() => setSelected(file)}
+              onLongPress={botChat.onLongPress}
             />
           );
         const format = fileFormat(file.name, file.mimeType);

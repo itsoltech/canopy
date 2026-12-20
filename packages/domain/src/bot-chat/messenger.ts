@@ -46,3 +46,24 @@ export function messengerPreview(message: ChatMessageView) {
 
   return links === 1 ? "1 link" : links ? `${links} links` : "";
 }
+
+/** One calendar label per group, even across a daylight saving change. */
+export function publicationDateLabel(at: Date, now: number): string {
+  const today = new Date(now);
+
+  if (at.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+
+  if (at.toDateString() === yesterday.toDateString()) return "Yesterday";
+
+  return at.toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    ...(at.getFullYear() === today.getFullYear() ? { weekday: "long" } : { year: "numeric" }),
+  });
+}
+
+/** Keep the version together when a release title wraps in a narrow conversation. */
+export function publicationVersion(preview: string): string | undefined {
+  return /(?:^| )(v?\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)$/.exec(preview)?.[1];
+}

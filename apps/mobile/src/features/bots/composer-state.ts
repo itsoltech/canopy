@@ -1,10 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { bots, MentionKind, MentionSchema, type ui } from "@canopy/contracts";
 import { BotComposerSync } from "@canopy/client-state/bot-draft";
+import { PendingBotMessages } from "./pending-messages";
 import * as Crypto from "expo-crypto";
 import type { useSession } from "../../state/session";
 import { emptyValue, type MessageValue } from "../composer/message-value";
+import type { outgoingMessage } from "../composer/useMessageDraft";
 import type { DraftFile } from "../attachments/useAttachmentDraft";
+import { storedAttachmentKind } from "../attachments/attachment-display";
 import { inlineLegacyQuotes } from "@canopy/domain";
 
 type Client = NonNullable<ReturnType<typeof useSession>["client"]>;
@@ -19,7 +22,8 @@ export class BotComposerState {
   readonly files: ComposerRef<DraftFile[]> = { current: [] };
   readonly quotes: ComposerRef<readonly ui.Quote[]> = { current: [] };
   readonly sync: BotComposerSync;
-  sending = false;
+  readonly pending = new PendingBotMessages(() => this.notify());
+  #sending = false;
   version = 0;
   #listeners = new Set<() => void>();
   #editing = false;
@@ -57,7 +61,8 @@ export class BotComposerState {
           key: attachment.id,
           name: attachment.name,
           size: Number(attachment.sizeBytes),
-          kind: "image",
+          kind: storedAttachmentKind(attachment),
+          mimeType: attachment.mimeType,
           attachment,
         }));
       }
@@ -91,6 +96,44 @@ export class BotComposerState {
     this.persist();
     this.notify();
   };
+
+  get sending() {
+    return this.#sending;
+  }
+
+  async send(outgoing: ReturnType<typeof outgoingMessage>, latest: bigint, clear: () => void) {
+    if (this.sending || !this.client) return;
+    this.persist();
+    this.#sending = true;
+    const pending = this.pending.begin(latest, outgoing, this.sync.value);
+    let saved: bots.BotComposerDraft | undefined;
+
+    try {
+      saved = await this.sync.outgoing();
+      await this.client.api.sendBotMessage(
+        {
+          botId: this.id,
+          ...outgoing,
+          clientRequestId: saved.clientRequestId,
+          draftRevision: saved.revision,
+        },
+        { timeoutMs: 20_000 },
+      );
+    } catch {
+      this.pending.finish(pending, saved ? "unconfirmed" : "unsaved");
+      this.#sending = false;
+      this.notify();
+
+      return;
+    }
+
+    this.pending.finish(pending, "sent");
+    clear();
+    // Refresh in the background. BotComposerSync ignores this read if the next draft changes.
+    void this.sync.sent(saved);
+    this.#sending = false;
+    this.notify();
+  }
 
   persist() {
     if (this.sending) return;

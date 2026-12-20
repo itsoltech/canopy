@@ -42,6 +42,7 @@ export interface MessageRow {
   created_at: Date;
   message_key?: string;
   messenger_label?: string | null;
+  messenger_post?: bots.BotMessengerPost | undefined;
   messenger_body?: string | null;
   plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
   thread_report?: string | null;
@@ -228,6 +229,7 @@ export function messageView(row: MessageRow) {
           : "channel"
         : row.sender_id,
     messengerLabel: row.messenger_label ?? "",
+    messengerPost: row.messenger_post,
     recipientId: row.recipient_id,
     kind: row.kind,
     text: themeBuilderPatch ? "Theme proposal available in web and desktop" : (row.messenger_body ?? row.text),
@@ -235,7 +237,10 @@ export function messageView(row: MessageRow) {
     createdAt: timestampFromDate(new Date(row.created_at)),
     failed: row.kind === "event" && row.message_key === "answer" && row.turn_status === "failed",
     routineActivity: Boolean(row.routine_activity),
-    errorCode: row.error_code ?? "",
+    errorCode:
+      row.sender_id === "activity" && row.message_key === "activity:failed"
+        ? "MESSENGER_REQUEST_FAILED"
+        : (row.error_code ?? ""),
     errorSource: row.error_source ?? "",
     settingChanges: row.setting_changes ?? [],
     mentions: storedMentions(row.mentions),

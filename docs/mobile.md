@@ -18,9 +18,25 @@ Status (2026-12-20, kod źródłowy). W szczegółach wątku i nad polem wiadomo
 widać również [aktywne zadania w tle](ui-api.md) ze starszych stron historii.
 Dostępność zależy od [wydania](release.md) aplikacji i gatewaya.
 
-Status (2026-12-20, kod źródłowy). Aplikacja odświeża
-[szkic bota](bots.md#szkice-i-załączniki-w-rozmowie) po wysyłce z innego urządzenia.
+Status (2026-12-20, kod źródłowy). W [prywatnym czacie z botem](bots.md#7-ui-czatu)
+na iOS i Androidzie wysyłaną wiadomość widać od razu w rozmowie. Odpowiedź
+prowadzi do pytania, a karta pliku pozwala otworzyć podgląd i zapisać albo
+udostępnić plik. Aplikacja odświeża [szkic bota](bots.md#szkice-i-załączniki-w-rozmowie) po wysyłce z innego urządzenia.
+[Publikacje w komunikatorach](bots.md#wspólna-rozmowa-i-adres-odpowiedzi)
+korzystają z jednego nagłówka na serię wysyłek do tego samego miejsca.
 Dostępność zależy od [wydania](release.md).
+
+Separator pokazuje dzień, a po godzinie ciszy w tym samym dniu tylko godzinę
+kolejnego wpisu. Na iOS podczas czytania historii nazwa i maskotka bota
+przechodzą do jednego wiersza razem ze zwinięciem pola pisania. Nagłówek
+zachowuje wysokość dla przewijanej listy.
+
+Wczytany szkic bota zachowuje typ załącznika. W prywatnym czacie z botem
+plik bez towarzyszącego tekstu ma własne menu
+**Message actions**. Przesunięcie karty w prawo albo **Reply** w menu cytuje
+nazwę pliku. Menu można też otworzyć przytrzymaniem nazwy. Android zapisuje
+plik w wybranym folderze, a iOS otwiera arkusz udostępniania.
+[Rozróżnianie plików o tej samej nazwie](ui-api.md#szkice-i-załączniki-botów)
 
 Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na korzystanie z pulpitu wybranego komputera](#dostęp-bota-do-pulpitu) przy jednym zadaniu lub zapamiętać zgodę. Osobno można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja). Dostępność zależy od [wydania](release.md).
 
@@ -451,10 +467,14 @@ od zapisanego podsumowania. Dopiero wtedy znikają objęte nim wiadomości.
 Przy błędzie **Retry** ponawia tę samą operację. Telefon po otrzymaniu listy botów
 z nowym identyfikatorem sesji usuwa starszy czat i jego zapisane wymiany z pamięci podręcznej.
 
-Status (2026-12-01, kod źródłowy). W czacie bota na iOS i Androidzie wiadomości
-ze Slacka, Telegrama i Discorda zajmują po jednym wierszu. Widać autora lub cel
-wysyłki i początek treści. Dotknięcie rozwija szczegóły kanału, całą wiadomość
-i załączniki. Po przewinięciu i powrocie do wiersza jego stan jest zachowany.
+Status (2026-12-20, kod źródłowy). Na iOS i Androidzie przychodzące wiadomości
+ze Slacka, Telegrama i Discorda pokazują autora i początek treści.
+Kolejne potwierdzone publikacje bota na tym samym koncie, w tym samym kanale
+lub rozmowie prywatnej i wątku mają wspólną datę w nagłówku. Wiersz każdej
+publikacji pokazuje godzinę wysłania niezależnie od gestu odsłaniania godzin
+w rozmowie. Dotknięcie rozwija szczegóły kanału, całą wiadomość i załączniki.
+Kolejne dotknięcie **Allowed by rule** odsłania odnośnik do reguły.
+Po przewinięciu i powrocie do wiadomości jej stan rozwinięcia jest zachowany.
 Przytrzymanie nagłówka otwiera akcje wiadomości. Na wąskim ekranie zwykła
 odpowiedź bota może wykorzystać całą szerokość kolumny. W rozmowie między
 botami awatar pojawia się przy ostatniej wiadomości w serii danego nadawcy.

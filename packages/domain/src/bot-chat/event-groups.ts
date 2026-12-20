@@ -36,6 +36,7 @@ export function visibleChatRows(groups: readonly BotTimelineRow[], open: Readonl
 
 const isEvent = (row: ChatRow): row is EventRow =>
   (row.kind === "event" &&
+    !row.event.failed &&
     !row.event.connectorSetupAccountId &&
     !row.event.vaultRequestId &&
     !row.event.browserHandoffId &&

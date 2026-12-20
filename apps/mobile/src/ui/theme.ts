@@ -157,6 +157,12 @@ function buildTypography(interfaceSize: string, interfaceFont: string, monoFont:
       fontSize: contextType.workSmall.fontSize * scale,
       lineHeight: contextType.workSmall.lineHeight * scale,
     },
+    caption: {
+      ...styles.caption,
+      fontFamily: family,
+      fontSize: typography.caption.fontSize * scale,
+      lineHeight: typography.caption.lineHeight * scale,
+    },
     mono: { fontFamily: mono, fontSize: Number(monoSize), lineHeight: Number(monoSize) + 7 },
   };
 }

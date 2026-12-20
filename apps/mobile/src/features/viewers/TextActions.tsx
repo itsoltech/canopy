@@ -42,7 +42,7 @@ export function TextActions({
             ...(onRoutine
               ? [{ value: "routine", label: "Turn into routine", icon: "arrow-path-rounded-square" as const }]
               : []),
-            { value: "copy", label: "Copy message", icon: "clipboard-document" as const },
+            ...(text.trim() ? [{ value: "copy", label: "Copy message", icon: "clipboard-document" as const }] : []),
             ...(onSelectText ? [{ value: "select", label: "Select text", icon: "document-text" as const }] : []),
             ...(onQuote ? [{ value: "quote", label: "Quote passage", icon: "chat-bubble-left-right" as const }] : []),
           ],
