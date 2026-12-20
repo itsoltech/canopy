@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { Button, Notice, Sheet } from "../../ui/components";
-import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
+import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SelectField } from "../../ui/Picker";
 import { useColors, useTypography } from "../../ui/theme";
-import { RefPickerSheet } from "../new-thread/WorkspacePickers";
+import { BranchPicker } from "../new-thread/WorkspacePickers";
 import { useWorktreeContinuation } from "./useWorktreeContinuation";
 
 /** Removed-directory state takes precedence over archived or imported history. */
@@ -79,15 +79,22 @@ function ContinuationSheet({ state }: { state: ReturnType<typeof useWorktreeCont
         disabled={disabled || !state.baseRef || (!state.attempted && !state.refs)}
         onPress={state.start}
       />
-      <PickerAnchorContext value={anchor}>
-        <RefPickerSheet
+      {state.refs && (
+        <BranchPicker
+          anchor={anchor}
           visible={state.visible && pickingBase}
           onClose={() => setPicker(false)}
-          refs={state.refs}
-          value={state.baseRef}
-          onSelect={state.setBaseRef}
+          choices={{
+            kind: "base",
+            refs: state.refs,
+            value: state.baseRef,
+            onSelect: (name) => {
+              setPicker(false);
+              state.setBaseRef(name);
+            },
+          }}
         />
-      </PickerAnchorContext>
+      )}
     </Sheet>
   );
 }

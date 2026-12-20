@@ -21,6 +21,8 @@ export interface PickerOption<T> {
   /** Local typography choices preview in their own face. */
   fontFamily?: string;
   description?: string;
+  /** Reserve space for live status text that can wrap while this menu is open. */
+  descriptionMinHeight?: number;
   icon?: IconName;
   /** Replaces the icon (provider logo, project mark). */
   leading?: ReactNode;
@@ -271,7 +273,7 @@ export function PickerRow<T>({
           alignItems: "center",
           gap: 8,
           paddingHorizontal: 8,
-          paddingVertical: 8,
+          paddingVertical: option.descriptionMinHeight ? 4 : 8,
           borderRadius: 8,
           backgroundColor: pressed ? c.pressed : "transparent",
           opacity: option.disabled || option.muted ? 0.4 : 1,
@@ -306,7 +308,10 @@ export function PickerRow<T>({
             ) : null}
           </View>
           {option.description ? (
-            <Text numberOfLines={2} style={[styles.overlayMeta, { color: c.muted }]}>
+            <Text
+              numberOfLines={2}
+              style={[styles.overlayMeta, { color: c.muted, minHeight: option.descriptionMinHeight }]}
+            >
               {option.description}
             </Text>
           ) : null}

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useWindowDimensions } from "react-native";
+import { styles } from "../../ui/theme";
 import type { ui } from "@canopy/contracts";
 import { Button } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
@@ -25,6 +28,9 @@ export function WorkerPickerSheet({
   onPools: () => void;
 }) {
   const options = useWorkerOptions();
+  const { fontScale } = useWindowDimensions();
+  const [order, setOrder] = useState<Map<string, number>>();
+
   const local = isPoolProject(project);
   const catalog = useWorkerPools(project, visible && local);
 
@@ -47,6 +53,7 @@ export function WorkerPickerSheet({
     return {
       ...option,
       value: workspace?.id ?? option.value,
+      descriptionMinHeight: Math.ceil(2 * styles.overlayMeta.lineHeight * fontScale),
       description: !workspace
         ? "No scratch directory. Configure this worker."
         : lease?.state === "stopped"
@@ -55,6 +62,21 @@ export function WorkerPickerSheet({
       disabled: !workspace || option.disabled || (!!lease && lease.state !== "ready"),
     };
   });
+
+  // Sort online workers first on opening. Live changes must not move another worker under a finger.
+  if (!visible && order) setOrder(undefined);
+
+  if (visible && rows.some((row) => !order?.has(row.value))) {
+    const next = new Map(order);
+
+    for (const row of rows) {
+      if (!next.has(row.value)) next.set(row.value, next.size);
+    }
+
+    setOrder(next);
+  }
+
+  if (order) rows.sort((a, b) => (order.get(a.value) ?? order.size) - (order.get(b.value) ?? order.size));
 
   return (
     <PickerSheet

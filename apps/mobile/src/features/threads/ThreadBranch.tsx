@@ -6,7 +6,7 @@ import { branchSwitchReason, distinctUpstream, headLabel, threadCheckoutKey } fr
 import { nodeRef } from "@canopy/domain/computers";
 import { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
-import { PickerSheet } from "../../ui/Picker";
+import { BranchPicker } from "../new-thread/WorkspacePickers";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { ThreadPanelLine } from "./ThreadPanelLine";
 
@@ -63,10 +63,10 @@ function ThreadBranchPicker({ thread, reason }: { thread: ui.Thread; reason: str
     }
   }
 
-  async function select(value: string) {
-    const ref = refs.find((ref) => `${ref.remote ? "remote" : "local"}:${ref.name}` === value);
+  async function select(ref: GitRef) {
+    setOpen(false);
 
-    if (!client || !ref || reason || checkoutReason || busy) return;
+    if (!client || reason || checkoutReason || busy) return;
     setBusy(true);
     setError("");
 
@@ -110,26 +110,17 @@ function ThreadBranchPicker({ thread, reason }: { thread: ui.Thread; reason: str
           {error}
         </Text>
       ) : null}
-      <PickerSheet
+      <BranchPicker
         anchor={anchor}
-        title="Switch branch"
         note={upstream ? `Started from ${upstream}` : undefined}
         visible={open && !reason}
         onClose={() => setOpen(false)}
-        search="Search branches…"
-        value={head && !head.detachedCommit ? `local:${head.branch}` : undefined}
-        sections={[false, true].map((remote) => ({
-          title: remote ? "Remote branches" : "Local branches",
-          options: refs
-            .filter((ref) => ref.remote === remote)
-            .map((ref) => ({
-              value: `${remote ? "remote" : "local"}:${ref.name}`,
-              label: ref.name,
-              icon: "git-fork",
-              disabled: !remote && ref.name === head?.branch && !head.detachedCommit,
-            })),
-        }))}
-        onSelect={(value) => void select(value)}
+        choices={{
+          kind: "switch",
+          refs,
+          value: head && !head.detachedCommit ? head.branch : undefined,
+          onSelect: (ref) => void select(ref),
+        }}
       />
     </View>
   );
