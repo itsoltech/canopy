@@ -77,6 +77,8 @@ export function TimelineDivider({ label, running = false }: { label: string; run
         {running && !reduced && <Spinner color={sky} />}
         <Text
           accessibilityLiveRegion="polite"
+          textBreakStrategy="balanced"
+          lineBreakStrategyIOS="push-out"
           style={[styles.meta, { color: running ? sky : c.muted, flexShrink: 1, textAlign: "center" }]}
         >
           {label}
@@ -162,7 +164,13 @@ function MilestoneDetails({ label, children, whenOpen }: { label: string; childr
             { backgroundColor: pressed ? c.pressed : c.inset },
           ]}
         >
-          <Text style={[type.small, { color: c.soft, flexShrink: 1 }]}>{label}</Text>
+          <Text
+            textBreakStrategy="balanced"
+            lineBreakStrategyIOS="push-out"
+            style={[type.small, { color: c.soft, flexShrink: 1 }]}
+          >
+            {label}
+          </Text>
           <Chevron open={open} size={14} color={c.muted} />
         </Pressable>
       </Animated.View>

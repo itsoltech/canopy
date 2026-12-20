@@ -2,7 +2,10 @@
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
 [kompaktowanie kontekstu](transcript.md#bieżące-okno-kontekstu) i jego wynik
-w tym samym wierszu. Dostępność zależy od [wydania](release.md).
+w tym samym miejscu. Na wąskim ekranie aplikacja wyrównuje długość linii na
+Androidzie, a na iOS ogranicza pozostawianie pojedynczych słów w ostatniej
+linii. Dotyczy to też nagłówka rozwijanego podsumowania.
+Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). Oś czasu oznacza [odpowiedzi na pytania agenta](ui-api.md#pytania-nad-kompozytorem)
 również w trwającej turze. Dostępność zależy od [wydania](release.md).
