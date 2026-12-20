@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). Na Windows i Linuksie [przyciski okna](#kolory-okna-i-paski-tytułu)
+sięgają górnej i prawej krawędzi. W wątku mieszczą się w jednym rzędzie z zakładkami
+i wyborem widoku panelu. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Przy [zdalnej aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)
 Desktop czeka na bieżące tury i zatrzymuje pozostałe zadania w tle przy restarcie. Dostępność zależy od [wydania](release.md).
 
@@ -75,7 +79,7 @@ trwająca relokacja. [Cykl życia i katalogi](#cykl-życia-i-katalogi)
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza górne paski, lewą szynę
 i domyślną szerokość sidebara. Windows i Linux dopasowują własne przyciski okna
 do niższego paska. W oknie macOS rezerwa pod przyciskami systemowymi uwzględnia
-zoom, a karty mieszczą się w niższej części nagłówka. [Skala interfejsu](ui-scale.md)
+zoom, a karty wykorzystują wysokość nagłówka. [Skala interfejsu](ui-scale.md)
 
 Status (2026-12-08, kod źródłowy). **Activity notch** rysuje własne kształty
 maskotek tak samo jak małe awatary botów w rozmowach. [Activity notch](#activity-notch)
@@ -88,7 +92,7 @@ szyny nawigacji pod światłami okna nie rysuje prawego obramowania i dzieli tł
 się dopiero pod `--window-titlebar-height`, dzięki czemu żaden podział nie przecina
 przycisków okna. Na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie
 szyna pomija ten górny pas, a ikony widoków zaczynają się z kompaktowym odstępem
-8 px u góry (w osi pionowej 48 px nagłówka). [Pasek okna](#kolory-okna-i-paski-tytułu)
+8 px u góry w Standard. [Pasek okna](#kolory-okna-i-paski-tytułu)
 
 Status (2026-12-06, kod źródłowy). Most nawigacji Desktop przyjmuje dodatkowe
 adresy Projects, Connectors, Pull requests i Issues. [Walidacja tras](#granice-i-zgodność)
@@ -99,11 +103,6 @@ obszar wokół obrysu Activity notch pozostaje przezroczysty. [Activity notch](#
 Status (2026-12-06, kod źródłowy). Po wybraniu **Run** własny HTML agenta
 działa bezpośrednio w karcie rozmowy. Chromium obsługuje rysowanie,
 zaznaczanie tekstu i wejście użytkownika. [Izolacja podglądu i DNS](agent-visuals.md#desktop-osobna-sesja)
-
-Status (2026-12-05, kod źródłowy). Na Windows i Linuksie górny pasek otwartego
-panelu Files/Diff/Preview ma wspólne tło z kontrolkami okna. W najwęższym
-ustawieniu panel przenosi przełącznik trybu i przycisk zwijania do wiersza
-poniżej kontrolek okna. [Pasek okna](#kolory-okna-i-paski-tytułu)
 
 Status (2026-12-03, kod źródłowy). Desktop zapisuje położenie głównego okna przed
 ukryciem go przy wyjściu z aplikacji i przed instalacją aktualizacji. Przy ponownym
@@ -682,12 +681,17 @@ tokenami palety, więc podążają za motywem i schematem jasny/ciemny. Bridge
 `windowControl()` wysyła `canopy:window-control` (ta sama autoryzacja co
 pozostałe IPC), a `DesktopWindowState.maximized` przełącza ikonę i etykietę.
 Kontrolki leżą w DOM po aplikacji i mają `no-drag`, więc biorą kliknięcia nad
-regionem przeciągania nagłówka; w pełnym ekranie są ukryte. Skalują się z zoomem,
-dlatego `--window-safe-top` (48 px) i rezerwa `--window-controls-width` (7,5 rem)
-nie dzielą się przez zoom. Rezerwę po prawej dostają paski przy prawej krawędzi:
+regionem przeciągania nagłówka. W pełnym ekranie są ukryte. Krótka pionowa linia
+oddziela je od akcji aplikacji. Każdy przycisk zajmuje pełną wysokość paska,
+a przycisk zamykania sięga prawego górnego rogu. Przycisk maksymalizacji zmienia
+kształt po zmianie stanu okna. Przy ograniczonym ruchu zmiana jest natychmiastowa.
+Kontrolki skalują się z zoomem, dlatego `--window-safe-top` i rezerwa
+`--window-controls-width` (7,5 rem w Standard, 6,75 rem w Compact) nie dzielą się
+przez zoom. W wątku górny odstęp odpowiada [wysokości paska zakładek](workspace.md#jeden-rząd-nagłówka-i-przepełnienie).
+Rezerwę po prawej dostają paski przy prawej krawędzi:
 nagłówki stron (`data-window-titlebar`), chyba że obok stoi otwarty panel
 (`data-window-side-panel`), oraz górne paski paneli (`data-window-end`). W panelu
-Files/Diff/Preview rezerwę uwzględnia wiersz przełącznika trybu, a paski narzędzi
+Files/Diff/Preview rezerwę uwzględnia przełącznik trybu lub jego menu, a paski narzędzi
 poniżej korzystają z całej szerokości. Panel szczegółów wątku ma na każdej
 platformie desktop pasek tytułu 48 px, więc jego treść zaczyna się pod
 kontrolkami. Otwarty modal przykrywa kontrolki backdropem jak resztę okna; na
@@ -1663,7 +1667,7 @@ traci kliknięcia. Zasady:
     `data-window-drag` wysokości 48 px (`--window-titlebar-height`) pod światłami;
     na Windows, Linuksie, w pełnym ekranie, w webie i w szufladzie ten pas jest ukryty,
     a pierwsza ikona zaczyna się z odstępem 8 px w Standard lub 6 px w Compact.
-    Jej środek wypada w linii nagłówka i przycisków okna. Na macOS (poza pełnym ekranem) górny pas
+    Na macOS (poza pełnym ekranem) górny pas
     nie rysuje prawej krawędzi i przyjmuje tło sąsiedniego nagłówka (przy widocznym
     sidebarze — `bg-panel` z tym samym gradientem kanału wydania co `SidebarBackdrop`;
     przy ukrytym sidebarze — `bg-chrome` dla nagłówka z kartami przestrzeni roboczej

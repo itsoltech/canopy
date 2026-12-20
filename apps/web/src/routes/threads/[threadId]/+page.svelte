@@ -274,8 +274,6 @@
           {working}
           pending={blockingQuestions}
           onsearch={() => (actions.searchOpen = true)}
-          ontogglefiles={actions.toggleFiles}
-          ontogglepreview={actions.togglePreview}
         />
         <GatewayConnectionBanner />
         <ThreadSearch

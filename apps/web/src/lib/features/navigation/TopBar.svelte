@@ -23,8 +23,8 @@
 
 <div
   class={[
-    "app-topbar flex h-(--app-bar-height) shrink-0 items-center gap-(--app-bar-gap) px-2 [anchor-name:--toast-header] sm:px-(--app-bar-padding)",
-    workspace && "bg-chrome",
+    "app-topbar flex h-(--app-bar-height) shrink-0 items-center gap-(--app-bar-gap) [anchor-name:--toast-header] sm:px-(--app-bar-padding)",
+    workspace ? "@container/workspace-bar bg-chrome px-1 max-sm:gap-1" : "px-2",
   ]}
   data-window-titlebar
   data-workspace-header={workspace ? "" : undefined}
@@ -33,7 +33,7 @@
   <nav
     aria-label="Breadcrumb"
     aria-describedby={description ? descriptionId : undefined}
-    class={workspace ? "shrink-0" : "min-w-0 flex-1"}
+    class={workspace ? "shrink-0 sm:pr-1" : "min-w-0 flex-1"}
   >
     <ol
       role="list"
@@ -44,8 +44,7 @@
     {#if description}<span id={descriptionId} class="sr-only">{description}</span>{/if}
   </nav>
   {#if workspace}
-    <span aria-hidden="true" class="shrink-0 text-zinc-300 dark:text-zinc-700">/</span>
-    <div class="h-full max-h-[var(--workspace-tabs-limit,none)] min-w-0 flex-1 self-end pt-(--workspace-tab-inset)">
+    <div class="h-full min-w-0 flex-1 self-end pt-(--workspace-tab-inset)">
       {@render workspace()}
     </div>
   {/if}

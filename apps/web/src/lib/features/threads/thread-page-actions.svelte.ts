@@ -117,7 +117,6 @@ export class ThreadPageActions {
 
   forkThread = () => this.forkPoint && forkFrom(this.#host.threadId(), this.forkPoint.id);
   toggleFiles = () => this.#host.workspace.showPanel("files");
-  togglePreview = () => this.#host.workspace.showPanel("preview");
   stop = () => requestThreadInterrupt(this.#host.thread()?.id);
 
   /** The thread's actions in the command palette (the same as its menu, plus Interrupt while it works). */
