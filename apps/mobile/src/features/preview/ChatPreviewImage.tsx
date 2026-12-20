@@ -9,7 +9,7 @@ import { FullScreenViewer } from "../../ui/FullScreenViewer";
 import { ReadOnlyPreviewImage } from "./PreviewCanvas";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
-import type { PreviewSource } from "./BotChatPreview";
+import type { PreviewSource } from "./mini-preview";
 import { useBrowserPaused } from "./browser-lock";
 import { PreviewCursor } from "./PreviewCursor";
 import { previewAcknowledgements } from "./preview-ack";
@@ -130,7 +130,15 @@ function usePictures(source: PreviewSource, large: boolean) {
         if (event.state === "connecting" || event.state === "ready") {
           if (event.data.length) break;
           const { targetId, state } = event;
-          setPictures((old) => (state === "ready" && targetId && old.latest?.targetId === targetId ? old : {}));
+          setPictures((old) => {
+            if (state !== "ready" || !old.latest) return {};
+
+            // Browser can send the first frame before the tab list assigns its ID.
+            if (request.scope?.tool === AgentTool.BROWSER && !old.latest.targetId)
+              return { latest: { ...old.latest, targetId } };
+
+            return targetId && old.latest.targetId === targetId ? old : {};
+          });
           continue;
         }
 
@@ -209,7 +217,11 @@ function PictureCursor({ picture }: { picture: Picture }) {
 
 interface Props {
   source: PreviewSource;
-  fullscreen: boolean;
+  large: boolean;
+  viewer?: Viewer;
+}
+
+interface Viewer {
   viewerId: symbol;
   title: string;
   actions: ReactNode;
@@ -218,26 +230,26 @@ interface Props {
 }
 
 // Move the picture into the viewer without restarting the watch or leasing another device.
-function PassiveStream({
-  source,
-  retry,
-  fullscreen,
-  viewerId,
-  title,
-  actions,
-  notice,
-  onFullscreen,
-}: Props & { retry: () => void }) {
+function PassiveStream({ source, retry, large, viewer }: Props & { retry: () => void }) {
   const c = useColors();
-  const pictures = usePictures(source, fullscreen);
+  const pictures = usePictures(source, large);
+  const fullscreen = large && !!viewer;
+
+  const picture = (
+    <PreviewContent {...pictures} source={source} retry={retry} fullscreen={fullscreen} viewer={viewer} />
+  );
+
+  // The thread's floating window owns its gestures and can grow without becoming a full-screen viewer.
+  if (!viewer) return picture;
 
   const content = (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: c.inset }}>
-      <PreviewContent {...pictures} source={source} retry={retry} fullscreen={fullscreen} onFullscreen={onFullscreen} />
+      {picture}
     </View>
   );
 
   if (!fullscreen) return content;
+  const { viewerId, title, onFullscreen, actions, notice } = viewer;
 
   return (
     <FullScreenViewer
@@ -262,8 +274,13 @@ function PreviewContent({
   source,
   retry,
   fullscreen,
-  onFullscreen,
-}: ReturnType<typeof usePictures> & Pick<Props, "source" | "fullscreen" | "onFullscreen"> & { retry: () => void }) {
+  viewer,
+}: ReturnType<typeof usePictures> & {
+  source: PreviewSource;
+  fullscreen: boolean;
+  viewer: Viewer | undefined;
+  retry: () => void;
+}) {
   const c = useColors();
 
   if (failed)
@@ -278,28 +295,35 @@ function PreviewContent({
 
   const key = picture.stillFor ? `still:${picture.frameId}` : `live:${picture.targetId}`;
 
+  const image = (
+    <View key={key} pointerEvents="none" style={{ flex: 1, alignSelf: "stretch" }}>
+      <Image
+        source={{ uri: picture.uri }}
+        resizeMode="contain"
+        fadeDuration={0}
+        style={StyleSheet.absoluteFill}
+        onError={fail}
+      />
+      {picture.cursor && <PictureCursor picture={picture} />}
+    </View>
+  );
+
   return (
     <>
       {fullscreen ? (
         <View key={key} style={{ flex: 1, alignSelf: "stretch" }}>
           <FullPicture picture={picture} fail={fail} />
         </View>
-      ) : (
+      ) : viewer ? (
         <Pressable
-          key={key}
           accessible={false}
-          onPress={() => onFullscreen(true)}
+          onPress={() => viewer.onFullscreen(true)}
           style={{ flex: 1, alignSelf: "stretch" }}
         >
-          <Image
-            source={{ uri: picture.uri }}
-            resizeMode="contain"
-            fadeDuration={0}
-            style={StyleSheet.absoluteFill}
-            onError={fail}
-          />
-          {picture.cursor && <PictureCursor picture={picture} />}
+          {image}
         </Pressable>
+      ) : (
+        image
       )}
       {source.settled && picture.stillFor && (
         <Text style={[styles.overlayMeta, { color: c.muted, paddingBottom: 4 }]}>Last view</Text>

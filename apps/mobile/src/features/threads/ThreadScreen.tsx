@@ -23,6 +23,7 @@ import { useThreadTray } from "./tray/useThreadTray";
 import { ThreadTray } from "./tray/ThreadTray";
 import { BackgroundTasksChip, runningTasks } from "./tray/BackgroundTasksChip";
 import { ThreadSheets } from "./ThreadSheets";
+import { ThreadMiniPreview } from "../preview/ThreadMiniPreview";
 import { useComputerHome } from "../computers/presence";
 import { splitId } from "@canopy/domain/computers";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
@@ -98,7 +99,7 @@ function useThreadState(id: string) {
   const creation = useThreadCreation(id, true);
   const workspace = store.view(id);
   const threadVisible = useSyncExternalStore(store.subscribe, () => workspace.active === "thread");
-  const { snapshot, setSnapshot, stream, history, syncStatus, view, locked } = useThreadSnapshot(id);
+  const { snapshot, setSnapshot, stream, history, syncStatus, view, locked, previewActivity } = useThreadSnapshot(id);
   const { warming, projects, workers } = useOverview();
   useMobileOpening(
     id,
@@ -130,7 +131,6 @@ function useThreadState(id: string) {
   const archived = Boolean(thread?.archivedAt) || thread?.status === "archived";
   const home = useComputerHome(thread?.nodeId || splitId(id).node);
   const worker = workers.find((w) => w.id === thread?.workerId);
-  const lockedTurnId = useLockedTurnId(locked, home.away || worker?.online === false);
   const settings = useComposerSettings(thread, worker, draft, { allowSwitch: true });
 
   const { send, busy, waiting, error, setError, replies } = useThreadSend({
@@ -191,7 +191,8 @@ function useThreadState(id: string) {
     client,
     ready,
     snapshot,
-    lockedTurnId,
+    lockedTurnId: useLockedTurnId(locked, home.away || worker?.online === false),
+    previewActivity,
     creation,
     view,
     busy,
@@ -382,6 +383,7 @@ export function ThreadScreen({ id }: { id: string }) {
             </ChatBlurTarget>
           )}
         </ChatKeyboard>
+        {!activeTab && !sheet && <ThreadMiniPreview state={state} reserve={composer.reserve} />}
         <ThreadSheets state={state} sheet={sheet} onClose={() => setSheet(null)} />
         {!state.worktreeRemoved && <RewindSheet state={state.rewind} />}
       </ChatScreenFrame>

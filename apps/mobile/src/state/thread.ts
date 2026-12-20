@@ -1,5 +1,6 @@
 import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ThreadPreviewActivity, type PreviewActivity } from "@canopy/client-state/thread-preview-activity";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { ConnectError } from "@connectrpc/connect";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -25,6 +26,38 @@ import {
   mobileMeasurements,
 } from "../features/settings/client-diagnostics";
 
+function applyUpdate(previous: ui.ThreadSnapshot | undefined, update: ui.ThreadUpdate) {
+  try {
+    return applyThreadUpdate(previous, update);
+  } catch (cause) {
+    const failure = threadUpdateFailure(cause);
+    throw new ConnectError("Thread resynchronization required", failure.code, {
+      "canopy-sync-reason": failure.reason ?? "decode_error",
+      "canopy-frame-bytes": String(failure.frameBytes ?? 0),
+    });
+  }
+}
+
+function useThreadPreview(id: string) {
+  const { client } = useSession();
+  const preview = useMemo(() => new ThreadPreviewActivity(), [id, client]);
+  const [previewActivity, setPreviewActivity] = useState<PreviewActivity>();
+
+  const clearPreview = useCallback(() => {
+    preview.clear();
+    setPreviewActivity(undefined);
+  }, [preview]);
+
+  function applyPreview(snapshot: ui.ThreadSnapshot, update: ui.ThreadUpdate, previous?: ui.ThreadSnapshot) {
+    const before = preview.current;
+    preview.apply(snapshot, update, previous);
+
+    if (before !== preview.current) setPreviewActivity(preview.current);
+  }
+
+  return { previewActivity, applyPreview, clearPreview };
+}
+
 /** Read the durable base before subscribing; every retry uses the latest atomic checkpoint. */
 export function useThreadSnapshot(id: string) {
   const { client, session } = useSession();
@@ -33,6 +66,7 @@ export function useThreadSnapshot(id: string) {
   const repair = useMemo(() => new ThreadWatchRecovery(), [id, client]);
   const [lockedTurnId, setLockedTurnId] = useState("");
   const locked = useMemo(() => new LockedDesktopActivity(setLockedTurnId), [id, client]);
+  const { previewActivity, applyPreview, clearPreview } = useThreadPreview(id);
   useEffect(() => () => locked.clear(), [locked]);
   const pageSize = useRef(12);
   const computerAway = useMemo(() => ({ current: false }), [id, client]);
@@ -43,6 +77,7 @@ export function useThreadSnapshot(id: string) {
     client && loaded && visible
       ? (signal) => {
           begin();
+          signal.addEventListener("abort", clearPreview, { once: true });
 
           return client.api.watchThread(
             {
@@ -50,6 +85,7 @@ export function useThreadSnapshot(id: string) {
               pageSize: pageSize.current,
               sequence: true,
               includeRunningTasks: true,
+              includePreviewActivity: true,
               syncCursor: current.current?.syncCursor,
               incremental: true,
               cursor: current.current?.cursor ?? "",
@@ -68,17 +104,9 @@ export function useThreadSnapshot(id: string) {
 
       const previous = current.current;
 
-      try {
-        current.current = applyThreadUpdate(previous, update);
-      } catch (cause) {
-        const failure = threadUpdateFailure(cause);
-        throw new ConnectError("Thread resynchronization required", failure.code, {
-          "canopy-sync-reason": failure.reason ?? "decode_error",
-          "canopy-frame-bytes": String(failure.frameBytes ?? 0),
-        });
-      }
-
+      current.current = applyUpdate(previous, update);
       locked.apply(current.current, update, previous);
+      applyPreview(current.current, update, previous);
       mobileSnapshotFinished(sampled);
 
       const caughtUp = threadWatchReady(update);
@@ -95,6 +123,7 @@ export function useThreadSnapshot(id: string) {
     `${session?.deviceId}:${id}`,
     (error) => {
       locked.clear();
+      clearPreview();
 
       const failure = threadWatchFailure(
         error.code,
@@ -133,6 +162,7 @@ export function useThreadSnapshot(id: string) {
 
   return {
     snapshot,
+    previewActivity: (connection === "live" || connection === "syncing") && visible ? previewActivity : undefined,
     locked: { activity: locked, turnId: lockedTurnId, connection },
     view,
     history,

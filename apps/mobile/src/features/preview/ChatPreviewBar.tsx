@@ -10,7 +10,7 @@ import { Chevron, Swap } from "../../ui/MotionViews";
 import { styles, useColors } from "../../ui/theme";
 import { Alert } from "../../ui/Alert";
 import { desktopStatus } from "../bots/useBotChatStatus";
-import type { PreviewSource } from "./BotChatPreview";
+import type { PreviewSource } from "./mini-preview";
 import { ChatPreviewImage } from "./ChatPreviewImage";
 
 export interface PreviewTask {
@@ -264,12 +264,8 @@ function TaskDetails({
         <View style={{ height: size, borderRadius: 10, overflow: "hidden", backgroundColor: c.inset }}>
           <ChatPreviewImage
             source={source}
-            fullscreen={fullscreen}
-            viewerId={viewerId}
-            title={status}
-            actions={stopButton}
-            notice={notice}
-            onFullscreen={setFullscreen}
+            large={fullscreen}
+            viewer={{ viewerId, title: status, actions: stopButton, notice, onFullscreen: setFullscreen }}
           />
         </View>
       )}

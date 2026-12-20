@@ -11,6 +11,7 @@ Dostępność w kanałach zależy od [wydania](release.md).
 Status (2026-12-20, kod źródłowy). Pełny [Preview](automation-tools.md#interaktywny-preview-wątku)
 w webie i Canopy Desktop korzysta z osobnego połączenia BFF z gatewayem.
 Web, Desktop i mobile potwierdzają klatki przez `AckAgentPreview`.
+Przy powrocie do wątku lub czatu bota proszą o aktualne źródło Mini.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). `WatchBotConversation` wskazuje w [prywatnym czacie](#aktywność-w-rozmowie)
@@ -1217,8 +1218,10 @@ a oczekujące interakcje przy rozmowie.
 `ThreadState` przyjmuje początek, zakończenie i reset aktywności automatyzacji
 wyłącznie z żywego watcha bieżącego wątku. `AutomaticPreview` uwzględnia
 trwające wywołania, turę i workera. Zakończenie tury lub przejście agenta do
-innej pracy bez podglądu usuwa miniaturę. Po ponownym połączeniu dopiero
-bieżąca aktywność pozwala ponownie otworzyć Mini.
+innej pracy bez podglądu usuwa miniaturę. Przy otwieraniu wątku i wznowieniu
+z kursorem BFF ustawia `WatchThreadRequest.include_preview_activity`. Gateway
+może wskazać aktywne wywołanie lub jego źródło do 15 sekund po zakończeniu
+ostatniej akcji w tej turze.
 Gateway buforuje nowe sygnały aktywności także podczas odczytu i wysyłania
 pierwszego snapshotu do obserwatora. Kolejne partie historii w tym samym
 połączeniu zachowują przyjętą aktywność. Zmiana epoki historii ją usuwa.
@@ -2576,8 +2579,8 @@ mają pustą listę.
 BFF otwiera `WatchThread` dla wskazanych wątków i przekazuje zmiany
 aktywności przez strumień rozmowy. Aplikacja mobilna otwiera `WatchThread`
 bezpośrednio. W obu przypadkach `watchPreviewActivity` zaczyna obserwację
-bez poprzedniego źródła obrazu po każdym połączeniu. Dopiero bieżące
-zdarzenie automatyzacji dla zgodnej pary identyfikatorów może uruchomić
+od zapytania o bieżącą aktywność. Tylko potwierdzenie przez gateway
+źródła dla zgodnej pary identyfikatorów może uruchomić
 [automatyczny mini Preview](automation-tools.md#automatyczny-mini-preview).
 Odczyt historii i samo zlecenie nie uruchamiają transmisji obrazu.
 

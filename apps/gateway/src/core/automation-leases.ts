@@ -148,8 +148,13 @@ export function publishActivity(
 
     // Keep only the scope for a full MCP request timeout after admission. Its completion may arrive
     // after the approval deadline, especially when the worker times out and cancels the call.
-    if (activity.reportsCompletion)
+    if (activity.reportsCompletion) {
       lease.activity = { threadId: request.threadId, value: activity, expires: Date.now() + MAX_LEASE_MS };
+
+      if (!lease.locked)
+        core.hub.previewSources.start(request.threadId, activity, lease.connection, lease.activity.expires);
+    }
+
     core.hub.publishThread(
       request.threadId,
       create(ui.ThreadUpdateSchema, {

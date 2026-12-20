@@ -1,14 +1,8 @@
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
+import { previewWork as work } from "@canopy/domain/agent-tool-settings";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { create } from "@bufbuild/protobuf";
-import {
-  AgentPreviewTargetSchema,
-  type AgentPreviewTarget,
-  AgentTool,
-  ItemStatus,
-  type Item,
-  type ui,
-} from "@canopy/contracts";
+import { AgentPreviewTargetSchema, type AgentPreviewTarget, AgentTool, ItemStatus, type ui } from "@canopy/contracts";
 
 export interface PreviewActivity {
   activity: ui.ThreadAutomationActivity;
@@ -32,12 +26,6 @@ interface TurnUse {
   after: bigint;
 }
 
-const servers = new Map([
-  ["agent_browser", AgentTool.BROWSER],
-  ["agent_desktop", AgentTool.DESKTOP],
-  ["agent_device", AgentTool.DEVICE],
-]);
-
 function remember(ids: Set<string>, id: string, limit: number): void {
   ids.add(id);
 
@@ -45,32 +33,6 @@ function remember(ids: Set<string>, id: string, limit: number): void {
     const oldest = ids.values().next().value;
 
     if (oldest !== undefined) ids.delete(oldest);
-  }
-}
-
-function work(item: Item, tool: AgentTool) {
-  const content = item.content;
-
-  if (content.case === "toolCall") {
-    const { server, name } = content.value;
-
-    if (servers.get(server) === tool) return "visual";
-
-    // The enclosing Codex call can span consecutive visual operations on the same watch.
-    if ((!server || server === "functions") && ["exec", "wait", "functions.exec", "functions.wait"].includes(name))
-      return undefined;
-  }
-
-  switch (content.case) {
-    case "userMessage":
-    case "agentMessage":
-    case "reasoning":
-    case undefined:
-      return undefined;
-    case "backgroundTask":
-      return "background";
-    default:
-      return "other";
   }
 }
 
@@ -216,6 +178,10 @@ export class ThreadPreviewActivity {
     // A duplicate start, including after an earlier finish, cannot reopen a discarded view.
     remember(turn.seen, activity.id, 256);
 
+    // A resumed admission can arrive before the first history batch. Past work in
+    // that batch must not retire the source the gateway has just confirmed.
+    const start = activity.resumeAfterSeq > snapshot.lastSeq ? activity.resumeAfterSeq : snapshot.lastSeq;
+
     if (finished) {
       const admitted = turn.calls.get(activity.id);
 
@@ -225,16 +191,16 @@ export class ThreadPreviewActivity {
     } else {
       const admitted = {
         activity,
-        start: snapshot.lastSeq,
-        legacyItem: activity.reportsCompletion ? undefined : legacyItem(activity, snapshot.items),
+        start,
+        legacyItem: activity.reportsCompletion || activity.settled ? undefined : legacyItem(activity, snapshot.items),
       };
 
-      if (activity.reportsCompletion) turn.calls.set(activity.id, admitted);
+      if (activity.reportsCompletion && !activity.settled) turn.calls.set(activity.id, admitted);
       turn.last = admitted;
       turn.admissionId = activity.id;
     }
 
-    turn.after = snapshot.lastSeq;
+    turn.after = turn.last.start > snapshot.lastSeq ? turn.last.start : snapshot.lastSeq;
   }
 
   #selection(snapshot: ui.ThreadSnapshot) {
@@ -332,7 +298,7 @@ export async function* watchPreviewActivity(
   let sent: PreviewActivity | undefined;
 
   for await (const update of api.watchThread(
-    { threadId, pageSize: 1, incremental: true, sequence: true },
+    { threadId, pageSize: 1, incremental: true, sequence: true, includePreviewActivity: true },
     { signal, timeoutMs: 0 },
   )) {
     if (signal.aborted) return;

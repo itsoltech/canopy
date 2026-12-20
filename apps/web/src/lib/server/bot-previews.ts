@@ -46,7 +46,7 @@ async function follow(api: Gateway, turn: bots.BotPreviewTurn, signal: AbortSign
 }
 
 // A quiet chat may not get another update for a long time. On transport loss
-// reopen the thread watch empty, without replaying the previous admission.
+// ask the live gateway for the current source again.
 async function observe(api: Gateway, turn: bots.BotPreviewTurn, signal: AbortSignal, output: AsyncChannel<Update>) {
   for (let attempt = 0; !signal.aborted && !output.closed; attempt++) {
     try {
