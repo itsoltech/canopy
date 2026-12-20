@@ -1,3 +1,4 @@
+import { threadTaskItems } from "@canopy/domain/background-tasks";
 import { useContext, useRef, useState, type ComponentRef } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, {
@@ -17,12 +18,9 @@ import { ComposerLayoutMotion } from "../../composer/ComposerCoverage";
 import { TaskRow } from "../ThreadBackgroundTasks";
 import { TrayChevron } from "./TrayHeader";
 
-/** The thread's own background tasks still running, oldest first (web: ThreadState.backgroundTasks). */
+/** The thread's own background tasks still running, oldest first. */
 export function runningTasks(snapshot: ui.ThreadSnapshot | undefined): ui.TimelineItem[] {
-  return (snapshot?.items ?? []).filter(
-    (entry) =>
-      !entry.inherited && entry.item?.content.case === "backgroundTask" && entry.item.status === ItemStatus.IN_PROGRESS,
-  );
+  return threadTaskItems(snapshot).filter((entry) => entry.item?.status === ItemStatus.IN_PROGRESS);
 }
 
 /**

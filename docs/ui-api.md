@@ -4,6 +4,10 @@ Status (2026-12-20, kod źródłowy). `Thread.started_by_bot_id` wskazuje bota, 
 wątek. `SetThreadArchived` obejmuje też [samodzielne wątki uruchomione przez wątek główny](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków).
 Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-20, kod źródłowy). Web, Desktop i mobile pokazują działające zadania
+w tle także wtedy, gdy ich początek jest poza wczytaną historią wątku. Wymaga to
+obsługi po stronie klienta i gatewaya. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [załączniki w rozmowie](#szkice-i-załączniki-botów)
 mają osobne akcje podglądu i pobierania, jeśli format obsługuje podgląd.
 Wiadomość do bota pojawia się na liście już podczas zapisu szkicu.
@@ -1487,6 +1491,19 @@ Pusta strona jednego okna zachowuje jego ostatnią granicę, dopóki drugie okno
 ma starsze dane. Tury dołączone jako kontekst itemów pozostają w cache również
 po następnej partii live. Offline odczyt lustra zachowuje te same granice i seq;
 router nie stronicuje ponownie już ograniczonej odpowiedzi.
+
+Przy otwarciu i wznowieniu wątku klient ustawia `WatchThreadRequest.include_running_tasks`
+(817). Po ustaleniu kursora gateway wysyła `ThreadUpdate.running_tasks` (820)
+z własnymi aktywnymi zadaniami wątku. Pierwsza część zastępuje poprzednią listę
+także przy pustym wyniku. Duże wyniki mają podgląd. Kolejne zmiany, zakończenia
+i usunięcia przychodzą w zwykłych partiach od tego kursora. Odczyt starszej
+historii i dogrzewanie cache pomijają tę listę.
+
+Klient trzyma zadania spoza osi czasu w `ThreadSnapshot.supplemental_tasks` (814).
+Sekcja Background tasks, przycisk nad polem wiadomości i widok wyniku korzystają
+z obu źródeł. Po załadowaniu odpowiedniej strony zadanie przechodzi na oś czasu
+bez duplikatu i z zachowaniem nowszego stanu. Dodatkowe wpisy nie przesuwają
+granic historii. Ze starszym gatewayem klient ma tylko zadania z wczytanych stron.
 
 Item `user_message` z `client_id` steera otrzymuje odpowiadający rekord `Steer`,
 także poza 32 ostatnimi steerami oraz w odziedziczonej historii forka. Razem

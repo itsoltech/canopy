@@ -4,6 +4,7 @@ import { eventItemId, reduceItem } from "./items.ts";
 import { applyThreadDelta } from "./thread-mirror.ts";
 import { applyTurnEvent } from "./thread-turn-events.ts";
 import { loadedThreadDelta, orderThreadTurns } from "./history-pages.ts";
+import { applyRunningTasks } from "./background-tasks/thread-tasks.ts";
 import { applyThreadBatch } from "./thread-batch.ts";
 
 const upsert = <T>(rows: T[], value: T, key: (row: T) => string) => [
@@ -61,6 +62,8 @@ export function applyThreadUpdate(state: ui.ThreadSnapshot | undefined, update: 
   const previous = state ?? create(ui.ThreadSnapshotSchema);
 
   switch (change.case) {
+    case "runningTasks":
+      return applyRunningTasks(previous, change.value);
     case "controls": {
       const secrets = reuseEqualRows(ui.ThreadSecretSchema, previous.secrets, change.value.secrets);
       const schedules = reuseEqualRows(ui.ScheduleSchema, previous.schedules, change.value.schedules);
