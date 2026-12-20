@@ -25,6 +25,7 @@ export type IconName =
   | "plus"
   | "command-line"
   | "document-text"
+  | "file-diff"
   | "file-pdf"
   | "table-cells"
   | "musical-note"

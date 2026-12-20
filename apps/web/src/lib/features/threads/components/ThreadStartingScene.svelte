@@ -15,7 +15,7 @@
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import Crumb from "#lib/features/navigation/Crumb.svelte";
   import WorkspaceTabs from "#lib/features/workspace/WorkspaceTabs.svelte";
-  import WorkspaceFilesToggle from "#lib/features/workspace/WorkspaceFilesToggle.svelte";
+  import WorkspacePanelActions from "#lib/features/workspace/WorkspacePanelActions.svelte";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
@@ -97,10 +97,8 @@
     >
     {#snippet workspace()}<WorkspaceTabs title="Starting thread" />{/snippet}
     {#snippet actions()}
-      <div class="max-sm:hidden"><IconButton disabled icon="ellipsis-horizontal" label="Thread actions" /></div>
-      <WorkspaceFilesToggle disabled />
-      <IconButton disabled size="sm" icon="arrows-right-left" label="Open diff" />
-      <IconButton disabled size="sm" icon="computer-desktop" label="Open preview" />
+      <IconButton disabled size="sm" icon="ellipsis-horizontal" label="Thread actions" class="max-sm:hidden" />
+      <WorkspacePanelActions />
     {/snippet}
   </TopBar>
   <div class="relative min-h-0 flex-1">

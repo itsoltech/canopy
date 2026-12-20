@@ -30,6 +30,7 @@
   --app-bar-height: 3rem;
   --app-bar-padding: 1rem;
   --app-bar-gap: 0.5rem;
+  --window-control-width: calc(var(--control-chrome) + 0.25rem);
   --workspace-tab-inset: 0.375rem;
   --workspace-tab-padding: 0.625rem;
   --sidebar-logo-size: 2rem;
@@ -62,11 +63,16 @@
     --app-bar-height: 2.5rem;
     --app-bar-padding: 0.75rem;
     --app-bar-gap: 0.375rem;
-    --workspace-tab-inset: 0.25rem;
     --workspace-tab-padding: 0.5rem;
-    --workspace-tabs-limit: var(--app-bar-height);
     --custom-window-titlebar-size: 40px;
-    --window-control-size: 1.75rem;
+  }
+
+  /* The workspace shares one row with the sidebar, docked panel and window controls. */
+  :root:has([data-workspace-header]) {
+    --app-bar-height: calc(var(--control-chrome) + 0.5rem);
+    --app-bar-padding: 0.75rem;
+    --workspace-tab-inset: 0.25rem;
+    --custom-window-titlebar-size: var(--app-bar-height);
   }
 
   :where(html[data-interface-density="compact"])
