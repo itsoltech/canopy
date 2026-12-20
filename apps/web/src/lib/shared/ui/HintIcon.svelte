@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
+  import type { Placement } from "./floating.ts";
   import Icon from "./Icon.svelte";
   import { tooltip } from "./tooltip.ts";
 
@@ -7,11 +8,13 @@
   let {
     text,
     label,
+    placement = "top",
     warning = false,
     class: className,
   }: {
     text: string;
     label: string;
+    placement?: Placement;
     warning?: boolean;
     class?: ClassValue;
   } = $props();
@@ -26,7 +29,7 @@
       "grid size-8 shrink-0 place-items-center rounded-md focus-ring pointer-coarse:size-11",
       warning ? "text-amber-700 dark:text-amber-400" : "text-zinc-500 dark:text-zinc-400",
     ]}
-    {@attach tooltip(text, { touch: "tap" })}
+    {@attach tooltip(text, { placement, touch: "tap" })}
   >
     <Icon name={warning ? "exclamation-triangle" : "information-circle"} tone="inherit" class="size-3.5" />
   </button>
