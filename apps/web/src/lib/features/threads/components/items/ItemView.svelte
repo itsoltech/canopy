@@ -103,7 +103,7 @@
 {:else if content.case === "pluginProposal" && content.value.attachment}
   <PluginProposalCard attachment={content.value.attachment} />
 {:else if content.case === "contextCompaction"}
-  <CompactionView compaction={content.value} />
+  <CompactionView compaction={content.value} status={item.status} {turnEnded} />
 {:else if content.case === "modelChange"}
   {#if content.value.contextDetails}
     {@const change = content.value}
