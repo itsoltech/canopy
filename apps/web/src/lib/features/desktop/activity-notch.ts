@@ -124,7 +124,10 @@ function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting
   if (threads)
     for (const thread of threads.values()) {
       if (
+        thread.startedAutomatically ||
+        // Older gateways still identify subagents and scheduled threads.
         thread.spawnedByAgent ||
+        thread.scheduleId ||
         thread.deletedAt ||
         thread.archivedAt ||
         thread.status === "archived" ||
