@@ -138,8 +138,8 @@ export function useFloatingComposer<Item>(
   useComposerWriting(writingIntent, writing, shifting, settle);
 
   const composerMotion = useMemo(
-    () => ({ progress, writing, room, focused, onFocus, holding, compact, onSendMenu: setSendMenu }),
-    [progress, writing, room, focused, onFocus, holding, compact],
+    () => ({ progress, writing, room, focused, onFocus, holding, onSendMenu: setSendMenu }),
+    [progress, writing, room, focused, onFocus, holding],
   );
 
   useEffect(() => {

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). Panele nad polem wiadomości w wątku wracają
+już podczas chowania klawiatury. Na iOS powrót z Centrum sterowania przy schowanej
+klawiaturze nie zwija paneli. Dostępność zależy od [wydania](release.md) aplikacji.
+
 Status (2026-12-20, kod źródłowy). W prywatnym czacie z botem pojawia się
 [ruchomy podgląd pracy agenta](#podgląd-automatyzacji-i-limity-kont).
 Można go przesuwać, powiększać, zwijać i przełączać między zadaniami.
@@ -3430,9 +3434,13 @@ komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” kor
 z nagłówka pracy tury, który po starcie pokazuje czas pracy agenta.
 Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki, komputer offline)
 i chip zadań w tle.
-Podczas pisania, ruchu klawiatury i wysyłania zasobnik oraz chip zadań w tle
-zwijają się, oddając miejsce rozmowie. Po zamknięciu klawiatury i zakończeniu
-wysyłki wracają nad dok. W menu **How to send** pozostają ukryte. Komunikaty
+Podczas pisania zasobnik i chip zadań w tle zwijają się, oddając miejsce rozmowie.
+W trakcie chowania klawiatury ich wysokość i krycie zmieniają się wraz z jej
+położeniem, także po odwróceniu gestu. Nie czekają na zwinięcie pustego pola.
+Przy ograniczeniu ruchu widoczność zmienia się od razu po zakończeniu edycji
+i schowaniu klawiatury. Samo powiadomienie o animacji przy zerowej wysokości
+klawiatury nie zmienia widoczności paneli. Podczas wysyłania i w menu
+**How to send** zasobnik i chip pozostają ukryte. Komunikaty
 o błędach, prośby o sekrety i informacja o niedostępnym komputerze pozostają
 widoczne.
 Wiersze statusu, zasobnik i kompozytor leżą na wspólnym tle z jednym wygaszeniem
