@@ -17,6 +17,7 @@
   import RoutineDialog from "#lib/features/bots/components/RoutineDialog.svelte";
   import BotSummaryDialog from "#lib/features/bots/components/BotSummaryDialog.svelte";
   import BotChatPreview from "#lib/features/bots/components/BotChatPreview.svelte";
+  import BotStatusRow from "#lib/features/bots/components/BotStatusRow.svelte";
   import ChatView from "#lib/features/bots/components/ChatView.svelte";
   import BotDetailsLayout from "#lib/features/bots/details/BotDetailsLayout.svelte";
   import BotDetailsPanel from "#lib/features/bots/details/BotDetailsPanel.svelte";
@@ -132,7 +133,9 @@
   const bot = $derived(listedBot ?? snapshot.bot ?? data.bot);
   const home = useBotHome(() => bot.nodeId);
   const canAct = $derived(history.live && !bot.archived && !home.reason);
-  const previews = $derived(canAct && settings.moduleEnabled("threads") ? history.previews : []);
+  const canPreview = $derived(canAct && settings.moduleEnabled("threads"));
+  const previews = $derived(canPreview ? history.previews : []);
+  const changeWorker = $derived(canAct ? () => openBotSettings(bot.id) : undefined);
   const sidebar = $derived(detailsLayout?.hasSidebar());
   const config = $derived(bot.configuration ?? create(bots.BotConfigurationSchema));
   const conversation = $derived(botConversation(bot, settings.sidebar.pinnedBotIds));
@@ -352,7 +355,6 @@
         subtitle={config.model
           ? `${modelDisplayName(config.model)}${config.provider === Provider.CODEX ? " · Codex" : config.provider === Provider.GROK ? " · Grok" : " · Claude"}`
           : undefined}
-        activity={home.reason ? undefined : snapshot.chatActivity}
         sending={chat.sending}
         running={snapshot.working}
         stopping={chat.stopping}
@@ -376,9 +378,18 @@
           void detailsLayout?.show();
         }}
         onchangemodel={canAct ? openChangeModel : undefined}
-        onchangeworker={canAct ? () => openBotSettings(bot.id) : undefined}
+        onchangeworker={changeWorker}
         class="flex-1"
       >
+        {#snippet status(participant)}
+          <BotStatusRow
+            bot={participant}
+            activity={home.reason ? undefined : snapshot.chatActivity}
+            turns={canPreview ? snapshot.previewTurns : []}
+            {previews}
+            onchangeworker={changeWorker}
+          />
+        {/snippet}
         {#snippet preview()}
           {#if sidebar === false && !detailsLayout?.isExpanded() && previews.length}
             <BotChatPreview {previews} floating />

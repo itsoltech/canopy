@@ -1,25 +1,22 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui, type AgentPreviewEvent } from "@canopy/contracts";
 import { confirmDevicePreview, devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
 import { paceBotPreviewAcks } from "@canopy/client-state/thread-preview-activity";
 import { useSession } from "../../state/session";
+import { FullScreenViewer } from "../../ui/FullScreenViewer";
+import { ReadOnlyPreviewImage } from "./PreviewCanvas";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import type { PreviewSource } from "./BotChatPreview";
 import { useBrowserPaused } from "./browser-lock";
 import { PreviewCursor } from "./PreviewCursor";
 import { previewAcknowledgements } from "./preview-ack";
-import { previewImageUri, validPreviewImage } from "./preview-session";
+import { previewImageUri, validPreviewImage, type PreviewFrame } from "./preview-session";
 
-interface Picture {
+interface Picture extends Omit<PreviewFrame, "firstFrameId"> {
   uri: string;
-  width: number;
-  height: number;
-  cursor: AgentPreviewEvent["cursor"];
-  targetId: string;
-  frameId: bigint;
   stillFor?: string;
 }
 
@@ -149,6 +146,10 @@ function usePictures(source: PreviewSource, large: boolean) {
 
         const image: Picture = {
           uri: previewImageUri(event),
+          previewId,
+          viewportWidth: event.viewportWidth,
+          viewportHeight: event.viewportHeight,
+          mode: event.mode,
           width,
           height,
           cursor,
@@ -206,9 +207,64 @@ function PictureCursor({ picture }: { picture: Picture }) {
   );
 }
 
-function PassiveStream({ source, retry, large }: { source: PreviewSource; retry: () => void; large: boolean }) {
+interface Props {
+  source: PreviewSource;
+  fullscreen: boolean;
+  viewerId: symbol;
+  title: string;
+  actions: ReactNode;
+  notice: ReactNode;
+  onFullscreen: (open: boolean) => void;
+}
+
+// Move the picture into the viewer without restarting the watch or leasing another device.
+function PassiveStream({
+  source,
+  retry,
+  fullscreen,
+  viewerId,
+  title,
+  actions,
+  notice,
+  onFullscreen,
+}: Props & { retry: () => void }) {
   const c = useColors();
-  const { picture, failed, fail } = usePictures(source, large);
+  const pictures = usePictures(source, fullscreen);
+
+  const content = (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: c.inset }}>
+      <PreviewContent {...pictures} source={source} retry={retry} fullscreen={fullscreen} onFullscreen={onFullscreen} />
+    </View>
+  );
+
+  if (!fullscreen) return content;
+
+  return (
+    <FullScreenViewer
+      viewerId={viewerId}
+      title={title}
+      titleLines={2}
+      closeLabel="Exit full screen"
+      onClose={() => onFullscreen(false)}
+      supportedOrientations={["portrait", "landscape"]}
+      actions={actions}
+    >
+      {notice}
+      {content}
+    </FullScreenViewer>
+  );
+}
+
+function PreviewContent({
+  picture,
+  failed,
+  fail,
+  source,
+  retry,
+  fullscreen,
+  onFullscreen,
+}: ReturnType<typeof usePictures> & Pick<Props, "source" | "fullscreen" | "onFullscreen"> & { retry: () => void }) {
+  const c = useColors();
 
   if (failed)
     return (
@@ -220,22 +276,31 @@ function PassiveStream({ source, retry, large }: { source: PreviewSource; retry:
 
   if (!picture) return <Text style={[styles.overlay, { color: c.muted }]}>Waiting for preview…</Text>;
 
+  const key = picture.stillFor ? `still:${picture.frameId}` : `live:${picture.targetId}`;
+
   return (
     <>
-      <View
-        key={picture.stillFor ? `still:${picture.frameId}` : `live:${picture.targetId}`}
-        pointerEvents="none"
-        style={{ flex: 1, alignSelf: "stretch" }}
-      >
-        <Image
-          source={{ uri: picture.uri }}
-          resizeMode="contain"
-          fadeDuration={0}
-          style={StyleSheet.absoluteFill}
-          onError={fail}
-        />
-        {picture.cursor && <PictureCursor picture={picture} />}
-      </View>
+      {fullscreen ? (
+        <View key={key} style={{ flex: 1, alignSelf: "stretch" }}>
+          <FullPicture picture={picture} fail={fail} />
+        </View>
+      ) : (
+        <Pressable
+          key={key}
+          accessible={false}
+          onPress={() => onFullscreen(true)}
+          style={{ flex: 1, alignSelf: "stretch" }}
+        >
+          <Image
+            source={{ uri: picture.uri }}
+            resizeMode="contain"
+            fadeDuration={0}
+            style={StyleSheet.absoluteFill}
+            onError={fail}
+          />
+          {picture.cursor && <PictureCursor picture={picture} />}
+        </Pressable>
+      )}
       {source.settled && picture.stillFor && (
         <Text style={[styles.overlayMeta, { color: c.muted, paddingBottom: 4 }]}>Last view</Text>
       )}
@@ -243,7 +308,16 @@ function PassiveStream({ source, retry, large }: { source: PreviewSource; retry:
   );
 }
 
-export function ChatPreviewImage({ source, large }: { source: PreviewSource; large: boolean }) {
+function FullPicture({ picture, fail }: { picture: Picture; fail: () => void }) {
+  const [firstFrameId] = useState(picture.frameId);
+
+  const frame = useMemo(() => ({ ...picture, firstFrameId }), [picture, firstFrameId]);
+
+  return <ReadOnlyPreviewImage frame={frame} uri={picture.uri} imageFailed={fail} />;
+}
+
+export function ChatPreviewImage(props: Props) {
+  const { source } = props;
   const [attempt, retry] = useState(0);
   const paused = useBrowserPaused(source.threadId);
   const { tool, target } = source.selection;
@@ -266,5 +340,5 @@ export function ChatPreviewImage({ source, large }: { source: PreviewSource; lar
     attempt,
   ]);
 
-  return <PassiveStream key={key} source={source} large={large} retry={() => retry((n) => n + 1)} />;
+  return <PassiveStream key={key} {...props} retry={() => retry((n) => n + 1)} />;
 }

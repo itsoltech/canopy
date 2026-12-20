@@ -193,7 +193,7 @@ describe("forcing a waiting binary update through SQLite and worker gRPC", () =>
     expect(await f.outbox()).toHaveLength(2);
   }, 20_000);
 
-  test("new user work and Stop each suppress recovery while a standalone update is pending", async () => {
+  test("new user work and Stop suppress recovery, but a stale targeted Stop cannot cancel it", async () => {
     const f = await busyWorker();
     const { api } = f.gateway;
     const superseded = await f.start("Review the design");
@@ -204,6 +204,7 @@ describe("forcing a waiting binary update through SQLite and worker gRPC", () =>
     await f.finishInterrupts(superseded.id, stopped.id, eligible.id);
     const { turn } = await api.sendMessage({ threadId: superseded.thread_id, text: "Review only the comments" });
     await api.interruptThread({ threadId: stopped.thread_id });
+    await api.interruptThread({ threadId: eligible.thread_id, expectedTurnId: stopped.id });
     await update.report("succeeded");
     await update.confirmVersion();
 
@@ -215,6 +216,19 @@ describe("forcing a waiting binary update through SQLite and worker gRPC", () =>
     expect(rows[1]).toMatchObject({ status: "running", trigger: "recovery", resumes_turn_id: eligible.id });
     expect((await f.turns(superseded.thread_id)).map((row) => row.id)).toEqual([superseded.id, turn!.id]);
     expect(await f.turns(stopped.thread_id)).toHaveLength(1);
+
+    // The RPC commits its worker command before returning, even if delivery is still pending.
+    const before = await f.outbox();
+    await api.interruptThread({ threadId: eligible.thread_id, expectedTurnId: eligible.id });
+    expect(await f.outbox()).toHaveLength(before.length);
+    const recovery = rows[1]!;
+    await api.interruptThread({ threadId: eligible.thread_id, expectedTurnId: recovery.id });
+    expect(
+      await eventually(
+        async () => f.gateway.worker.commands.some((c) => c.case === "interruptTurn" && c.value.turnId === recovery.id),
+        Boolean,
+      ),
+    ).toBe(true);
   }, 20_000);
 
   test("a late success after a failed update cannot resume the interrupted turn", async () => {

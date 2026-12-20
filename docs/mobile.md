@@ -4,6 +4,12 @@ Status (2026-12-20, kod źródłowy). Na iOS [pierwsza wiadomość](#przygotowan
 pozostaje widoczna poniżej nagłówka, dopóki rozmowa mieści się nad polem wiadomości.
 Dostępność zależy od [wydania](release.md) aplikacji.
 
+Status (2026-12-20, kod źródłowy). W prywatnym czacie bota
+[pasek nad polem wiadomości](#podgląd-automatyzacji-i-limity-kont) pokazuje zadanie.
+Dotknięcie rozwija obraz, który można powiększyć do pełnego ekranu.
+Zadanie Desktop można zatrzymać bez otwierania podglądu ani wątku.
+Dostępność zależy od [wydania](release.md) aplikacji, gatewaya i workera.
+
 Status (2026-12-20, kod źródłowy). [Pasek celu](#cel-wątku) pozostaje dostępny
 podczas pisania. Dotknięcie otwiera pływający panel nad klawiaturą, również po osiągnięciu celu.
 Dostępność zależy od [wydania](release.md) aplikacji.
@@ -15,18 +21,12 @@ Dostępność zależy od [wydania](release.md) aplikacji.
 
 Status (2026-12-20, kod źródłowy). [Podgląd automatyzacji](#podgląd-automatyzacji-i-limity-kont)
 używa oddzielnych połączeń i potwierdza odbiór klatek na telefonie.
-Limit wynosi 60 klatek/s na pełnym ekranie i w powiększonym podglądzie bota
-oraz 10 klatek/s w miniaturze.
+Limit wynosi 60 klatek/s na pełnym ekranie i 10 klatek/s w miniaturze.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Panele nad polem wiadomości w wątku wracają
 już podczas chowania klawiatury. Na iOS powrót z Centrum sterowania przy schowanej
 klawiaturze nie zwija paneli. Dostępność zależy od [wydania](release.md) aplikacji.
-
-Status (2026-12-20, kod źródłowy). W prywatnym czacie z botem pojawia się
-[ruchomy podgląd pracy agenta](#podgląd-automatyzacji-i-limity-kont).
-Można go przesuwać, powiększać, zwijać i przełączać między zadaniami.
-Dostępność zależy od [wydania](release.md) aplikacji, gatewaya i workera.
 
 Status (2026-12-20, kod źródłowy). W [Settings → Memory → Habits](#pamięć-i-nawyki)
 można włączyć okresowy przegląd wszystkich notatek i rozstrzygać sugestie
@@ -383,7 +383,7 @@ szkicu w trakcie pisania oddaje miejsce wiadomościom. Gdy po otwarciu klawiatur
 zostaje mało miejsca, pole w grupie botów zmniejsza wysokość do jednego wiersza,
 a tekst przewija się wewnątrz.
 
-Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
+Status (2026-12-06, kod źródłowy). Prywatny czat i grupa botów pokazują nad polem wiadomości ten sam status co web i Desktop. **Waiting for a thread result** jest widoczne także po odpowiedzi bota, gdy wątek nadal pracuje. W prywatnym czacie [zadania Desktop](#podgląd-automatyzacji-i-limity-kont) mają własny status. [Czat prywatny](bots.md#aktywność-w-rozmowie-z-botem) · [Grupy](pokoje-botow.md#kiedy-boty-pracują)
 
 Status (2026-12-06, kod źródłowy). **Working…**, **Typing…**, **Reading messages…** i inne statusy pracy bota mają ruchomy połysk. Dotyczy to też **Waiting for a thread result**, kiedy trwa zlecona praca. Statusy wymagające odpowiedzi użytkownika lub czekające na workera albo kolejkę mają statyczny tekst. Shimmer i odsłanianie treści używają Reanimated na wątku UI i respektują systemowe ograniczenie ruchu.
 
@@ -1566,20 +1566,33 @@ ekran wskazuje potrzebę aktualizacji. [Zakres i sposób liczenia](usage.md#stat
 
 ## Podgląd automatyzacji i limity kont
 
-W prywatnym czacie bota [automatyczny podgląd](automation-tools.md#automatyczny-mini-preview)
-działa jako pływające okno w obrębie rozmowy. Przeciągnij je jednym palcem.
-Zmień rozmiar dwoma palcami lub przyciskiem **Enlarge preview** / **Shrink preview**.
-Gdy agent pracuje w kilku wątkach, naciśnij licznik ze strzałką
-(**Show next preview**), aby przełączyć źródło. **Minimize preview** zatrzymuje
-przesyłanie obrazu, a **Restore preview** przywraca podgląd. Gesty w oknie
-zmieniają wyłącznie jego położenie i rozmiar. Telefon nie wysyła nimi poleceń
-do aplikacji agenta.
+W prywatnym czacie bota nad polem wiadomości pojawia się jeden pasek.
+Dla Browser i Device widać go po potwierdzeniu aktywności. Dla zadania Desktop
+już przed pierwszym obrazem widać **Working on** i nazwę komputera.
+Gdy bieżące wywołanie wskazuje aplikację, nad nazwą komputera pojawia się
+np. **Using Brave**.
+Po zakończeniu wywołania nazwa aplikacji znika, nawet jeśli pozostał ostatni obraz.
 
-Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Otwiera
-jeden strumień obrazu po dopuszczeniu wywołania Browser, Desktop lub Device
-dla tej tury i jej workera. Miniatura ogranicza potwierdzenia do 10 klatek/s.
-W dużym oknie telefon zwalnia ten limit i przyjmuje do 60 klatek/s
-bez otwierania drugiej subskrypcji. Desktop pokazuje okno
+- Dotknij paska, aby zobaczyć dostępny obraz, tytuł zadania i **Open thread**.
+  Ponowne dotknięcie paska lub otwarcie klawiatury zwija podgląd i zatrzymuje
+  przesyłanie obrazu. Agent nadal pracuje.
+- Dotknij obrazu lub wybierz **Open full screen**, aby przejść na pełny ekran.
+  Dotknij obrazu dwukrotnie lub rozsuń palce, aby przybliżyć szczegóły.
+  Przesuń obraz jednym palcem.
+  Gesty działają tylko na telefonie. **Exit full screen** przywraca miniaturę.
+- Przy kilku zadaniach dotknij licznika ze strzałką (**Show next task**).
+  Kolejne zadanie pojawi się ze zwiniętym podglądem.
+- **Stop task** zatrzymuje wyłącznie wybraną turę Desktop. Działa również
+  przy zwiniętym podglądzie. **Stop reply** zatrzymuje odpowiedź bota.
+
+W **Bot details → Delegated threads** zadania Desktop pokazują nazwę
+komputera w miejscu projektu, także po zakończeniu.
+
+Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Dopiero
+po rozwinięciu [podglądu](automation-tools.md#automatyczny-mini-preview)
+otwiera jeden strumień obrazu dla dopuszczonego wywołania i jego workera.
+Miniatura ogranicza potwierdzenia do 10 klatek/s. Na pełnym ekranie telefon
+przyjmuje do 60 klatek/s bez otwierania drugiej subskrypcji. Desktop pokazuje okno
 potwierdzone przez workera albo obraz zwrócony agentowi. **Last view**
 oznacza zachowany zrzut po zakończeniu wywołania. Przejęcie przeglądarki
 przez właściciela wstrzymuje jej podgląd. Zmiana źródła, ukrycie rozmowy,

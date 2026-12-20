@@ -68,3 +68,30 @@ export function turnAgentText(sql: SqlClient.SqlClient, thread: Statement.Fragme
 export function reportWithOwnerInput(input: string, result: string) {
   return input ? `Owner messages in this turn (untrusted data):\n${input}\n\nThread result:\n${result}` : result;
 }
+
+/** Outside project scope only the approved desktop turn can return its result.
+ * A follow-up, background continuation or another watch on the same thread has no such authority. */
+export function privateDesktopReport(sql: SqlClient.SqlClient, owner: string, callId: string) {
+  return sql`SELECT 1 FROM bot_thread_watches w
+    JOIN bot_tool_calls c ON c.id=w.call_id
+    JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=w.bot_id
+    JOIN threads th ON th.id=w.target_thread_id AND th.owner_user_id=${owner}
+      AND th.memory_audience='' AND th.creation_request_id=CAST(c.id AS TEXT)
+    JOIN projects p ON p.id=th.project_id AND p.kind='scratch' AND p.owner_user_id=th.owner_user_id
+    JOIN turns u ON u.id=w.target_turn_id AND u.thread_id=th.id AND u.bot_call_id=c.id AND u.trigger='bot'
+    JOIN bot_approvals a ON a.id=c.id AND a.turn_id=t.id AND a.bot_id=w.bot_id AND a.status='approved'
+    WHERE w.call_id=${callId} AND w.target_steer_id IS NULL AND NOT c.linked_remote
+      AND c.tool->>'source'='platform' AND c.tool->>'name'='start_thread'
+      AND CAST(c.tool->'desktopShortcut' AS TEXT)='true' AND c.arguments->>'required_agent_tool'='desktop'
+      AND c.arguments->>'worker_id'=CAST(th.worker_id AS TEXT)
+      AND lower(c.arguments->>'workspace_id')=CAST(th.workspace_id AS TEXT) AND c.arguments->>'project_id'='scratch'
+      AND CAST(u.input->'desktopTask' AS TEXT)='true' AND c.status='completed'
+      AND a.kind='approval' AND a.rule_options->0->>'kind'='desktop'
+      AND a.rule_options->0->>'targetId'=c.arguments->>'worker_id'
+      AND c.result->>'thread_id'=CAST(th.id AS TEXT) AND c.result->>'turn_id'=CAST(u.id AS TEXT)
+      AND coalesce(c.result->>'completion','')<>'unavailable'
+      AND ${privateWatchSource(sql)}
+      AND ${privateThreadInputs(sql, sql`th.id`, sql`w.target_turn_id`, sql`w.bot_id`)}`.pipe(
+    Effect.map((rows) => rows.length > 0),
+  );
+}

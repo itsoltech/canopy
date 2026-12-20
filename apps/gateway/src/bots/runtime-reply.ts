@@ -71,6 +71,11 @@ export async function botModelContext(
     botMemoryGuidance(access, turn),
     skillGuidance(access.skillAccess),
     tools.some((tool) => tool.source === "platform" && tool.name === "use_desktop") && ownerAutomationGuidance,
+    !turn.conversation_id &&
+      !turn.routine_id &&
+      turn.hops > 0 &&
+      (turn.client_request_id.startsWith("thread:") || turn.client_request_id.startsWith("report:")) &&
+      "Give the owner the requested result, any remaining blocker and what they can do next. Omit internal thread IDs, workspace setup and delegation steps unless requested.",
     pendingChoice &&
       "Report only the completed part of this thread. Canopy already presented its question and handles the decision separately. Do not ask again, retry, or infer delivery or execution from the thread ending.",
     access.browserReport &&

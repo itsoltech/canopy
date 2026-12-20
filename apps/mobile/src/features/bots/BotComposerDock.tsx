@@ -5,6 +5,7 @@ import { Notice } from "../../ui/components";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import type { useFloatingComposer } from "../composer/useFloatingComposer";
 import type { BotComposerState } from "./composer-state";
+import { BotChatPreview } from "../preview/BotChatPreview";
 import { BotComposer } from "./BotComposer";
 import { BotMentionSuggestions } from "./BotMentionSuggestions";
 import { useBotMessage } from "./useBotMessage";
@@ -28,6 +29,7 @@ export function BotComposerDock({
   online,
   lastSentSeq,
   hasConversation,
+  previewTurns,
   running,
   stopping,
   onStop,
@@ -47,6 +49,7 @@ export function BotComposerDock({
   online: boolean;
   lastSentSeq: bigint;
   hasConversation: boolean;
+  previewTurns: bots.BotPreviewTurn[];
   running: boolean;
   stopping: boolean;
   onStop: () => Promise<void>;
@@ -83,6 +86,8 @@ export function BotComposerDock({
           onPick={(option) => draft.pickMention(option.mention)}
         />
       }
+      accessory={previewTurns.length ? <BotChatPreview turns={previewTurns} /> : null}
+      onAccessoryLayout={composer.measureAccessory}
       motion={composer.motion}
       onLayout={composer.measure}
       onExpand={composer.expand}

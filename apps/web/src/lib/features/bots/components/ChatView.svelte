@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { VoiceMode } from "#lib/features/voice/realtime-voice.ts";
   import { tick, untrack, type Snippet } from "svelte";
-  import type { bots, Mention, ui } from "@canopy/contracts";
+  import type { Mention, ui } from "@canopy/contracts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
@@ -12,7 +12,6 @@
   import type { MascotState } from "../behaviour.ts";
   import type { ApprovalAnswer, ApprovalPolicy } from "./ApprovalCard.svelte";
   import BotComposer from "./BotComposer.svelte";
-  import BotStatusRow from "./BotStatusRow.svelte";
   import ChatTimeline from "./ChatTimeline.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
   import WatchBar from "./WatchBar.svelte";
@@ -39,7 +38,7 @@
     directory = [],
     subtitle,
     firstUnreadId,
-    activity,
+    status,
     answering,
     retrying = false,
     policy,
@@ -79,7 +78,7 @@
     directory?: readonly ParticipantView[];
     subtitle?: string | undefined;
     firstUnreadId?: string | undefined;
-    activity?: bots.BotChatActivity | undefined;
+    status?: Snippet<[ParticipantView]>;
     answering?: Readonly<Record<string, string>>;
     retrying?: boolean;
     policy?: ApprovalPolicy | undefined;
@@ -341,7 +340,7 @@
         {#snippet footer()}
           <div bind:this={composerRegion} bind:clientHeight={composerHeight}>
             {#if conversation.kind === "direct" && !conversation.archived && conversation.bots[0]}
-              <BotStatusRow bot={conversation.bots[0]} {activity} {onchangeworker} />
+              {@render status?.(conversation.bots[0])}
             {/if}
             {#if archived && conversation.archived}
               {@render archived()}

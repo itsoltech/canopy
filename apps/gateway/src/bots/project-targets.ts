@@ -6,6 +6,7 @@ import type { JsonObject } from "@canopy/domain";
 import { Invalid } from "../store/errors.ts";
 import { isJsonArray, isJsonObject } from "./json.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope, readBotProjectIds } from "./project-scope.ts";
+import { desktopPlacement } from "./desktop-placement.ts";
 import { usesThreadConnection } from "./thread-tools.ts";
 import type { StoredCall } from "./types.ts";
 
@@ -80,6 +81,21 @@ export function checkLocalBotProjectTargets(
     const refIds = [...targets.projects, ...targets.threads, ...targets.workspaces, targets.request, targets.schedule];
 
     if (refIds.some((id) => id && !isEntityId(id))) return yield* deny();
+
+    const desktop = desktopPlacement(call);
+
+    if (desktop) {
+      // Linked workspaces are checked by the home and the receiving gateway.
+      if (splitId(desktop.workspace).node) return;
+
+      const [scratch] = yield* sql`SELECT 1 FROM project_workspaces w JOIN projects p ON p.id=w.project_id
+        WHERE p.owner_user_id=${owner} AND p.kind='scratch' AND p.archived_at IS NULL
+          AND p.id=${desktop.project} AND w.id=${desktop.workspace} AND w.worker_id=${desktop.worker}`;
+
+      if (!scratch) return yield* deny();
+
+      return;
+    }
 
     if (call.tool.name === "list_directory")
       return yield* Effect.fail(

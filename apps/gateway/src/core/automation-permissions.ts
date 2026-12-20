@@ -78,6 +78,9 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
 
   const { args, input } = parseAutomationArguments(request.argumentsJson);
 
+  if (turn.input.desktopTask && args.tool !== AgentTool.DESKTOP)
+    throw new Error("This desktop task requires Agent Desktop.");
+
   if (args.tool === AgentTool.DESKTOP) {
     const target = [userId, thread.worker_id, request.threadId, turn.id] as const;
     await runDatabase(runtime, requireLocalBotDesktop(...target));

@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { Predicate } from "effect";
 import { isUuid } from "../store/uuid.ts";
 import { requireTaskPool } from "../task-pools.ts";
-import { desktopAccessNotice } from "./desktop-approval.ts";
+import { desktopAccessNotice, desktopTask } from "./desktop-approval.ts";
 import { approvalPrompt } from "./policy.ts";
 import { forwardingApproval } from "./forwarding.ts";
 import { poolApprovalMode } from "./task-pools.ts";
@@ -118,7 +118,10 @@ export async function resolveBotThreadPlacement(
       entry.workspaces.some((workspace) => workspace.id === workspaceKey),
   );
 
-  if (scope && (!project || !projectInBotScope(scope, project.id))) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
+  const shortcut = call.tool.desktopShortcut && desktopTask(call) && projectId === "scratch";
+
+  if (scope && !shortcut && (!project || !projectInBotScope(scope, project.id)))
+    throw new Invalid(BOT_PROJECT_UNAVAILABLE);
 
   if (!project && projectId === "scratch")
     throw new Invalid("For scratch, choose a workspace under No project from list_projects.");
@@ -201,14 +204,12 @@ export async function desktopWorkspace(host: BotPlatformHost, turn: BotTurn, cal
 
   if (!("mode" in access) || access.mode !== "allowed")
     throw new Invalid("Desktop access is unavailable in this turn.");
-  const scope = await host.currentProjectIds(turn);
   const overview = await placementOverview(host, workerId);
   const worker = overview.workers.find((entry) => entry.id === workerId);
 
   if (!worker?.online) throw new Invalid("The selected computer is unavailable. Check that Canopy is running on it.");
   const scratch = overview.projects.find((p) => p.kind === "scratch" && !p.archivedAt);
 
-  if (scope && (!scratch || !projectInBotScope(scope, scratch.id))) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
   const workspace = scratch?.workspaces.find((w) => w.workerId === workerId);
 
   if (!workspace)

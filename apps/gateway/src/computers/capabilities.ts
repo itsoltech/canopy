@@ -11,8 +11,9 @@ export const AGENT_PREVIEW_CLIENT_ACK = "agent_preview_client_ack_v1";
 export const USAGE_STATS = "usage_stats_v1";
 
 export const LINKED_BOT_DESKTOP = "bot_desktop_consent_v1";
+export const LINKED_DESKTOP_REPORT = "bot_desktop_scratch_report_v1";
 export const LINKED_BOT_PERMISSION = "bot_turn_permission_v1";
-export const LINKED_BOT_CAPABILITIES = [LINKED_BOT_PERMISSION, LINKED_BOT_DESKTOP];
+export const LINKED_BOT_CAPABILITIES = [LINKED_BOT_PERMISSION, LINKED_BOT_DESKTOP, LINKED_DESKTOP_REPORT];
 export const BOT_MASCOT_GENERATION = "bot_mascot_generation_v1";
 
 export const BOT_THREAD_ACCESS = "bot_thread_access_v1";
@@ -78,4 +79,5 @@ export const PROJECT_ROLE_CATALOG = "project_role_catalog_v1";
 export const QUESTION_ATTACHMENTS = "question_attachments_v1";
 export const QUEUED_PROMPT_EDIT = "queued_prompt_edit_v1";
 
-export const PROMPT_CAPABILITIES = [QUEUED_PROMPT_EDIT, QUESTION_ATTACHMENTS];
+export const TARGETED_INTERRUPT = "targeted_interrupt_v1";
+export const PROMPT_CAPABILITIES = [QUEUED_PROMPT_EDIT, QUESTION_ATTACHMENTS, TARGETED_INTERRUPT];

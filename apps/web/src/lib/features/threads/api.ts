@@ -135,8 +135,8 @@ export async function revealThreadDirectory(threadId: string): Promise<void> {
   await requestJson("POST", `${threadPath(threadId)}/reveal`, {}, 30_000);
 }
 
-export async function interruptThread(threadId: string): Promise<void> {
-  await post(`${threadPath(threadId)}/interrupt`, {});
+export async function interruptThread(threadId: string, expectedTurnId?: string): Promise<void> {
+  await post(`${threadPath(threadId)}/interrupt`, { expectedTurnId });
 }
 
 /** No drafts, retries, telemetry or diagnostic error payloads at this boundary. */

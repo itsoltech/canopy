@@ -205,6 +205,8 @@ export interface TurnRow {
     /** Owner message admitted after this specific policy rejection. */
     policyResumeOf?: string;
     roomDelegatingBotId?: string;
+    /** A gateway-resolved use_desktop task. Restricts platform tools even after the bot's history is cleared. */
+    desktopTask?: boolean;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;

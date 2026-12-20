@@ -1,7 +1,13 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). [Zadanie na komputerze](#dostęp-bota-do-pulpitu)
+w prywatnym czacie działa po zgodzie na pulpit także przy pustej liście projektów.
+Czat pokazuje komputer i pozwala zatrzymać konkretne zadanie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Prywatny czat](#panel-rozmowy) pokazuje
-aplikację, z której korzysta agent, w prawym panelu lub pływającym oknie na telefonie.
+aplikację, z której korzysta agent. Na telefonie dotknij paska nad polem wiadomości,
+aby rozwinąć obraz. W webie i Desktopie podgląd jest w prawym panelu.
 Obraz ma ten sam oddzielny kanał co podgląd wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -409,13 +415,21 @@ o ile nadal jest aktywne. Anulowane przypomnienia pozostają anulowane.
 
 ## Aktywność w rozmowie z botem
 
-Status (2026-12-06, kod źródłowy). Prywatny czat na webie, Desktopie, iOS i Androidzie
-pokazuje jeden wiersz aktywności nad polem wiadomości. **Working…** oznacza trwającą turę tego
+Status (2026-12-20, kod źródłowy). Prywatny czat na webie, Desktopie, iOS i Androidzie
+pokazuje aktywność nad polem wiadomości. **Working…** oznacza trwającą turę tego
 czatu. **Typing…** pojawia się po odebraniu fragmentu strumieniowanej odpowiedzi.
 Przy pytaniu lub zgodzie bota wiersz wskazuje, że potrzebna jest odpowiedź
 użytkownika. Przy braku połączenia z wykonawcą pokazuje **Waiting for a worker**.
 
-**Waiting for a thread result** pojawia się, gdy czat ma potwierdzone zlecenie
+Przy pracy na pulpicie widać nazwę komputera z zatwierdzonej karty, np.
+**Working on MacBook Pro**. Gdy bieżące narzędzie wskazuje aplikację, czat
+pokazuje np. **Using MacBook Pro · Brave**. Na telefonie **Using Brave** pojawia się
+nad nazwą komputera. Po zwinięciu podglądu nadal można wybrać **Stop task**. Przycisk dotyczy jednej tury, również oczekującej
+w kolejce. Spóźniona decyzja nie zatrzyma kolejnego zadania. Zatrzymanie
+odpowiedzi samego bota jest osobną czynnością. Lista korzysta z tych samych
+maksymalnie czterech źródeł co [podgląd](#panel-rozmowy).
+
+**Waiting for a thread result** pojawia się przy innych potwierdzonych zleceniach
 z trasą zwrotną na tym samym gatewayu, a obserwowana tura wątku nadal jest w toku
 lub w kolejce. Ten status znika po zamknięciu obserwacji albo zakończeniu tej tury,
 także gdy żaden wynik nie trafi do czatu. Gdy w rozmowie nie ma potwierdzonej
@@ -428,7 +442,7 @@ rozmów zewnętrznych, wymian botów oraz rutyn.
 Na liście Bots dotychczasowe **Working** opisuje turę samego bota. Osobny
 sygnał, np. **2 threads working**, pokazuje pracę wątków tego bota. Oba sygnały
 mogą wystąpić jednocześnie. W **Bot details → Delegated threads**
-wybranie tytułu otwiera wątek. Panel pokazuje projekt, stan, a podczas pracy
+wybranie tytułu otwiera wątek. Panel pokazuje nazwę komputera dla zadań Desktop lub nazwę projektu dla pozostałych wątków, stan, a podczas pracy
 także bieżące zadanie i postęp, jeśli agent udostępnia listę zadań.
 Najpierw widać do trzech wątków. Można rozwinąć listę do 20, z pierwszeństwem dla
 oczekujących na odpowiedź i pracujących. Starszy gateway przekazuje tylko liczniki.
@@ -492,6 +506,8 @@ W **Bot settings → Permissions → Project access** właściciel wybiera wszys
 wybrane projekty. Starsze boty domyślnie mają dostęp do wszystkich projektów,
 które dopuszczają pozostałe reguły gatewaya. Pusta lista wybranych projektów
 odbiera dostęp do wszystkich projektów. **No project** można wybrać osobno.
+[Zadanie na pulpicie](#dostęp-bota-do-pulpitu) przez `use_desktop` działa
+również przy pustej liście i nie zmienia tego wyboru.
 
 Dom bota sprawdza zapisany zakres przed odczytem, przygotowaniem zgody oraz przy
 wykonaniu akcji. Filtr obejmuje m.in. listy, bezpośrednie identyfikatory wątków i
@@ -2188,8 +2204,9 @@ działania przez gateway pojawia się [podgląd aplikacji](automation-tools.md#a
   w nagłówku rozmowy otwiera go na życzenie.
 - W węższym oknie przeglądarki można przeciągać miniaturę po rozmowie
   i zmieniać jej rozmiar uchwytem w lewym dolnym rogu.
-- W aplikacji na iOS i Androida można przesuwać okno jednym palcem
-  i zmieniać rozmiar dwoma palcami lub przyciskiem w nagłówku.
+- Na iOS i Androidzie [pasek nad polem wiadomości](mobile.md#podgląd-automatyzacji-i-limity-kont)
+  pokazuje wybrane zadanie. Dotknij go, aby włączyć obraz. **Open full screen**
+  pozwala powiększać i przesuwać obraz bez sterowania aplikacją agenta.
 
 Miniatura odbiera do 15 klatek/s w webie i Desktopie oraz do 10 klatek/s
 na telefonie. Po powiększeniu obrazu na każdej z tych platform limit rośnie
@@ -2802,19 +2819,34 @@ ponownie zatwierdzić zakresy; istniejące wątki pozostają obsługiwane w swoi
 W prywatnym czacie Canopy napisz na przykład „Mam otwartą grupę w Teams.
 Znajdź moje zadania na dziś”. Bot może wybrać [komputer z gotowym Agent Desktop](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
 i rozpocząć pracę bez zakładania projektu. Jeśli pasuje kilka komputerów,
-powinien pokazać ich nazwy do wyboru. Wybór komputera nie przyznaje dostępu.
+i nie ma wcześniejszego wyboru, powinien pokazać ich nazwy do wyboru.
+W tym samym czacie `list_workers` oznacza ostatni zatwierdzony komputer
+(`last_desktop_target`). Jawne wskazanie innego komputera ma pierwszeństwo.
+Gdy poprzedni zniknął (`last_desktop_target_missing`) lub jest niedostępny,
+bot powinien wyjaśnić przyczynę i poczekać na wybór. Reset rozmowy usuwa
+wskazówkę. Wybór komputera nie przyznaje dostępu.
 Model odpowiada za rozpoznanie celu i dobór narzędzia.
 
 Dla zwykłego zadania w otwartym oknie bot ma skrót `use_desktop`.
 Dotyczy to także wyraźnej prośby „w mojej przeglądarce”. Bot wybiera komputer
 i dostępną instancję dostawcy z `list_workers`. Gateway sam znajduje systemowy
 workspace **No project** na tym komputerze, także przez bezpośrednie połączenie
-z drugim gatewayem. Bot nie musi wywoływać `list_projects`.
+z drugim gatewayem. Bot nie potrzebuje dostępu do **No project** ani
+wywołania `list_projects`. Oba połączone gatewaye muszą obsługiwać tę funkcję.
 Przed pokazaniem karty gateway zapisuje `start_thread` z `required_agent_tool="desktop"`,
 `project_id="scratch"` i konkretnym `workspace_id`. Ponowienie tego samego
-wywołania zachowuje to powiązanie. Obie drogi mają wspólną kartę, kontrolę
-dostępu i zapis wyniku. Jeśli **No project** jest niedostępny, gateway
+wywołania zachowuje to powiązanie. Obie drogi mają wspólną kartę zgody.
+Gdy na komputerze brakuje systemowego katalogu do takich zadań, gateway
 nie wybiera innego komputera ani katalogu projektu właściciela.
+
+Tylko gateway może oznaczyć wywołanie jako skrót. Sprawdza właściciela,
+systemowy projekt i powiązanie katalogu z komputerem. Tworzy osobny wątek
+ze świeżym katalogiem. W tej turze blokuje inne narzędzia automatyzacji
+oraz narzędzia magistrali agentów poza aktualizacją listy zadań. Dotyczy to
+m.in. przeglądania projektów i wątków, sekretów projektowych i dalszych
+delegacji. Poza zakresem projektów do czatu mogą wrócić podgląd i raport
+tylko z pierwotnej, zatwierdzonej tury. Zwykłe `start_thread`, również
+z `required_agent_tool="desktop"`, nadal wymaga dostępu do projektu.
 
 Przed rozpoczęciem zadania karta pokazuje komputer, polecenie i zakres dostępu.
 Agent może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit
@@ -2829,7 +2861,7 @@ komputera, nawet gdy prośba dotyczy jednej aplikacji.
 Reguła wymaga bezpośredniej wiadomości właściciela w prywatnym czacie.
 Działa też po odpowiedzi właściciela na pytanie o tę wiadomość.
 Nie działa w rozmowach zewnętrznych, rutynach ani raportach wątków.
-**Full access** bota nie zastępuje tej zgody. Nadal obowiązują dostęp do projektu,
+**Full access** bota nie zastępuje tej zgody. Nadal obowiązują
 uprawnienia wątku, systemu i [zgody na konkretną czynność](#zgody-pytania-i-edycja).
 Zlecenie w zwykłym wątku lub przekazanie zadania kolejnemu agentowi nie nadaje
 mu zgody na Agent Desktop. Gateway sprawdza również dopiski do aktywnej tury,
@@ -2842,7 +2874,7 @@ blokuje też kolejne czynności w turze dopuszczonej automatycznie na jej podsta
 Wyłączenie Agent Desktop na takim workerze unieważnia przypisane mu reguły.
 Na [drugim gatewayu](linked-computers.md#zgoda-na-agent-desktop-dla-bota)
 zgoda jest potwierdzana przy przyjęciu zadania. Aby przerwać już przyjęte
-zadanie lub zadanie zatwierdzone ręcznie, wybierz **Stop** w wątku.
+zadanie lub zadanie zatwierdzone ręcznie, wybierz **Stop task** w czacie albo **Stop** w wątku.
 
 ### Projekty i workspaces
 
@@ -3636,7 +3668,9 @@ gatewayów SQLite i danych przykładowych.
   izolację zwykłej strony, korektę numeru sprawy, zapamiętanie zgody przy pracy
   w Teams i jej użycie w Excelu. Sprawdza też odmowę przed uruchomieniem
   wątku, wybór jednego z dwóch komputerów i odmowę czynności w Brave
-  po jednorazowej zgodzie na komputer.
+  po jednorazowej zgodzie na komputer. Prywatne zadania Desktop przebiegają
+  bez dostępu do projektów. Test sprawdza ponowny wybór komputera, odrębną
+  zgodę na kolejne zadanie i brak dostępu do innych wątków.
   Skryptowany worker gRPC symuluje Maca.
   Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
 - `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`

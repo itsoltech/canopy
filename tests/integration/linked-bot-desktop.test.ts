@@ -190,7 +190,104 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       workerId: b.workerId,
     });
     expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
+    const [task] = await previews(true);
+    expect(task).toMatchObject({ threadId: remote(threadId), turnId: remote(turnId) });
+    await a.api.interruptThread({ threadId: task!.threadId, expectedTurnId: task!.turnId });
+    expect(
+      await eventually(
+        async () =>
+          b.worker.commands.some(
+            (c) => c.case === "interruptTurn" && c.value.threadId === threadId && c.value.turnId === turnId,
+          ),
+        Boolean,
+      ),
+    ).toBe(true);
     b.worker.finish(threadId, turnId, "Done");
+  }, 20000);
+
+  test("a private computer task outside project access returns only its exact linked Desktop result", async () => {
+    const configuration = (await a.core.bots.get(botId)).configuration!;
+
+    const scope = (allProjects: boolean) =>
+      a.api.updateBot({ botId, configuration, projectScope: { allProjects, projectIds: [] } });
+
+    await scope(false);
+
+    try {
+      const { threadId, turnId, botTurnId } = await delegate(true, "automatic");
+      const placement = await scratch(b);
+      expect((await b.api.getThread({ threadId })).thread).toMatchObject({ ...placement, workerId: b.workerId });
+      expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
+      expect(await b.worker.callTool({ threadId, turnId, tool: "list_agents", args: {} })).toMatchObject({
+        isError: true,
+        content: expect.stringContaining("desktop task"),
+      });
+      const approval = (await chat()).approvals.find((c) => c.turnId === botTurnId)!;
+      const home = a.core.computers!.hello().nodeId;
+
+      const args = {
+        event: turnId,
+        project_id: placement.projectId,
+        desktop_thread: threadId,
+        desktop_workspace: placement.workspaceId,
+        desktop_worker: b.workerId,
+        text: "This callback is not the task result",
+        status: "completed",
+      };
+
+      for (const field of ["event", "project_id", "desktop_thread", "desktop_workspace", "desktop_worker"]) {
+        expect(
+          await b.core.linkedAgents.call(home, "report", actor(), approval.id, { ...args, [field]: id() }),
+        ).toEqual({ delivered: false });
+      }
+
+      expect(await b.core.linkedAgents.call(home, "question", actor(), approval.id, args)).toEqual({
+        delivered: false,
+      });
+      const report = "The selected window shows 47 items.";
+      model = async (input) => reply(lastInput(input).includes(report) ? report : "Received");
+      b.worker.finish(threadId, turnId, report);
+      expect(
+        await eventually(async () => {
+          await b.core.linkedAgents.tick();
+
+          return (await chat()).messages.some((m) => m.senderId === botId && m.text === report);
+        }, Boolean),
+      ).toBe(true);
+
+      const blocked: string[] = [];
+      model = async (input) => {
+        const last = input.messages.at(-1)!;
+
+        if (last.role !== "tool") return tool("read_thread", { thread_id: remote(threadId) });
+        blocked.push(last.text);
+
+        if (blocked.length === 1)
+          return tool("start_thread", {
+            project_id: "scratch",
+            workspace_id: remote(placement.workspaceId),
+            required_agent_tool: "desktop",
+            worker_id: remote(b.workerId),
+            provider: "codex",
+            provider_instance: "native",
+            prompt: "Inspect the same window",
+          });
+
+        return reply("Finished");
+      };
+
+      await a.api.sendBotMessage({ botId, text: "Read that thread", clientRequestId: id() });
+      expect(
+        await eventually(
+          async () => blocked.length,
+          (count) => count === 2,
+        ),
+      ).toBe(2);
+
+      for (const error of blocked) expect(error).toContain("outside the bot’s access");
+    } finally {
+      await scope(true);
+    }
   }, 20000);
 
   test("revoking and restoring the worker grant does not restore an admitted Desktop turn", async () => {

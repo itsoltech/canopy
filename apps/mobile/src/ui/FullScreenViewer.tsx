@@ -26,6 +26,8 @@ function ViewerHost({ dismissRef, children }: { dismissRef: RefObject<(() => boo
  */
 export function FullScreenViewer({
   title,
+  viewerId,
+  titleLines = 1,
   onClose,
   closeLabel = "Close viewer",
   onRequestClose = onClose,
@@ -35,6 +37,8 @@ export function FullScreenViewer({
   children,
 }: {
   title: string;
+  viewerId?: symbol;
+  titleLines?: 1 | 2;
   onClose: () => void;
   closeLabel?: string;
   onRequestClose?: () => void;
@@ -47,7 +51,7 @@ export function FullScreenViewer({
   const dismissPanel = useRef<(() => boolean) | null>(null);
   const { reveal } = useMotion();
   const opacity = useAnimatedStyle(() => ({ opacity: fade ? fade.get() : 1 }));
-  useLayoutEffect(registerFullScreenViewer, []);
+  useLayoutEffect(() => registerFullScreenViewer(viewerId), [viewerId]);
 
   return (
     <Modal
@@ -73,7 +77,7 @@ export function FullScreenViewer({
                 ]}
               >
                 <IconButton icon="x-mark" label={closeLabel} onPress={onClose} />
-                <Text numberOfLines={1} style={[styles.chrome, { flex: 1, minWidth: 0, color: c.text }]}>
+                <Text numberOfLines={titleLines} style={[styles.chrome, { flex: 1, minWidth: 0, color: c.text }]}>
                   {title}
                 </Text>
                 <CompactControls.Provider value={true}>{actions}</CompactControls.Provider>

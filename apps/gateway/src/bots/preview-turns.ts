@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, type JsonValue } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { isEntityId, NODE_REF_LENGTH, qualifyId, splitId } from "@canopy/domain/computers";
 import { Effect } from "effect";
@@ -8,7 +8,8 @@ import { delegationStopped } from "../store/delegation-stop.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { privateThreadInputs } from "./private-thread-report.ts";
 import { projectInBotScope, storedBotProjectIds } from "./project-scope.ts";
-import { isSqlite, uuidSet } from "./storage.ts";
+import { approvedComputer, approvedDesktopOption } from "./store-delegation.ts";
+import { isSqlite, jsonRows, uuidSet } from "./storage.ts";
 import type { BotRow } from "./types.ts";
 
 const limit = 4;
@@ -70,6 +71,12 @@ function localCandidates(sql: SqlClient.SqlClient, bot: BotRow) {
       AND original.arguments->>'vault_grant_id' IS NULL AND original.arguments->>'vault_profile_id' IS NULL
       AND NOT c.linked_remote AND c.result->>'thread_id'=CAST(th.id AS TEXT) AND c.result->>'turn_id'=CAST(u.id AS TEXT)
       AND (c.id=original.id OR (c.tool->>'name'='send_message' AND c.result->>'delivery'='queue'))
+      AND (original.arguments->>'required_agent_tool'<>'desktop' OR
+        (c.id=original.id AND c.arguments->>'worker_id'=CAST(th.worker_id AS TEXT)))
+      AND (CAST(c.tool->'desktopShortcut' AS TEXT) IS DISTINCT FROM 'true' OR
+        (c.id=original.id AND CAST(u.input->'desktopTask' AS TEXT)='true'
+          AND lower(c.arguments->>'workspace_id')=CAST(th.workspace_id AS TEXT)
+          AND EXISTS (SELECT 1 FROM projects p WHERE p.id=th.project_id AND p.kind='scratch' AND p.owner_user_id=th.owner_user_id)))
       AND ${privateThreadInputs(sql, sql`th.id`, sql`w.target_turn_id`, sql`w.bot_id`)}
     ORDER BY u.status DESC, u.ordinal, u.id DESC`;
 }
@@ -99,6 +106,8 @@ function remoteCandidates(sql: SqlClient.SqlClient, bot: BotRow, turns: bots.Lin
         AND r.direction='outgoing' AND r.actor_kind='bot' AND r.target_kind='thread' AND NOT r.detached
         AND r.operation IN ('spawn','send') AND r.report_status<>'dropped' AND c.linked_remote
         AND original.arguments->>'required_agent_tool' IN ('browser','desktop','device')
+        AND (original.arguments->>'required_agent_tool'<>'desktop' OR
+          (r.operation='spawn' AND c.id=parent.call_id AND c.arguments->>'worker_id' LIKE ('%~'||substr(r.peer_node_id,1,${NODE_REF_LENGTH}))))
         AND original.arguments->>'vault_grant_id' IS NULL AND original.arguments->>'vault_profile_id' IS NULL
         AND c.result->>'thread_id'=r.result->>'thread_id' AND c.result->>'turn_id'=r.result->>'turn_id'
         AND ${botThreadConnection(sql, bot.owner_user_id)}
@@ -124,9 +133,7 @@ export function previewTurns(sql: SqlClient.SqlClient, bot: BotRow, remote: bots
     if (bot.archived_at || bot.moved_to || bot.deleted_at) return [];
     const scope = storedBotProjectIds(bot.configuration);
 
-    const candidates = [...(yield* localCandidates(sql, bot)), ...(yield* remoteCandidates(sql, bot, remote))].filter(
-      (r) => projectInBotScope(scope, r.project_id),
-    );
+    const candidates = [...(yield* localCandidates(sql, bot)), ...(yield* remoteCandidates(sql, bot, remote))];
 
     if (!candidates.length) return [];
 
@@ -135,21 +142,36 @@ export function previewTurns(sql: SqlClient.SqlClient, bot: BotRow, remote: bots
       candidates.map((r) => r.call_id),
     );
 
-    const sources = yield* sql<{ id: string }>`SELECT c.id FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id
+    const sources = yield* sql<{ id: string; desktop: JsonValue | null; shortcut: boolean | number }>`
+      SELECT c.id, ${approvedDesktopOption(sql)} AS desktop,
+        (CAST(c.tool->'desktopShortcut' AS TEXT)='true' AND c.arguments->>'project_id'='scratch') AS shortcut
+      FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id
       WHERE c.id IN (${calls}) AND t.bot_id=${bot.id}
         AND t.status IN ('running','waiting','completed') AND t.routine_id IS NULL
         AND c.status='completed' AND c.tool->>'source'='platform' AND c.tool->>'name' IN ('start_thread','send_message')
         AND c.arguments->>'vault_grant_id' IS NULL AND c.arguments->>'vault_profile_id' IS NULL
         AND coalesce(c.tool->>'returnAuthority','')<>'owner' AND coalesce(c.result->>'completion','')<>'unavailable'
-        AND ${provenBotRun(sql, undefined, "chat")}`;
+        AND ${provenBotRun(sql, undefined, "chat")}`.pipe(jsonRows(sql, "desktop"));
 
-    const allowed = new Set(sources.map((r) => r.id));
+    const allowed = new Map(sources.map((r) => [r.id, r]));
 
     const previews = new Map<string, bots.BotPreviewTurn>();
 
-    for (const { call_id, thread_id, turn_id } of candidates) {
-      if (!allowed.has(call_id) || previews.has(thread_id)) continue;
-      previews.set(thread_id, create(bots.BotPreviewTurnSchema, { threadId: thread_id, turnId: turn_id }));
+    for (const { call_id, thread_id, turn_id, project_id } of candidates) {
+      const source = allowed.get(call_id);
+
+      if (!source || previews.has(thread_id)) continue;
+
+      // use_desktop approves this one call. It does not open the scratch project to the bot.
+      if (!projectInBotScope(scope, project_id) && !(source.shortcut && source.desktop)) continue;
+      previews.set(
+        thread_id,
+        create(bots.BotPreviewTurnSchema, {
+          threadId: thread_id,
+          turnId: turn_id,
+          desktopComputer: approvedComputer(source.desktop),
+        }),
+      );
 
       if (previews.size === limit) break;
     }

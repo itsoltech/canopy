@@ -46,6 +46,8 @@ type PendingReport = Reference & {
   status: string;
   completed_at: Date;
   project_id: string | null;
+  desktop_workspace: string | null;
+  worker_id: string | null;
   details: { title: string; error: string | null; text: string | null } | null;
 };
 
@@ -159,7 +161,17 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
       const due = await this.query<PendingReport>(
         (
           d,
-        ) => `SELECT c.*,th.project_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        ) => `SELECT c.*,th.project_id,th.worker_id,coalesce(t.status,b.status) AS status,coalesce(t.completed_at,b.finished_at) AS completed_at,
+        CASE WHEN c.actor_kind='bot' AND c.operation='spawn' AND c.parent_link AND c.target_steer_id IS NULL
+          AND t.trigger='linked_agent' AND t.linked_call_id=c.call_id AND t.ordinal=1 AND th.memory_audience=''
+          AND CAST(t.input->'desktopTask' AS text)='true'
+          AND th.remote_parent_kind='bot' AND NOT th.remote_parent_detached
+          AND th.remote_parent_ref=CAST(c.actor_id AS text)||'~'||substr(c.peer_node_id,1,16)
+          AND c.result->'desktop'->>'workerId'=CAST(th.worker_id AS text)
+          AND c.result->'desktop'->>'scratchId'=CAST(th.project_id AS text)
+          AND EXISTS (SELECT 1 FROM projects p WHERE p.owner_user_id=c.owner_user_id AND p.id=th.project_id
+            AND p.kind='scratch' AND p.archived_at IS NULL)
+          THEN th.workspace_id END AS desktop_workspace,
         CASE WHEN ${sameBotConversation} OR ${sameThreadConversation} THEN ${d.sqlite ? "json_object" : "jsonb_build_object"}(
           'title',coalesce(th.title,bot.configuration->>'name',''), 'error',t.error,
           'text',CASE WHEN b.id IS NOT NULL THEN
@@ -224,6 +236,12 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
               event: r.target_turn_id,
               ...(await callbackOrigin(this, r, r.target_turn_id)),
               ...project,
+              ...(r.details &&
+                r.desktop_workspace && {
+                  desktop_thread: r.target_id,
+                  desktop_workspace: r.desktop_workspace,
+                  desktop_worker: r.worker_id,
+                }),
               title: r.details?.title ?? "",
               status: r.status,
               message,

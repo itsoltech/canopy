@@ -138,6 +138,7 @@ const ThreadList = memo(function ThreadList({
           key={item.threadId}
           thread={thread}
           state={item.state}
+          desktopComputer={item.desktopComputer}
           project={projects.find((project) => project.id === thread.projectId)}
           onOpen={onOpen}
         />
@@ -182,11 +183,13 @@ function staticLabel(state: string, thread: ui.Thread) {
 const ThreadRow = memo(function ThreadRow({
   thread,
   state,
+  desktopComputer,
   project,
   onOpen,
 }: {
   thread: ui.Thread;
   state: string;
+  desktopComputer: string;
   project: ui.Project | undefined;
   onOpen: Props["onOpen"];
 }) {
@@ -194,7 +197,7 @@ const ThreadRow = memo(function ThreadRow({
   const type = useTypography();
   const title = thread.title || "Untitled thread";
   const mark = project ?? (thread.projectId ? undefined : scratch);
-  const name = mark?.name;
+  const name = desktopComputer || mark?.name;
   const working = state === "working";
   const at = state === "finished" && activityOf(thread);
   const label = working ? "" : staticLabel(state, thread);
@@ -216,7 +219,7 @@ const ThreadRow = memo(function ThreadRow({
       style={({ pressed }) => [styles.row, local.row, pressed && { backgroundColor: c.pressed }]}
     >
       <View style={[local.mark, { height: type.chrome.lineHeight }]}>
-        <ProjectMark project={mark} />
+        {desktopComputer ? <Icon name="computer-desktop" color={c.muted} /> : <ProjectMark project={mark} />}
       </View>
       <View style={local.copy}>
         <Text

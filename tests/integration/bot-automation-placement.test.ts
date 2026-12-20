@@ -383,7 +383,7 @@ describe("bot automation on another worker", () => {
     expect(await invoke(bot.id, "list_workers")).toContainEqual(
       expect.objectContaining({
         id: workerId,
-        agent_tools: expect.objectContaining({ browser: "ready", desktop: "ready" }),
+        agent_tools: expect.objectContaining({ browser: "ready", desktop: "no_workspace" }),
       }),
     );
     expect(await invoke(bot.id, "use_desktop", { ...shortcut(), worker_id: workerId })).toMatchObject({
@@ -405,22 +405,87 @@ describe("bot automation on another worker", () => {
     expect((await gw.api.listThreads({ projectId: project.id })).threads).toHaveLength(0);
   }, 15_000);
 
-  test("respects the bot's project scope and thread permissions", async () => {
+  async function finishAndReport(botId: string, scope: { threadId: string; turnId: string }, report: string) {
+    model = async (input) => reply(lastInput(input).includes(report) ? report : "Received");
+    mac.finish(scope.threadId, scope.turnId, report);
+    expect(
+      await eventually(
+        async () => (await read(botId)).messages.some((m) => m.senderId === botId && m.text === report),
+        Boolean,
+      ),
+    ).toBe(true);
+  }
+
+  test("a computer decision permits use_desktop without giving the bot access to scratch", async () => {
     const limited = await add("Limited");
+    const botId = limited.id;
     await gw.api.updateBot({
-      botId: limited.id,
+      botId,
       configuration: limited.configuration,
       projectScope: { allProjects: false, projectIds: [] },
     });
-    expect(await invoke(limited.id, "list_workers")).toContainEqual(
-      expect.objectContaining({ id: macId, agent_tools: expect.objectContaining({ desktop: "no_workspace" }) }),
+    expect(await invoke(botId, "list_workers")).toContainEqual(
+      expect.objectContaining({
+        id: macId,
+        agent_tools: { desktop: "ready", browser: "no_workspace", device: "no_workspace" },
+      }),
     );
-    expect(await invoke(limited.id, "start_thread", desktop())).toMatchObject({
-      error: expect.stringContaining("outside the bot’s access"),
+    const before = mac.created.length;
+
+    const declined = await invoke(botId, "use_desktop", shortcut(), async (turnId) => {
+      const card = await computerCard(botId, turnId, macId);
+      expect(mac.created).toHaveLength(before);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
     });
-    expect(await invoke(limited.id, "use_desktop", shortcut())).toMatchObject({
-      error: expect.stringContaining("outside the bot’s access"),
+
+    expect(declined).toMatchObject({ status: "discarded" });
+    expect(mac.created).toHaveLength(before);
+    expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
+
+    const accepted = await invoke(botId, "use_desktop", shortcut(), async (turnId) => {
+      const card = await computerCard(botId, turnId, macId);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
     });
+
+    const first = await activeMacThread(accepted);
+    expect((await gw.api.getThread({ threadId: first.threadId })).thread?.workspaceId).toBe(macWorkspace);
+    expect(await snapshot(first)).toMatchObject({ isError: false, content: "allowed" });
+    await finishAndReport(botId, first, "The visitor count is 47.");
+
+    const { rules } = await gw.api.listBotApprovalRules({ botId });
+    expect(rules).toMatchObject([{ kind: "desktop", targetId: macId }]);
+    const next = await activeMacThread(await invoke(botId, "use_desktop", shortcut()));
+    const active = await read(botId);
+    expect(active.approvals.at(-1)?.allowedByRule?.id).toBe(rules[0]!.id);
+    expect(active.previewTurns).toMatchObject([{ ...next, desktopComputer: "Office Mac" }]);
+    expect(await snapshot(next)).toMatchObject({ isError: false, content: "allowed" });
+    const other = await ownerTask();
+
+    try {
+      const denied = { error: expect.stringContaining("outside the bot’s access") };
+      expect(await invoke(botId, "list_projects")).toEqual([]);
+      expect(await invoke(botId, "read_thread", { thread_id: other.threadId })).toMatchObject(denied);
+      expect(
+        await invoke(botId, "send_message", { thread_id: other.threadId, text: "Change the report." }),
+      ).toMatchObject(denied);
+      expect(await invoke(botId, "start_thread", desktop())).toMatchObject(denied);
+      expect(
+        await invoke(botId, "start_thread", {
+          project_id: "scratch",
+          workspace_id: macWorkspace,
+          provider: "codex",
+          provider_instance: "native",
+          prompt: "Check a report.",
+        }),
+      ).toMatchObject(denied);
+    } finally {
+      mac.finish(other.threadId, other.turnId);
+    }
+
+    await finishAndReport(botId, next, "The updated visitor count is 51.");
+  }, 25_000);
+
+  test("read-only threads cannot control a computer", async () => {
     const reader = await add("Reader", "full_access", "read_only");
     expect(await invoke(reader.id, "start_thread", desktop())).toMatchObject({
       error: expect.stringContaining("Read-only"),

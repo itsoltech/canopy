@@ -10,7 +10,9 @@ Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). [Zgoda na Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
 na drugim komputerze wymaga bezpośredniego połączenia i obsługi `bot_desktop_consent_v1`
-po obu stronach. Dostępność w kanałach zależy od [wydania](release.md).
+po obu stronach. Zadanie `use_desktop` wymaga także
+`bot_desktop_scratch_report_v1`. Przerwanie wskazanej tury z czatu wymaga
+`targeted_interrupt_v1` na komputerze wątku. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Lokalne lustro uwzględnia rozmiar strony wybrany
 przez klienta przy odczycie historii w tle.
@@ -2053,9 +2055,11 @@ wywołania z turą w kolejce lub w trakcie pracy. W polu
 wątku, tury, projektu i wywołania. Starszy dom pomija to pole.
 
 Dom bota porównuje odpowiedź z zapisanym wynikiem zlecenia i sprawdza
-pochodzenie rozmowy oraz aktualny zakres projektów. Do
-[`BotConversation.preview_turns`](ui-api.md#aktywność-w-rozmowie) trafiają
-tylko identyfikatory wątku i tury. Oba wskazują komputer wątku, także gdy
+pochodzenie rozmowy oraz aktualny zakres projektów. Poza zakresem projektów
+dopuszcza wyłącznie pierwotną turę zatwierdzonego `use_desktop`.
+W [`BotConversation.preview_turns`](ui-api.md#aktywność-w-rozmowie) obok
+identyfikatorów wątku i tury dla Desktop pojawia się nazwa komputera z karty
+zgody. Oba identyfikatory wskazują komputer wątku, także gdy
 rozmowę otwarto przez komputer bota. Na komputerze wątku oba są lokalne.
 Podgląd używa zwykłej trasy do domu wątku. Utworzenie sesji Browser przez bota
 nadal wymaga workera podłączonego do jego gatewaya.
@@ -2166,6 +2170,22 @@ aktywnego wywołania do tego partnera, właściwego identyfikatora bota, workera
 i workspace’u oraz zatwierdzonej karty lub nadal obowiązującej reguły.
 Przez pośrednika lub bez potwierdzenia nie można uruchomić takiego zadania.
 
+W prywatnym czacie właściciel może użyć `use_desktop` także wtedy, gdy
+bot nie ma dostępu do żadnego projektu. Gateway bota wybiera workspace
+**No project** (`scratch`) dla wskazanego workera. Gateway workera sprawdza,
+czy workspace rzeczywiście do niego należy i czy projekt ma rodzaj `scratch`.
+Zadanie wymaga tej samej zgody na komputer. Gateway workera zapisuje
+`input.desktopTask` przy tworzeniu tury. Agent w tej turze nie może pobierać
+listy projektów ani dalej zlecać pracy, nawet po usunięciu historii bota.
+Zwykłe `start_thread` nadal wymaga dostępu do projektu, także przy
+`required_agent_tool="desktop"`.
+
+Poza zakresem projektów do bota wraca tylko końcowy raport z pierwszej
+tury tego zadania. Gateway bota sprawdza prywatne źródło, zgodę i potwierdzenie
+uruchomienia. Porównuje identyfikatory partnera, bota, wywołania, wątku,
+tury, workera, projektu i workspace’u. Zgoda na komputer nie daje botowi
+dostępu do historii wątku, kolejnych wiadomości, pytań ani innych zadań.
+
 Gateway workera zapisuje potwierdzenie dla pierwszej tury wątku wraz
 z wersją uprawnienia workera. Przy każdej akcji Desktop sprawdza lokalnie
 powiązanie tury ze zleceniem i połączonym komputerem. Nadal obowiązują
@@ -2173,7 +2193,11 @@ uprawnienia wątku, dostęp workera oraz zgody na poszczególne czynności.
 Wyłączenie i ponowne włączenie Agent Desktop na workerze unieważnia
 wcześniejsze potwierdzenie. Cofnięcie reguły na komputerze bota blokuje
 jej użycie przy kolejnych zleceniach. Aby przerwać już przyjęte zadanie,
-wybierz **Stop** w wykonującym je wątku.
+wybierz **Stop task** w czacie albo **Stop** w wykonującym je wątku.
+Gateway przekazuje z czatu zarówno identyfikator wątku, jak i oczekiwanej
+tury. Gdy drugi komputer nie obsługuje `targeted_interrupt_v1`, odrzuca
+żądanie przed wysłaniem. Starszy odbiorca mógłby pominąć identyfikator
+tury i zatrzymać kolejne zadanie.
 
 Zwykły start wątku przez bota, późniejsze wiadomości i dopiski bota
 do trwającej tury nie dają dostępu do pulpitu. Gdy wątek zleca pracę

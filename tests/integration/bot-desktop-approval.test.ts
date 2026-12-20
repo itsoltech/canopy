@@ -56,7 +56,8 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
   let projectId: string;
 
   beforeAll(async () => {
-    gw = await startScriptedSqliteTestGateway({ worker: { hello: { host: { os }, capabilities } } });
+    const paths = os === "win32" ? { scratchRoot: "C:\\worker-data\\scratch", homeDirectory: "C:\\Users\\test" } : {};
+    gw = await startScriptedSqliteTestGateway({ worker: { hello: { host: { os }, capabilities, ...paths } } });
     projectId = (await gw.api.createProject({ name: "Desktop" })).project!.id;
     const rootPath = os === "win32" ? "C:\\repo" : "/repo";
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath })).workspace!.id;
@@ -84,11 +85,11 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     return { threadId, turnId: turn.id };
   }
 
-  async function delegate() {
+  async function delegate(tool: "start_thread" | "use_desktop") {
     const { bot } = await gw.api.createBot({
       clientRequestId: crypto.randomUUID(),
       configuration: {
-        name: "Desktop coordinator",
+        name: tool === "use_desktop" ? "Computer only" : "Desktop coordinator",
         shape: "round",
         color: "#238659",
         workerId: gw.workerId,
@@ -103,6 +104,14 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     });
 
     const botId = bot!.id;
+
+    if (tool === "use_desktop")
+      await gw.api.updateBot({
+        botId,
+        configuration: bot!.configuration,
+        projectScope: { allProjects: false, projectIds: [] },
+      });
+
     const prompt = "Inspect the editor";
     await gw.api.sendBotMessage({ botId, text: prompt, clientRequestId: crypto.randomUUID() });
     const { turnId } = await waitForTurn(gw, botId);
@@ -110,12 +119,14 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
 
     const start = gw.worker.callTool({
       ...source,
-      tool: "start_thread",
+      tool,
       args: {
-        project_id: projectId,
-        workspace_id: workspaceId,
+        ...(tool === "start_thread" && {
+          project_id: projectId,
+          workspace_id: workspaceId,
+          required_agent_tool: "desktop",
+        }),
         worker_id: gw.workerId,
-        required_agent_tool: "desktop",
         provider: "codex",
         provider_instance: "native",
         prompt,
@@ -205,7 +216,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
   }
 
   test("the owner can approve once and deny the next request in the same delegated turn", async () => {
-    const { source, scope } = await delegate();
+    const { source, scope } = await delegate("start_thread");
     const { botId } = source;
 
     try {
@@ -285,6 +296,39 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     expect(finished.thread?.lastTurnStatus).toBe("completed");
     expect((await botChat(gw, botId)).previewTurns).toEqual([]);
   }, 30_000);
+
+  test("a bot without projects shows its approved computer and routes the thread's decision to the owner", async () => {
+    const { source, scope } = await delegate("use_desktop");
+    const { botId } = source;
+
+    try {
+      // The delegated agent must not gain a wider route to the owner's projects than the bot itself.
+      for (const tool of ["list_agents", "list_threads", "list_project_secrets", "start_thread"]) {
+        const args = tool === "start_thread" ? { title: "Test", prompt: "Check other projects" } : {};
+        const response = await gw.worker.callTool({ ...scope, tool, args });
+        expect(response.isError).toBe(true);
+        expect(response.content).toContain("desktop task");
+      }
+
+      expect((await botChat(gw, botId)).previewTurns).toMatchObject([{ ...scope, desktopComputer: "laptop" }]);
+      expect((await gw.api.listBotDelegatedThreads({ botId })).threads).toMatchObject([
+        { threadId: scope.threadId, state: "working", desktopComputer: "laptop" },
+      ]);
+
+      const result = await request(scope, async (requestId) => {
+        expect((await botChat(gw, botId)).cards).toMatchObject([
+          { ...scope, botId, requestId, threadTurnStartedByBot: true, ruleOptions: [] },
+        ]);
+        const { approval } = await gw.api.answerBotApproval({ approvalId: requestId, approve: true });
+        expect(approval).toMatchObject({ requestId, status: "approved" });
+      });
+
+      expect(result).toMatchObject({ isError: false, content: allowed });
+    } finally {
+      gw.worker.finish(scope.threadId, scope.turnId);
+      gw.worker.finish(botId, source.turnId);
+    }
+  }, 20_000);
 
   if (os === "darwin")
     test("a request ID from an unrelated owner thread grants no access through bot chat", async () => {

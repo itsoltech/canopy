@@ -404,6 +404,32 @@ describe("private browser handoffs in delegated bot threads", () => {
     await suite.current.bots.remove(botId);
   }, 20000);
 
+  test("Stop from a task card cancels only the named queued delegation and leaves the queue running", async () => {
+    const active = await delegate("Check group rates");
+    const { threadId, botId } = active;
+    const queued = await queuedTask(active);
+    const next = await queuedTask(active);
+    const stop = () => suite.gw.api.interruptThread({ threadId, expectedTurnId: queued.turnId });
+    await stop();
+    expect(
+      await query("SELECT id,status,withdrawn FROM turns WHERE thread_id=$1 ORDER BY ordinal", [threadId]),
+    ).toEqual([
+      { id: active.turnId, status: "running", withdrawn: null },
+      { id: queued.turnId, status: "cancelled", withdrawn: null },
+      { id: next.turnId, status: "queued", withdrawn: null },
+    ]);
+
+    await finish(active);
+    expect(await eventually(async () => suite.currentWorker.started.has(next.turnId), Boolean)).toBe(true);
+    expect(suite.currentWorker.started.has(queued.turnId)).toBe(false);
+    await stop();
+    expect(
+      await query("SELECT id FROM worker_commands WHERE thread_id=$1 AND kind='interruptTurn'", [threadId]),
+    ).toHaveLength(0);
+    await finish(next);
+    await suite.current.bots.remove(botId);
+  }, 20000);
+
   test("a stale receipt cannot follow an unrelated successor, even in a reused private browser thread", async () => {
     const first = await delegate("Availability");
     const { botId } = first;

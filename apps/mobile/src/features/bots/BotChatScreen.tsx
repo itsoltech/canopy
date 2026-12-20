@@ -1,18 +1,16 @@
 import { BrowserRequestHost } from "../preview/BrowserRequest";
-import { BotChatPreview } from "../preview/BotChatPreview";
 import { VaultRequestSheet } from "../vault/VaultRequest";
 import { useFindingNavigation } from "../bot-rooms/useFindingNavigation";
 import { useFinishFindings, useFinishAccess } from "../bot-rooms/finish-read";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { Redirect, router } from "expo-router";
-import { bots, type connectors, type ui } from "@canopy/contracts";
-import { botChatStep } from "@canopy/client-state/bot-chat-activity";
-import { stateForStatus, type MascotState } from "@canopy/ui/mascot-expression";
+import type { connectors, ui } from "@canopy/contracts";
+import { useBotChatStatus } from "./useBotChatStatus";
+import type { MascotState } from "@canopy/ui/mascot-expression";
 import { splitId } from "@canopy/domain/computers";
 import { useComputerHome } from "../computers/presence";
 import {
-  botParticipant,
   learnFromConversation,
   type ChatEntry,
   type ChatMessageView,
@@ -113,30 +111,6 @@ function conversationMascotState(
   return last?.kind === "message" && last.message.senderId === id ? "done" : "idle";
 }
 
-function currentActivity(conversation: bots.BotConversation | undefined, waiting: boolean) {
-  if (!conversation) return;
-
-  const activity = conversation.chatActivity;
-
-  if (activity != null && activity !== bots.BotChatActivity.UNSPECIFIED) return botChatStep(activity);
-
-  // Older gateways only send the working flag and a status line.
-  if (!conversation.working && !conversation.statusLine) return;
-  const label = conversation.statusLine || (waiting ? "Waiting for you" : "Typing…");
-  const state = waiting ? "waiting" : stateForStatus(label);
-
-  return { label, state, active: state === "working" || state === "typing" };
-}
-
-function useChatActivity(bot: bots.Bot | undefined, step: ReturnType<typeof currentActivity>) {
-  const { label, state, active } = step ?? {};
-
-  return useMemo(
-    () => (bot && label && state ? { bot: botParticipant(bot), text: label, state, active: !!active } : undefined),
-    [bot, label, state, active],
-  );
-}
-
 function useBotConversation(id: string, rule: string) {
   const chat = useBotChat(id);
   const { threadsEnabled } = useAppearance();
@@ -200,8 +174,13 @@ function useBotConversation(id: string, rule: string) {
   useBotHistoryViewport(rows.latestFirst, visible, conversation, reading, chat.history);
   const waiting = approvals.some((a) => a.status === "pending");
 
-  const step = live ? currentActivity(conversation, waiting) : undefined;
-  const mascotState = conversationMascotState(rows.last, id, busy, waiting, step?.state);
+  const status = useBotChatStatus(
+    live ? conversation : undefined,
+    waiting,
+    threadsEnabled && chat.online && conversation?.bot?.id === id && overviewStream.connection === "live",
+  );
+
+  const mascotState = conversationMascotState(rows.last, id, busy, waiting, status.activityState);
 
   const composer = useFloatingComposer(following, hasDraft);
   const header = useBotHeaderScroll(composer.listProps.onScroll, following.distance);
@@ -240,8 +219,6 @@ function useBotConversation(id: string, rule: string) {
     [],
   );
 
-  const activity = useChatActivity(conversation?.bot, step);
-
   return {
     chat,
     home,
@@ -261,7 +238,7 @@ function useBotConversation(id: string, rule: string) {
     approvals,
     findings: findings.items,
     findingNav,
-    activity,
+    ...status,
     mascotState,
     header,
     rows,
@@ -330,6 +307,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               online={chat.online}
               lastSentSeq={conversation?.messages.findLast((message) => message.senderId === "user")?.seq ?? 0n}
               hasConversation={Boolean(conversation)}
+              previewTurns={detailsVisible ? [] : state.previewTurns}
               running={conversation?.working ?? false}
               stopping={chat.stopping}
               onStop={chat.stop}
@@ -345,9 +323,6 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           </View>
         </DropZone>
       </ChatKeyboard>
-      {live && !detailsVisible && conversation?.bot?.id === id && conversation.previewTurns.length > 0 && (
-        <BotChatPreview turns={conversation.previewTurns} reserve={composer.reserve} />
-      )}
       {!!requestId && !!localBotId && (
         <VaultRequestSheet
           key={requestId}
@@ -411,7 +386,7 @@ function ConversationDetails({
       readOnly={!live}
       visible={detailsVisible && !state.routine}
       approvals={state.approvals}
-      activity={state.activity?.text}
+      activity={state.detailsActivity}
       onCreate={live && chat.online && !busy ? () => state.setRoutine("new") : undefined}
       selectedRule={rule}
       onLearn={
