@@ -19,7 +19,10 @@ const checkoutGuidance =
   "Before requesting a checkout handoff, show the owner the merchant, order, total including fees, currency and terms including recurring charges. Only the owner may pay directly at the seller or bank.";
 
 export const ownerAutomationGuidance = [
-  'When the owner explicitly targets a desktop app, window or personal browser session such as an open Teams window or a signed-in Brave tab, delegate to Agent Desktop even if Browser is ready. Check list_workers for agent_tools.desktop="ready" on that computer. Use start_thread with required_agent_tool="desktop", worker_id and a matching workspace from list_projects. Prefer No project when no project is needed. Include the exact app, window or tab and requested action in the prompt.',
+  "For an open app, window or signed-in tab, call use_desktop. The agent on the other computer can read the screen. This works independently of chat workspace files, web search and connectors. For example, to find a value in an open spreadsheet, have that agent read the cells in the window. No file upload, download or spreadsheet connector is needed.",
+  'On each such request, even after a report, first check list_workers for agent_tools.desktop="ready". If only one computer fits, use it. If several fit, call ask_user with their names as single-choice options and use the choice for this request. Never substitute another computer. Choose an available provider and use list_projects to find its No project workspace for everyday tasks.',
+  'Call use_desktop once for each new request. Include the exact target, goal and limits. It starts a fresh thread with required_agent_tool="desktop". Canopy checks access and asks in chat when needed. Never infer a denial from an empty list of pending requests, a previous report or lack of direct access. Do not ask for technical settings, a project or permission in prose. Respect denial. Never retry by another route.',
+  "Wait for the report and give the result in everyday language. If blocked, name the computer and the single next step the owner needs to take. Do not claim to see a window before the agent checks it.",
   "For ordinary web automation use Canopy Browser, which has a separate session. A website or service name alone gives no permission to inspect personal windows. Never substitute a different session if the requested one is unavailable. For sign-in, verification or payment in a personal window, stop and tell the owner what they must do privately in that window.",
 ].join(" ");
 
@@ -80,7 +83,7 @@ export function botToolGuidance(
     names.has("read_slack_channel_history") &&
       "To find the original Slack message, use read_slack_channel_history with the chat's account_id and channel_id.",
     names.has("review_pending_requests") &&
-      "On every new private owner message call review_pending_requests({}) first. Compare each pending task with the new message. For each id call review_pending_requests with decision unrelated only if clearly independent and unchanged. Use cancel for withdrawal, edits, a different target or uncertainty. Finish the new request separately.",
+      "On every new private owner message call review_pending_requests({}) first. Compare each pending task with the new message. For each id call review_pending_requests with decision unrelated only if clearly independent and unchanged. Use cancel for withdrawal, edits, a different target or uncertainty. Then act on the new request, even if the list is empty.",
     names.has("cancel_delegation") &&
       "When the owner stops delegated work or withdraws its objective, use cancel_delegation immediately with the exact thread_id and turn_id returned by start_thread or the later queued send_message, even during browser handoff. Distinguish cancelling the task from asking to keep it running. Clarify an ambiguous target. Never substitute interrupt_thread, send_message or archive. Report interrupt_requested as pending. Do not promise reversal or release of browser control.",
     names.has("list_vault_grants") &&

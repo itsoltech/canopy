@@ -21,14 +21,20 @@ function proposalFields(proposal: NonNullable<ApprovalView["botProposal"]>) {
   ];
 }
 
-export function ApprovalDetails({ action, fields }: Pick<ApprovalView, "action" | "fields">) {
+export function ApprovalDetails({
+  action,
+  fields,
+  showAction = true,
+}: Pick<ApprovalView, "action" | "fields"> & { showAction?: boolean }) {
   const c = useColors();
 
   return (
     <>
-      <Text selectable style={[styles.label, { color: c.text }]}>
-        {action}
-      </Text>
+      {showAction && (
+        <Text selectable style={[styles.label, { color: c.text }]}>
+          {action}
+        </Text>
+      )}
       {fields.map((field, index) => (
         <View key={index} style={{ gap: 4 }}>
           <Text style={[styles.overlayMeta, { color: c.muted }]}>{field.label || "Detail"}</Text>

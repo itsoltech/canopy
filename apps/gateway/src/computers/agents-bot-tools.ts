@@ -25,6 +25,7 @@ import { delegatedInstanceId, requireLinkedAcpSupport } from "./agents-provider.
 import type { LinkedAgents } from "./agents.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { answerLinkedInteraction, canDecideLinkedPermission } from "./bot-permission.ts";
+import { requireDesktopLink } from "./bot-desktop.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { automationTask, delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -96,8 +97,13 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
             "Worktrees on linked computers are not supported yet. Open Canopy on the workspace's home computer to use a worktree.",
           );
 
+        if (args["required_agent_tool"] === "desktop") requireDesktopLink(this, node);
+
         return action(async () =>
           this.send(node, "spawn", actor, call.id, {
+            ...(args["required_agent_tool"] === "desktop" && {
+              desktop_worker_id: splitId(text(args, "worker_id")).id,
+            }),
             request: await botDefaultThreadRequest(
               this,
               node,

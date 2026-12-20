@@ -115,6 +115,9 @@ export const coreBotThreadsMethods: CoreBotThreadsMethods = {
       )
         throw new InvalidError("Connect and update the selected worker to start a browser-only session.");
 
+      if (call.arguments["required_agent_tool"] === "desktop" && creation.workerId !== call.arguments["worker_id"])
+        throw new InvalidError("The computer changed. Request desktop access again.");
+
       return { ...creation, memoryAudience, input };
     };
 

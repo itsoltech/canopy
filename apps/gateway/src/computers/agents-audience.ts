@@ -3,8 +3,8 @@ import { computerLink as link, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { THREAD_AUDIENCE_ERROR } from "../errors.ts";
 import { relayCallback } from "./relay.ts";
-import { isLinkedPermissionOperation } from "./agents-context.ts";
-import { AGENT_MEMORY_AUDIENCE, LINKED_BOT_PERMISSION } from "./capabilities.ts";
+import { CHECK_BOT_DESKTOP, isLinkedPermissionOperation } from "./agents-context.ts";
+import { AGENT_MEMORY_AUDIENCE, LINKED_BOT_DESKTOP, LINKED_BOT_PERMISSION } from "./capabilities.ts";
 import type { Connection } from "./runtime-context.ts";
 import type { ComputerStore } from "./store.ts";
 
@@ -16,6 +16,13 @@ export function requireAgentOrigin(connection: Connection, method: DescMethod, r
     (relayed || !connection.capabilities?.has(LINKED_BOT_PERMISSION))
   )
     throw new ConnectError("Bot permission decisions require an updated direct link.", Code.FailedPrecondition);
+
+  if (
+    isMessage(request, link.LinkedAgentCallSchema) &&
+    request.operation === CHECK_BOT_DESKTOP &&
+    (relayed || !connection.capabilities?.has(LINKED_BOT_DESKTOP))
+  )
+    throw new ConnectError("Bot Desktop confirmation requires an updated direct link.", Code.FailedPrecondition);
 
   if (connection.capabilities?.has(AGENT_MEMORY_AUDIENCE)) return;
 

@@ -1,5 +1,5 @@
 import { jsonRows } from "../sql-values.ts";
-import { isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { create, fromJson, toJsonString, type JsonValue } from "@bufbuild/protobuf";
 import { AgentTool, DeviceSharingSchema, type DeviceSharing } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -160,6 +160,10 @@ export function saveToolEnabled(owner: string, workerId: string, tool: AgentTool
         || ${JSON.stringify(revision)}::jsonb`;
 
         yield* sql`UPDATE workers SET capabilities=${capabilities} WHERE id=${workerId} AND owner_user_id=${owner}`;
+
+        if (tool === AgentTool.DESKTOP)
+          yield* sql`UPDATE bot_approval_rules SET revoked_at=${databaseNow(sql)}
+            WHERE owner_user_id=${owner} AND kind='desktop' AND target_id=${workerId} AND revoked_at IS NULL`;
 
         return "changed" as const;
       }),

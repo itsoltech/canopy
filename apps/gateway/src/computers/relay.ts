@@ -33,6 +33,7 @@ import { ComputerStore, type PeerRow } from "./store.ts";
 import { linkedMessage, MOVE_METHODS, SERVED, UPDATE_METHODS, WORKER_SETTINGS } from "./remote.ts";
 import { GITHUB_METHODS, THREAD_SECRET_METHODS } from "./remote-policy.ts";
 import { BOT_THREAD_ACCESS, AGENT_PREVIEW_CLIENT_ACK, PROJECT_CONNECTOR_ACCESS, ISSUE_SEARCH } from "./capabilities.ts";
+import { BOT_THREAD_QUESTION, BOT_THREAD_REPORT } from "./agents-context.ts";
 
 // Configuration (which can contain credentials) is deliberately absent, even when
 // every participant supports stage 4. Routes and relay itself are never inherited.
@@ -105,7 +106,7 @@ const revoked = () => new ConnectError("Share onward access was revoked", Code.P
 export function relayCallback(method: DescMethod, request: Message): boolean {
   return (
     method.name === "CallAgentBus" &&
-    ["question", "report", "message_delegating_bot"].includes(
+    ["question", "report", BOT_THREAD_QUESTION, BOT_THREAD_REPORT, "message_delegating_bot"].includes(
       linkedMessage(link.LinkedAgentCallSchema, request).operation,
     )
   );

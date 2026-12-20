@@ -107,19 +107,37 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     const { turnId } = await waitForTurn(gw, botId);
     const source = { botId, threadId: botId, turnId };
 
-    const started = await gw.worker.callTool({
+    const start = gw.worker.callTool({
       ...source,
       tool: "start_thread",
       args: {
         project_id: projectId,
         workspace_id: workspaceId,
+        worker_id: gw.workerId,
+        required_agent_tool: "desktop",
         provider: "codex",
         provider_instance: "native",
         prompt,
       },
     });
 
+    // Full access does not cover this computer. The thread's own permissions still apply afterwards.
+    const cards = await eventually(
+      () => botCards(gw, botId),
+      (pending) => pending.length > 0,
+    );
+
+    expect(cards).toMatchObject([
+      {
+        turnId,
+        kind: "approval",
+        ruleOptions: [{ kind: "desktop", targetId: gw.workerId }],
+      },
+    ]);
+    await gw.api.answerBotApproval({ approvalId: cards[0]!.id, approve: true });
+    const started = await start;
     expect(started.isError, started.content).toBe(false);
+    expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
     const target = parseObject(started.resultJson);
     const scope = await running(str(target["thread_id"]));
     expect(scope.turnId).toBe(str(target["turn_id"]));
@@ -200,6 +218,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
               botId,
               kind: "approval",
               threadTurnStartedByBot: true,
+              ruleOptions: [],
             },
           ]);
           expect(cards[0]!.prompt).toContain(input.app);

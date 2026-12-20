@@ -2,7 +2,7 @@ import { isMessage, type DescMessage, type Message } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, qualifyId, splitId } from "@canopy/domain/computers";
 import { Predicate } from "effect";
-import { SEND_ISOLATED_BOT_MESSAGE, type Arguments } from "./agents-context.ts";
+import { BOT_THREAD_SEND, SEND_ISOLATED_BOT_MESSAGE, type Arguments } from "./agents-context.ts";
 import { mapIds } from "./remote-ids.ts";
 
 export type MoveKind = "thread" | "bot";
@@ -80,6 +80,8 @@ export function mapMoveIds(desc: DescMessage, message: Message, map: (value: str
 }
 
 export function movedAgentTarget(operation: string, args: Arguments) {
+  if (operation === BOT_THREAD_SEND && args["target_kind"] === "thread") operation = "send";
+
   if (operation === SEND_ISOLATED_BOT_MESSAGE && args["target_kind"] === "bot") operation = "send";
 
   if (

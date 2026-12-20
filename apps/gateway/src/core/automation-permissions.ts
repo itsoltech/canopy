@@ -1,3 +1,5 @@
+import { requireLinkedBotDesktop } from "../computers/bot-desktop.ts";
+import { requireLocalBotDesktop } from "../bots/desktop-approval.ts";
 import { isStoppedDelegation } from "../store/delegation-stop.ts";
 import { runDatabase } from "../database-runner.ts";
 import { ownerModuleEnabled, moduleDisabledMessage } from "../store/module-access.ts";
@@ -75,6 +77,13 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
     throw new Error("Automation requires the worker's active owned turn");
 
   const { args, input } = parseAutomationArguments(request.argumentsJson);
+
+  if (args.tool === AgentTool.DESKTOP) {
+    const target = [userId, thread.worker_id, request.threadId, turn.id] as const;
+    await runDatabase(runtime, requireLocalBotDesktop(...target));
+    await runDatabase(runtime, requireLinkedBotDesktop(...target));
+  }
+
   const id = thread.settings.vaultGrantId;
 
   if (id || args.name.startsWith("agent_browser_vault_")) {

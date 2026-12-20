@@ -4,6 +4,7 @@ import { isEntityId, splitId } from "@canopy/domain/computers";
 import { Predicate } from "effect";
 import { isUuid } from "../store/uuid.ts";
 import { requireTaskPool } from "../task-pools.ts";
+import { desktopAccessNotice } from "./desktop-approval.ts";
 import { approvalPrompt } from "./policy.ts";
 import { forwardingApproval } from "./forwarding.ts";
 import { poolApprovalMode } from "./task-pools.ts";
@@ -20,7 +21,7 @@ export async function resolveBotThreadPlacement(
   turn: BotTurn,
   call: StoredCall,
   scope: readonly string[] | undefined,
-): Promise<StoredCall & { pool?: ReturnType<typeof requireTaskPool> }> {
+): Promise<StoredCall & { desktopComputer?: string; pool?: ReturnType<typeof requireTaskPool> }> {
   if (call.tool.name !== "start_thread") return call;
   const projectId = call.arguments["project_id"];
   const workspaceId = call.arguments["workspace_id"];
@@ -124,12 +125,38 @@ export async function resolveBotThreadPlacement(
 
   if (!project || project.archivedAt) throw new Invalid("Choose a workspace in this project from list_projects.");
 
+  let desktopComputer: string | undefined;
+
   if (automation) {
     const workspace = project.workspaces.find((entry) => entry.id === workspaceKey);
-    requireAutomationTarget(overview.workers, workspace?.workerId, call);
+    const worker = requireAutomationTarget(overview.workers, workspace?.workerId, call);
+
+    if (call.arguments["required_agent_tool"] === "desktop") {
+      const label = computerName(worker);
+      const duplicate = overview.workers.some((w) => w.id !== worker.id && computerName(w) === label);
+      const { id, node } = splitId(worker.id);
+
+      const machine = node
+        ? (await host.linkedAgents.machine(await host.linkedAgents.peer(worker.id)))
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 100)
+        : "";
+
+      const name = duplicate ? `${label} (${id.slice(-8)})` : label;
+      desktopComputer = machine && machine !== label ? `${name} · ${machine}` : name;
+    }
   }
 
-  return { ...call, arguments: { ...call.arguments, project_id: project.id, workspace_id: workspaceKey } };
+  return {
+    ...call,
+    ...(desktopComputer && { desktopComputer }),
+    arguments: { ...call.arguments, project_id: project.id, workspace_id: workspaceKey },
+  };
+}
+
+function computerName(worker: ui.Worker) {
+  return (worker.name.trim() || worker.hostname.trim() || "Computer").replace(/\s+/g, " ").slice(0, 100);
 }
 
 function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string | undefined, call: StoredCall) {
@@ -147,10 +174,12 @@ function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string |
   if (!worker) throw new Invalid("The selected worker is unavailable. Check list_workers.");
   const status = workerAgentTools(worker)[tool];
 
-  if (status !== "ready" && status !== "discovery") {
+  if (status !== "ready" && (tool === "desktop" || status !== "discovery")) {
     const label = { browser: "Agent Browser", desktop: "Agent Desktop", device: "Agent Device" }[tool];
     throw new Invalid(`${label} is unavailable on the selected worker (${status.replaceAll("_", " ")}).`);
   }
+
+  return worker;
 }
 
 async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: StoredCall, workspaceId: string) {
@@ -162,6 +191,29 @@ async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: Stored
     ui.GetOverviewResponseSchema,
     await host.linkedAgents.peer(workspaceId),
   );
+}
+
+export async function prepareDesktop(
+  host: BotPlatformHost,
+  turn: BotTurn,
+  call: StoredCall,
+  computer: string,
+  ids: readonly string[],
+): Promise<PreparedBotTool> {
+  const prompt = [
+    `Needs approval · Allow desktop access on ${computer}?`,
+    desktopAccessNotice,
+    requiredString(call.arguments, "prompt"),
+  ].join("\n");
+
+  const forwarding = await forwardingApproval(host, turn, ids, prompt);
+
+  return {
+    needsOwnerDecision: true,
+    prompt: forwarding?.prompt ?? prompt,
+    statusPhrase: `Using the desktop on ${computer}`,
+    approvalArguments: { ...call.arguments, desktop_computer: computer },
+  };
 }
 
 export async function prepareBotPool(

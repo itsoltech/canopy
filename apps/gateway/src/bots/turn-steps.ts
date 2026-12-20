@@ -1,3 +1,4 @@
+import { resolveDesktopShortcut } from "./desktop-tool.ts";
 import { batchToolNames } from "./tool-origin.ts";
 import { originalQuestion } from "./thread-answer.ts";
 import { connectorPlan } from "./connector-request.ts";
@@ -42,8 +43,12 @@ export async function runToolCall(
   turn: BotTurn,
   abort: AbortController,
   tools: readonly ToolSpec[],
-  requested: Requested,
+  input: Requested,
 ): Promise<ToolResult | typeof WAITING> {
+  const requested = resolveDesktopShortcut(input, tools);
+
+  if (!requested) return { error: "Use only worker_id, workspace_id, provider, provider_instance and prompt." };
+
   const tool = tools.find((t) => t.name === requested.name);
   let result: ToolResult;
 
@@ -291,7 +296,7 @@ export async function turnInstructions(
   const files =
     config.files !== false && !turn.handoff_configuration
       ? "The current chat has a workspace for temporary files. Use list_files, read_file, write_file and delete_file with plain filenames, without folders. Create .txt/.md notes with write_file or download public files with download_file. Use send_attachment to deliver an accessible attachment or workspace file. Each chat workspace holds up to 200 MiB and 256 files. Each file can be up to 50 MiB and a download can take up to 60 seconds. Sending also respects the owner's attachment limits. Inactive files expire after 7 days."
-      : "Files are disabled. Do not create, download or send workspace files.";
+      : "Chat workspace files are disabled. Do not create, download or send workspace files.";
 
   const kind = turn.routine_id ? await ctx.run((s) => s.routineKind(turn.routine_id!)) : "";
 

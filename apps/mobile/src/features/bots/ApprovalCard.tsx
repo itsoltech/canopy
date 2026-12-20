@@ -8,6 +8,7 @@ import { approvalView } from "@canopy/domain/bot-chat";
 import { create } from "@bufbuild/protobuf";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
+import { confirm } from "../../ui/Confirm";
 import { Icon } from "../../ui/Icon";
 import { RequestHeader } from "../../ui/RequestHeader";
 import { ApprovalDetails, ApprovalReview } from "./ApprovalReview";
@@ -73,7 +74,24 @@ const labels = {
   question: { title: "Question", accept: "Send answer", decline: "Skip" },
   approval: { title: "Approval required", accept: "Approve", decline: "Discard" },
   permission: { title: "Thread permission", accept: "Allow once", decline: "Deny" },
+  desktop: { title: "Desktop access", accept: "Allow once", decline: "Deny" },
 };
+
+function desktopOption(approval: bots.BotApproval) {
+  if (approval.kind !== "approval" || approval.threadId || approval.ruleOptions.length !== 1) return;
+  const [option] = approval.ruleOptions;
+
+  return option?.kind === "desktop" ? option : undefined;
+}
+
+function confirmDesktopRule(rule: bots.BotApprovalRule, allow: () => void) {
+  confirm({
+    title: "Always allow desktop access?",
+    description: `This bot can start this task and future tasks ${rule.label} without asking again. The agent can see other windows and use accounts you’re signed in to.\n\nTo turn this off, choose Bot details → Edit bot → Allowed actions → Remove rule.`,
+    confirm: "Always allow",
+    action: allow,
+  });
+}
 
 function permissionOutcome(status: string, late: boolean) {
   if (late) return "This request expired. No answer was sent.";
@@ -87,6 +105,28 @@ function permissionOutcome(status: string, late: boolean) {
   return "";
 }
 
+function AllowedByRule({ approval, rule }: { approval: bots.BotApproval; rule: bots.BotApprovalRule }) {
+  const c = useColors();
+  const manage = () => router.push({ pathname: "/bot/[id]", params: { id: approval.botId, rule: rule.id } });
+
+  if (rule.kind === "desktop")
+    return (
+      <View style={{ paddingVertical: 8, gap: 4 }}>
+        <Text style={[styles.meta, { color: c.muted }]}>Allowed by rule: {rule.label}</Text>
+        <Button size="sm" variant="text" title="Manage rule" onPress={manage} />
+      </View>
+    );
+
+  return (
+    <Text style={[styles.meta, { color: c.muted, paddingVertical: 8 }]}>
+      {approval.prompt.split("\n")[0]?.replace(/^Needs approval · /, "")} ·{" "}
+      <Text accessibilityRole="link" style={{ color: c.accent }} onPress={manage}>
+        Allowed by rule: {rule.label}
+      </Text>
+    </Text>
+  );
+}
+
 export function ApprovalCard({ approval, readOnly = false, onAnswer, singleRequest }: ApprovalCardProps) {
   const c = useColors();
   const { answer, setAnswer, busy, error, late, respond } = useApprovalResponse({ approval, readOnly, onAnswer });
@@ -94,21 +134,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
   const expired = late || approval.status === "expired";
   const { rise } = useMotion();
 
-  if (approval.allowedByRule)
-    return (
-      <Text style={[styles.meta, { color: c.muted, paddingVertical: 8 }]}>
-        {approval.prompt.split("\n")[0]?.replace(/^Needs approval · /, "")} ·{" "}
-        <Text
-          accessibilityRole="link"
-          style={{ color: c.accent }}
-          onPress={() =>
-            router.push({ pathname: "/bot/[id]", params: { id: approval.botId, rule: approval.allowedByRule!.id } })
-          }
-        >
-          Allowed by rule: {approval.allowedByRule.label}
-        </Text>
-      </Text>
-    );
+  if (approval.allowedByRule) return <AllowedByRule approval={approval} rule={approval.allowedByRule} />;
 
   const origin = approval.routineTitle ? (
     <Text style={[styles.meta, { color: c.muted }]}>{approvalOrigin(approval)}</Text>
@@ -129,8 +155,9 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       </ChatCard>
     );
 
-  const permission = !question && approval.threadId ? approvalView(approval) : undefined;
-  const kind = question ? "question" : permission ? "permission" : "approval";
+  const desktop = desktopOption(approval);
+  const permission = !question && (approval.threadId || desktop) ? approvalView(approval) : undefined;
+  const kind = question ? "question" : desktop ? "desktop" : permission ? "permission" : "approval";
   const review = singleRequest && kind === "approval" && !expired && !readOnly;
 
   const outcome = permission
@@ -165,7 +192,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
         />
       )}
       {origin}
-      {permission && <ApprovalDetails action={permission.action} fields={permission.fields} />}
+      {permission && <ApprovalDetails action={permission.action} fields={permission.fields} showAction={!desktop} />}
       {!review && !permission && (
         <Text selectable style={[styles.body, { color: c.text }]}>
           {approval.prompt}
@@ -201,6 +228,15 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       ) : (
         actions
       )}
+      {!singleRequest && !!desktop?.id && !!desktop.targetId && approval.status === "pending" && !late && (
+        <Button
+          title="Always allow"
+          variant="ghost"
+          multiline
+          disabled={readOnly || busy}
+          onPress={() => confirmDesktopRule(desktop, () => void respond(true, "", desktop.id))}
+        />
+      )}
     </ChatCard>
   );
 }
@@ -232,7 +268,13 @@ function ApprovalActions({
       ) : (
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Button title={labels[kind].decline} busy={busy} disabled={readOnly} onPress={() => respond(false)} />
+            <Button
+              title={labels[kind].decline}
+              multiline={kind === "desktop"}
+              busy={busy}
+              disabled={readOnly}
+              onPress={() => respond(false)}
+            />
           </View>
           <View style={{ flex: 1 }}>
             <Button

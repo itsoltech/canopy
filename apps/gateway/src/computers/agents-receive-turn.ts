@@ -1,8 +1,9 @@
 import type { computerLink as link } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { fail, START_INDEPENDENT_THREAD, type Arguments, type Reference } from "./agents-context.ts";
+import { fail, isJsonObject, START_INDEPENDENT_THREAD, type Arguments, type Reference } from "./agents-context.ts";
 import { targetKind, requireAgentModules } from "./agents-module-access.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { LINKED_BOT_DESKTOP } from "./capabilities.ts";
 
 interface ReceivedTurn {
   target: string;
@@ -10,9 +11,22 @@ interface ReceivedTurn {
   kind?: string;
   steerId?: string;
   placement?: Record<string, string>;
+  desktop?: { workerId: string; revision: string };
 }
 
-export function incomingTurn(hostContext: LinkedAgents, node: string, call: link.LinkedAgentCall, args: Arguments) {
+export function incomingTurn(
+  hostContext: LinkedAgents,
+  node: string,
+  call: link.LinkedAgentCall,
+  args: Arguments,
+  forwardedByBot: boolean,
+) {
+  // An older sender can still deliver work, but cannot distinguish a thread acting for a bot.
+  const botOrigin =
+    call.actorKind === "bot" ||
+    forwardedByBot ||
+    !hostContext.gateway.computers?.capabilities(node).includes(LINKED_BOT_DESKTOP);
+
   async function authorizeAndReplay() {
     await requireAgentModules(hostContext, call.actorKind, targetKind(call.operation, args), true);
 
@@ -38,10 +52,17 @@ export function incomingTurn(hostContext: LinkedAgents, node: string, call: link
     )
       return fail("This call ID already belongs to another request.");
 
+    // The local worker grant revision stays at the thread home, including on replay.
+    if (prior && isJsonObject(prior.result)) {
+      const { desktop: _desktop, botOrigin: _origin, ...receipt } = prior.result;
+
+      return receipt;
+    }
+
     return prior?.result;
   }
 
-  async function record({ target, turn, kind = "thread", steerId, placement }: ReceivedTurn) {
+  async function record({ target, turn, kind = "thread", steerId, placement, desktop }: ReceivedTurn) {
     if (!turn) return fail("Target did not accept the turn");
 
     if (kind === "thread" && call.operation !== START_INDEPENDENT_THREAD) {
@@ -75,7 +96,7 @@ export function incomingTurn(hostContext: LinkedAgents, node: string, call: link
         kind,
         turn,
         call.operation,
-        JSON.stringify(result),
+        JSON.stringify({ ...result, desktop, botOrigin }),
         call.hops,
         args["notify"] !== false,
         call.operation === "spawn",
@@ -96,12 +117,7 @@ export function incomingTurn(hostContext: LinkedAgents, node: string, call: link
 
 export type IncomingTurn = ReturnType<typeof incomingTurn>;
 
-export async function agentsLinkTurn(
-  hostContext: LinkedAgents,
-  turn: string,
-  call: string,
-  hops: number,
-): Promise<void> {
+async function agentsLinkTurn(hostContext: LinkedAgents, turn: string, call: string, hops: number): Promise<void> {
   await hostContext.query(
     "UPDATE turns SET trigger='linked_agent',author_user_id=NULL,linked_call_id=$2,hops=$3 WHERE id=$1",
     [turn, call, hops],

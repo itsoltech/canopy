@@ -30,7 +30,7 @@ import { botThreadConnectionEnabled, BOT_THREADS_DISCONNECTED } from "../store/m
 import { threadToolNames, usesThreadConnection } from "./thread-tools.ts";
 import { SettingsStore } from "../store/settings.ts";
 import { usesBotProjectScope } from "./project-targets.ts";
-import { resolveBotThreadPlacement, prepareBotPool } from "./start-thread-placement.ts";
+import { resolveBotThreadPlacement, prepareBotPool, prepareDesktop } from "./start-thread-placement.ts";
 
 /** Legacy tools: an unknown provider name keeps meaning Codex, as before. */
 const legacyProvider = (name: string) => providerOf(name) || Provider.CODEX;
@@ -155,6 +155,9 @@ export async function prepareBotTool(
     const ids = forwardingIds(call.arguments);
     localForwardTarget(call.arguments, ids);
     const access = await host.authorizeThreadCall(turn, call, "prepare");
+
+    if (placement.desktopComputer) return prepareDesktop(host, turn, call, placement.desktopComputer, ids);
+
     const thread = access && "restrictedThread" in access ? access.restrictedThread : undefined;
     const separateAudience = access && "projectControl" in access;
     const privateStatus = "Messaging a thread";

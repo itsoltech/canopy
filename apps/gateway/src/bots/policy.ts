@@ -1,3 +1,5 @@
+import { desktopTools } from "./desktop-tool.ts";
+import { object, str } from "./tools/shared.ts";
 import { threadChoice, pendingChoiceReport } from "./thread-answer.ts";
 import { continuationCatalog } from "./continuation-catalog.ts";
 import {
@@ -138,6 +140,7 @@ async function catalogDescriptors(
   );
 
   return [
+    ...(threadConnection ? await desktopTools(options, config, turn, memory) : []),
     ...platform.map((tool) => {
       if (tool.name === "message_user" && (config.files === false || turn.routine_id))
         return { ...tool, ...textOnlyOwnerMessage };
@@ -325,8 +328,6 @@ export function statusPhrase<T extends Pick<ToolSpec, "name" | "source" | "serve
   }
 }
 
-const str = { type: "string" };
-
 function tool(
   name: string,
   description: string,
@@ -334,13 +335,7 @@ function tool(
   required: string[] = [],
   dangerous = false,
 ): ToolSpec {
-  return {
-    name,
-    description,
-    source: "platform",
-    dangerous,
-    parameters: { type: "object", properties, required, additionalProperties: false },
-  };
+  return { name, description, source: "platform", dangerous, parameters: object(properties, required) };
 }
 
 const legacyTools: ToolSpec[] = [
