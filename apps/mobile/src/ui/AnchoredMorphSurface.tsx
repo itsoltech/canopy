@@ -14,6 +14,7 @@ import type { AnchoredSurface } from "./AnchoredSurface";
 import { useKeyboardFrame } from "./KeyboardWindow";
 import { useAppActive } from "./active";
 import { useReducedMotion } from "./motion";
+import { MENU_GUTTER as gutter, WIDE_OVERLAY } from "./overlay-layout";
 import { useColors } from "./theme";
 
 type SurfaceProps = ComponentProps<typeof AnchoredSurface>;
@@ -26,7 +27,6 @@ interface Box {
 }
 
 const empty = { x: 0, y: 0, width: 0, height: 0 };
-const gutter = 8;
 
 function sameBox(a: Box, b: Box) {
   "worklet";
@@ -50,6 +50,7 @@ function useMorphBounds(
   const keyboard = useKeyboardFrame();
   const active = useAppActive();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const fillWidth = windowWidth < WIDE_OVERLAY;
 
   const measureOnce = useCallback(
     (fallback = false) => {
@@ -118,7 +119,8 @@ function useMorphBounds(
     const right = frame.width - insets.right - gutter;
     const top = insets.top + gutter;
     const bottom = frame.height - Math.max(insets.bottom, -keyboard.height.get()) - gutter;
-    const width = Math.min(panelWidth, Math.max(0, right - left));
+    const availableWidth = Math.max(0, right - left);
+    const width = fillWidth ? availableWidth : Math.min(panelWidth, availableWidth);
     const available = Math.min(maxHeight, Math.max(0, bottom - top));
     // Keep model controls accessible even with a long list. On short screens they scroll independently.
     const footer = Math.min(footerHeight.get(), available * 0.55);
@@ -131,11 +133,12 @@ function useMorphBounds(
     const y = above >= height || above >= bottom - lowerEdge ? upperEdge - height : lowerEdge;
 
     return {
-      x: Math.max(left, Math.min(origin.x, right - width)),
+      x: fillWidth ? left : Math.max(left, Math.min(origin.x, right - width)),
       y: Math.max(top, Math.min(y, bottom - height)),
       width,
       height,
       footer,
+      fillWidth,
     };
   });
 
@@ -183,11 +186,13 @@ export function AnchoredMorphSurface({
     const from = start.get();
     const to = end.get();
     const t = reduced ? 1 : progress.get();
+    // The opening spring can carry the far edge of a full-width menu off screen.
+    const horizontal = to.fillWidth ? Math.min(t, 1) : t;
 
     return {
-      left: from.x + (to.x - from.x) * t,
+      left: from.x + (to.x - from.x) * horizontal,
       top: from.y + (to.y - from.y) * t,
-      width: from.width + (to.width - from.width) * t,
+      width: from.width + (to.width - from.width) * horizontal,
       height: from.height + (to.height - from.height) * t,
       borderRadius: triggerRadius + (radius - triggerRadius) * t,
       opacity: interpolate(progress.get(), [0, 0.22], [0, 1], "clamp"),

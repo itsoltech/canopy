@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). W oknach węższych niż 600 dp rozwijane menu
+zajmują całą dostępną szerokość z odstępem 8 dp od obu krawędzi bezpiecznego
+obszaru. Dotyczy to m.in. **Tasks**, **Switch tab**, akcji wątku i **Provider limits**.
+Dostępność zależy od [wydania](release.md) aplikacji.
+
 Status (2026-12-20, kod źródłowy). [Podgląd automatyzacji](#podgląd-automatyzacji-i-limity-kont)
 używa oddzielnych połączeń i potwierdza odbiór klatek na telefonie.
 Limit wynosi 60 klatek/s na pełnym ekranie i w powiększonym podglądzie bota
@@ -3122,7 +3127,11 @@ otwierającym używa `PickerPopover` w lokalnym `AnchoredOverlayHost`. W przeciw
 razie może wyświetlić arkusz lub kartę na szerokim ekranie. Popover rozwija się
 z przycisku i wraca do niego po zamknięciu. `AnchoredMorphSurface` zmienia położenie,
 rozmiar i zaokrąglenie na wątku UI. Przy ograniczeniu ruchu pomija zmianę kształtu.
-Panel dopasowuje się do treści i dostępnego miejsca. Ma do 560 dp wysokości.
+W oknach węższych niż 600 dp menu, podpowiedzi i lista zadań w tle mają po 8 dp
+odstępu od lewej i prawej krawędzi bezpiecznego obszaru. W szerszych oknach
+położenie menu zależy od przycisku, a szerokość ogranicza też bieżąca kolumna.
+Panel **Drafts** zachowuje szerokość kompozytora.
+Wysokość panelu wyboru zależy od treści i dostępnego miejsca. Wynosi do 560 dp.
 W trybie listy wirtualizowanej zajmuje dostępną wysokość do tego limitu,
 a lista sama obsługuje przewijanie bez otaczającego `ScrollView`.
 Długa lista i rozbudowana stopka przewijają się niezależnie.
