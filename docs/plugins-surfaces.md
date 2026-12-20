@@ -1,5 +1,7 @@
 # Canopy Plugins SDK — warstwy, grafika, ustawienia i widget
 
+Status (2026-12-20, kod źródłowy). [Zbiorczy status aktywności](#zdarzenia-warstwy) pomija wątki uruchomione automatycznie. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-03, kod źródłowy). Długie nazwy w pasku bocznym ustawień kończą się wielokropkiem. Pełna nazwa pojawia się po najechaniu na etykietę.
 
 Status (2026-12-02, kod źródłowy). Referencja API v1 uwzględnia wyższe częstotliwości odświeżania Canvas w oknach Web i Desktop oraz migawki pracy agentów i botów z opcjonalnym tekstem odpowiedzi. Dostępność w konkretnym wydaniu podają [informacje o wydaniach](https://github.com/itsoltech/canopy/releases). Natywne zachowanie widgetu i zakres jego weryfikacji opisuje sekcja [Widget Desktopu](#widget-desktopu).
@@ -133,7 +135,7 @@ Jeżeli subskrypcja jest zadeklarowana, host czeka na dostępny stan. Pierwsze w
 | `completed` | Wątek ma nieodczytany wynik zakończenia lub bot ma nieprzeczytane wiadomości i nie kwalifikuje się do wyższego stanu. |
 | `idle` | Źródło jest gotowe i nie ma kwalifikującej się aktywności. |
 
-Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, najwyższy priorytet, następnie są `failed`, `working` i `completed`. Remis rozstrzyga czas aktywności (nowsza wygrywa), a potem ścieżka w porządku leksykograficznym stosowanym przez klienta. Źródło uwzględnia włączone moduły i obsługiwane metody gatewaya. Pomija zadania wątków utworzonych przez agenta, usunięte, odłożone i zarchiwizowane wątki oraz zarchiwizowane boty. Aktywność z innego komputera wymaga dostępnego połączenia i współdzielenia odpowiednich danych. Bot z innego komputera wypada podczas niedostępności albo odświeżania jego danych. Oczekująca karta bota powiązana z wątkiem podlega regułom wątku. Host przelicza stan także po wygaśnięciu prośby bota lub po upływie 10 minut od błędu bota. Publiczny model przekazuje wyłącznie wybrany stan, bez identyfikatorów, nazw, liczników, czasów i treści rozmów. [Reguły wyboru](../apps/web/src/lib/features/desktop/activity-notch.ts) · [Activity notch](desktop.md#activity-notch)
+Priorytet jest wspólny z Activity notch. `approval` i `answer` mają równy, najwyższy priorytet, następnie są `failed`, `working` i `completed`. Remis rozstrzyga czas aktywności (nowsza wygrywa), a potem ścieżka w porządku leksykograficznym stosowanym przez klienta. Źródło uwzględnia włączone moduły i obsługiwane metody gatewaya. Pomija wątki utworzone przez boty, agentów, harmonogramy i automatyzacje, a także wątki usunięte, odłożone lub zarchiwizowane oraz zarchiwizowane boty. Aktywność z innego komputera wymaga dostępnego połączenia i współdzielenia odpowiednich danych. Bot z innego komputera wypada podczas niedostępności albo odświeżania jego danych. Oczekująca karta bota powiązana z wątkiem podlega regułom wątku. Host przelicza stan także po wygaśnięciu prośby bota lub po upływie 10 minut od błędu bota. Publiczny model przekazuje wyłącznie wybrany stan, bez identyfikatorów, nazw, liczników, czasów i treści rozmów. [Reguły wyboru](../apps/web/src/lib/features/desktop/activity-notch.ts) · [Activity notch](desktop.md#activity-notch)
 
 ## Migawki pracy agentów i botów
 

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, screen, session, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { create } from "@bufbuild/protobuf";
-import { bots } from "@canopy/contracts";
+import { bots, ui } from "@canopy/contracts";
 import { activityNotchLogoSize, type ActivityNotchItem } from "@canopy/ui/desktop";
 import { activityNotchSnapshot } from "../../web/src/lib/features/desktop/activity-notch.ts";
 import type { ActivityNotchLayout } from "../src/activity-notch-geometry.ts";
@@ -16,7 +16,8 @@ import { initialStatus, isString } from "../src/runtime/config.ts";
 import { registerAppearanceIpc } from "../src/window-appearance.ts";
 import type { ActivityNotchProbe } from "./activity-notch-probe.ts";
 
-const route = "/threads/synthetic-activity";
+const threadId = "synthetic-activity";
+const route = `/threads/${threadId}`;
 const mac = process.platform === "darwin";
 const working = { path: route, state: "working", title: "Restore focus" } as const;
 const rgba = [38, 128, 198, 255];
@@ -184,16 +185,10 @@ async function publishRows(overlay: BrowserWindow, source: BrowserWindow, items:
   return update.rows;
 }
 
-function botItem(name: string, color: string) {
-  const bot = create(bots.BotSchema, {
-    id: "synthetic-activity",
-    configuration: { name, color, shape: "diamond" },
-    unreadCount: 1,
-  });
-
-  const { items } = activityNotchSnapshot({
-    threads: undefined,
-    bots: [bot],
+function activityItems(threads: ui.Thread[], botRows: bots.Bot[]) {
+  return activityNotchSnapshot({
+    threads: new Map(threads.map((thread) => [thread.id, thread])),
+    bots: botRows,
     computers: new Map(),
     staleBotHomes: new Set(),
     botExecuting: () => false,
@@ -201,9 +196,17 @@ function botItem(name: string, color: string) {
     projectOf: () => undefined,
     workerOf: () => undefined,
     now: 0,
+  }).items;
+}
+
+function botItem(name: string, color: string) {
+  const bot = create(bots.BotSchema, {
+    id: "synthetic-activity",
+    configuration: { name, color, shape: "diamond" },
+    unreadCount: 1,
   });
 
-  const item = items[0];
+  const [item] = activityItems([], [bot]);
   assert.ok(item);
 
   return item;
@@ -341,7 +344,18 @@ async function checkPreloadRedaction(overlay: BrowserWindow) {
 }
 
 async function openOverlay(origin: string, source: BrowserWindow, settings: BrowserWindow) {
-  const [overlay, first] = await Promise.all([showOverlay(), receiveRows(), publish(source, [working])]);
+  const threads = [
+    create(ui.ThreadSchema, { id: threadId, title: working.title, status: "running" }),
+    create(ui.ThreadSchema, { id: "automatic", startedAutomatically: true, status: "waiting_input" }),
+    create(ui.ThreadSchema, { id: "scheduled", scheduleId: "daily", status: "running" }),
+    create(ui.ThreadSchema, { id: "subagent", spawnedByAgent: true, status: "running" }),
+  ];
+
+  const [overlay, first] = await Promise.all([
+    showOverlay(),
+    receiveRows(),
+    publish(source, activityItems(threads, [])),
+  ]);
 
   assert.notEqual(overlay, source);
   assert.equal(overlay.isVisible(), true, "the overlay is shown while the source is focused");

@@ -1,5 +1,8 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). [Activity notch](#activity-notch) pomija
+wątki uruchomione automatycznie. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Przy [zdalnej aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)
 Desktop czeka na bieżące tury i zatrzymuje pozostałe zadania w tle przy restarcie. Dostępność zależy od [wydania](release.md).
 
@@ -807,8 +810,15 @@ Nakładka stopniowo pojawia się przy pierwszej
 pozycji i wygasa po wyczerpaniu pozycji lub wyłączeniu ustawienia. Zamknięcie
 głównego okna od razu usuwa nakładkę.
 
-Lista korzysta z bieżącego stanu wątków i botów. Pierwszeństwo mają prośby
-o zgodę i odpowiedź, następnie błędy, trwająca praca i nieodczytane wyniki.
+Nakładka pokazuje aktywność wątków uruchomionych przez użytkownika oraz rozmów
+z botami. Wątki utworzone przez boty, agentów, harmonogramy lub automatyzacje
+nie trafiają na listę, do licznika ani do powiadomień nakładki. Decyduje
+pochodzenie wątku, niezależnie od autora ostatniej wiadomości i ustawień
+[paska bocznego](threads.md#not-started-by-you). Ze starszym gatewayem bez
+`started_automatically` klient nadal rozpoznaje subagentów i wątki z harmonogramu.
+
+Pierwszeństwo mają prośby o zgodę i odpowiedź, następnie błędy, trwająca praca
+i nieodczytane wyniki.
 Wiersz wątku ma układ wiersza z paska bocznego. Pierwsza linia to logo projektu
 lub inicjały w kolorach z listy wątków, nazwa projektu i etykieta stanu; wątek bez
 znaku projektu ma przerywany kwadrat jak w pasku bocznym. Druga linia to bieżący
