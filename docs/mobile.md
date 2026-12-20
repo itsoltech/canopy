@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). W **Workspace and branch** zmiana workera
+i wczytywanie danych Git zachowują położenie panelu. Listy gałęzi i worktree
+korzystają z wirtualizacji. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
 grupuje wątki według bota i wątku źródłowego. Potwierdzenie archiwizacji uwzględnia
 samodzielne wątki uruchomione przez wątek główny. Dostępność zależy od [wydania](release.md).
@@ -1281,12 +1285,21 @@ Git pozostają widoczne bez możliwości zmiany. Projekt i worker nadal mają w�
 selektory. Jeśli wybrane worktree zniknie z listy, przed wysłaniem wybierz inny
 workspace.
 
-**Workspace and branch** pozwala przejść do wyboru projektu i workera. W
-obsługiwanym repozytorium pokazuje **Current checkout**, **New worktree** i, gdy są
+**Workspace and branch** pozwala przejść do wyboru projektu i workera. Po otwarciu
+listy najpierw widać workery online. Zmiana dostępności aktualizuje opis i możliwość
+wyboru w miejscu. Lista zmienia kolejność dopiero przy ponownym otwarciu.
+Po wyborze workera bez zapisanego odczytu Git szkielet zastępuje listę do czasu
+otrzymania danych. Wysokość panelu zależy od miejsca nad klawiaturą i bezpiecznych
+marginesów ekranu (do 560 dp). Filtrowanie i zmiana liczby wyników jej nie zmieniają.
+Listy gałęzi i worktree korzystają z `SectionList`, która przewija też pola wyboru
+i wyszukiwarkę. Tytuł i przycisk zamknięcia pozostają widoczne.
+
+W obsługiwanym repozytorium panel pokazuje **Current checkout**, **New worktree** i, gdy są
 dostępne zapisane pozycje, **Worktrees**. Zakładka **Worktrees** pokazuje listę,
 a wybór katalogu wymaga dotknięcia wiersza. Dla nowego worktree wybór lokalnej
 lub zdalnej gałęzi bazowej zamyka menu. Dla bieżącego checkoutu i istniejącego
-worktree **Switch branch** otwiera osobny selektor. Powrót z listy prowadzi do
+worktree **Switch branch** otwiera osobny selektor. Po wyborze worktree przycisk
+pozostaje w stopce, niezależnie od długości listy. Powrót z listy prowadzi do
 **Workspace and branch**. Wybór gałęzi zamyka listę przed zmianą checkoutu.
 Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywrócenie
 na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
@@ -3023,6 +3036,8 @@ razie może wyświetlić arkusz lub kartę na szerokim ekranie. Popover rozwija 
 z przycisku i wraca do niego po zamknięciu. `AnchoredMorphSurface` zmienia położenie,
 rozmiar i zaokrąglenie na wątku UI. Przy ograniczeniu ruchu pomija zmianę kształtu.
 Panel dopasowuje się do treści i dostępnego miejsca. Ma do 560 dp wysokości.
+W trybie listy wirtualizowanej zajmuje dostępną wysokość do tego limitu,
+a lista sama obsługuje przewijanie bez otaczającego `ScrollView`.
 Długa lista i rozbudowana stopka przewijają się niezależnie.
 
 Każde otwarte menu ma własny host dla kolejnego wyboru. Dotknięcie poza listą,
