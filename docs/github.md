@@ -1,5 +1,8 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [odświeżanie PR-a w tle](#polling-bez-webhooków)
+pozostawia menu akcji dostępne i nie włącza animacji przycisku odświeżania.
+
 Status (2026-12-20, kod źródłowy). [Archiwizacja po merge](#automatyczna-archiwizacja-po-merge)
 czeka też na zakończenie pracy w samodzielnych wątkach uruchomionych przez wątek
 źródłowy na tym samym gatewayu. Dostępność w kanałach zależy od [wydania](release.md).
@@ -771,6 +774,12 @@ Warunkowy odczyt metadanych wykrywa również zmianę stanu scalenia przy tym sa
 Gdy GitHub potwierdzi konflikt z gałęzią bazową, gateway powiadamia agenta niezależnie od liczby checków.
 Jawny watch wtedy się kończy. Automatyczne powiadomienia śledzą PR po rozwiązaniu konfliktu.
 Wiele kart/urządzeń i watchy agenta współdzieli najszybszy potrzebny harmonogram.
+
+Po zerwaniu strumienia aktualizacji panel w webie i Desktopie ponownie odczytuje
+podsumowanie PR-a w tle. Jeśli kolejne połączenia zrywają się przed upływem 10 s
+od sygnału `ready`, odstęp między próbami rośnie do maksymalnie 30 s. Panel
+pomija nieznane pola aktualizacji, tak jak przy odczycie podsumowania przez HTTP.
+Ręczne odświeżenie nadal pokazuje postęp i blokuje powtórzenie akcji.
 
 Co 5 s gateway sprawdza zamknięcie wątku, odpięcie PR-a i termin obserwacji.
 Między odczytami GitHuba i zaplanowanymi ocenami CI porównuje zbiorczo wersje
