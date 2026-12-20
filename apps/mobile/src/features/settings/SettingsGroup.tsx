@@ -5,7 +5,7 @@ import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
 import { PickerAnchorContext, usePickerAnchor } from "../../ui/PickerPopover";
 import { font, styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 import { Switch } from "../../ui/Switch";
-import { WIDE_OVERLAY } from "../../ui/Overlay";
+import { WIDE_OVERLAY } from "../../ui/overlay-layout";
 import { CompactControls, SettingsButtonAlignment } from "../../ui/density";
 import { GroupRow, SettingsRow } from "./SettingsRow";
 import { SettingsMatch } from "./SettingsSearch";
