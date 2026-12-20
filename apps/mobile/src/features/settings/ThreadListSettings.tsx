@@ -94,7 +94,7 @@ export function ThreadListSettings() {
       />
       <SettingToggle
         title="Not started by you"
-        description="Group threads from bots, agents, schedules and automations in a collapsible section."
+        description="Group automatic threads by the bot or thread that started them."
         value={device.view.automaticSection}
         disabled={disabled}
         onChange={(automaticSection) => device.setView({ automaticSection })}

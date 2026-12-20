@@ -20,7 +20,7 @@ import { coreAnnounceSchedule } from "./core-schedules.ts";
 import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { providerOf } from "../store/instance-config.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
-import type { ArchiveReason, AuthorizeArchive } from "../store/thread-lifecycle.ts";
+import type { ArchiveReason, ArchiveScope, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
 /**
  * The worker's last report (ConfigApplied) must offer the provider and the profile for it. A worker that
@@ -180,10 +180,11 @@ export async function coreArchiveThread(
   threadId: string,
   archived: boolean,
   reason: ArchiveReason = "user",
+  scope: ArchiveScope = "with-started",
   authorize?: AuthorizeArchive,
 ): Promise<void> {
   const { ids, commands } = await coreRun(hostContext, (s) =>
-    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, authorize),
+    s.setThreadArchived(hostContext[coreState].options.userId, threadId, archived, reason, scope, authorize),
   );
 
   const publish = async () => {
@@ -201,9 +202,7 @@ export async function coreArchiveThread(
     // Clients may have started while this family was archived. Independently archived
     // children reappear in the sidebar without a lifecycle transition of their own.
     if (!archived && ids.length) {
-      const previous = await coreRun(hostContext, (s) =>
-        s.previousAgents(hostContext[coreState].options.userId, threadId),
-      );
+      const previous = await coreRun(hostContext, (s) => s.previousAgents(hostContext[coreState].options.userId, ids));
 
       for (const row of previous)
         hostContext.hub.publishOverview(
@@ -229,7 +228,7 @@ export interface CoreThreadsMethods {
   listArchivedThreads(request: ui.ListArchivedThreadsRequest): Promise<ui.ListArchivedThreadsResponse>;
   getThread(threadId: string): Promise<ui.Thread>;
   setThreadRead(threadId: string, unread: boolean): Promise<ui.Thread>;
-  setThreadArchived(threadId: string, archived: boolean): Promise<ui.Thread>;
+  setThreadArchived(threadId: string, archived: boolean, scope?: ArchiveScope): Promise<ui.Thread>;
   deleteThread(threadId: string): Promise<string[]>;
   restoreThread(threadId: string): Promise<ui.Thread[]>;
   markThreadSeen(threadId: string, upToSeq: bigint): Promise<ui.Thread>;
@@ -305,8 +304,13 @@ export const coreThreadsMethods: CoreThreadsMethods = {
     return this.getThread(threadId);
   },
 
-  async setThreadArchived(this: GatewayCore, threadId: string, archived: boolean): Promise<ui.Thread> {
-    await coreArchiveThread(this, threadId, archived);
+  async setThreadArchived(
+    this: GatewayCore,
+    threadId: string,
+    archived: boolean,
+    scope: ArchiveScope = "with-started",
+  ): Promise<ui.Thread> {
+    await coreArchiveThread(this, threadId, archived, "user", scope);
 
     return this.getThread(threadId);
   },

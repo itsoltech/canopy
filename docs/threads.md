@@ -1,12 +1,9 @@
 # Projekty, wątki i wątki boczne
 
-Status (2026-12-16, kod źródłowy). Web i Desktop grupują [wątki uruchomione przez inne wątki](#wątki-uruchomione-przez-inne-wątki)
-i pokazują powiązania w podsumowaniu.
-Dostępność w kanałach zależy od [wydania](release.md).
-
-Status (2026-12-16, kod źródłowy). Web, Desktop, iOS i Android pozwalają zwinąć wątki uruchomione
-automatycznie w sekcji [Not started by you](#not-started-by-you).
-Dostępność zależy od [wydania](release.md).
+Status (2026-12-20, kod źródłowy). Web, Desktop, iOS i Android grupują wątki w sekcji
+[Not started by you](#not-started-by-you) według bota lub wątku źródłowego.
+[Archiwizacja](#archiwizacja-i-przywracanie-powiązanych-wątków) wątku głównego obejmuje również uruchomione
+z niego wątki na innych workerach tego samego gatewaya. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Po szybkim Stop w Claude można przywrócić ostatnią
 wiadomość do edycji także wtedy, gdy poprzednia tura nie zapisała punktu cofnięcia.
@@ -842,6 +839,15 @@ i automatyzacje trafiają do jednej sekcji pod zwykłą listą i Working. Liczni
 pasujące drzewa po zastosowaniu filtrów. Pusta sekcja znika. Początkowo jest zwinięta,
 a urządzenie zapamiętuje jej stan. Wyszukiwanie rozwija wyniki bez zmiany tego wyboru.
 
+W sekcji każdy bot i każdy wątek zlecający pracę ma własną zwijaną grupę z licznikiem.
+Nagłówki **Bot · nazwa** i **Thread · tytuł** wskazują bezpośrednie źródło.
+Jeżeli A uruchomił B, a B uruchomił C, wątek B widać pod A, a C pod B.
+Identyfikator źródła zachowuje stan zwinięcia po zmianie nazwy i rozdziela jednakowe
+nazwy. Gdy brakuje nazwy, nagłówek pokazuje **Unknown bot** lub **Unknown thread**.
+Pozostałe wątki trafiają do **Scheduled threads** albo **Other automatic threads**.
+Kolejność grup wynika z pozycji ich pierwszego widocznego wątku. Wewnątrz grupy
+obowiązuje wybrane sortowanie.
+
 Decyduje pochodzenie wątku głównego. Odpowiedź użytkownika w wątku bota ani wiadomość
 bota w wątku użytkownika nie zmieniają przypisania. Przypięte wątki pozostają w Pinned.
 Jeśli wątek lub jego aktywny wątek boczny czeka na decyzję użytkownika, całe drzewo
@@ -852,8 +858,9 @@ wraca do Not started by you. Today, Snoozed i archiwum zachowują własne reguł
 
 W webie i Desktopie samodzielne wątki utworzone przez
 [`start_thread`](agent-bus.md#uruchamianie-samodzielnych-wątków) trafiają domyślnie
-do zwijanej sekcji **Started by threads**. Podgląd wiersza pokazuje nazwę wątku
-źródłowego, gdy jest dostępna na liście. Sekcja stosuje filtry projektów i workerów.
+do zwijanej sekcji **Started by threads**. Każdy wątek źródłowy ma własną grupę.
+Filtry projektów i workerów dotyczą wyników. Nagłówek zachowuje tytuł źródła,
+także gdy źródło nie pasuje do filtrów.
 Przypięcia i prośby o decyzję mają pierwszeństwo. Poza grupą pozostają też wątki
 z nieobejrzanym błędem lub przerwaniem tury własnej albo wątku bocznego użytkownika.
 
@@ -861,7 +868,7 @@ Po włączeniu **Not started by you** tę samą sekcję zajmuje szersza grupa z 
 wyżej regułami. Oba warianty współdzielą stan rozwinięcia. Wyszukiwanie rozwija
 grupę na czas wyszukiwania. [Podsumowanie wątku](workspace.md#podsumowanie-wątku)
 pozwala przejść między wątkami niezależnie od filtrów listy. Każdy zachowuje
-własne drzewo wątków bocznych i własny cykl archiwizacji.
+własne drzewo wątków bocznych i można go [zarchiwizować osobno](#archiwizacja-i-przywracanie-powiązanych-wątków).
 
 ### Kontynuacja po usunięciu worktree
 
@@ -906,11 +913,12 @@ ręcznej zmiany przełącznika; podsumowanie nie udostępnia przycisku resetu.
 
 Gateway archiwizuje dopiero po potwierdzeniu merge **wszystkich** podpiętych PR-ów.
 Samo zamknięcie PR bez merge ani brak PR-ów nie wystarczają. Archiwizacja czeka,
-aż wątek i jego aktywne wątki boczne skończą pracę, i działa bez otwartego klienta.
+aż wszystkie objęte nią wątki skończą pracę, także te uruchomione przez `start_thread`.
+Gateway sprawdza to również bez otwartego klienta.
 Podsumowanie archiwum pokazuje **Auto-archived after pull requests merged**;
 wątki boczne zachowują zwykłe oznaczenie archiwizacji razem z rodzicem.
-Ręczne **Unarchive** wyłącza automat dla przywróconego wątku oraz przywróconych
-wraz z nim wątków bocznych, aby nie trafiły od razu ponownie do archiwum.
+Ręczne **Unarchive** wyłącza automat dla wszystkich przywróconych wątków,
+aby nie trafiły od razu ponownie do archiwum.
 Można go ponownie włączyć w podsumowaniu. Nie usuwa to plików workspace'u.
 Szczegóły odczytu stanu PR i warunków ponowienia:
 [github.md](github.md).
@@ -922,11 +930,12 @@ W **Settings → Threads → Archiving → Inactivity** można włączyć
 Funkcja jest domyślnie wyłączona. Obejmuje istniejące i nowe wątki po co najmniej
 pełnym okresie od włączenia lub zmiany liczby dni. Wyjęcie wątku z archiwum rozpoczyna dla niego nowy okres.
 
-Gateway liczy czas od najnowszej z zapisanych aktywności wątku głównego i jego
-otwartych wątków bocznych: utworzenia, kolejki, rozpoczęcia lub zakończenia tury
-oraz zapisu zdarzenia rozmowy. Kwalifikuje lokalne wątki główne użytkownika,
-z wyłączeniem wątków założonych przez boty lub uruchomionych przez agentów albo
-harmonogramy. Przypięcie, uśpienie, nieprzeczytany wynik, oznaczenie jako
+Gateway liczy czas od ostatniej aktywności w całej otwartej rodzinie, łącznie
+z samodzielnymi wątkami uruchomionymi przez `start_thread` i ich wątkami bocznymi.
+Uwzględnia utworzenie wątku, dodanie tury do kolejki, jej rozpoczęcie lub zakończenie
+oraz zapis zdarzenia rozmowy. Jako początek rodziny kwalifikuje lokalne wątki główne
+użytkownika. Pomija w tej roli wątki utworzone przez boty, agentów i harmonogramy.
+Przypięcie, uśpienie, nieprzeczytany wynik, oznaczenie jako
 nieprzeczytany lub szkic zapisany na komputerze wątku chronią całą rodzinę.
 Szkic zapisany na innym połączonym komputerze pozostaje dostępny po archiwizacji.
 Pracujące wątki, niedokończone cele, oczekujące interakcje, aktywne
@@ -971,6 +980,8 @@ sprzątanie. Gateway sprawdza warunki ponownie pod blokadą, więc równoczesne
 przywrócenie albo wyłączenie retencji nie powoduje usunięcia na podstawie starego
 odczytu. Szczegóły partii i ochrony danych: [database-retention.md](database-retention.md).
 
+### Archiwizacja i przywracanie powiązanych wątków
+
 Archiwizacja przerywa turę i zatrzymuje zadania w tle, sesję harnessu, lokalne
 sesje automatyzacji oraz podglądy, obserwatory i otwarte uchwyty plików. Wygasza
 sekrety wątku i oczekujące zgody, anuluje harmonogramy i obserwowanie CI, a aktywny
@@ -990,11 +1001,24 @@ samo przywrócenie i powrót workera również niczego nie uruchamiają. Dopiero
 nowe wejście użytkownika odtwarza utworzenie sesji z zachowanym punktem forka,
 instrukcjami i katalogiem; wiadomość czeka na jej gotowość.
 
-Główny wątek i jego boczne archiwizują się razem. Gateway w jednej transakcji oznacza aktywne
-boczne jako `archived_by=cascade`, przerywa działające tury i anuluje kolejkę, harmonogramy oraz
-oczekujące dostarczenia, tak jak przy niezależnej archiwizacji. Przywrócenie głównego odtwarza tylko
-dzieci z tym oznaczeniem. Boczne zarchiwizowane wcześniej przez użytkownika albo agenta pozostają
-w archiwum. „Unarchive with parent” przy takim dziecku przywraca głównego i jego kaskadę.
+Gdy właściciel archiwizuje wątek główny, gateway przechodzi przez kolejne poziomy
+`start_thread` aż do końca każdej otwartej gałęzi. Obejmuje też aktywne wątki boczne
+każdego z tych wątków. Działa to między projektami i workerami tego samego gatewaya,
+niezależnie od ustawień listy. Wątki na osobnych połączonych komputerach pozostają
+bez zmian. Wcześniejsza archiwizacja lub usunięcie wątku kończy przejście daną gałęzią.
+Samo wysłanie wiadomości, obserwowanie i fork nie tworzą takiego powiązania.
+
+Gateway w jednej transakcji przerywa działające tury, anuluje kolejkę, harmonogramy
+i oczekujące dostarczenia. **Unarchive** przywraca tylko gałęzie zamknięte tą samą
+operacją, z pominięciem zarchiwizowanych projektów. Nie wznawia pracy.
+Samodzielny wątek można też przywrócić osobno, razem z jego gałęzią.
+Automatyczna archiwizacja po merge i po okresie bezczynności obejmuje tę samą rodzinę.
+Archiwizacja projektu, akcje automatyzacji i narzędzia botów zachowują dotychczasowy
+zakres. Usunięcie wątku nie usuwa samodzielnych wątków uruchomionych przez `start_thread`.
+
+Wątki boczne zamknięte razem z rodzicem otrzymują `archived_by=cascade`.
+**Unarchive with parent** przy takim wątku przywraca głównego i jego gałąź.
+Boczne zarchiwizowane wcześniej przez użytkownika albo agenta pozostają w archiwum.
 Samodzielna archiwizacja bocznego nie zmienia rodzica ani rodzeństwa. Najpierw trzeba przywrócić
 rodzica, aby niezależnie przywrócić jego dziecko. W Archived główny ma jeden wiersz, a boczne są
 pod nim w „Previous agents”; nie powielają się jako osobne wyniki ani na aktywnej liście.

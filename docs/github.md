@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-20, kod źródłowy). [Archiwizacja po merge](#automatyczna-archiwizacja-po-merge)
+czeka też na zakończenie pracy w samodzielnych wątkach uruchomionych przez wątek
+źródłowy na tym samym gatewayu. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Gateway [sprawdza zmiany obserwowanych PR-ów](#polling-bez-webhooków)
 jednym odczytem wersji między terminami odświeżeń. [Logowanie kodem](#device-flow)
 planuje kolejne sprawdzenie według terminów oczekujących prób.
@@ -1110,13 +1114,14 @@ instalacji albo zapisany błąd odczytu blokują archiwizację. Dane i decyzje z
 pozostają w zakresie właściciela.
 
 Transakcja ponownie sprawdza politykę i linki pod blokadą wątku oraz ustawień.
-Archiwizacja używa istniejącego lifecycle i jego kaskady na bezpośrednie wątki
-boczne. Odkłada ją do kolejnego sweepu, jeśli którykolwiek objęty wątek tworzy
+Gateway sprawdza [całą otwartą rodzinę](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków),
+łącznie z kolejnymi poziomami `start_thread` i wątkami bocznymi.
+Odkłada archiwizację do kolejnego sprawdzenia, jeśli którykolwiek objęty wątek tworzy
 sesję, ma turę running/queued, zadanie w tle, oczekującą interakcję lub wejście,
 aktywny/proponowany cel albo rewind. Nie przerywa pracy i nie usuwa historii ani
 plików workera. Po odłożeniu warunki są wyliczane od nowa z trwałego stanu.
 
-Główny obiekt decyzji dostaje `archived_by=merge`, dzieci `cascade`, a audyt
+Wątek źródłowy i samodzielne wątki dostają `archived_by=merge`, boczne `cascade`, a audyt
 `thread.auto_archive_on_merge` wskazuje źródło systemowe i powód. Odtworzenie
 wątku z `archived_by=merge` ustawia `auto_archive_on_merge=false` także dla
 przywracanych dzieci jego kaskady. Wątek pozostaje dostępny do dalszej pracy;

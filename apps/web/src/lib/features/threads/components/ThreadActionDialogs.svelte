@@ -74,7 +74,7 @@
       <p class="text-sm/6 text-pretty text-zinc-500">
         {actions.dialog.kind === "unpin"
           ? `Remove “${actions.dialog.thread.title}” from Pinned? The thread stays in the inbox.`
-          : `Archive “${actions.dialog.thread.title}” and its side threads? Running turns will stop and schedules will be cancelled.`}
+          : `Archive “${actions.dialog.thread.title}”? Canopy also archives its side threads and the threads it started on the same gateway. Running turns stop. Canopy cancels scheduled work.`}
       </p>
       <div class="flex justify-end gap-2">
         <Button data-autofocus onclick={() => (actions.dialog = undefined)}>Cancel</Button>

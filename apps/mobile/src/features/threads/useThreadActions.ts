@@ -111,7 +111,8 @@ export function useThreadActions(thread: ui.Thread) {
     } else if (action === "archive" && !archived && (options.requireConfirmation || general?.confirmArchive)) {
       confirm({
         title: "Archive thread?",
-        description: "This also archives its side threads. Running turns stop and schedules are cancelled.",
+        description:
+          "Canopy also archives its side threads and the threads it started on the same gateway. Running turns stop. Canopy cancels scheduled work.",
         confirm: "Archive thread",
         danger: false,
         action: () => void execute(action),

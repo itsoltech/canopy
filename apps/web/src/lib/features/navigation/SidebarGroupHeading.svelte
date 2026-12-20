@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SidebarRow } from "@canopy/client-state/sidebar-rows";
+  import { threadSourceIcons } from "@canopy/ui/thread-row";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { formatCount } from "#lib/shared/format.ts";
   import ProjectMark from "#lib/shared/ui/ProjectMark.svelte";
@@ -9,6 +10,12 @@
   let { entry, searching }: { entry: SidebarRow; searching: boolean } = $props();
   const collapsed = $derived(!searching && devicePreferences.view.collapsedSidebarGroups.includes(entry.key));
   const isProject = $derived(entry.groupKind === "project");
+
+  const sourceIcon = $derived(
+    entry.groupKind && entry.groupKind !== "project" && entry.groupKind !== "worktree"
+      ? threadSourceIcons[entry.groupKind]
+      : undefined,
+  );
 
   const newThread = $derived.by(() => {
     if (!entry.project || (!isProject && !entry.groupWorkspaceId)) return undefined;
@@ -34,13 +41,20 @@
   }
 </script>
 
-<div class={["relative min-w-0", isProject ? "pt-2" : "pl-2", newThread && "sidebar-group-row"]}>
+<div
+  class={[
+    "relative min-w-0",
+    isProject && "pt-2",
+    entry.groupKind === "worktree" && "pl-2",
+    newThread && "sidebar-group-row",
+  ]}
+>
   <h2 class="min-w-0">
     <button
       type="button"
       class={[
         "sidebar-row-padding sidebar-group-heading flex h-9 w-full min-w-0 items-center gap-1 rounded-lg text-left focus-ring hover:bg-zinc-950/4 sm:h-8 dark:hover:bg-white/4",
-        isProject
+        isProject || sourceIcon
           ? "text-base font-semibold text-zinc-900 sm:text-sm dark:text-zinc-100"
           : "text-sm font-medium text-zinc-500 sm:text-xs dark:text-zinc-400",
       ]}
@@ -57,7 +71,9 @@
           color={entry.project?.color}
           imageBase64={entry.project?.imageBase64}
         />
-      {:else}<span class="grid w-5 shrink-0 place-items-center"><Icon name="git-branch" size="xs" /></span>{/if}
+      {:else}<span class="grid w-5 shrink-0 place-items-center"
+          ><Icon name={sourceIcon ?? "git-branch"} size={sourceIcon ? "sm" : "xs"} /></span
+        >{/if}
       <span class="min-w-0 flex-1 truncate">{entry.heading}</span>
       <span class="sidebar-group-meta flex shrink-0 items-center gap-1.5">
         <span class="text-xs font-normal text-zinc-400 tabular-nums dark:text-zinc-500"

@@ -177,7 +177,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
     await suite.current.bots.interrupt(bot.id);
   }, 20_000);
 
-  test("archive approval follows verified creation for the whole cascade", async () => {
+  test("bot archive approval covers the selected tree and leaves independent starts alone", async () => {
     const creator = await add("Archive creator", { approvalPolicy: "full_auto" });
     const other = await add("Archive other bot", { approvalPolicy: "full_auto" });
     const { api } = suite.gw;
@@ -223,6 +223,17 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
     expect(await status(child.id)).not.toBe("archived");
 
     await api.setThreadArchived({ threadId: child.id, archived: true });
+
+    const task = await suite.currentWorker.callTool({
+      threadId: parent.id,
+      tool: "start_thread",
+      args: { title: "Independent check", prompt: "Check the logs.", notify: false },
+    });
+
+    expect(task.isError, task.content).toBe(false);
+    const independent = (await api.listThreads({})).threads.find((row) => row.startedByThreadId === parent.id);
+
+    if (!independent) throw new Error("Missing independent thread");
     await send(other.id, "Archive the other bot's thread");
     await decline(other.id);
     expect(await status(parent.id)).not.toBe("archived");
@@ -230,6 +241,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
     await send(creator.id, "Archive my thread now that the side thread is archived");
     expect((await settled(creator.id)).approvals.map((card) => card.status)).toEqual(["discarded"]);
     expect(await status(parent.id)).toBe("archived");
+    expect(await status(independent.id)).not.toBe("archived");
 
     useTool("archive_thread", { thread_id: parent.id, archived: false });
     await send(creator.id, "Restore my thread");

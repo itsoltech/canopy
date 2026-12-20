@@ -88,6 +88,6 @@
 {/if}
 {#if sourceId || started.length}
   <p class="px-2 py-1 text-sm/5 text-pretty text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
-    You can archive each thread separately.
+    Archiving a thread also archives the threads it started on the same gateway.
   </p>
 {/if}

@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
+import { archivedWithSource } from "@canopy/domain/thread-tree";
 import { Button } from "../../ui/Button";
 import { useColors, useTypography } from "../../ui/theme";
 import { useThreadActions } from "./useThreadActions";
@@ -12,7 +13,11 @@ export function ArchivedThreadState({ thread }: { thread: ui.Thread }) {
   return (
     <View style={[styles.card, { backgroundColor: c.well, borderColor: c.ring }]}>
       <Text accessibilityRole="header" style={[type.body, styles.title, { color: c.text }]}>
-        {thread.archivedBy === "inactivity" ? "Auto-archived for inactivity" : "This thread is archived"}
+        {archivedWithSource(thread)
+          ? `Archived with “${thread.archivedByThreadTitle || "the original thread"}”`
+          : thread.archivedBy === "inactivity"
+            ? "Auto-archived for inactivity"
+            : "This thread is archived"}
       </Text>
       <Button
         title={thread.archivedBy === "cascade" ? "Unarchive with parent" : "Unarchive"}
