@@ -285,7 +285,7 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
       });
       await waitForSteers(parent.turnId, 2);
       const current = await suite.gw.api.getThread({ threadId: parent.threadId });
-      expect(current.thread?.startedAutomatically).toBe(true);
+      expect(current.thread).toMatchObject({ startedAutomatically: true, startedByBotId: bot.id });
 
       // Threads created before the marker still have the original bot delegation.
       await query(
@@ -295,7 +295,10 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
         [parent.threadId],
       );
       const { threads } = await suite.gw.api.listThreads({ projectId: suite.projectId });
-      expect(threads.find((thread) => thread.id === parent.threadId)?.startedAutomatically).toBe(true);
+      expect(threads.find((thread) => thread.id === parent.threadId)).toMatchObject({
+        startedAutomatically: true,
+        startedByBotId: bot.id,
+      });
       worker.finish(parent.threadId, parent.turnId, result);
       await expectWatchDelivered(parent.turnId);
 
@@ -545,7 +548,10 @@ describe.each(botTestDatabases)("bot reports after side-thread input on %s", (da
           threadId = initial.threadId;
           turnId = await running(threadId);
           const listed = await suite.current.listThreads(suite.projectId);
-          expect(listed.find((thread) => thread.id === threadId)?.startedAutomatically).toBe(false);
+          expect(listed.find((thread) => thread.id === threadId)).toMatchObject({
+            startedAutomatically: false,
+            startedByBotId: "",
+          });
 
           const delegated = await eventually(
             () => read(bot.id),

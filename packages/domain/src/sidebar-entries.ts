@@ -1,7 +1,7 @@
 import { ui } from "@canopy/contracts";
 import type { ProjectChoice } from "./projects.ts";
 import { isCalm, needsYou, treeActivity, unseenResult } from "./thread-activity.ts";
-import { projectSidebarEntries, type SidebarGrouping } from "./sidebar-groups.ts";
+import { automaticSidebarEntries, projectSidebarEntries, type SidebarGrouping } from "./sidebar-groups.ts";
 
 export interface SidebarEntry {
   key: string;
@@ -12,7 +12,7 @@ export interface SidebarEntry {
   groupedProject?: boolean;
   depth?: 1 | 2;
   projectId?: string | undefined;
-  groupKind?: "project" | "worktree";
+  groupKind?: "project" | "worktree" | "bot" | "thread" | "schedule" | "other";
   groupTitle?: string;
   groupWorkspaceId?: string | undefined;
   groupWorktreeId?: string | undefined;
@@ -25,11 +25,16 @@ const needsAttention = (thread: ui.Thread) =>
 
 /** Sections are disjoint. User input and visible results keep the whole tree out of Working. */
 export function sidebarEntries(
-  filtered: { roots: ui.Thread[]; sides: Map<string, ui.Thread[]>; pins: Set<string> },
+  filtered: {
+    roots: ui.Thread[];
+    sides: Map<string, ui.Thread[]>;
+    pins: Set<string>;
+    byId: ReadonlyMap<string, ui.Thread>;
+  },
   settings: ui.SidebarSettings,
   projects: readonly ProjectChoice[],
   workingOpen: boolean,
-  grouping: SidebarGrouping & { automaticSection?: boolean | "threads"; automaticOpen?: boolean } = {},
+  grouping: SidebarGrouping = {},
 ): SidebarEntry[] {
   const entries: SidebarEntry[] = [];
   const tree = (t: ui.Thread) => [t, ...(filtered.sides.get(t.id) ?? []).filter((c) => c.status !== "archived")];
@@ -114,7 +119,7 @@ export function sidebarEntries(
     const title = threadsOnly ? "Started by threads" : "Not started by you";
     entries.push({ key: "heading:automatic", heading: `${title} (${automatic.length})`, automatic: true });
 
-    if (grouping.automaticOpen !== false) for (const thread of automatic) entries.push({ key: thread.id, thread });
+    if (grouping.automaticOpen !== false) entries.push(...automaticSidebarEntries(automatic, filtered.byId, grouping));
   }
 
   return entries;

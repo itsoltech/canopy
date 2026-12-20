@@ -368,7 +368,8 @@ export function sharedHost(core: GatewayCore, _local: UiHandlers): SharedHost {
       for (const project of archived) {
         const threads = await core.listThreads(project.id, true);
 
-        for (const thread of threads.filter((t) => !t.parentThreadId)) await core.setThreadArchived(thread.id, true);
+        for (const thread of threads.filter((t) => !t.parentThreadId))
+          await core.setThreadArchived(thread.id, true, "tree");
         core.hub.publishOverview(
           create(ui.OverviewUpdateSchema, {
             change: {

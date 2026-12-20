@@ -24,7 +24,12 @@
     const ids = new Set(dialog?.threads.map((thread) => thread.id));
 
     return [...actions.overview.threads.values()].filter(
-      (thread) => thread.parentThreadId && ids.has(thread.parentThreadId) && !ids.has(thread.id) && !thread.deletedAt,
+      (thread) =>
+        thread.parentThreadId &&
+        ids.has(thread.parentThreadId) &&
+        !ids.has(thread.id) &&
+        !thread.deletedAt &&
+        (dialog?.kind === "delete" || thread.status !== "archived"),
     ).length;
   });
 
@@ -54,7 +59,7 @@
       <p class="text-base/6 text-pretty text-zinc-600 sm:text-sm/6 dark:text-zinc-400">
         {dialog.kind === "delete"
           ? `This permanently deletes ${count}${including}. Running turns stop. Canopy cancels scheduled work. You keep your workspace files.`
-          : `This archives ${count}${including}. Running turns stop. Canopy cancels their schedules. You can undo this for a few seconds.`}
+          : `This archives ${count}${including}. Canopy also archives threads they started on the same gateway. Running turns stop. Canopy cancels scheduled work. You can undo this for a few seconds.`}
       </p>
       <div class="flex justify-end gap-2">
         <Button data-autofocus onclick={() => (bulk.dialog = undefined)}>Cancel</Button>

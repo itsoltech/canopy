@@ -944,8 +944,9 @@ message Thread {
   // Jak skończyła się ostatnia zakończona tura (completed | failed | interrupted); pusty przed pierwszą.
   string last_turn_status = 210;
   google.protobuf.Timestamp archived_at = 270;
-  // user | agent | merge (system) | cascade (z głównym wątkiem); pusty dla archiwizacji sprzed migracji 0026.
+  // user | agent | merge | inactivity | cascade (side thread with its parent).
   string archived_by = 271;
+  // For a main thread archived with its source, the direct source ID. The reason is inherited.
   string archived_by_thread_id = 272;
   string archived_by_thread_title = 273;
   google.protobuf.Timestamp deleted_at = 274;
@@ -1008,8 +1009,10 @@ message Thread {
   string policy_paused_turn_id = 1112;
   // Created by a bot, agent, schedule or automation. Independent of who started the latest turn.
   bool started_automatically = 1113;
-  // Independent start_thread only. Does not confer parent permissions or cascade archival.
+  // Independent start_thread only. Does not confer parent permissions.
   string started_by_thread_id = 1114;
+  // The bot that created the thread, independent of later messages or watches.
+  string started_by_bot_id = 1115;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;

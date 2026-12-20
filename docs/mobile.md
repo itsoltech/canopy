@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
+grupuje wątki według bota i wątku źródłowego. Potwierdzenie archiwizacji uwzględnia
+samodzielne wątki uruchomione przez wątek główny. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W czacie bota można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja) na tej samej karcie co w webie. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
@@ -3690,9 +3694,11 @@ Wcięcia po 20 dp i pionowe linie pokazują projekt → worktree → wątki.
 W **Settings → Threads → Thread list → Sidebar** przełącznik **Not started by you**
 grupuje wątki botów, agentów, harmonogramów i automatyzacji. Domyślnie jest wyłączony.
 Po włączeniu zwinięta sekcja z licznikiem pojawia się przed Snoozed, niezależnie od
-położenia Working. Przypięcia i wątki czekające na odpowiedź użytkownika pozostają
-widoczne. Wyszukiwanie rozwija pasujące wyniki. Telefon zachowuje ustawienie i stan
-rozwinięcia dla danego parowania. [Reguły grupowania](threads.md#not-started-by-you)
+położenia Working. Każdy bot i każdy wątek źródłowy ma własną zwijaną grupę z licznikiem.
+Harmonogramy i pozostałe automatyzacje mają osobne grupy. Przypięcia i wątki czekające
+na odpowiedź użytkownika pozostają widoczne. Wyszukiwanie rozwija pasujące wyniki.
+Telefon zachowuje ustawienie oraz stan sekcji i grup dla danego parowania.
+[Reguły grupowania](threads.md#not-started-by-you)
 
 Threads → Thread list → Confirmations zapisuje na koncie preferencje potwierdzania odpinania,
 archiwizacji i usuwania. Gdy działa tylko moduł Bots, General udostępnia potwierdzenia

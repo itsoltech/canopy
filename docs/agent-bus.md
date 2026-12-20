@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-20, kod źródłowy). Archiwizacja wątku źródłowego przez właściciela
+obejmuje także [samodzielne wątki](#uruchamianie-samodzielnych-wątków) na innych
+workerach tego samego gatewaya. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Gateway przekazuje [źródło odpowiedzi](ui-api.md#pytania-nad-kompozytorem)
 również przy dostarczeniu jej do trwającej tury. Dostępność zależy od [wydania](release.md).
 
@@ -670,6 +674,11 @@ Narzędzie zwraca ID wątku, tury i miejsca uruchomienia. Domyślnie początkowa
 wysyła raport zwrotny. Agent może też sprawdzić stan przez `get_thread` i kontynuować
 pracę przez `send_message`. Ponowne dostarczenie tego samego wywołania odczytuje
 zapisany wynik. `spawn_thread` obsługuje delegację w drzewie i fork historii.
+
+Powiązanie pierwszej tury z zakończonym wywołaniem `start_thread` służy do grupowania
+według źródła i [wspólnej archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków).
+Gateway sprawdza właściciela, ID wątku i ID tury docelowej. Powiązanie nie rozszerza
+uprawnień agenta. Na osobnym połączonym komputerze służy wyłącznie do pokazania źródła.
 
 #### Etap planu na tymczasowym workerze
 

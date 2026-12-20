@@ -126,7 +126,7 @@
   </PreferenceRow>
   <PreferenceRow
     title="Not started by you"
-    description="Group threads from bots, schedules and automations with those started by other threads."
+    description="Group automatic threads by the bot or thread that started them."
     changed={device.view.automaticSection}
     onreset={() => device.setView({ automaticSection: false })}
   >

@@ -1,5 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
-import { PermissionMode, Provider, ProviderProfileKind, type AgentToolResult } from "@canopy/contracts";
+import { isMessage } from "@bufbuild/protobuf";
+import {
+  InterruptTurnSchema,
+  PermissionMode,
+  Provider,
+  ProviderProfileKind,
+  TurnOutcome,
+  type AgentToolResult,
+} from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { WorkerPools } from "../../apps/gateway/src/worker-pools/manager.ts";
@@ -176,7 +184,7 @@ async function withPool(run: (gw: ScriptedTestGateway, pool: Awaited<ReturnType<
 }
 
 test(
-  "an owner turn starts a pool thread on the allowed SSH tip with the assigned profile and cannot delegate recursively",
+  "a pool task uses the assigned profile and SSH tip, cannot delegate recursively and stops on source archive",
   () =>
     withPool(async (gw, { policy, source, projectId, workspaceId, tip, infra, ssh, start }) => {
       const { api, worker } = gw;
@@ -281,6 +289,30 @@ test(
       const wrongSource = await start();
       expect(wrongSource.isError).toBe(true);
       expect(wrongSource.content).toContain("only with an SSH pool");
+
+      target.handlers.set("interruptTurn", (command, reply) => {
+        if (!isMessage(command, InterruptTurnSchema)) throw new Error("Expected an interrupt command");
+        reply(true);
+        target.emit(command.threadId, command.turnId, {
+          case: "turnFinished",
+          value: { outcome: TurnOutcome.INTERRUPTED },
+        });
+      });
+      await api.setThreadArchived({ threadId: source.threadId, archived: true });
+      expect((await api.getThread({ threadId: nested.threadId })).thread).toMatchObject({
+        status: "archived",
+        archivedByThreadId: source.threadId,
+      });
+
+      const stopped = await eventually(
+        () => gw.runtime.runPromise(GatewayStore.use((store) => store.turnsOf(nested.threadId, [nested.turnId]))),
+        (rows) => rows[0]?.status === "interrupted",
+      );
+
+      expect(stopped[0]?.status).toBe("interrupted");
+      await api.setThreadArchived({ threadId: nested.threadId, archived: false });
+      expect((await api.getThread({ threadId: source.threadId })).thread?.status).toBe("archived");
+      expect((await api.getThread({ threadId: nested.threadId })).thread?.status).toBe("idle");
     }),
   20_000,
 );

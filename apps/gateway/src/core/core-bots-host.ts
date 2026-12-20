@@ -119,7 +119,7 @@ export function coreBotPlatformHost(
       core.sendBotThreadMessage(turn, call, threadId, text, delivery),
     updateBotThread: (turn, call, request) => core.updateBotThread(turn, call, request),
     archiveThread: (threadId, archived, reason, authorize) =>
-      coreArchiveThread(core, threadId, archived, reason, authorize),
+      coreArchiveThread(core, threadId, archived, reason, "tree", authorize),
     inheritedWorkspace: (request, userId, sourceId) => core.worktrees.inheritedWorkspace(request, userId, sourceId),
     overview: () => core.overview(),
     automationPools: async (turn) => {

@@ -5,6 +5,52 @@ import type { SidebarEntry } from "./sidebar-entries.ts";
 
 export interface SidebarGrouping {
   groupByWorktree?: boolean;
+  automaticSection?: boolean | "threads";
+  automaticOpen?: boolean;
+  botNames?: ReadonlyMap<string, string>;
+}
+
+function automaticHeading(
+  { startedByThreadId, startedByBotId, scheduleId }: ui.Thread,
+  byId: ReadonlyMap<string, ui.Thread>,
+  grouping: SidebarGrouping,
+): SidebarEntry {
+  if (startedByThreadId) {
+    // The source can be outside the selected projects or workers.
+    const source = byId.get(startedByThreadId);
+    const title = source && !source.deletedAt && source.title;
+    const heading = title ? (grouping.automaticSection === "threads" ? title : `Thread · ${title}`) : "Unknown thread";
+
+    return { key: `heading:thread:${startedByThreadId}`, groupKind: "thread", heading };
+  }
+
+  if (startedByBotId) {
+    const name = grouping.botNames?.get(startedByBotId);
+
+    return { key: `heading:bot:${startedByBotId}`, groupKind: "bot", heading: name ? `Bot · ${name}` : "Unknown bot" };
+  }
+
+  return scheduleId
+    ? { key: "heading:scheduled", groupKind: "schedule", heading: "Scheduled threads" }
+    : { key: "heading:other", groupKind: "other", heading: "Other automatic threads" };
+}
+
+/** Keep the selected order both within each group and by its first visible member. */
+export function automaticSidebarEntries(
+  threads: readonly ui.Thread[],
+  byId: ReadonlyMap<string, ui.Thread>,
+  grouping: SidebarGrouping,
+): SidebarEntry[] {
+  const groups = new Map<string, { heading: SidebarEntry; members: SidebarEntry[] }>();
+
+  for (const thread of threads) {
+    const heading = automaticHeading(thread, byId, grouping);
+    const group = groups.get(heading.key) ?? { heading, members: [] };
+    group.members.push({ key: thread.id, thread, depth: 1 });
+    groups.set(heading.key, group);
+  }
+
+  return [...groups.values()].flatMap(({ heading, members }) => [{ ...heading, count: members.length }, ...members]);
 }
 
 /** Group identity follows the directory on its computer, never a mutable branch name. */
@@ -78,27 +124,23 @@ export function visibleSidebarEntries(
 ): readonly SidebarEntry[] {
   if (searching || !collapsed.length) return entries;
   const hidden = new Set(collapsed);
-  let projectHidden = false;
+  let groupHidden = false;
   let worktreeHidden = false;
 
   return entries.filter((entry) => {
-    if (entry.heading && entry.groupKind !== "worktree") {
-      projectHidden = false;
-      worktreeHidden = false;
+    if (entry.groupKind === "worktree") {
+      worktreeHidden = hidden.has(entry.key);
+
+      return !groupHidden;
     }
 
-    if (entry.groupKind === "project") {
-      projectHidden = hidden.has(entry.key);
+    if (entry.heading) {
+      groupHidden = !!entry.groupKind && hidden.has(entry.key);
+      worktreeHidden = false;
 
       return true;
     }
 
-    if (entry.groupKind === "worktree") {
-      worktreeHidden = hidden.has(entry.key);
-
-      return !projectHidden;
-    }
-
-    return !projectHidden && !worktreeHidden;
+    return !groupHidden && !worktreeHidden;
   });
 }

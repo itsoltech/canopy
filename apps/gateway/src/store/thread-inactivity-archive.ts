@@ -2,6 +2,7 @@ import { isSqlite, rowLock } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "./module-access.ts";
+import { archiveRoots } from "./thread-starts.ts";
 import { archiveBusy } from "./thread-merge-archive.ts";
 
 const BATCH_SIZE = 32;
@@ -72,11 +73,15 @@ function inactiveArchiveQuery(sql: SqlClient.SqlClient, owner: string, only?: st
       AND root.archived_at IS NULL AND root.deleted_at IS NULL AND root.origin='user'
       AND root.runtime='worker' AND root.remote_parent_ref IS NULL
       AND NOT EXISTS (SELECT 1 FROM bot_started_threads b WHERE b.thread_id=root.id)
+      AND NOT EXISTS (SELECT 1 FROM turns u WHERE root.creation_request_id LIKE 'agent:%'
+        AND u.thread_id=root.id AND u.ordinal=1 AND u.trigger IN ('agent_bus','linked_agent'))
       AND root.created_at <= us.cutoff
       ${only ? sql`AND root.id=${only}` : sql``}
       AND NOT EXISTS (
-        SELECT 1 FROM threads t LEFT JOIN thread_reads r ON r.thread_id=t.id AND r.user_id=us.user_id
-        WHERE t.owner_user_id=us.user_id AND t.root_thread_id=root.id
+        SELECT 1 FROM (${archiveRoots(sql, owner, sql`root.id`, true)}) family
+        JOIN threads t ON t.root_thread_id=family.id
+        LEFT JOIN thread_reads r ON r.thread_id=t.id AND r.user_id=us.user_id
+        WHERE t.owner_user_id=us.user_id
           AND t.archived_at IS NULL AND t.deleted_at IS NULL
           AND (${protectedThread(sql)} OR ${recentThread(sql)})
       )

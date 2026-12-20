@@ -52,3 +52,10 @@ export const threadSpinner = {
 } as const;
 
 export const threadRowMarks = { providerOpacity: 0.7, slot: 20, icon: 16 } as const;
+
+export const threadSourceIcons = {
+  bot: "face-smile",
+  thread: "chat-bubble-left-right",
+  schedule: "clock",
+  other: "bolt",
+} as const;

@@ -4,8 +4,9 @@ Status (2026-12-20, kod źródłowy). W trybie Remote Desktop może [wskazać pl
 z rozmowy](#pliki-w-wiadomości) na komputerze, na którym działa aplikacja.
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-16, kod źródłowy). W webie i Desktopie [podsumowanie wątku](#podsumowanie-wątku)
-pokazuje też samodzielne wątki uruchomione w innych projektach i na innych workerach.
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [podsumowanie wątku](#podsumowanie-wątku)
+pokazuje samodzielne wątki uruchomione w innych projektach i na innych workerach
+oraz wyjaśnia, które trafią do archiwum razem ze źródłem.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). [Podgląd 3MF](#tacki-i-profil-druku-3mf)
@@ -540,9 +541,9 @@ aktywność wątków bocznych po zakończeniu głównej tury. **Completed** opis
 wynik ostatniej tury. Menu wiersza udostępnia m.in. **Archive thread**.
 
 W uruchomionym wątku **Started by** prowadzi do wątku źródłowego, także po jego
-archiwizacji. Każdy z tych wątków można zarchiwizować osobno.
-Archiwizacja obejmuje własne wątki boczne i zatrzymuje pracę zgodnie z
-[zasadami archiwizacji](threads.md#filtr-menu-i-archiwum).
+archiwizacji. Każde zlecenie można zarchiwizować osobno. Archiwizacja źródła
+obejmuje też otwarte zlecenia na tym samym gatewayu, w tym dalsze poziomy
+`start_thread` i wątki boczne. [Zasady archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
 
 **Artifacts** pojawia się po pierwszej publikacji w bieżącym wątku, nad sekcją
 pull requestów. Nagłówek zwija listę i podaje jej liczność. W skróconym widoku

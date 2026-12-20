@@ -3,6 +3,7 @@
   import { expandProjectIds } from "@canopy/domain/projects";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { botList } from "#lib/features/bots/bot-list.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { isSide } from "@canopy/domain/thread-tree";
   import { expand, reorder, rise, stagger } from "#lib/shared/ui/motion.ts";
@@ -134,6 +135,9 @@
   const grouping = $derived({
     groupByWorktree: devicePreferences.view.groupByWorktree,
     automaticSection: devicePreferences.view.automaticSection || ("threads" as const),
+    ...(devicePreferences.view.automaticSection && {
+      botNames: new Map(botList.list.map((bot) => [bot.id, bot.configuration?.name ?? ""])),
+    }),
   });
 
   // Keep the Working rows available for the entire section outro.
@@ -221,7 +225,11 @@
   {#each rowKeys as key, index (key)}
     {@const entry = rows.get(key)}
     <li
-      class={["min-w-0", inbox && entry?.thread && "sidebar-entry"]}
+      class={[
+        "min-w-0",
+        inbox && entry?.thread && "sidebar-entry",
+        !inbox && entry?.depth && "ml-3 border-l border-divider pl-1",
+      ]}
       data-depth={entry?.depth}
       data-thread-id={entry?.thread?.id}
       data-grouped-project={entry?.groupedProject || undefined}
