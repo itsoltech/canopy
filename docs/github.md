@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-20, kod źródłowy). [Automatyczne powiadomienia o PR-ach](#10-powiązania-z-istniejącymi-funkcjami)
+trafiają raz do głównego agenta, także gdy PR wykryto u subagenta.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [odświeżanie PR-a w tle](#polling-bez-webhooków)
 pozostawia menu akcji dostępne i nie włącza animacji przycisku odświeżania.
 
@@ -1833,9 +1837,17 @@ przez `link_pull_request`, przez wykrycie z gałęzi lub podczas tworzenia PR. W
 **Notify agent about pull requests** znajduje się w **Settings → Threads → Conversation**
 w web/desktopie oraz w **Settings → Threads** na telefonie. Zakładka **Threads** w ustawieniach
 projektu w web/desktopie lub szczegóły projektu na telefonie pozwalają dziedziczyć wybór globalny
-albo wymusić **On** lub **Off**. Ustawienie dotyczy wątku, do którego
-podlinkowano PR, również przy kilku wątkach korzystających z tego samego PR. Wyłączenie zatrzymuje
-automatyczną obserwację w tym zakresie. Jawne `watch_pr_checks` pozostaje dostępne.
+albo wymusić **On** lub **Off**. Wyłączenie zatrzymuje automatyczną obserwację w tym zakresie.
+
+Wątek główny i jego lokalni subagenci (`spawn_thread`) mają jedną automatyczną obserwację
+danego PR-a. Nawet jeśli PR jest podlinkowany tylko u subagenta, powiadomienie dostaje
+główny agent. To on decyduje, czy przekazać je dalej. Listy PR-ów w wątkach pozostają osobne.
+Odpięcie PR-a w wątku głównym wyłącza też powiadomienia z powiązań subagentów.
+Gdy PR powiązano wyłącznie u subagentów, obserwacja trwa do zamknięcia ostatniego
+takiego wątku lub odpięcia ostatniego powiązania. Samodzielne wątki i wątki boczne
+utworzone przez użytkownika zachowują własne obserwacje. Jawne `watch_pr_checks`
+wysyła wynik do wątku, który zlecił obserwację.
+
 Przed automatyczną archiwizacją po merge gateway sprawdza, czy ma jeszcze końcowy wynik CI
 do dostarczenia. Tura uruchomiona przez notatkę może się zakończyć przed archiwizacją wątku.
 

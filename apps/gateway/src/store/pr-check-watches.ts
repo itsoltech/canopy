@@ -5,7 +5,7 @@ import type { PrChecksNote } from "@canopy/domain";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient, type SqlError, type Statement } from "effect/sql";
 import { queryMethods } from "../diagnostics/query-context.ts";
-import { automaticPrNotificationsEnabled } from "./automatic-pr-watches.ts";
+import { AUTOMATIC_PR_RECIPIENT, automaticPrNotificationsEnabled, WATCH_LINKED } from "./automatic-pr-watches.ts";
 import {
   deliverCheckNotes,
   pendingCheckNoteThreads,
@@ -82,15 +82,14 @@ type Fx<A> = Effect.Effect<A, SqlError.SqlError | Invalid>;
 
 const SELECT = `
   SELECT w.*, p.repository_name, p.number,
-         EXISTS (SELECT 1 FROM thread_pull_requests l WHERE l.owner_user_id = w.owner_user_id AND l.thread_id = w.thread_id
-                   AND l.pull_request_id = w.pull_request_id AND l.unlinked_at IS NULL) AS linked,
+         ${WATCH_LINKED} AS linked, ${AUTOMATIC_PR_RECIPIENT} AS automatic_recipient,
          (t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL AND t.purged_at IS NULL) AS thread_open
     FROM pr_check_watches w
     JOIN github_pull_requests p ON p.owner_user_id = w.owner_user_id AND p.id = w.pull_request_id
     JOIN threads t ON t.id = w.thread_id`;
 
 function watchRows(sql: SqlClient.SqlClient, where: Statement.Fragment) {
-  return sql<PrCheckWatchRow>`${sql.literal(SELECT)} ${where}`.pipe(
+  return sql<PrCheckWatchRow & { automatic_recipient: string }>`${sql.literal(SELECT)} ${where}`.pipe(
     Effect.map((rows) =>
       isSqlite(sql)
         ? rows.map((row) => ({
@@ -110,6 +109,50 @@ function watchRows(sql: SqlClient.SqlClient, where: Statement.Fragment) {
         : rows,
     ),
   );
+}
+
+function activeWatches(sql: SqlClient.SqlClient, owner: string, replace: (id: string) => Fx<void>) {
+  return Effect.gen(function* () {
+    const recipient = sql.literal(AUTOMATIC_PR_RECIPIENT);
+
+    const read = watchRows(
+      sql,
+      sql`WHERE w.owner_user_id = ${owner} AND w.status = 'active'
+        AND ${ownerModule(sql, owner, "threads")}
+        AND (w.call_id IS NOT NULL OR t.id<>${recipient} OR ${automaticPrNotificationsEnabled(sql, sql`w.thread_id`)})
+        ORDER BY w.created_at, w.id`,
+    );
+
+    const rows = yield* read;
+    const old = rows.filter((w) => !w.call_id && w.thread_id !== w.automatic_recipient);
+
+    if (!old.length) return rows;
+
+    // Existing installations may have one automatic watch per subagent.
+    // Keep the parent's progress if present, otherwise move the oldest watch.
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (!(yield* lockedOwnerModule(sql, owner, "threads"))) return;
+
+        for (const w of old) {
+          const moved =
+            yield* sql`UPDATE pr_check_watches SET thread_id=${w.automatic_recipient},updated_at=${databaseNow(sql)}
+              WHERE id=${w.id} AND owner_user_id=${owner} AND thread_id=${w.thread_id} AND status='active'
+                AND EXISTS (SELECT 1 FROM threads WHERE id=${w.automatic_recipient} AND owner_user_id=${owner})
+                AND NOT EXISTS (SELECT 1 FROM pr_check_watches other WHERE other.owner_user_id=${owner}
+                  AND other.thread_id=${w.automatic_recipient} AND other.pull_request_id=${w.pull_request_id}
+                  AND other.call_id IS NULL AND other.status='active') RETURNING id`;
+
+          if (moved.length)
+            yield* sql`UPDATE pr_check_notes SET thread_id=${w.automatic_recipient},turn_id=NULL,updated_at=${databaseNow(sql)}
+                WHERE watch_id=${w.id} AND status='waiting'`;
+          else yield* replace(w.id);
+        }
+      }),
+    );
+
+    return yield* read;
+  });
 }
 
 export class PrCheckWatchStore extends Context.Service<
@@ -219,13 +262,7 @@ export class PrCheckWatchStore extends Context.Service<
 
         byCall,
 
-        active: (owner) =>
-          watchRows(
-            sql,
-            sql`WHERE w.owner_user_id = ${owner} AND w.status = 'active'
-            AND ${ownerModule(sql, owner, "threads")}
-            AND (w.call_id IS NOT NULL OR ${automaticPrNotificationsEnabled(sql, sql`w.thread_id`)}) ORDER BY w.created_at, w.id`,
-          ),
+        active: (owner) => activeWatches(sql, owner, (id) => end(owner, id, "replaced", true)),
 
         activeCount: (threadId) =>
           sql<{ count: number }>`

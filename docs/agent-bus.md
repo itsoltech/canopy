@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-20, kod źródłowy). Automatyczne [powiadomienia o konfliktach i wynikach CI](#checki-ci)
+trafiają do głównego agenta bez uruchamiania jego subagentów.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Archiwizacja wątku źródłowego przez właściciela
 obejmuje także [samodzielne wątki](#uruchamianie-samodzielnych-wątków) na innych
 workerach tego samego gatewaya. Dostępność w kanałach zależy od [wydania](release.md).
@@ -424,7 +428,10 @@ dopuszcza nazwę narzędzia w `agent_bus_calls` dla nowych i aktualizowanych baz
 ### Checki CI
 
 Po dodaniu powiązania z PR gateway automatycznie wysyła notatki o konflikcie z bazą i zbiorczym
-wyniku checków do agenta. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
+wyniku checków do agenta. Wątek główny i jego subagenci z `spawn_thread` współdzielą
+jedną automatyczną obserwację PR-a. Tylko główny agent dostaje notatkę i może przekazać
+zadanie subagentowi przez `send_message`. Wyniki jawnego `watch_pr_checks` wracają do
+wywołującego. Właściciel ustawia **Notify agent about pull requests** globalnie i per projekt
 ([github.md §10](github.md#10-powiązania-z-istniejącymi-funkcjami)). Agent może użyć `watch_pr_checks`, gdy
 potrzebuje własnego filtra lub bieżącego odczytu. Definicje: `packages/domain/src/agent-bus/pr-checks.ts`, ocena checków
 i treść notatki: `packages/domain/src/pr-check-watch.ts`, wykonanie: `apps/gateway/src/github/pr-check-{watches,tools}.ts`,
