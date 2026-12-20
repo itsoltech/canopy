@@ -672,9 +672,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     const targetLink = spyOn(mac.host.previews, "accept");
 
     const receivedAck = ({ previewId, frameId }: AgentPreviewEvent) =>
-      targetLink.mock.calls.some(
-        ([{ kind }]) => kind.case === "ack" && kind.value.previewId === previewId && kind.value.frameId === frameId,
-      );
+      mac.previewAcks.some((ack) => ack.previewId === previewId && ack.frameId === frameId);
 
     const native = mac.calls().length;
 
@@ -706,6 +704,7 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
       const firstWatch = open(target);
       const first = await firstWatch.read("frame");
       expectBorrowedFrame(first, mac, target.id);
+      expect(targetLink.mock.calls[0]?.[0].kind).toMatchObject({ case: "start", value: { maxFps: 60 } });
       await type(first.previewId, "first viewer");
       await ack(first);
       const outstanding = await firstWatch.read("frame");

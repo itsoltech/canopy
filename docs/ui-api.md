@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). Pełny [Preview](automation-tools.md#interaktywny-preview-wątku)
+w webie i Canopy Desktop korzysta z osobnego połączenia BFF z gatewayem.
+Web, Desktop i mobile potwierdzają klatki przez `AckAgentPreview`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). `WatchBotConversation` wskazuje w [prywatnym czacie](#aktywność-w-rozmowie)
 bieżące tury zlecone przez bota, które można obserwować na potrzeby mini Preview.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -459,7 +464,7 @@ w App updates. [Mapa ustawień](settings-map.md)
 
 Aktualizacja (2026-11-25). Automatyczny mini Preview w web i desktopie śledzi
 trwające wywołania automatyzacji. W Desktop pokazuje zrzut zwrócony agentowi
-lub bieżący obraz potwierdzonego okna z limitem 12 klatek na sekundę.
+lub bieżący obraz potwierdzonego okna.
 
 Status (2026-11-27): web, desktop i mobile zapisują pozycję Working lokalnie w preferencjach widoku.
 
@@ -1210,10 +1215,10 @@ Gateway buforuje nowe sygnały aktywności także podczas odczytu i wysyłania
 pierwszego snapshotu do obserwatora. Kolejne partie historii w tym samym
 połączeniu zachowują przyjętą aktywność. Zmiana epoki historii ją usuwa.
 
-`AgentPreviewMini` wyświetla obraz tylko do odczytu. Desktop odświeża
-potwierdzone okno do 12 razy na sekundę. Gdy narzędzie zwraca zrzut,
-Mini może pokazać dokładnie ten obraz. Browser i Device mają limit 4 klatek
-na sekundę. Kolejne operacje w tym samym zakresie zachowują subskrypcję.
+`AgentPreviewMini` wyświetla obraz tylko do odczytu z limitem 15 klatek/s
+dla Browser, Desktop i Device. Powiększenie obrazu w czacie bota pozwala
+na 60 klatek/s w ramach tej samej subskrypcji. Gdy Desktop zwraca zrzut, Mini może pokazać
+dokładnie ten obraz. Kolejne operacje w tym samym zakresie zachowują subskrypcję.
 Samo zakończenie wywołania nie wstrzymuje odbioru klatek. Jeśli worker
 jeszcze nie przysłał obrazu, Mini nadal pokazuje stan oczekiwania.
 Minimizacja pozostaje w pamięci sesji klienta per wątek. Otwarcie Mini
@@ -2206,9 +2211,19 @@ partię wejścia z tym samym `thread_id` i wydanym `preview_id`.
 Addytywne `client_ack=true` włącza potwierdzanie klatek przez klienta:
 `AckAgentPreview(thread_id, preview_id, frame_id)` potwierdza wyłącznie klatkę
 przekazaną przez tę subskrypcję, po sprawdzeniu właściciela, aktualnego grantu
-i tego samego żywego łącza workera. Web/desktop wysyła ACK po narysowaniu obrazu,
-zamiast pozwalać BFF odbierać i kolejno buforować następne klatki. Domyślne
-`false` zachowuje dotychczasowy odbiór mobile i starszych klientów.
+i tego samego żywego łącza workera. Web/desktop wysyła ACK po narysowaniu obrazu
+na canvasie, bez czekania na kolejny cykl odświeżania ekranu. Pełny podgląd
+pomija `max_fps`. Gateway wybiera do 60 klatek/s z osobnym kanałem workera
+lub do 20 klatek/s ze starszym workerem. Starszy gateway stosuje własny limit. Aplikacja mobilna potwierdza przyjęcie klatki
+przed zakończeniem dekodowania. Dla starszych klientów z `client_ack=false`
+odbiór potwierdza gateway.
+
+BFF wydziela osobne pule HTTP/2 dla subskrypcji obrazu i dla potwierdzeń
+oraz wejścia. Każda z nich rozdziela ruch lokalny i połączone komputery.
+Dotyczy to też podglądów w rozmowach z botami. Między przeglądarką a BFF
+obraz ma własny strumień SSE. Przy HTTP/1.1 strumienie i krótkie żądania
+nadal dzielą limit połączeń przeglądarki do tego samego serwera.
+
 Jeśli cel Desktop/Device zmieni się przed dekodowaniem obrazu, klient potwierdza
 odrzucenie starej klatki, aby nie blokowała pierwszej klatki nowego celu.
 Web i desktop ponawiają przerwany strumień Preview z rosnącym odstępem,
@@ -2231,8 +2246,10 @@ workera. Granice ACK, dzierżawy i rozmiarów:
 [protocol.md](protocol.md#interaktywny-podgląd-wątku).
 `POST /api/threads/[id]/preview/ack` przekazuje potwierdzenie narysowania klatki.
 Połączony dom musi ogłaszać `agent_preview_client_ack_v1`; brak capability
-odrzuca nowy tryb przed otwarciem watcha. Sam worker nie wymaga aktualizacji
-protokołu, ponieważ gateway używa dotychczasowego `AgentPreviewAck`.
+odrzuca nowy tryb przed otwarciem watcha. Potwierdzenia korzystają z dotychczasowego
+`AgentPreviewAck`. Osobne połączenie z workerem wymaga `agent_preview_stream_v1`,
+a [między gatewayami](linked-computers.md#osobne-połączenie-podglądu) wymaga
+`preview_link_v1`.
 
 Screenshot zwrócony modelowi przez MCP ma osobny limit mostka 6 MiB i jest
 zapisywany w transkrypcie providera oraz `PreviewStore`; końcową trwałą galerię
@@ -5151,7 +5168,7 @@ stosuje początkowe okno 12 s. Otwarcie SSE overview czeka na gotowy model BFF,
 zamiast powtarzać agregację; pełny overview i lista wątków mają deadline 10 sekund,
 ale czytają wyłącznie lokalne rekordy, zatwierdzone lustra i cache. Żaden lokalny
 odczyt nie czeka na I/O partnera. BFF rozdziela pule HTTP/2 dla zwykłych wywołań
-unary, zakresów plików i strumieni. Każda z tych grup ma osobne połączenia
+unary, zakresów plików, strumieni synchronizacji, obrazu Preview i sterowania Preview. Każda z tych grup ma osobne połączenia
 dla własnego domu i połączonych komputerów. BFF loguje nazwę nieudanego RPC i czas, bez danych żądania.
 Błąd RPC z `canopy-error-scope: computer` (oraz starsze `UNAVAILABLE` z końcówką
 „… disconnected”) daje HTTP 409 z zakresem komputera albo SSE `away`, bez globalnej

@@ -100,7 +100,7 @@ export function FloatingPreview({ source, reserve, index, count, next, minimized
           </View>
           {!minimized && panel.fits && (
             <View style={[local.picture, { backgroundColor: c.inset }]}>
-              <ChatPreviewImage source={source} />
+              <ChatPreviewImage source={source} large={panel.large} />
             </View>
           )}
         </Animated.View>

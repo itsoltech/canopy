@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui, AgentPreviewEventSchema, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import { BrowserHandoff } from "./browser-handoff.ts";
 import { coreSettings } from "./core-settings.ts";
 import { coreState } from "./core-context.ts";
@@ -145,7 +146,10 @@ export class AgentPreviews {
               scope,
               browserHandoffId: request.browserHandoffId,
               deviceLeaseId: device?.leaseId ?? "",
-              maxFps: request.maxFps || 12,
+              maxFps: Math.min(
+                request.maxFps || (request.clientAck ? MAX_PREVIEW_FPS : 12),
+                request.clientAck && worker.previewWatches.streamId ? MAX_PREVIEW_FPS : 20,
+              ),
               followAgent: request.followAgent,
               agentToolDefaults: settings.agentToolDefaults,
             },

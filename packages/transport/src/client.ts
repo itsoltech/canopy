@@ -13,6 +13,7 @@ export interface GrpcClientOptions {
   /** HTTP/2 PING interval. Detects dead connections behind NAT; 0 disables. */
   readonly pingIntervalMs?: number;
   readonly pingTimeoutMs?: number;
+  readonly idleConnectionTimeoutMs?: number;
   readonly connectTimeoutMs?: number;
   readonly defaultTimeoutMs?: number;
   readonly interceptors?: Interceptor[];

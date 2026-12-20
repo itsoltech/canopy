@@ -277,7 +277,7 @@ describe.skipIf(!dockerAvailable)("thread preview streaming and human input", ()
       expect(watch.failure()).toBe(Code.InvalidArgument);
     }
 
-    const fps = start(threadId, { tool: AgentTool.BROWSER }, 21);
+    const fps = start(threadId, { tool: AgentTool.BROWSER }, 61);
     await fps.done;
     expect(fps.failure()).toBe(Code.InvalidArgument);
 

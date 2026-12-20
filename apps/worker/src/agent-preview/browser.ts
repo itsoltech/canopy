@@ -1,14 +1,15 @@
-import { BROWSER_TAB_ID } from "@canopy/domain/agent-tool-settings";
+import { BROWSER_TAB_ID, MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import type { AgentPreviewInput } from "@canopy/contracts";
 import { z } from "zod";
 import { Match } from "effect";
+import { captureSample } from "./capture-pacing.ts";
 import { jpegFrame } from "./frames.ts";
 import { previewLoginText, retireOrphanedPreview } from "./browser-login-input.ts";
 import type { BrowserHandoff } from "../agent-tools/browser-handoff.ts";
 import { assertPrivateFieldsClear } from "../agent-tools/browser-private-fields.ts";
 import { browserCommand, browserSessionQueue } from "../agent-tools/browser-session.ts";
 import { serializeAgentTool } from "../agent-tools/queue.ts";
-import { BROWSER_MAX_FPS, type PreviewBackend, type PacedPreviewContext, type PreviewUpdate } from "./types.ts";
+import type { PreviewBackend, PacedPreviewContext, PreviewUpdate } from "./types.ts";
 import type { JsonValue } from "./runtime.ts";
 import {
   acquireBrowserStream,
@@ -33,6 +34,9 @@ import {
   urlMessage,
 } from "./browser-support.ts";
 
+const streamText = z.string().max(MAX_STREAM_MESSAGE);
+const initialStream = { mode: "stream", viewportWidth: 0, viewportHeight: 0 };
+
 export class PrivateReturnBlocked extends Error {}
 
 class BrowserPreview implements PreviewBackend {
@@ -46,9 +50,8 @@ class BrowserPreview implements PreviewBackend {
   #processing = false;
   #tabRevision = 0;
   readonly #pacing = new AbortController();
-  #width = 0;
-  #height = 0;
-  #metadata: PreviewUpdate = { mode: "stream" };
+
+  #metadata: PreviewUpdate = { ...initialStream };
   readonly #abort = () => void this.close().catch(() => undefined);
 
   constructor(
@@ -76,7 +79,7 @@ class BrowserPreview implements PreviewBackend {
     }
 
     context.signal.addEventListener("abort", this.#abort, { once: true });
-    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=${BROWSER_MAX_FPS}`);
+    const socket = new WebSocket(`ws://127.0.0.1:${this.#lease.port}/?pacing=ack&maxFps=${MAX_PREVIEW_FPS}`);
     this.#socket = socket;
     socket.binaryType = "arraybuffer";
     socket.addEventListener("message", (event: MessageEvent<string | ArrayBuffer | Blob>) => {
@@ -123,8 +126,9 @@ class BrowserPreview implements PreviewBackend {
 
   async #message(event: MessageEvent<string | ArrayBuffer | Blob>): Promise<void> {
     if (this.#closed) return;
+    const started = performance.now();
     // Check the transport value before JSON parsing or allocating the decoded image.
-    const text = z.string().max(MAX_STREAM_MESSAGE).parse(event.data);
+    const text = streamText.parse(event.data);
 
     if (Buffer.byteLength(text) > MAX_STREAM_MESSAGE) throw new Error("Browser stream message exceeds its limit");
     const parsed = JSON.parse(text);
@@ -137,15 +141,11 @@ class BrowserPreview implements PreviewBackend {
       case "frame": {
         if (this.#processing) throw new Error("Browser stream ignored frame pacing");
         this.#processing = true;
-        const started = performance.now();
         const frame = frameMessage.parse(parsed);
         await this.#frame(frame);
-        // Start processing the next image in time for the viewer's next delivery slot.
-        await this.#context.waitForCapacity(this.#pacing.signal, performance.now() - started);
 
-        if (!this.#closed) this.#send({ type: "ack", seq: frame.seq });
-        this.#processing = false;
-        break;
+        // Release the message and base64 payload before waiting on a potentially slow viewer.
+        return this.#ack(frame.seq, started);
       }
 
       case "status": {
@@ -163,15 +163,12 @@ class BrowserPreview implements PreviewBackend {
 
         if (!status.connected) {
           this.#tabRevision++;
-          this.#width = this.#height = 0;
-          this.#metadata = { mode: "stream", targetId: "", targets: [], title: "", url: "" };
+          this.#metadata = { ...initialStream, targetId: "", targets: [], title: "", url: "" };
         }
 
         this.#context.emit({
           ...this.#metadata,
           state: "ready",
-          viewportWidth: this.#width,
-          viewportHeight: this.#height,
           detail: status.connected ? "" : "Waiting for a page…",
         });
         break;
@@ -190,21 +187,26 @@ class BrowserPreview implements PreviewBackend {
     }
   }
 
+  async #ack(seq: number, started: number): Promise<void> {
+    await this.#context.waitForCapacity(this.#pacing.signal, captureSample(started, "browser"));
+
+    if (!this.#closed) this.#send({ type: "ack", seq });
+    this.#processing = false;
+  }
+
   async #frame(frame: z.infer<typeof frameMessage>): Promise<void> {
     const revision = this.#tabRevision;
 
     try {
       if (frame.data.length % 4) throw new Error("Browser stream returned invalid image encoding");
-      const image = await jpegFrame(Buffer.from(frame.data, "base64"));
+      const image = await jpegFrame(Buffer.from(frame.data, "base64"), "browser");
 
       if (revision !== this.#tabRevision || this.#closed) return;
       const viewport = await this.#viewport.measure(this.#context.runtime, frame, image);
 
       if (this.#closed || revision !== this.#tabRevision) return;
-      this.#width = viewport.width;
-      this.#height = viewport.height;
-      this.#metadata.viewportWidth = this.#width;
-      this.#metadata.viewportHeight = this.#height;
+      this.#metadata.viewportWidth = viewport.width;
+      this.#metadata.viewportHeight = viewport.height;
       this.#context.emit({ ...this.#metadata, ...image, state: "frame" }, () => revision === this.#tabRevision);
     } catch (error) {
       if (revision === this.#tabRevision) throw error;
@@ -216,7 +218,7 @@ class BrowserPreview implements PreviewBackend {
 
     if (this.#metadata.targetId && active?.tabId !== this.#metadata.targetId) {
       this.#tabRevision++;
-      this.#width = this.#height = 0;
+      this.#metadata.viewportWidth = this.#metadata.viewportHeight = 0;
     }
 
     if (active?.tabId !== this.#metadata.targetId || active?.url !== this.#metadata.url) this.#viewport.invalidate();
@@ -322,10 +324,12 @@ class BrowserPreview implements PreviewBackend {
   }
 
   #pointer(input: AgentPreviewInput, owner: string, lease: BrowserLease): void {
-    if (!this.#width || !this.#height) throw new Error("Wait for a browser frame before using the pointer");
+    const { viewportWidth: width, viewportHeight: height } = this.#metadata;
+
+    if (!width || !height) throw new Error("Wait for a browser frame before using the pointer");
     const held = heldInput(lease, owner);
-    held.x = Math.max(0, Math.min(this.#width - 1, input.x * this.#width));
-    held.y = Math.max(0, Math.min(this.#height - 1, input.y * this.#height));
+    held.x = Math.max(0, Math.min(width - 1, input.x * width));
+    held.y = Math.max(0, Math.min(height - 1, input.y * height));
 
     let button =
       input.kind === "pointer-move" ? mouseButton(held.buttons.values().next().value ?? -1) : mouseButton(input.button);

@@ -3,12 +3,14 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, ui, type AgentPreviewEvent } from "@canopy/contracts";
 import { confirmDevicePreview, devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
+import { paceBotPreviewAcks } from "@canopy/client-state/thread-preview-activity";
 import { useSession } from "../../state/session";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import type { PreviewSource } from "./BotChatPreview";
 import { useBrowserPaused } from "./browser-lock";
 import { PreviewCursor } from "./PreviewCursor";
+import { previewAcknowledgements } from "./preview-ack";
 import { previewImageUri, validPreviewImage } from "./preview-session";
 
 interface Picture {
@@ -38,7 +40,7 @@ function requestFor({ threadId, selection: { tool, target } }: PreviewSource) {
       windowId: target?.windowId,
     },
     followAgent: tool === AgentTool.DESKTOP,
-    maxFps: 4,
+    clientAck: true,
     ...devicePreviewRequest(tool, false, target),
   });
 }
@@ -70,13 +72,14 @@ function confirmedFrame(request: ui.WatchAgentPreviewRequest, event: AgentPrevie
   );
 }
 
-function usePictures(source: PreviewSource) {
+function usePictures(source: PreviewSource, large: boolean) {
   const { client } = useSession();
   const [request] = useState(() => requestFor(source));
   const [pictures, setPictures] = useState<Pictures>({});
   const [failed, setFailed] = useState(false);
 
   const activity = useEffectEvent(() => ({
+    large,
     admissionId: source.admissionId,
     heldTarget:
       source.settled && pictures.observation?.stillFor === source.admissionId
@@ -108,6 +111,14 @@ function usePictures(source: PreviewSource) {
 
     async function watch() {
       const confirmed = confirmDevicePreview(request);
+
+      const send = previewAcknowledgements(api, request.threadId, signal, () => {
+        controller.abort();
+        fail();
+      });
+
+      const acknowledge = paceBotPreviewAcks(signal, 10, (previewId, frameId) => send({ previewId, frameId }));
+
       let previewId = "";
       let last = 0n;
 
@@ -129,9 +140,12 @@ function usePictures(source: PreviewSource) {
         if (event.state !== "frame" || event.frameId <= last || !confirmedFrame(request, event)) break;
         last = event.frameId;
         const { targetId, frameId, width, height, cursor } = event;
-        const { admissionId, heldTarget } = activity();
+        const { admissionId, heldTarget, large: enlarged } = activity();
 
-        if (!event.agentObservation && heldTarget === targetId) continue;
+        if (!event.agentObservation && heldTarget === targetId) {
+          acknowledge(previewId, frameId, enlarged);
+          continue;
+        }
 
         const image: Picture = {
           uri: previewImageUri(event),
@@ -151,6 +165,7 @@ function usePictures(source: PreviewSource) {
 
           return { latest: image, observation: old.observation };
         });
+        acknowledge(previewId, frameId, enlarged);
       }
     }
 
@@ -191,9 +206,9 @@ function PictureCursor({ picture }: { picture: Picture }) {
   );
 }
 
-function PassiveStream({ source, retry }: { source: PreviewSource; retry: () => void }) {
+function PassiveStream({ source, retry, large }: { source: PreviewSource; retry: () => void; large: boolean }) {
   const c = useColors();
-  const { picture, failed, fail } = usePictures(source);
+  const { picture, failed, fail } = usePictures(source, large);
 
   if (failed)
     return (
@@ -228,7 +243,7 @@ function PassiveStream({ source, retry }: { source: PreviewSource; retry: () => 
   );
 }
 
-export function ChatPreviewImage({ source }: { source: PreviewSource }) {
+export function ChatPreviewImage({ source, large }: { source: PreviewSource; large: boolean }) {
   const [attempt, retry] = useState(0);
   const paused = useBrowserPaused(source.threadId);
   const { tool, target } = source.selection;
@@ -251,5 +266,5 @@ export function ChatPreviewImage({ source }: { source: PreviewSource }) {
     attempt,
   ]);
 
-  return <PassiveStream key={key} source={source} retry={() => retry((n) => n + 1)} />;
+  return <PassiveStream key={key} source={source} large={large} retry={() => retry((n) => n + 1)} />;
 }

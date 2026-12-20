@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). W trybach Local i Remote lokalny BFF
+oddziela połączenia [podglądu wątków i zleceń botów](automation-tools.md#interaktywny-preview-wątku)
+od synchronizacji. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Activity notch](#activity-notch) pomija
 wątki uruchomione automatycznie. Dostępność w kanałach zależy od [wydania](release.md).
 

@@ -53,6 +53,18 @@ const snapshotOf = async (threadId: string) => {
   return updates.find((u) => u.change.case === "snapshot")!.change.value as ui.ThreadSnapshot;
 };
 
+async function setGoalAndWatchFailure(threadId: string) {
+  for await (const { change } of gw.api.watchThread({ threadId }, { timeoutMs: 10_000 })) {
+    // Wait for the subscription before the worker can reject the command.
+    if (change.case === "snapshot")
+      await gw.api.setGoal({ threadId, action: "set", objective: "Ship it", tokenBudget: 1000n });
+
+    if (change.case === "goal" && change.value.error) return change.value;
+  }
+
+  throw new Error("WatchThread ended before the goal failure arrived");
+}
+
 /** The edge worker's process (re)starts: a new link, optionally with the running_turns report. */
 async function reconnect(
   runningTurns?: { threadId: string; turnId: string }[],
@@ -298,19 +310,7 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
     const goalCommands = () => worker.commands.flatMap((c) => (c.case === "setGoal" ? [c.value as SetGoal] : []));
 
     // Set fails: the harness never had the goal, it is blocked with the error (live too), not "starting" forever.
-    await gw.api.setGoal({ threadId: thread.id, action: "set", objective: "Ship it", tokenBudget: 1000n });
-
-    const live = await watchUntil(gw.api, thread.id, (u) =>
-      u.some((x) => x.change.case === "goal" && x.change.value.error !== ""),
-    );
-
-    const failed = live
-      .flatMap((u) =>
-        u.change.case === "goal" || (u.change.case === "snapshot" && u.change.value.goal)
-          ? [u.change.case === "goal" ? u.change.value : (u.change.value as ui.ThreadSnapshot).goal!]
-          : [],
-      )
-      .at(-1)!;
+    const failed = await setGoalAndWatchFailure(thread.id);
 
     expect(failed).toMatchObject({
       status: "blocked",

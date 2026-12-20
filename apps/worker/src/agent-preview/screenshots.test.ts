@@ -33,7 +33,7 @@ test("Desktop frame coordinates match the window inside asymmetric screenshot sh
   expect(uncertain).toMatchObject({ windowAligned: false, width: 116, height: 72 });
 });
 
-async function captureFixture() {
+async function captureFixture(frameLimit = Infinity) {
   const f = await previewFixture();
   const abort = new AbortController();
   const cache = process.platform === "darwin" ? join(f.dir, "Library", "Caches") : join(f.dir, "cache");
@@ -54,12 +54,18 @@ async function captureFixture() {
   );
 
   const updates: PreviewUpdate[] = [];
+  let frames = 0;
 
   const backend = screenshotPreview({
     runtime,
     signal: abort.signal,
-    active: () => true,
-    emit: (v) => updates.push(v),
+    waitForCapacity: async (signal) => signal.throwIfAborted(),
+    emit(update) {
+      updates.push(update);
+
+      // Stop before another capture can reuse the file while the test inspects it.
+      if (update.state === "frame" && ++frames === frameLimit) abort.abort();
+    },
   });
 
   const path = () =>
@@ -72,7 +78,7 @@ async function captureFixture() {
 }
 
 test("screenshot adapter captures with unavailable temp storage and only removes its private cache directory", async () => {
-  const f = await captureFixture();
+  const f = await captureFixture(2);
   const sibling = join(f.cache, "canopy", "agent-preview", "other-session");
   mkdirSync(sibling, { recursive: true });
   writeFileSync(join(sibling, "frame.png"), "another session");

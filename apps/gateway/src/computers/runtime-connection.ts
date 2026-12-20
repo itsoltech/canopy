@@ -35,6 +35,19 @@ export function computersBroadcast(hostContext: LinkedComputers, frame: MessageI
       );
 }
 
+/** Stop previews before allowing the control channel to flush the unlink notification. */
+export async function computersRevokePeer(hostContext: LinkedComputers, nodeId: string) {
+  for (const connection of hostContext[computersState].active.get(nodeId) ?? []) {
+    connection.remote?.close();
+    connection.send({ body: { case: "unlinked", value: {} } });
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
+  for (const connection of hostContext[computersState].active.get(nodeId) ?? []) connection.close();
+  hostContext[computersState].dialing.get(nodeId)?.abort();
+}
+
 /** Dial unlinked partners on the next tick: drop backed-off retries and open read circuits. A dial controller
  * also owns its live link, so links and attempts in flight are left alone. */
 export function computersRedial(hostContext: LinkedComputers) {

@@ -220,6 +220,9 @@ message ComputerUpdateRequest {
 service ComputerLinkService {
   rpc Pair(PairRequest) returns (PairResponse);
   rpc Connect(stream LinkFrame) returns (stream LinkFrame);
+  // A separate pinned HTTP/2 session, bound to the live Connect via canopy-preview-link.
+  // Only preview_open and the three remote call frame types are valid here.
+  rpc ConnectPreview(stream LinkFrame) returns (stream LinkFrame);
 }
 
 message NodeHello {
@@ -242,6 +245,8 @@ message LinkWelcome {
   // Zero protocol forbids application messages; the control channel remains
   // available for update verdicts, presence and unlink.
   string update_node_id = 3;
+  // Random per Connect, only when both peers negotiated preview_link_v1.
+  string preview_link_id = 4;
 }
 message Presence {
   string state = 1;
@@ -314,6 +319,9 @@ message RemoteResponse {
 // The caller stopped listening (stream closed, timeout). The home aborts the call.
 message RemoteCancel { uint64 call_id = 1; }
 
+// On Connect, asks the original dialer to open ConnectPreview. On ConnectPreview, confirms attachment.
+message PreviewOpen {}
+
 message LinkFrame {
   oneof body {
     NodeHello hello = 1;
@@ -331,6 +339,7 @@ message LinkFrame {
     ConfigSharing config_sharing = 12;
     HeartbeatEcho heartbeat_echo = 13;
     DiagnosticsInvalidated diagnostics_invalidated = 14;
+    PreviewOpen preview_open = 15;
   }
 }
 // Home -> relay -> origin, one hop. Removes retained data after a grant revoke.

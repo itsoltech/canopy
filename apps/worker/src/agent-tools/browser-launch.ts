@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { MAX_PREVIEW_EDGE } from "../agent-preview/types.ts";
 import { executableFile, type ToolEnv } from "./paths.ts";
 
 function chromeLocations(env: ToolEnv, platform: NodeJS.Platform) {
@@ -70,6 +71,9 @@ export function browserLaunch(
 export const LAUNCH_KEYS = [
   "AGENT_BROWSER_EXECUTABLE_PATH",
   "AGENT_BROWSER_HEADED",
+  "AGENT_BROWSER_STREAM_MAX_WIDTH",
+  "AGENT_BROWSER_STREAM_MAX_HEIGHT",
+  "AGENT_BROWSER_STREAM_QUALITY",
   "AGENT_BROWSER_IDLE_TIMEOUT_MS",
   "AGENT_BROWSER_ARGS",
   "DISPLAY",
@@ -82,6 +86,11 @@ export type LaunchSnapshot = Map<(typeof LAUNCH_KEYS)[number], string | undefine
 export function applyLaunch(env: NodeJS.ProcessEnv, { mode, executable }: BrowserMode) {
   if (executable) env["AGENT_BROWSER_EXECUTABLE_PATH"] = executable;
   env["AGENT_BROWSER_HEADED"] = mode === "headless" ? "0" : "1";
+
+  // The daemon reads screencast settings only at launch. Scale at capture without changing the CSS viewport.
+  env["AGENT_BROWSER_STREAM_MAX_WIDTH"] ??= String(MAX_PREVIEW_EDGE);
+  env["AGENT_BROWSER_STREAM_MAX_HEIGHT"] ??= String(MAX_PREVIEW_EDGE);
+  env["AGENT_BROWSER_STREAM_QUALITY"] ??= "70";
 
   // agent-browser otherwise exempts headed sessions from its one-hour idle cleanup.
   if (mode !== "headless") env["AGENT_BROWSER_IDLE_TIMEOUT_MS"] ??= "3600000";

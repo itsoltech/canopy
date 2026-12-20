@@ -120,7 +120,9 @@ async function setupPhone() {
 
 describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
   beforeAll(async () => {
-    gw = await startTestGateway({ worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1"] } } });
+    gw = await startTestGateway({
+      worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", "agent_browser_handoff_v3"] } },
+    });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
     unmount = mountMobileNetwork(gw.core, network);
@@ -131,7 +133,11 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
       if (command.kind.case === "start")
         gw.worker.link.send({
           case: "agentPreview",
-          value: { previewId: command.kind.value.previewId, state: "ready" },
+          value: {
+            previewId: command.kind.value.previewId,
+            browserHandoffId: command.kind.value.browserHandoffId,
+            state: "ready",
+          },
         });
     };
 
@@ -257,7 +263,7 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
     expect(commands("input")).toHaveLength(1);
   });
 
-  test("native Browser keeps a newly named page and clears its frame on a real tab switch", async () => {
+  test("native Browser keeps a newly named page, clears switched tabs and pauses ACKs under the report editor", async () => {
     let snapshot = emptyPreview();
 
     const session = new NativePreviewSession(
@@ -283,9 +289,19 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
       expect(command.case).toBe("start");
 
       if (command.case !== "start") throw new Error("Missing native preview start");
+      expect(command.value.maxFps).toBe(20);
       const previewId = command.value.previewId;
 
-      const sendFrame = async (frameId: bigint, targetId: string) => {
+      const acknowledged = (frameId: bigint) =>
+        commands("ack").some(
+          ({ kind }) => kind.case === "ack" && kind.value.previewId === previewId && kind.value.frameId === frameId,
+        );
+
+      const expectAck = async (frameId: bigint) => {
+        expect(await eventually(async () => acknowledged(frameId), Boolean)).toBe(true);
+      };
+
+      const pushFrame = (frameId: bigint, targetId: string) => {
         gw.worker.link.send({
           case: "agentPreview",
           value: {
@@ -299,6 +315,10 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
             height: 1,
           },
         });
+      };
+
+      const sendFrame = async (frameId: bigint, targetId: string) => {
+        pushFrame(frameId, targetId);
 
         const received = await eventually(
           async () => snapshot.frame,
@@ -306,6 +326,7 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
         );
 
         expect(received?.frameId).toBe(frameId);
+        await expectAck(frameId);
 
         return received!;
       };
@@ -346,6 +367,25 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
       expect(replacement.firstFrameId).toBe(4n);
       expect(snapshot.targetId).toBe("tab-b");
       expect(snapshot.frame?.targetId).toBe("tab-b");
+      session.painted({ frame: replacement, uri: snapshot.uri! });
+      session.startReport();
+      pushFrame(5n, "tab-b");
+      // A following metadata change proves the phone has consumed the frame under the editor.
+      gw.worker.link.send({
+        case: "agentPreview",
+        value: { previewId, state: "ready", targetId: "tab-b", title: "During report" },
+      });
+      expect(
+        await eventually(
+          async () => snapshot.title,
+          (title) => title === "During report",
+        ),
+      ).toBe("During report");
+      expect(snapshot.report?.frame.frameId).toBe(4n);
+      expect(acknowledged(5n)).toBe(false);
+      session.cancelReport();
+      await expectAck(5n);
+      expect(snapshot.frame?.frameId).toBe(5n);
       expect(snapshot.uri).toBe(`data:image/png;base64,${png.toString("base64")}`);
     } finally {
       session.stop();
@@ -358,6 +398,69 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
         (length) => length === 1,
       ),
     ).toBe(1);
+  });
+
+  test("a blocked mobile browser return releases the frame whose ACK failed during return", async () => {
+    const interrupted = Promise.withResolvers<ui.WorkerOperationResponse>();
+    let first = true;
+    let snapshot = emptyPreview();
+
+    const session = new NativePreviewSession(
+      {
+        watchAgentPreview: phone.api.watchAgentPreview,
+        sendAgentPreviewInput: phone.api.sendAgentPreviewInput,
+        ackAgentPreview: (request, options) => {
+          if (!first) return phone.api.ackAgentPreview(request, options);
+          first = false;
+
+          return interrupted.promise;
+        },
+      },
+      threadId,
+      create(RunAgentToolSchema, { tool: AgentTool.BROWSER }),
+      (next) => {
+        snapshot = next;
+      },
+      {},
+      "manual",
+    );
+
+    const done = session.start();
+    tasks.add(done);
+
+    try {
+      expect(
+        await eventually(
+          async () => snapshot.state,
+          (state) => state === "ready",
+        ),
+      ).toBe("ready");
+      const previewId = commands("start")[0]!.kind.value!.previewId;
+      const control = { previewId, browserHandoffId: "manual" };
+      gw.worker.link.send({
+        case: "agentPreview",
+        value: { ...control, state: "frame", frameId: 1n, data: png, mimeType: "image/png", width: 1, height: 1 },
+      });
+      expect(await eventually(async () => !first, Boolean)).toBe(true);
+      session.returnBrowser();
+      expect(await eventually(async () => commands("input").length, Boolean)).toBe(1);
+      interrupted.reject(new ConnectError("Connection lost", Code.Unavailable));
+      await interrupted.promise.catch(() => {});
+      gw.worker.link.send({ case: "agentPreview", value: { ...control, state: "return-blocked" } });
+      expect(
+        await eventually(
+          async () =>
+            commands("ack").some(
+              ({ kind }) => kind.case === "ack" && kind.value.previewId === previewId && kind.value.frameId === 1n,
+            ),
+          Boolean,
+        ),
+      ).toBe(true);
+      expect(snapshot.state).toBe("frame");
+    } finally {
+      session.stop();
+      await done;
+    }
   });
 
   test("owner and thread scoping reject foreign watches and mismatched input before forwarding", async () => {

@@ -5,6 +5,12 @@ zajmują całą dostępną szerokość z odstępem 8 dp od obu krawędzi bezpiec
 obszaru. Dotyczy to m.in. **Tasks**, **Switch tab**, akcji wątku i **Provider limits**.
 Dostępność zależy od [wydania](release.md) aplikacji.
 
+Status (2026-12-20, kod źródłowy). [Podgląd automatyzacji](#podgląd-automatyzacji-i-limity-kont)
+używa oddzielnych połączeń i potwierdza odbiór klatek na telefonie.
+Limit wynosi 60 klatek/s na pełnym ekranie i w powiększonym podglądzie bota
+oraz 10 klatek/s w miniaturze.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Panele nad polem wiadomości w wątku wracają
 już podczas chowania klawiatury. Na iOS powrót z Centrum sterowania przy schowanej
 klawiaturze nie zwija paneli. Dostępność zależy od [wydania](release.md) aplikacji.
@@ -1559,8 +1565,10 @@ zmieniają wyłącznie jego położenie i rozmiar. Telefon nie wysyła nimi pole
 do aplikacji agenta.
 
 Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Otwiera
-jeden strumień obrazu (do 4 klatek/s) po dopuszczeniu wywołania Browser,
-Desktop lub Device dla tej tury i jej workera. Desktop pokazuje okno
+jeden strumień obrazu po dopuszczeniu wywołania Browser, Desktop lub Device
+dla tej tury i jej workera. Miniatura ogranicza potwierdzenia do 10 klatek/s.
+W dużym oknie telefon zwalnia ten limit i przyjmuje do 60 klatek/s
+bez otwierania drugiej subskrypcji. Desktop pokazuje okno
 potwierdzone przez workera albo obraz zwrócony agentowi. **Last view**
 oznacza zachowany zrzut po zakończeniu wywołania. Przejęcie przeglądarki
 przez właściciela wstrzymuje jej podgląd. Zmiana źródła, ukrycie rozmowy,
@@ -1647,7 +1655,20 @@ klatka. Kursor i wymiary dotyku odpowiadają wyświetlonemu obrazowi. Pierwsza
 lista kart Browser może nadać wyświetlanej stronie identyfikator już po nadejściu
 obrazu. Zmiana znanej karty lub celu usuwa obraz i przywraca dopasowanie.
 
-Subskrypcja ma maks. 5 klatek/s i kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
+Natywny moduł z przypiętym certyfikatem oddziela obrazy od synchronizacji.
+Potwierdzenia i wejście użytkownika mają trzeci kanał. Android używa osobnych
+pul OkHttp i dyspozytorów z limitem 4 żądań obrazu oraz 8 żądań sterujących.
+iOS rozdziela `URLSession` według odcisku certyfikatu i rodzaju ruchu.
+Kolejka delegata iOS oraz most do JavaScript pozostają wspólne.
+Zmiana wymaga nowej kompilacji natywnej aplikacji.
+
+Pełny Preview odbiera do 60 klatek/s. W obu trybach aplikacja wysyła
+`AckAgentPreview` po przyjęciu klatki do wyświetlenia lub jej świadomym
+pominięciu. Dzięki temu następna klatka może być przesyłana podczas dekodowania
+poprzedniej. Edytor zgłoszeń wstrzymuje potwierdzenie kolejnej klatki do czasu
+anulowania edycji lub zmiany celu. Metadane i cofnięcie dostępu nadal docierają.
+
+Subskrypcja kończy się po zamknięciu Preview, zmianie zakresu, utracie dostępu lub przejściu
 aplikacji w tło. Zmiana typu połączenia, powrót sieci lub ręczne ponowienie
 połączenia otwierają nowy strumień. Sama zmiana dostępności publicznego internetu
 pozwala wznowić podgląd po błędzie, a działający podgląd zachowuje połączenie.

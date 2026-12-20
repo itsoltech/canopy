@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-20, kod źródłowy). [Preview](#interaktywny-preview-wątku) dla Browser,
+Desktop i Device w wątkach i zleceniach botów korzysta z osobnego połączenia
+obrazu. Pełny widok ma cel do 60 klatek/s. Worker dostosowuje tempo do źródła i odbiorcy.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Automatyczny mini Preview](#automatyczny-mini-preview)
 działa również w prywatnym czacie bota w webie, Desktopie i aplikacji mobilnej.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -77,11 +82,6 @@ Canopy stosuje tryb uprawnień tury i uwzględnia zapamiętane zgody właścicie
 Windows osobno obsługuje UAC.
 Dostępność w wydaniach określają [zasady wydań](release.md) i GitHub Releases.
 
-Status (2026-12-06, kod źródłowy). Pełny podgląd Browser w webie i aplikacji
-desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worker
-uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
-Tempo wyświetlania zależy od zmian na stronie, czasu przetwarzania obrazu i opóźnienia łącza.
-
 Na Windows worker uruchamia Agent Desktop bezpośrednio z pliku EXE dla swojej
 architektury, jeśli pakiet npm go zawiera. Dotyczy to instalacji zarządzanej
 przez workera oraz instalacji wykrytej przez `agent-desktop.cmd` w `PATH`.
@@ -126,7 +126,7 @@ Dialog podczas nawigacji jest zgłaszany agentowi jeszcze przed zakończeniem
 Aktualizacja (2026-11-25). Wątek może włączyć animowany kursor Agent Desktop
 na pulpicie workera i w podglądzie wybranego okna. Automatyczny mini Preview
 pokazuje zrzut otrzymany przez agenta, a podczas pracy w oknie może odświeżać
-obraz do 12 razy na sekundę również przy wyłączonym kursorze. Katalog narzędzi informuje
+obraz również przy wyłączonym kursorze. Katalog narzędzi informuje
 agenta, kiedy kliknięcie może poruszyć wskaźnikiem użytkownika. [Kursor agenta](#kursor-agenta)
 
 Aktualizacja (2026-11-25). Instalacja i naprawa Agent Desktop na macOS otwierają
@@ -1241,16 +1241,43 @@ na iOS/Apple; tekst nadal korzysta z `type`. Pozostałe nieobsługiwane klawisze
 dają jawny błąd zamiast pozornego powodzenia. Błąd pojedynczej operacji zwalnia
 wejście tylko tego odbiorcy i pozwala dalej korzystać z podglądu.
 
-Desktop i Device przesyłają kolejne obrazy, nie wideo. Worker pobiera obraz
-lokalnie. Klatki i wejście przechodzą przez istniejący
-WorkerLink → gateway → BFF; BFF wysyła SSE do klienta. Przeglądarka użytkownika
+Pełny Preview na webie, w Canopy Desktop i na telefonie korzysta z limitu
+gatewaya do 60 klatek/s. Rzeczywista płynność zależy od zmian obrazu, czasu
+przechwytywania, łącza i klienta. Przy jednym obrazie w drodze i potwierdzeniu
+po 60 ms tempo wyniesie najwyżej około 16 klatek/s.
+
+- Browser prosi Chrome o JPEG z dłuższą krawędzią do 1600 px i jakością 70.
+  Ustawienia strumienia dotyczą nowo uruchamianych procesów i nie zmieniają
+  wymiarów strony ani współrzędnych wejścia. Worker pomija ponowną kompresję
+  gotowych klatek, które mieszczą się w limitach i nie wymagają obróbki.
+  Ograniczenie tempa odbioru przez WebSocket reguluje przekazywanie klatek.
+  Chrome nadal może kodować każdą zmianę na animowanej stronie.
+- Desktop i Device pobierają zrzuty lokalnie. Worker wykonuje najwyżej jeden
+  zrzut naraz na źródło. Ścieżka CLI uruchamia proces dla każdego zrzutu,
+  dlatego ma limit 12 klatek/s. Śledzenie okna przez CLI z dwiema dodatkowymi
+  kontrolami tożsamości okna ma limit 6 klatek/s. Natywne śledzenie okna
+  na macOS korzysta z limitu odbiorcy.
+- Widzowie tego samego źródła współdzielą przechwytywanie. Aktywne źródła
+  dzielą budżet czasu i orientacyjny limit 12 MiB/s obrazów na worker.
+  Planowanie uwzględnia koszt ostatniego przechwycenia, rozmiar klatki i liczbę
+  widzów. Podczas oczekiwania na ACK wszystkich widzów ręczny podgląd Desktop
+  i Device nadal odświeża katalog celów.
+- Worker pomija powtórki obrazu u danego widza. Zmiana kursora lub celu może
+  wymagać nowej klatki. Przy stałym obrazie planowany odstęp rośnie do 100 ms
+  w Browser, 250 ms dla natywnego okna i 400 ms dla CLI. Wejście użytkownika
+  lub nowy widz kasują to spowolnienie. Obrazy z wyniku narzędzia Desktop
+  zachowują pierwszeństwo.
+
+Klatki i wejście korzystają z [osobnej sesji HTTP/2](protocol.md#interaktywny-podgląd-wątku)
+między workerem a gatewayem. BFF wysyła SSE do klienta. Przeglądarka użytkownika
 nie dostaje bezpośredniego URL ani portu strumienia zdalnego workera.
 Web/desktop żąda `client_ack`: po dekodowaniu i narysowaniu obrazu na canvasie
 potwierdza `frame_id` przez `AckAgentPreview`. Dopiero to potwierdzenie zwalnia
 następną klatkę workera. Wolny klient nie zbiera kolejki starych obrazów w BFF
 ani w transporcie; worker zachowuje tylko najnowszą oczekującą klatkę.
-Canvas zachowuje poprzedni obraz do narysowania następnego. Natywny mobile
-i starsi klienci bez `client_ack` zachowują potwierdzenie przy odbiorze gRPC.
+Canvas zachowuje poprzedni obraz do narysowania następnego. Aplikacja mobilna
+potwierdza przyjęcie klatki przed zakończeniem dekodowania. Dla starszych
+klientów bez `client_ack` odbiór potwierdza gateway.
 Utrata lub zmiana celu Desktop/Device odrzuca i potwierdza nieaktualną klatkę
 także przed jej narysowaniem, aby zwolnić transmisję obrazu nowego celu.
 
@@ -1271,7 +1298,7 @@ WorkerLink i nie jest odtwarzana po jego wymianie. Limity klatek, ACK,
 dzierżawy i partii wejścia: [protocol.md](protocol.md#interaktywny-podgląd-wątku).
 
 Natywny mobile otwiera ręcznie pełnoekranowy `Preview` z nagłówka wątku. Odbiera maks.
-5 klatek/s bez trwałego zapisu, wybiera cel i wysyła tap/drag, scroll, tekst oraz
+60 klatek/s bez trwałego zapisu, wybiera cel i wysyła tap/drag, scroll, tekst oraz
 nawigację przez ten sam gateway. Zmiana zakresu, zamknięcie i tło aplikacji
 anulują subskrypcję oraz zwalniają wejście. Dolny pasek udostępnia arkusz źródła,
 nawigację i wpisywanie tekstu. Powiększenie i przesuwanie obrazu działają lokalnie,
@@ -1372,8 +1399,11 @@ w przeglądarce lub na urządzeniu. Rozpoczęcie tego wywołania ani oczekiwanie
 przez `functions.wait` nie zamyka już oglądanego podglądu. Przy szybkim
 zakończeniu operacji Mini nadal czeka na pierwszą klatkę.
 
-Desktop żąda do 12 klatek na sekundę, Browser i Device do 4. Worker rozpoczyna
-następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
+W webie i Canopy Desktop miniatura ma limit 15 klatek/s. Na telefonie
+miniatura w czacie bota ma limit 10 klatek/s. Po powiększeniu obrazu bota
+na każdej platformie limit wzrasta do 60 klatek/s. Klient reguluje tempo
+potwierdzeniami klatek, zachowując tę samą subskrypcję i rezerwację urządzenia.
+Worker rozpoczyna następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
 odczyt obrazu. Na macOS może przechwytywać treść konkretnego, nawet zasłoniętego
 okna przez ScreenCaptureKit, z istniejącym uprawnieniem do nagrywania ekranu.
 macOS sprawdza zgodę na przechwytywanie z pominięciem systemowego wyboru okna
@@ -1427,10 +1457,9 @@ w Preview. Rozmiar obrazu i dostępne wymiary viewportu pochodzą z tej samej
 klatki, nawet jeśli kolejna jest już w drodze. Gesty i klawisze w edytorze
 nie sterują zdalnym celem.
 
-Podczas edycji web i Desktop wstrzymują rysowanie i ACK kolejnej klatki.
-Mobile zachowuje potwierdzenia przy odbiorze gRPC i śledzi zmiany celu
-oraz dostępu. Z kolejnych klatek przechowuje tylko ostatnią do pokazania po
-anulowaniu edycji. Zrzut i oznaczenia pozostają w pamięci. Odizolowany WebView
+Podczas edycji web, Desktop i mobile wstrzymują rysowanie i ACK kolejnej klatki.
+Telefon nadal śledzi zmiany celu oraz dostępu. Po anulowaniu edycji pokazuje
+oczekującą klatkę, jeśli cel jest nadal aktualny. Zrzut i oznaczenia pozostają w pamięci. Odizolowany WebView
 bez dostępu do sieci ani plików rysuje oznaczenia i tworzy PNG tym samym
 kodem co web i Desktop.
 

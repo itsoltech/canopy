@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { create } from "@bufbuild/protobuf";
 import { AgentPreviewCursorSchema } from "@canopy/contracts";
 import { sameDesktopWindow, type DesktopTarget } from "../agent-tools/desktop-window.ts";
+import { captureSample, type Capture } from "./capture-pacing.ts";
 import { PreviewCaptureFile } from "./capture-file.ts";
 import { lookupDesktopTarget } from "./catalog.ts";
 import { jpegFrame } from "./frames.ts";
@@ -160,11 +161,11 @@ class DesktopFollowPreview implements PreviewBackend {
     const windowSignal = AbortSignal.any([this.#window.signal, this.#context.signal]);
     this.#native ??= openMacWindowCapture(target, windowSignal).catch(() => undefined);
     let native = await this.#native;
-    let captureMs = 0;
+    let previous: Capture | undefined;
 
     while (stillCurrent()) {
       // Begin the next capture after ACK, early enough to finish near the viewer's next presentation time.
-      await this.#context.waitForCapacity(signal, captureMs);
+      await this.#context.waitForCapacity(signal, previous);
       signal.throwIfAborted();
       const started = performance.now();
       const sample = runtime.desktopCursor();
@@ -192,7 +193,7 @@ class DesktopFollowPreview implements PreviewBackend {
         continue;
       }
 
-      captureMs = Math.min(performance.now() - started, 100);
+      previous = captureSample(started, native ? "native" : "verified-cli");
       await this.#context.waitForCapacity(signal);
 
       if (!stillCurrent()) return;

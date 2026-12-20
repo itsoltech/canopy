@@ -11,7 +11,7 @@ import {
   type Command,
   type RemoteDeviceCommand,
 } from "@canopy/contracts";
-import { REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { AGENT_PREVIEW_STREAM_CAPABILITY, REMOTE_DEVICE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { parseObject } from "@canopy/domain/json";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -182,8 +182,10 @@ export async function deviceWorker(
     },
   });
 
-  const connect = async () =>
-    openGatewayLink({
+  const previewAcks: { previewId: string; frameId: bigint }[] = [];
+
+  const connect = async () => {
+    const connected = await openGatewayLink({
       baseUrl: gw.grpcUrl,
       credential,
       hello: {
@@ -191,11 +193,31 @@ export async function deviceWorker(
         host: { os: process.platform },
         homeDirectory: dir,
         attachmentsRoot: host.attachmentsRoot,
-        capabilities: ["running_turns", "full_access", "agent_tools_v1", "agent_preview_v1", REMOTE_DEVICE_CAPABILITY],
+        capabilities: [
+          "running_turns",
+          "full_access",
+          "agent_tools_v1",
+          "agent_preview_v1",
+          AGENT_PREVIEW_STREAM_CAPABILITY,
+          REMOTE_DEVICE_CAPABILITY,
+        ],
         runningTurns: host.runningTurns(),
         ...(await runtime.runPromise(journalHello())),
       },
     });
+
+    const preview = connected.previewStream;
+
+    if (!preview) throw new Error("Missing isolated Device Preview stream");
+    connected.previewStream = async function* (id, events, signal) {
+      for await (const command of preview(id, events, signal)) {
+        if (command.kind.case === "ack") previewAcks.push(command.kind.value);
+        yield command;
+      }
+    };
+
+    return connected;
+  };
 
   let link = await connect();
   let serving = serveLink(link, host, runtime);
@@ -232,6 +254,7 @@ export async function deviceWorker(
   return {
     workerId,
     host,
+    previewAcks,
     dir,
     close,
     async reconnect() {

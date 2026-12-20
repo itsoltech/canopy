@@ -10,10 +10,14 @@ import {
   type RunAgentTool,
 } from "@canopy/contracts";
 import type { mobileClient } from "../../api/client";
+import { previewAcknowledgements } from "./preview-ack";
 import { PreviewInputQueue } from "./preview-input";
 import { CLOSE_TAB_FAILED, confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 
-type PreviewApi = Pick<ReturnType<typeof mobileClient>["api"], "watchAgentPreview" | "sendAgentPreviewInput">;
+type PreviewApi = Pick<
+  ReturnType<typeof mobileClient>["api"],
+  "watchAgentPreview" | "sendAgentPreviewInput" | "ackAgentPreview"
+>;
 
 export type PreviewFrame = Pick<
   AgentPreviewEvent,
@@ -67,6 +71,8 @@ export class NativePreviewSession {
   #controller = new AbortController();
   #previewId = "";
   #queue: PreviewInputQueue;
+  readonly #acknowledge;
+  #retryAck: (() => void) | undefined;
   #handoffTimer: ReturnType<typeof setTimeout> | undefined;
   #returnSent = false;
   #painted: FrameImage | undefined;
@@ -83,6 +89,11 @@ export class NativePreviewSession {
     > = {},
     private readonly handoffId = "",
   ) {
+    this.#acknowledge = previewAcknowledgements(api, threadId, this.#controller.signal, (retry) => {
+      // A successful return closes the watch and can race the last ACK. Only a blocked return needs it again.
+      if (this.#returnSent) this.#retryAck = retry;
+      else this.#fail();
+    });
     this.#queue = new PreviewInputQueue(
       async (inputs) => {
         if (this.#controller.signal.aborted || !this.#previewId) return;
@@ -104,7 +115,7 @@ export class NativePreviewSession {
       const request = create(ui.WatchAgentPreviewRequestSchema, {
         threadId: this.threadId,
         scope: this.scope,
-        maxFps: 5,
+        clientAck: true,
         browserHandoffId: this.handoffId,
         ...this.device,
       });
@@ -133,6 +144,9 @@ export class NativePreviewSession {
         }
 
         this.#receive(event);
+
+        // The native renderer keeps only the newest waiting image. Overlap its decode with the next transfer.
+        if (event.state === "frame" && !this.#waiting) this.#acknowledge(event);
       }
 
       if (!this.#controller.signal.aborted) this.#fail();
@@ -158,6 +172,8 @@ export class NativePreviewSession {
     if (event.state === "return-blocked" && this.#returnSent && !event.browserReturned && !event.data.length) {
       clearTimeout(this.#handoffTimer);
       this.#returnSent = false;
+      this.#retryAck?.();
+      this.#retryAck = undefined;
       this.#snapshot = {
         ...this.#snapshot,
         state: this.#snapshot.frame ? "frame" : "ready",
@@ -234,6 +250,7 @@ export class NativePreviewSession {
   }
 
   #forgetImage(snapshot: PreviewSnapshot) {
+    if (this.#waiting) this.#acknowledge(this.#waiting);
     this.#painted = undefined;
     this.#waiting = undefined;
     snapshot.report?.controller.abort();

@@ -6,7 +6,7 @@ Status (2026-12-17, kod źródłowy). Gateway zapisuje w logu [statystyki przepe
 
 Status (2026-12-15, kod źródłowy). Web i Desktop pokazują [zasoby komputera workera](#zasoby-komputera-workera) w podsumowaniu wątku, w panelu Workers i w ustawieniach workerów. Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-14, kod źródłowy). Katalog diagnostyki mieści 720 deskryptorów, w tym zapis ustawień Tailscale dla pul. Budżet pamięci kolektora pozostaje bez zmian.
+Status (2026-12-20, kod źródłowy). Katalog diagnostyki mieści 736 deskryptorów, w tym zapis ustawień Tailscale dla pul i RPC osobnych strumieni podglądu workerów i połączonych komputerów. Budżet pamięci kolektora pozostaje bez zmian.
 
 Status (2026-12-03, kod źródłowy). Gateway mierzy osobno zajętość i kolejkę puli odczytu SQLite, pisarza oraz wątku kosztownych odczytów. Zlicza odczyty przerwane po przekroczeniu budżetu czasu.
 
@@ -135,7 +135,7 @@ VmHWM wynosi **≤10 MiB** względem wyłączonego kolektora. Rezerwacje live s�
 do 6 MiB dla metod i 2 MiB dla łączy, historyczny widok DB do 1 MiB.
 Histogramy zarówno w RAM, jak i na dysku zawierają tylko niezerowe pary indeks/licznik;
 na dysku indeksy i liczniki są pakowanymi varintami. Zerowe kubełki nie mają alokacji.
-Gateway dopuszcza do 720 deskryptorów i 16 łączy worker/komputer; cache overview
+Gateway dopuszcza do 736 deskryptorów i 16 łączy worker/komputer; cache overview
 do 32 partnerów. Nadmiarowe serie łączy są pomijane z jawnym licznikiem strat,
 bez nieograniczonego rejestru identyfikatorów. Przykład: 24 metody × 60 minut ×
 4 niezerowe kubełki to 5760 par, zamiast 187 200 kubełków jednego pełnego histogramu;

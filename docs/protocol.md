@@ -1,5 +1,11 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-20, kod źródłowy). [Podgląd wątku](#interaktywny-podgląd-wątku)
+i zlecenia bota używa osobnego połączenia HTTP/2 po uzgodnieniu
+`agent_preview_stream_v1`. Pełny widok obsługuje do 60 klatek/s.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Worker przesyła [rozmiar scratch](diagnostics.md#331-bieżąca-zajętość-plików-canopy)
 jako opcjonalne pole `DiagnosticsStorage.scratch_bytes` (6). Starszy gateway
 pomija to pole, a zamknięta lista kategorii pozostaje zgodna pomiędzy wersjami.
@@ -707,7 +713,9 @@ transkryptu, journala, replayu ani lustra i nie jest zwracana przez catch-up
 historii. Nowa strona i przeładowanie nie wywołują mini podglądu na podstawie
 starych wywołań. Gateway zachowuje istniejące sprawdzanie właściciela, workera,
 grantu, stanu wątku i łącza; mini podgląd używa tych samych limitów Preview, z
-limitem klienta 12 klatek na sekundę dla Desktop i 4 dla Browser i Device.
+limitem 15 klatek/s w webie i Canopy Desktop oraz 10 klatek/s na telefonie.
+W czacie bota klient ogranicza częstotliwość ACK w miniaturze. Powiększenie
+obrazu przywraca pełne tempo podglądu bez zmiany subskrypcji.
 Zasady rozpoznawania celu i przekazania do interaktywnego panelu:
 [automation-tools.md](automation-tools.md#automatyczny-mini-preview).
 
@@ -802,12 +810,29 @@ Status (2026-11-17): potwierdzenia klienta web/desktop po narysowaniu klatki
 zaimplementowane w kodzie; dostępność kanałów wynika z promocji wydań
 ([release.md](release.md)).
 
-Capability `agent_preview_v1` dopuszcza `GatewayMessage.agent_preview = 823`
-(`AgentPreviewCommand`: start, stop, input, ack) oraz
-`WorkerMessage.agent_preview = 823` (`AgentPreviewEvent`: connecting, ready,
-frame, error, closed). UI używa `WatchAgentPreview` i `SendAgentPreviewInput`.
-To addytywne pola i RPC z wygenerowanymi kontraktami; `WORKER_LINK_PROTOCOL`
-pozostaje bez zmian, zamrożone `update/v1` nie jest zmieniane.
+UI używa `WatchAgentPreview`, `SendAgentPreviewInput` i `AckAgentPreview`.
+Worker zgłasza `agent_preview_v1`. Dodatkowe `agent_preview_stream_v1`
+pozwala gatewayowi odesłać w `Welcome.preview_stream_id` (12) losowy identyfikator
+bieżącej sesji. Zasady są wspólne dla wątków i zleceń botów.
+
+1. Przez `WorkerLinkService.Connect` gateway wysyła `start` i `stop`
+   w `GatewayMessage.agent_preview` (823). Na żądanie worker otwiera drugą
+   sesję HTTP/2 z tym samym adresem i zasadami weryfikacji TLS. Po 30 s
+   bez otwartych wywołań transport zwalnia bezczynną sesję.
+2. Każdy widz otrzymuje własne dwukierunkowe RPC `WorkerLinkService.Preview`.
+   Gateway sprawdza poświadczenie workera, nagłówek `canopy-preview-stream`
+   względem bieżącego połączenia i `canopy-preview-id` względem oczekującej
+   subskrypcji. Dopuszcza jedno podłączenie w ciągu 10 s. Dopiero początkowy
+   ACK 0 uruchamia przechwytywanie.
+3. Worker wysyła `AgentPreviewEvent` z obrazem i metadanymi. Gateway przesyła
+   w drugą stronę `AgentPreviewCommand` z ACK i wejściem. Kolejka workera ma
+   do 8 zdarzeń i 2 MiB plus 8 × 32 KiB na metadane. Kolejka gatewaya mieści
+   32 polecenia. Przepełnienie lub utrata RPC kończy daną subskrypcję.
+   Utrata głównego połączenia zamyka jego podglądy.
+4. Starsza para bez uzgodnionego identyfikatora używa dotychczasowych pól
+   `GatewayMessage.agent_preview` i `WorkerMessage.agent_preview` (823).
+   Po negocjacji gateway ignoruje obrazy na głównym strumieniu. Awaria RPC
+   podglądu nie przełącza go na strumień synchronizacji.
 
 Gateway wyprowadza worker i sesję z należącego do właściciela wątku. Klient
 wybiera tylko narzędzie i cel (platforma/aplikacja/okno/urządzenie), bez
@@ -826,21 +851,23 @@ i czekać na rezerwację przed Ready. Jednorazowe `RunAgentTool` wymaga Ready.
 | Granica | Kontrakt |
 |---|---|
 | Sesje | Najwyżej 4 watchy na worker, 64 łącznie w gatewayu; podglądy tego samego celu współdzielą backend workera. |
-| Częstotliwość | `max_fps` 1–20, domyślnie 12; faktyczna częstotliwość zależy od backendu i odbiorcy. |
+| Częstotliwość | `max_fps` 1–60. Przy wartości 0 gateway wybiera 60 dla `client_ack=true` i 12 w pozostałych przypadkach. Bez osobnej sesji workera lub bez potwierdzeń klienta obowiązuje pułap 20. Worker dodatkowo [dostosowuje tempo do źródła](automation-tools.md#interaktywny-preview-wątku). |
 | Klatki | Do 2 MiB PNG/JPEG, wymiary obrazu i viewportu do 8192 na oś. Zrzuty na żywo mają dłuższą krawędź do 1600 px. Obraz z wyniku MCP zachowuje oryginalne bajty w limicie 2 MiB. Większy obraz worker skaluje i kompresuje do JPEG. |
 | Metadane | Do 32 KiB bez bajtów obrazu, najwyżej 64 cele. |
 | Wejście | Do 64 zdarzeń i 32 KiB zakodowanej partii, tekst pojedynczego zdarzenia do 8 KiB, `key`/`code` do 128 B. |
 | Wskaźnik | Współrzędne znormalizowane 0–1 względem obrazu bez letterboxingu; skończone delty kółka o wartości bezwzględnej do 100 000, `button` 0–2, maska `buttons` do 7, `modifiers` do 15. |
 | Tempo wejścia | Na podgląd: 256 zdarzeń/s, z zapasem na jednorazową serię 256 zdarzeń. |
-| ACK i dzierżawa | Jedna niepotwierdzona klatka i najnowsza oczekująca; wyłącznie ACK jej `frame_id` zwalnia następną wysyłkę. Znany ACK, również 0 przed pierwszą klatką, odnawia 15-sekundową dzierżawę. Dla `WatchAgentPreviewRequest.client_ack=true` gateway czeka na `AckAgentPreview` po narysowaniu klatki w UI. Domyślnie potwierdza odbiór kolejnej wiadomości po `yield`. Co sekundę ponawia ostatni rzeczywiście potwierdzony ACK; heartbeat nie potwierdza nieobejrzanej klatki. |
+| ACK i dzierżawa | Jedna niepotwierdzona klatka i najnowsza oczekująca; wyłącznie ACK jej `frame_id` zwalnia następną wysyłkę. Znany ACK, również 0 przed pierwszą klatką, odnawia 15-sekundową dzierżawę. Dla `WatchAgentPreviewRequest.client_ack=true` gateway czeka na `AckAgentPreview` od klienta. Web i Desktop potwierdzają narysowanie, a telefon przyjęcie klatki. Przy `client_ack=false` gateway potwierdza odbiór po `yield`. Co sekundę ponawia ostatni rzeczywiście potwierdzony ACK; heartbeat nie potwierdza nieobejrzanej klatki. |
 | Trwałość | Klatki, wejście i sterowanie mają wyłącznie przejściowy stan bieżącej sesji: bez outboxa, journala, transkryptu, replay ani lustra komputera. Tymczasowe pliki zrzutów są sprzątane przy zamknięciu backendu. |
 
 Błąd pojedynczej operacji wejścia wraca jako `ready` z `detail` i zwalnia
 wejście danego odbiorcy bez zamykania podglądu. `error` i `closed` kończą watch.
 
 Browser odbiera natywny strumień WebSocket `agent-browser` na workerze; Desktop
-i Device używają anulowalnych pętli zrzutów. Oba tryby mają ten sam transport
-WorkerLink → gateway → BFF SSE, bez wystawiania klientowi portów narzędzia.
+i Device używają anulowalnych pętli zrzutów. Gateway przekazuje klatki do BFF
+lub aplikacji mobilnej bez wystawiania klientowi portów narzędzia.
+[Połączone komputery](linked-computers.md#osobne-połączenie-podglądu)
+negocjują osobną sesję na każdym odcinku trasy.
 Obsługiwane wejście i ograniczenia backendów: [automation-tools.md](automation-tools.md#interaktywny-preview-wątku).
 
 ### Trwałe odpowiedzi obrazami
@@ -1112,7 +1139,7 @@ Starsze workery/komputery nie dostają ramek; capability linku trafia do
 `extra_capabilities`, zgodnie z limitem starego handshake. `update/v1` bez zmian.
 
 - **Worker inicjuje połączenie.** Edge device może stać za NAT-em. Nie otwieramy na nim portów.
-- **Jeden strumień dwukierunkowy na workera:** `WorkerLinkService.Connect(stream WorkerMessage) returns (stream GatewayMessage)`.
+- **Główny strumień dwukierunkowy na workera:** `WorkerLinkService.Connect(stream WorkerMessage) returns (stream GatewayMessage)`.
   - w górę: handshake, heartbeaty, transkrypty, wyniki komend, prośby o uprawnienia, wywołania szyny agentów,
   - w dół: komendy, potwierdzenia zapisu, decyzje o uprawnieniach, wyniki szyny agentów.
 - **Transport:** gRPC po HTTP/2 + TLS. Reverse proxy przed gateway musi przepuszczać HTTP/2 i długie strumienie (bez krótkich timeoutów bezczynności).
@@ -2073,7 +2100,7 @@ Szczegóły: [etap 4](agent-environment.md#marketplace-i-pluginy--protokół-eta
 - Kolejka wejściowa gatewaya mieści całe okno zdarzeń workera (1000 zdarzeń, 16 MiB), po 16 B na nagłówek każdej ramki i zapas na inne ramki (256 miejsc, 8 MiB). Pozwala to odczytać wynik polecenia, gdy wcześniejsze zdarzenia czekają jeszcze na zapis. Kolejność zdarzeń w kolejce odpowiada kolejności na łączu. Obie strony używają limitu z `EVENT_CREDIT`.
 - Gateway czeka na miejsce po przekroczeniu budżetu kolejki. Może się to zdarzyć przy starszym workerze bez okna wysyłki, zdarzeniach większych niż 4 MiB, wznowieniu wysyłki innych wątków po 30 s bez postępu albo przy dużej liczbie pozostałych ramek. Pojedyncza ramka większa niż budżet może zająć pustą kolejkę.
 - Przy wysyłaniu nadawcy asynchroniczni czekają po zapełnieniu 256 miejsc lub 16 MiB. Nadawcy synchroniczni mogą wykorzystać dodatkowe 1024 miejsca i 16 MiB. Koszt pojedynczej większej ramki synchronicznej jest ograniczony do rezerwy, więc mieści się obok pełnego budżetu zapisów asynchronicznych. Oba końce czekają na miejsce przy wysyłaniu środowiska agenta. Podczas zatoru kolejne odświeżenia zachowują najnowszy oczekujący stan. Gateway czeka również na miejsce dla wyników narzędzi. Limit rozmiaru wiadomości RPC nadal obowiązuje.
-- Wyjście obsługuje w pierwszej kolejności osobną kolejkę sterującą (256 ramek, 8 MiB, w tym 128 miejsc i 4 MiB zarezerwowane dla nadawców synchronicznych). Obejmuje handshake, heartbeat i echo, potwierdzenia, interakcje, wyniki poleceń, raporty CLI i konfiguracji, postęp poleceń oraz Drain. Ramki od 64 KiB przechodzą kolejką danych, z wyjątkiem Welcome. Fragmenty załączników, klatki podglądu, polecenia i ich wyniki oraz potwierdzenia zapisu czekają na miejsce. Interakcja, pomyślny wynik UnloadThread i `TURN_NOT_RUNNING` dla InterruptTurn zachowują kolejność za zdarzeniami własnego wątku.
+- Wyjście obsługuje w pierwszej kolejności osobną kolejkę sterującą (256 ramek, 8 MiB, w tym 128 miejsc i 4 MiB zarezerwowane dla nadawców synchronicznych). Obejmuje handshake, heartbeat i echo, potwierdzenia, interakcje, wyniki poleceń, raporty CLI i konfiguracji, postęp poleceń oraz Drain. Ramki od 64 KiB przechodzą kolejką danych, z wyjątkiem Welcome. Fragmenty załączników, klatki podglądu starszych workerów, polecenia i ich wyniki oraz potwierdzenia zapisu czekają na miejsce. Interakcja, pomyślny wynik UnloadThread i `TURN_NOT_RUNNING` dla InterruptTurn zachowują kolejność za zdarzeniami własnego wątku.
 - Gdy na wysłanie czeka ramka danych (np. polecenie), gateway po najwyżej 32 potwierdzeniach `EventAck` wysyła pierwszą ramkę z kolejki danych. Kolejność wewnątrz obu kolejek jest zachowana. Zapis zdarzenia w gatewayu i usunięcie go z journala workera to osobne etapy. Polecenie może dotrzeć do workera, gdy potwierdzenie zapisanego zdarzenia wciąż czeka na wysłanie.
 - Po Welcome worker usuwa wpisy do potwierdzonych kursorów. Jedna pompa dla zdarzeń bieżących i zaległych czyta SQLite w kolejności `journal_seq` każdego wątku. Pobiera stronę do 64 zdarzeń i 1 MiB, po czym dopuszcza do wysyłki następny gotowy wątek. Pojedyncze większe zdarzenie otrzymuje osobną stronę. Przed zdarzeniem pompa kończy wysyłkę potrzebnych fragmentów podglądu.
 - Aktywne okno obejmuje do 1000 niepotwierdzonych zdarzeń na połączenie i 250 na wątek. Budżet wynosi odpowiednio 16 MiB i 4 MiB. Koszt zdarzenia to długość jego zapisanego protobufu, maksymalnie 4 MiB. Pojedyncze większe zdarzenie zajmuje w ten sposób całe okno bajtowe wątku. W pamięci okna pozostają numery i rozmiary. Kumulatywny `EventAck` zwalnia miejsca po usunięciu potwierdzonego prefiksu z SQLite. Rozłączenie usuwa ulotne okno, a następne Welcome wyznacza początek powtórki.

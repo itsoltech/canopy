@@ -134,7 +134,6 @@ console.log(JSON.stringify({ success: true, data }));
   const context: PacedPreviewContext = {
     runtime,
     signal: controller.signal,
-    active: () => active,
     waitForCapacity: (signal) => demand.wait(signal, () => (active ? 0 : Infinity)),
     emit(update) {
       updates.push(update);
@@ -280,18 +279,16 @@ test("browser group replays one bounded frame to late viewers without a repaint 
     .jpeg()
     .toBuffer();
 
+  const metadata = { deviceWidth: 512, deviceHeight: 256 };
+
+  const sendFrame = (seq: number) =>
+    f.send(JSON.stringify({ type: "frame", seq, data: jpeg.toString("base64"), metadata }));
+
   try {
     start("one");
     await until(() => events.some((update) => update.state === "ready" || update.state === "error"));
     expect(events.filter((update) => update.state === "error")).toEqual([]);
-    f.send(
-      JSON.stringify({
-        type: "frame",
-        seq: 41,
-        data: jpeg.toString("base64"),
-        metadata: { deviceWidth: 512, deviceHeight: 256 },
-      }),
-    );
+    sendFrame(41);
     await until(() => frames("one").length === 1);
     expect(frames("one")[0]?.targetId).toBe("");
     f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t7", title: "First", url: "about:blank", active: true }] }));
@@ -302,7 +299,7 @@ test("browser group replays one bounded frame to late viewers without a repaint 
     expect(frames("two")[0]?.data).toEqual(frames("one")[0]?.data);
     expect(f.sockets.size).toBe(1);
     expect(f.connections[0]?.searchParams.get("pacing")).toBe("ack");
-    expect(f.connections[0]?.searchParams.get("maxFps")).toBe("20");
+    expect(f.connections[0]?.searchParams.get("maxFps")).toBe("60");
     expect(f.calls().filter((args) => args[0] === "eval")).toHaveLength(1);
     f.send(JSON.stringify({ type: "tabs", tabs: [{ tabId: "t8", title: "Next", url: "about:blank", active: true }] }));
     await until(() => events.some((update) => update.targetId === "t8"));
@@ -313,15 +310,16 @@ test("browser group replays one bounded frame to late viewers without a repaint 
       create(AgentPreviewCommandSchema, { kind: { case: "ack", value: { previewId: "one", frameId: 1n } } }),
     );
     await until(() => f.messages.some((message) => JSON.parse(message).seq === 41));
-    f.send(
-      JSON.stringify({
-        type: "frame",
-        seq: 42,
-        data: jpeg.toString("base64"),
-        metadata: { deviceWidth: 512, deviceHeight: 256 },
-      }),
-    );
+    sendFrame(42);
     await until(() => frames("three").length === 1);
+    manager.accept(
+      create(AgentPreviewCommandSchema, { kind: { case: "ack", value: { previewId: "three", frameId: 1n } } }),
+    );
+    await until(() => f.messages.some((message) => JSON.parse(message).seq === 42));
+    sendFrame(43);
+    // An unchanged frame is ACKed upstream without sending another copy or requiring a client ACK.
+    await until(() => f.messages.some((message) => JSON.parse(message).seq === 43));
+    expect(frames("three")).toHaveLength(1);
     await manager.stopThread("thread");
     await until(() => f.sockets.size === 0);
     start("fresh");
@@ -364,6 +362,7 @@ test("native browser input shares a stream, maps CSS coordinates, paces frames a
     f.capacity();
     await until(() => f.messages.some((message) => message.includes('"seq":41')));
     const frame = f.updates.find((update) => update.state === "frame");
+    expect(frame?.data).toEqual(jpeg);
     expect(frame).toMatchObject({ width: 1024, height: 512, viewportWidth: 512, viewportHeight: 256, targetId: "t7" });
     expect(f.calls()).toEqual([
       ["stream", "status"],

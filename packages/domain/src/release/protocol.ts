@@ -92,6 +92,9 @@ export const BOT_OPERATION_RECOVERY_CAPABILITY = "bot_operation_recovery_v1";
 /** Automatic Desktop Preview captures the window targeted by the thread. */
 export const AGENT_PREVIEW_FOLLOW_CAPABILITY = "agent_preview_follow_window_v1";
 
+/** Preview images and the watch's ACK/input use a separate HTTP/2 session. */
+export const AGENT_PREVIEW_STREAM_CAPABILITY = "agent_preview_stream_v1";
+
 /** Exclusive browser control via the owner’s live Preview. */
 export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
 

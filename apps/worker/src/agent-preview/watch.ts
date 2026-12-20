@@ -1,6 +1,7 @@
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import type { AgentPreviewEventSchema } from "@canopy/contracts";
 import { LEASE_MS, MAX_FRAME_BYTES, type PreviewUpdate } from "./types.ts";
+import { frameKey } from "./capture-pacing.ts";
 import type { PreviewRuntime } from "./runtime.ts";
 
 type Event = MessageInitShape<typeof AgentPreviewEventSchema>;
@@ -50,7 +51,9 @@ export class PreviewWatch {
   readonly #send: (event: Event) => void | Promise<void>;
   readonly #stop: () => void;
   readonly #capacityChanged: (() => void) | undefined;
-  readonly #interval: number;
+  readonly interval: number;
+  #lastFrame: string | undefined;
+  #lastTarget: string | undefined;
   readonly #leaseMs: number;
   #lease: Timer | undefined;
   #timer: Timer | undefined;
@@ -77,7 +80,7 @@ export class PreviewWatch {
     this.#send = options.send;
     this.#stop = options.stop;
     this.#capacityChanged = options.capacityChanged;
-    this.#interval = 1000 / Math.max(1, options.maxFps || 6);
+    this.interval = 1000 / Math.max(1, options.maxFps || 6);
     this.#leaseMs = options.leaseMs ?? LEASE_MS;
     this.#renew();
   }
@@ -87,7 +90,10 @@ export class PreviewWatch {
   }
 
   get nextFrameIn(): number {
-    return this.#closed || this.#outstanding || this.#sending ? Infinity : Math.max(0, this.#next - Date.now());
+    // A capture that finished early already fills the next slot. Wait for its ACK before requesting another.
+    if (this.#closed || this.#outstanding || this.#sending || this.#latest) return Infinity;
+
+    return Math.max(0, this.#next - performance.now());
   }
 
   ack(frameId: bigint): void {
@@ -106,7 +112,7 @@ export class PreviewWatch {
 
     if (update.state === "frame") {
       // A passive watcher always receives a freshly verified capture after its previous ACK.
-      if (update.followingAgent && (!this.capacity || !stillCurrent?.() || this.#latest?.agentObservation)) return;
+      if (update.followingAgent && (!this.capacity || !stillCurrent?.())) return;
 
       if (update.agentObservation && !stillCurrent?.()) return;
       this.#latest = update;
@@ -114,9 +120,16 @@ export class PreviewWatch {
       this.#stillCurrent = stillCurrent;
       this.#flush();
     } else {
-      this.#latest = refreshPreviewFrame(this.#latest, update, this.#stillCurrent);
+      if (update.state !== "ready" || !update.targetId || update.targetId !== this.#lastTarget)
+        this.#lastFrame = undefined;
+      const pending = this.#latest;
+      this.#latest = refreshPreviewFrame(pending, update, this.#stillCurrent);
 
-      if (!this.#latest) this.#stillCurrent = undefined;
+      if (pending && !this.#latest) {
+        this.#stillCurrent = undefined;
+        this.#capacityChanged?.();
+      }
+
       this.#deliver({ ...update, previewId: this.id });
     }
   }
@@ -130,11 +143,25 @@ export class PreviewWatch {
   #flush(): void {
     if (this.#closed || !this.#latest || this.#outstanding || this.#sending) return;
 
-    if (Date.now() < this.#next) {
-      this.#timer ??= setTimeout(() => {
-        this.#timer = undefined;
-        this.#flush();
-      }, this.#next - Date.now());
+    // Slow viewers can miss intermediate changes. Compare against this viewer's actual last dispatch.
+    const key = frameKey(this.#latest);
+
+    if (key && this.#lastFrame === key) {
+      this.#latest = undefined;
+      this.#stillCurrent = undefined;
+      this.#capacityChanged?.();
+
+      return;
+    }
+
+    if (performance.now() < this.#next) {
+      this.#timer ??= setTimeout(
+        () => {
+          this.#timer = undefined;
+          this.#flush();
+        },
+        Math.ceil(this.#next - performance.now()),
+      );
 
       return;
     }
@@ -143,8 +170,10 @@ export class PreviewWatch {
     const stillCurrent = this.#stillCurrent;
     this.#latest = undefined;
     this.#stillCurrent = undefined;
+    this.#lastFrame = key;
+    this.#lastTarget = update.targetId;
     this.#outstanding = ++this.#sent;
-    this.#next = Date.now() + this.#interval;
+    this.#next = performance.now() + this.interval;
     this.#sending = true;
     this.#deliver({ ...update, previewId: this.id, frameId: this.#sent }, true, stillCurrent);
   }
@@ -152,6 +181,7 @@ export class PreviewWatch {
   #deliver(event: Event, frame = false, stillCurrent?: () => boolean): void {
     const delivered = Promise.resolve().then(() => {
       if (frame && (this.#closed || (stillCurrent && !stillCurrent()))) {
+        this.#lastFrame = undefined;
         this.#outstanding = 0n;
         this.#next = 0;
 

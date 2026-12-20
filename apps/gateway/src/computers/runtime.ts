@@ -29,6 +29,7 @@ import {
   type Connection,
   type Options,
 } from "./runtime-context.ts";
+import { acceptPreview } from "./preview-link.ts";
 import { computersAccept } from "./runtime-frames.ts";
 import {
   computersEmit,
@@ -231,6 +232,7 @@ export class LinkedComputers {
           });
         }),
       connect: (request, context) => computersAccept(this, request, context),
+      connectPreview: (request, context) => acceptPreview(this, request, context),
     });
 }
 

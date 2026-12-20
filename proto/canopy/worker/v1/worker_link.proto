@@ -31,6 +31,8 @@ service WorkerLinkService {
   // Authenticated reachability check; never replaces the active Connect stream.
   rpc ProbeNetworkRoute(ProbeNetworkRouteRequest) returns (ProbeNetworkRouteResponse);
   rpc Connect(stream WorkerMessage) returns (stream GatewayMessage);
+  // One watch per call on a dedicated HTTP/2 session, bound to the current Connect and preview.
+  rpc Preview(stream AgentPreviewEvent) returns (stream AgentPreviewCommand);
 }
 
 // ---------- Enrollment ----------
@@ -324,6 +326,8 @@ message Welcome {
   bool thread_video_replies_v1 = 10;
   // This gateway preserves durable commands when the worker defers them for memory pressure.
   bool retry_memory_pressure = 11;
+  // Only for agent_preview_stream_v1. Changes on every Connect. Empty means legacy inline previews.
+  string preview_stream_id = 12;
 }
 
 message ThreadLifecycle {

@@ -10,6 +10,7 @@ import {
   type AgentPreviewTarget,
   type RunAgentTool,
 } from "@canopy/contracts";
+import { paceBotPreviewAcks } from "@canopy/client-state/thread-preview-activity";
 import { retryDelay } from "@canopy/client-state/connection-recovery";
 import { HttpError } from "#lib/shared/http.ts";
 import { PreviewInputQueue } from "./preview-input.ts";
@@ -26,7 +27,10 @@ function transient(cause: unknown): boolean {
 
 /** One visible preview only. Streams, frames and pending input are discarded together when its scope changes. */
 export class PreviewSession {
-  constructor(private readonly onBrowserAcquired?: () => void) {}
+  constructor(
+    private readonly onBrowserAcquired?: () => void,
+    private readonly enlarged?: () => boolean,
+  ) {}
 
   state = $state("idle");
   #returnState = $state<"idle" | "returning" | "blocked">("idle");
@@ -49,7 +53,7 @@ export class PreviewSession {
   #queue: PreviewInputQueue | undefined;
   #stop: (() => void) | undefined;
   #noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  #acknowledge: ((previewId: string, frameId: bigint) => Promise<void>) | undefined;
+  #acknowledge: ((previewId: string, frameId: bigint) => void) | undefined;
   #fail: (() => void) | undefined;
 
   setNotice(detail: string): void {
@@ -153,7 +157,7 @@ export class PreviewSession {
       threadId,
       scope,
       clientAck: true,
-      maxFps: scope.tool === AgentTool.BROWSER ? 20 : 15,
+      // Let the serving gateway choose its client-ACK limit. Older gateways reject rates above 20.
       ...options,
     });
 
@@ -263,7 +267,8 @@ export class PreviewSession {
 
     this.#queue = queue;
     this.#fail = () => fail(new Error("Could not display the preview image. Retry to reconnect."));
-    this.#acknowledge = async (previewId, frameId) => {
+
+    const acknowledge = async (previewId: string, frameId: bigint) => {
       if (signal.aborted || previewId !== this.previewId || frameId <= acknowledged) return;
       acknowledged = frameId;
 
@@ -289,6 +294,14 @@ export class PreviewSession {
         }
       }
     };
+
+    const send = (id: string, frame: bigint) => void acknowledge(id, frame);
+    const enlarged = this.enlarged;
+
+    if (enlarged && !request.maxFps) {
+      const paced = paceBotPreviewAcks(signal, 15, send);
+      this.#acknowledge = (id, frame) => paced(id, frame, enlarged());
+    } else this.#acknowledge = send;
 
     void watchAgentPreview(
       request,
