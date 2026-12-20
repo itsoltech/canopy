@@ -71,6 +71,11 @@ test("authorized browser calls initialize once and preserve session choices acro
     expect(f.state()).toEqual({ launched: true, width: 1440, height: 900 });
 
     f.resize();
+    bridge.releaseIdle();
+    const calls = f.mcpCalls();
+    await client.callTool({ name: "agent_browser_snapshot" });
+    expect(f.mcpCalls()).toBe(calls + 1);
+    expect(f.state()).toEqual({ launched: true, width: 800, height: 600 });
     await client.close();
     await bridge.close();
     second = f.bridge();

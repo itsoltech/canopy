@@ -109,8 +109,13 @@ test("SQLite delivers a follow-up question after the watching bot's approved ans
             expect(yield* notices()).toEqual([]);
 
             yield* sql`UPDATE interaction_requests SET answer_steer_id=${steer} WHERE id=${first}`;
+            expect((yield* store.poll(Bun.randomUUIDv7(), new Date())).ready).toBe(false);
+            // A full inference queue still needs to record the question and its receipt.
+            expect((yield* store.poll(owner, new Date(), false)).ready).toBe(true);
             expect((yield* ready()).ready).toBe(true);
             yield* deliver();
+            expect((yield* store.poll(owner, new Date(), false)).ready).toBe(false);
+            expect((yield* ready()).ready).toBe(true);
             yield* deliver();
 
             const questionNotice = {

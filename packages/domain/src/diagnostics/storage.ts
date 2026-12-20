@@ -15,6 +15,10 @@ export function sanitizeStorage(value: ui.DiagnosticsStorage | undefined, compon
     !Number.isFinite(value.sampleAgeMs) ||
     value.sampleAgeMs < 0 ||
     (["ready", "partial"].includes(value.status) && value.sampledAtMs === 0n) ||
+    (value.scratchBytes !== undefined &&
+      (value.component === "gateway" ||
+        value.scratchBytes < 0n ||
+        value.scratchBytes > BigInt(Number.MAX_SAFE_INTEGER))) ||
     value.categories.length > STORAGE_CATEGORIES.length
   )
     return;
@@ -41,5 +45,6 @@ export function sanitizeStorage(value: ui.DiagnosticsStorage | undefined, compon
     sampledAtMs: value.sampledAtMs,
     sampleAgeMs: value.sampleAgeMs,
     categories,
+    scratchBytes: value.scratchBytes,
   });
 }

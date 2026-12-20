@@ -35,20 +35,21 @@ test("deferred SQL timings preserve minute boundaries, RPC correlation and error
   expect(collector.budget.dropped).toBe(0);
 });
 
-test("an overloaded SQL sample buffer drops explicitly and marks affected distributions incomplete", () => {
+test("SQL bursts preserve the oldest and newest samples across multiple buffer wraps", () => {
   const collector = new RpcCollector([], { monotonic: () => 0, utc: () => 0 });
   const id = databaseMetric("thread.read", "execute");
 
-  for (let count = 0; count < 1500; count++) collector.recordDatabase(id, 12, true, 0, 0);
+  for (let count = 0; count < 3000; count++) collector.recordDatabase(id, count < 1000 ? 4 : 12, count >= 2000, 0, 0);
   const value = rpcSnapshot(collector, 15);
   const family = value.database.find((row) => row.family === "thread.read");
-  expect(family?.executeErrors).toBe(1024n);
-  expect(family?.executeMs?.samples).toBe(1024n);
-  expect(family?.incomplete).toBe(true);
-  expect(collector.budget.dropped).toBe(476);
+  expect(family?.executeErrors).toBe(1000n);
+  expect(family?.executeMs?.samples).toBe(3000n);
+  expect(family?.executeMs?.sum).toBe(28_000);
+  expect(family?.incomplete).toBe(false);
+  expect(collector.budget.dropped).toBe(0);
   expect(collector.budget.used).toBeLessThan(64 * 1024);
   collector.recordDatabase(id, 15, false, 0, 0);
-  expect(collector.rollup(0)?.measures.find((row) => row.metricId === id)?.events).toBe(1025n);
+  expect(collector.rollup(0)?.measures.find((row) => row.metricId === id)?.events).toBe(3001n);
 });
 
 test("family and RPC churn stays inside the internal measure sub-budget and releases expired storage", () => {
@@ -68,7 +69,14 @@ test("family and RPC churn stays inside the internal measure sub-budget and rele
     expect(collector.budget.used).toBeLessThanOrEqual(collector.budget.limit);
   }
 
-  expect(collector.budget.dropped).toBeGreaterThan(0);
+  expect(collector.budget.dropped).toBe(0);
+  const closed = collector.rollup(88 * 60_000)!;
+  expect(closed.measures.filter((row) => row.rpcMethodId === method.id)).toHaveLength(
+    DATABASE_FAMILIES.length * DATABASE_PHASES.length,
+  );
+  const hour = rpcSnapshot(collector, 60);
+  expect(hour.database[0]?.executeMs).toMatchObject({ samples: 60n, sum: 3630, max: 90 });
+  expect(hour.database[0]?.executeErrors).toBe(60n);
   now += 3_660_000;
   collector.short.expire(now);
   collector.minutes.expire(now);
@@ -83,7 +91,9 @@ test("restored SQL history leaves room for fresh process and query measurements"
   const now = 3_600_000;
   const collector = new RpcCollector([], { monotonic: () => now, utc: () => now });
   const timing = new Measure();
-  timing.timing(12, false, 0);
+
+  // Wide enough to force eviction even after compacting closed minutes.
+  for (let i = 0; i < 32; i++) timing.timing(2 ** (i / 2), false, 0);
 
   const history = create(ui.DiagnosticsProcessSchema, {
     measures: DATABASE_FAMILIES.flatMap((family) =>

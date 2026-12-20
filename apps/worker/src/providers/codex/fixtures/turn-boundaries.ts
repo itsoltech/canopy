@@ -1,6 +1,6 @@
 /** Scripted app-server: native wake-ups and old model events race turn/start's response. */
 import { Schema } from "effect";
-import { HttpMcp } from "../../../../../../tests/integration/fixtures/instance-mcp.ts";
+import { HttpMcp, httpTools } from "../../../../../../tests/integration/fixtures/instance-mcp.ts";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "../../json.ts";
@@ -239,13 +239,18 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "initialize":
       send({ id, result: { userAgent: "turn-boundary-fixture" } });
       break;
-    case "thread/start":
+    case "thread/start": {
+      const desktop = jsonObject(jsonObject(params["config"])?.["mcp_servers"])?.["agent_desktop"];
+
+      if (desktop) await httpTools(Schema.decodeUnknownSync(HttpMcp)(desktop));
       instructions = jsonString(params["developerInstructions"]) ?? "";
       agentBus =
         Array.isArray(params["dynamicTools"]) &&
         params["dynamicTools"].some((tool) => jsonObject(tool)?.["name"] === "spawn_thread");
       send({ id, result: { thread: { id: "fixture-thread", path: null } } });
       break;
+    }
+
     case "thread/resume":
       agentBus = params["threadId"] === "resumed-agent";
 

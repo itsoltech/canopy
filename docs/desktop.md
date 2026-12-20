@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). Na macOS i Windows Desktop usuwa zbędne
+[pliki aktualizatora](#automatyczne-aktualizacje-desktopu). Po imporcie lokalnego
+PostgreSQL [kontroler wyjaśnia w logu](#cykl-życia-i-katalogi), dlaczego zachował
+pliki klastra. Dostępność w Nightly, Beta i Stable zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W trybie Remote menu pliku w rozmowie i w podglądzie
 pozwala [wskazać plik w menedżerze plików](workspace.md#pliki-w-wiadomości), gdy wątek
 działa na workerze tej aplikacji. Dostępność w kanałach zależy od [wydania](release.md).
@@ -959,9 +964,13 @@ protokół aż do zakończenia lub wycofania operacji.
 Po publikacji importu klaster jest zablokowany dla gatewaya i służy już tylko jako
 ręczna kopia awaryjna. Kontroler usuwa go razem z cache binariów 14 dni po
 publikacji, liczonych od ostatniego zapisu `gateway.sqlite.postgres-import`.
-Sprawdza to w tle przy każdym starcie lokalnego gatewaya na SQLite. Usunięcie odracza
-działający postmaster (`postmaster.pid`), zapis relokacji `gateway-migration.json`
-lub niepotwierdzona publikacja. Pod blokadą importu kontroler zmienia nazwę całego katalogu
+Sprawdza to w tle przy każdym starcie lokalnego gatewaya na SQLite. Jeśli zachowuje
+klaster, zapisuje w logu liczbę pozostałych dni lub powód odroczenia. Do takich powodów
+należą obecność `postmaster.pid` albo zapisu relokacji `gateway-migration.json`, brak
+potwierdzenia publikacji i brak zwykłego pliku `data/PG_VERSION`. Kontroler pomija też
+katalog `postgres`, jeśli jest dowiązaniem lub zawiera na pierwszym poziomie coś poza
+rzeczywistymi katalogami `data` i `versions`, np. ręcznie wykonaną kopię.
+Pod blokadą importu kontroler zmienia nazwę całego katalogu
 `postgres` na `postgres.retired-<id>` i dopiero wtedy usuwa pliki. Przerwane usuwanie
 nie zostawia więc częściowego klastra, a kolejny start je dokończy. Profil bez
 zachowanego klastra nadal odmawia startu, gdy brakuje zatwierdzonej bazy SQLite.
@@ -1936,6 +1945,32 @@ aktualizatora. Domyślna baza cache to `LOCALAPPDATA` (Windows, zwykle `AppData/
 `~/Library/Caches` (macOS) albo `XDG_CACHE_HOME` lub `~/.cache` (Linux). Gdy kontroler
 wycofuje poprzednią instancję po przekroczeniu czasu próby, nowa instancja pobiera
 do osobnego katalogu pod `userData/updates`.
+
+**Porządki po aktualizacji na macOS i Windows.** Zainstalowana aplikacja w domyślnym
+profilu wykonuje jeden asynchroniczny przegląd cache przy starcie, także przy ustawieniu
+**Never**. Pierwsze pobranie czeka na zakończenie przeglądu. Dzięki temu sprzątanie
+nie konkuruje z pobieraniem, zastępowaniem gotowej paczki ani przywracaniem poprzedniej
+po błędzie. Próba anulowana po przekroczeniu czasu może nadal zapisywać pliki do końca
+sesji. Kolejny przegląd odbywa się dopiero po ponownym uruchomieniu aplikacji.
+
+- W `canopy-updater`, `replacement` i na Windows także `replacement-2` Desktop
+  obecność `pending/update-info.json` chroni cały katalog pobrania. Profile współdzielą
+  cache aktualizacji, a każdy ma własną blokadę instancji. Nawet zainstalowana lub
+  starsza wersja może być celem aktualizacji w innym profilu.
+- Po 24 godzinach usuwa też osierocone paczki i pliki tymczasowe o nazwach wydań
+  Canopy oraz zbędne pliki z katalogów prób ponawianych w `userData/updates/<UUID>`.
+  Po restarcie aktualizator nie korzysta już z tych prywatnych katalogów. Może w nich
+  dokończyć sprzątanie przerwane po usunięciu paczki, także gdy został tylko jej manifest. Świeży plik
+  `temp-…` wstrzymuje sprzątanie całego `pending`.
+- Główny `update.zip` na macOS lub `installer.exe` na Windows wraz z mapą bloków
+  pozostaje bazą do pobierania różnicowego. Dodatkowe kopie ZIP i mapy poza katalogiem
+  głównym można usunąć po 24 godzinach, gdy w danym miejscu nie ma katalogu `pending`.
+  Desktop pomija dowiązania, pliki z wieloma nazwami i nierozpoznane nazwy.
+  Nie usuwa katalogów z zawartością. Log podaje sumę rozmiarów usuniętych plików,
+  która może różnić się od zmiany wolnego miejsca na dysku.
+
+[Kod](../apps/desktop/src/update-retention.ts) · [Test ochrony plików](../apps/desktop/test/update-retention.test.ts)
+
 Sam wpis o przejściu z pobierania różnicowego na pełną paczkę opisuje błąd części
 różnicowej. Komunikat o braku miejsca pojawia się, gdy cała próba pobrania zwróci
 kod systemowy `ENOSPC`. Przy ponownym błędzie sprawdź dostępną przestrzeń i ewentualny

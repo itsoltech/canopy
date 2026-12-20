@@ -17,6 +17,12 @@ export async function runWorkerUtility(args: readonly string[]): Promise<number 
     return 0;
   }
 
+  if (args[0] === "scratch") {
+    const { reviewScratch } = await import("./runtime/scratch-storage.ts");
+
+    return reviewScratch(args.slice(1));
+  }
+
   if (args[0] === "acp-mcp-stdio") {
     const { runAcpMcpRelay } = await import("./agent-tools-mcp/stdio-relay.ts");
 

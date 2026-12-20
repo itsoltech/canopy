@@ -12,7 +12,45 @@ import { recoverSkillSwap, swapSkillTree } from "./skill-transaction.ts";
 import type { SkillLedger, ManagedSkill } from "./skill-ledger.ts";
 import type { SkillTarget } from "./skill-targets.ts";
 import { isClaudeCacheMarker } from "./claude-cache.ts";
+import { assertCodexPluginSlot } from "./codex-plugin-cache.ts";
 import { installedSkillDigest } from "./installed-manifest.ts";
+
+function classifyFiles(files: SkillFile[], previous: ManagedSkill | undefined, claudeCache: boolean) {
+  const paths = new Set(previous?.files.map((file) => file.path));
+  const managed: SkillFile[] = [];
+  const markers: SkillFile[] = [];
+  const extras: SkillFile[] = [];
+
+  for (const file of files) {
+    const owned = paths.has(file.path);
+
+    if (owned) managed.push(file);
+
+    // Active Claude sessions keep per-process files in the cache liveness directory.
+    if (claudeCache && isClaudeCacheMarker(file.path)) markers.push(file);
+    else if (!owned) extras.push(file);
+  }
+
+  return { managed, markers, extras };
+}
+
+function installationEntry(
+  base: ManagedSkill,
+  artifact: SkillArtifact | undefined,
+  localDirectories: string[],
+  strict: boolean,
+): ManagedSkill | undefined {
+  // Keep plugin removal discoverable until transaction cleanup and directory retirement finish.
+  if (!artifact) return strict ? { ...base, owned: true, checksum: skillManifestDigest([]), files: [] } : undefined;
+
+  return {
+    ...base,
+    owned: true,
+    checksum: artifact.checksum,
+    files: artifact.files.map((file) => ({ path: file.path, checksum: file.checksum, executable: file.executable })),
+    ...(localDirectories.length && { localDirectories }),
+  };
+}
 
 export function reconcileSkill(
   target: SkillTarget,
@@ -40,20 +78,30 @@ export function reconcileSkill(
     const previous = ledger.entries.get(target.targetId);
     const owned = previous?.owned && previous.skillId === target.skillId;
     status.owned = Boolean(owned);
-    const current = readSkillTree(target.path);
+
+    const current =
+      strict && target.harness === "codex" && target.desired
+        ? assertCodexPluginSlot(target.path, artifact?.files)
+        : readSkillTree(target.path, artifact?.files);
+
     status.observedChecksum = current.checksum;
-    const managed = owned ? current.files.filter((f) => previous.files.some((p) => p.path === f.path)) : [];
 
-    // Active Claude sessions keep per-process files in the cache liveness directory.
-    const markers =
-      strict && target.harness === "claude" ? current.files.filter((f) => isClaudeCacheMarker(f.path)) : [];
+    const { managed, markers, extras } = classifyFiles(
+      current.files,
+      owned ? previous : undefined,
+      strict && target.harness === "claude",
+    );
 
-    const extras = current.files.filter((f) => !managed.includes(f) && !markers.includes(f));
+    const installed =
+      platform === "win32" && current.files.some((file) => file.executable)
+        ? installedSkillDigest(current.files, platform)
+        : current.manifestChecksum;
+
+    const managedDigest = managed.length === current.files.length ? installed : installedSkillDigest(managed, platform);
 
     const changed =
       owned &&
-      (installedSkillDigest(managed, platform) !==
-        (platform === "win32" ? installedSkillDigest(previous.files, platform) : previous.checksum) ||
+      (managedDigest !== (platform === "win32" ? installedSkillDigest(previous.files, platform) : previous.checksum) ||
         (strict && artifact !== undefined && extras.length > 0));
 
     const conflict = Boolean((current.exists && !owned) || changed || (owned && !current.exists && artifact));
@@ -111,34 +159,29 @@ export function reconcileSkill(
         strict,
       );
 
-      const entry: ManagedSkill | undefined = artifact
-        ? {
-            ...base,
-            owned: true,
-            checksum: artifact.checksum,
-            files: next.map((f) => ({ path: f.path, checksum: f.checksum, executable: f.executable })),
-            ...(localDirectories.length && { localDirectories }),
-          }
-        : // Keep plugin removal discoverable until transaction cleanup and directory retirement finish.
-          strict
-          ? { ...base, owned: true, checksum: skillManifestDigest([]), files: [] }
-          : undefined;
+      const entry = installationEntry(base, artifact, localDirectories, strict);
 
       if (strict && artifact && extras.length)
         throw new Error("Move user-added plugin files before enabling it. Additional components are not approved.");
 
       const keepRoot = Boolean(artifact || files.length || directories.size || (strict && current.exists));
 
-      const same =
-        current.exists === keepRoot &&
-        directories.size === current.directories.length &&
-        installedSkillDigest(current.files, platform) === installedSkillDigest(files, platform);
+      const desiredDigest =
+        artifact && !extras.length && !markers.length && platform !== "win32"
+          ? artifact.checksum
+          : installedSkillDigest(files, platform);
 
-      if (!same) swapSkillTree(target.path, current, files, ledger, entry, target.targetId, [...directories]);
-      else ledger.commit(target.targetId, entry);
+      const same =
+        current.exists === keepRoot && directories.size === current.directories.length && installed === desiredDigest;
+
+      let wroteManifest = false;
+
+      if (same) wroteManifest = ledger.commit(target.targetId, entry);
+      else swapSkillTree(target.path, current, files, ledger, entry, target.targetId, [...directories]);
+
+      if (!same || wroteManifest) status.observedChecksum = readSkillTree(target.path).checksum;
       status.status = artifact ? "applied" : "removed";
       status.owned = Boolean(artifact);
-      status.observedChecksum = readSkillTree(target.path).checksum;
       status.detail = artifact
         ? "Synced. New harness sessions can use this skill."
         : "Only Canopy-installed files were removed. User-owned files were preserved.";

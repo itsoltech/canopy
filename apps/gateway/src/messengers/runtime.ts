@@ -60,6 +60,8 @@ export class MessengerRuntime {
     if (refresh) this.#refreshAt = 0;
 
     if (this.#stopped || this.#running) return;
+
+    if (!this.#configured && !refresh && this.now().getTime() < this.#refreshAt) return;
     this.#running = detachDatabaseScope(() => this.tick())
       .catch(() => {
         this.#host.log?.("messengers: queue processing will retry");
@@ -72,14 +74,15 @@ export class MessengerRuntime {
   async tick(): Promise<void> {
     if (this.#stopped) return;
     const now = this.now();
+    const refresh = now.getTime() >= this.#refreshAt;
 
-    if (now.getTime() >= this.#refreshAt) {
+    if (refresh) {
       this.#refreshAt = now.getTime() + 5000;
       await this.#refresh();
     }
 
     if (this.#stopped || !this.#configured) return;
-    const steers = await this.run((s) => s.dispatch(this.owner, now));
+    const { steers, outbound, queued } = await this.run((s) => s.dispatchBatch(this.owner, now));
 
     for (const input of steers) {
       const task = this.#steer(input)
@@ -95,9 +98,12 @@ export class MessengerRuntime {
       this.#steers.add(task);
     }
 
-    for (const session of this.#accounts.values()) session.pump();
+    // Reconcile abandoned sends on lease refresh. Between refreshes a single indexed
+    // query above covers all accounts, even if a different gateway queued a reply.
+    for (const [id, session] of this.#accounts) session.pump(refresh || outbound.has(id));
     this.#analyze(now);
-    await this.#host.wakeBots();
+
+    if (queued) await this.#host.wakeBots();
   }
 
   #analyze(now: Date): void {

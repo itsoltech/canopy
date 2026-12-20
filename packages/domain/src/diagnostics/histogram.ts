@@ -44,14 +44,20 @@ export class Histogram {
     return this.#counts.map(BigInt);
   }
 
-  record(value: number) {
+  countAt(index: number) {
+    return this.#counts[index]!;
+  }
+
+  static timeIndex(value: number) {
+    return value < 0.001 ? 0 : Math.min(129, 1 + Math.max(0, Math.ceil(4 * Math.log2(value * 1000))));
+  }
+
+  record(value: number, timeIndex?: number) {
     if (!Number.isFinite(value) || value < 0) return;
 
     const index = this.sizes
       ? Math.min(31, value <= 1 ? 0 : Math.ceil(Math.log2(value)))
-      : value < 0.001
-        ? 0
-        : Math.min(129, 1 + Math.max(0, Math.ceil(4 * Math.log2(value * 1000))));
+      : (timeIndex ?? Histogram.timeIndex(value));
 
     this.#add(index, 1);
 
@@ -79,20 +85,37 @@ export class Histogram {
 
   #add(index: number, value: number | bigint) {
     if (!value) return;
-    let at = this.indices.indexOf(index);
+    let at = 0;
+    let end = this.indices.length;
 
-    if (at === -1) {
+    while (at < end) {
+      const mid = (at + end) >>> 1;
+
+      if (this.indices[mid]! < index) at = mid + 1;
+      else end = mid;
+    }
+
+    if (this.indices[at] !== index) {
       if (this.reserve && !this.reserve(48)) {
         this.incomplete = true;
 
         return;
       }
 
-      at = this.indices.findIndex((value) => value > index);
+      for (let i = this.indices.length; i > at; i--) {
+        this.indices[i] = this.indices[i - 1]!;
+        this.#counts[i] = this.#counts[i - 1]!;
+      }
 
-      if (at === -1) at = this.indices.length;
-      this.indices.splice(at, 0, index);
-      this.#counts.splice(at, 0, 0);
+      this.indices[at] = index;
+      this.#counts[at] = 0;
+    }
+
+    // A unit increment below uint32 cannot exceed either histogram's limit.
+    if (value === 1 && this.#counts[at]! < MAX_BUCKET) {
+      this.#counts[at] = Number(this.#counts[at]!) + 1;
+
+      return;
     }
 
     const limit = this.wide ? MAX_COUNT : MAX_BUCKET;

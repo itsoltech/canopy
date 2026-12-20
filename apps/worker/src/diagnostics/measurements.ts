@@ -80,9 +80,12 @@ export class WorkerMeasurements {
         status: storage.status,
         sampledAtMs: BigInt(Math.max(0, Math.trunc(storage.sampledAtMs))),
         sampleAgeMs: storage.sampledAtMs ? Math.max(0, Number(value.endMs) - Math.trunc(storage.sampledAtMs)) : 0,
-        categories: storage.categories.map((category) =>
-          create(ui.DiagnosticsStorageCategorySchema, { category: category.category, bytes: category.bytes }),
-        ),
+        scratchBytes: storage.categories.find((row) => row.category === "scratch")?.bytes,
+        categories: storage.categories
+          .filter((row) => row.category !== "scratch")
+          .map((category) =>
+            create(ui.DiagnosticsStorageCategorySchema, { category: category.category, bytes: category.bytes }),
+          ),
         component: storage.component ?? "worker",
       });
 

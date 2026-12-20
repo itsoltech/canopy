@@ -15,14 +15,15 @@ import { hasThreadNotice } from "./watch-completion.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 
-export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
+/** Only a candidate for the audience check. Never deliver directly from this query. */
+export function threadQuestionCandidates(sql: SqlClient.SqlClient) {
   const join = isSqlite(sql) ? sql`CROSS JOIN` : sql`JOIN`;
 
   return sql`
-  FROM bot_thread_watches w
-  JOIN bots b ON b.id = w.bot_id
+  FROM interaction_requests q
+  ${join} bot_thread_watches w ON w.target_turn_id = q.turn_id AND w.target_thread_id = q.thread_id
+  ${join} bots b ON b.id = w.bot_id
   ${join} threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
-  ${join} interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
     AND q.status = 'pending' AND NOT coalesce((${browserQuestion(sql)}),false) AND (q.kind IN ('question', 'elicitation') OR (
       q.kind = 'permission' AND q.tool_name NOT IN (${DESKTOP_BACKGROUND_PERMISSION}, ${DESKTOP_ELEVATION_PERMISSION})
@@ -30,10 +31,14 @@ export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
       AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
       AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.thread_id=th.id
         AND u.status IN ('queued','running') AND u.trigger='bot' AND u.bot_call_id=w.call_id)))
-    AND ${canReportBotTurn(sql, sql`w.target_thread_id`, sql`w.target_turn_id`, { includeApprovedAnswers: true })}
     AND NOT EXISTS (
       SELECT 1 FROM bot_thread_question_deliveries d WHERE d.call_id = w.call_id AND d.request_id = q.id
     )`;
+}
+
+export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
+  return sql`${threadQuestionCandidates(sql)}
+    AND ${canReportBotTurn(sql, sql`w.target_thread_id`, sql`w.target_turn_id`, { includeApprovedAnswers: true })}`;
 }
 
 export const deliverySources = (sql: SqlClient.SqlClient, ids: readonly string[]) =>

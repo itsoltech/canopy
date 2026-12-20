@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-20, kod źródłowy). Worker przesyła [rozmiar scratch](diagnostics.md#331-bieżąca-zajętość-plików-canopy)
+jako opcjonalne pole `DiagnosticsStorage.scratch_bytes` (6). Starszy gateway
+pomija to pole, a zamknięta lista kategorii pozostaje zgodna pomiędzy wersjami.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. [Dostępność w wydaniach](release.md)
+
 Status (2026-12-20, kod źródłowy). Desktop w trybie Remote korzysta z istniejącego
 polecenia [`RevealFile`](#folder-i-pliki-wątku) na własnym workerze. Wersja
 `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).

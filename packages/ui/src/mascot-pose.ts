@@ -151,6 +151,7 @@ export function pose(
   tilt: number,
   cheer: Cheer | undefined,
   t: ExpressionTimings,
+  restBetweenGestures = false,
 ): Pose {
   "worklet";
   const folded = clamp(mix.dots);
@@ -159,7 +160,8 @@ export function pose(
 
   const sides: [LoaderDot, LoaderDot] = [loaderDot(now, 0, folded, t), loaderDot(now, 2, folded, t)];
 
-  const breath = Math.sin((now / t.breath) * Math.PI * 2 + phase) * (1 - mix.sad * 0.5);
+  const breathing = restBetweenGestures ? clamp(mix.typing + mix.waiting + mix.happy) : 1 - mix.sad * 0.5;
+  const breath = breathing * Math.sin((now / t.breath) * Math.PI * 2 + phase);
   const beat = Math.abs(Math.sin((now / (t.wave * 0.45)) * Math.PI));
   const sway = Math.sin((now / (t.wave * 3)) * Math.PI * 2);
   const jump = cheerMotion(cheer, now, t);

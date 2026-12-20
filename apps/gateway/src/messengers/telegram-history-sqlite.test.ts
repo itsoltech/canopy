@@ -166,7 +166,8 @@ test("Telegram grants DM posts only after contact and keeps a separate reply que
     "active Telegram subscriptions",
   );
   const ready = new Date(now.getTime() + 5000);
-  await run(store.dispatch(owner, ready));
+  expect((await run(store.dispatchBatch(owner, now))).queued).toBe(false);
+  expect((await run(store.dispatchBatch(owner, ready))).queued).toBe(true);
 
   const queued = await run(
     sql<
@@ -185,11 +186,16 @@ test("Telegram grants DM posts only after contact and keeps a separate reply que
     { text: "Private request", messenger_label: "Ana (42) · Telegram · Team · DM 42" },
   ]);
   await run(sql.withTransaction(finishChannelTurn(sql, dm, "completed", "Private answer")));
+  expect((await run(store.dispatchBatch(crypto.randomUUID(), ready))).outbound.size).toBe(0);
+  const replies = await run(store.dispatchBatch(owner, ready));
+  expect(replies.queued).toBe(false);
+  expect([...replies.outbound]).toEqual([account.id]);
   const [out] = await run(store.outbound(owner, lease, ready));
 
   if (!out) throw new Error("Missing reply");
   expect([out.channelId, out.threadId, out.text]).toEqual(["42", "", "Private answer"]);
   await run(store.settleOutbound(owner, lease, out.id, { sent: true, messageId: "3", channelId: "42" }, ready));
+  expect((await run(store.dispatchBatch(owner, ready))).outbound.size).toBe(0);
   expect(await run(sql`SELECT text,messenger_label FROM bot_messages WHERE message_key='activity:sent'`)).toEqual([
     { text: "Private answer", messenger_label: "Telegram · Team · DM 42" },
   ]);

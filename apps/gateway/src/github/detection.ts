@@ -177,16 +177,15 @@ export class GitHubDetection {
       more = events.length === 20;
 
       for (const event of events) {
-        if (event.output_hex) {
-          const output = Buffer.from(event.output_hex, "hex").toString("utf8");
+        const output = event.output_hex && Buffer.from(event.output_hex, "hex").toString("utf8");
 
+        if (output.includes("https://github.com/")) {
           const historical = (
             await run((s) => s.detectionContext(owner, thread.thread_id, new Date(event.occurred_at)))
           )[0];
 
           if (historical) await this.toolOutput(thread, historical, output, lease);
-          else if (output.includes("https://github.com/"))
-            detail = "Could not match a pull request from tool output. Link it manually.";
+          else detail = "Could not match a pull request from tool output. Link it manually.";
         }
 
         seq = event.seq;

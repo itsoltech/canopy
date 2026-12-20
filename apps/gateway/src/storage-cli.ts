@@ -7,10 +7,10 @@ import { databaseUrl } from "@canopy/db/database-credentials";
 import { reclaimSelectionError, reclaimStorage, RECLAIM_TABLES, StorageReclaimRefused } from "./maintenance/reclaim.ts";
 
 const SQLITE_USAGE = `Usage:
-  canopy-gateway storage inspect
+  canopy-gateway storage inspect [--summary]
   canopy-gateway storage reclaim --offline
 
-inspect reports allocated bytes per table and index, database size and free pages.
+inspect reports page allocation and reusable space. Use --summary to skip the table and index scan.
 reclaim rebuilds the SQLite file with VACUUM while the gateway is stopped.`;
 
 const USAGE = `Usage:
@@ -42,6 +42,7 @@ export async function storageCli(
   }
 
   const [action, ...rest] = args;
+  const summary = action === "inspect" && rest.length === 1 && rest[0] === "--summary";
   let tables: string[] = [];
   let offline = false;
 
@@ -68,7 +69,7 @@ export async function storageCli(
 
         return 64;
       }
-    } else if (action !== "inspect" || rest.length) {
+    } else if (action !== "inspect" || (rest.length && !(sqlitePath && summary))) {
       output.error(usage);
 
       return 64;
@@ -84,8 +85,12 @@ export async function storageCli(
     try {
       const { inspectSqliteStorage, reclaimSqliteStorage } = await import("./maintenance/sqlite-storage.ts");
 
+      const installationId = env["CANOPY_SQLITE_EXPECTED_ID"];
+
       const report =
-        action === "inspect" ? await inspectSqliteStorage(sqlitePath) : await reclaimSqliteStorage(sqlitePath);
+        action === "inspect"
+          ? inspectSqliteStorage(sqlitePath, summary, installationId)
+          : await reclaimSqliteStorage(sqlitePath, installationId);
 
       output.out(JSON.stringify(report, null, 2));
 

@@ -49,6 +49,7 @@ export class MessengerAccountSession {
   readonly #adapter: MessengerAdapter;
   readonly #credentials: MessengerCredentials;
   #connected = false;
+  #recover = true;
   #sending: Promise<void> | undefined;
   failed = false;
 
@@ -139,8 +140,17 @@ export class MessengerAccountSession {
     );
   }
 
-  pump(): void {
-    if (!this.#connected || this.#sending || this.abort.signal.aborted || this.failed) return;
+  pump(checkOutbox = true): void {
+    // A previous lease may have left a send in flight even when no pending reply is due.
+    // Retry that first check after connection or storage failures.
+    if (
+      (!checkOutbox && !this.#recover) ||
+      !this.#connected ||
+      this.#sending ||
+      this.abort.signal.aborted ||
+      this.failed
+    )
+      return;
     this.#sending = this.#send()
       .catch((cause: unknown) => {
         if (!this.abort.signal.aborted)
@@ -154,6 +164,7 @@ export class MessengerAccountSession {
   async #send(): Promise<void> {
     for (let count = 0; count < SENDS_PER_PUMP && !this.abort.signal.aborted; count++) {
       const [row] = await this.runtime.run((s) => s.outbound(this.runtime.owner, this.lease, this.runtime.now()));
+      this.#recover = false;
 
       if (!row) return;
       await this.#deliver(row);

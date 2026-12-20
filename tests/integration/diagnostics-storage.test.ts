@@ -220,12 +220,18 @@ describe.skipIf(!dockerAvailable)("Canopy storage through authenticated diagnost
   test("a remote app reports its full desktop through the authenticated worker link", async () => {
     gateway.worker.link.send({
       case: "diagnostics",
-      value: report(7n, create(ui.DiagnosticsStorageSchema, { ...storage(33n), component: "desktop" })),
+      value: report(
+        7n,
+        create(ui.DiagnosticsStorageSchema, { ...storage(33n), component: "desktop", scratchBytes: 123456789n }),
+      ),
     });
     const value = await eventually(workerView, (value) => value?.storage?.component === "desktop");
     expect(value?.storage?.categories[0]?.bytes).toBe(33n);
+    expect(value?.storage?.scratchBytes).toBe(123456789n);
     const view = await gateway.api.getComputerDiagnostics({});
-    expect(diagnosticReport([view], "json").text).toContain('"component": "desktop"');
+    const text = diagnosticReport([view], "json").text;
+    expect(text).toContain('"component": "desktop"');
+    expect(text).toContain('"scratchBytes": "123456789"');
   });
 
   test("counter reset preserves current storage, and desktop counts physical database files once", async () => {

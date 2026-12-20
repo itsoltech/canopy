@@ -129,6 +129,16 @@ describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one rela
     expect(toJsonString(ui.ComputerDiagnosticsSchema, snapshot)).not.toContain("private-prompt-and-path");
     const denied = createClient(ui.GatewayService, createGrpcTransport({ baseUrl: a.grpcUrl }));
     expect(await rejectedCode(denied.getDiagnostics({}))).toBe(Code.Unauthenticated);
+    const migration = createClient(ui.DesktopMigrationService, createGrpcTransport({ baseUrl: a.grpcUrl }));
+    expect(await rejectedCode(migration.getDesktopMigrationRoutes({ workerId: a.workerId }))).toBe(
+      Code.Unauthenticated,
+    );
+
+    const desktop = rpcSnapshot(a.core.diagnostics.collector, 15).calls.find(
+      (call) => call.method === "canopy.ui.v1.DesktopMigrationService/GetDesktopMigrationRoutes",
+    );
+
+    expect(desktop?.codes[Code.Unauthenticated]).toBe(1n);
   });
 
   test("validates pages and windows, deduplicates worker batches and separates RTT from heartbeat", async () => {

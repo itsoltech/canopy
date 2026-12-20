@@ -1,5 +1,9 @@
 # Wdrożenie
 
+Status (2026-12-20, kod źródłowy). Operator gatewaya z SQLite może sprawdzić zajętość
+bazy przez `storage inspect --summary` bez skanowania tabel i indeksów.
+[Dostępność w wydaniach](release.md)
+
 Status (2026-12-13, kod źródłowy). [Workery na żądanie](worker-pools.md) można skonfigurować w kreatorze w webie i Desktopie. Gateway potrzebuje dostępu do infrastruktury, a dla zewnętrznych adapterów także programów operatora. Plik `CANOPY_WORKER_POOLS` pozostaje opcjonalny. [Przygotowanie Dockera i Boat](worker-pool-drivers.md) · [Adaptery zewnętrzne](worker-pool-templates.md)
 
 Serwer Canopy uruchamia gateway z bazą danych i webem (BFF i SPA). Workery działają na maszynach,
@@ -995,7 +999,24 @@ CANOPY_LIVE=1 bun run check:tmp \
 
 ## Inspekcja i odzyskiwanie miejsca SQLite
 
-Uruchom `canopy-gateway storage inspect` z katalogiem stanu usługi lub jej `CANOPY_SQLITE_PATH`. Wynik zawiera rozmiar bazy, wolne strony i miejsce zajęte przez poszczególne tabele oraz indeksy. Aby zwrócić wolne strony systemowi plików, zatrzymaj gateway i wykonaj `canopy-gateway storage reclaim --offline`. Polecenie bierze wyłączną blokadę i przepisuje cały plik przez `VACUUM`. Zapewnij miejsce na kopię roboczą bazy. W Compose uruchom polecenia przez `docker compose run --rm --no-deps migrate storage …` z wolumenem wdrożenia.
+Uruchom `canopy-gateway storage inspect --summary` z katalogiem stanu usługi lub jej
+`CANOPY_SQLITE_PATH`. Polecenie sprawdza tożsamość instalacji i czyta liczniki stron.
+Pełne `canopy-gateway storage inspect` dodaje rozmiary tabel i indeksów. Na dużej bazie
+zaplanuj pełny odczyt poza szczytem. W Compose uruchom polecenia przez
+`docker compose run --rm --no-deps migrate storage …` z wolumenem wdrożenia.
+
+SQLite ponownie wykorzystuje wolne strony przy zapisach. Jeśli potrzebujesz zwrócić
+miejsce systemowi plików, zatrzymaj gateway, wyłącz automatyczne restarty i wykonaj
+sprawdzoną kopię offline. Na dysku z bazą zapewnij dodatkowe miejsce na przebudowę,
+do dwukrotności rozmiaru bazy. Polecenie `canopy-gateway storage reclaim --offline`
+bierze wyłączną blokadę i przepisuje cały plik przez `VACUUM`. Raport zawiera
+zajętość przed operacją i po niej. Po sprawdzeniu wyniku uruchom usługę.
+
+Po imporcie sprawdź osobno proces źródłowego PostgreSQL, jego regułę restartu,
+wolumeny i archiwa migracyjne. W przypadku dedykowanego źródła zarządzanego ręcznie
+potwierdź gotowość SQLite, brak innych klientów i brak zależności startowych od źródła
+przed wyłączeniem jego automatycznego startu. Ustal retencję kopii po próbnym
+odtworzeniu. Polecenia SQLite nie zarządzają usługami zewnętrznymi ani archiwami.
 
 ## Inspekcja i fizyczne odzyskiwanie miejsca PostgreSQL
 

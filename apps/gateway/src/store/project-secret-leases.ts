@@ -141,7 +141,7 @@ function deliverLeases(
   worker: ProjectSecretWorker,
   send: (delivery: ThreadSecretDelivery) => boolean,
 ) {
-  // Polled every second for every connected worker: with nothing due, take no row locks, which write WAL.
+  // A wake-up or direct sync may race a receipt or the retry cutoff. Only take locks for work still due.
   return Effect.flatMap(deliveryWork(sql, owner, worker), (due) =>
     due ? deliverDue(sql, owner, worker, send) : Effect.void,
   );

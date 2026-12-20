@@ -1,5 +1,7 @@
 # Diagnostyka wydajności
 
+Status (2026-12-20, kod źródłowy). Gateway przechowuje [zamknięte serie SQL](#32-gateway-wnętrze-procesu) w zwartych tablicach w RAM. Przy pełnym buforze wlicza najstarszą próbkę przed przyjęciem następnej. Kolektor obejmuje też RPC parowania, sterowania aplikacją Desktop i migracji. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Gateway zapisuje w logu [statystyki przepełnienia kolejki](#przepełnienie-kolejki-subskrypcji) osobno dla `WatchOverview` i `WatchThread`. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). Web i Desktop pokazują [zasoby komputera workera](#zasoby-komputera-workera) w podsumowaniu wątku, w panelu Workers i w ustawieniach workerów. Dostępność w kanałach zależy od [wydania](release.md).
@@ -31,7 +33,7 @@ Aktualizacja (2026-11-24): w web/desktop **Overview** pokazuje karty komputerów
 Wybór karty otwiera **Performance** dla tego komputera.
 Aktualizacja (2026-11-23): eksport logów obejmuje kody błędów sieciowych OAuth.
 Na `dev` widok obejmuje też bieżącą zajętość plików Canopy, oddzielnie dla
-gatewaya/desktopu i workerów, z wyłączeniem plików projektów, worktree i scratch (§3.3.1).
+gatewaya/desktopu i workerów. Worker mierzy scratch osobno. Pomiar pomija projekty i worktree (§3.3.1).
 Na `dev` (2026-11-23) eksport logów gatewaya obejmuje nieudane starty OAuth konektorów.
 Worker okresowo sprząta lokalny cache podglądów transkryptu (§3.3.1).
 
@@ -155,7 +157,10 @@ Szczegóły CPU kodeków, stosy i aktywne sondy są poza trybem podstawowym.
 
 Jeden wrapper lifecycle przy rejestracji tras obejmuje `GatewayService`,
 `WorkerLinkService`, enrollment, `UpdateService` i `ComputerLinkService` na porcie
-procesu oraz Network access. Punkty integracji: `apps/gateway/src/main.ts`,
+procesu oraz Network access. Katalog zawiera również `MobilePairingService`,
+`DesktopPairingService`, `DesktopControlService`, `DesktopWorkerService`
+i `DesktopMigrationService`. Każde wywołanie trafia do serii swojej metody,
+także przy odmowie dostępu. Punkty integracji: `apps/gateway/src/main.ts`,
 `api/worker-routes.ts`, `api/ui-service.ts`, `network/devices.ts` i adaptery
 `packages/transport/src/{server,http-server}.ts`. Wewnętrzne metody linked RPC
 instrumentujemy też przy `computers/runtime-serving.ts` / `remote.ts`, ponieważ
@@ -212,8 +217,11 @@ przekazują kontekst także podczas iteracji. Zapisane identyfikatory metryk są
 liczbowe i stabilne (`packages/domain/src/diagnostics/metrics.ts`).
 Histogramy zapisują opcjonalne minimum i maksimum; wspólny helper ogranicza
 każdy percentyl do tych granic, także dla underflow/overflow. Starsze rollupy bez
-minimum używają dolnej granicy 0. Dodatkowy skalar mieści się w niezmienionych
-limitach: rezerwacja agregatu wynosi 1600 B, histogramu pojedynczej metryki 144 B.
+minimum używają dolnej granicy 0. Podstawowa rezerwacja agregatu RPC wynosi
+1168 B. Histogramy rozmiaru żądania, odpowiedzi i czasu do pierwszej wiadomości
+powstają dopiero przy pierwszym pomiarze. Każdy zajmuje dodatkowo 144 B,
+podobnie jak histogram pojedynczej metryki. Z trzema histogramami agregat
+rezerwuje 1600 B. Niezerowe kubełki rozliczamy osobno.
 Dla SQLite dotychczasowe identyfikatory 7–9 podają sumę oczekujących,
 zajętych połączeń i pojemności. Identyfikatory 46–48 mierzą te same wartości
 w puli odczytu, 49–51 na połączeniu pisarza, a 53–55 w osobnym wątku odczytu.
@@ -299,11 +307,15 @@ Wrappery fizycznych połączeń są w WeakMap, z rezerwacją 4 KiB w istniejący
 budżecie kolektora dla domyślnej puli dziesięciu sesji. Nie ma map per zapytanie,
 watch ani admission. Hook kończący fazę SQL zapisuje wyłącznie cztery liczby
 w pierścieniu do 1024 próbek: id metryki/bit błędu, czas trwania, id RPC i czas
-obserwacji. Bufor i jego narzut zajmują 33 280 B w istniejących 6 MiB;
-przepełnienie zwiększa dropy i oznacza rozkłady rodziny jako niepełne.
-Wspólny interwał 20 ms przetwarza najwyżej 256 próbek poza ścieżką zapytania;
-odczyt i rollup opróżniają bufor przed utworzeniem widoku. Próbki zachowują
+obserwacji. Bufor i jego narzut zajmują 33 280 B w istniejących 6 MiB.
+Co 20 ms timer przetwarza do 256 próbek poza ścieżką zapytania. Gdy zabraknie
+wolnej pozycji, hook agreguje jedną najstarszą próbkę i zajmuje zwolnione miejsce.
+Przy braku pamięci na cały bufor kolektor od razu agreguje kolejne próbki.
+Powód `sql_buffer` nadal można zobaczyć w historii starszych wersji.
+Odczyt i rollup opróżniają bufor przed utworzeniem widoku. Próbki zachowują
 pierwotny kubełek czasu i nie zawierają SQL, parametrów, wyników ani błędów.
+Kolektor oblicza indeks kubełka czasu raz dla obu pierścieni, serii globalnej,
+korelacji RPC i pomiaru oczekiwania na połączenie.
 Hub przy publikacji aktualizuje tylko stałe liczniki i maksima liczbowe,
 rozliczone jako 256 B kolektora; tick 5 s przenosi ich sumy do metryk.
 Próbkowanie event loop nie tworzy kolejnego timera ani closure na każdą próbkę.
@@ -321,6 +333,16 @@ Pozostałe wewnętrzne serie, w tym odtworzona historia pomiarów, mają wspóln
 podlimit 4 MiB. Rodziny SQL i ich korelacje z RPC mają dodatkowy podlimit 3 MiB.
 Podlimity obejmują obiekty i rzadkie kubełki histogramów. Wygaśnięcie slotu
 zwalnia rezerwacje, a wyczerpanie budżetu zwiększa licznik strat.
+Po zamknięciu slotu 5 s lub minuty kolektor może zastąpić serie czasów SQL
+jednym blokiem liczbowym w RAM. Na serię przypadają 53 B z indeksem i po 4 B
+na niezerowy kubełek. Czasy, suma i ekstrema zachowują precyzję `float64`.
+Niepełne serie oraz liczniki spoza zakresu 24 bitów zachowują pełną postać.
+Kolektor sprawdza miejsce na blok przed zwolnieniem poprzednich rezerwacji.
+Spóźnione pomiary pozostają osobno i wchodzą do odczytu oraz zapisu dokładnie raz.
+Odczyt sumuje rozkłady po jednej fazie rodziny SQL. Na tę operację przeznacza
+16 KiB ze wspólnego budżetu scalania. Sumy zamkniętych minut RPC zwalniają
+miejsce po usunięciu wygasłych kubełków i serii. Gdy brakuje miejsca na sumę,
+odczyt scala oryginalne sloty. Format zapisu i limity historii pozostają bez zmian.
 Odtwarzanie historii może wykorzystać najwyżej połowę każdego podlimitu,
 aby zostawić miejsce na bieżące próbki po restarcie.
 Limit korelacji obejmuje wyłącznie korelacje, bez globalnych serii. Metryka
@@ -425,8 +447,11 @@ Lokalne ramki mirroru nie zastępują próby wolnego zdalnego transportu gRPC.
 
 ### 3.3.1 Bieżąca zajętość plików Canopy
 
+Status (2026-12-20, kod źródłowy). **Canopy storage** pokazuje także rozmiar
+plików **Scratch** dla wątków **No project**. [Dostępność w wydaniach](release.md).
+
 `DiagnosticsStorage` jest aktualnym snapshotem, niezależnym od okna metryk.
-Ma zamknięte kategorie `logs`, `data`, `cache`, `application`, `database`, czas,
+Ma zamknięte kategorie `logs`, `data`, `cache`, `application`, `database`, opcjonalne pole `scratch_bytes`, czas,
 wiek próbki i stan `measuring`, `ready`, `partial` albo `unavailable`.
 Nie sumujemy komponentów ani próbek w czasie. Kategorie mierzą długości zwykłych
 plików, bez narzutu bloków, kompresji, klonów CoW i rozmiarów katalogów.
@@ -434,8 +459,9 @@ Zagnieżdżony root ma pierwszeństwo przed rodzicem; wspólne inode plików i k
 są liczone raz w obrębie skanu. Symlinki, w tym rooty z symlinkiem w ścieżce,
 nie są śledzone. Nazwy plików, ścieżki i treści nie przekraczają granicy źródła.
 
-Wspólny `StorageSampler` wykonuje asynchroniczny skan najwyżej raz na minutę,
-koalescuje odczyty i oddaje event loop co 64 wpisy. Budżet skanu to 100 000 wpisów
+Wspólny `StorageSampler` wykonuje asynchroniczny skan najwyżej raz na minutę
+(na workerze raz na 3 minuty). Łączy równoległe odczyty i oddaje sterowanie co
+64 wpisy, również przy pomijaniu katalogów. Budżet skanu to 100 000 wpisów
 lub 2 s; limit czasu jest kooperacyjny, sprawdzany między operacjami metadanych,
 i nie przerywa trwającego systemowego `lstat` ani innego odczytu metadanych.
 Przekroczenie daje `partial` i dolne ograniczenie rozmiaru. Odczyt API
@@ -456,9 +482,9 @@ Gateway desktopu korzysta z katalogów przekazanych prywatnie przez kontroler:
 `CANOPY_DESKTOP_UPDATE_CACHE`. Liczy pliki `postgres/data` jako bazę, bez dodatkowej
 sumy SQL. Desktop obejmuje zarejestrowane, zarządzane wpisy katalogu danych:
 wspólne logi, profil, cache, instalację i dane workerów, także zachowane instancje
-zdalne. Nieznane wpisy, w tym umieszczony tam projekt, są pomijane. Osobny wiersz
-workera pokazuje szczegół danych już uwzględnionych w sumie desktopu i nie jest
-do niej dodawany ponownie. Rooty są współdzielone z lokalnym BFF.
+zdalne. Nieznane wpisy, w tym umieszczony tam projekt, są pomijane. Dane z osobnego
+wiersza workera mogą się pokrywać z sumą desktopu. Nie dodajemy tych wartości.
+Rooty są współdzielone z lokalnym BFF.
 
 Przed skanem gateway pobiera owner-scoped ścieżki workspace, cwd wątków i worktree
 i wyklucza je z rootów. Lista jest ograniczona do 4096 wpisów, odczyt do 3 s,
@@ -467,8 +493,18 @@ poprzedni pomiar jako `partial`, z pierwotnym czasem; bez poprzedniego wyniku
 stan jest `unavailable`. Absolutne ścieżki innych systemów operacyjnych są poprawnymi
 metadanymi workerów; do lokalnego skanera trafiają tylko ścieżki natywne gatewaya.
 Ścieżka Windows zależna od bieżącego katalogu dysku, np. `C:project`, jest względna.
-Stałe wykluczenia workera i desktopu obejmują scratch,
-zarządzane worktree i robocze workspace botów, również wewnątrz katalogu danych.
+Worker i desktop wykluczają z danych aplikacji scratch, zarządzane worktree
+i robocze workspace botów, również wewnątrz katalogu danych.
+
+Tylko raportujący worker mierzy dodatkowo własne `scratch/<UUID właściciela>/<UUID wątku>`.
+W trybie lokalnym tę kategorię zawiera wiersz workera, a w trybie remote raport
+desktopu wysyłany przez jego workera. Pomiar omija scratch innych instancji,
+dowiązania symboliczne, inne urządzenia i katalogi zawierające znacznik `.git`.
+Worker nie przeszukuje projektów w celu znalezienia katalogów scratch.
+Na scratch przypada najwyżej 16 384 wpisy lub 600 ms z budżetu całego skanu.
+Po osiągnięciu tego limitu worker mierzy pozostałe kategorie i oznacza wynik
+jako częściowy. Do raportu trafia tylko suma bajtów. Brak pola nie oznacza
+zera. Starszy gateway pomija nowe pole i nadal przyjmuje pozostałe kategorie. [Przegląd katalogów i ręczne sprzątanie](durability.md#przegląd-katalogów-scratch).
 
 Worker sprząta `previews` po odtworzeniu stanu przy starcie i potem co godzinę,
 również offline. Usuwa kopie starsze niż siedem dni, jeśli nie są używane przez
@@ -1172,7 +1208,7 @@ jest lokalnym stanem widoku, nie synchronizowaną preferencją konta.
 | Obszar | Zachowanie |
 |---|---|
 | Overview | Karty wszystkich komputerów: gateway, workery, linki, status kolorem **i tekstem**, ostatnia aktualizacja, top finding, CPU i RTT. Zakres `1 min / 15 min / 1 h / 24 h` (domyślnie 15 min). Historia 15 min/1 h/24 h przetrwa restart, przerwy mają jawne oznaczenie. Offline zachowuje ostatnie liczby jako nieaktualne; `Update to see diagnostics` zamiast pustej zielonej karty. |
-| Canopy storage | Oddzielne sumy i kategorie logów/danych/cache/aplikacji/bazy dla gatewaya lub desktopu oraz każdego workera. Są to bieżące rozmiary plików, niezależne od okna czasu, bez plików projektów/worktree. Nie sumujemy komponentów: mogą nakładać się albo należeć do różnych komputerów. Desktop obejmuje dane własnych workerów, także nieaktywnych. Gateway pokazuje bazę SQL osobno, poza sumą plików; baza może działać na innym komputerze. Desktop wlicza własne pliki PostgreSQL w sumę. Każdy pomiar ma czas i stan; starszy niż 5 min jest nieaktualny, offline/stale zachowuje ostatnie wartości. `Partial` i `At least` oznaczają dolne ograniczenie, brak pomiaru/kategorii nie staje się zerem. Starszy build dostaje polecenie aktualizacji. Web pokazuje `This desktop` wyłącznie przy lokalnym `desktopStorage`. Web i mobile pokazują też pełne zużycie aplikacji zdalnego desktopu zgłoszone przez jego worker: etykieta `Desktop`, własna nazwa workera i informacja o uwzględnieniu danych workerów. |
+| Canopy storage | Oddzielne sumy i kategorie logów/danych/cache/aplikacji/bazy dla gatewaya lub desktopu oraz każdego workera. Scratch mierzy wyłącznie raportujący worker. Są to bieżące rozmiary plików, niezależne od okna czasu, bez plików projektów/worktree. Nie sumujemy komponentów: mogą nakładać się albo należeć do różnych komputerów. Desktop obejmuje dane własnych workerów, także nieaktywnych. Gateway pokazuje bazę SQL osobno, poza sumą plików; baza może działać na innym komputerze. Desktop wlicza własne pliki PostgreSQL w sumę. Każdy pomiar ma czas i stan; starszy niż 5 min jest nieaktualny, offline/stale zachowuje ostatnie wartości. `Partial` i `At least` oznaczają dolne ograniczenie, brak pomiaru/kategorii nie staje się zerem. Starszy build dostaje polecenie aktualizacji. Web pokazuje `This desktop` wyłącznie przy lokalnym `desktopStorage`. Web i mobile pokazują też pełne zużycie aplikacji zdalnego desktopu zgłoszone przez jego worker: etykieta `Desktop`, własna nazwa workera i informacja o uwzględnieniu danych workerów. |
 | Findings | Najpierw critical/warning, potem info; max 5 na początku, rozwinięcie reszty. Wartość, okno, prosty powód i zalecana akcja; techniczne dowody pod `Show details`. Wspólny finding pary linku ma obie obserwacje. |
 | RPC i DB | W web/desktop w zakładce **Calls and tracing**. Tabela sortowana po calls/min, p50/p95/p99/max, błędach i in-flight, z nazwą metody i komputerem. Grupowanie per dom, bez sumowania warstw BFF/home/transport. W drill-down `RPC details`, streamy oddzielnie, kody i payload sizes; top 10 rodzin SQL i pool wait. Na telefonie wybór sortowania i karty wierszy zamiast tabeli szerszej niż ekran. |
 | Linki/zasoby | RTT/jitter, backlog/lag, reconnect/resubscribe, CPU/RSS/dysk jako tabele i grupy liczb z jednostką, pokryciem oraz rozkładem. Brak pomiaru ≠ 0. Szczegóły komputera/workerów zachowują filtr i czas. Sparklines nie są częścią obecnego widoku. |

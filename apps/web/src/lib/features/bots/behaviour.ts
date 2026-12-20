@@ -1,3 +1,5 @@
+import { watchWindowFocus } from "#lib/shared/activity.ts";
+import { mascotClock, nextGesture } from "./mascot-clock.ts";
 import { watchTopModal } from "#lib/shared/ui/window-modal.ts";
 import { toStore } from "svelte/store";
 import { motionPreferences } from "#lib/shared/ui/motion-preferences.svelte.ts";
@@ -10,17 +12,20 @@ import {
   cheerForChange,
   createMascotMotion,
   mascotTimings,
+  pointerAttentionMs,
   type EyeOffset,
   type MascotMotion,
   type MascotState,
 } from "@canopy/ui/mascot-expression";
 import { watchAnimatedMascots } from "./animated-mascots.ts";
-import { drawPose, queryParts, restParts, type MascotParts } from "./mascot-parts.ts";
+import { drawPose, queryParts, restParts, type MascotParts, type MascotMatrices } from "./mascot-parts.ts";
 
 export type { MascotState } from "@canopy/ui/mascot-expression";
 
 export interface MascotBehaviour {
   shape: MascotShape;
+  setLayers: (pose: MascotMatrices | undefined) => void;
+  setWave: (wave: { period: number; offset: number } | undefined) => void;
   morph?: MascotMorph | undefined;
   alive?: boolean;
   state?: MascotState;
@@ -43,6 +48,10 @@ interface Character {
   userTarget?: EyeOffset | undefined;
   motion: MascotMotion | undefined;
   phase: number;
+  next: number;
+  last: number;
+  layered?: boolean;
+  wave?: number | undefined;
   pending?: boolean | undefined;
   written: string[];
 }
@@ -52,8 +61,8 @@ const characters = new Map<SVGSVGElement, Character>();
 let observer: IntersectionObserver | undefined;
 let sizes: ResizeObserver | undefined;
 let dispose: (() => void) | undefined;
-let frame = 0;
-let lastFrame = 0;
+const clock = mascotClock(tick);
+let focused = false;
 let topModal: HTMLDialogElement | undefined;
 let geometryDirty = true;
 let reduced = false;
@@ -82,7 +91,7 @@ function awake(c: Character): boolean {
   return canAnimate({
     alive: c.options.alive ?? true,
     reduced: reduced || !enabled,
-    hidden: document.hidden,
+    hidden: document.hidden || !focused,
     visible: onScreen(c),
     size: Math.min(c.rect.width, c.rect.height),
   });
@@ -91,6 +100,14 @@ function awake(c: Character): boolean {
 /** Back to the static drawing that small avatars and reduced motion show. */
 function reset(c: Character): void {
   c.pending = undefined;
+
+  if (c.layered) c.options.setLayers(undefined);
+  c.layered = false;
+
+  if (c.wave) c.options.setWave(undefined);
+  c.wave = undefined;
+  c.last = 0;
+  c.next = 0;
   c.options.morph?.settle();
 
   if (!c.motion) return;
@@ -101,21 +118,26 @@ function reset(c: Character): void {
   if (attentionOwner === c) attentionOwner = undefined;
 }
 
-function schedule(): void {
-  if (frame || reduced || !enabled || document.hidden) return;
+function paused() {
+  return reduced || !enabled || !focused || document.hidden;
+}
 
-  if ([...characters.values()].some((c) => onScreen(c) && c.options.alive !== false))
-    frame = requestAnimationFrame(tick);
+function schedule(): void {
+  if (paused()) return;
+
+  for (const c of characters.values()) {
+    if (!onScreen(c) || c.options.alive === false) continue;
+    clock.wake();
+
+    return;
+  }
 }
 
 function reconcile(): void {
   for (const c of characters.values()) if (!awake(c)) reset(c);
 
-  if (reduced || !enabled || document.hidden) {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    lastFrame = 0;
-  } else schedule();
+  if (paused()) clock.stop();
+  else schedule();
 }
 
 /**
@@ -123,7 +145,7 @@ function reconcile(): void {
  * time; finishing a turn always cheers, so every view of a bot that just finished celebrates together.
  */
 function cheer(c: Character, big: boolean, now = performance.now(), mirrorSelection = false): void {
-  if (!awake(c)) return;
+  if (!awake(c) || c.wave) return;
 
   c.motion ??= createMascotMotion(now, c.phase);
 
@@ -134,7 +156,6 @@ function cheer(c: Character, big: boolean, now = performance.now(), mirrorSelect
   }
 
   c.motion.cheer = { start: now, big };
-  schedule();
 }
 
 /** Measures the visible characters and, for waiting ones, the composer they look at. */
@@ -160,7 +181,25 @@ function measure(): void {
 }
 
 /** One frame of one awake character. Geometry and attention ownership belong to this screen. */
-function animate(c: Character, now: number, dt: number): void {
+function animate(c: Character, now: number): void {
+  if (c.wave) {
+    if (c.options.state === "working") {
+      if (c.wave !== timings.wave) {
+        c.wave = timings.wave;
+        c.options.setWave({ period: c.wave, offset: now % c.wave });
+      }
+
+      c.pending = undefined;
+
+      return;
+    }
+
+    c.wave = undefined;
+    c.options.setWave(undefined);
+  }
+
+  const dt = c.last && !c.next ? now - c.last : 16;
+  c.last = now;
   c.motion ??= createMascotMotion(now, c.phase);
 
   if (c.pending !== undefined) {
@@ -171,10 +210,11 @@ function animate(c: Character, now: number, dt: number): void {
   const x = c.rect.x + c.rect.width / 2;
   const y = c.rect.y + c.rect.height / 2;
 
-  const { pose, gaze, blink } = advanceMascotMotion(
+  const { pose, gaze, blink, gazeSettled } = advanceMascotMotion(
     c.motion,
     {
       state: c.options.state ?? "idle",
+      restBetweenGestures: !c.options.playful,
       shape: c.options.shape,
       pupils: c.options.pupils,
       playful: c.options.playful,
@@ -191,27 +231,54 @@ function animate(c: Character, now: number, dt: number): void {
 
   if (!c.motion.cheer && attentionOwner === c) attentionOwner = undefined;
 
+  if (c.options.state === "working" && c.motion.mix.dots === 1 && !c.motion.mix.velocity && !c.motion.cheer) {
+    c.wave = timings.wave;
+    c.options.setWave({ period: c.wave, offset: now % c.wave });
+    c.next = Infinity;
+  } else
+    c.next =
+      c.options.playful || c.options.morph
+        ? 0
+        : nextGesture(
+            c.motion,
+            c.options.state,
+            now,
+            gazeSettled,
+            c.hovered,
+            pointer.at,
+            pointer.touch ? timings.glance : pointerAttentionMs,
+          );
+
   c.options.morph?.advance(now);
-  drawPose(c.parts, c.written, pose, gaze, blink, c.options.morph?.drawing?.eyeY ?? c.options.shape.eyeY);
+
+  const layers =
+    (c.options.state === "typing" || c.options.state === "waiting") && !c.motion.mix.dots && pose.joy < 0.005;
+
+  if (c.layered && !layers) c.options.setLayers(undefined);
+  c.layered = layers;
+  drawPose(
+    c.parts,
+    c.written,
+    pose,
+    gaze,
+    blink,
+    c.options.morph?.drawing?.eyeY ?? c.options.shape.eyeY,
+    layers ? c.options.setLayers : undefined,
+  );
 }
 
-function tick(now: number): void {
-  frame = 0;
-
-  if (reduced || !enabled || document.hidden) return;
+function tick(now: number, dirty: boolean): number {
+  if (paused()) return Infinity;
 
   if (timingsDirty) {
     timings = readTimings();
     timingsDirty = false;
   }
 
-  const dt = lastFrame ? now - lastFrame : 16;
-  lastFrame = now;
-
   // Read all geometry before writing any transforms; scroll/resize merely invalidate the cache.
   if (geometryDirty) measure();
 
-  let count = 0;
+  let next = Infinity;
 
   for (const c of characters.values()) {
     if (!awake(c)) {
@@ -219,15 +286,20 @@ function tick(now: number): void {
       continue;
     }
 
-    count++;
-    animate(c, now, dt);
+    if (dirty || c.next <= now) animate(c, now);
+    next = Math.min(next, c.next);
   }
 
-  if (count) frame = requestAnimationFrame(tick);
-  else lastFrame = 0;
+  return next;
 }
 
 function connect(): void {
+  const stopFocus = watchWindowFocus((value) => {
+    focused = value;
+    geometryDirty = true;
+    reconcile();
+  });
+
   const stopMotion = toStore(() => (motionPreferences.reduced ? "off" : motionPreferences.speed)).subscribe((speed) => {
     reduced = speed === "off";
     timingsDirty = true;
@@ -240,19 +312,19 @@ function connect(): void {
   };
 
   const move = (event: PointerEvent) => {
-    if (reduced || !enabled || document.hidden || event.pointerType === "touch") return;
+    if (paused() || event.pointerType === "touch") return;
     pointer = { x: event.clientX, y: event.clientY, at: performance.now(), touch: false };
     schedule();
   };
 
   const tap = (event: PointerEvent) => {
-    if (reduced || !enabled || document.hidden) return;
+    if (paused()) return;
     pointer = { x: event.clientX, y: event.clientY, at: performance.now(), touch: event.pointerType === "touch" };
     schedule();
   };
 
   const focus = (event: FocusEvent) => {
-    if (reduced || !enabled || document.hidden || !(event.target instanceof HTMLElement)) return;
+    if (paused() || !(event.target instanceof HTMLElement)) return;
     const rect = event.target.getBoundingClientRect();
     pointer = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, at: performance.now(), touch: true };
     schedule();
@@ -296,6 +368,7 @@ function connect(): void {
     preference();
     stopModal();
     stopMotion();
+    stopFocus();
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerdown", tap);
     window.removeEventListener("focusin", focus);
@@ -304,9 +377,7 @@ function connect(): void {
     document.removeEventListener("visibilitychange", reconcile);
     observer?.disconnect();
     sizes?.disconnect();
-    cancelAnimationFrame(frame);
-    frame = 0;
-    lastFrame = 0;
+    clock.stop();
     attentionOwner = undefined;
     pointer = { x: 0, y: 0, at: -Infinity, touch: false };
   };
@@ -327,6 +398,8 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
     hovered: false,
     // The intersection observer supplies the first rect when the character becomes visible.
     rect: new DOMRectReadOnly(),
+    last: 0,
+    next: 0,
     phase: Math.random() * Math.PI * 2,
     written: [],
   };
@@ -339,10 +412,12 @@ export function mascotBehaviour(node: SVGSVGElement, options: MascotBehaviour) {
     if (event.pointerType === "touch") return;
     c.hovered = true;
     cheer(c, false);
+    schedule();
   };
 
   const leave = () => {
     c.hovered = false;
+    schedule();
   };
 
   node.addEventListener("pointerenter", enter);

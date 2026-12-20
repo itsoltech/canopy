@@ -9,8 +9,17 @@ import { DeviceResponse, OAuthError, TokenResponse, User } from "./schemas.ts";
 import { GitHubHttp } from "./http.ts";
 import { tokenPair, type RunGitHub } from "./access.ts";
 
+function schedulePoll(delay: number, wake: () => Promise<void>) {
+  const timer = setTimeout(() => void wake(), delay);
+  timer.unref();
+
+  return () => clearTimeout(timer);
+}
+
 export class GitHubDeviceFlow {
-  #timer: ReturnType<typeof setInterval> | undefined;
+  #cancelTimer: (() => void) | undefined;
+  #scheduledAt = Infinity;
+  #started = false;
   #running: Promise<void> | undefined;
   #stopped = false;
   #starting = new Map<string, Promise<github.GitHubDeviceAuthResponse>>();
@@ -19,27 +28,47 @@ export class GitHubDeviceFlow {
     readonly http: GitHubHttp,
     readonly owner: string,
     readonly connected: (id: string) => Promise<void>,
+    private readonly schedule = schedulePoll,
   ) {}
 
   start() {
-    if (this.#timer || !this.http.config.configured) return;
+    if (this.#started || !this.http.config.configured) return;
+    this.#started = true;
     this.#stopped = false;
-
-    const poll = () =>
-      void detachDatabaseScope(() =>
-        this.tick().catch((cause: unknown) => {
-          if (!this.#stopped) backgroundFailure("GitHub device authorization poll failed")(cause);
-        }),
-      );
-
-    this.#timer = setInterval(poll, 1000);
-    this.#timer.unref();
-    poll();
+    this.#schedule(this.http.now());
   }
+
+  /** A pending code, its expiry or a crashed poller's lease is the only reason to wake. */
+  #schedule(at: number) {
+    if (!this.#started || at >= this.#scheduledAt) return;
+    this.#cancelTimer?.();
+    this.#scheduledAt = at;
+    this.#cancelTimer = this.schedule(Math.max(0, at - this.http.now()), () => {
+      this.#scheduledAt = Infinity;
+      this.#cancelTimer = undefined;
+
+      return detachDatabaseScope(() => this.#wake());
+    });
+  }
+
+  async #wake() {
+    try {
+      // The in-flight scan may have read its last deadline before this attempt was saved.
+      if (this.#running) await this.#running;
+      await this.tick();
+    } catch (cause) {
+      if (this.#stopped) return;
+      backgroundFailure("GitHub device authorization poll failed")(cause);
+      this.#schedule(this.http.now() + 1_000);
+    }
+  }
+
   async stop() {
     this.#stopped = true;
-    clearInterval(this.#timer);
-    this.#timer = undefined;
+    this.#started = false;
+    this.#scheduledAt = Infinity;
+    this.#cancelTimer?.();
+    this.#cancelTimer = undefined;
     await this.#running;
   }
   tick() {
@@ -103,6 +132,9 @@ export class GitHubDeviceFlow {
       ),
     );
 
+    if (row.state === "pending")
+      this.#schedule(Math.min(Number(new Date(row.next_poll_at)), Number(new Date(row.expires_at))));
+
     return create(github.GitHubDeviceAuthResponseSchema, { configured: true, attempt: attemptView(row) });
   }
   async get(id: string, client: string, cancel = false) {
@@ -120,15 +152,36 @@ export class GitHubDeviceFlow {
     });
   }
   async #tick() {
-    await this.run((s) => s.expireAttempts(this.owner, this.http.now()));
+    const next = await this.run((s) => s.nextAttempt(this.owner));
+
+    if (!next) return;
+
+    const now = this.http.now();
+
+    if (Number(new Date(next)) > now) {
+      this.#schedule(Number(new Date(next)));
+
+      return;
+    }
+
+    await this.run((s) => s.expireAttempts(this.owner, now));
 
     if (!this.http.config.configured) return;
+    const claimed = await this.#claimDue();
+    const pending = await this.run((s) => s.nextAttempt(this.owner));
 
+    if (!pending) return;
+    const at = Number(new Date(pending));
+    // Back off only when an already due row could not be claimed. HTTP may have consumed the gap to the next code.
+    this.#schedule(!claimed && at <= now ? this.http.now() + 1_000 : at);
+  }
+
+  async #claimDue() {
     // Bounded work per wake-up; leases also fence a second gateway process.
     for (let count = 0; count < 2 && !this.#stopped; count++) {
       const row = await this.run((s) => s.claimAttempt(this.owner, this.http.now()));
 
-      if (!row) return;
+      if (!row) return count > 0;
 
       try {
         await this.#poll(row);
@@ -136,6 +189,8 @@ export class GitHubDeviceFlow {
         await this.run((s) => s.finish(row, "failed"));
       }
     }
+
+    return true;
   }
   async #poll(row: AttemptRow) {
     const code = await this.run((s) => Effect.sync(() => s.deviceCode(row)));

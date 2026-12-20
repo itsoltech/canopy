@@ -2,8 +2,7 @@ import { readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { SkillFile } from "@canopy/contracts";
 import { Schema } from "effect";
-import { instructionDirectory } from "./files.ts";
-import { readSkillTree } from "./skill-files.ts";
+import { inspectSkillDirectory, readSkillTree } from "./skill-files.ts";
 
 const Manifest = Schema.Struct({ version: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
@@ -28,19 +27,19 @@ export function codexPluginVersion(files: readonly SkillFile[]): string {
 }
 
 /** Codex selects an active sibling itself; an unreviewed entry must never outrank our approved slot. */
-export function assertCodexPluginSlot(path: string): void {
+export function assertCodexPluginSlot(path: string, verified?: readonly SkillFile[]) {
   const parent = dirname(path);
-  instructionDirectory(parent, false);
-  readSkillTree(path);
-  let entries: string[];
+  inspectSkillDirectory(path);
+  let entries: string[] = [];
 
   try {
     entries = readdirSync(parent);
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
-    throw error;
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
   }
 
   if (entries.some((entry) => entry !== basename(path)))
     throw new Error("The Codex plugin cache contains another entry. Move the extra entry before syncing this plugin.");
+
+  return readSkillTree(path, verified);
 }

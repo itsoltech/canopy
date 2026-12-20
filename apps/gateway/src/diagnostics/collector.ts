@@ -4,8 +4,6 @@ import {
   mergeCoverage,
   addCount,
   METRIC_DEFINITIONS,
-  metricOf,
-  rpcOf,
   type Histogram,
   DiagnosticsTrace,
 } from "@canopy/domain/diagnostics";
@@ -13,6 +11,7 @@ import { BucketBudget, Buckets } from "./buckets.ts";
 import { MAX_METHODS, type RegisteredMethod } from "./registry.ts";
 import { updateWindows, resetWindows } from "./windows.ts";
 import { DatabaseMeasurements } from "./database-measurements.ts";
+import { rollupMeasures } from "./database-block.ts";
 
 export type DiagnosticsClock = { monotonic(): number; utc(): number };
 
@@ -118,13 +117,13 @@ export class RpcCollector {
           if (direction === "request") {
             value.requestMessages = addCount(value.requestMessages);
 
-            if (bytes !== undefined) value.requestBytes.record(bytes);
+            if (bytes !== undefined) value.distribution("requestBytes")?.record(bytes);
           } else {
             value.responseMessages = addCount(value.responseMessages);
 
-            if (bytes !== undefined) value.responseBytes.record(bytes);
+            if (bytes !== undefined) value.distribution("responseBytes")?.record(bytes);
 
-            if (first && method.stream) value.firstMessage.record(elapsed);
+            if (first && method.stream) value.distribution("firstMessage")?.record(elapsed);
           }
         });
 
@@ -235,6 +234,8 @@ export class RpcCollector {
     this.#lastUtc = utc;
     this.historyMinutes.expire(Math.floor(utc / 60_000) * 60_000 - 3_540_000);
     this.minutes.expire(Math.floor(utc / 60_000) * 60_000 - 3_600_000);
+    this.short.compactBefore(utc);
+    this.minutes.compactBefore(utc);
     updateWindows(this);
     const dropped = this.budget.dropped;
 
@@ -251,6 +252,7 @@ export class RpcCollector {
 
   #restoreHistory(ring: Buckets, process: ui.DiagnosticsProcess, at: number) {
     // Restore may shed older detail, but must leave room for new RPCs and minute writes.
+    ring.compactBefore(at);
     const limit = Math.floor(this.budget.limit * 0.5);
 
     while (
@@ -312,7 +314,7 @@ export class RpcCollector {
       coverage: mergeCoverage(slot?.coverage ?? []),
       checkpoints,
       series: [...(slot?.series ?? [])].map(([id, value]) => value.snapshot(id)),
-      measures: [...(slot?.measures ?? [])].map(([key, value]) => value.snapshot(metricOf(key), rpcOf(key))),
+      measures: rollupMeasures(slot),
       droppedSamples: BigInt(losses.count),
       limitReasons: losses.reasons,
     });

@@ -3,10 +3,11 @@ import { tempDir } from "@canopy/testing";
 import { NodeHttpExecutor } from "builder-util/out/nodeHttpExecutor.js";
 import { CancellationError, CancellationToken, CURRENT_APP_INSTALLER_FILE_NAME } from "builder-util-runtime";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { StagedNsisUpdater } from "../src/staged-nsis-updater.ts";
+import { pruneUpdateCache } from "../src/update-retention.ts";
 
 function blockMap(bytes: string) {
   return gzipSync(
@@ -44,8 +45,11 @@ function fixtureUpdater(directory: string, url: string) {
 }
 
 test("NSIS applies consecutive staged deltas and keeps the previous installer after cancellation", async () => {
-  const cache = tempDir("canopy-nsis-");
-  const interrupted = tempDir("canopy-nsis-interrupted-");
+  const cacheBase = realpathSync(tempDir("canopy-nsis-"));
+  const cache = join(cacheBase, "canopy-updater");
+  mkdirSync(cache);
+  const snapshot = realpathSync(tempDir("canopy-nsis-interrupted-"));
+  const interrupted = join(snapshot, "canopy-updater");
   let snapshotTaken = false;
   const releases = ["AB", "BAC", "BCD", "ABE"];
   let target = 1;
@@ -57,7 +61,7 @@ test("NSIS applies consecutive staged deltas and keeps the previous installer af
     fetch(request) {
       const path = new URL(request.url).pathname;
       const version = `1.0.${target}`;
-      const url = `Canopy-${version}.exe`;
+      const url = `Canopy-${version}-windows-x64.exe`;
       const bytes = releases[target]!;
 
       if (path === "/latest.yml") {
@@ -66,7 +70,7 @@ test("NSIS applies consecutive staged deltas and keeps the previous installer af
         return Response.json({ version, path: url, sha512, files: [{ url, size: bytes.length, sha512 }] });
       }
 
-      if (path === "/Canopy-1.0.0.exe.blockmap") return new Response(blockMap(releases[0]!));
+      if (path === "/Canopy-1.0.0-windows-x64.exe.blockmap") return new Response(blockMap(releases[0]!));
 
       if (path === "/" + url + ".blockmap") return new Response(blockMap(bytes));
 
@@ -117,11 +121,18 @@ test("NSIS applies consecutive staged deltas and keeps the previous installer af
     expect(readFileSync(third!, "utf8")).toBe("ABE");
     expect(existsSync(second!)).toBe(false);
 
+    await pruneUpdateCache({ cacheBase: snapshot, userData: snapshot, platform: "win32", version: "1.0.0" });
+    expect(readFileSync(join(interrupted, "pending", "Canopy-1.0.1-windows-x64.exe"), "utf8")).toBe("BAC");
     const relaunched = fixtureUpdater(interrupted, server.url.href);
     await relaunched.checkForUpdates();
     const [recovered] = await relaunched.downloadUpdate();
     expect(readFileSync(recovered!, "utf8")).toBe("ABE");
     expect(ranges).toHaveLength(5);
+
+    await pruneUpdateCache({ cacheBase, userData: cacheBase, platform: "win32", version: "1.0.3" });
+    // A launch in a separate profile must leave this process's verified installer usable.
+    expect(readFileSync(third!, "utf8")).toBe("ABE");
+    expect(existsSync(join(dirname(third!), "update-info.json"))).toBe(true);
     expect(readFileSync(join(cache, CURRENT_APP_INSTALLER_FILE_NAME), "utf8")).toBe("AB");
   } finally {
     await server.stop(true);

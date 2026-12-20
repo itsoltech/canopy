@@ -1,5 +1,9 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza zmiany obserwowanych PR-ów](#polling-bez-webhooków)
+jednym odczytem wersji między terminami odświeżeń. [Logowanie kodem](#device-flow)
+planuje kolejne sprawdzenie według terminów oczekujących prób.
+
 Status (2026-12-17, kod źródłowy). Gateway odświeża powiązania wątków z PR-ami
 partiami i pomija usunięte wątki. W SQLite przy sprawdzaniu limitu cache odczytuje
 rozmiar zapisanego JSON bez konwersji kolumny tekstowej. Limity i retencja pozostają bez zmian.
@@ -286,6 +290,9 @@ bez próby innym kontem ani ponowienia zapisu.
 
 Próba należy do właściciela, domu i uwierzytelnionego klienta; ma TTL z odpowiedzi GitHub,
 jednego pollera i atomowe zakończenie. Restart gatewaya wznawia tylko niewygasłą próbę.
+Po starcie gateway odczytuje najbliższy termin odpytania, wygaśnięcia kodu lub
+dzierżawy. Nowa próba może przyspieszyć pobudkę. Po obsłużeniu ostatniej próby
+gateway przestaje cyklicznie sprawdzać tabelę logowań.
 Nie ma callbacku, listenera logowania, przekierowania przez statyczną stronę ani nowego deep linku.
 Istniejące `connectors/sign-in.ts` i `oauth.ts` pozostają adapterami MCP PKCE.
 Adapter device flow działa
@@ -402,8 +409,11 @@ Ręczne link/unlink, Summary i pełne stronicowane szczegóły korzystają ze ws
 klienta REST/GraphQL, dzierżaw SQL i budżetu. Summary zawiera najwyżej pierwsze
 100 elementów każdego źródła; `partial` wskazuje niepełny wynik, a szczegóły mają
 własną paginację. Watch/polling aktualizuje widoczne PR bez pobierania całej historii.
-PostgreSQL weryfikuje każdy odczyt, a LRU RAM do 32 MiB ogranicza ponowne parsowanie
-tej samej generacji JSON. Trwały cache ma retencję i kwoty z §4.
+Gateway potwierdza w bazie dostęp przy każdym odczycie, a LRU w RAM do 32 MiB
+ogranicza ponowne parsowanie tej samej generacji JSON. Zapis czasu ostatniego
+odczytu w trwałym cache ma rozdzielczość minuty. Odpowiedź HTTP 304 odnawia
+metadane tylko dla tej samej dzierżawy, generacji i rewizji dostępu. Treść
+pozostaje bez zmian. Retencję i limity opisuje §4.
 Autodetekcja wyróżnia PR bieżącej gałęzi przed historią; w każdej grupie obowiązuje
 data utworzenia PR, nie data linku. Web/desktop i mobile pokazują Auto/Manual
 oraz Current branch/History. Unlink zachowuje trwały tombstone.
@@ -590,7 +600,10 @@ jest wyjaśniany dopiero w pickerze, wraz z właściwą akcją.
 ### Lista pull requestów projektów
 
 Gateway odczytuje repozytoria GitHub zapisane jako origin aktywnych
-workspace’ów właściciela. Workspace z odłączonym workerem nadal uczestniczy w
+workspace’ów właściciela. Gdy kilka projektów używa tego samego katalogu
+na tym samym workerze, przy okresowej aktualizacji origin wystarcza jedno
+polecenie `readWorkspaceOrigin` dla tego katalogu. Gateway zapisuje wykrytą
+zmianę osobno w każdym workspace. Workspace z odłączonym workerem nadal uczestniczy w
 liście. Archiwizacja projektu, workspace’u lub workera oraz cofnięcie workera
 wyłączają ten workspace. Kilka workspace’ów tego samego repozytorium
 współdzieli odczyt. GitHub App korzysta z uprawnień instalacji, a PAT wymaga
@@ -754,6 +767,13 @@ Warunkowy odczyt metadanych wykrywa również zmianę stanu scalenia przy tym sa
 Gdy GitHub potwierdzi konflikt z gałęzią bazową, gateway powiadamia agenta niezależnie od liczby checków.
 Jawny watch wtedy się kończy. Automatyczne powiadomienia śledzą PR po rozwiązaniu konfliktu.
 Wiele kart/urządzeń i watchy agenta współdzieli najszybszy potrzebny harmonogram.
+
+Co 5 s gateway sprawdza zamknięcie wątku, odpięcie PR-a i termin obserwacji.
+Między odczytami GitHuba i zaplanowanymi ocenami CI porównuje zbiorczo wersje
+podsumowań, kont i przypisań repozytoriów dla właściciela. Zmiana w bazie,
+brak wpisu lub utrata aktualności katalogu wymagają ponownego sprawdzenia
+dostępu. Zgodność wersji pozwala jedynie pominąć pracę. Wysyłka zaległych
+powiadomień i potwierdzanie końcowych wyników CI mają własne terminy.
 
 | Widoczność | Harmonogram startowy | Zakres |
 | --- | --- | --- |

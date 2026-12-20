@@ -169,13 +169,27 @@ export class GitHubPullRequests {
   }
   /** Watch authorization must not turn an expired cached header into an unconditional GraphQL poll. */
   async cached(name: string, number: number) {
+    return (await this.cachedSummary(name, number))?.snapshot;
+  }
+  async cachedSummary(name: string, number: number) {
     const { mapping, row } = await this.repositories.selected(name);
     using fence = this.client.memory.capture(this.accounts.owner, row.id, { repositoryId: mapping.repository_id });
     const saved = await this.client.cached(row, `summary:${mapping.repository_id}:${number}`);
 
     fence.check();
 
-    return saved?.payload ? fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(saved.payload)) : undefined;
+    if (!saved?.payload) return;
+
+    return {
+      snapshot: fromJsonString(github.PullRequestSnapshotSchema, JSON.stringify(saved.payload)),
+      version: {
+        account: row.id,
+        access: row.revision,
+        mapping: mapping.revision,
+        generation: saved.generation,
+        verifiedAt: Number(saved.verified_at && new Date(saved.verified_at)),
+      },
+    };
   }
   async load(
     name: string,

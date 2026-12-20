@@ -33,6 +33,12 @@ export class AutomaticPrChecks {
     for (const id of this.#reads.keys()) if (!ids.has(id)) this.forget(id);
   }
 
+  quiet(watchId: string, revision: string, now: number) {
+    const previous = this.#reads.get(watchId);
+
+    return previous?.revision === revision && now < previous.nextRead;
+  }
+
   async observe(
     prs: GitHubPullRequests,
     watch: PrCheckWatchRow,
@@ -46,7 +52,7 @@ export class AutomaticPrChecks {
     const watchId = watch.id;
 
     if (snapshot.mergeability === "conflicting" && state !== "merged") {
-      this.forget(watchId);
+      this.#reads.set(watchId, { revision, nextRead: Infinity });
 
       return {
         progress: { ...progress, conflicting: true },
@@ -60,7 +66,7 @@ export class AutomaticPrChecks {
     const next = snapshot.mergeability === "mergeable" ? { ...progress, conflicting: false } : progress;
     const previous = this.#reads.get(watchId);
 
-    if (previous?.revision === revision && now < previous.nextRead && state !== "merged") return { progress: next };
+    if (this.quiet(watchId, revision, now) && state !== "merged") return { progress: next };
 
     const confirm = state === "merged" || (!!previous?.candidate && now >= previous.candidate.since + CONFIRM_AFTER_MS);
     const page = await readWatchCheckPages(prs, watch.pull_request_id, snapshot, confirm);

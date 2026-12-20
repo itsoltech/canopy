@@ -1,6 +1,6 @@
 import { AgentTool } from "@canopy/contracts";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { DEFAULT_INHERITED_ENV_VARS, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { DEFAULT_INHERITED_ENV_VARS, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
   CallToolResultSchema,
   ListToolsResultSchema,
@@ -15,6 +15,7 @@ import type { InputChannel } from "./elevated-input.ts";
 import { nativeBrowserCall } from "./browser-policy.ts";
 import { configureBrowser, type BrowserLaunch } from "../agent-tools/browser-launch.ts";
 import { automationCatalog } from "./policy.ts";
+import { StdioProcess } from "./stdio-process.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 
 export interface LocalAutomationServer {
@@ -22,6 +23,7 @@ export interface LocalAutomationServer {
   command: string;
   args: readonly string[];
   readonly scope?: AutomationScope;
+  readonly idleTimeoutMs?: number;
   readonly browserLaunch?: BrowserLaunch;
   readonly openInput?: ((hwnd: string) => InputChannel) | undefined;
   /** Bind native session state access to the same environment that the child actually receives. */
@@ -46,25 +48,26 @@ export interface LocalAutomationServer {
   };
 }
 
-/** The SDK also closes on framing failures; join that shutdown rather than racing a second close. */
-class AutomationTransport extends StdioClientTransport {
-  private closing: Promise<void> | undefined;
+const DISCOVERY_IDLE_MS = 5_000;
+const CALL_IDLE_MS = 30_000;
 
-  override close(): Promise<void> {
-    this.closing ??= super.close();
-
-    return this.closing;
-  }
+function expiredGrant(): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "The automation authorization ended. Check the current turn." }],
+  };
 }
 
-/** One lazily started, isolated stdio process for one approved local executable. */
+/** The endpoint owns its private catalog and native session independently of the stdio child. */
 export class AutomationStdio {
-  private readonly client = new Client({ name: "Canopy", version: "1" });
-  private readonly transport: AutomationTransport;
   private readonly stopped = new AbortController();
-  private readonly exited = Promise.withResolvers<void>();
-  private childStarted = false;
-  private connected: Promise<void> | undefined;
+  private readonly params: StdioServerParameters;
+  private readonly idleMs?: { discovery: number; call: number };
+  private child: StdioProcess | undefined;
+  private retiring: Promise<void> | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private users = 0;
+  private initialized = false;
   private catalog: Promise<{ tools: Tool[] }> | undefined;
   private closing: Promise<void> | undefined;
   private readonly scope: AutomationScope | undefined;
@@ -81,6 +84,13 @@ export class AutomationStdio {
     private readonly installTimeoutMs?: number,
   ) {
     this.scope = server.scope;
+
+    // Browser and Desktop forward calls to a separate native session. Device owns its own lifecycle.
+    if (server.scope?.tool === AgentTool.BROWSER || server.scope?.tool === AgentTool.DESKTOP)
+      this.idleMs = {
+        discovery: server.idleTimeoutMs ?? DISCOVERY_IDLE_MS,
+        call: server.idleTimeoutMs ?? CALL_IDLE_MS,
+      };
     // The SDK merges its default environment even with an explicit env. Mask omitted values.
     const isolatedEnv = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, ""]));
 
@@ -117,6 +127,7 @@ export class AutomationStdio {
           command: server.command,
           name: server.name,
           scope: server.scope,
+          ...(server.idleTimeoutMs !== undefined && { idleTimeoutMs: server.idleTimeoutMs }),
           args: server.args.filter((arg) => arg !== "--headed"),
           ...(this.prepare && { prepare: this.prepare }),
         },
@@ -125,39 +136,58 @@ export class AutomationStdio {
     }
 
     this.childEnv = isolatedEnv;
-    this.transport = new AutomationTransport({
+    this.params = {
       command: server.command,
       args: [...server.args],
       env: isolatedEnv,
       stderr: "ignore",
       maxBufferSize: MAX_BYTES,
-    });
-    this.transport.onclose = () => this.exited.resolve();
+    };
   }
 
   async initialize(signal: AbortSignal): Promise<void> {
     this.stopped.signal.throwIfAborted();
-    this.connected ??= this.connect();
-    await abortable(this.connected, signal);
     signal.throwIfAborted();
+
+    if (this.initialized) return;
+
+    await this.withClient(signal, "discovery", async () => {});
   }
 
-  private async connect(): Promise<void> {
-    const deadline = requestDeadline([this.stopped.signal], STDIO_TIMEOUT_MS);
+  private async withClient<T>(
+    signal: AbortSignal,
+    usage: "call" | "discovery",
+    run: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    // A caller can arrive while the previous child's stdin is draining. Never overlap children.
+    if (this.retiring) await abortable(this.retiring, signal);
+    this.stopped.signal.throwIfAborted();
+    signal.throwIfAborted();
 
-    // The child starts now, possibly after the Mac locked: give it the launch mode of this moment.
-    if (this.browserLaunch) configureBrowser(this.childEnv, this.browserLaunch);
+    if (!this.child) {
+      // The Mac may have locked since the previous process started.
+      if (this.browserLaunch) configureBrowser(this.childEnv, this.browserLaunch);
+      this.child = new StdioProcess(this.params, this.stopped.signal);
+    }
+
+    const child = this.child;
+    clearTimeout(this.idleTimer);
+    this.users++;
 
     try {
-      const connecting = this.client.connect(this.transport, { signal: deadline.signal, timeout: STDIO_TIMEOUT_MS });
-      this.childStarted = this.transport.pid !== null;
-      await abortable(connecting, deadline.signal);
-      deadline.signal.throwIfAborted();
-    } catch {
-      await this.close();
-      throw new Error("Local automation initialization failed");
+      await abortable(child.ready, signal);
+      signal.throwIfAborted();
+      this.stopped.signal.throwIfAborted();
+      this.initialized = true;
+
+      return await run(child.client);
     } finally {
-      deadline.dispose();
+      this.users--;
+
+      if (!this.users && this.child === child && this.idleMs) {
+        this.idleTimer = setTimeout(() => this.retire(), this.idleMs[usage]);
+        this.idleTimer.unref();
+      }
     }
   }
 
@@ -173,13 +203,20 @@ export class AutomationStdio {
   }
 
   private async listUpstream(signal: AbortSignal): Promise<{ tools: Tool[] }> {
-    await this.initialize(signal);
-    this.catalog ??= this.loadTools();
+    this.stopped.signal.throwIfAborted();
+    signal.throwIfAborted();
+    // Discovery is shared by all requests, even if the first HTTP client disconnects.
+    this.catalog ??= this.withClient(this.stopped.signal, "discovery", (client) => this.loadTools(client)).catch(
+      (error: Error) => {
+        this.catalog = undefined;
+        throw error;
+      },
+    );
 
     return abortable(this.catalog, signal);
   }
 
-  private async loadTools(): Promise<{ tools: Tool[] }> {
+  private async loadTools(client: Client): Promise<{ tools: Tool[] }> {
     const deadline = requestDeadline([this.stopped.signal], STDIO_TIMEOUT_MS);
     const tools: Tool[] = [];
     let cursor: string | undefined;
@@ -191,7 +228,7 @@ export class AutomationStdio {
 
         if (cursor) request.params = { cursor };
 
-        const result = await this.client.request(request, ListToolsResultSchema, {
+        const result = await client.request(request, ListToolsResultSchema, {
           signal: deadline.signal,
           timeout: STDIO_TIMEOUT_MS,
         });
@@ -230,6 +267,7 @@ export class AutomationStdio {
     requestSignal.throwIfAborted();
     const mode = this.headless ? desktopDispatch(params) : "default";
     const upstream = mode === "default" ? this : (this.headless ?? this);
+    const live = context?.desktopLive ?? context?.browserLive;
 
     if (this.managed)
       return abortable(
@@ -238,7 +276,7 @@ export class AutomationStdio {
           requestSignal,
           async (nextParams, nextSignal, active) => {
             const dispatch = AbortSignal.any([requestSignal, nextSignal]);
-            const result = await upstream.callUpstream(nextParams, dispatch, active);
+            const result = await upstream.callUpstream(nextParams, dispatch, active, live);
 
             // Only the original authorized ref action can use the foreground. Never replay a
             // batch, cursor observation or a native step inside desktop_background.
@@ -265,63 +303,81 @@ export class AutomationStdio {
         requestSignal,
       );
 
-    return this.callUpstream(params, requestSignal);
+    return this.callUpstream(params, requestSignal, undefined, live);
   }
 
   private async callUpstream(
     params: AutomationCall,
     signal: AbortSignal,
     active?: () => boolean,
+    live?: () => boolean,
   ): Promise<CallToolResult | undefined> {
     const catalog = await this.listUpstream(signal);
 
     const tool = catalog.tools.find((item) => item.name === params.name);
 
     if (!tool) return undefined;
-    signal.throwIfAborted();
-    await this.prepare?.(params.name, signal);
-    signal.throwIfAborted();
 
-    // Lazy startup and native session preparation may outlast a background approval.
-    if (active && !active()) return undefined;
-    const defaultTimeout = this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS;
-    const installTimeout = params.name === "install" || params.name === "reinstall" ? this.installTimeoutMs : undefined;
+    return this.withClient(signal, "call", async (client) => {
+      // The private HTTP connection can outlive the turn or WorkerLink during a cold start.
+      if (this.prepare) {
+        if (live && !live()) return expiredGrant();
+        await this.prepare(params.name, signal);
+        signal.throwIfAborted();
+      }
 
-    const headed = Boolean(this.browserLaunch && this.browserLaunch.mode !== "headless");
-    const native = this.scope?.tool === AgentTool.BROWSER ? nativeBrowserCall(params, headed) : params;
+      // Check the grant before the per-operation guard, which can reserve browser input.
+      if (live && !live()) return expiredGrant();
 
-    const result = await this.client.request({ method: "tools/call", params: native }, CallToolResultSchema, {
-      signal,
-      timeout: installTimeout ?? defaultTimeout,
+      if (active && !active()) return undefined;
+      const defaultTimeout = this.scope?.tool === AgentTool.DEVICE ? 90_000 : STDIO_TIMEOUT_MS;
+
+      const installTimeout =
+        params.name === "install" || params.name === "reinstall" ? this.installTimeoutMs : undefined;
+
+      const headed = Boolean(this.browserLaunch && this.browserLaunch.mode !== "headless");
+      const native = this.scope?.tool === AgentTool.BROWSER ? nativeBrowserCall(params, headed) : params;
+
+      const result = await client.request({ method: "tools/call", params: native }, CallToolResultSchema, {
+        signal,
+        timeout: installTimeout ?? defaultTimeout,
+      });
+
+      if (params.name === "agent_browser_close" && !result.isError) this.browserLaunch?.release();
+
+      return result;
     });
+  }
 
-    if (params.name === "agent_browser_close" && !result.isError) this.browserLaunch?.release();
+  /** Release only unused forwarding processes. A live call always owns its transport until it settles. */
+  releaseIdle(): void {
+    this.headless?.releaseIdle();
 
-    return result;
+    if (this.users || !this.idleMs) return;
+    this.retire();
+  }
+
+  private retire(): void {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+
+    if (!this.child) return;
+    this.retiring = this.child.close();
+    this.child = undefined;
+    // Close and subsequent calls join this shutdown. Keep a failed exit observable to both.
+    void this.retiring.then(
+      () => {
+        this.retiring = undefined;
+      },
+      () => {},
+    );
   }
 
   close(): Promise<void> {
     this.stopped.abort();
-    this.closing ??= this.shutdown();
+    this.retire();
+    this.closing ??= Promise.all([this.retiring, this.headless?.close()]).then(() => {});
 
     return this.closing;
-  }
-
-  private async shutdown(): Promise<void> {
-    try {
-      await Promise.all([this.client.close(), this.headless?.close()]);
-    } finally {
-      await this.transport.close();
-
-      if (this.childStarted) {
-        const deadline = requestDeadline([], 1_000);
-
-        try {
-          await abortable(this.exited.promise, deadline.signal);
-        } finally {
-          deadline.dispose();
-        }
-      }
-    }
   }
 }

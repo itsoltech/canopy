@@ -50,13 +50,16 @@ export class SkillLedger {
         "The skill ownership manifest is unreadable. Restore it before syncing; local skills were preserved.";
     }
   }
-  commit(id: string, entry: ManagedSkill | undefined): void {
-    if (JSON.stringify(this.entries.get(id)) === JSON.stringify(entry)) return;
+  /** Return whether the ownership manifest was written. */
+  commit(id: string, entry: ManagedSkill | undefined): boolean {
+    if (JSON.stringify(this.entries.get(id)) === JSON.stringify(entry)) return false;
     const next = new Map(this.entries);
 
     if (entry) next.set(id, entry);
     else next.delete(id);
     this.save(next);
+
+    return true;
   }
 
   /** Transfer an exact owned bundle after the harness moved its cache; publish both keys atomically. */

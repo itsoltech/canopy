@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
+  AgentTool,
   AgentToolResultSchema,
   InteractionKind,
   InteractionResponseSchema,
@@ -18,8 +20,8 @@ import {
   type ThreadEvent,
 } from "@canopy/contracts";
 import { PROCESS_LIMITS, processGovernor } from "@canopy/process-governor";
-import { tempDirs } from "@canopy/testing";
-import { Effect, Fiber, Layer } from "effect";
+import { tempDirs, waitForProcessStopped } from "@canopy/testing";
+import { Effect, Fiber, Layer, Schema } from "effect";
 import { Journal, JournalError } from "../../journal/index.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexThreads, type CodexThreadsOptions } from "./threads.ts";
@@ -29,7 +31,9 @@ const temp = tempDirs();
 function fixture(
   events: ThreadEvent[],
   logs: string[],
-  options: Partial<Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool" | "allowProviderTurn">> = {},
+  options: Partial<
+    Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool" | "allowProviderTurn" | "localMcpServers">
+  > = {},
 ) {
   const root = temp("canopy-codex-turn-boundaries-");
   const profile = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]!.resolved!;
@@ -63,6 +67,41 @@ function finished(events: ThreadEvent[], turnId: string) {
     while (!events.some((e) => e.turnId === turnId && e.body.case === "turnFinished")) yield* Effect.sleep("5 millis");
   }).pipe(Effect.timeout("5 seconds"));
 }
+
+test("Codex drops the Desktop discovery process when the turn ends while the thread stays loaded", async () => {
+  const events: ThreadEvent[] = [];
+  const thread = spec();
+  thread.localMcpTools = [AgentTool.DESKTOP];
+  const path = join(temp("canopy-codex-desktop-"), "events.jsonl");
+
+  const layer = fixture(events, [], {
+    localMcpServers: () => [
+      {
+        name: "agent_desktop",
+        command: process.execPath,
+        args: [join(import.meta.dir, "../../agent-tools-mcp/fixtures/server.ts"), path, "--session", thread.threadId],
+        scope: { tool: AgentTool.DESKTOP, session: thread.threadId },
+        idleTimeoutMs: 60_000,
+      },
+    ],
+  });
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+
+      const started = Schema.decodeUnknownSync(Schema.Struct({ event: Schema.Literal("started"), pid: Schema.Number }))(
+        JSON.parse(readFileSync(path, "utf8")),
+      );
+
+      const turnId = Bun.randomUUIDv7();
+      yield* threads.startTurn(thread, turnId, create(UserInputSchema, { text: "Continue" }));
+      yield* finished(events, turnId);
+      yield* Effect.promise(() => waitForProcessStopped(started.pid));
+    }).pipe(Effect.provide(layer), Effect.scoped),
+  );
+}, 10_000);
 
 test("Codex's native blocking request sends its full question to the interaction broker and receives the answer", async () => {
   const events: ThreadEvent[] = [];

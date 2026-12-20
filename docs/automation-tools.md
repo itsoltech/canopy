@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-20, kod źródłowy). Worker [zamyka bezczynne procesy MCP](#wspólny-bridge-mcp-na-workerze)
+narzędzi Browser i Desktop, zachowując sesję wątku i jej katalog narzędzi.
+Przy wznowieniu sprawdza ważność zgody na akcję przed wysłaniem jej do narzędzia.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W prywatnym czacie instrukcje bota rozróżniają
 [pracę w aplikacji właściciela i osobną sesję przeglądarki](#zlecenie-bota-na-wskazanym-komputerze).
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -71,8 +76,10 @@ desktopowej żąda do 20 klatek/s. Po potwierdzeniu obrazu przez odbiorcę worke
 uwzględnia czas obróbki poprzedniej klatki przy planowaniu pobrania następnej.
 Tempo wyświetlania zależy od zmian na stronie, czasu przetwarzania obrazu i opóźnienia łącza.
 
-Na Windows worker uruchamia Agent Desktop
-bezpośrednio z pliku EXE dla swojej architektury, dołączonego do zarządzanego pakietu npm.
+Na Windows worker uruchamia Agent Desktop bezpośrednio z pliku EXE dla swojej
+architektury, jeśli pakiet npm go zawiera. Dotyczy to instalacji zarządzanej
+przez workera oraz instalacji wykrytej przez `agent-desktop.cmd` w `PATH`.
+W obu przypadkach worker pomija dodatkowy proces Node.
 Sprawdzenie wersji może trwać do 10 sekund. Worker sprawdza dostęp do pulpitu
 w nazwanej sesji kontrolnej. Przy operacji wątku sprawdza jego własną sesję.
 Dzięki temu błąd dostępu do plików domyślnej sesji CLI nie ukrywa narzędzi
@@ -779,11 +786,36 @@ sterowanie nie jest dostępne.
 Worker udostępnia narzędzia automatyzacji wątkom Claude, Codexa, Groka i Antigravity.
 
 1. Gateway przekazuje do `ThreadSpec` wyłącznie nazwy gotowych narzędzi.
-2. Worker rozwiązuje przypiętą binarkę i uruchamia jej serwer MCP przez stdio.
-3. Worker wystawia prywatny endpoint Streamable HTTP na loopbackie, z losowym
-   bearerem osobno dla każdego serwera.
-4. Harness dostaje endpoint i wywołuje go w swojej sesji. Bridge każdorazowo
-   kieruje autoryzację do gatewaya, a dopiero potem przekazuje call przez stdio.
+2. Worker rozwiązuje przypiętą binarkę i przekazuje harnessowi prywatny endpoint
+   Streamable HTTP na loopbackie z losowym bearerem osobno dla każdego serwera.
+3. Przy pierwszej inicjalizacji lub pobraniu katalogu przez harness worker
+   uruchamia serwer MCP narzędzia przez stdio.
+4. Przy każdym wywołaniu narzędzia bridge kieruje autoryzację do gatewaya,
+   a dopiero potem przekazuje wywołanie przez stdio.
+
+Browser i Desktop używają procesów stdio tylko do komunikacji z narzędziami.
+Po samej inicjalizacji lub pobraniu katalogu worker zamyka taki proces po 5 s
+bezczynności. Po wywołaniu narzędzia czeka 30 s, aby kolejne akcje mogły
+korzystać z tego samego procesu. W Codexie worker od razu zwalnia bezczynne
+procesy po zakończeniu ostatniej aktywnej tury, zamknięciu bezczynnej sesji
+lub zakończeniu pracy app-servera.
+Worker nie przerywa operacji w toku. Te zasady obejmują też osobny proces
+Desktop do akcji w tle na macOS.
+
+Prywatny endpoint i pobrany katalog pozostają dostępne do zamknięcia bridge’a.
+Ponowny odczyt katalogu nie uruchamia procesu. Gdy zatwierdzona akcja wymaga
+stdio, worker czeka na zakończenie poprzedniego procesu i uruchamia nowy dla
+tej samej sesji wątku. Równoległe wywołania tego samego trybu współdzielą
+ten start. Zamknięcie samego procesu MCP nie zamyka kart przeglądarki,
+nie kończy sesji Desktop i nie zmienia rezerwacji Device.
+
+Przy akcjach Browser i wywołaniach Desktop z włączonym **Allow physical input**
+worker sprawdza, czy nadal trwa ta sama tura i działa to samo połączenie z gatewayem.
+Sprawdza to po uruchomieniu procesu, przed przygotowaniem sesji natywnej
+i ponownie tuż przed wysłaniem akcji przez stdio. Gdy zgoda wygasła, worker
+zwraca błąd bez wysłania akcji, nawet jeśli połączenie HTTP z harnessu nadal działa.
+Operacje `desktop_background` zachowują własną kontrolę zgody dla wybranej
+aplikacji i stanu blokady.
 
 Sesja MCP jest wyprowadzana z `threadId` i pozostaje prywatna dla tego wątku.
 Wszystkie trzy descriptory niosą ten sam workerowy zakres `scope` (narzędzie

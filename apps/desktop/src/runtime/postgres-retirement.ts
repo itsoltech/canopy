@@ -1,14 +1,15 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, renameSync } from "node:fs";
+import { lstatSync, readdirSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { postgresDataPath, sqliteDatabasePath } from "./database-profile.ts";
-import { MigrationJournalFile } from "./migration-state.ts";
 import { serializePostgresImport } from "./postgres-import-lock.ts";
 
+const DAY = 24 * 60 * 60 * 1000;
+
 /** A published import fences the cluster, so it only remains as a manual recovery copy. */
-export const POSTGRES_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+export const POSTGRES_RETENTION_MS = 14 * DAY;
 
 const RETIRED = "postgres.retired-";
 const retiredName = /^postgres\.retired-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -39,10 +40,18 @@ export async function retireImportedPostgres(directory: string, options: Retirem
     const now = options.now ?? Date.now();
 
     // Checking first avoids creating the import lock in profiles that never had a cluster.
-    if (!expired(directory, now)) return;
+    const state = retention(directory, now);
+
+    if (!state) return;
+
+    if (state !== "due") {
+      options.log(`Kept local PostgreSQL files. ${state}`);
+
+      return;
+    }
 
     const retired = await serializePostgresImport(directory, options.signal, async () => {
-      if (!expired(directory, now)) return false;
+      if (retention(directory, now) !== "due") return false;
       renameSync(join(directory, "postgres"), join(directory, RETIRED + randomUUID()));
 
       return true;
@@ -56,30 +65,61 @@ export async function retireImportedPostgres(directory: string, options: Retirem
   }
 }
 
-function expired(directory: string, now: number) {
+/** Do not include an unrelated backup or a redirected directory in the cluster rename. */
+function managedEntries(root: string) {
+  return readdirSync(root, { withFileTypes: true }).every(
+    (entry) => (entry.name === "data" || entry.name === "versions") && entry.isDirectory(),
+  );
+}
+
+function retention(directory: string, now: number) {
+  const root = join(directory, "postgres");
+  const postgres = lstatSync(root, { throwIfNoEntry: false });
+
+  if (!postgres) return;
+
+  if (!postgres.isDirectory() || !managedEntries(root)) return "Unexpected files or links in the cluster directory.";
   const data = postgresDataPath(directory);
 
-  if (!lstatSync(data, { throwIfNoEntry: false })) return false;
+  if (!lstatSync(join(data, "PG_VERSION"), { throwIfNoEntry: false })?.isFile())
+    return "Could not identify a local cluster.";
 
   // A server left running or a relocation that still exports this source keeps the cluster.
-  if (existsSync(join(data, "postmaster.pid")) || new MigrationJournalFile(directory).read()) return false;
+  if (lstatSync(join(data, "postmaster.pid"), { throwIfNoEntry: false })) return "A postmaster may still be running.";
+
+  if (lstatSync(join(directory, "gateway-migration.json"), { throwIfNoEntry: false }))
+    return "A gateway relocation record is present.";
   const receipt = sqliteDatabasePath(directory) + ".postgres-import";
   const file = lstatSync(receipt, { throwIfNoEntry: false });
 
-  // Recording the publication is the receipt's last write.
-  if (!file?.isFile() || now - file.mtimeMs < POSTGRES_RETENTION_MS) return false;
+  if (!file?.isFile() || file.nlink !== 1) return "Missing or unexpected SQLite import receipt.";
   using db = new Database(receipt, { readonly: true });
 
-  return db.query<{ published: number }, []>("SELECT published FROM import_receipt").get()?.published === 1;
+  if (db.query<{ published: number }, []>("SELECT published FROM import_receipt").get()?.published !== 1)
+    return "SQLite import publication is unconfirmed.";
+
+  // Recording the publication is the receipt's last write.
+  const remaining = file.mtimeMs + POSTGRES_RETENTION_MS - now;
+
+  if (remaining > 0) {
+    const days = Math.ceil(remaining / DAY);
+
+    return `The SQLite import recovery period ends in ${days} ${days === 1 ? "day" : "days"}.`;
+  }
+
+  return "due";
 }
 
 /** Only the exact names this module creates: never a user's similarly named copy. */
 async function removeRetired(directory: string, log: (line: string) => void) {
   for (const entry of readdirSync(directory)) {
-    if (!retiredName.test(entry) || !lstatSync(join(directory, entry)).isDirectory()) continue;
+    if (!retiredName.test(entry)) continue;
 
     try {
-      await rm(join(directory, entry), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      const path = join(directory, entry);
+
+      if (!lstatSync(path).isDirectory() || !managedEntries(path)) continue;
+      await rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     } catch {
       log("Could not finish removing the old PostgreSQL database. The next start will try again.");
     }

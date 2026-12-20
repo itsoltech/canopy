@@ -1,5 +1,5 @@
 import { githubRows, sameJson } from "./storage.ts";
-import { databaseNow, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
+import { databaseNow, isSqlite, secondsFromNow, uuidSet } from "../store/storage-sql.ts";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { AccountRow } from "./records.ts";
@@ -7,6 +7,32 @@ import type { PullRequestRow } from "./store-pull-requests.ts";
 
 export function githubPollingStore(sql: SqlClient.SqlClient) {
   return {
+    // Check only the identities and versions of idle producers, without reading any private payload or token.
+    watchVersions: (owner: string, ids: string[], catalogueAfter: Date) =>
+      sql<{
+        id: string;
+        account_id: string;
+        access_revision: bigint;
+        mapping_revision: bigint;
+        generation: bigint;
+        verified_at: Date;
+      }>`SELECT p.id,c.account_id,c.access_revision,r.revision AS mapping_revision,c.generation,c.verified_at
+        FROM github_pull_requests p
+        JOIN github_repository_accounts r ON r.owner_user_id=p.owner_user_id AND r.repository_id=p.repository_id
+          AND lower(r.repository_name)=lower(p.repository_name)
+        JOIN github_accounts a ON a.owner_user_id=r.owner_user_id AND a.id=r.account_id AND a.status='connected'
+        JOIN github_pr_cache c ON c.owner_user_id=a.owner_user_id AND c.account_id=a.id AND c.access_revision=a.revision
+          AND c.cache_key='summary:'||p.repository_id||':'||p.number
+        WHERE p.owner_user_id=${owner} AND p.id IN (${uuidSet(sql, ids)})
+          AND c.verified_at IS NOT NULL AND c.payload IS NOT NULL
+          AND ((a.auth_kind='device' AND a.catalog_verified_at>${catalogueAfter} AND EXISTS (
+            SELECT 1 FROM github_installation_repositories ir JOIN github_installations i USING(owner_user_id,account_id,installation_id)
+            WHERE ir.owner_user_id=a.owner_user_id AND ir.account_id=a.id AND ir.repository_id=p.repository_id
+              AND lower(ir.full_name)=lower(p.repository_name) AND NOT i.suspended))
+          OR (a.auth_kind='pat' AND EXISTS (
+            SELECT 1 FROM connector_accounts ca WHERE ca.owner_user_id=a.owner_user_id AND ca.id=a.connector_account_id
+              AND ca.revision=a.connector_revision AND ca.status='connected' AND ca.connector_type='github'
+              AND ca.auth_kind='headers' AND ca.url='https://api.githubcopilot.com/mcp/')))`.pipe(githubRows(sql)),
     cacheChecks: (row: AccountRow, repository: string, number: number, head: string, state: string, count: number) =>
       sql`UPDATE github_pr_cache AS c SET payload=${
         isSqlite(sql)

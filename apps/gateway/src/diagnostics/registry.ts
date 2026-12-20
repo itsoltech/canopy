@@ -12,6 +12,11 @@ export const MAX_METHODS = 720;
 
 export const RPC_METHODS = [
   ui.GatewayService,
+  ui.MobilePairingService,
+  ui.DesktopPairingService,
+  ui.DesktopControlService,
+  ui.DesktopWorkerService,
+  ui.DesktopMigrationService,
   WorkerLinkService,
   WorkerEnrollmentService,
   update.UpdateService,

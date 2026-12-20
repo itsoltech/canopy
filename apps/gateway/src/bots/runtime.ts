@@ -37,8 +37,7 @@ export class BotsRuntime {
   readonly #active = new Map<string, { turn: BotTurn; abort: AbortController; done: Promise<void> }>();
   readonly #waiting = new Set<string>();
   #timer: ReturnType<typeof setInterval> | undefined;
-  #ticking = false;
-  #tickDone: Promise<void> = Promise.resolve();
+  #tickDone: Promise<void> | undefined;
   #shutdown = new AbortController();
   readonly #generations = new Set<Promise<string>>();
   #pollAt = 0;
@@ -76,7 +75,7 @@ export class BotsRuntime {
     return runDatabase(this.#options.runtime, BotStore.use(use));
   }
   get idle(): boolean {
-    return !this.#ticking && !this.#active.size && !this.#generations.size;
+    return !this.#tickDone && !this.#active.size && !this.#generations.size;
   }
   get stopping(): boolean {
     return this.#shutdown.signal.aborted;
@@ -96,7 +95,7 @@ export class BotsRuntime {
     if (this.stopping) this.#shutdown = new AbortController();
     this.#pollAt = 0;
     this.#timer ??= setInterval(() => {
-      if (this.#ticking) return;
+      if (this.#tickDone) return;
       void detachDatabaseScope(() => this.tick(false)).catch(() => this.#options.log?.("bots: queue tick failed"));
     }, intervalMs);
     this.#timer.unref();
@@ -116,13 +115,12 @@ export class BotsRuntime {
   async tick(wake = true): Promise<void> {
     if (this.stopping) return;
 
-    if (this.#ticking) {
+    if (this.#tickDone) {
       this.#wakeAgain = true;
 
       return;
     }
 
-    this.#ticking = true;
     const started = performance.now();
     const tickDone = Promise.withResolvers<void>();
     this.#tickDone = tickDone.promise;
@@ -132,7 +130,10 @@ export class BotsRuntime {
       await this.#options.linkedTick?.();
 
       if (!wake && started < this.#pollAt) return;
-      const state = await this.run((s) => s.poll(this.#options.userId, this.now()));
+      // A queued turn alone cannot make progress without a slot. Timed deliveries,
+      // watches, rooms and linked work still run while inference is saturated.
+      const canClaim = this.#hasCapacity && !this.#options.draining?.();
+      const state = await this.run((s) => s.poll(this.#options.userId, this.now(), canClaim));
       this.#pollAt = state.configured || this.#active.size ? 0 : started + 5000;
 
       await this.#options.roomsTick?.();
@@ -158,7 +159,7 @@ export class BotsRuntime {
         this.#active.set(lease, { turn, abort, done });
       }
     } finally {
-      this.#ticking = false;
+      this.#tickDone = undefined;
       tickDone.resolve();
 
       if (this.#wakeAgain) {
@@ -292,7 +293,11 @@ export class BotsRuntime {
   async create({ configuration, clientRequestId }: bots.CreateBotRequest) {
     if (!configuration) throw new Invalid("configuration is required");
 
-    return this.run((s) => s.save(this.#options.userId, configuration, { requestId: clientRequestId }));
+    const result = await this.run((s) => s.save(this.#options.userId, configuration, { requestId: clientRequestId }));
+
+    if (this.#timer) this.dispatchInput();
+
+    return result;
   }
   async update({ configuration, botId, projectScope }: bots.UpdateBotRequest) {
     if (!configuration) throw new Invalid("configuration is required");

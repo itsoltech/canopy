@@ -1,5 +1,7 @@
 import { mascotMatrices, type Pose, type EyeOffset } from "@canopy/ui/mascot-expression";
 
+export type MascotMatrices = ReturnType<typeof mascotMatrices>;
+
 /** The animated groups of one `MascotFace` drawing. */
 export interface MascotParts {
   /** The whole character, scaled down into the working loader's middle dot. */
@@ -54,6 +56,7 @@ export function drawPose(
   gaze: EyeOffset,
   blink: number,
   eyeY: number,
+  layers?: (pose: MascotMatrices) => void,
 ): void {
   let index = 0;
 
@@ -67,6 +70,12 @@ export function drawPose(
   };
 
   const matrix = mascotMatrices(p, gaze, blink, eyeY);
+
+  if (layers) {
+    layers(matrix);
+
+    return;
+  }
 
   const transform = (element: SVGGElement, values: number[]) =>
     write(element, "transform", `matrix(${values.join(" ")})`);

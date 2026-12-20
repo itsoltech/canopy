@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { link, mkdir, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
 import { desktopStorageOptions } from "../src/desktop-storage.ts";
@@ -118,6 +118,68 @@ describe("bounded storage sampler", () => {
     const sampler = new StorageSampler({ ...workerStorageOptions({ dataDir }), minIntervalMs: 0 });
 
     expect((await sampler.refresh()).categories).toEqual([{ category: "data", bytes: 47n }]);
+  });
+
+  test("charges only the active worker’s real scratch folders, even in a full desktop report", async () => {
+    const directory = await realpath(tempDir("canopy-storage-scratch-"));
+    const dataDir = join(directory, "remote-workers", "current", "data");
+    const scratch = join(dataDir, "scratch");
+    const ownerId = crypto.randomUUID();
+    const threadId = crypto.randomUUID();
+    const owner = join(scratch, ownerId);
+    const thread = join(owner, threadId);
+    const excluded = join(thread, "custom-worktrees");
+    const project = join(thread, "checkout");
+    const retained = join(directory, "local-worker", "data", "scratch", crypto.randomUUID(), crypto.randomUUID());
+    const other = join(scratch, "other", crypto.randomUUID());
+
+    for (const path of [excluded, project, retained, other]) {
+      await mkdir(path, { recursive: true });
+      await writeFile(join(path, "private"), Buffer.alloc(19));
+    }
+
+    await writeFile(join(project, ".git"), "gitdir: elsewhere");
+    await writeFile(join(thread, "work"), Buffer.alloc(11));
+    await link(join(thread, "work"), join(thread, "same"));
+    await symlink(other, join(owner, crypto.randomUUID()), "dir");
+    await symlink(other, join(thread, "link"), "dir");
+    await writeFile(join(owner, crypto.randomUUID()), Buffer.alloc(23));
+    await writeFile(join(dataDir, "journal.db"), Buffer.alloc(5));
+
+    const options = workerStorageOptions({
+      dataDir,
+      worktreeRoots: [excluded],
+      samplerOptions: desktopStorageOptions(directory),
+    });
+
+    const report = await new StorageSampler(options).refresh();
+
+    expect(report.status).toBe("ready");
+    expect(report.categories).toEqual([
+      { category: "scratch", bytes: 11n },
+      { category: "data", bytes: 5n },
+    ]);
+    expect(Bun.inspect(report)).not.toContain(ownerId);
+    expect(Bun.inspect(report)).not.toContain(threadId);
+  });
+
+  test("scratch limits also bound rejected entries and leave capacity for other worker data", async () => {
+    const dataDir = await realpath(tempDir("canopy-storage-scratch-limit-"));
+    const scratch = join(dataDir, "scratch", "unrecognized");
+    await mkdir(scratch, { recursive: true });
+    await writeFile(join(scratch, "private"), Buffer.alloc(23));
+    await writeFile(join(dataDir, "journal.db"), Buffer.alloc(7));
+    let now = 0;
+
+    const sampler = new StorageSampler({
+      ...workerStorageOptions({ dataDir }),
+      now: () => (now += 100),
+    });
+
+    expect(await sampler.refresh()).toMatchObject({
+      status: "partial",
+      categories: [{ category: "database", bytes: 7n }],
+    });
   });
 
   test("desktop roots include retained worker state, classify nested logs/database, and omit project data", async () => {
