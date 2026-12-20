@@ -1,5 +1,7 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-20, kod źródłowy). Przy aktualizacji Desktopu zadania w tle kończą się z powodem `worker_update`. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Odpowiedzi na pytania wątków mogą zawierać [cytaty i pliki](ui-api.md#pytania-nad-kompozytorem).
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -300,6 +302,9 @@ Uzupełnienie [durability.md](durability.md#33-zatrzymanie-łagodne-drain-sigter
   na interakcję. Po weryfikacji binarki worker daje zadaniom w tle do 30 s
   na zatrzymanie. Zdarzenia z powodem `worker_update` są odtwarzane po ponownym
   połączeniu i tworzą zwykłe trwałe notatki wątków. [Przebieg aktualizacji](updates.md#wymiana-restart-i-rollback)
+- **[Aktualizacja Desktopu](updates.md#zdalna-aktualizacja-aplikacji-desktopowej)** korzysta
+  z tego samego mechanizmu zatrzymania zadań i odtwarzania zdarzeń. Czas na łagodne
+  zakończenie zadań w tle wynosi 3 s.
 - **Restart po awarii:** zadania w tle i subagenci zabitego procesu dostają `interrupted` (`worker_lost`: proces nie zapisał zatrzymania; czas końca = chwila, w której nowy proces to stwierdził). Zaimplementowane dla zadań w tle: dziennik workera śledzi otwarte zadania w tej samej transakcji co ich zdarzenia (tabela `background_tasks`); przy starcie (`WorkerHost.recover`) i po zatrzymaniu runtime'u dostawcy (zmiana konfiguracji) worker zamyka te, których już nikt nie prowadzi. Tury są rozliczane z transkryptu harnessu (tabela `open_turns` i `turn_harness`; bez zapisanego końca `turn_finished` z powodem `worker restarted mid-turn`, przerwanie przez system; [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu)), a gateway kończy też tury, których worker w `Hello.running_turns` nie zgłasza ([durability.md](durability.md#34-start-po-awarii)). Claude ma natywne automatyczne wznowienie przerwanej tury (`CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, `resume_reason`); jeśli działa z lokalnym SDK, worker raportuje ją jako turę `recovery`. Obsługa wznowienia zależy od wersji SDK.
 - Procesów w tle nie da się przenieść przez restart. Wznowiona tura dostaje informację, które zadania zostały przerwane.
 

@@ -1,5 +1,7 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-20, kod źródłowy). Worker Desktopu zachowuje powód `worker_update` przy [instalacji aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Gateway [rozlicza przeterminowane polecenia startu](#34-start-po-awarii) po połączeniu workera i odtworzeniu dziennika. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). [Pule workerów](worker-pools.md) zapisują w SQLite konfiguracje z kreatora, zaszyfrowane poświadczenia infrastruktury i klucze Git projektów, zatwierdzone SHA klonów, przydziały, powiązania rejestracji i okresy rozliczeniowe. Każde uruchomienie próbne ma trwały identyfikator żądania. Zachowaj razem z kopią bazy właściwy klucz instalacji w osobnym, bezpiecznym miejscu. Po restarcie gateway zachowuje identyfikator zasobu. Schemat v27 przechowuje także osobny identyfikator zadania tworzącego [wzorzec Boat](worker-pool-drivers.md#boat), powiązanie z pulą i przydziałem, wersję, identyfikator maszyny oraz potwierdzonej operacji zatrzymania. Gateway sprząta przerwaną instalację przed ponownym użyciem puli. Schemat v26 zapisuje również typ i identyfikator zlecającego, wersję dostępu do puli, gałąź SSH i limit zadania. Zlecenie automatyczne wymaga aktywnego wywołania podczas oczekiwania i przygotowania. Jeżeli do czasu obsługi kolejki wywołanie nie odzyskało uprawnień po restarcie, gateway odmawia startu lub sprząta niedokończony przydział. Gotowe maszyny nadal podlegają zasadom retencji. [Zasady odzyskiwania pracy](worker-pool-recovery.md).
@@ -154,7 +156,7 @@ wybrany katalog ręcznie do kosza systemowego.
 | Tury w toku na workerze: gdzie harness je zapisuje, ich itemy otwarte i skończone, prośby o przerwanie | SQLite workera (`open_turns`, `turn_harness`, `turn_items`, `turn_interrupts`) | rekoncyliacja z transkryptu harnessu |
 | Przetworzone `command_id` | SQLite workera `processed_commands` (TTL) | deduplikacja |
 | Natywne interakcje (zgody, pytania, formularze) | SQLite gatewaya `interaction_requests` + pamięć procesu workera | utrata łącza nie wygasza; proces dostawcy zginął → `expired` |
-| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie), `worker_update` (aktualizacja binarki, zdarzenie po powrocie), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
+| Zadania w tle i subagenci w toku | itemy w `thread_items`; otwarte zadania w dzienniku workera (`background_tasks`); procesy tylko na workerze | `interrupted`: `worker_shutdown` (łagodne zatrzymanie), `worker_update` (aktualizacja binarki lub Desktopu, zdarzenie po powrocie), `worker_lost` (awaria: zamknięte przy następnym starcie), `worker_restart` (restart runtime'u dostawcy); z czasem końca; output zostaje taki, jaki przyszedł deltami; agent dostaje notatkę o każdym końcu ([execution.md](execution.md#8-trwałość)) |
 | Cele | SQLite gatewaya `goals` (odbicie celu harnessu: ostatni raport w `native_state`) | gateway nie ustawia celu ponownie; Codex trzyma go w stanie wątku, cel Claude ginie z procesem ([goals.md](goals.md#6-trwałość)) |
 | Konfiguracja workera | SQLite gatewaya `worker_configs` (+ historia); w workerze tylko w pamięci (sekrety) | po starcie `Hello.config_version = 0`, gateway wysyła ją ponownie |
 | Harmonogramy | SQLite gatewaya `schedules`, odpalane przez gateway z dzierżawą | po przestoju jedna tura nadrabiająca albo pominięcie (`missed_policy`) |
@@ -286,7 +288,7 @@ sequenceDiagram
 
 - `drain_timeout` jest konfigurowalny. Aktualizacja workera domyślnie czeka na brak aktywnych tur („update when idle”) z maksymalnym terminem.
 - Jeśli gateway jest niedostępny w trakcie drain, zdarzenia zostają w dzienniku i zostaną dosłane po starcie. Drain się nie blokuje.
-- Przy aktualizacji binarnego workera stare łącze jest zamykane przed zatrzymaniem
+- Przy aktualizacji binarnego workera lub Desktopu stare łącze jest zamykane przed zatrzymaniem
   zadań w tle. Dziennik zapamiętuje rozpoczęcie zamykania na potrzeby aktualizacji.
   Jeśli proces zginie przed zapisaniem końca któregoś zadania, po restarcie worker
   rozliczy je jako `worker_update`. Gateway przetwarza odtworzone zdarzenia jak

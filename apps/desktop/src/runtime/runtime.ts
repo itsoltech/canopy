@@ -32,6 +32,7 @@ export class DesktopRuntime {
   private env = serviceEnvironment();
   private webPort = 0;
   private workerStatusFile = "";
+  private installingUpdate = false;
   private localGateway: LocalBffTarget | undefined;
   private localDatabase: LocalDatabase | undefined;
   private remoteConnection: Awaited<ReturnType<typeof startRemoteServices>>["connection"];
@@ -417,6 +418,9 @@ export class DesktopRuntime {
     this.installing?.abort();
   }
   async presence(state: string, targetVersion = "") {
+    // Main announces the final quit mode only after committing to exit. Drain polling is reversible.
+    this.installingUpdate = state === "updating";
+
     if (["sleeping", "shutting_down", "updating"].includes(state)) this.health.suspend();
 
     if (state === "connected" || state === "waking") this.health.resume();
@@ -443,7 +447,8 @@ export class DesktopRuntime {
     if (this.healthTimer) clearInterval(this.healthTimer);
     // Keep worker → gateway → Postgres ordering within services for flush and clean DB shutdown; the stateless web
     // closes its connections at once.
-    await Promise.all([this.services.stop(), this.web?.stop()]);
+    const messages = this.installingUpdate ? { worker: "canopy:shutdown-update" } : undefined;
+    await Promise.all([this.services.stop(messages), this.web?.stop()]);
     this.publish({ worker: "offline" });
   }
 }

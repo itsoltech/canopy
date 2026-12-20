@@ -229,7 +229,7 @@ export class CodexRuntimes {
         this.ctx.state.voice.thread(event.threadId)?.observe(event);
       },
       log: (message) => this.ctx.ops.log(message),
-      allowProviderTurn: () => !this.ctx.state.updateNativeTurnFence,
+      allowProviderTurn: () => !this.ctx.state.updateDraining,
       onActivitySettled: () => {
         if (this.ctx.state.staleRuntimes.has(`codex/${name}`)) void this.ctx.ops.reconcileRuntimes().catch(() => {});
       },

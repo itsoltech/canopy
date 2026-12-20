@@ -9,9 +9,14 @@ import type { HostContext } from "./host-context.ts";
 import type { HostState } from "./host-state.ts";
 import { kindOf, taskOf } from "./host-types.ts";
 
+export type WorkerStop = "shutdown" | "binary-update" | "forced-update" | "desktop-update";
+
 const GRACE_MS = 30_000;
 
-function foregroundWork(state: HostState): WorkerForegroundWork {
+// Desktop's supervisor allows 10 s for the entire worker shutdown, including provider teardown.
+const DESKTOP_GRACE_MS = 3_000;
+
+export function foregroundWork(state: HostState): WorkerForegroundWork {
   const { admitting, running, generations, shellRuns } = state;
   const turns = running.size;
   const admissions = admitting + shellRuns.size;
@@ -39,21 +44,26 @@ export async function workerUpdateWork(state: HostState): Promise<WorkerUpdateWo
 export async function shutdownWorkerHost(
   ctx: HostContext,
   close: () => Promise<void>,
-  updating: boolean,
-  gracefulBackground: boolean,
+  mode: WorkerStop,
   disconnect?: () => void,
 ): Promise<number> {
   // The download and atomic replacement can outlast the first idle snapshot. Keep the link
   // available for any natural completion before preventing new runtime work.
-  while (gracefulBackground && hasForegroundUpdateWork(foregroundWork(ctx.state))) await Bun.sleep(250);
+  while (mode === "binary-update" && hasForegroundUpdateWork(foregroundWork(ctx.state))) await Bun.sleep(250);
   ctx.state.shuttingDown = true;
 
   try {
     const before = await ctx.state.options.runtime.runPromise(
-      Journal.use((j) => j.beginShutdown(updating).pipe(Effect.tap(() => Effect.sync(() => disconnect?.())))),
+      Journal.use((j) =>
+        j.beginShutdown(mode !== "shutdown").pipe(Effect.tap(() => Effect.sync(() => disconnect?.()))),
+      ),
     );
 
-    if (before && gracefulBackground) await stopBackgroundForUpdate(ctx);
+    // Desktop has committed the restart, possibly via Restart now. Never wait for another turn here.
+    if (before && (mode === "binary-update" || mode === "desktop-update")) {
+      const grace = mode === "desktop-update" ? DESKTOP_GRACE_MS : GRACE_MS;
+      await stopBackgroundForUpdate(ctx, ctx.state.options.updateBackgroundGraceMs ?? grace);
+    }
 
     return before;
   } finally {
@@ -122,9 +132,9 @@ function backgroundKey({ threadId, item }: OpenBackgroundTask) {
   return `${threadId}/${item.itemId}`;
 }
 
-async function stopBackgroundForUpdate(ctx: HostContext) {
+async function stopBackgroundForUpdate(ctx: HostContext, updateBackgroundGraceMs: number) {
   const { scopes, native } = scopeOfTasks(ctx, await openBackgroundTasks(ctx));
-  const { runtime, updateBackgroundGraceMs = GRACE_MS } = ctx.state.options;
+  const { runtime } = ctx.state.options;
 
   const request = ({ stop }: NativeTaskStop, timeoutMs: number) =>
     runtime.runPromise(stop().pipe(Effect.timeout(timeoutMs))).catch(() => {
