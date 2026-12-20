@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { GatewayCore } from "./core.ts";
 import { coreState } from "./core-context.ts";
 import type { RangeSourceStore } from "../computers/range-source.ts";
+import { sequenceTasks } from "./sequence-tasks.ts";
 import { sequenceRanges } from "./sequence-ranges.ts";
 import { readClientWindow } from "./client-window.ts";
 import { sequenceControls, sequenceMetadata } from "./sequence-metadata.ts";
@@ -103,6 +104,7 @@ async function* sequenceView(
       yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
     }
 
+    if (input.includeRunningTasks) yield* sequenceTasks(store, input.threadId, signal);
     yield await sequenceControls(core, input.threadId);
 
     while (!signal.aborted) {
@@ -125,6 +127,8 @@ async function* sequenceView(
 
         cursor = snapshot.syncCursor!;
         yield create(ui.ThreadUpdateSchema, { change: { case: "snapshot", value: snapshot } });
+
+        if (input.includeRunningTasks) yield* sequenceTasks(store, input.threadId, signal);
         continue;
       }
 

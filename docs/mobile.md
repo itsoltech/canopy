@@ -14,6 +14,10 @@ Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-starte
 grupuje wątki według bota i wątku źródłowego. Potwierdzenie archiwizacji uwzględnia
 samodzielne wątki uruchomione przez wątek główny. Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-20, kod źródłowy). W szczegółach wątku i nad polem wiadomości
+widać również [aktywne zadania w tle](ui-api.md) ze starszych stron historii.
+Dostępność zależy od [wydania](release.md) aplikacji i gatewaya.
+
 Status (2026-12-20, kod źródłowy). Aplikacja odświeża
 [szkic bota](bots.md#szkice-i-załączniki-w-rozmowie) po wysyłce z innego urządzenia.
 Dostępność zależy od [wydania](release.md).
@@ -3704,7 +3708,9 @@ pozostaje akcją wiersza. Opis źródła i warunków automatycznej archiwizacji 
 ikona informacji; zapis nadal używa nadpisania wątku i domyślnych wartości projektu/konta.
 Układ i przełącznik korzystają ze wspólnej skali, kolorów motywu i ruchu z obsługą
 ograniczonych animacji; zmiana nie wymaga nowego runtime natywnego.
-Snapshot strony zachowuje także itemy zadań w tle spoza okna załadowanych tur.
+Przy otwieraniu wątku i po wznowieniu połączenia gateway dosyła aktywne zadania
+w tle niezależnie od historii. Można je zatrzymać od razu. Doładowanie starszych
+wiadomości nie powiela wierszy. Starszy gateway pokazuje tylko zadania z wczytanej historii.
 „Show full output” korzysta ze wspólnego `TextViewer`, także dla wyniku zapisanego jako blob.
 
 Settings → Threads → Thread list → Sidebar ma jedno pole „Group by”: „None”, „Project”

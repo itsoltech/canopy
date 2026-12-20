@@ -49,6 +49,7 @@ export function useThreadSnapshot(id: string) {
               threadId: id,
               pageSize: pageSize.current,
               sequence: true,
+              includeRunningTasks: true,
               syncCursor: current.current?.syncCursor,
               incremental: true,
               cursor: current.current?.cursor ?? "",

@@ -1,6 +1,5 @@
 import { create, equals } from "@bufbuild/protobuf";
 import {
-  ItemStatus,
   ItemSchema,
   TurnEndSource,
   TurnOrigin,
@@ -90,6 +89,7 @@ export class ThreadState {
   thread = $state.raw<ui.Thread | undefined>(undefined);
   turns = $state.raw<ui.Turn[]>([]);
   entries = $state.raw<TimelineEntry[]>([]);
+  supplementalTasks = $state.raw<ui.TimelineItem[]>([]);
   interactions = $state.raw<ui.Interaction[]>([]);
   secrets = $state.raw<ui.ThreadSecret[]>([]);
   notices = $state.raw<TimelineNotice[]>([]);
@@ -128,9 +128,6 @@ export class ThreadState {
   readonly #inheritedTurns = lastResult((list: ui.Turn[]) => list.filter((t) => t.inherited));
   readonly #inheritedEntries = lastResult((list: TimelineEntry[]) => list.filter((e) => e.inherited));
   readonly #queued = lastResult((list: ui.Turn[]) => list.filter((t) => t.status === "queued" && !t.dispatched));
-  readonly #backgroundTasks = lastResult((list: TimelineEntry[]) =>
-    list.filter((e) => e.item.content.case === "backgroundTask" && e.item.status === ItemStatus.IN_PROGRESS),
-  );
   readonly #steering = lastResult((entries: TimelineEntry[], steers: ui.Steer[]) => {
     const echoed = new Set(
       entries.flatMap((e) =>
@@ -174,10 +171,6 @@ export class ThreadState {
   get queued() {
     return this.#queued(this.ownTurns);
   }
-  /** Background tasks still running (items `background_task` in progress), oldest first. */
-  get backgroundTasks() {
-    return this.#backgroundTasks(this.ownEntries);
-  }
   /**
    * Steers on their way into the running turn: sent or accepted and not yet in the transcript (a
    * delivered one is a user_message item with `client_id` = its id; a queued one is a queued turn). The platform's
@@ -212,6 +205,7 @@ export class ThreadState {
   apply(update: ui.ThreadUpdate): void {
     const previous = this.#snapshot;
     this.#snapshot = applyThreadUpdate(previous, update);
+    this.supplementalTasks = this.#snapshot.supplementalTasks;
     this.#locked.apply(this.#snapshot, update, previous);
     this.previewActivity.apply(this.#snapshot, update, previous);
 

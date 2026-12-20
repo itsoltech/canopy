@@ -1888,6 +1888,8 @@ message WatchThreadRequest {
   bool bot_thread_access = 815;
   // Only pending interactions and their related approval details, without timeline history.
   bool requests_only = 816;
+  // Refresh running tasks on a foreground sequence watch, including cursor resumes.
+  bool include_running_tasks = 817;
 }
 
 message ThreadConnector {
@@ -1921,6 +1923,8 @@ message SetThreadConnectorGrantRequest {
 }
 
 message ThreadSnapshot {
+  // Client-side supplement for task views. Never a history page or a paging anchor.
+  repeated TimelineItem supplemental_tasks = 814;
   ThreadSyncCursor sync_cursor = 811;
   // Item keyset paging also covers a single very large turn and unattached items.
   string history_before_item_id = 812;
@@ -2008,6 +2012,7 @@ message ThreadUpdate {
     string automation_activity_reset = 818;
     // Status only. Never opens Preview. Ends with automation_activity_reset.
     ThreadAutomationActivity locked_desktop_activity = 819;
+    RunningTaskPage running_tasks = 820;
   }
 }
 
@@ -4002,4 +4007,11 @@ message RevealDesktopThreadFileRequest {
   string item_id = 3;
   // Supplied by the desktop controller after DesktopWorkerService.Confirm. Never sent to the renderer.
   string session_id = 4;
+}
+
+// The first page replaces the previous watch, even when empty. Subsequent changes use sequence batches.
+message RunningTaskPage {
+  repeated TimelineItem items = 1;
+  bool reset = 2;
+  bool has_more = 3;
 }
