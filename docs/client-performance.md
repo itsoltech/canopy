@@ -1,5 +1,9 @@
 # Pomiar wydajności klientów
 
+Status (2026-12-20, kod źródłowy). Telefon ogranicza pobieranie historii w tle
+do ekranu głównego i rozkłada pracę nad dużym zapisem na krótsze odcinki.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). BFF czeka na zwolnienie miejsca w buforze SSE
 podczas odtwarzania migawki i wyników odczytów. Dostępność zależy od [wydania](release.md).
 
@@ -510,8 +514,13 @@ do końca wyświetlania. Po usunięciu z cache ponowne rozwinięcie pobiera go p
 Reset historii wątku usuwa jego wyniki i anuluje odczyty w toku. Wyczyszczenie sesji
 obejmuje wszystkie wątki.
 
-Mobile wybiera 10 ostatnich korzeni, ogranicza zestaw do 16 i rozdziela starty
-o 5 s (najwyżej 12 odczytów/min); używa istniejącego cache trwałego po restarcie.
+Na ekranie głównym telefon wybiera 4 ostatnie korzenie, ogranicza cały zestaw
+do 6 wątków i rozdziela starty o 10 s (do 6 odczytów na minutę).
+W otwartej rozmowie dogrzewanie jest wstrzymane. Przy profilowaniu porównaj
+osobno pierwsze otwarcie, powrót z dysku i ciągły napływ wiadomości.
+W trakcie strumienia sprawdź opóźnienie obsługi dotyku również podczas
+okresowego zapisu historii. Koder może przechować do 4 MiB bloków ostatniej
+wersji poza LRU. Po restarcie telefon korzysta z istniejącego cache na dysku.
 Retencja mobilnych widoków korzysta z tego samego `RetainedThreads`: 12 wątków /
 12 MiB protobuf oprócz cache, z ochroną zamontowanego ekranu. Zachowuje strony,
 kursor i ręczne wybory foldów/grup; dalekie okno dogrzewania trafia do osobnej kopii,

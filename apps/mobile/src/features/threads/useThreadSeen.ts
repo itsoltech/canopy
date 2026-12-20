@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { useOverviewThread } from "../../state/overview-threads";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useOverviewThreadStore } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
 import type { ThreadState } from "./ThreadScreen";
@@ -11,9 +11,10 @@ export function useThreadSeen(state: ThreadState, positioned: boolean) {
   const { client } = useSession();
   const active = useAppActive();
   const { id, snapshot, following, stream, home } = state;
-  const thread = useOverviewThread(id) ?? snapshot?.thread;
-  const markedUnread = thread?.markedUnread;
-  const unseen = Boolean(thread?.unseenResult || markedUnread);
+  const store = useOverviewThreadStore();
+  const thread = () => store.thread(id) ?? snapshot?.thread;
+  const markedUnread = useSyncExternalStore(store.subscribe, () => thread()?.markedUnread);
+  const unseen = useSyncExternalStore(store.subscribe, () => Boolean(thread()?.unseenResult)) || markedUnread;
   const lastSeq = snapshot?.lastSeq ?? 0n;
   const atBottom = following.atBottom;
   const live = stream.connection === "live" && !home.away;

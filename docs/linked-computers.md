@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-20, kod źródłowy). Lokalne lustro uwzględnia rozmiar strony wybrany
+przez klienta przy odczycie historii w tle.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Pliki dołączone do odpowiedzi wymagają `question_attachments_v1` na komputerze wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -1655,7 +1659,9 @@ przy niedostępnym domu. Migracja 0134 zachowuje sufiks niezmiennych rekordów
 Podczas odbudowy pozostaje dodatkowo poprzednia widoczna epoka. Odczyt zwraca
 maksymalnie cztery partie po 64 rekordy / 64 KiB, z headem widocznego checkpointu.
 Brak sufiksu po aktualizacji, retencji lub zmianie epoki oznacza nowe ograniczone
-okno 24 tur / 128 itemów z pagingiem. Nie uruchamia replay pełnej historii ani
+okno ze stronicowaniem. Lustro respektuje mniejsze `page_size`, najwyżej
+24 tury i 128 wpisów. Telefon prosi w tle o 8 tur i 48 wpisów.
+Odczyt nie uruchamia odtwarzania pełnej historii ani
 nowej subskrypcji domu. Unlink usuwa także sufiks przez kaskadę FK.
 Unlink usuwa wątek z zestawu overview; cache
 nie nadaje uprawnień i każde kolejne żądanie przechodzi zwykłe owner scoping.

@@ -50,6 +50,7 @@ export function useStream<T>(
     if (!enabled || !active || !online) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastReady: "live" | "syncing" | undefined;
     recovery.resetBackoff();
 
     const publish = (phase?: "connecting" | "syncing") => {
@@ -57,6 +58,10 @@ export function useStream<T>(
       const { status, ...activity } = recovery.snapshot;
       const connection = phase ?? status;
       const recovered = connection === "syncing" || connection === "live";
+
+      // Every frame still advances recovery. Skip React entirely until the ready phase changes.
+      if (recovered && connection === lastReady) return;
+      lastReady = recovered ? connection : undefined;
 
       const retryAt =
         activity.retryAt === undefined

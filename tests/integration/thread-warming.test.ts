@@ -143,6 +143,13 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
     expect(tail.historyItemsHasMore).toBe(true);
     expect(tail.historyBeforeItemId).toBeTruthy();
     expect(toBinary(ui.ThreadSnapshotSchema, tail).length).toBeLessThan(600 * 1024);
+
+    const phone = applyThreadUpdate(undefined, (await warm(base, 8))[0]!);
+    expect(phone.items).toHaveLength(48);
+    expect(phone.items[0]?.item?.itemId).toBe("warm-1953");
+    expect(phone.items.at(-1)?.item?.itemId).toBe("warm-2000");
+    expect(phone.historyItemsHasMore).toBe(true);
+    expect(phone.historyBeforeItemId).toBe("warm-1953");
   });
 
   test("recent warming follows replies and filters across created and manual sidebar order", async () => {
@@ -467,11 +474,11 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
     20_000,
   );
 
-  async function warm(snapshot?: ui.ThreadSnapshot) {
+  async function warm(snapshot?: ui.ThreadSnapshot, pageSize = 0) {
     const updates: ui.ThreadUpdate[] = [];
 
     for await (const update of gateway.api.watchThread(
-      { threadId: id, sequence: true, background: true, syncCursor: snapshot?.syncCursor },
+      { threadId: id, sequence: true, background: true, syncCursor: snapshot?.syncCursor, pageSize },
       { timeoutMs: 5000 },
     ))
       updates.push(update);

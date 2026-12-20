@@ -6,6 +6,7 @@ import { Button, Sheet } from "../../../ui/components";
 import { RequestCountdown } from "../../../ui/RequestCountdown";
 import { styles, useColors } from "../../../ui/theme";
 import { useSession } from "../../../state/session";
+import { useVisibility } from "../../../ui/viewport";
 import { useStream } from "../../../state/stream";
 import { childRequestUpdates, hasChildRequests, type ChildRequests } from "./child-requests";
 import { InteractionCard } from "../InteractionCard";
@@ -19,8 +20,9 @@ import { useQuestionDraft } from "./useQuestionDraft";
 function ChildQuestions({ id, onChange }: { id: string; onChange: (id: string, value?: ChildRequests) => void }) {
   const { client } = useSession();
   const showing = useRef(false);
+  const visible = useVisibility();
   useStream(
-    client
+    client && visible
       ? (signal) =>
           childRequestUpdates(client.api.watchThread({ threadId: id, pageSize: 1, requestsOnly: true }, { signal }))
       : null,

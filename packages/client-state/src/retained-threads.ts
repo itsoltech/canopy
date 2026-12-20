@@ -24,6 +24,8 @@ export interface RetainedThreadOptions {
   readonly idle: (task: () => void) => () => void;
   /** Encoded size if the snapshot cache still holds this exact revision. */
   readonly cachedBytes?: (snapshot: ui.ThreadSnapshot) => number | undefined;
+  /** Reuse already encoded parts when accounting a newer revision of a large view. */
+  readonly encode?: (snapshot: ui.ThreadSnapshot) => Uint8Array;
   /** A thread left or refreshed off screen. Freshly encoded bytes can also be used for its disk write. */
   readonly settled?: (snapshot: ui.ThreadSnapshot, bytes: number, encoded?: Uint8Array) => void;
 }
@@ -133,7 +135,7 @@ export class RetainedThreads<T extends RetainedThread> {
         let encoded: Uint8Array | undefined;
 
         if (bytes === undefined) {
-          encoded = toBinary(ui.ThreadSnapshotSchema, snapshot);
+          encoded = this.options.encode?.(snapshot) ?? toBinary(ui.ThreadSnapshotSchema, snapshot);
           bytes = encoded.byteLength;
         }
 

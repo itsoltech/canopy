@@ -7,6 +7,11 @@ Androidzie, a na iOS ogranicza pozostawianie pojedynczych słów w ostatniej
 linii. Dotyczy to też nagłówka rozwijanego podsumowania.
 Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-20, kod źródłowy). Na iOS i Androidzie otwarta rozmowa ma pierwszeństwo
+przed pobieraniem innych historii. Telefon grupuje odświeżenia tekstu i dzieli
+pracę przy zapisie i odczycie dużych rozmów.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Oś czasu oznacza [odpowiedzi na pytania agenta](ui-api.md#pytania-nad-kompozytorem)
 również w trwającej turze. Dostępność zależy od [wydania](release.md).
 
@@ -1923,8 +1928,8 @@ Backoff: 1 / 2 / 4 / 8 / 16 / 30 s z jitterem 80–100%, nigdy ponad 30 s. Czas 
 liczy się od zakończenia nieudanej próby. Dla watcha wątku sukces zeruje backoff
 dopiero po 10 s stabilnego live; pojedynczy odebrany batch nie kasuje kolejnych awarii.
 Utrata transportu bez błędu skopowanego do wątku nie wyczerpuje budżetu napraw
-projekcji. Przedwczesny koniec strumienia nadal go zużywa. Telefon obserwuje kursor widocznego wątku
-razem z kursorami dogrzewanych wątków. Wspólny `ThreadWatchLiveness` wykrywa
+projekcji. Przedwczesny koniec strumienia nadal go zużywa. Podczas czytania rozmowy telefon obserwuje
+tylko kursor otwartego wątku. Wspólny `ThreadWatchLiveness` wykrywa
 10 s bez postępu kursora przy nowszym head i wznawia watch inkrementalnie;
 nie zastępuje zachowanych stron ani kursora checkpointem warmera. Tło/offline
 wstrzymują kontrolę; odstęp napraw rośnie od 30 s do 5 min i nie ma limitu prób.
@@ -2680,17 +2685,21 @@ Są wyszukiwanie, filtr projektów i Archived. WatchThread składa
 snapshot i delty współdzielonym reducerem `thread-snapshot`. Przełączenie wątku od razu
 pokazuje kopię z pamięci, a po restarcie odczytuje ją z prywatnego katalogu
 `expo-file-system` (`Paths.cache/thread-snapshots-v1`). System może usunąć cache;
-wtedy aplikacja pobiera ostatnie 24 pełne tury. Nie używa współdzielonego storage ani nie
+wtedy aplikacja prosi o 12 ostatnich tur i do 72 wpisów. Nie używa współdzielonego storage ani nie
 dodaje zależności natywnych. LRU mieści 16 wątków / 64 MiB protobuf na dysku,
 maksymalnie 16 MiB na wpis, oraz 16 wątków / 24 MiB w pamięci. Wpisy przekraczające
 limit nadal działają online, ale nie są utrwalane. Zapis pliku tymczasowego i rename
 chronią przed częściowym odczytem; uszkodzony wpis jest usuwany.
 
-Przez cały czas działania widocznej aplikacji overview wybiera do dogrzewania
-10 ostatnich korzeni według filtrów paska, wątki pracujące, nieobejrzane wyniki
-i przypięcia, łącznie najwyżej 16. Archiwum jest wykluczone.
+Na ekranie głównym z włączonym modułem Threads telefon wybiera do dogrzewania
+4 ostatnie korzenie według filtrów paska, wątki pracujące, nieobejrzane wyniki
+i przypięcia, łącznie najwyżej 6. Archiwum jest wykluczone.
 Telefon zbiera zmiany listy przez 500 ms, po czym ponownie wybiera wątki do
-dogrzewania. Otwarcie wątku od razu dodaje jego ID do obserwowanych.
+dogrzewania. Po opuszczeniu ekranu głównego zatrzymuje dogrzewanie.
+Otwarcie wątku przełącza obserwację kursorów na jego ID. Gdy inny ekran
+zasłania rozmowę w stosie nawigacji, telefon wstrzymuje jej `WatchThread`,
+kontrolę postępu i odczyt pytań subagentów. Po powrocie wznawia synchronizację
+od ostatniego zastosowanego kursora.
 Ostatnie korzenie wybieramy według `Last activity` (ostatnia odpowiedź, a przy jej
 braku data utworzenia), również gdy lista pokazuje `Created` lub `Custom`.
 Ręczna kolejność i pozycja przypięcia nie zastępują recency; przypięcia dołączają
@@ -2700,8 +2709,8 @@ Główna subskrypcja overview pozostaje otwarta. Gdy gateway nie obsługuje osob
 telefon przekazuje ID w `WatchOverview`. Zmiana kursora uruchamia
 skończony `WatchThread(sequence=true, background=true)` od checkpointu z tego samego
 trwałego cache. Daleki lub brakujący checkpoint dostaje tylko ograniczony ogon
-(najwyżej 128 itemów); starsza historia pozostaje
-stronicowana. Zapis zachowuje cały checkpoint, razem ze stronami historii wczytanymi
+(telefon prosi o 8 tur i do 48 wpisów, starszy gateway może zwrócić do 128 wpisów).
+Starsza historia pozostaje stronicowana. Zapis zachowuje cały checkpoint, razem ze stronami historii wczytanymi
 wcześniej, w limitach cache powyżej. Otwierane widoki korzystają ze wspólnego
 `RetainedThreads`: LRU 12 wątków / 12 MiB protobuf, z osobnymi limitami cache powyżej;
 snapshoty są współdzielone, dopóki dogrzewanie nie potrzebuje osobnego okna.
@@ -2712,8 +2721,8 @@ strony historii i kursor czytelnika pozostają, a dogrzewanie kontynuuje z włas
 wpisu cache. Powrót pokazuje zachowany widok i wznawia jego kursor przez przyrostowe
 partie, bez pełnego snapshotu. Restart po utracie retencji korzysta z trwałego cache.
 
-Najwyżej jedno zadanie pracuje naraz i startuje co najmniej 5 s po poprzednim
-(do 12 odczytów/min). Zmiany tego samego headu są scalane, a kolejne wątki mają
+Najwyżej jedno zadanie pracuje naraz i startuje co najmniej 10 s po poprzednim
+(do 6 odczytów na minutę). Zmiany tego samego headu są scalane, a kolejne wątki mają
 rotacyjne pierwszeństwo, żeby ciągły streaming jednego nie blokował pozostałych.
 Powrót na foreground zaczyna od widocznych ostatnich wątków. Background, inactive,
 offline i niedziałający overview anulują pracę; tapnięcie anuluje odczyt przed
@@ -2731,10 +2740,22 @@ pinu certyfikatu, a unpair zamyka istniejącą ścieżkę zapisu.
 Kolejne zapisy tej samej niemutowalnej rewizji współdzielą serializację i trwający
 zapis, również przy wyjściu z ekranu. Nowa rewizja, odczyt albo inny wątek
 unieważniają to uproszczenie. Błąd dysku pozwala ponowić zapis tej samej rewizji;
-unpair nadal od razu zamyka ścieżkę zapisu. Nie zwiększa to limitów pamięci.
+unpair nadal od razu zamyka ścieżkę zapisu.
+Telefon zleca zapis zmienionej rozmowy co 2 s. Koder zachowuje do 4 MiB bloków
+z ostatniej rewizji, poza limitami LRU. Ponownie używa bloku tylko wtedy, gdy
+wszystkie jego tury lub wpisy pozostały bez zmian. Jeśli w trakcie zapisu
+nadejdzie kilka kolejnych wersji, po jego zakończeniu telefon zapisze najnowszą.
+Przy okresowym kodowaniu oraz odczycie z dysku plików większych niż 256 KiB
+klient oddaje sterowanie po około 4 ms pracy, na granicy bloku lub pola protobuf.
+Pojedynczy blok może zająć więcej czasu. Przy przejściu w tło klient koduje
+bez czekania na kolejny timer. Na dysk trafia nadal jeden zgodny plik protobuf
+ze spójną historią i kursorem.
 Przy rozliczaniu rozmiaru opuszczonego widoku klient korzysta z rozmiaru
 tej samej rewizji zapisanego w cache. Gdy rozmiar jest nieznany, bajty uzyskane
 przy pomiarze trafiają również do zapisu na dysk.
+Lista wątku zaczyna od czterech komórek i dołącza kolejne partiami po trzy,
+zachowując okno przewijania o wysokości siedmiu ekranów. Jedna komórka może
+zawierać całą turę wraz z poleceniami i odpowiedzią.
 Przygotowanie osi czasu zachowuje tablice itemów niezmienionych tur, dzięki czemu
 `TimelineTurn` nie buduje ponownie drzewa ich pracy przy delcie innej tury.
 Grupowanie dzieci subagenta dopisuje do tablic zamiast kopiować rosnącą grupę.
@@ -2743,7 +2764,9 @@ Pomiary JS i ograniczenia profilowania: [client-performance.md](client-performan
 `WatchThread` wysyła `sequence=true` i ostatni atomowy `syncCursor`. Gateway odpowiada
 partiami rekordów od ostatniego seq albo ograniczonym oknem według reguł w `ui-api.md`.
 Klient zatwierdza checkpoint po atomowym zastosowaniu partii współdzielonym reducerem.
-Zimny odczyt prosi o 24 pełne tury, czat bota i wymiana o 50 wiadomości.
+Pierwsza strona wątku obejmuje do 12 tur i 72 wpisów, a kolejne strony
+do 24 tur i 128 wpisów. Gateway może dołączyć tury potrzebne jako kontekst
+wpisów. Czat bota i wymiana nadal proszą o 50 wiadomości.
 Ruch palca lub jego bezwładne przewinięcie w stronę starszego końca odwróconej listy
 pobiera najwyżej jedną stronę na gest. Odtworzenie pozycji i zmiany wymiarów listy
 same nie wywołują odczytu. Przycisk „Show earlier messages” pozwala też ponowić odczyt
@@ -3862,6 +3885,11 @@ szyny, więc gateway otwiera też tylko jedną zdalną subskrypcję na połączo
 Telefon przetwarza ramki w kolejności odbioru. Gdy w buforze czeka wiele ramek,
 pętla strumienia po około 5 ms pracy robi przerwę między ramkami, żeby JavaScript
 mógł obsłużyć m.in. dotyk. Czas obsługi pojedynczej ramki może przekroczyć ten próg.
+W otwartej rozmowie każda partia od razu aktualizuje dane i kursor. Przy napływie
+treści klient odświeża widok po 100 ms od pierwszej zmiany w grupie. Osiągnięcie
+bieżącego stanu, pytanie, zmiana stanu tury, usunięcie wpisu lub błąd wymuszają
+odświeżenie bez czekania na timer. Kolejne ramki bez zmiany stanu połączenia
+nie zlecają Reactowi ponownego renderowania tego stanu.
 
 `OverviewThreads` zbiera zwykłe zmiany przez 200 ms od pierwszej zmiany.
 Kolejne zdarzenia nie przesuwają terminu. Dla każdego ID lista dostaje ostatni

@@ -1,8 +1,8 @@
-import { fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
 import { ThreadCache } from "@canopy/domain/thread-cache";
 import { RetainedThreads } from "@canopy/client-state/retained-threads";
 import { MobileThreadView } from "./thread-view";
+import { decodeThreadSnapshot, ThreadSnapshotEncoder } from "./thread-encoding";
 
 export interface CacheFile {
   name: string;
@@ -39,8 +39,15 @@ function defer(task: () => void) {
   return () => clearTimeout(timer);
 }
 
+interface Checkpoint {
+  latest: ui.ThreadSnapshot;
+  done: Promise<void>;
+}
+
 /** Pairing lifetime fence plus serialized disk work: a late stream cannot resurrect revoked data. */
 export class PersistentThreadCache {
+  #encoder = new ThreadSnapshotEncoder();
+  #checkpoints = new Map<string, Checkpoint>();
   #memory = new ThreadCache({ count: 16, bytes: 24 * 1024 * 1024 });
   #writing: Promise<void> = Promise.resolve();
   #closed = false;
@@ -53,7 +60,7 @@ export class PersistentThreadCache {
     save: (snapshot: ui.ThreadSnapshot, replaced: boolean) => {
       if (this.#closed || this.views.refresh(snapshot, replaced)) return Promise.resolve();
 
-      return this.save(snapshot);
+      return this.checkpoint(snapshot);
     },
   };
 
@@ -67,6 +74,7 @@ export class PersistentThreadCache {
       bytes: 12 * 1024 * 1024,
       idle,
       cachedBytes: (snapshot) => this.#memory.encodedSize(snapshot),
+      encode: (snapshot) => this.#encoder.immediate(snapshot),
       settled: (snapshot, _bytes, encoded) => void this.#save(snapshot, encoded).catch(() => {}),
     });
   }
@@ -108,11 +116,12 @@ export class PersistentThreadCache {
 
       try {
         const bytes = await this.storage.read(entry.name);
-        const snapshot = fromBinary(ui.ThreadSnapshotSchema, bytes);
+        const snapshot = await decodeThreadSnapshot(bytes, () => this.#closed);
+
+        if (!snapshot || this.#closed) return undefined;
 
         if (snapshot.thread?.id !== id || snapshot.thread.deletedAt) throw new Error("Invalid cached thread");
 
-        if (this.#closed) return undefined;
         this.#memory.set(snapshot, bytes.byteLength);
         await this.storage.touch(entry.name, id);
 
@@ -125,18 +134,69 @@ export class PersistentThreadCache {
     });
   }
 
+  /** Let a slow checkpoint finish. Only the newest subsequent revision needs another pass. */
+  checkpoint(snapshot: ui.ThreadSnapshot): Promise<void> {
+    if (this.#closed || !snapshot.thread) return Promise.resolve();
+    const { id } = snapshot.thread;
+    const active = this.#checkpoints.get(id);
+
+    if (active) {
+      active.latest = snapshot;
+
+      return active.done;
+    }
+
+    if (this.#saving?.snapshot === snapshot) return this.#saving.promise;
+    const pending = { latest: snapshot, done: Promise.resolve() };
+    this.#checkpoints.set(id, pending);
+    pending.done = this.#checkpoint(id, pending);
+
+    return pending.done;
+  }
+
+  async #checkpoint(id: string, pending: Checkpoint) {
+    try {
+      while (this.#checkpoints.get(id) === pending) {
+        const snapshot = pending.latest;
+        const job = this.#encoder.encode(snapshot);
+
+        while (true) {
+          await new Promise<void>((resume) => setTimeout(resume, 1));
+
+          if (this.#checkpoints.get(id) !== pending) return;
+          const step = job.next();
+
+          if (step.done) {
+            await this.#write(snapshot, step.value);
+            break;
+          }
+        }
+
+        if (pending.latest === snapshot) return;
+      }
+    } finally {
+      if (this.#checkpoints.get(id) === pending) this.#checkpoints.delete(id);
+    }
+  }
+
   save(snapshot: ui.ThreadSnapshot): Promise<void> {
     return this.#save(snapshot);
   }
 
   #save(snapshot: ui.ThreadSnapshot, encoded?: Uint8Array): Promise<void> {
+    if (snapshot.thread) this.#checkpoints.delete(snapshot.thread.id);
+
+    return this.#write(snapshot, encoded);
+  }
+
+  #write(snapshot: ui.ThreadSnapshot, encoded?: Uint8Array): Promise<void> {
     if (this.#closed || !snapshot.thread) return Promise.resolve();
     const saved = this.#saving;
 
     // Reducers replace snapshots; periodic saves of the same revision share encoding and disk work.
     if (saved?.snapshot === snapshot && this.#peek(snapshot.thread.id) === snapshot) return saved.promise;
     this.#saving = undefined;
-    const bytes = encoded ?? toBinary(ui.ThreadSnapshotSchema, snapshot);
+    const bytes = encoded ?? this.#encoder.immediate(snapshot);
     this.#memory.set(snapshot, bytes.byteLength);
 
     const saving = this.#serial(async () => {
@@ -170,6 +230,8 @@ export class PersistentThreadCache {
 
   close(): Promise<void> {
     this.#closed = true;
+    this.#checkpoints.clear();
+    this.#encoder = new ThreadSnapshotEncoder();
     this.views.clear();
     this.#memory.clear();
     this.#saving = undefined;
@@ -178,6 +240,7 @@ export class PersistentThreadCache {
   }
 
   remove(id: string): Promise<void> {
+    this.#checkpoints.delete(id);
     this.views.forget(id);
     this.#memory.delete(id);
     this.#saving = undefined;

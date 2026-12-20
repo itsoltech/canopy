@@ -52,6 +52,90 @@ describe("durable bounded thread snapshots", () => {
     expect(await new PersistentThreadCache(storage).load("large-a")).toBeUndefined();
   });
 
+  test("a mobile restart sees the exact paged history and cursor after editing rows inside cached blocks", async () => {
+    const writes: Uint8Array[] = [];
+
+    class RecordingStorage extends DiskThreadStorage {
+      override async write(id: string, bytes: Uint8Array) {
+        writes.push(bytes);
+        await super.write(id, bytes);
+      }
+    }
+
+    const storage = new RecordingStorage(directory("canopy-cache-checkpoint-"));
+    const cache = new PersistentThreadCache(storage);
+    const id = "stream";
+
+    const base = create(ui.ThreadSnapshotSchema, {
+      thread: { id },
+      turns: [{ id: "a" }, { id: "b", status: "running" }],
+      items: Array.from({ length: 19 }, (_, i) => ({
+        turnId: i < 10 ? "a" : "b",
+        item: { itemId: String(i), content: { case: "agentMessage" as const, value: { text: "a".repeat(16 * 1024) } } },
+        firstSeq: BigInt(i + 1),
+      })),
+      cursor: "range:test:19",
+      syncCursor: { threadId: id, epoch: "test", appliedSeq: 19n },
+      historyItemsHasMore: true,
+      historyBeforeItemId: "0",
+    });
+
+    const first = cache.checkpoint(base);
+
+    const latest = applyThreadUpdate(
+      base,
+      create(ui.ThreadUpdateSchema, {
+        change: {
+          case: "batch",
+          value: {
+            threadId: id,
+            epoch: "test",
+            baseSeq: 19n,
+            appliedSeq: 21n,
+            headSeq: 21n,
+            caughtUp: true,
+            records: [
+              {
+                seq: 20n,
+                key: "item:12",
+                value: {
+                  case: "item",
+                  value: {
+                    turnId: "b",
+                    firstSeq: 13n,
+                    item: { itemId: "12", content: { case: "agentMessage", value: { text: "Updated" } } },
+                  },
+                },
+              },
+              { seq: 21n, key: "turn:b", value: { case: "turn", value: { id: "b", status: "completed" } } },
+            ],
+          },
+        },
+      }),
+    );
+
+    // A busy stream can request new saves before the first encoding slice completes.
+    const intermediate = cache.checkpoint({ ...base, historyHasMore: true });
+    await Promise.all([first, intermediate, cache.checkpoint(latest)]);
+    expect(writes).toHaveLength(2);
+    expect(Buffer.compare(writes[0]!, toBinary(ui.ThreadSnapshotSchema, base))).toBe(0);
+
+    const [entry] = await storage.list();
+    expect(Buffer.compare(await storage.read(entry!.name), toBinary(ui.ThreadSnapshotSchema, latest))).toBe(0);
+    const restored = await new PersistentThreadCache(storage).load(id);
+    expect(restored?.items.map((entry) => entry.item?.itemId)).toEqual(Array.from({ length: 19 }, (_, i) => String(i)));
+    expect(restored?.syncCursor?.appliedSeq).toBe(21n);
+    expect(restored?.historyBeforeItemId).toBe("0");
+    expect(restored?.turns[1]?.status).toBe("completed");
+    expect(restored?.items[12]?.item?.content).toMatchObject({ case: "agentMessage", value: { text: "Updated" } });
+
+    // A reset must fence a queued checkpoint as well as an in-progress disk write.
+    const queued = cache.checkpoint({ ...latest, items: latest.items.slice(1) });
+    await cache.remove(id);
+    await queued;
+    expect(await new PersistentThreadCache(storage).load(id)).toBeUndefined();
+  });
+
   test("unpair fences in-flight and late writes before clearing disk and memory", async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
