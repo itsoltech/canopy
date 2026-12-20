@@ -132,7 +132,14 @@ export class PrCheckWatches {
       else live.push(w);
     }
 
-    const updates = await pollAgentWatches(this.github.prs, new Set(live.map((w) => w.pull_request_id)));
+    const byPr = Map.groupBy(live, (w) => w.pull_request_id);
+
+    const updates = await pollAgentWatches(
+      this.github.prs,
+      new Set(byPr.keys()),
+      (id, revision) => byPr.get(id)?.every((w) => this.#quiet(w, revision, now)) ?? false,
+    );
+
     const manual = live.filter((w) => w.call_id);
     const covered = new Set(manual.map(linkedPair));
 
@@ -162,6 +169,18 @@ export class PrCheckWatches {
       await this.deliver(threadId);
       await this.#host.pump(threadId);
     }
+  }
+
+  #quiet(w: PrCheckWatchRow, revision: string, now: number) {
+    if (!w.call_id) return this.#automatic.quiet(w.id, revision, now);
+
+    const previous = this.#read.get(w.id);
+
+    return (
+      previous?.revision === revision &&
+      (previous.total > 0 || now - new Date(w.head_seen_at).getTime() < NO_CHECKS_MS) &&
+      (!previous.needsReread || now - previous.at < PENDING_REREAD_MS)
+    );
   }
 
   async #judgeAutomatic(w: PrCheckWatchRow, update: github.PullRequestUpdate, covered: boolean, now: number) {
@@ -226,15 +245,8 @@ export class PrCheckWatches {
     if (!update.snapshot.stale && update.snapshot.mergeability === "conflicting")
       return this.#ended(w, "conflict", progress);
 
-    const previous = this.#read.get(w.id);
+    if (!moved && this.#quiet(w, update.revision, now)) return;
     const stale = now - progress.headSeenAt.getTime() >= NO_CHECKS_MS;
-
-    const quiet =
-      previous?.revision === update.revision &&
-      (previous.total > 0 || !stale) &&
-      (!previous.needsReread || now - previous.at < PENDING_REREAD_MS);
-
-    if (quiet) return;
 
     const checks = await readWatchedChecks(this.github.prs, w.pull_request_id, update.snapshot);
     const verdict = judgeChecks(w.notify_on.filter(isEvent), checks, progress);

@@ -186,6 +186,8 @@ message DiagnosticsStorage {
   repeated DiagnosticsStorageCategory categories = 3;
   string component = 4; // gateway, worker or desktop
   double sample_age_ms = 5; // Source-computed age at response time; independent of receiver clock offset.
+  // Separate from the closed category list so older gateways still accept the rest of the report.
+  optional uint64 scratch_bytes = 6;
 }
 message DiagnosticsStorageCategory {
   string category = 1; // logs, data, cache, application or database

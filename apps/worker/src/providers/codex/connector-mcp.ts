@@ -188,6 +188,9 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
 
   return {
     config,
+    releaseIdle(threadId: string) {
+      automation.get(threadId)?.bridge?.releaseIdle();
+    },
     unload: async (threadId: string) => {
       const bridge = bridges.get(threadId);
       const local = automation.get(threadId);

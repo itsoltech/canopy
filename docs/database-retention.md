@@ -1,5 +1,8 @@
 # Retencja danych bazy
 
+Status (2026-12-20, kod źródłowy). Gateway z SQLite udostępnia szybki odczyt
+zajętości oraz porównanie przed przebudową bazy i po niej. [Dostępność w wydaniach](release.md)
+
 Status (2026-12-13, kod źródłowy). SQLite w wersji schematu 22 przechowuje powtarzające się obrazy przez odwołania do blobów i stosuje Zstandard do treści zdarzeń i replikacji. [Przebieg kompresji](#kompresja-w-sqlite) · [Dostępność w wydaniach](release.md)
 
 Status (2026-12-12, kod źródłowy). [Wyszukiwanie wiadomości projektu](ui-api.md#wyszukiwanie-wiadomości-projektu)
@@ -333,7 +336,16 @@ Szczegóły protokołu opisuje [linked-computers.md](linked-computers.md).
 
 ## Pomiar i oddanie miejsca systemowi
 
-`canopy-gateway storage inspect` wykonuje odczyt katalogów PostgreSQL: rozmiar
+W SQLite `canopy-gateway storage inspect --summary` zwraca rozmiar logiczny
+bazy (`databaseBytes`), strony na liście wolnych (`freeBytes`) i pozostałe
+strony (`usedBytes`). Wszystkie trzy wartości podawane są w bajtach. Pomiar
+uwzględnia zatwierdzone zmiany z WAL, a sam plik WAL może dodatkowo zajmować
+miejsce na dysku. Częściowo wypełnione strony nadal należą do `usedBytes`.
+Pełne `storage inspect` dodaje podział według tabel i indeksów przez `dbstat`.
+Wynik `storage reclaim --offline` zawiera liczniki `before` i `after`.
+Przebudowa wymaga przerwy w pracy i zapasu miejsca zgodnie z [procedurą operatora](deploy.md).
+
+Dla starszych instalacji `canopy-gateway storage inspect` wykonuje odczyt katalogów PostgreSQL: rozmiar
 bazy, heap, TOAST, indeksy oraz szacowane liczby żywych i martwych wierszy.
 Nie wypisuje treści rozmów ani parametrów połączenia i nie uruchamia migracji.
 

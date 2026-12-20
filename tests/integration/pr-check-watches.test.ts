@@ -74,6 +74,49 @@ async function pollUntil(
   throw new Error("the watch did not reach the expected state");
 }
 
+for (const change of ["merge", "disconnect"] as const) {
+  test(`an idle CI watch notices a local ${change} before the next GitHub probe`, async () => {
+    const fixture = pollingFixture();
+    const gw = await startScriptedSqliteTestGateway({ github: fixture.options });
+
+    try {
+      const { thread, pr, account } = await linkedRead(gw, fixture);
+
+      const watch = await gw.worker.callTool({
+        threadId: thread,
+        tool: "watch_pr_checks",
+        args: { pull_request: "#42" },
+      });
+
+      expect(json(watch)).toMatchObject({ watching: true });
+
+      const watches = async () =>
+        json(await gw.worker.callTool({ threadId: thread, tool: "list_pr_watches", args: {} }));
+
+      await gw.core.github.checkWatches.tick();
+      fixture.advance(5_000);
+      await gw.core.github.checkWatches.tick();
+      expect((await watches())["watches"]).toMatchObject([{ status: "active" }]);
+
+      if (change === "merge") {
+        fixture.state.pr = "MERGED";
+        await gw.api.refreshPullRequest({ pullRequestId: pr });
+      } else {
+        await gw.api.disconnectGitHubAccount({ accountId: account });
+      }
+
+      fixture.advance(5_000);
+      await gw.core.github.checkWatches.tick();
+      expect((await watches())["watches"]).toMatchObject([
+        { status: "ended", end_reason: change === "merge" ? "merged" : "access" },
+      ]);
+    } finally {
+      await gw.close();
+      await fixture.close();
+    }
+  }, 30_000);
+}
+
 test("a rejected CI note waits until the active turn finishes", async () => {
   const fixture = pollingFixture();
   const gw = await startScriptedSqliteTestGateway({ github: fixture.options });

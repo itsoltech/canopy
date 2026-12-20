@@ -48,6 +48,7 @@ export interface LocalAutomationMcpOptions {
 
 export interface LocalAutomationMcp {
   servers: { name: string; url: string; headers: Record<string, string>; timeoutMs?: number }[];
+  releaseIdle(): void;
   close(): Promise<void>;
 }
 
@@ -124,6 +125,11 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       ...("routed" in endpoint.backend && { timeoutMs: REMOTE_DEVICE_TRANSFER_MS }),
       ...(endpoint.name === "agent_desktop" && options.elevatedInput && { timeoutMs: 305_000 }),
     })),
+    releaseIdle() {
+      for (const { backend } of endpoints.values()) {
+        if ("stdio" in backend) backend.stdio.releaseIdle();
+      }
+    },
     close() {
       stopped.abort();
       options.elevatedInput?.close();

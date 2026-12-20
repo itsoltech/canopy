@@ -2,7 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import { rise } from "#lib/shared/ui/motion.ts";
-  import { focusedAnimation } from "#lib/shared/activity.ts";
+  import { runningAnimation } from "#lib/shared/activity.ts";
   import { botTextTone } from "../mascot.ts";
   import type { MascotState } from "../behaviour.ts";
   import BotAvatar from "./BotAvatar.svelte";
@@ -43,7 +43,7 @@
       <span class="relative inline-block max-w-full" in:rise>
         {text}
         {#if active}
-          <span class="status-shimmer" aria-hidden="true" {@attach focusedAnimation}>
+          <span class="status-shimmer" aria-hidden="true" {@attach runningAnimation}>
             <span class="status-shimmer-sweep"><span class="status-shimmer-ink">{text}</span></span>
           </span>
         {/if}

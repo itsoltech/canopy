@@ -1,7 +1,12 @@
-import { lstat, opendir } from "node:fs/promises";
+import { lstat, opendir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { hasGitMarker, ScratchDirectory, type ScratchStorage } from "./scratch-storage.ts";
 
-export const STORAGE_CATEGORIES = ["logs", "data", "cache", "application", "database"] as const;
+export type { ScratchFolder } from "./scratch-storage.ts";
+
+const FILE_CATEGORIES = ["logs", "data", "cache", "application", "database"] as const;
+
+export const STORAGE_CATEGORIES = [...FILE_CATEGORIES, "scratch"] as const;
 
 export type StorageCategory = (typeof STORAGE_CATEGORIES)[number];
 
@@ -11,7 +16,7 @@ export type StorageComponent = "gateway" | "worker" | "desktop";
 
 export interface StorageRoot {
   readonly path: string;
-  readonly category: StorageCategory;
+  readonly category: (typeof FILE_CATEGORIES)[number];
 }
 
 export interface StorageCategoryBytes {
@@ -31,11 +36,13 @@ type StorageSource<T> = readonly T[] | (() => readonly T[]);
 export interface StorageSamplerOptions {
   readonly component?: StorageComponent;
   readonly roots: StorageSource<StorageRoot>;
+  /** A separate, tightly bounded scan of this worker's No project folders. */
+  readonly scratch?: ScratchStorage;
   /** Absolute directories excluded from every root, including roots nested below another root. */
   readonly excluded?: StorageSource<string>;
   /** Alias accepted for callers that use the public diagnostics vocabulary. */
   readonly exclusions?: StorageSource<string>;
-  /** Called with an absolute path before it is inspected; returning true prunes that path. */
+  /** Prunes ordinary roots. The dedicated scratch scan has its own allowlist. */
   readonly skip?: (path: string) => boolean;
   readonly maxEntries?: number;
   readonly maxDurationMs?: number;
@@ -44,8 +51,14 @@ export interface StorageSamplerOptions {
   readonly now?: () => number;
 }
 
+interface ScanRoot {
+  readonly path: string;
+  readonly category: StorageCategory;
+  readonly scratch?: ScratchDirectory;
+}
+
 interface ScanConfig {
-  readonly roots: readonly StorageRoot[];
+  readonly roots: readonly ScanRoot[];
   readonly excluded: readonly string[];
 }
 
@@ -59,6 +72,8 @@ class ScanBudget extends Error {
     super("storage scan budget reached");
   }
 }
+
+class ScratchBudget extends ScanBudget {}
 
 const DEFAULT_MAX_ENTRIES = 100_000;
 const DEFAULT_MAX_DURATION_MS = 2_000;
@@ -145,8 +160,7 @@ export class StorageSampler {
 
   #config(): ScanConfig {
     const roots = source(this.#options.roots).map((root) => {
-      if (!isAbsolute(root.path) || !STORAGE_CATEGORIES.includes(root.category))
-        throw new Error("invalid storage root");
+      if (!isAbsolute(root.path) || !FILE_CATEGORIES.includes(root.category)) throw new Error("invalid storage root");
 
       return { path: resolve(root.path), category: root.category };
     });
@@ -163,11 +177,18 @@ export class StorageSampler {
 
     for (const root of roots) unique.set(root.path + "\0" + root.category, root);
 
-    return {
-      // Descendant roots are visited first; identity dedup makes their category win.
-      roots: [...unique.values()].sort((a, b) => depth(b.path) - depth(a.path)),
-      excluded: [...new Set(excluded)],
-    };
+    // Descendant roots are visited first; identity dedup makes their category win.
+    const ordered: ScanRoot[] = [...unique.values()].sort((a, b) => depth(b.path) - depth(a.path));
+    const scratch = this.#options.scratch;
+
+    if (scratch) {
+      if (!isAbsolute(scratch.path)) throw new Error("invalid scratch root");
+
+      if (scratch.inventory) scratch.inventory.length = 0;
+      ordered.unshift({ path: resolve(scratch.path), category: "scratch", scratch: new ScratchDirectory(scratch) });
+    }
+
+    return { roots: ordered, excluded: [...new Set(excluded)] };
   }
 
   async #scan(config: ScanConfig): Promise<StorageSnapshot> {
@@ -178,6 +199,7 @@ export class StorageSampler {
     let entries = 0;
     let failed = 0;
     let budget = false;
+    let scratchLimited = false;
 
     const visit = () => {
       entries++;
@@ -189,6 +211,13 @@ export class StorageSampler {
         throw new ScanBudget();
     };
 
+    // The local inventory is explicitly requested and uses the normal global limits.
+    const scratchVisit = () => {
+      visit();
+
+      if (entries > 16_384 || this.#now() - started >= 600) throw new ScratchBudget();
+    };
+
     const pause = async () => {
       const every = this.#options.yieldEvery ?? DEFAULT_YIELD_EVERY;
 
@@ -196,23 +225,31 @@ export class StorageSampler {
     };
 
     for (const root of config.roots) {
-      if (budget || this.#closed || this.#isExcluded(root.path, config.excluded) || this.#skip(root.path)) {
+      if (
+        budget ||
+        this.#closed ||
+        this.#isExcluded(root.path, config.excluded) ||
+        (!root.scratch && this.#skip(root.path))
+      ) {
         continue;
       }
 
       try {
-        const result = await this.#root(root, config.excluded, totals, directories, files, visit, pause);
+        const count = root.scratch && !root.scratch.storage.inventory ? scratchVisit : visit;
+        const result = await this.#root(root, config.excluded, totals, directories, files, count, pause);
 
         if (result.failed) failed++;
 
-        if (!result.complete) budget = true;
+        if (!result.complete && !root.scratch) budget = true;
       } catch (error) {
-        if (error instanceof ScanBudget) budget = true;
+        if (error instanceof ScratchBudget) scratchLimited = true;
+        else if (error instanceof ScanBudget) budget = true;
         else failed++;
       }
     }
 
-    const status: StorageStatus = failed > 0 ? (totals.size ? "partial" : "unavailable") : budget ? "partial" : "ready";
+    const status: StorageStatus =
+      failed > 0 ? (totals.size ? "partial" : "unavailable") : budget || scratchLimited ? "partial" : "ready";
 
     return {
       status,
@@ -223,7 +260,7 @@ export class StorageSampler {
   }
 
   async #root(
-    root: StorageRoot,
+    root: ScanRoot,
     excluded: readonly string[],
     totals: Map<StorageCategory, bigint>,
     directories: Set<string>,
@@ -248,7 +285,7 @@ export class StorageSampler {
     }
 
     if (metadata.isFile()) {
-      addFile(metadata, root.category, totals, files);
+      if (!root.scratch) addFile(metadata, root.category, totals, files);
 
       return { complete: true, failed: false };
     }
@@ -261,14 +298,20 @@ export class StorageSampler {
 
     if (identity) directories.add(identity);
 
-    const pending: { readonly path: string; readonly identity?: string }[] = identity
-      ? [{ path: root.path, identity }]
-      : [{ path: root.path }];
+    // Visit scratch siblings before their descendants so one deep tree cannot hide all other folders.
+    let pending = [{ path: root.path, identity, scratch: root.scratch }];
+    let children = root.scratch ? [] : pending;
 
     let failed = false;
 
-    while (pending.length) {
+    while (pending.length || children.length) {
+      if (this.#closed) throw new ScanBudget();
+
+      if (!pending.length) [pending, children] = [children, pending];
+      visit();
+      await pause();
       const pendingDirectory = pending.pop()!;
+      const { scratch } = pendingDirectory;
       const directory = pendingDirectory.path;
       let handle;
 
@@ -282,6 +325,17 @@ export class StorageSampler {
         )
           continue;
 
+        if (scratch && relative(directory, await realpath(directory)) !== "") {
+          failed = true;
+          continue;
+        }
+
+        if (scratch?.folder && (await hasGitMarker(directory))) {
+          scratch.folder.skippedProject = true;
+          continue;
+        }
+
+        if (scratch?.folder && !totals.has("scratch")) totals.set("scratch", 0n);
         handle = await opendir(directory);
         let after;
 
@@ -310,18 +364,18 @@ export class StorageSampler {
       try {
         for await (const entry of handle) {
           if (this.#closed) throw new ScanBudget();
+          visit();
+          await pause();
+
+          if (scratch && !scratch.accepts(entry.name, entry.isDirectory())) continue;
           const path = join(directory, entry.name);
 
-          if (this.#isExcluded(path, excluded) || this.#skip(path)) continue;
+          if (this.#isExcluded(path, excluded) || (!scratch && this.#skip(path))) continue;
 
           try {
-            visit();
             const child = await this.#safeLstat(path, false);
 
-            if (!child) continue;
-            await pause();
-
-            if (child.isSymbolicLink()) continue;
+            if (!child || child.isSymbolicLink() || (scratch && child.dev !== metadata.dev)) continue;
 
             if (child.isDirectory()) {
               const childIdentity = fileIdentity(child);
@@ -329,10 +383,13 @@ export class StorageSampler {
               if (!childIdentity || !directories.has(childIdentity)) {
                 if (childIdentity) directories.add(childIdentity);
 
-                if (childIdentity) pending.push({ path, identity: childIdentity });
-                else pending.push({ path });
+                children.push({ path, identity: childIdentity, scratch: scratch?.child(entry.name) });
               }
-            } else if (child.isFile()) addFile(child, root.category, totals, files);
+            } else if (child.isFile() && (!scratch || scratch.folder)) {
+              const size = addFile(child, root.category, totals, files);
+
+              if (scratch?.folder) scratch.folder.bytes += size;
+            }
           } catch (error) {
             if (error instanceof ScanBudget) throw error;
 
@@ -437,11 +494,14 @@ function addFile(
   category: StorageCategory,
   totals: Map<StorageCategory, bigint>,
   files: Set<string>,
-): void {
+): bigint {
   const identity = fileIdentity(metadata);
 
-  if (identity && files.has(identity)) return;
+  if (identity && files.has(identity)) return 0n;
 
   if (identity) files.add(identity);
-  totals.set(category, (totals.get(category) ?? 0n) + BigInt(Math.max(0, metadata.size)));
+  const size = BigInt(Math.max(0, metadata.size));
+  totals.set(category, (totals.get(category) ?? 0n) + size);
+
+  return size;
 }

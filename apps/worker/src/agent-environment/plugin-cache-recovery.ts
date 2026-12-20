@@ -4,7 +4,7 @@ import { environmentDigest } from "@canopy/domain/agent-environment";
 import { instructionDirectory } from "./files.ts";
 import { installedSkillDigest } from "./installed-manifest.ts";
 import { codexPluginVersion } from "./codex-plugin-cache.ts";
-import { readSkillTree } from "./skill-files.ts";
+import { inspectSkillDirectory, readSkillTree } from "./skill-files.ts";
 import { pluginNamespace } from "./plugin-targets.ts";
 import type { ManagedSkill, SkillLedger } from "./skill-ledger.ts";
 
@@ -23,7 +23,7 @@ export function recoverPluginCaches(ledger: SkillLedger, platform: NodeJS.Platfo
       continue;
 
     try {
-      if (readSkillTree(entry.path).exists) continue;
+      if (inspectSkillDirectory(entry.path)) continue;
       const candidates = relocatedCaches(entry, platform);
 
       if (candidates.length !== 1) continue;

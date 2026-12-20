@@ -162,7 +162,7 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
       yield* resetBufferClock(sql, id, now, !active);
       yield* sql`UPDATE bots SET revision=revision+1 WHERE id=${botId}`;
 
-      if (!active) return undefined;
+      if (!active) return "queued" as const;
       const provider = bots[0].provider;
 
       const source = {
@@ -200,34 +200,53 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
 }
 
 export function messengerDispatch(sql: SqlClient.SqlClient) {
-  return {
-    dispatch: (owner: string, now: Date) =>
-      Effect.gen(function* () {
-        // Start with the two sparse queues before checking routes for the candidate conversations.
-        // CROSS JOIN keeps SQLite from walking a busy route's entire conversation history.
-        const candidates = yield* sql<{ id: string }>`WITH pending(id) AS (
+  const dispatchBatch = (owner: string, now: Date) =>
+    Effect.gen(function* () {
+      // Start with the two sparse queues before checking routes for the candidate conversations.
+      // CROSS JOIN keeps SQLite from walking a busy route's entire conversation history.
+      const candidates = yield* sql<{ id: string; kind: "inbound" | "outbound" }>`WITH pending(id) AS (
           SELECT id FROM bot_channel_conversations WHERE first_received_at IS NOT NULL
           UNION
           SELECT i.conversation_id FROM bot_channel_inputs i JOIN bot_turns t ON t.id=i.turn_id
           WHERE i.status='attempted' AND t.status NOT IN ('queued','running','waiting')
+        ), inbound AS (
+          SELECT c.id,c.first_received_at FROM pending CROSS JOIN bot_channel_conversations c
+          JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
+          WHERE c.id=pending.id AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
+          AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}
+          AND (c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)}) OR (r.direct_messages AND c.direct))
+          ORDER BY c.first_received_at NULLS FIRST,c.id LIMIT 100
         )
-        SELECT c.id FROM pending CROSS JOIN bot_channel_conversations c
-        JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
-        WHERE c.id=pending.id AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
-        AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}
-        AND (c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)}) OR (r.direct_messages AND c.direct))
-        ORDER BY c.first_received_at NULLS FIRST,c.id LIMIT 100`;
+        SELECT id,'inbound' AS kind,first_received_at FROM inbound
+        UNION ALL
+        SELECT a.id,'outbound',NULL FROM messenger_accounts a
+        WHERE a.owner_user_id=${owner} AND a.enabled AND a.deleted_at IS NULL
+          AND EXISTS(SELECT 1 FROM messenger_outbound o
+            WHERE o.account_id=a.id AND o.status='pending' AND o.available_at<=${now})
+        ORDER BY first_received_at NULLS FIRST,id`;
 
-        const steers: SteerInput[] = [];
+      const steers: SteerInput[] = [];
+      const outbound = new Set<string>();
+      let queued = false;
 
-        for (const candidate of candidates) {
-          const steer = yield* dispatchConversation(sql, owner, candidate.id, now);
-
-          if (steer) steers.push(steer);
+      for (const candidate of candidates) {
+        if (candidate.kind === "outbound") {
+          outbound.add(candidate.id);
+          continue;
         }
 
-        return steers;
-      }),
+        const result = yield* dispatchConversation(sql, owner, candidate.id, now);
+
+        if (result === "queued") queued = true;
+        else if (result) steers.push(result);
+      }
+
+      return { steers, outbound, queued };
+    });
+
+  return {
+    dispatchBatch,
+    dispatch: (owner: string, now: Date) => dispatchBatch(owner, now).pipe(Effect.map((batch) => batch.steers)),
     settleSteer: (owner: string, inputId: string, applied: boolean, expectedTurnId?: string) =>
       sql.withTransaction(
         Effect.gen(function* () {

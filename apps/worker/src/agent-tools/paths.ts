@@ -61,10 +61,19 @@ export function resolveLauncher(path: string, name: string): string {
 
     if (!target.startsWith(`${resolve(root)}${sep}`) || !existsSync(target)) return "";
 
+    if (name === "agent-desktop") return windowsDesktopExecutable(root) ?? target;
+
     return (name === "agent-browser" && windowsBrowserExecutable(root)) || target;
   } catch {
     return "";
   }
+}
+
+// Both managed and PATH installations otherwise keep the npm launcher alive alongside the MCP child.
+function windowsDesktopExecutable(root: string): string | undefined {
+  const native = join(root, "bin", `agent-desktop-win32-${process.arch}.exe`);
+
+  return executableFile(native, "win32") ? native : undefined;
 }
 
 function windowsBrowserExecutable(root: string): string | undefined {
@@ -116,10 +125,9 @@ function managedExecutable(prefix: string, spec: AgentToolSpec, platform: NodeJS
   if (platform !== "win32") return join(prefix, "bin", spec.executable);
 
   if (spec.tool === AgentTool.DESKTOP) {
-    // The pinned npm launcher spawns this binary for every Windows command, including MCP.
-    const native = join(prefix, "node_modules", spec.packageName, "bin", `agent-desktop-win32-${process.arch}.exe`);
+    const native = windowsDesktopExecutable(join(prefix, "node_modules", spec.packageName));
 
-    if (executableFile(native, platform)) return native;
+    if (native) return native;
   }
 
   return join(prefix, `${spec.executable}.cmd`);

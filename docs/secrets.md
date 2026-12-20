@@ -1,5 +1,8 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza wygasanie i dostawy](#kontrakt-i-trwałość)
+jednym odczytem dla właściciela, niezależnie od liczby podłączonych workerów.
+
 Status (2026-12-16, kod źródłowy). [Dostęp do plików sekretów w Codexie](codex-adapter.md#sekrety-projektu)
 wymaga potwierdzenia działania filtra w bieżącej turze. Worker nie wymaga
 konkretnego numeru wydania CLI. Dostępność zależy od [wydania](release.md).
@@ -489,7 +492,7 @@ z zakresu `500–519`.
 Jeżeli człowiek lub worker nadal nie odpowiedział, zwraca `status: pending`
 i `request_id`. Agent odnawia oczekiwanie tym identyfikatorem. Ponowiona prośba
 o tę samą etykietę w tym samym wątku dołącza do istniejącego oczekiwania.
-Żądanie, decyzja i zaszyfrowana wartość są w PostgreSQL; wynik `saved` pojawia się
+Gateway przechowuje żądanie, decyzję i zaszyfrowaną wartość w bazie. Wynik `saved` pojawia się
 dopiero po potwierdzeniu zapisu pliku przez właściwego workera.
 
 Przykładowy wynik: `{status: "saved", request_id, file, expires_at, name?, instructions}`.
@@ -499,9 +502,13 @@ Ponowiony zapis nie nadpisuje zaakceptowanego sekretu. Gateway sprawdza właści
 wątku; agent nie może odnowić requestu innego wątku. Rozmiar wartości to 1–32768
 bajtów UTF-8, bez NUL. Nazwa jest wyłącznie podpowiedzią zgodną z nazwą env.
 
-Gateway co sekundę usuwa wygasłe szyfrogramy właściciela w partiach do 256,
-także przy archiwizacji lub usunięciu wątku. Duża zaległość wymaga kilku przebiegów;
-odczyt wyniku już po TTL zwraca `expired`. Lokalny timer workera egzekwuje expiry
+Gateway co sekundę sprawdza w bazie terminy, zaległe dostawy, zmiany połączeń,
+nieukończone odtwarzanie po restarcie i zmiany oczekujące na publikację.
+Gdy nic nie czeka, wystarcza jedno zapytanie bez zapisów. Gateway uruchamia
+synchronizację tylko dla wskazanych workerów. Nadal sprawdza ważność przydziału
+i uprawnienia przy dostawie. Usuwa wygasłe szyfrogramy właściciela w partiach
+do 256, także przy archiwizacji lub usunięciu wątku. Duża zaległość wymaga kilku przebiegów.
+Odczyt wyniku już po TTL zwraca `expired`. Lokalny timer workera egzekwuje expiry
 również po utracie połączenia.
 Jeżeli sam proces workera nie działa, sprzątanie plików następuje przy jego
 ponownym uruchomieniu; nie ma osobnego demona usuwającego je w czasie awarii.

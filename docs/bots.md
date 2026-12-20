@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). Gateway [sprawdza pochodzenie pytań](#bezczynna-kolejka) dopiero po wykryciu oczekującej prośby. [Komunikatory](#odbiór-i-kolejka-wiadomości) budzą kolejkę botów tylko po dodaniu tury. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Właściciel może [zezwolić na jedną czynność Agent Desktop](#zgody-pytania-i-edycja) w czacie bota. W prywatnym czacie bot dostaje wskazówki, jak zlecić pracę w otwartym oknie na wskazanym komputerze. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
@@ -1073,7 +1075,16 @@ Gateway osobno sprawdza prawo do odczytu notatek i użycia plików.
 
 ### Odbiór i kolejka wiadomości
 
-Status gałęzi rozwojowej (2026-12-01). Podczas sprawdzania kolejki komunikatorów gateway odczytuje z indeksów SQLite rozmowy z buforem wiadomości i próby przekazania wiadomości do trwającej tury. Gdy taka tura już się zakończyła bez potwierdzenia odbioru, rozmowa kwalifikuje się do odzyskania wiadomości. W obu przypadkach gateway sprawdza właściciela, konto i trasę przed dostarczeniem.
+Przy aktywnych kontach co 250 ms gateway jednym zapytaniem sprawdza rozmowy z buforem wiadomości,
+niepotwierdzone próby przekazania wiadomości do zakończonych tur i konta
+z odpowiedziami gotowymi do wysłania. Limit 100 rozmów w przebiegu nie obejmuje
+wysyłki odpowiedzi. Gateway budzi kolejkę botów tylko wtedy, gdy zapisał nową turę.
+Aktualizacje trwających tur przekazuje bezpośrednio do workera.
+
+Po nawiązaniu połączenia i przy odświeżaniu kont (co 5 s lub po zmianie ustawień)
+gateway sprawdza również wysyłki przerwane w poprzedniej sesji. Dzięki temu
+odzyskuje ich stan także przy pustej kolejce odpowiedzi. Przed dostarczeniem
+ponownie sprawdza właściciela, konto i trasę.
 
 Konta komunikatorów mają dostawcę `slack`, `telegram` albo `discord`. Adapter dostawcy
 (`apps/gateway/src/messengers/provider.ts`) sprawdza konto, odbiera wiadomości
@@ -1086,8 +1097,8 @@ instalacja w workspace ma wiele tras do botów. Można użyć niezależnej aplik
 z tokenem bota lub aplikacji Slack User z osobną zgodą OAuth bota. Gateway
 odnawia rotowane tokeny współdzielonej aplikacji. App-level token, bot token i refresh token są
 szyfrowane; listy, protobuf, worker i model ich nie otrzymują. Gateway weryfikuje
-zgodność aplikacji i workspace przed odbiorem. Konsument konta utrzymuje odnawiany
-lease w PostgreSQL; nowy token lease odcina poprzedni proces także po restarcie.
+zgodność aplikacji i workspace przed odbiorem. Gateway odnawia dzierżawę konta
+w bazie. Nowy token dzierżawy odcina poprzedni proces także po restarcie.
 Wyłączenie lub usunięcie powiązanego connectora albo zmiana client ID blokują
 źródło także dla aktywnej tury i outboxa. Szczegóły konfiguracji i odnawiania:
 [connectors.md](connectors.md#slack-jako-komunikator-bota).
@@ -1492,15 +1503,20 @@ uwzględnia zmianę; wcześniejsze wypowiedzi i zapisane handoffy zachowują swo
 
 ## Bezczynna kolejka
 
-Pętla gatewaya najpierw sprawdza jednym odczytem pracę właściciela. Gdy nie ma
-gotowej tury, oczekującego zakończenia wątku ani należnego przypomnienia/rutyny,
-nie otwiera transakcji dostarczenia i claim. Właściciel bez skonfigurowanych botów
-ma odczyt co najwyżej raz na 5 s. Dostarczenia agentów przez link zachowują rytm
-250 ms także bez lokalnych botów. Gdy właściciel ma bota, tani odczyt gotowości
-również działa co 250 ms, bez dodawania czasu zapytania do okresu: inny proces
-może zapisać turę lub zmienić termin rutyny bez lokalnej pobudki. Wysłanie wiadomości, retry, odpowiedź na kartę
-i zmiana konfiguracji budzą kolejkę od razu; pobudka podczas odczytu jest ponawiana.
-Ostateczną kwalifikację, blokady i idempotencję nadal sprawdzają trwałe transakcje.
+Gdy właściciel ma bota, gateway sprawdza kolejkę co 250 ms. Dzięki temu zauważa
+także turę dodaną przez inny proces lub zmianę terminu rutyny bez lokalnej pobudki.
+Bez lokalnych botów sprawdza kolejkę co 5 s. Dostarczenia przez łącza między
+komputerami zachowują rytm 250 ms. Utworzenie bota, wysłanie wiadomości, ponowienie
+próby, odpowiedź na kartę i zmiana konfiguracji budzą kolejkę od razu.
+Gateway ponawia pobudkę, która przyszła w trakcie odczytu.
+
+Wstępny odczyt wykrywa m.in. pytania w obserwowanych turach i prośby o przejęcie
+przeglądarki. Dopiero gdy znajdzie taki wpis, gateway sprawdza pochodzenie
+wiadomości i prawo bota do odbioru. Przy pustej kolejce pomija transakcje
+dostarczenia i przejęcia tury. Gdy gateway osiągnął limit równoległych tur,
+sama oczekująca tura nie uruchamia tych transakcji. Gateway nadal obsługuje
+terminy, wyniki obserwacji i zadania grup. Przed dostarczeniem sprawdza
+uprawnienia i wcześniejsze potwierdzenia pod blokadą w transakcji.
 
 ## Dostęp do sieci i izolowane pliki
 
@@ -3333,8 +3349,9 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   stan z rozmowy (`stateForStatus`, błąd, nowa wiadomość jako `event`).
   Lista boczna i przypięte kafle przekazują `working`, gdy bot wykonuje turę.
   Stany przechodzą płynnie, bo każdy kanał mimiki dąży do celu w każdej klatce
-  (`packages/ui/src/mascot-expression.ts`). W spoczynku maskotka oddycha, mruga, rozgląda się i przechyla
-  głowę za wzrokiem. Przy pracy ciało sprężyście zwija się w środkową kropkę
+  (`packages/ui/src/mascot-expression.ts`). W spoczynku maskotka mruga, rozgląda się i przechyla
+  głowę za wzrokiem. W webie i Desktopie pomiędzy gestami pozostaje nieruchoma.
+  Ciągły oddech w spoczynku zachowują podgląd wyglądu i aplikacja mobilna. Przy pracy ciało sprężyście zwija się w środkową kropkę
   trzykropkowego loadera w kształcie i kolorze bota, a fala przechodzi przez kropki.
   Przy pisaniu maskotka kiwa się i wodzi oczami wzdłuż linii, przy czekaniu patrzy
   na pole wiadomości i lekko się kołysze, a po błędzie przymyka oczy i opada.

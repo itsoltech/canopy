@@ -11,6 +11,7 @@ const storageReport = (storage: ui.DiagnosticsStorage | undefined) =>
     component: storage.component,
     sampledAtMs: storage.sampledAtMs ? String(storage.sampledAtMs) : undefined,
     sampleAgeMs: storage.sampledAtMs ? storage.sampleAgeMs : undefined,
+    scratchBytes: storage.scratchBytes?.toString(),
     categories: storage.categories.map((row) => ({ category: row.category, bytes: String(row.bytes) })),
   };
 

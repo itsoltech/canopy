@@ -158,6 +158,7 @@ async function fixture(headed = false, defaultApp = "") {
 
   return {
     client,
+    releaseIdle: () => bridge.releaseIdle(),
     dir,
     calls,
     inputs: () =>
@@ -232,6 +233,37 @@ test("a Mac can open a menu in the foreground once and starts the next click in 
       "desktop_snapshot",
       "desktop_click",
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("Desktop never sends a physical key if the gateway disconnects during preparation after idle", async () => {
+  const f = await fixture(true);
+  const press = { name: "desktop_press", arguments: { combo: "ctrl+o" } };
+
+  try {
+    f.state.session = "on_console";
+    f.state.reply = "allowed";
+    f.reply("press", {});
+    await f.client.listTools();
+    f.releaseIdle();
+    f.state.onPrepare = (name) => {
+      if (name === press.name) f.state.linked = false;
+    };
+
+    expect(await f.client.callTool(press)).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "The automation authorization ended. Check the current turn." }],
+    });
+    expect(f.state.linked).toBe(false);
+    expect(f.events()).toEqual([]);
+
+    delete f.state.onPrepare;
+    f.state.linked = true;
+    expect((await f.client.callTool(press)).isError).toBe(false);
+    expect(f.events()).toEqual([{ name: press.name, args: press.arguments, headed: true }]);
+    expect(f.calls.map((call) => parseObject(call.argumentsJson)["name"])).toEqual([press.name, press.name]);
   } finally {
     await f.close();
   }

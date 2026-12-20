@@ -21,15 +21,19 @@ from bots-core. Images and user initials have no behaviour.
 
 ## Motion and restraint
 
-`behaviour.ts` is a Svelte action backed by one shared pointer listener, one IntersectionObserver,
-one ResizeObserver and one rAF scheduler. Each frame writes only SVG group `transform` attributes,
-and only those whose value changed after rounding to steps no screen shows (each write costs the page a
-style and layout pass, so an idle mascot writes a few times a second); it never changes Svelte state. Geometry is cached and read in a batch after scroll, resize or
-intersection changes. The scheduler cancels on a hidden tab or reduced motion, resets the drawing,
-and disposes its global listeners when the last mascot unmounts. Off-screen and disabled mascots
-receive no animation writes. The hidden-tab browser scenario uses a deterministic visibility fixture.
+`behaviour.ts` shares pointer listeners, an IntersectionObserver, a ResizeObserver and a clock.
+One timer wakes the next idle gesture. The clock requests display frames during a gesture or
+pose change and updates only the SVG groups whose rounded transforms or opacity changed.
+After the working spring settles, `MascotWave` moves the three dots on HTML layers. During
+typing and waiting, `MascotLayers` applies the same pose matrices to the glass, eyelids and
+eyes separately. The browser can reuse the glass while the eyes move. The SVG handles
+expression transitions and cheers. The action updates component state only when switching
+rendering modes or changing wave speed. Geometry is cached and read in a batch after scroll, resize or
+intersection changes. Loss of window focus, a hidden tab or reduced motion stops the clock
+and restores the static drawing. Unmounting the last mascot releases the listeners.
 
-Breathing follows the motion speed setting, with independent phases. Blinks are independently sampled
+The appearance preview keeps breathing at rest. Other idle mascots sleep between gestures.
+Blinks are independently sampled
 at 3.6–8.2 seconds. Small idle glances occur at 12–24 second intervals after at least five seconds
 without pointer motion. Touch taps and focus give a one-second glance, then return to idle.
 Eye offsets use an elliptical clamp, with tighter envelopes for spark, star, diamond and triangle;

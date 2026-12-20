@@ -6,17 +6,14 @@ interface Activity {
 }
 
 const activities = new Map<Element, Activity>();
-const focusedElements = new Set<Element>();
+const focusListeners = new Set<(focused: boolean) => void>();
 let observer: IntersectionObserver | undefined;
 let windowFocused = true;
 
 function syncFocus(focused: boolean): void {
   windowFocused = focused;
 
-  for (const element of focusedElements) {
-    if (focused) element.removeAttribute("data-motion-unfocused");
-    else element.setAttribute("data-motion-unfocused", "true");
-  }
+  for (const listener of focusListeners) listener(focused);
 }
 
 const onWindowFocus = () => syncFocus(true);
@@ -57,42 +54,46 @@ export function observeActivity(element: Element, update: (active: boolean) => v
   };
 }
 
-/** Pause CSS loops, including their decorative children, without a per-frame JS callback. */
-export const runningAnimation: Attachment<Element> = (element) => {
-  const stop = observeActivity(element, (active) => {
-    element.setAttribute("data-motion-paused", String(!active));
-  });
-
-  return () => {
-    stop();
-    element.removeAttribute("data-motion-paused");
-  };
-};
-
-/**
- * Like `runningAnimation`, and marks the element while the window is unfocused so heavy
- * GPU-masked shimmers can drop their offscreen layers when Canopy is in the background.
- */
-export const focusedAnimation: Attachment<Element> = (element) => {
-  const stop = runningAnimation(element);
-
-  if (!focusedElements.size) {
-    windowFocused = typeof document === "undefined" ? true : document.hasFocus();
+/** Focus controls decoration only. Clocks and data subscriptions still follow visibility. */
+export function watchWindowFocus(listener: (focused: boolean) => void): () => void {
+  if (!focusListeners.size) {
+    windowFocused = document.hasFocus();
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("blur", onWindowBlur);
   }
 
-  focusedElements.add(element);
-
-  if (!windowFocused) element.setAttribute("data-motion-unfocused", "true");
+  focusListeners.add(listener);
+  listener(windowFocused);
 
   return () => {
-    stop?.();
-    focusedElements.delete(element);
-    element.removeAttribute("data-motion-unfocused");
+    focusListeners.delete(listener);
 
-    if (focusedElements.size) return;
+    if (focusListeners.size) return;
     window.removeEventListener("focus", onWindowFocus);
     window.removeEventListener("blur", onWindowBlur);
+  };
+}
+
+/** Pause decorative loops outside the viewport or focus. Shimmers also release their masked layers. */
+export const runningAnimation: Attachment<Element> = (element) => {
+  let visible = false;
+  const sync = () => element.setAttribute("data-motion-paused", String(!visible || !windowFocused));
+
+  const stopFocus = watchWindowFocus((focused) => {
+    if (focused) element.removeAttribute("data-motion-unfocused");
+    else element.setAttribute("data-motion-unfocused", "true");
+    sync();
+  });
+
+  const stop = observeActivity(element, (active) => {
+    visible = active;
+    sync();
+  });
+
+  return () => {
+    stop();
+    stopFocus();
+    element.removeAttribute("data-motion-paused");
+    element.removeAttribute("data-motion-unfocused");
   };
 };

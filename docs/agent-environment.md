@@ -1,6 +1,11 @@
 # Środowisko agentów
 
-Status (2026-12-20, kod źródłowy). W webie i Desktopie można przygotować
+Status (2026-12-20, kod źródłowy). Worker sprawdza każdą niezmienioną instalację
+skilla lub pluginu w jednym przebiegu, nadal co 15 s. Podczas okresowej kontroli
+skilli oddaje sterowanie między instalacjami po około 4 ms pracy. Pojedyncza
+instalacja może zająć więcej czasu. Nowe przypisanie lub zmiana katalogów
+anuluje oczekującą kontynuację i od razu wykonuje pełną synchronizację.
+W webie i Desktopie można przygotować
 [skill na podstawie rozmowy w wątku](ui-api.md#skill-z-wątku).
 Po sprawdzeniu szkicu właściciel zapisuje nowy wpis do biblioteki.
 Przypisanie do komputerów i agentów wymaga odrębnego wyboru w **Skills**.
@@ -492,6 +497,17 @@ pomija je wyłącznie przy porównywaniu lokalnej instalacji skilli i pluginów.
 Digest artefaktu, zgoda, oczekiwany checksum raportu i manifest własności nadal
 zawierają oryginalne flagi. Na POSIX zmiana tych flag nadal oznacza drift.
 Zmieniona treść, brakujące pliki, dodatki i symlinki zachowują dotychczasowe reguły.
+
+Podczas każdego skanu worker odczytuje wszystkie bajty. Pliki o rozmiarze zgodnym
+z przypisanym artefaktem porównuje w buforze współdzielonym w obrębie skanowanego
+drzewa. Po potwierdzeniu identycznej treści korzysta z jej zweryfikowanego SHA-256.
+Dla pozostałych plików liczy skrót od nowa. Sprawdza tożsamość otwartego pliku,
+zmiany podczas odczytu i limity rozmiaru. Edycja o tej samej długości z przywróconym
+czasem modyfikacji jest widoczna przy kolejnym skanie. Gdy pliki i manifest
+własności pozostały bez zmian, raport używa sumy kontrolnej z tego samego odczytu.
+Po zapisie worker ponownie odczytuje instalację. Kontrola przy uruchomieniu
+pluginu również korzysta ze świeżego odczytu.
+
 Przy instalacji tworzy staging na tym samym filesystemie,
 fsyncuje pliki, ponownie porównuje cały katalog i publikuje katalog przez rename.
 Przenosi dawny katalog do backupu, sprawdza go ponownie i dopiero zapisuje manifest.

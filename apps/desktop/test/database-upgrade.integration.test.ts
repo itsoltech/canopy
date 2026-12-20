@@ -169,15 +169,26 @@ test("upgrading a desktop imports the original rows after interrupted startup an
     renameSync(path + ".kept", path);
     const due = statSync(path + ".postgres-import").mtimeMs + 14 * 24 * 60 * 60 * 1000;
 
+    const retirement: string[] = [];
+
     const retire = (now: number) =>
-      retireImportedPostgres(directory, { signal: options.signal, log: options.log, now });
+      retireImportedPostgres(directory, { signal: options.signal, log: (line) => retirement.push(line), now });
 
     await retire(due - 60_000);
+    expect(retirement.at(-1)).toContain("recovery period ends in 1 day");
     expect(existsSync(join(data, "PG_VERSION"))).toBe(true);
     relocation.save({ version: 1, runId: randomUUID(), kind: "move", phase: "prepared", target: "fixture.invalid" });
     await retire(due);
+    expect(retirement.at(-1)).toContain("relocation");
     expect(existsSync(join(data, "PG_VERSION"))).toBe(true);
     relocation.clear();
+    const backup = join(directory, "postgres", "manual-backup");
+    writeFileSync(backup, "keep");
+    await retire(due);
+    expect(retirement.at(-1)).toContain("Unexpected files");
+    expect(readFileSync(backup, "utf8")).toBe("keep");
+    expect(existsSync(join(data, "PG_VERSION"))).toBe(true);
+    renameSync(backup, join(directory, "manual-backup"));
     // An interrupted earlier removal is finished; a user's similarly named copy is not ours to delete.
     mkdirSync(join(directory, `postgres.retired-${randomUUID()}`, "data"), { recursive: true });
     mkdirSync(join(directory, "postgres.retired-backup"));

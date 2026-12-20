@@ -99,6 +99,7 @@ test("Grok automation MCP uses the real HTTP SDK, stdio fixture and gateway auth
   const finished: string[] = [];
   let delayed: { promise: Promise<AgentToolResult>; resolve(result: AgentToolResult): void } | undefined;
   let revoked = false;
+  let onPrepare: (() => void) | undefined;
   let descriptorRequest: { tools: AgentTool[]; threadId: string } | undefined;
 
   const spec = create(ThreadSpecSchema, {
@@ -111,16 +112,25 @@ test("Grok automation MCP uses the real HTTP SDK, stdio fixture and gateway auth
       localMcpServers: (tools, threadId) => {
         descriptorRequest = { tools: [...tools], threadId };
 
-        return [descriptor(path)];
+        return [
+          {
+            ...descriptor(path),
+            scope: { tool: AgentTool.BROWSER, session: threadId },
+            prepare: async () => onPrepare?.(),
+          },
+        ];
       },
       callTool: async (call, _signal, admitted) => {
         authorized.push(call);
 
         if (revoked) return create(AgentToolResultSchema, { content: "grant revoked", isError: true });
         const result = delayed ? await delayed.promise : create(AgentToolResultSchema, { content: "approved" });
-        admitted?.(() => {
-          finished.push(call.callId);
-        });
+        admitted?.(
+          () => {
+            finished.push(call.callId);
+          },
+          () => !revoked,
+        );
 
         return result;
       },
@@ -168,7 +178,7 @@ test("Grok automation MCP uses the real HTTP SDK, stdio fixture and gateway auth
     expect(JSON.parse(authorized[0]!.argumentsJson)).toEqual({
       tool: AgentTool.BROWSER,
       name: "echo",
-      arguments: JSON.stringify({ phase: "granted" }),
+      arguments: JSON.stringify({ phase: "granted", session: spec.threadId }),
     });
 
     await until(() => events(path).some((event) => event.event === "called"));
@@ -182,18 +192,28 @@ test("Grok automation MCP uses the real HTTP SDK, stdio fixture and gateway auth
     expect(events(path).filter((event) => event.event === "called")).toHaveLength(1);
 
     delayed = undefined;
-    revoked = true;
+    bridge.releaseIdle();
+    onPrepare = () => {
+      revoked = true;
+    };
+
+    expect(await client.callTool({ name: "echo", arguments: { phase: "restarted" } })).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "The automation authorization ended. Check the current turn." }],
+    });
+    expect(finished).toEqual(authorized.map((call) => call.callId));
+    expect(events(path).filter((event) => event.event === "started")).toHaveLength(2);
     await expect(client.callTool({ name: "echo", arguments: { phase: "revoked" } })).rejects.toThrow(
       "Local automation denied",
     );
-    expect(finished).toHaveLength(2);
+    expect(finished).toHaveLength(3);
     expect(events(path).filter((event) => event.event === "called")).toHaveLength(1);
   } finally {
     await client.close();
     await bridge.close();
   }
 
-  await waitForProcessStopped(events(path)[0]!.pid);
+  for (const { pid } of events(path).filter((event) => event.event === "started")) await waitForProcessStopped(pid);
 });
 
 test("Grok launch allows exact local MCP prefixes while retaining bot restrictions", () => {

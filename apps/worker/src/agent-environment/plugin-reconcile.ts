@@ -1,8 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { rmdirSync } from "node:fs";
 import { EnvironmentSkillStatusSchema, type EnvironmentResolution } from "@canopy/contracts";
-import { assertCodexPluginSlot } from "./codex-plugin-cache.ts";
-import { recoverSkillSwap } from "./skill-transaction.ts";
 import { reconcileSkill } from "./skill-reconcile.ts";
 import type { SkillTarget } from "./skill-targets.ts";
 import type { SkillLedger } from "./skill-ledger.ts";
@@ -15,13 +13,6 @@ export function reconcilePlugin(
   platform: NodeJS.Platform,
 ) {
   try {
-    if (target.problem) throw new Error(target.problem);
-
-    if (target.harness === "codex" && target.desired) {
-      recoverSkillSwap(target.path, target.targetId, ledger);
-      assertCodexPluginSlot(target.path);
-    }
-
     const status = reconcileSkill(target, ledger, resolution, true, platform);
     status.importable = false;
 

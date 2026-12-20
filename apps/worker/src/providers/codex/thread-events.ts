@@ -165,6 +165,13 @@ export function threadEvents(ctx: CodexThreadContext) {
         entry.turnStartPublication.unavailable(notification.params.turn.id);
       }
 
+      // Codex keeps the HTTP endpoints for the next turn, including across unsubscribe/resume.
+      if (
+        (notification.method === "turn/completed" || notification.method === "thread/closed") &&
+        !entry.activeTurns.size
+      )
+        ctx.connectorMcp?.releaseIdle(entry.platformId);
+
       const notifications = [...(yield* fromRollout(entry, notification)), notification];
 
       const recorded = [];
@@ -274,6 +281,7 @@ export function threadExit(ctx: CodexThreadContext) {
         if (entry.pendingTurns.size) yield* Effect.promise(() => Promise.all(entry.pendingTurns));
         yield* entry.recording.withPermit(Effect.void);
         entry.turnStartPublication.close();
+        ctx.connectorMcp?.releaseIdle(entry.platformId);
         entry.mentions.clear();
         entry.completedMentions.clear();
       }

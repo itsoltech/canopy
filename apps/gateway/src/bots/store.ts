@@ -94,7 +94,7 @@ function makeStore(sql: SqlClient.SqlClient, key: Buffer, journal: ConfigJournal
       WHERE b.owner_user_id=${owner} AND t.id IN (${uuidSet(sql, ids)}) AND t.status='interrupted'`.pipe(
         Effect.map((rows) => new Set(rows.map((t) => t.id))),
       ),
-    poll: (owner: string, now: Date) => botPoll(sql, owner, now),
+    poll: (owner: string, now: Date, canClaim?: boolean) => botPoll(sql, owner, now, canClaim),
     executions: (owner: string) => botExecutions(sql, owner),
     handoffContext: access.handoffs.context,
     handoffFallback: access.handoffs.fallback,

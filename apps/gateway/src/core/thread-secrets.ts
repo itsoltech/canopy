@@ -384,32 +384,55 @@ export class ThreadSecrets {
     try {
       const { runtime, userId } = this.options;
 
-      const expired = await runDatabase(
+      const { tasks, manual, project } = await runDatabase(
         runtime,
-        GatewayStore.use((s) => s.expireSecrets(userId)),
+        GatewayStore.use((s) => s.secretMaintenance(userId)),
       );
 
-      for (const row of expired) this.publish(toUiThreadSecret(row));
-      await runDatabase(
-        runtime,
-        GatewayStore.use((s) => s.expireProjectSecretLeases(userId)),
-      );
+      if (tasks.has("expire")) {
+        const expired = await runDatabase(
+          runtime,
+          GatewayStore.use((s) => s.expireSecrets(userId)),
+        );
 
-      const leases = await runDatabase(
-        runtime,
-        GatewayStore.use((s) => s.projectSecretLeaseUpdates(userId)),
-      );
+        for (const row of expired) this.publish(toUiThreadSecret(row));
+      }
 
-      for (const lease of leases) if (!lease.login) this.publish(toUiProjectSecretLease(lease));
+      if (tasks.has("leaseExpiry"))
+        await runDatabase(
+          runtime,
+          GatewayStore.use((s) => s.expireProjectSecretLeases(userId)),
+        );
 
-      const decisions = await runDatabase(
-        runtime,
-        GatewayStore.use((s) => s.projectLoginDecisionUpdates(userId)),
-      );
+      if (tasks.has("leaseExpiry") || tasks.has("publish")) {
+        const leases = await runDatabase(
+          runtime,
+          GatewayStore.use((s) => s.projectSecretLeaseUpdates(userId)),
+        );
 
-      for (const decision of decisions) this.publish(toUiLoginDecision(decision));
+        for (const lease of leases) if (!lease.login) this.publish(toUiProjectSecretLease(lease));
+      }
 
-      for (const workerId of this.options.link.connections.keys()) await this.sync(workerId);
+      if (tasks.has("decision")) {
+        const decisions = await runDatabase(
+          runtime,
+          GatewayStore.use((s) => s.projectLoginDecisionUpdates(userId)),
+        );
+
+        for (const decision of decisions) this.publish(toUiLoginDecision(decision));
+      }
+
+      if (!manual.size && !project.size) return;
+
+      for (const connection of this.options.link.connections.values()) {
+        if (!connection.isOpen) continue;
+        const worker = connection.workerId.toLowerCase();
+
+        if (manual.has(worker) && connection.hello.capabilities.includes("thread_secrets"))
+          await this.syncManualSecrets(connection, false);
+
+        if (project.has(worker)) await this.syncProjectLeases(connection);
+      }
     } finally {
       this.#ticking = false;
     }

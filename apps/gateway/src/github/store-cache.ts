@@ -70,14 +70,18 @@ export function githubCache(sql: SqlClient.SqlClient) {
           AND c.cache_key IN ${sql.in(keys)} AND c.payload IS NOT NULL AND c.verified_at>=${since}`.pipe(
         githubRows(sql),
       ),
-    cacheRead: (row: AccountRow, key: string) =>
-      sql<StoredCacheRow>`UPDATE github_pr_cache AS c SET last_read_at=${databaseNow(sql)} WHERE owner_user_id=${row.owner_user_id}
-        AND account_id=${row.id} AND access_revision=CAST(${row.revision} AS BIGINT) AND cache_key=${key}
-        AND EXISTS(SELECT 1 FROM github_accounts a WHERE a.owner_user_id=c.owner_user_id AND a.id=c.account_id
-          AND a.status='connected' AND a.revision=c.access_revision)
-        RETURNING generation,CAST(payload AS TEXT) AS serialized_payload,etag,verified_at,expires_at,lease_until`.pipe(
-        githubRows(sql),
-      ),
+    cacheRead: (row: AccountRow, key: string) => cacheRead(sql, row, key),
+    cacheRevalidate: (
+      row: AccountRow,
+      key: string,
+      lease: string,
+      generation: bigint,
+      fresh: { etag: string; now: number; ttl: number },
+    ) =>
+      sql`UPDATE github_pr_cache AS c SET etag=${fresh.etag},verified_at=${new Date(fresh.now)},
+        expires_at=${new Date(fresh.now + fresh.ttl)},generation=generation+1,lease_id=NULL,lease_until=NULL
+        WHERE ${currentCacheEntry(sql, row, key)} AND lease_id=${lease}
+          AND generation=CAST(${generation} AS BIGINT) AND payload IS NOT NULL RETURNING cache_key`,
     cacheClaim: (row: AccountRow, key: string, lease: string) =>
       sql`INSERT INTO github_pr_cache(owner_user_id,account_id,access_revision,cache_key,lease_id,lease_until)
         VALUES (${row.owner_user_id},${row.id},CAST(${row.revision} AS BIGINT),${key},${lease},${secondsFromNow(sql, 60)})
@@ -112,10 +116,7 @@ export function githubCache(sql: SqlClient.SqlClient) {
 
           return yield* sql`UPDATE github_pr_cache AS c SET payload=${serialized},etag=${etag},verified_at=${new Date(now)},
         expires_at=${new Date(now + ttl)},generation=generation+1,lease_id=NULL,lease_until=NULL
-        WHERE c.owner_user_id=${row.owner_user_id} AND c.account_id=${row.id}
-        AND c.access_revision=CAST(${row.revision} AS BIGINT) AND c.cache_key=${key} AND c.lease_id=${lease}
-        AND EXISTS(SELECT 1 FROM github_accounts a WHERE a.owner_user_id=c.owner_user_id AND a.id=c.account_id
-          AND a.status='connected' AND a.revision=c.access_revision) RETURNING cache_key`;
+        WHERE ${currentCacheEntry(sql, row, key)} AND c.lease_id=${lease} RETURNING cache_key`;
         }),
       ),
     cacheRelease: (row: AccountRow, key: string, lease: string) =>
@@ -133,6 +134,12 @@ export function githubCache(sql: SqlClient.SqlClient) {
       ),
     cacheInvalidateRepository: (owner: string, account: string, repositoryId: string, repositoryName?: string) =>
       invalidateRepository(sql, owner, account, repositoryId, repositoryName),
+    ...apiBudgetStore(sql),
+  };
+}
+
+function apiBudgetStore(sql: SqlClient.SqlClient) {
+  return {
     budget: (user: string, resource: string, now: number) =>
       Effect.gen(function* () {
         yield* sql`INSERT INTO github_api_budgets(github_user_id,resource,window_at,reset_at,retry_at)
@@ -181,6 +188,33 @@ export function githubCache(sql: SqlClient.SqlClient) {
       sql`UPDATE github_api_slots SET lease_until=${secondsFromNow(sql, 60)}
       WHERE lease_id=${lease} AND lease_until>${databaseNow(sql)} RETURNING slot`,
   };
+}
+
+function currentCacheEntry(sql: SqlClient.SqlClient, row: AccountRow, key: string) {
+  return sql`c.owner_user_id=${row.owner_user_id} AND c.account_id=${row.id}
+    AND c.access_revision=CAST(${row.revision} AS BIGINT) AND c.cache_key=${key}
+    AND EXISTS(SELECT 1 FROM github_accounts a WHERE a.owner_user_id=c.owner_user_id AND a.id=c.account_id
+      AND a.status='connected' AND a.revision=c.access_revision)`;
+}
+
+/** Keep hits read-only between LRU touches. A touch rechecks access and returns the then current version. */
+function cacheRead(sql: SqlClient.SqlClient, row: AccountRow, key: string) {
+  const match = currentCacheEntry(sql, row, key);
+  const fields = sql`generation,CAST(payload AS TEXT) AS serialized_payload,etag,verified_at,expires_at,lease_until`;
+
+  return Effect.gen(function* () {
+    const [cached] = yield* sql<StoredCacheRow & { touch: boolean | bigint }>`SELECT ${fields},
+        last_read_at<=${secondsFromNow(sql, -60)} AS touch FROM github_pr_cache c WHERE ${match}`.pipe(githubRows(sql));
+
+    if (!cached) return [];
+
+    const { touch, ...value } = cached;
+
+    if (!touch) return [value];
+
+    return yield* sql<StoredCacheRow>`UPDATE github_pr_cache AS c SET last_read_at=${databaseNow(sql)}
+      WHERE ${match} RETURNING ${fields}`.pipe(githubRows(sql));
+  });
 }
 
 function serializeCachePayload(sql: SqlClient.SqlClient, row: AccountRow, key: string, value: Schema.JsonObject) {

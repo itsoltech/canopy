@@ -2,15 +2,22 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { addCount, MAX_COUNT, Histogram } from "./histogram.ts";
 
+const OPTIONAL = ["requestBytes", "responseBytes", "firstMessage"] as const;
+
+type Optional = (typeof OPTIONAL)[number];
+
+const HISTOGRAM_BYTES = 144;
+
 export class Aggregate {
+  static readonly baseBytes = 1600 - OPTIONAL.length * HISTOGRAM_BYTES;
   started = 0n;
   completed = 0n;
   readonly codes = new BigUint64Array(17);
   readonly messageKinds = new BigUint64Array(8);
   readonly duration: Histogram;
-  readonly requestBytes: Histogram;
-  readonly responseBytes: Histogram;
-  readonly firstMessage: Histogram;
+  requestBytes?: Histogram;
+  responseBytes?: Histogram;
+  firstMessage?: Histogram;
   requestMessages = 0n;
   responseMessages = 0n;
   maxInFlight = 0;
@@ -19,46 +26,85 @@ export class Aggregate {
 
   constructor(wide = false, reserve?: (bytes: number) => boolean) {
     this.duration = new Histogram(false, wide, reserve);
-    this.requestBytes = new Histogram(true, wide, reserve);
-    this.responseBytes = new Histogram(true, wide, reserve);
-    this.firstMessage = new Histogram(false, wide, reserve);
+  }
+
+  static restoreBytes(row: ui.DiagnosticsAggregate, current: Aggregate | undefined) {
+    let bytes = current ? 0 : Aggregate.baseBytes;
+
+    for (const name of ["duration", ...OPTIONAL] as const) {
+      const histogram = row[name];
+
+      if (!histogram || !(histogram.indices.length || histogram.sum || histogram.max)) continue;
+      const previous = current?.[name];
+
+      if (name !== "duration" && !previous) bytes += HISTOGRAM_BYTES;
+
+      for (const index of histogram.indices) if (!previous?.indices.includes(index)) bytes += 48;
+    }
+
+    return bytes;
   }
 
   get bytes() {
+    let bytes = Aggregate.baseBytes + this.duration.indices.length * 48;
+
+    for (const name of OPTIONAL) {
+      const histogram = this[name];
+
+      if (histogram) bytes += HISTOGRAM_BYTES + histogram.indices.length * 48;
+    }
+
+    return bytes;
+  }
+
+  /** Public unary handlers never measure encoded payloads or time to first stream message. */
+  distribution(name: Optional) {
+    if (this[name]) return this[name];
+    const { reserve, wide } = this.duration;
+
+    if (reserve && !reserve(HISTOGRAM_BYTES)) {
+      this.incomplete = true;
+
+      return;
+    }
+
+    const histogram = new Histogram(name !== "firstMessage", wide, reserve);
+    this[name] = histogram;
+
+    return histogram;
+  }
+
+  get limited() {
     return (
-      1600 +
-      48 *
-        (this.duration.indices.length +
-          this.requestBytes.indices.length +
-          this.responseBytes.indices.length +
-          this.firstMessage.indices.length)
+      this.incomplete ||
+      this.started === MAX_COUNT ||
+      this.completed === MAX_COUNT ||
+      this.requestMessages === MAX_COUNT ||
+      this.responseMessages === MAX_COUNT ||
+      this.slow === MAX_COUNT ||
+      this.codes.includes(MAX_COUNT) ||
+      this.messageKinds.includes(MAX_COUNT) ||
+      this.duration.incomplete ||
+      Boolean(this.requestBytes?.incomplete || this.responseBytes?.incomplete || this.firstMessage?.incomplete)
     );
   }
 
   snapshot(methodId: number) {
     return create(ui.DiagnosticsAggregateSchema, {
       methodId,
-      started: BigInt(this.started),
-      completed: BigInt(this.completed),
-      codes: Array.from(this.codes, BigInt),
+      started: this.started,
+      completed: this.completed,
+      codes: Array.from(this.codes),
       messageKinds: Array.from(this.messageKinds),
       duration: this.duration.snapshot(),
-      requestBytes: this.requestBytes.snapshot(),
-      responseBytes: this.responseBytes.snapshot(),
-      firstMessage: this.firstMessage.snapshot(),
-      requestMessages: BigInt(this.requestMessages),
-      responseMessages: BigInt(this.responseMessages),
+      requestBytes: this.requestBytes?.snapshot() ?? {},
+      responseBytes: this.responseBytes?.snapshot() ?? {},
+      firstMessage: this.firstMessage?.snapshot() ?? {},
+      requestMessages: this.requestMessages,
+      responseMessages: this.responseMessages,
       maxInFlight: this.maxInFlight,
-      slow: BigInt(this.slow),
-      incomplete:
-        [this.started, this.completed, this.requestMessages, this.responseMessages, this.slow, ...this.codes].some(
-          (count) => count === MAX_COUNT,
-        ) ||
-        this.incomplete ||
-        this.duration.incomplete ||
-        this.requestBytes.incomplete ||
-        this.responseBytes.incomplete ||
-        this.firstMessage.incomplete,
+      slow: this.slow,
+      incomplete: this.limited,
     });
   }
 
@@ -72,11 +118,19 @@ export class Aggregate {
 
     if (value.duration) this.duration.merge(value.duration);
 
-    if (value.requestBytes) this.requestBytes.merge(value.requestBytes);
+    for (const name of OPTIONAL) {
+      const histogram = value[name];
 
-    if (value.responseBytes) this.responseBytes.merge(value.responseBytes);
+      if (
+        histogram &&
+        (histogram.indices.length ||
+          histogram.sum ||
+          histogram.max ||
+          (histogram instanceof Histogram && histogram.incomplete))
+      )
+        this.distribution(name)?.merge(histogram);
+    }
 
-    if (value.firstMessage) this.firstMessage.merge(value.firstMessage);
     this.requestMessages = addCount(this.requestMessages, value.requestMessages);
     this.responseMessages = addCount(this.responseMessages, value.responseMessages);
     this.maxInFlight = Math.max(this.maxInFlight, value.maxInFlight);
@@ -92,9 +146,13 @@ export class Aggregate {
 
     for (let i = 0; i < 8; i++) this.messageKinds[i] = this.messageKinds[i]! - value.messageKinds[i]!;
     this.duration.subtract(value.duration);
-    this.requestBytes.subtract(value.requestBytes);
-    this.responseBytes.subtract(value.responseBytes);
-    this.firstMessage.subtract(value.firstMessage);
+
+    for (const name of OPTIONAL) {
+      const histogram = value[name];
+
+      if (histogram) this[name]?.subtract(histogram);
+    }
+
     this.requestMessages -= value.requestMessages;
     this.responseMessages -= value.responseMessages;
     this.slow -= value.slow;

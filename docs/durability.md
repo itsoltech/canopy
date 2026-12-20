@@ -95,6 +95,44 @@ dla prywatnego magazynu: wcześniej mógł być źródłem współdzielonym. Zmi
 załączników ani zakończenia grantu; trwały tombstone nadal blokuje wznowienie i fork
 usuniętego wątku.
 
+### Przegląd katalogów scratch
+
+Status (2026-12-20, kod źródłowy). Worker [mierzy rozmiar scratch](diagnostics.md#331-bieżąca-zajętość-plików-canopy).
+Właściciel może sprawdzić pozostałe katalogi lokalnie. Worker nie usuwa ich nawet
+po otrzymaniu grantu dla pierwotnego wątku. Pliki mogą być jedyną kopią pracy.
+[Dostępność w wydaniach](release.md).
+
+Na komputerze workera uruchom `canopy-worker scratch --data-dir <data_dir>`
+z bezwzględną ścieżką katalogu danych. Wersja ze źródeł używa
+`bun apps/worker/src/main.ts scratch --data-dir <data_dir>`. Polecenie nie łączy się
+z gatewayem. Zwraca lokalnie JSON z katalogami w kolejności od największego,
+rozmiarem w bajtach, UUID właściciela i pierwotnego wątku oraz adresem `file:`.
+Obowiązuje limit 100 000 wpisów lub 2 s. Przy `partial` liczby są dolną granicą.
+`skippedProject` oznacza pominięcie katalogu ze znacznikiem `.git`.
+Zachowaj ten wynik na komputerze właściciela.
+
+Pole `originalThread` opisuje UUID z nazwy katalogu według lokalnego journala
+otwartego tylko do odczytu. `open_work` oznacza otwartą turę lub zadanie w tle,
+`purged` zapisany grant po trwałym usunięciu wątku, `recorded` ślad zdarzeń,
+`unknown` brak dopasowania, a `unavailable` brak odczytu. Żaden wynik nie dowodzi,
+że katalog jest wolny. Fork i wątek boczny mogą mieć inny UUID przy tym samym `cwd`.
+
+Przed sprzątaniem porównaj pełną ścieżkę na tym workerze z katalogami wątków,
+również z archiwum i kosza. Jeżeli masz dostęp administracyjny do spójnej kopii
+SQLite gatewaya, sprawdź też dokładne powiązania w tej kopii. Podstaw identyfikatory
+właściciela i workera oraz pełną ścieżkę jako parametry.
+
+```sql
+SELECT id, archived_at, deleted_at
+FROM threads
+WHERE owner_user_id = :owner AND worker_id = :worker AND cwd = :directory;
+```
+
+Brak wyniku w kopii nie wyklucza nowszych zmian, innych ścieżek do tych samych plików
+ani pracy poza Canopy. W razie wątpliwości pozostaw katalog. Po potwierdzeniu,
+że nikt go już nie używa, wykonaj i sprawdź kopię plików. Dopiero wtedy przenieś
+wybrany katalog ręcznie do kosza systemowego.
+
 ## 1. Zasady
 
 1. **Crash-only.** Poprawność nie zależy od graceful shutdown. SIGKILL, OOM albo zanik zasilania nie mogą zgubić stanu, który system już potwierdził. Graceful shutdown tylko skraca przerwę i pozwala uniknąć przerwanych tur.

@@ -64,7 +64,10 @@ test("overview reads use stored origins while worker status refreshes changed or
     const removed = (await add("/repo/removed")).workspace!;
     await gateway.api.removeWorkspace({ workspaceId: removed.id });
 
-    for (const name of ["Second", "Third", "Fourth"]) await gateway.api.createProject({ name });
+    const shared = (await gateway.api.createProject({ name: "Second" })).project!.id;
+    await gateway.api.createWorkspace({ projectId: shared, workerId: gateway.workerId, rootPath: "/repo/kept" });
+
+    for (const name of ["Third", "Fourth"]) await gateway.api.createProject({ name });
 
     const added = await gateway.addWorker("New placement");
 
@@ -107,14 +110,15 @@ test("overview reads use stored origins while worker status refreshes changed or
     expect(originCalls()).toBe(before);
     expect(lists).not.toHaveBeenCalled();
 
-    // After ten half-minute reports only the remaining workspace requires a probe.
+    // Both projects sharing a checkout receive the change from one probe.
     setSystemTime(new Date(Date.now() + 31_000));
     origin = "example.org/team/new";
     report("check-origin");
     report("same-origin");
     const refreshed = await throughCatalog("after-origin");
     expect(originCalls()).toBe(before + 1);
-    expect(refreshed.projects.map((p) => p.id)).toEqual([projectId]);
+    expect(refreshed.projects.map((p) => p.id).sort()).toEqual([projectId, shared].sort());
+    expect(refreshed.projects[1]?.workspaces[0]?.gitOrigin).toBe(origin);
     expect(refreshed.projects[0]?.workspaces[0]?.gitOrigin).toBe(origin);
     expect(lists).toHaveBeenCalledTimes(1);
 
@@ -146,7 +150,7 @@ test("overview reads use stored origins while worker status refreshes changed or
     report("refresh-after-idle");
     const discovered = await throughCatalog("after-discovery");
     expect(originCalls()).toBe(beforeOverview + 1);
-    expect(discovered.projects.map((p) => p.id)).toEqual([projectId]);
+    expect(discovered.projects.map((p) => p.id).sort()).toEqual([projectId, shared].sort());
     expect(discovered.projects[0]?.workspaces[0]?.gitOrigin).toBe(origin);
 
     await gateway.connect(added.workerId, added.credential, undefined, { hello: { scratchRoot: "/new/scratch" } });

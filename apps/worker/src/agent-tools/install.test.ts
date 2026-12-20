@@ -380,8 +380,13 @@ writeFileSync(join(pkg, "bin", "agent-desktop"), ${JSON.stringify(`#!/usr/bin/en
 
   // A working npm entry must not mask a different version in the executable used for MCP.
   f.state(AgentTool.DESKTOP, { platform: "windows" });
-  const bin = join(managedPrefix(dataDir, spec), "node_modules", spec.packageName, "bin");
-  copyFileSync(process.execPath, join(bin, `agent-desktop-win32-${process.arch}.exe`));
+  const prefix = managedPrefix(dataDir, spec);
+  const bin = join(prefix, "node_modules", spec.packageName, "bin");
+  const shim = join(prefix, "agent-desktop.cmd");
+  const native = join(bin, `agent-desktop-win32-${process.arch}.exe`);
+  expect(resolveLauncher(shim, "agent-desktop")).toBe(join(bin, "agent-desktop"));
+  copyFileSync(process.execPath, native);
+  expect(resolveLauncher(shim, "agent-desktop")).toBe(native);
   await expect(installAgentTool(input)).rejects.toThrow(`expected version 1.3.1 (found ${Bun.version})`);
 });
 

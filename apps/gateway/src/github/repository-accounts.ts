@@ -108,10 +108,17 @@ export class GitHubRepositoryAccounts {
     return this.get(repo.full_name);
   }
   async selected(name: string) {
+    const selected = await this.selectedIfAvailable(name);
+
+    if (!selected) throw new ConnectError(`No connected GitHub account can access ${name}.`, Code.PermissionDenied);
+
+    return selected;
+  }
+  async selectedIfAvailable(name: string) {
     const { run, owner } = this.accounts;
     const { mapping } = await this.resolve(name);
 
-    if (!mapping) throw new ConnectError(`No connected GitHub account can access ${name}.`, Code.PermissionDenied);
+    if (!mapping) return;
     const { row } = await this.accounts.access.token(mapping.account_id);
 
     if (

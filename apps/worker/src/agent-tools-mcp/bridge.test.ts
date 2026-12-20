@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { AgentTool } from "@canopy/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { tempDirs, waitForProcessStopped } from "@canopy/testing";
@@ -108,6 +109,70 @@ test("local MCP lazily starts exact argv with isolated env and preserves image c
   }
 
   await waitForProcessStopped(events(path)[0]!.pid);
+});
+
+test("idle Browser releases stdio, keeps the catalog and resumes concurrent calls in the same private session", async () => {
+  const path = join(temporary("canopy-local-mcp-idle-"), "events.jsonl");
+  const session = "browser-thread";
+  let allowed = false;
+
+  const bridge = createLocalAutomationMcp({
+    servers: [
+      {
+        ...descriptor("agent_browser", path),
+        scope: { tool: AgentTool.BROWSER, session },
+        env: { AGENT_BROWSER_SESSION: session },
+        idleTimeoutMs: 100,
+      },
+    ],
+    env: {},
+    authorize: async () => {
+      if (!allowed) throw new Error("No active turn");
+    },
+  });
+
+  const discover = async () => RpcReply.parse(await (await send(bridge, "tools/list")).json()).result;
+
+  const echo = async (id: number) =>
+    RpcReply.parse(await (await send(bridge, "tools/call", id, { name: "echo" })).json());
+
+  const forwarded = z.object({ content: z.array(z.object({ text: z.string() })) });
+  let pending: Promise<Response> | undefined;
+
+  try {
+    const catalog = await discover();
+    expect(catalog).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]) });
+    const first = events(path).find((event) => event.event === "started");
+
+    if (!first) throw new Error("Missing catalog process");
+    await waitForProcessStopped(first.pid);
+    expect(RpcReply.parse(await (await send(bridge, "initialize")).json()).result).toBeDefined();
+    expect(await discover()).toEqual(catalog);
+    expect((await echo(1)).error?.code).toBe(-32001);
+    expect(events(path)).toEqual([first]);
+
+    allowed = true;
+    pending = send(bridge, "tools/call", 2, { name: "wait" });
+    const resumed = await echo(3);
+    const content = forwarded.parse(resumed.result).content[0];
+    expect(JSON.parse(content?.text ?? "null")).toMatchObject({ browserSession: session, arguments: { session } });
+    await until(() => events(path).filter((event) => event.event === "called").length === 2);
+    // An idle notification must leave the blocked call and its cancellation channel intact.
+    bridge.releaseIdle();
+    expect((await echo(4)).result).toBeDefined();
+    await send(bridge, "notifications/cancelled", undefined, { requestId: 2 });
+    expect(RpcReply.parse(await (await pending).json()).error?.message).toContain("cancelled");
+    await until(() => events(path).some((event) => event.event === "cancelled"));
+    const started = events(path).filter((event) => event.event === "started");
+    expect(started).toHaveLength(2);
+    const second = started[1];
+
+    if (!second) throw new Error("Missing resumed process");
+    await waitForProcessStopped(second.pid);
+  } finally {
+    await bridge.close();
+    await pending?.catch(() => {});
+  }
 });
 
 test("local MCP rejects unauthenticated, unknown and revoked calls before invoking automation", async () => {
@@ -286,11 +351,11 @@ test("local MCP bounds bodies, child output and pending requests", async () => {
   }
 });
 
-test("local MCP close waits for a child that ignores stdin closure and termination", async () => {
+test("local MCP close joins idle shutdown of a child that ignores stdin closure and termination", async () => {
   const path = join(temporary("canopy-local-mcp-stubborn-"), "events.jsonl");
 
   const bridge = createLocalAutomationMcp({
-    servers: [descriptor("stubborn", path)],
+    servers: [{ ...descriptor("agent_desktop", path), scope: { tool: AgentTool.DESKTOP, session: "stubborn" } }],
     env: { CANOPY_MCP_STUBBORN: "1" },
     authorize: async () => {},
   });
@@ -298,6 +363,7 @@ test("local MCP close waits for a child that ignores stdin closure and terminati
   try {
     expect((await send(bridge, "initialize")).status).toBe(200);
     const pid = events(path)[0]!.pid;
+    bridge.releaseIdle();
     await bridge.close();
     expect(() => process.kill(pid, 0)).toThrow();
   } finally {
