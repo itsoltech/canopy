@@ -1,4 +1,5 @@
 import {
+  createElement,
   useCallback,
   useContext,
   useId,
@@ -13,6 +14,7 @@ import { KeyboardController } from "react-native-keyboard-controller";
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardWindow } from "./KeyboardWindow";
 import { AnchoredOverlayHost } from "./AnchoredOverlay";
+import { WIDE_OVERLAY } from "./overlay-layout";
 import { OverlaySurface } from "./OverlaySurface";
 import { useOverlayTransition } from "./useOverlayTransition";
 import { useKeyboardPresentation } from "./useKeyboardPresentation";
@@ -25,9 +27,6 @@ import {
   setOverlay,
   subscribeOverlays,
 } from "./overlay-stack";
-
-/** Window width from which overlays open as centered cards. */
-export const WIDE_OVERLAY = 600;
 
 const ignoreOverlays = () => () => {};
 
@@ -149,7 +148,7 @@ export function Overlay({
               </OverlaySurface>
             </AnchoredOverlayHost>
           </KeyboardWindow>
-          {layer && Layer && <Layer host={id} />}
+          {layer && Layer && createElement(Layer, { host: id })}
         </SafeAreaProvider>
       </OverlayParent.Provider>
     </Modal>
