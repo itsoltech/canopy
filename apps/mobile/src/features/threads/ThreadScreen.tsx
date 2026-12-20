@@ -361,7 +361,7 @@ export function ThreadScreen({ id }: { id: string }) {
                   composer={composer}
                   bridge={state.composerBridge}
                   accessory={<ThreadStatus state={state} />}
-                  tray={state.archived ? undefined : <ThreadTray state={state} onGoal={() => setSheet("goal")} />}
+                  tray={state.archived ? undefined : <ThreadTray state={state} />}
                 />
               </DropZone>
             </VisibilityScope>

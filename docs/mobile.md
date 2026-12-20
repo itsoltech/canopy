@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). [Pasek celu](#cel-wątku) pozostaje dostępny
+podczas pisania. Dotknięcie otwiera pływający panel nad klawiaturą, również po osiągnięciu celu.
+Dostępność zależy od [wydania](release.md) aplikacji.
+
 Status (2026-12-20, kod źródłowy). W oknach węższych niż 600 dp rozwijane menu
 zajmują całą dostępną szerokość z odstępem 8 dp od obu krawędzi bezpiecznego
 obszaru. Dotyczy to m.in. **Tasks**, **Switch tab**, akcji wątku i **Provider limits**.
@@ -339,7 +343,7 @@ miejsce na akcję, a sugestie otwierają się przy górnej krawędzi doku.
 Pasek otwartego wątku ma zawsze jeden wiersz. Przy włączonym wskaźniku kontekstu
 wspólna pigułka modelu pokazuje ikonę, a pełne nazwy zostają
 w etykietach dostępności (2026-12-08).
-Podczas pisania zasobnik i chip zadań w tle zwijają się, zostawiając miejsce na rozmowę.
+Podczas pisania w zasobniku pozostaje tylko [pasek celu](#cel-wątku). Chip zadań w tle się zwija.
 Projekt nowego wątku wybiera się w nagłówku, a **Workspace and branch** łączy
 wybór workera, worktree i gałęzi. Dostępność wydań opisuje sekcja o kanałach.
 
@@ -3452,9 +3456,9 @@ Kolejność paneli odpowiada web: cel, lista zadań, subagenci, kolejka, ostrze�
 o użyciu i prośby o odpowiedź. Nagłówki mają co najmniej 48 dp wysokości, ikonę
 16 dp, chevron 12 dp i podstawowy poziomy odstęp 12 dp. Zasobnik pojawia się, gdy
 ma co najmniej jeden panel. Historia importu, wątki zarchiwizowane i wątki
-z usuniętym worktree pomijają zasobnik. W karcie widać nagłówki. Dotknięcie listy zadań
+z usuniętym worktree pomijają zasobnik. W karcie widać nagłówki. Dotknięcie celu, listy zadań
 ([`update_tasks`](agent-bus.md#lista-zadań-update_tasks)), subagentów lub kolejki otwiera
-przewijany popover zakotwiczony w nagłówku odpowiedniej listy. Strzałka zmienia
+przewijany popover zakotwiczony w odpowiednim nagłówku. Strzałka zmienia
 kierunek przy otwarciu. Dotknięcie „…” lub podsumowania załączników w kolejce
 otwiera kolejny panel nad listą. Otwarcie nie zmienia wysokości zasobnika ani
 miejsca zarezerwowanego na rozmowę.
@@ -3464,7 +3468,8 @@ komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” kor
 z nagłówka pracy tury, który po starcie pokazuje czas pracy agenta.
 Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki, komputer offline)
 i chip zadań w tle.
-Podczas pisania zasobnik i chip zadań w tle zwijają się, oddając miejsce rozmowie.
+Podczas pisania w zasobniku pozostaje nagłówek celu, o ile nie ma otwartych
+podpowiedzi. Pozostałe panele i chip zadań w tle zwijają się, oddając miejsce rozmowie.
 W trakcie chowania klawiatury ich wysokość i krycie zmieniają się wraz z jej
 położeniem, także po odwróceniu gestu. Nie czekają na zwinięcie pustego pola.
 Przy ograniczeniu ruchu widoczność zmienia się od razu po zakończeniu edycji
@@ -3614,15 +3619,9 @@ pokazuje jednoliniowe pole i chowa toolbar, pozostawiając miejsce na listę nad
 to od otwarcia nakładki. Formularz tworzenia wątku bocznego pozostaje osobnym arkuszem
 bez listy sugestii; po utworzeniu korzysta ze wspólnego ekranu wątku.
 Menu akcji wątku ma „New side thread” (ten sam projekt, worker, folder, agent i model; opcjonalnie
-historia wątku głównego; full access przechodzi w full auto) oraz „Set a goal…” / „Replace the
-goal…” poza Grokiem i wątkami gatewaya. Cel jest pierwszym panelem zasobnika (web: `GoalBar`):
-ikona i kolor statusu, treść w jednej linii, kropka ze statusem albo tym, na co czeka
-(„Starting…”, „Pausing…”, „Resuming…”), oraz Pause albo Resume obok. Dotknięcie otwiera arkusz
-celu z pełną treścią, ostatnim werdyktem, Clear (z potwierdzeniem) i „Replace the goal…”.
-Przycisk × zapisuje ukrycie osiągniętego celu w ustawieniach urządzenia dla danego parowania.
-Kolejny cel tego samego wątku pojawia się normalnie. Wyczyszczonego celu nie ma. Wygląd i akcje statusów
-są wspólne z web (`@canopy/domain/goals`: `goalLook`, `goalActions`, `goalPending`, `showsGoal`).
-Codex przyjmuje budżet tokenów (`SetGoal`).
+historia wątku głównego; full access przechodzi w full auto).
+W tym samym menu można [ustawić cel](#cel-wątku).
+
 Settings → Connectors i panel wątku pokazują status kont jak web; konto z błędem testu
 ma jego komunikat i „Show details” z technicznym opisem.
 
@@ -4130,6 +4129,37 @@ jednorazowo zezwolić na czynność w tle na Macu lub sterowanie aplikacją
 jako administrator na Windows. Nowe wątki mają oddzielny tryb uprawnień
 również wtedy, gdy sam bot ma pełny dostęp.
 Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie z opisem powyżej.
+
+### Cel wątku
+
+Gdy wątek obsługuje [cele](goals.md) i nie ma otwartego celu, w menu wątku
+pojawia się **Set goal**. Polecenie otwiera formularz w arkuszu. W przypadku Codexa
+można podać budżet tokenów.
+
+Cel zajmuje pierwszy wiersz zasobnika. Ikona i tekst wskazują stan lub oczekiwanie
+na potwierdzenie („Starting…”, „Pausing…”, „Resuming…”). Obok widać czas pracy,
+jeśli jest znany. Na szerokim pasku to miejsce zajmuje początek treści. Pod
+nagłówkiem widać do dwóch wierszy przyczyny blokady lub osiągnięcia limitu.
+Błąd polecenia też widać na pasku. Podczas pisania przyczynę i błąd można
+odczytać po rozwinięciu celu.
+
+Dotknięcie nagłówka otwiera taki sam pływający panel jak przy liście zadań.
+W oknach węższych niż 600 dp panel zostawia po 8 dp z obu stron bezpiecznego obszaru.
+W szerszych oknach otwiera się przy nagłówku i ma do 360 dp szerokości.
+Podgląd pozostawia klawiaturę otwartą i zachowuje kursor w polu wiadomości.
+Panel pokazuje pełną treść, czas pracy, autora i ostatnią ocenę. Pod treścią
+widać liczbę tur Codexa lub ocen Claude, zużycie tokenów i pasek wykorzystania
+budżetu, gdy te dane są dostępne. Długą treść można przewijać nad przyciskami.
+Pasek i panel korzystają z tych samych etykiet co web
+(`@canopy/client-state/goal-display`) i wspólnych reguł akcji (`@canopy/domain/goals`).
+
+Otwarty cel można wstrzymać lub wznowić z paska i w panelu. Formularz zastąpienia
+celu i potwierdzenie usunięcia otwierają się w tym samym panelu. Przycisk ×
+na pasku otwartego celu prowadzi od razu do potwierdzenia usunięcia.
+Na wąskim pasku ta akcja pozostaje w panelu.
+Po osiągnięciu celu panel służy do odczytu, a × na pasku ukrywa osiągnięty cel.
+Urządzenie zapamiętuje ten wybór dla danego parowania. Kolejny cel pojawia się normalnie.
+Wyczyszczony cel znika z zasobnika.
 
 ### Dostęp bota do pulpitu
 

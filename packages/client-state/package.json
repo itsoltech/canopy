@@ -25,6 +25,7 @@
     "./github-create-drafts": "./src/github-create-drafts.ts",
     "./github-lifecycle-display": "./src/github-lifecycle-display.ts",
     "./github-pr-picker": "./src/github-pr-picker.ts",
+    "./goal-display": "./src/goal-display.ts",
     "./linked-snapshot": "./src/linked-snapshot.ts",
     "./locked-desktop-activity": "./src/locked-desktop-activity.ts",
     "./owner-activity": "./src/owner-activity.ts",

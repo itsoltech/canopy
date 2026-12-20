@@ -1,50 +1,52 @@
 <script lang="ts">
   import type { Provider, ui } from "@canopy/contracts";
+  import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { formatCount, formatDateTime } from "#lib/shared/format.ts";
-  import GoalStat from "./GoalStat.svelte";
-  import { budgetShare, formatElapsed, iterationsLabel } from "./goals.ts";
+  import { goalStats } from "@canopy/client-state/goal-display";
+  import { formatDateTime } from "#lib/shared/format.ts";
 
-  /**
-   * What a goal used so far, as the harness reports it: tokens (against the budget, with a meter), time,
-   * turns (Codex) or checks (Claude), who set it and when.
-   */
-  let { goal, provider, class: className }: { goal: ui.Goal; provider: Provider; class?: ClassValue } = $props();
-  const share = $derived(budgetShare(goal));
+  /** Inline in the open header, below the objective when space is tight. */
+  let {
+    goal,
+    provider,
+    children,
+    class: className,
+  }: { goal: ui.Goal; provider: Provider; children?: Snippet; class?: ClassValue } = $props();
+
+  const { author, iterations, tokens, share } = $derived(goalStats(goal, provider));
 </script>
 
-<dl class={["grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4", className]}>
-  <GoalStat label="Tokens">
-    {#snippet value()}
-      {formatCount(goal.tokensUsed)}{#if goal.tokenBudget > 0n}<span
-          class="font-normal text-zinc-500 dark:text-zinc-400">{" / "}{formatCount(goal.tokenBudget)}</span
-        >{/if}
-    {/snippet}
-    {#if share !== undefined}
-      <div
-        class="h-1 overflow-hidden rounded-full bg-zinc-950/5 dark:bg-white/10"
-        role="meter"
-        aria-label="Token budget used"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(share * 100)}
-      >
-        <div
-          class={["h-full w-(--share) rounded-full", share >= 1 ? "bg-amber-500" : "bg-sky-500"]}
-          style:--share="{Math.round(share * 100)}%"
-        ></div>
-      </div>
-    {/if}
-  </GoalStat>
-  <GoalStat label="Time">
-    {#snippet value()}{formatElapsed(goal.timeUsedSeconds)}{/snippet}
-  </GoalStat>
-  <GoalStat label="Progress">
-    {#snippet value()}{iterationsLabel(goal.iterations, provider)}{/snippet}
-  </GoalStat>
-  <GoalStat label="Set by">
-    {#snippet value()}<span class="font-normal" title={formatDateTime(goal.createdAt)}
-        >{goal.createdBy === "provider" ? "The agent" : "You"}</span
-      >{/snippet}
-  </GoalStat>
-</dl>
+<span
+  class={[
+    "flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-(length:--type-compact)/5 whitespace-nowrap text-zinc-600 tabular-nums sm:text-xs/5 dark:text-zinc-400",
+    className,
+  ]}
+>
+  <span class="grow" title={formatDateTime(goal.createdAt)}>
+    {author}
+  </span>
+  {#if iterations}
+    <span>{iterations}</span>
+  {/if}
+  {#if tokens}
+    <span class="relative">
+      {tokens}
+      {#if share !== undefined}
+        <span
+          class="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden rounded-full bg-zinc-950/10 dark:bg-white/10"
+          role="meter"
+          aria-label="Token budget used"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(share * 100)}
+        >
+          <span
+            class={["block h-full w-(--share)", share >= 1 ? "bg-amber-500" : "bg-sky-500"]}
+            style:--share="{Math.round(share * 100)}%"
+          ></span>
+        </span>
+      {/if}
+    </span>
+  {/if}
+  {@render children?.()}
+</span>

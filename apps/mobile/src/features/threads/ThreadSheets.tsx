@@ -75,7 +75,13 @@ export function ThreadSheets({
         </TimelineDirectoryProvider>
       )}
       {opened.current.goal && (
-        <GoalSheet thread={thread} goal={snapshot?.goal} visible={goalVisible} onClose={onClose} />
+        <GoalSheet
+          thread={thread}
+          goal={snapshot?.goal}
+          visible={goalVisible}
+          disabled={state.stream.connection !== "live"}
+          onClose={onClose}
+        />
       )}
       {opened.current.preview && (
         <PreviewSheet

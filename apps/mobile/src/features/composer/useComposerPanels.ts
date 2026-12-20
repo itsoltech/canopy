@@ -44,7 +44,6 @@ export function useComposerPanels() {
       // Focus without a software keyboard, delivery and its picker have no native frames to follow.
       presence.set(withTiming(editing ? 0 : 1, { duration: motion.fast, easing: smoothOut }));
     },
-    [open, presence, editing, holding, reduced],
   );
 
   return { presence, hidden: editing || keyboardVisible };

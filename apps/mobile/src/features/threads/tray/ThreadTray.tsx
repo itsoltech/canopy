@@ -21,7 +21,7 @@ import { UsageWarning } from "./UsageWarning";
 /**
  * The thread's tray in web order: goal, tasks, subagents, queue, usage and questions.
  */
-export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () => void }) {
+export function ThreadTray({ state }: { state: ThreadState }) {
   const settings = useAppearance();
   const device = useDevicePreferences();
   const openSettings = useOpenSettingsSection();
@@ -80,21 +80,19 @@ export function ThreadTray({ state, onGoal }: { state: ThreadState; onGoal: () =
   const showUsage = Boolean(windows.length || billing || recoveryQueued);
 
   const hasPanels = Boolean(
-    goal || tasks || state.activeSubagents.length || queue.rows.length || showUsage || requests.requests.length,
+    tasks || state.activeSubagents.length || queue.rows.length || showUsage || requests.requests.length,
   );
 
   return (
     <BrowserRequestHost key={thread.id}>
-      <ComposerTray visible={hasPanels}>
-        {goal ? (
-          <GoalPanel
-            goal={goal}
-            threadId={thread.id}
-            disabled={disabled}
-            onOpen={onGoal}
-            onDismiss={() => device.dismissGoal(goal.id)}
-          />
-        ) : null}
+      <ComposerTray
+        hasPanels={hasPanels}
+        pinned={
+          goal ? (
+            <GoalPanel goal={goal} thread={thread} disabled={disabled} onDismiss={() => device.dismissGoal(goal.id)} />
+          ) : null
+        }
+      >
         {tasks ? <TasksPanel tasks={tasks} /> : null}
         {subagents.panel}
         {queued.panel}
