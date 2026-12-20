@@ -1,4 +1,5 @@
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
+import { archiveRoots, LOCAL_START_SOURCE } from "./thread-starts.ts";
 import { lockedOwnerModule } from "./module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -7,6 +8,8 @@ import type { StoreHookSet } from "./hooks.ts";
 import { mergeArchiveAllowed, mergeArchiveIdle } from "./thread-merge-archive.ts";
 import { inactiveArchiveAllowed, lockInactiveArchiveFamily } from "./thread-inactivity-archive.ts";
 import { stopThreadResources, type Dispatch } from "./thread-cleanup.ts";
+
+export type ArchiveScope = "tree" | "with-started";
 
 export type ArchiveReason = "user" | "merge" | "inactivity";
 
@@ -53,11 +56,13 @@ export const archiveChildren = (
   threadId: string,
   archived: boolean,
   lock?: "active" | "all",
+  scope: ArchiveScope = "tree",
 ) =>
   sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
-    WHERE parent_thread_id = ${threadId} AND owner_user_id = ${userId} AND deleted_at IS NULL
+    WHERE ${scope === "tree" ? sql`parent_thread_id = ${threadId}` : sql`root_thread_id IN (${archiveRoots(sql, userId, sql`${threadId}`, archived)}) AND id <> ${threadId}`}
+      AND owner_user_id = ${userId} AND deleted_at IS NULL
       AND (CASE WHEN ${archived} THEN (${lock === "all"} OR archived_at IS NULL)
-        ELSE archived_at IS NOT NULL AND archived_by = 'cascade' AND archived_by_thread_id = ${threadId} END)
+        ELSE archived_at IS NOT NULL AND (kind='main' OR (archived_by = 'cascade' AND archived_by_thread_id = parent_thread_id)) END)
     ORDER BY id ${lock ? rowLock(sql, sql`FOR NO KEY UPDATE`) : sql``}`;
 
 export type AuthorizeArchive = (sql: SqlClient.SqlClient, ids: readonly string[]) => Fx<void>;
@@ -75,6 +80,7 @@ function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch
     threadInput: string,
     archived: boolean,
     reason: ArchiveReason = "user",
+    scope: ArchiveScope = "with-started",
     authorize?: AuthorizeArchive,
   ) =>
     sql.withTransaction(
@@ -111,7 +117,7 @@ function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch
         // When checking approval scope, lock archived children too before deciding the cascade.
         const children = row.parent_thread_id
           ? []
-          : yield* archiveChildren(sql, userId, threadId, archived, archived && authorize ? "all" : "active");
+          : yield* archiveChildren(sql, userId, threadId, archived, archived && authorize ? "all" : "active", scope);
 
         const ids = [threadId, ...children.filter((child) => !archived || !child.archived_at).map((child) => child.id)];
 
@@ -125,15 +131,17 @@ function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch
           return { ids: [], commands: [] };
 
         const commands = archived ? yield* stopThreadResources(sql, dispatch, ids) : [];
-        yield* sql`UPDATE threads SET status = CASE WHEN ${archived} THEN 'archived'
-        WHEN EXISTS (SELECT 1 FROM thread_imports ti WHERE ti.thread_id = threads.id AND ti.mode='history') THEN 'idle'
-        WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = threads.id AND u.status = 'running') THEN 'running'
+        // Side threads retain their parent-only cascade. Independent roots record
+        // the reason and direct source so each branch can also reopen on its own.
+        yield* sql`UPDATE threads AS t SET status = CASE WHEN ${archived} THEN 'archived'
+        WHEN EXISTS (SELECT 1 FROM thread_imports ti WHERE ti.thread_id = t.id AND ti.mode='history') THEN 'idle'
+        WHEN EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = t.id AND u.status = 'running') THEN 'running'
         WHEN runtime = 'worker' AND provider_thread_id IS NULL THEN CASE WHEN status_detail IS NULL THEN 'creating' ELSE 'failed' END ELSE 'idle' END,
       archived_at = CASE WHEN ${archived} THEN coalesce(archived_at, ${databaseNow(sql)}) ELSE NULL END,
       inactivity_archive_reopened_at = CASE WHEN ${archived} THEN inactivity_archive_reopened_at ELSE ${isSqlite(sql) ? databaseNow(sql) : sql`clock_timestamp()`} END,
       auto_archive_on_merge = CASE WHEN ${!archived && row.archived_by === "merge"} THEN false ELSE auto_archive_on_merge END,
-      archived_by = CASE WHEN ${archived} THEN CASE WHEN id = ${threadId} THEN ${reason} ELSE 'cascade' END ELSE NULL END,
-      archived_by_thread_id = CASE WHEN ${archived} AND id <> ${threadId} THEN ${isSqlite(sql) ? sql`${threadId}` : sql`${threadId}::uuid`} ELSE NULL END
+      archived_by = CASE WHEN ${archived} THEN CASE WHEN id = ${threadId} OR kind='main' THEN ${reason} ELSE 'cascade' END ELSE NULL END,
+      archived_by_thread_id = CASE WHEN ${archived} AND id <> ${threadId} THEN coalesce(parent_thread_id, (${sql.literal(LOCAL_START_SOURCE)})) ELSE NULL END
       WHERE id IN (${uuidSet(sql, ids)})`;
 
         if (reason === "merge")

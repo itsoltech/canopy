@@ -105,7 +105,7 @@ export function coreLinkedAgentsHost(core: GatewayCore): LinkedAgentsHost {
     answerInteraction: (request, linkedBotId) =>
       core.answerInteraction(request, linkedBotId ? { linkedBotId } : undefined),
     interrupt: (threadId) => core.interrupt(threadId),
-    setThreadArchived: (threadId, archived) => core.setThreadArchived(threadId, archived),
+    setThreadArchived: (threadId, archived) => core.setThreadArchived(threadId, archived, "tree"),
     botThreadAudience: (turn) => botThreadAudience(core, turn),
     botThreadAudiences: (turn, includePriorWakeups) => botThreadAudiences(core, turn, includePriorWakeups),
     requireThreadAudience: (threadId, audiences, writing) => requireThreadAudience(core, threadId, audiences, writing),

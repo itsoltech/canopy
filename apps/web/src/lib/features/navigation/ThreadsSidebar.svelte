@@ -120,7 +120,10 @@
   </div>
 </div>
 
-<nav class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-y-auto pb-3" aria-label="Threads">
+<nav
+  class="sidebar-foreground sidebar-list min-h-0 flex-1 scroll-stable overflow-x-hidden overflow-y-auto pb-3"
+  aria-label="Threads"
+>
   {#if query.trim() && capabilities?.methods?.includes("SearchProjectMessages") && searchProjectId}
     <button
       type="button"

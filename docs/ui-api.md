@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). `Thread.started_by_bot_id` wskazuje bota, który utworzył
+wątek. `SetThreadArchived` obejmuje też [samodzielne wątki uruchomione przez wątek główny](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [załączniki w rozmowie](#szkice-i-załączniki-botów)
 mają osobne akcje podglądu i pobierania, jeśli format obsługuje podgląd.
 Wiadomość do bota pojawia się na liście już podczas zapisu szkicu.
@@ -800,8 +804,8 @@ Warunki po stronie gatewaya: [github.md](github.md), interfejs: [threads.md](thr
 Brak ustawienia lub `0` wyłącza regułę. Gateway przyjmuje `1–36500` dni.
 Sekcję przenoszą istniejące wersjonowane zapisy ustawień, BFF, zmiany overview
 i synchronizacja konfiguracji. Gateway ponownie sprawdza ustawienie oraz stan
-całej rodziny wątków w transakcji archiwizacji. Wątek główny otrzymuje
-`Thread.archived_by = inactivity`, a wątki boczne zachowują powód `cascade`.
+całej rodziny wątków w transakcji archiwizacji. Wątek główny i zamknięte z nim
+samodzielne wątki otrzymują `Thread.archived_by = inactivity`, a wątki boczne zachowują powód `cascade`.
 [Zasady archiwizacji](threads.md#automatyczna-archiwizacja-po-okresie-bezczynności)
 
 ## Powiadomienia agenta o pull requestach
@@ -2876,9 +2880,17 @@ Dla pierwszej tury gateway sprawdza zakończone wywołanie, cel i właściciela
 albo odczytuje kwalifikowany identyfikator nadawcy zapisany po uwierzytelnieniu
 połączonego komputera. Działa to również dla starszych wątków z zachowanym zapisem
 uruchomienia. Kolejne wiadomości nie zmieniają źródła. Pole nie wpływa na
-`parent_thread_id`, uprawnienia ani archiwizację. Web i Desktop przy wyłączonym
+`parent_thread_id` ani uprawnienia. Web i Desktop przy wyłączonym
 `automaticSection` grupują tylko wątki z tym polem, a stan rozwinięcia nadal
 przechowują w `automaticThreadsExpanded`.
+
+`Thread.started_by_bot_id` (1115) pochodzi z `bot_started_threads`. Gateway sprawdza,
+czy bot należy do tego samego właściciela i czy nie został usunięty. Pole jest
+niezależne od ostatniego nadawcy i obserwatorów. Przy włączonym `automaticSection`
+klient grupuje wyniki według ID bota lub wątku źródłowego. Nazwy pobiera ze
+współdzielonej listy botów, tytuły z pełnego indeksu wątków. Klucze zwiniętych
+grup trafiają do `collapsedSidebarGroups`. Bez ID źródła klient stosuje grupę
+harmonogramów lub pozostałych automatyzacji.
 
 `UserSettings.sidebar` synchronizuje przypięcia (`pinned_thread_ids`, `pinned_bot_ids`).
 Filtr projektów (`project_ids`, puste = wszystkie), grupowanie, kolejność grup, włączenie sekcji Working
@@ -2962,7 +2974,7 @@ Zmiana live lub reconnect odświeża licznik i już załadowane strony z nowymi 
 
 | Metoda | Działanie |
 |---|---|
-| `SetThreadArchived` | `{thread_id, archived}`: główny wątek archiwizuje też aktywne boczne w tej samej transakcji (`archived_by=cascade`, `archived_by_thread_id=rodzic`). Przywraca tylko te boczne; wcześniejsze `user` / `agent` pozostają archiwalne. Boczne można niezależnie archiwizować; przywrócenie wymaga aktywnego rodzica. Każdy objęty wątek przerywa turę, anuluje kolejkę i harmonogramy oraz otrzymuje aktualizację live. Przywrócenie nie wznawia pracy. `Thread.archived_at`, `archived_by`, `archived_by_thread_id`, `archived_by_thread_title` opisują czas i autora. `close_thread` zapisuje wątek zamykającego agenta. |
+| `SetThreadArchived` | `{thread_id, archived}` obejmuje w jednej transakcji [otwarte gałęzie na tym samym gatewayu](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków). Gateway sprawdza powiązania pierwszej tury z `start_thread` w bazie. Samodzielny wątek dziedziczy powód archiwizacji i zapisuje bezpośrednie źródło w `archived_by_thread_id`. Boczne otrzymują `cascade` i ID rodzica. Przywracanie samodzielnych gałęzi sprawdza ID źródła oraz wspólny czas `archived_at`. Samodzielny wątek można przywrócić osobno, boczny wymaga aktywnego rodzica. Każdy objęty wątek przerywa turę, anuluje kolejkę i harmonogramy oraz otrzymuje aktualizację live. Przywrócenie nie wznawia pracy. `close_thread` zapisuje wątek zamykającego agenta. |
 | `SetThreadRead` | `{thread_id, unread}`: jawny stan `Thread.marked_unread`; znacznik zdarzeń z migracji 0019 pozostaje monotoniczny. `MarkThreadSeen` usuwa też jawne nieprzeczytanie. |
 | `DeleteThread` | `{thread_id}` → `thread_ids`: nieodwracalne usunięcie wątku i jego nieusuniętych wcześniej dzieci. Trwały outbox zapisuje przerwania przed ukryciem; kolejka i harmonogramy są anulowane, interakcje wygaszane. `deleted_at` ukrywa wątki w API, listach, wyszukiwaniu, wzmiankach i szynie. Zmiana live z `Thread.deleted_at` usuwa wpis z indeksu klienta. |
 | `RestoreThread` | Metoda zachowana dla zgodności protokołu. Gateway odrzuca próbę przywrócenia usuniętego wątku, również przed rozpoczęciem czyszczenia historii. |

@@ -212,7 +212,8 @@ export const coreProjectsMethods: CoreProjectsMethods = {
       if (!project) throw new NotFound("project not found or is system-managed");
       const threads = await this.listThreads(projectId, true);
 
-      for (const thread of threads.filter((t) => !t.parentThreadId)) await this.setThreadArchived(thread.id, true);
+      for (const thread of threads.filter((t) => !t.parentThreadId))
+        await this.setThreadArchived(thread.id, true, "tree");
       await coreRun(this, (s) => s.archiveProject(this[coreState].options.userId, projectId));
       this.hub.publishOverview(
         create(ui.OverviewUpdateSchema, {

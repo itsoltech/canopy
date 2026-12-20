@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
+grupuje wątki według bota, który je utworzył. Zakres narzędzi archiwizacji bota
+pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [czat bota](#7-ui-czatu)
 pokazuje samodzielny załącznik bez pustego dymka i grupuje powtarzające się godziny.
 Odpowiedź na zaparkowane pytanie pojawia się przy wznowieniu rozmowy
@@ -2791,7 +2795,7 @@ opis `list_workers` mówi o tym wprost. Brak narzędzia do logowania lub rejestr
 | `rename_thread` | Jawny tytuł | P |
 | `set_thread_model` | Model i effort | A |
 | `interrupt_thread` | Przerwanie aktywnej tury przez outbox workera | P |
-| `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) z regułami kaskady UI | A, z wyjątkiem opisanym poniżej |
+| `archive_thread` | Archiwizacja lub przywrócenie (`archived=false`) wskazanego wątku wraz z jego wątkami bocznymi | A, z wyjątkiem opisanym poniżej |
 | `archive_threads` | Archiwizacja jawnej listy do 200 lokalnych wątków w jednej operacji | A |
 | `delete_thread` | Trwałe usunięcie wątku i dzieci oraz anulowanie ich pracy. Pliki workspace pozostają na dysku | A z [wyjątkiem](#jednoznaczne-polecenie-właściciela) |
 | `fork_thread` | Fork od zakończonej widocznej tury, odziedziczone miejsce/instancja/ustawienia; opcjonalny prompt i watch | A |
@@ -2824,6 +2828,8 @@ Karta i reguły zgody odnoszą się do rzeczywistego projektu. Błędne identyfi
 Po zgodzie gateway ponownie sprawdza dostęp i miejsce uruchomienia. Pierwszą turę wykonuje
 worker po przyjęciu komendy.
 
+Narzędzia bota obejmują wskazane wątki i ich wątki boczne. Samodzielne wątki
+uruchomione przez `start_thread` wymagają osobnego wskazania.
 W `archive_thread` gateway pomija kartę archiwizacji, gdy normalna kontrola dostępu przepuszcza
 żądanie i zapis utworzenia potwierdza, że ten bot utworzył każdy wątek objęty
 kaskadą. Sprawdza pochodzenie ponownie w transakcji archiwizacji. Wątki

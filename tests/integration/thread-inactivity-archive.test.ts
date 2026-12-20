@@ -223,6 +223,28 @@ describe("inactivity archive", () => {
     expect(await archive(parent)).toEqual({ ids: [], commands: [] });
   });
 
+  test("recent work in an independent start protects the source from inactivity archival", async () => {
+    const parent = await idleThread("Investigate");
+    await setDays(7);
+    await ageSetting();
+    expect(await candidates()).toEqual([parent]);
+
+    const task = await gateway.worker.callTool({
+      threadId: parent,
+      tool: "start_thread",
+      args: { title: "Diagnostics", prompt: "Check the logs.", notify: false },
+    });
+
+    expect(task.isError, task.content).toBe(false);
+    const child = (await gateway.api.listThreads({})).threads.find((row) => row.startedByThreadId === parent);
+
+    if (!child) throw new Error("Missing diagnostics thread");
+    expect(await candidates()).toEqual([]);
+    expect((await archive(parent)).ids).toEqual([]);
+    await gateway.api.setThreadArchived({ threadId: child.id, archived: true });
+    expect(await candidates()).toEqual([parent]);
+  });
+
   test("recent event recording and turn completion each restart an idle thread's timer", async () => {
     const quiet = await idleThread("No recent activity");
     const withEvent = await idleThread("Recently recorded event");

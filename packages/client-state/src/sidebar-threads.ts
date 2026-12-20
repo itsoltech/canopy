@@ -92,7 +92,7 @@ export function sidebarThreads(
 
   snoozed.sort((a, b) => compareThreadOrder(a, b, sortMode));
 
-  return { roots, sides, pins, snoozed, snoozedSides };
+  return { roots, sides, pins, snoozed, snoozedSides, byId };
 }
 
 /** An archived side under an active main belongs to Previous agents, including when it is current. */

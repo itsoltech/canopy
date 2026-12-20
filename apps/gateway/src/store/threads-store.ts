@@ -53,7 +53,7 @@ export interface ThreadStore {
     memoryAudiences?: readonly string[],
     delegatedThreads?: readonly string[],
   ): Fx<ReadonlyArray<ThreadRow>>;
-  previousAgents(ownerUserId: string, parentId: string): Fx<ReadonlyArray<ThreadRow>>;
+  previousAgents(ownerUserId: string, parentIds: readonly string[]): Fx<ReadonlyArray<ThreadRow>>;
   listArchivedThreads(
     ownerUserId: string,
     request: ui.ListArchivedThreadsRequest,
@@ -279,9 +279,9 @@ export function threadStore(sql: SqlClient.SqlClient): Omit<ThreadStore, "create
         threadRows(sql),
       ),
 
-    previousAgents: (ownerUserId, parentId) =>
+    previousAgents: (ownerUserId, parentIds) =>
       sql<ThreadRow>`${threadHeader(sql, true)}
-        WHERE t.owner_user_id=${ownerUserId} AND t.parent_thread_id=${parentId} AND t.kind='side'
+        WHERE t.owner_user_id=${ownerUserId} AND t.parent_thread_id IN (${uuidSet(sql, parentIds)}) AND t.kind='side'
         AND t.archived_at IS NOT NULL AND t.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM threads p WHERE p.id=t.parent_thread_id AND p.owner_user_id=t.owner_user_id
           AND p.archived_at IS NULL AND p.deleted_at IS NULL)

@@ -13,7 +13,7 @@ export interface SidebarRow {
   readonly working?: boolean | undefined;
   readonly groupedProject?: boolean | undefined;
   readonly depth?: 1 | 2 | undefined;
-  readonly groupKind?: "project" | "worktree" | undefined;
+  readonly groupKind?: SidebarEntry["groupKind"];
   readonly groupTitle?: string | undefined;
   readonly groupWorkspaceId?: string | undefined;
   readonly groupWorktreeId?: string | undefined;

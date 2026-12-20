@@ -1,4 +1,5 @@
 import type { SqlClient } from "effect/sql";
+import { STARTED_BY_THREAD } from "./thread-starts.ts";
 import { botStartedTurn } from "./bot-started-turn.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { DISPATCHED, PENDING_PROVIDER_SWITCH } from "./turn-select.ts";
@@ -81,18 +82,9 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
           SELECT ${metadata ? LIST_COLUMNS + "," + (sqlite ? SQLITE_LIST_SETTINGS : PG_LIST_SETTINGS) : `t.*, ${STARTED_BY_BOT} AS started_by_bot, ${PROJECT_SECRETS_CONFIGURED} AS project_secrets_configured`}, ${sqlite ? "CAST(t.last_seq AS TEXT) AS last_seq, CAST(t.pull_request_revision AS TEXT) AS pull_request_revision, CAST(t.title_revision AS TEXT) AS title_revision," : ""}
                  ${sqlite ? "t.archived_at" : `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`} AS archived_at_key,
                  ${automaticStart(sqlite)} AS started_automatically,
-                 -- Only the creation turn establishes an independent start. Linked senders were
-                 -- qualified from the authenticated peer and actor when the turn was admitted.
-                 CASE WHEN t.creation_request_id LIKE 'agent:%' AND t.kind='main' AND t.remote_parent_ref IS NULL THEN (
-                   SELECT CASE WHEN u.trigger='linked_agent' AND u.input->>'sourceKind'='task'
-                     THEN u.input->'sender'->>'threadId'
-                     WHEN u.trigger='agent_bus' THEN (
-                       SELECT CAST(s.id AS TEXT) FROM agent_bus_calls c JOIN threads s ON s.id=c.source_thread_id
-                       WHERE c.id=u.agent_call_id AND c.tool='start_thread' AND c.status='completed'
-                         AND c.target_thread_id=t.id AND c.target_turn_id=u.id AND s.owner_user_id=t.owner_user_id
-                         AND s.deleted_at IS NULL)
-                   END FROM turns u WHERE u.thread_id=t.id AND u.ordinal=1
-                 ) END AS started_by_thread_id,
+                 ${STARTED_BY_THREAD} AS started_by_thread_id,
+                 (SELECT b.id FROM bot_started_threads s JOIN bots b ON b.id=s.bot_id
+                   WHERE s.thread_id=t.id AND b.owner_user_id=t.owner_user_id AND b.deleted_at IS NULL) AS started_by_bot_id,
                  ${composer} AS last_user_turn_choices,
                  (SELECT p.kind FROM projects p WHERE p.id = t.project_id) AS project_kind,
                  EXISTS (SELECT 1 FROM workers w WHERE w.id=t.worker_id AND w.revoked_at IS NULL AND w.archived_at IS NULL

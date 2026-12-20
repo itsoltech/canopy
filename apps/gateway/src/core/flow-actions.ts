@@ -147,7 +147,7 @@ async function act(core: GatewayCore, step: Action, context: RunContext) {
     );
 
     return { threadId, requestId };
-  } else await core.setThreadArchived(threadId, step.kind === "archive");
+  } else await core.setThreadArchived(threadId, step.kind === "archive", "tree");
 
   return { threadId };
 }

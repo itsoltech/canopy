@@ -1,8 +1,9 @@
-import { memo, useCallback, useMemo, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { FlatList, Text } from "react-native";
 import { ui } from "@canopy/contracts";
 import { visibleSidebarEntries } from "@canopy/domain/sidebar-groups";
 import { useDevicePreferences } from "../settings/device-preferences";
+import { useSession } from "../../state/session";
 import { SidebarGroupHeading, SidebarNesting } from "./SidebarGroupHeading";
 import { sidebarEntries } from "@canopy/domain/sidebar-entries";
 import { styles, useColors, weightedFont } from "../../ui/theme";
@@ -46,10 +47,20 @@ function useSidebarListData(
   const { filtered, settings, choices } = navigation;
   const custom = navigation.sortMode === "custom";
   const searching = Boolean(navigation.query.trim());
+  const { botDirectory } = useSession();
+
+  const botNames = useSyncExternalStore(botDirectory.subscribe, () =>
+    automaticOpen ? botDirectory.names() : undefined,
+  );
 
   const grouping = useMemo(
-    () => ({ groupByWorktree, automaticSection, automaticOpen }),
-    [groupByWorktree, automaticSection, automaticOpen],
+    () => ({
+      groupByWorktree,
+      automaticSection,
+      automaticOpen,
+      ...(botNames && { botNames }),
+    }),
+    [groupByWorktree, automaticSection, automaticOpen, botNames],
   );
 
   const entries = useMemo(
@@ -90,8 +101,10 @@ function useSidebarListData(
     let section: keyof typeof sections = "active";
 
     for (const entry of visible) {
-      if (entry.heading) section = entry.working ? "working" : entry.automatic ? "automatic" : "active";
-      sections[section].push({ ...entry, section: entry.heading ? "active" : section });
+      const sectionHeading = entry.heading && !entry.groupKind;
+
+      if (sectionHeading) section = entry.working ? "working" : entry.automatic ? "automatic" : "active";
+      sections[section].push({ ...entry, section: sectionHeading ? "active" : section });
     }
 
     const workingFirst = view.workingSectionPosition === "top";

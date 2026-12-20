@@ -176,7 +176,7 @@ describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + s
     expect(refused.content).toContain(targetWorkspace.id);
   }, 30_000);
 
-  test("starts a top-level thread, reports back by default, and replays the same call result", async () => {
+  test("reports and replays an independent start, then archives and restores only the active branches", async () => {
     const caller = (await createCaller("Release coordinator")).thread!;
 
     const ready = await eventually(
@@ -256,6 +256,56 @@ describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + s
       },
     ]);
     expect((await turnsOf(threadId)).map((turn) => turn.id)).toEqual([started.turn_id]);
+
+    const start = async (title: string) => {
+      const task = result<{ thread_id: string; turn_id: string }>(
+        await studio.callTool({
+          threadId,
+          tool: "start_thread",
+          args: { title, prompt: "Check the build.", notify: false, workspace: sourceWorkspaceId },
+        }),
+      );
+
+      await waitForTurn(task.thread_id, task.turn_id, "completed");
+
+      return task.thread_id;
+    };
+
+    const nested = await start("Check local build");
+    const earlier = await start("Already archived");
+
+    const side = (
+      await gw.api.createThread({
+        projectId: sourceProjectId,
+        workspaceId: sourceWorkspaceId,
+        parentThreadId: nested,
+        provider: Provider.CODEX,
+        title: "Build log",
+      })
+    ).thread!;
+
+    const get = async (id: string) => (await gw.api.getThread({ threadId: id })).thread!;
+    expect(
+      (
+        await eventually(
+          () => get(side.id),
+          (row) => row.status === "idle",
+        )
+      ).status,
+    ).toBe("idle");
+    await gw.api.setThreadArchived({ threadId: earlier, archived: true });
+    await gw.api.setThreadArchived({ threadId: caller.id, archived: true });
+    expect(await get(threadId)).toMatchObject({
+      status: "archived",
+      archivedByThreadId: caller.id,
+      parentThreadId: "",
+    });
+    expect(await get(nested)).toMatchObject({ status: "archived", archivedByThreadId: threadId });
+    expect(await get(side.id)).toMatchObject({ archivedBy: "cascade", archivedByThreadId: nested });
+    await gw.api.setThreadArchived({ threadId: caller.id, archived: false });
+
+    for (const id of [threadId, nested, side.id]) expect((await get(id)).status).toBe("idle");
+    expect(await get(earlier)).toMatchObject({ status: "archived", archivedByThreadId: "" });
   }, 30_000);
 
   test("a thread started by ID respects the active calling turn's permission ceiling", async () => {
