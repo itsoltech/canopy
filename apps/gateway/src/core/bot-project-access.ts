@@ -1,3 +1,4 @@
+import { desktopPlacement } from "../bots/desktop-placement.ts";
 import { nodeRef, splitId } from "@canopy/domain/computers";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "../bots/project-scope.ts";
 import { botProjectTargets, usesBotProjectScope, type BotProjectTargets } from "../bots/project-targets.ts";
@@ -14,7 +15,12 @@ export function currentBotProjectIds(core: GatewayCore, turn: BotTurn) {
 }
 
 /** The linked gateway attests the target's project; reference strings alone do not carry this authority. */
-async function checkLinkedProjectTargets(core: GatewayCore, scope: readonly string[], targets: BotProjectTargets) {
+async function checkLinkedProjectTargets(
+  core: GatewayCore,
+  scope: readonly string[],
+  targets: BotProjectTargets,
+  call: StoredCall,
+) {
   for (const ref of targets.threads.filter((id) => splitId(id).node)) {
     const thread = await core.linkedAgents.thread(ref, "bot-thread");
 
@@ -26,6 +32,17 @@ async function checkLinkedProjectTargets(core: GatewayCore, scope: readonly stri
 
     for (const ref of targets.workspaces.filter((id) => splitId(id).node)) {
       const project = projects.find((p) => p.workspaces.some((w) => w.id === ref));
+
+      const desktop = desktopPlacement(call);
+
+      if (
+        desktop &&
+        project?.id === desktop.project &&
+        project.kind === "scratch" &&
+        !project.archivedAt &&
+        project.workspaces.some((w) => w.id === desktop.workspace && w.workerId === desktop.worker)
+      )
+        continue;
 
       if (!project || !projectInBotScope(scope, project.id)) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
     }
@@ -68,5 +85,5 @@ export async function authorizeBotProjectCall(
     throw new Invalid(BOT_PROJECT_UNAVAILABLE);
 
   await actions.run(checkBotProjectTargets(options.userId, turn.bot_id, call, scope, targets));
-  await checkLinkedProjectTargets(core, scope, targets);
+  await checkLinkedProjectTargets(core, scope, targets, call);
 }

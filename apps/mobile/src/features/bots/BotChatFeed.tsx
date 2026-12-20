@@ -130,7 +130,7 @@ export function BotChatFeed(props: FeedProps) {
   const { following, history, conversation } = chat;
   const anchor = useFeedAnchor(following);
   const inset = Platform.OS === "ios" ? following.composerInset : undefined;
-  const height = composer.height;
+  const height = composer.reserve;
 
   // A resizable row in the inverted iOS feed also triggers native scroll anchoring.
   // Reserve the settled composer height in the same inset as the keyboard.

@@ -1,4 +1,4 @@
-import { create } from "@bufbuild/protobuf";
+import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -9,6 +9,8 @@ import { botThreadConnection } from "../store/module-access.ts";
 import { databaseNow, isSqlite } from "../store/storage-sql.ts";
 import { BLOCKING_THREAD_INTERACTION } from "../store/thread-select.ts";
 import { DISPATCHED } from "../store/turn-select.ts";
+import { desktopComputer } from "./desktop-approval.ts";
+import { jsonRows } from "./storage.ts";
 import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import type { BotTurn } from "./types.ts";
@@ -18,7 +20,7 @@ export type DelegatedThreadCounts = Pick<bots.BotDelegatedThreads, "working" | "
 /** Counts and details use the same direct starts and the Threads list's blocking-input and dispatch signals. */
 function delegated(sql: SqlClient.SqlClient, owner: string, botId?: string) {
   return sql`
-    SELECT s.bot_id,t.owner_user_id,${botId ? sql`t.id AS thread_id,t.updated_at,` : sql``}CASE
+    SELECT s.bot_id,t.owner_user_id,${botId ? sql`t.id AS thread_id,t.creation_request_id,t.updated_at,` : sql``}CASE
       WHEN t.status = 'waiting_input' OR EXISTS (
         SELECT 1 FROM interaction_requests i WHERE i.thread_id = t.id AND i.status = 'pending'
           AND (${sql.literal(BLOCKING_THREAD_INTERACTION)})
@@ -49,6 +51,21 @@ function ownedBots(sql: SqlClient.SqlClient, owner: string) {
       AND ${botThreadConnection(sql, owner)}`;
 }
 
+/** Display the computer as named on the approved card, including a decision made by a saved rule.
+ * The caller joins the completed creation call c to its source bot turn t. */
+export function approvedDesktopOption(sql: SqlClient.SqlClient) {
+  return sql`(SELECT a.rule_options->0 FROM bot_approvals a
+    WHERE a.id=c.id AND a.turn_id=t.id AND a.bot_id=t.bot_id AND a.kind='approval' AND a.status='approved'
+      AND (a.answered_at IS NOT NULL OR (a.allowed_by_rule->>'kind'='desktop'
+        AND a.allowed_by_rule->>'targetId'=c.arguments->>'worker_id'))
+      AND c.tool->>'name'='start_thread' AND c.arguments->>'required_agent_tool'='desktop'
+      AND a.rule_options->0->>'kind'='desktop' AND a.rule_options->0->>'targetId'=c.arguments->>'worker_id')`;
+}
+
+export function approvedComputer(option: JsonValue | null) {
+  return option ? desktopComputer(fromJson(bots.BotApprovalRuleSchema, option)) : "";
+}
+
 const pageSize = 20;
 
 export function listDelegatedThreads(sql: SqlClient.SqlClient, owner: string, botId: string) {
@@ -56,19 +73,25 @@ export function listDelegatedThreads(sql: SqlClient.SqlClient, owner: string, bo
     if (!isUuid(botId)) return yield* Effect.fail(new Invalid("Invalid bot ID"));
 
     // Keep an owned bot with no starts distinguishable from a missing or foreign bot.
-    const rows = yield* sql<{ thread_id: string | null; state: string | null }>`
+    const rows = yield* sql<{ thread_id: string | null; state: string | null; desktop: JsonValue | null }>`
       WITH delegated AS MATERIALIZED (${delegated(sql, owner, botId)})
-      SELECT d.thread_id,d.state ${ownedBots(sql, owner)} AND b.id=${botId}
+      SELECT d.thread_id,d.state, (SELECT ${approvedDesktopOption(sql)}
+        FROM bot_tool_calls c JOIN bot_turns t ON t.id=c.turn_id AND t.bot_id=b.id
+        WHERE ${isSqlite(sql) ? sql`c.id` : sql`CAST(c.id AS TEXT)`}=d.creation_request_id
+          AND c.status='completed' AND c.tool->>'source'='platform' AND c.result->>'thread_id'=CAST(d.thread_id AS TEXT)
+      ) AS desktop ${ownedBots(sql, owner)} AND b.id=${botId}
       ORDER BY CASE d.state WHEN 'waiting' THEN 0 WHEN 'working' THEN 1
         WHEN 'queued' THEN 2 WHEN 'background' THEN 2 ELSE 3 END,
-        d.updated_at DESC,d.thread_id DESC LIMIT ${pageSize + 1}`;
+        d.updated_at DESC,d.thread_id DESC LIMIT ${pageSize + 1}`.pipe(jsonRows(sql, "desktop"));
 
     if (!rows.length) return yield* Effect.fail(new NotFound("bot not found"));
 
     return create(bots.ListBotDelegatedThreadsResponseSchema, {
       threads: rows
         .slice(0, pageSize)
-        .flatMap(({ thread_id, state }) => (thread_id && state ? [{ threadId: thread_id, state }] : [])),
+        .flatMap(({ thread_id, state, desktop }) =>
+          thread_id && state ? [{ threadId: thread_id, state, desktopComputer: approvedComputer(desktop) }] : [],
+        ),
       hasMore: rows.length > pageSize,
     });
   });

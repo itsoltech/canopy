@@ -154,6 +154,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const approvals = yield* ownerApprovals(sql, id);
 
           const activity = yield* conversationActivity(sql, bot);
+          const previews = beforeSeq === 0n ? yield* previewTurns(sql, bot, linked?.previewTurns ?? []) : [];
 
           return create(bots.BotConversationSchema, {
             bot: create(bots.BotSchema, {
@@ -168,8 +169,8 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
               ...(linked?.approvals ?? []),
             ],
             ...activity,
-            chatActivity: yield* chatActivity(sql, bot),
-            previewTurns: beforeSeq === 0n ? yield* previewTurns(sql, bot, linked?.previewTurns ?? []) : [],
+            chatActivity: yield* chatActivity(sql, bot, previews),
+            previewTurns: previews,
             revision: BigInt(bot.revision),
             cursor: checkpoint?.cursor ?? "",
             historyBeforeSeq: BigInt(messages[0]?.message_seq ?? messages[0]?.seq ?? 0),

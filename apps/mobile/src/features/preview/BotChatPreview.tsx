@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from "react";
+import type { bots } from "@canopy/contracts";
 import { watchPreviewActivity, type PreviewAdmission } from "@canopy/client-state/thread-preview-activity";
 import { sourceFor, usePreviewSessionKey, type PreviewSource, type Turn } from "./mini-preview";
 import { useOverview } from "../../state/overview";
@@ -6,7 +7,15 @@ import { useOverviewThread } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
 import { useStream } from "../../state/stream";
 import { useBrowserPaused } from "./browser-lock";
-import { FloatingPreview } from "./FloatingPreview";
+import { ChatPreviewBar, type PreviewTask } from "./ChatPreviewBar";
+
+// The chat stays mounted across reconnects. Only read admissions from the current route.
+function sourceKey(
+  { threadId, turnId }: Turn,
+  { epoch, pathEpoch }: Pick<ReturnType<typeof useSession>, "epoch" | "pathEpoch">,
+) {
+  return JSON.stringify([epoch, pathEpoch, threadId, turnId]);
+}
 
 type Publish = (key: string, source?: PreviewSource) => void;
 
@@ -23,10 +32,11 @@ function TurnWatch(props: WatchProps) {
 }
 
 function LiveTurn({ threadId, turnId, publish, workerId }: WatchProps & { workerId?: string }) {
-  const { client } = useSession();
+  const session = useSession();
+  const { client } = session;
   const { workers } = useOverview();
   const [current, setCurrent] = useState<PreviewAdmission>();
-  const key = JSON.stringify([threadId, turnId]);
+  const key = sourceKey({ threadId, turnId }, session);
 
   const stream = useStream(
     client ? (signal) => watchPreviewActivity(client.api, { threadId, turnId }, signal) : null,
@@ -49,10 +59,9 @@ function LiveTurn({ threadId, turnId, publish, workerId }: WatchProps & { worker
   return null;
 }
 
-function ChatWatches({ turns, reserve }: { turns: Turn[]; reserve: number }) {
+function ChatWatches({ turns, viewerId }: { turns: bots.BotPreviewTurn[]; viewerId: symbol }) {
+  const session = useSession();
   const [sources, setSources] = useState(new Map<string, PreviewSource>());
-  const [choice, setChoice] = useState("");
-  const [minimized, setMinimized] = useState(false);
 
   const publish = useCallback<Publish>((key, source) => {
     setSources((previous) => {
@@ -66,43 +75,30 @@ function ChatWatches({ turns, reserve }: { turns: Turn[]; reserve: number }) {
     });
   }, []);
 
-  const available = turns.flatMap(({ threadId, turnId }) => sources.get(JSON.stringify([threadId, turnId])) ?? []);
+  const available: PreviewTask[] = [];
 
-  const index = Math.max(
-    0,
-    available.findIndex((source) => source.threadId === choice),
-  );
+  for (const turn of turns) {
+    const key = sourceKey(turn, session);
+    const source = sources.get(key);
 
-  const source = available[index];
+    if (source || turn.desktopComputer.trim()) available.push({ key, turn, source });
+  }
 
   return (
     <>
-      {turns.map(({ threadId, turnId }) => (
-        <TurnWatch key={JSON.stringify([threadId, turnId])} threadId={threadId} turnId={turnId} publish={publish} />
+      {turns.map((turn) => (
+        <TurnWatch key={sourceKey(turn, session)} threadId={turn.threadId} turnId={turn.turnId} publish={publish} />
       ))}
-      {source && (
-        <FloatingPreview
-          source={source}
-          reserve={reserve}
-          navigation={{
-            index,
-            count: available.length,
-            next: () => setChoice(available[(index + 1) % available.length]?.threadId ?? ""),
-          }}
-          minimized={minimized}
-          toggle={() => setMinimized((value) => !value)}
-        />
-      )}
+      {available.length > 0 && <ChatPreviewBar tasks={available} viewerId={viewerId} />}
     </>
   );
 }
 
-export function BotChatPreview({ turns, reserve }: { turns: Turn[]; reserve: number }) {
-  const sessionKey = usePreviewSessionKey();
+export function BotChatPreview({ turns }: { turns: bots.BotPreviewTurn[] }) {
+  const [viewerId] = useState(() => Symbol());
+  const sessionKey = usePreviewSessionKey(viewerId);
 
   if (!sessionKey) return null;
 
-  const pairs = turns.slice(0, 4).filter((turn) => turn.threadId && turn.turnId);
-
-  return <ChatWatches key={sessionKey} turns={pairs} reserve={reserve} />;
+  return <ChatWatches key={sessionKey} turns={turns} viewerId={viewerId} />;
 }

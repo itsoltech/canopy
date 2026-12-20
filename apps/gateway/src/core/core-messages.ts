@@ -263,7 +263,7 @@ export interface CoreMessagesMethods {
     ownerInput?: boolean,
   ): Promise<MessageResponse>;
   updateThread(request: ui.UpdateThreadRequest, source?: "owner" | "delegated"): Promise<ui.Thread>;
-  interrupt(threadId: string): Promise<void>;
+  interrupt(threadId: string, expectedTurnId?: string): Promise<void>;
 }
 
 const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
@@ -282,10 +282,10 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
     return coreUiThread(this, row);
   },
 
-  async interrupt(this: GatewayCore, threadId: string): Promise<void> {
+  async interrupt(this: GatewayCore, threadId: string, expectedTurnId?: string): Promise<void> {
     const { actions, options } = this[coreState];
     await actions.transaction(async () => {
-      const target = await actions.run(interruptTarget(options.userId, threadId));
+      const target = await actions.run(interruptTarget(options.userId, threadId, expectedTurnId));
 
       if (!target) return;
       const { workerId, turnId } = target;
@@ -298,7 +298,15 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
           { threadId, turnId, ttlSeconds: TTL.interruptTurn },
         );
 
-      if (target.cancelled) actions.defer(() => coreBroadcastTurn(this, threadId, turnId, "finished"));
+      if (target.cancelled)
+        actions.defer(async () => {
+          await coreBroadcastTurn(this, threadId, turnId, "finished");
+
+          if (expectedTurnId) {
+            await coreBroadcastThread(this, threadId);
+            await this.pump(threadId);
+          }
+        });
     });
   },
 };

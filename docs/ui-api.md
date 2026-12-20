@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). W webie i Canopy Desktop właściciel może
+[sprawdzić i zatrzymać zadanie Desktop](#aktywność-w-rozmowie) w prywatnym czacie z botem.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek celu](goals.md#pasek-celu-nad-kompozytorem)
 zastępuje skrót pełną treścią po rozwinięciu i rozmieszcza dane o zużyciu zależnie od szerokości.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2489,7 +2493,10 @@ oznaczenie komputera tak jak w overview.
 Gateway stosuje te same reguły co [liczniki aktywności](bots.md#aktywność-zleconych-wątków).
 Uwzględnia bezpośrednie powiązania w `bot_started_threads` w domu bota. Pomija cudze,
 usunięte, przeniesione i zarchiwizowane wątki oraz wątki z archiwalnych projektów.
-Zwraca do 20 par `thread_id` i `state`. Najpierw są wątki czekające na odpowiedź lub zgodę
+Zwraca do 20 wątków z polami `thread_id` i `state`. W zadaniach Desktop
+`BotDelegatedThread.desktop_computer` zawiera nazwę zatwierdzonego komputera.
+Web i Desktop pokazują ją zamiast projektu również po zakończeniu zadania.
+Najpierw są wątki czekające na odpowiedź lub zgodę
 (`waiting`), potem pracujące (`working`), następnie wątki w kolejce lub z zadaniem w tle
 (`queued`, `background`), a na końcu zakończone lub bezczynne (`finished`, `idle`).
 W każdej grupie decydują malejąco czas aktualizacji i identyfikator.
@@ -2530,20 +2537,37 @@ opisuje pochodzenie widocznej karty. Szczegóły ukrytych tur: [bots.md](bots.md
 Status (2026-12-06, kod źródłowy). Web, Desktop i mobile renderują wiersz nad polem
 wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zestaw
 stanów prywatnego czatu i przechodzi przez ten sam strumień co historia, również
-w aktualizacji bez nowych wiadomości. Wiersz jest pusty przy `IDLE`.
+w aktualizacji bez nowych wiadomości. Przy `IDLE` znika status samego bota.
 Przy `UNSPECIFIED` starszego gatewaya telefon korzysta z `status_line` i `working`.
 `status_line` pozostaje dostępne dla podglądu pracy w tle, a dostępność
-przycisku Stop nadal zależy od `working`.
+przycisku **Stop reply** nadal zależy od `working`.
 
 `BotConversation.preview_turns` (1116) zawiera do czterech par
 `BotPreviewTurn.thread_id` i `turn_id`, po jednej na wątek. Gateway sprawdza
 właściciela, moduły Bots i Threads, bieżący zakres projektów oraz pochodzenie
 zlecenia z prywatnego czatu. Uwzględnia wątki uruchomione przez tego bota
 z `required_agent_tool` ustawionym na `browser`, `desktop` lub `device`.
-Może wskazać pierwszą turę albo kolejną zleconą przez bota osobną turę
-w tym wątku. Wykonywana tura ma pierwszeństwo przed oczekującą w kolejce.
+Dla Browser i Device może wskazać pierwszą turę albo kolejną zleconą przez
+bota osobną turę w tym wątku. Dla Desktop wskazuje tylko zatwierdzoną turę.
+Poza zakresem projektów dozwolona jest wyłącznie tura z `use_desktop`. Wykonywana tura ma pierwszeństwo przed oczekującą w kolejce.
 Dopisek do cudzej tury, praca w tle, wiadomość z komunikatora i sesja
 z sejfem nie są źródłami podglądu.
+
+W webie i Desktopie każda para z niepustym `BotPreviewTurn.desktop_computer`
+w bieżącym strumieniu ma własny wiersz nad polem wiadomości i przycisk **Stop task**.
+Wiersze zastępują ogólny komunikat o oczekiwaniu na wynik wątku. Pokazują
+`Working on MacBook Pro`, a w trakcie wywołania Desktop np. `Using MacBook Pro · Brave`.
+Nazwa aplikacji pochodzi tylko z `ThreadAutomationActivity.app` dla tego wątku i tury.
+Po zakończeniu wywołania lub wycofaniu aktywności nazwa aplikacji znika.
+Rozwinięcie wiersza pokazuje tytuł i **Open thread**. Przy kilku zadaniach
+tytuły widać już przed rozwinięciem.
+
+**Stop task** działa także przy zwiniętym podglądzie. Klient wysyła
+`POST /api/threads/:threadId/interrupt` z `expectedTurnId` równym `turn_id` z tej
+samej pary. BFF przekazuje oba identyfikatory do `InterruptThread`. Gateway
+anuluje tę turę w kolejce lub przerywa ją w trakcie pracy. Jeśli już się
+zakończyła, żądanie nie zatrzyma kolejnej. Zwykłe zatrzymanie z wątku
+nadal przyjmuje `{}`. **Stop reply** pozostaje osobną akcją bota.
 
 Lista wchodzi do skrótu stanu sterowania. Zakończenie delegowanej tury
 zmienia stan także przy tej samej historii i `chat_activity`. Gateway

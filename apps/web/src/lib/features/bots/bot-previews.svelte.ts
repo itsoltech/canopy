@@ -1,9 +1,22 @@
 import { ui, type bots } from "@canopy/contracts";
 import { parseObject, str } from "#lib/shared/json.ts";
 import { decode } from "#lib/shared/wire.ts";
+import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import type { PreviewActivity } from "@canopy/client-state/thread-preview-activity";
 
 export type BotPreview = PreviewActivity & { threadId: string };
+
+/** The status and the picture must refer to the same live source. */
+export function availablePreview(overview: OverviewState, preview: BotPreview) {
+  const thread = overview.threads.get(preview.threadId);
+
+  return (
+    !thread?.archivedAt &&
+    !thread?.deletedAt &&
+    (!thread || thread.workerId === preview.activity.workerId) &&
+    overview.worker(preview.activity.workerId)?.online
+  );
+}
 
 // Frame data never enters the conversation, its cached checkpoint or chat history.
 export class BotPreviews {

@@ -11,7 +11,7 @@ interface ReceivedTurn {
   kind?: string;
   steerId?: string;
   placement?: Record<string, string>;
-  desktop?: { workerId: string; revision: string };
+  desktop?: { workerId: string; revision: string; scratchId?: string };
 }
 
 export function incomingTurn(
@@ -72,7 +72,7 @@ export function incomingTurn(
           call.hops,
           call.callId,
         ]);
-      else await agentsLinkTurn(hostContext, turn, call.callId, call.hops);
+      else await agentsLinkTurn(hostContext, turn, call.callId, call.hops, !!desktop?.scratchId);
     }
 
     const result = {
@@ -117,9 +117,22 @@ export function incomingTurn(
 
 export type IncomingTurn = ReturnType<typeof incomingTurn>;
 
-async function agentsLinkTurn(hostContext: LinkedAgents, turn: string, call: string, hops: number): Promise<void> {
+async function agentsLinkTurn(
+  hostContext: LinkedAgents,
+  turn: string,
+  call: string,
+  hops: number,
+  desktopTask: boolean,
+): Promise<void> {
   await hostContext.query(
-    "UPDATE turns SET trigger='linked_agent',author_user_id=NULL,linked_call_id=$2,hops=$3 WHERE id=$1",
+    (d) => {
+      const marker = d.sqlite
+        ? "json_set(input,'$.desktopTask',json('true'))"
+        : "jsonb_set(input,'{desktopTask}','true'::jsonb)";
+
+      return `UPDATE turns SET trigger='linked_agent',author_user_id=NULL,linked_call_id=$2,
+        ${desktopTask ? "input=" + marker + "," : ""}hops=$3 WHERE id=$1`;
+    },
     [turn, call, hops],
   );
 }

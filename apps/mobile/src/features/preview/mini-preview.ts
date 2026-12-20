@@ -18,6 +18,7 @@ export type Turn = Pick<bots.BotPreviewTurn, "threadId" | "turnId">;
 export interface PreviewSource extends Turn {
   workerId: string;
   computer: string;
+  desktopApp: string;
   selection: PreviewSelection;
   admissionId: string;
   settled: boolean;
@@ -43,13 +44,15 @@ export function sourceFor(turn: Turn, current: PreviewAdmission, workers: ui.Wor
 
   if (!executor?.online) return;
 
-  return { ...turn, workerId: worker.id, computer: executor.name, selection, admissionId, settled };
+  const desktopApp = activity.tool === AgentTool.DESKTOP && !settled ? activity.app.trim() : "";
+
+  return { ...turn, workerId: worker.id, computer: executor.name, desktopApp, selection, admissionId, settled };
 }
 
-export function usePreviewSessionKey() {
+export function usePreviewSessionKey(viewerId?: symbol) {
   const visible = useVisibility();
   const active = useAppActive();
-  const covered = useSyncExternalStore(subscribeOverlays, screenCovered);
+  const covered = useSyncExternalStore(subscribeOverlays, () => screenCovered(viewerId));
   const { threadsEnabled } = useAppearance();
   const { ready, online, epoch, pathEpoch } = useSession();
   const { stream } = useOverview();

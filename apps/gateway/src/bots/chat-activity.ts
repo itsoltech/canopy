@@ -49,7 +49,7 @@ function outstandingThreadProjects(sql: SqlClient.SqlClient, bot: BotRow) {
       AND ${botThreadConnection(sql, bot.owner_user_id)}`;
 }
 
-export function chatActivity(sql: SqlClient.SqlClient, bot: BotRow) {
+export function chatActivity(sql: SqlClient.SqlClient, bot: BotRow, previews: readonly bots.BotPreviewTurn[]) {
   const activity = bots.BotChatActivity;
 
   return Effect.gen(function* () {
@@ -68,6 +68,9 @@ export function chatActivity(sql: SqlClient.SqlClient, bot: BotRow) {
 
       return turn.typing ? activity.TYPING : activity.WORKING;
     }
+
+    // A verified Desktop task can run on a linked computer or outside the bot's project scope.
+    if (previews.some((turn) => turn.desktopComputer)) return activity.WAITING_FOR_THREAD_RESULT;
 
     const scope = storedBotProjectIds(bot.configuration);
     const projects = yield* outstandingThreadProjects(sql, bot);

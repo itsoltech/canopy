@@ -16,6 +16,7 @@ import {
   BOT_THREAD_QUESTION,
   BOT_THREAD_REPORT,
   CHECK_BOT_DESKTOP,
+  agentsState,
   isLinkedPermissionOperation,
   requireLinkedChainCapacity,
   SEND_ISOLATED_BOT_MESSAGE,
@@ -303,6 +304,9 @@ export const agentsReceiveMethods: AgentsReceiveMethods = {
   },
 
   async deliver(this: LinkedAgents, node: string, call: link.LinkedAgentCall, args: Arguments): Promise<JsonValue> {
+    if (call.actorKind === "bot" && call.operation === "report")
+      await this[agentsState].pendingBotSpawns.get(`${node}:${call.callId}`);
+
     return this.scope.transaction(() => agentsDeliverAtHome(this, node, call, args));
   },
 };
@@ -335,7 +339,9 @@ async function spawnReceivedThread(
   const own = await hostContext.gateway.overview();
 
   const workspace = own.projects
-    .flatMap((p) => p.workspaces.map((w) => ({ project: p.id, workspace: w })))
+    .flatMap((p) =>
+      p.workspaces.map((w) => ({ project: p.id, workspace: w, scratch: p.kind === "scratch" && !p.archivedAt })),
+    )
     .find((w) => w.workspace.id === request.workspaceId);
 
   if (!workspace) return fail("Workspace not found on this computer");
@@ -357,6 +363,7 @@ async function spawnReceivedThread(
     args,
     request.workspaceId,
     workspace.workspace.workerId,
+    workspace.scratch ? workspace.project : undefined,
   );
 
   request.projectId = workspace.project;

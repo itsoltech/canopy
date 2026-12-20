@@ -89,7 +89,7 @@ export function threadsHandlers(
 
     interruptThread: (request) =>
       guard(async () => {
-        await core.interrupt(request.threadId);
+        await core.interrupt(request.threadId, request.expectedTurnId);
 
         return create(ui.InterruptThreadResponseSchema, {});
       }),

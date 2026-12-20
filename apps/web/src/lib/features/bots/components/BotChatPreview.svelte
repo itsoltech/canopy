@@ -6,7 +6,7 @@
   import AgentPreviewMini from "#lib/features/preview/AgentPreviewMini.svelte";
   import { AutomaticPreview } from "#lib/features/preview/automatic-preview.svelte.ts";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
-  import type { BotPreview } from "../bot-previews.svelte.ts";
+  import { availablePreview, type BotPreview } from "../bot-previews.svelte.ts";
 
   let {
     previews,
@@ -16,18 +16,7 @@
 
   const overview = useOverview();
 
-  const available = $derived(
-    previews.filter((p) => {
-      const thread = overview.threads.get(p.threadId);
-
-      return (
-        !thread?.archivedAt &&
-        !thread?.deletedAt &&
-        (!thread || thread.workerId === p.activity.workerId) &&
-        overview.worker(p.activity.workerId)?.online
-      );
-    }),
-  );
+  const available = $derived(previews.filter((p) => availablePreview(overview, p)));
 
   let choice = $state("");
 

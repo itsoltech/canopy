@@ -11,6 +11,11 @@ export function sourceToolRefusal(
   if (isAdvisorReportOnly(turn) && AGENT_BUS_TOOLS[call.tool].mutates)
     return "This advisor review follow-up can only report findings. Choose a read-only tool.";
 
+  // A desktop task returns its final answer through its original watch. Do not let the
+  // delegated agent discover other projects, launch work or route data through another thread.
+  if (turn?.input.desktopTask && call.tool !== "update_tasks")
+    return "This desktop task can only use Agent Desktop. Return the result or blocker in your final answer.";
+
   const policy = threadAgentToolPolicy(caller);
 
   if (policy?.hasTools || policy?.tools.length) return "This role's tool allowlist excludes platform tools.";

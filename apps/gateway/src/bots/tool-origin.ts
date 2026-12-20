@@ -167,6 +167,7 @@ function checkOrigin(sql: SqlClient.SqlClient, turn: BotTurn, tool: ToolSpec) {
 export const sameTool = (saved: ToolSpec, current: ToolSpec) =>
   saved.source === current.source &&
   saved.name === current.name &&
+  saved.desktopShortcut === current.desktopShortcut &&
   Boolean(saved.sourceSlackReply) === Boolean(current.sourceSlackReply) &&
   saved.serverId === current.serverId &&
   saved.remoteName === current.remoteName;

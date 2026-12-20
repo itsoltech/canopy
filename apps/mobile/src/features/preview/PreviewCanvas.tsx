@@ -55,6 +55,19 @@ export function PreviewCanvas({
   );
 }
 
+/** Local gestures only. No command channel is attached to a bot's picture. */
+export function ReadOnlyPreviewImage({
+  frame,
+  uri,
+  imageFailed,
+}: {
+  frame: PreviewFrame;
+  uri: string;
+  imageFailed: () => void;
+}) {
+  return <PreviewImage frame={frame} uri={uri} enabled inspecting imageFailed={imageFailed} />;
+}
+
 function PreviewImage({
   frame,
   uri,
@@ -68,15 +81,15 @@ function PreviewImage({
   uri: string;
   enabled: boolean;
   inspecting: boolean;
-  input: (value: AgentPreviewInput) => void;
+  input?: (value: AgentPreviewInput) => void;
   imageFailed: (frame: PreviewFrame) => void;
-  onPaint: (image: FrameImage) => void;
+  onPaint?: (image: FrameImage) => void;
 }) {
   const c = useColors();
   const { displayed, loading, failed, loaded, rejected } = useFramePresentation(frame, uri, imageFailed);
   const painted = displayed?.uri === uri ? frame : displayed?.frame;
   useLayoutEffect(() => {
-    if (displayed && painted) onPaint({ uri: displayed.uri, frame: painted });
+    if (displayed && painted) onPaint?.({ uri: displayed.uri, frame: painted });
   }, [displayed, painted, onPaint]);
 
   const [fitted, setFitted] = useState<Size>({ width: 0, height: 0 });
@@ -116,11 +129,13 @@ function PreviewImage({
       <View
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel="Live preview"
+        accessibilityLabel={input ? "Live preview" : "App preview"}
         accessibilityHint={
-          inspecting
-            ? "Adjust to zoom. Choose Control app to send touch input."
-            : "Adjust to zoom. Touches with one finger control the app."
+          !input
+            ? "Adjust to zoom. Touches only change your view."
+            : inspecting
+              ? "Adjust to zoom. Choose Control app to send touch input."
+              : "Adjust to zoom. Touches with one finger control the app."
         }
         accessibilityActions={[
           { name: "increment", label: "Zoom in" },

@@ -19,6 +19,7 @@ import { projectInBotScope, readBotProjectIds } from "./project-scope.ts";
 import {
   ownerThreadReportInputs,
   privateThreadInputs,
+  privateDesktopReport,
   privateWatchSource,
   reportWithOwnerInput,
   turnAgentText,
@@ -33,7 +34,15 @@ export function botWakeups(sql: SqlClient.SqlClient, core: BotCore) {
       Effect.gen(function* () {
         const hop = nextHop(turn.hops);
         const replyHop = nextReplyHop(turn.hops);
-        yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}, hops = ${hop} WHERE id = ${turnId} AND status = 'queued'`;
+
+        const input = call.tool.desktopShortcut
+          ? isSqlite(sql)
+            ? sql`json_set(input,'$.desktopTask',json('true'))`
+            : sql`jsonb_set(input,'{desktopTask}','true'::jsonb)`
+          : sql`input`;
+
+        yield* sql`UPDATE turns SET trigger = 'bot', author_user_id = NULL, bot_call_id = ${call.id}, hops = ${hop},
+          input=${input} WHERE id = ${turnId} AND status = 'queued'`;
 
         if (!notify) return;
         yield* bindWatchReturn(sql, turn, call, threadId);
@@ -124,7 +133,11 @@ export function botDeliveries(sql: SqlClient.SqlClient, core: BotCore) {
           for (const watch of watches) {
             const scope = yield* readBotProjectIds(sql, owner, watch.bot_id);
 
-            if (!projectInBotScope(scope, watch.project_id))
+            if (
+              !projectInBotScope(scope, watch.project_id) &&
+              (watch.result_turn_id !== watch.target_turn_id ||
+                !(yield* privateDesktopReport(sql, owner, watch.call_id)))
+            )
               yield* sql`UPDATE bot_thread_watches SET delivered = true WHERE call_id = ${watch.call_id}`;
             else if (watch.check_at)
               yield* sql`UPDATE bot_thread_watches SET continuation_checked_seq=CAST(${watch.last_seq} AS BIGINT),

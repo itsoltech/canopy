@@ -24,7 +24,7 @@ interface Entry {
 
 let entries: readonly Entry[] = [];
 const listeners = new Set<() => void>();
-let fullScreenViewers = 0;
+const fullScreenViewers = new Set<symbol>();
 
 export function subscribeOverlays(listener: () => void) {
   listeners.add(listener);
@@ -39,18 +39,21 @@ function publish() {
 }
 
 /** Full-screen viewers cover the root without taking part in sheet presentation. */
-export function registerFullScreenViewer() {
-  fullScreenViewers++;
+export function registerFullScreenViewer(id = Symbol()) {
+  fullScreenViewers.add(id);
   publish();
 
   return () => {
-    fullScreenViewers--;
+    fullScreenViewers.delete(id);
     publish();
   };
 }
 
-export function screenCovered() {
-  return fullScreenViewers > 0 || overlayNested(ROOT_OVERLAY);
+// A live preview keeps its own stream while its viewer covers the chat.
+export function screenCovered(except?: symbol) {
+  const own = except && fullScreenViewers.has(except) ? 1 : 0;
+
+  return fullScreenViewers.size > own || overlayNested(ROOT_OVERLAY);
 }
 
 export function setOverlay(id: string, entry: Omit<Entry, "id"> | undefined) {

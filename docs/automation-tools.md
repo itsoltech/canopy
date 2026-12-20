@@ -13,7 +13,8 @@ obrazu. Pełny widok ma cel do 60 klatek/s. Worker dostosowuje tempo do źródł
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). [Automatyczny mini Preview](#automatyczny-mini-preview)
-działa również w prywatnym czacie bota w webie, Desktopie i aplikacji mobilnej.
+działa również w prywatnym czacie bota. Na telefonie przesyłanie obrazu
+rozpoczyna się po rozwinięciu paska nad polem wiadomości.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Worker [zamyka bezczynne procesy MCP](#wspólny-bridge-mcp-na-workerze)
@@ -24,7 +25,8 @@ Dostępność w kanałach zależy od [wydania](release.md).
 Status (2026-12-20, kod źródłowy). Praca bota w otwartej aplikacji wymaga
 [zgody na wskazany komputer](#zlecenie-bota-na-wskazanym-komputerze).
 Właściciel może zapamiętać ją dla tego bota. Przy zadaniu bez projektu
-gateway sam dobiera katalog roboczy na wybranym komputerze dla `use_desktop`.
+gateway sam dobiera katalog roboczy dla `use_desktop`, również gdy bot
+nie ma dostępu do żadnego projektu. Czat pozwala zatrzymać to zadanie.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
@@ -462,11 +464,17 @@ z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
 1. W turze z uprawnieniami właściciela, przy włączonych modułach Bots i Threads,
    `list_workers` pokazuje w `agent_tools` osobne stany `desktop`, `browser` i `device`.
    Bot identyfikuje komputer po nazwie i systemie. Przy kilku pasujących komputerach
-   powinien doprecyzować wybór.
+   powinien uwzględnić ostatni zatwierdzony komputer w prywatnym czacie.
+   Jeśli wybór jest niejasny, powinien zapytać właściciela.
 2. Do pracy w osobistej przeglądarce lub otwartej aplikacji bez plików projektu
    bot używa [`use_desktop`](bots.md#dostęp-bota-do-pulpitu). Podaje `worker_id`,
    dostawcę, instancję i polecenie. Gateway odnajduje **No project** na wybranym
-   workerze i sprawdza dostęp bota. Jeśli go brakuje, zadanie się zatrzymuje.
+   workerze i sprawdza, czy katalog należy do tego komputera. Brak katalogu
+   zatrzymuje zadanie. Bot nie potrzebuje uprawnień do **No project**.
+   Zgoda na pulpit nie zmienia dostępu do projektów. Automatyzacja w tej
+   turze ogranicza się do Agent Desktop. Gateway blokuje dalsze delegowanie
+   i odczytywanie danych innych projektów przez magistralę agentów.
+   Obowiązują zwykłe uprawnienia procesu agenta na komputerze.
 3. Przy bezpośrednim [`start_thread`](bots.md#wątki) bot dopasowuje `id` workera
    do `workerId` workspace’u z `list_projects`. Przekazuje razem `worker_id`
    i `required_agent_tool` (np. `desktop`), a także projekt, workspace,
@@ -1320,7 +1328,7 @@ nawigację przez ten sam gateway. Zmiana zakresu, zamknięcie i tło aplikacji
 anulują subskrypcję oraz zwalniają wejście. Dolny pasek udostępnia arkusz źródła,
 nawigację i wpisywanie tekstu. Powiększenie i przesuwanie obrazu działają lokalnie,
 a zdalne stuknięcia i przeciągnięcia trafiają w odpowiadające im punkty klatki.
-Automatyczny podgląd na telefonie działa w [czacie bota](bots.md#panel-rozmowy).
+W [czacie bota](bots.md#panel-rozmowy) telefon automatycznie pokazuje pasek zadania.
 Ręczny [podgląd wątku](mobile.md#podgląd-automatyzacji-i-limity-kont)
 nie zmienia wymiarów viewportu.
 
@@ -1452,10 +1460,12 @@ w pamięci sesji. Otwarcie Mini zachowuje fokus użytkownika.
 
 W [prywatnym czacie bota](bots.md#panel-rozmowy) klient obserwuje aktywność
 maksymalnie czterech [zleconych wątków](ui-api.md#aktywność-w-rozmowie).
-Przesyła obraz tylko dla jednego z nich. Gdy kilka wątków korzysta z aplikacji,
-`Show next preview` przełącza między nimi. W webie i Desktopie
-`Enlarge preview` powiększa
-ten sam obraz bez otwierania drugiej sesji. `Show actual size` pozwala
+Przesyła obraz tylko dla jednego z nich.
+Na [telefonie](mobile.md#podgląd-automatyzacji-i-limity-kont) pasek zadania
+nie pobiera obrazu do chwili rozwinięcia. `Show next task` przełącza zadanie
+i zwija podgląd. `Open full screen` umożliwia lokalne przybliżanie obrazu.
+W webie i Desktopie `Show next preview` przełącza między wątkami,
+a `Enlarge preview` powiększa obraz bez otwierania drugiej sesji. `Show actual size` pozwala
 przewijać obraz w oryginalnym rozmiarze, a `Fit to window` znów mieści go
 w oknie. Żaden z tych przycisków nie wysyła poleceń do aplikacji agenta.
 Praca przez `desktop_background` nie uruchamia transmisji obrazu.

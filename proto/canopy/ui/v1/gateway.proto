@@ -1829,6 +1829,7 @@ message SendMessageResponse {
 
 message InterruptThreadRequest {
   string thread_id = 1;
+  string expected_turn_id = 2; // If set, stop only this active turn.
 }
 
 message InterruptThreadResponse {}

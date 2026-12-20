@@ -10,7 +10,7 @@
   let { item, thread }: { item: bots.BotDelegatedThread; thread: ui.Thread } = $props();
   const overview = useOverview();
   const project = $derived(overview.project(thread.projectId));
-  const name = $derived(project?.name ?? (thread.projectId ? "" : "No project"));
+  const name = $derived(item.desktopComputer || (project?.name ?? (thread.projectId ? "" : "No project")));
   const at = $derived(activityOf(thread));
   const task = $derived(item.state === "working" && thread.tasks?.current ? thread.tasks : undefined);
 
@@ -45,17 +45,24 @@
     class="-mx-2 flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 focus-ring hover:bg-zinc-950/4 dark:hover:bg-white/5"
   >
     <span class="flex h-lh shrink-0 items-center self-start">
-      <ProjectMark
-        name={name || "?"}
-        kind={project?.kind ?? (!thread.projectId ? "scratch" : undefined)}
-        color={project?.color}
-        imageBase64={project?.imageBase64}
-      />
+      {#if item.desktopComputer}
+        <Icon name="computer-desktop" />
+      {:else}
+        <ProjectMark
+          name={name || "?"}
+          kind={project?.kind ?? (!thread.projectId ? "scratch" : undefined)}
+          color={project?.color}
+          imageBase64={project?.imageBase64}
+        />
+      {/if}
     </span>
     <span class="grid min-w-0 flex-1 gap-0.5">
       <span class="line-clamp-2 text-pretty wrap-anywhere">{title}</span>
       <span
-        class="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm/5 text-muted sm:text-xs/5"
+        class={[
+          "min-w-0 text-sm/5 text-muted sm:text-xs/5",
+          item.desktopComputer ? "wrap-anywhere" : "flex flex-wrap items-center gap-x-1.5",
+        ]}
         title={formatDateTime(at)}
       >
         <span
@@ -68,7 +75,8 @@
         >
           {label}{item.state === "finished" && at ? ` ${formatRelative(at, clock.now)}` : ""}
         </span>
-        {#if name}<span class="truncate" title={name}>· {name}</span>{/if}
+        {#if item.desktopComputer}
+          · {name}{:else if name}<span class="truncate" title={name}>· {name}</span>{/if}
       </span>
       {#if task}
         <span class="truncate text-sm/5 text-muted sm:text-xs/5" title={task.current}

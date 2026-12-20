@@ -15,7 +15,7 @@ const desktopTool: ToolSpec = {
   source: "platform",
   name: "use_desktop",
   description:
-    "Use an app, open document, spreadsheet or the owner's personal browser on their computer through Agent Desktop. The remote agent can inspect the window without a file upload or connector. From list_workers copy the chosen computer’s id as worker_id. Use an enabled, available instance on that computer, with its provider in lowercase and id as provider_instance. Canopy selects the workspace automatically. Describe the exact window, task and limits in prompt. Canopy checks consent. Wait for the agent's report.",
+    "Use an app, open document, spreadsheet or the owner's personal browser on their computer through Agent Desktop. The remote agent can inspect the window without a file upload or connector. From list_workers copy the chosen computer’s id as worker_id. Use an enabled, available instance on that computer, with its provider in lowercase and id as provider_instance. Call this directly without list_projects or project access. Canopy selects a fresh task directory automatically. Describe the exact window, task and limits in prompt. Canopy checks consent. Wait for the agent's report.",
   parameters: object(fields, Object.keys(fields)),
   dangerous: true,
 };

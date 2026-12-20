@@ -8,8 +8,9 @@ import { BOT_PROJECT_UNAVAILABLE, projectInBotScope, readBotProjectIds } from ".
 import { BotStore } from "../bots/store.ts";
 import { originOf, type RoutineOrigin } from "../bots/routines.ts";
 import type { BotTurn } from "../bots/types.ts";
-import { fail, uuid, type Arguments, type Reference } from "./agents-context.ts";
+import { fail, isJsonObject, uuid, type Arguments, type Reference } from "./agents-context.ts";
 import type { LinkedAgents } from "./agents.ts";
+import { desktopReportAllowed } from "./bot-desktop.ts";
 
 /** A source home supplies the project's real ID and, on a config-sharing link, its global ID. */
 export async function threadProjectArgs(
@@ -74,12 +75,19 @@ export async function deliverLinkedBotReport(
   ref: Reference,
   input: { args: Arguments; text: string; key: string; displayText: string | undefined },
 ) {
-  if (
-    ref.target_kind === "thread" &&
-    (!(await linkedThreadInBotScope(host, node, ref.actor_id, input.args)) ||
-      !(await host.scope.run(SqlClient.SqlClient.use((sql) => watchReturnsAllowed(sql, [ref.call_id])))))
-  )
-    return { delivered: false };
+  if (ref.target_kind === "thread") {
+    // The local scratch binding cannot be replaced with a different, shared project on the return trip.
+    const scratch = isJsonObject(ref.result) ? ref.result["desktopScratch"] : undefined;
+
+    if (scratch !== undefined && scratch !== input.args["project_id"]) return { delivered: false };
+    const project = scratch === undefined ? input.args : { project_id: scratch };
+    const authorized = await linkedThreadInBotScope(host, node, ref.actor_id, project);
+
+    if (!authorized && !(await desktopReportAllowed(host, node, call, input.args))) return { delivered: false };
+
+    if (!(await host.scope.run(SqlClient.SqlClient.use((sql) => watchReturnsAllowed(sql, [ref.call_id])))))
+      return { delivered: false };
+  }
 
   const origin = await botDeliveryOrigin(host, ref);
 

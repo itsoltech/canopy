@@ -5,6 +5,7 @@ import { NotFound } from "../../store/store.ts";
 import { botThreadConnectionEnabled } from "../../store/module-access.ts";
 import { SettingsStore } from "../../store/settings.ts";
 import { botThreadPermission } from "../thread-permission.ts";
+import { privateDesktopTarget } from "../desktop-target.ts";
 import { projectInBotScope } from "../project-scope.ts";
 import type { BotPlatformHost } from "../ports.ts";
 import type { BotTurn } from "../types.ts";
@@ -50,12 +51,14 @@ function toolStatus(worker: ui.Worker, tool: AgentTool) {
   return info.ready ? "ready" : "discovery";
 }
 
-export function workerAgentTools(worker: ui.Worker, access: "allowed" | "read_only" | "no_workspace" = "allowed") {
+type ToolAccess = "allowed" | "read_only" | "no_workspace";
+
+export function workerAgentTools(worker: ui.Worker, access: ToolAccess = "allowed", desktopAccess = access) {
   const blocked = access === "allowed" ? undefined : access;
 
   return {
     browser: blocked ?? toolStatus(worker, AgentTool.BROWSER),
-    desktop: blocked ?? toolStatus(worker, AgentTool.DESKTOP),
+    desktop: desktopAccess === "allowed" ? toolStatus(worker, AgentTool.DESKTOP) : desktopAccess,
     device: blocked ?? toolStatus(worker, AgentTool.DEVICE),
   };
 }
@@ -63,7 +66,7 @@ export function workerAgentTools(worker: ui.Worker, access: "allowed" | "read_on
 export const workerTools = [
   define(
     "list_workers",
-    "List accessible workers, linked computers, OS and provider instances. With owner permissions, agent_tools shows access for delegated threads. Check desktop for a specific app or the owner's existing browser window and browser for a separate Canopy Browser session. Use ready, or discovery to find or reserve a device. Pass id as worker_id. Only start_thread needs a matching workspace from list_projects. Clarify ambiguous targets. If blocked, explain why and keep the requested target. Registration requires the user. Bots cannot obtain credentials.",
+    "List accessible workers, linked computers, OS and provider instances. With owner permissions, agent_tools shows access for delegated threads. Check desktop for a specific app or the owner's existing browser window and browser for a separate Canopy Browser session. Use ready, or discovery to find or reserve a device. Pass id as worker_id. Only start_thread needs a matching workspace from list_projects. For use_desktop prefer last_desktop_target unless the owner chose another computer. Clarify ambiguous targets. If blocked, explain why and keep the requested target. Registration requires the user. Bots cannot obtain credentials.",
     object({}),
     "Checking workers",
     async ({ host, turn }) => {
@@ -71,11 +74,21 @@ export const workerTools = [
       const access = await automationAccess(host, turn);
       const scope = "mode" in access ? await host.currentProjectIds(turn) : [];
 
-      const targets = new Set(
-        projects
-          .filter((p) => !p.archivedAt && projectInBotScope(scope, p.id))
-          .flatMap((p) => p.workspaces.map((w) => w.workerId)),
-      );
+      const desktop =
+        "mode" in access && access.mode === "allowed"
+          ? await host.actions.run(privateDesktopTarget(host.userId, turn))
+          : undefined;
+
+      const missing = !!desktop?.workerId && !workers.some((worker) => worker.id === desktop.workerId);
+
+      // Only use_desktop has its own scratch placement. Keep Browser and Device on scoped projects.
+      const workersWithWorkspace = (eligible: (project: ui.Project) => boolean) =>
+        new Set(
+          projects.filter((p) => !p.archivedAt && eligible(p)).flatMap((p) => p.workspaces.map((w) => w.workerId)),
+        );
+
+      const targets = workersWithWorkspace((p) => projectInBotScope(scope, p.id));
+      const desktopTargets = desktop ? workersWithWorkspace((p) => p.kind === "scratch") : targets;
 
       return Promise.all(
         workers.map(async (w) => ({
@@ -86,8 +99,16 @@ export const workerTools = [
           online: w.online,
           os: w.os,
           hostname: w.hostname,
+          ...(desktop?.workerId === w.id && { last_desktop_target: true }),
+          ...(missing && { last_desktop_target_missing: true }),
           ...("mode" in access
-            ? { agent_tools: workerAgentTools(w, targets.has(w.id) ? access.mode : "no_workspace") }
+            ? {
+                agent_tools: workerAgentTools(
+                  w,
+                  targets.has(w.id) ? access.mode : "no_workspace",
+                  desktopTargets.has(w.id) ? access.mode : "no_workspace",
+                ),
+              }
             : { automation_blocked: access.blocked }),
           provider_instances: w.providerInstances.map((i) => ({
             id: i.id,

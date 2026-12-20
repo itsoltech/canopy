@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { AgentTool } from "@canopy/contracts";
@@ -14,36 +14,11 @@ const Root = Platform.OS === "android" ? View : GestureHandlerRootView;
 interface Props {
   source: PreviewSource;
   reserve: number;
-  navigation?: { index: number; count: number; next: () => void };
   minimized: boolean;
   toggle: () => void;
 }
 
-function NextSource({ index, count, next }: NonNullable<Props["navigation"]>) {
-  const c = useColors();
-
-  if (count < 2) return null;
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Show next preview"
-      accessibilityValue={{ text: `${index + 1} of ${count}` }}
-      onPress={next}
-      style={({ pressed }) => [
-        styles.row,
-        { gap: 2, paddingHorizontal: 5, minHeight: 44, backgroundColor: pressed ? c.pressed : undefined },
-      ]}
-    >
-      <Text style={[styles.overlayMeta, { color: c.muted, fontVariant: ["tabular-nums"] }]}>
-        {index + 1}/{count}
-      </Text>
-      <Icon name="chevron-right" size={14} />
-    </Pressable>
-  );
-}
-
-export function FloatingPreview({ source, reserve, navigation, minimized, toggle }: Props) {
+export function FloatingPreview({ source, reserve, minimized, toggle }: Props) {
   const c = useColors();
   const { tool } = source.selection;
   const name = tool === AgentTool.BROWSER ? "Browser" : tool === AgentTool.DESKTOP ? "Desktop" : "Device";
@@ -82,7 +57,6 @@ export function FloatingPreview({ source, reserve, navigation, minimized, toggle
                 )}
               </View>
             </View>
-            {navigation && <NextSource {...navigation} />}
             {!minimized && (
               <IconButton
                 icon={panel.large ? "arrows-pointing-in" : "arrows-pointing-out"}

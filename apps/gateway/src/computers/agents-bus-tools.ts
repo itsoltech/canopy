@@ -378,7 +378,7 @@ async function acceptLinkedCall(
       callId,
       splitId(text(r, "thread_id")).id,
       r["target_kind"] ?? "thread",
-      JSON.stringify({ ...r, botOrigin }),
+      JSON.stringify({ ...r, botOrigin, desktopScratch: args["desktop_scratch_id"] }),
     ],
   );
 

@@ -34,6 +34,14 @@ export const WAITING = Symbol("waiting");
 
 type Requested = NonNullable<ModelMessage["calls"]>[number];
 
+function requestedTool(tools: readonly ToolSpec[], original: string, resolved: string) {
+  const descriptor = tools.find((t) => t.name === resolved);
+
+  return original === "use_desktop" && descriptor?.source === "platform" && resolved === "start_thread"
+    ? { ...descriptor, desktopShortcut: true }
+    : descriptor;
+}
+
 /**
  * One tool call the model asked for: its stored result after a restart, else approval (or a question) when the
  * policy needs it, then the remote MCP or platform tool. The result is stored with the call.
@@ -49,7 +57,7 @@ export async function runToolCall(
 
   if ("error" in requested) return requested;
 
-  const tool = tools.find((t) => t.name === requested.name);
+  const tool = requestedTool(tools, input.name, requested.name);
   let result: ToolResult;
 
   if (!tool) {
