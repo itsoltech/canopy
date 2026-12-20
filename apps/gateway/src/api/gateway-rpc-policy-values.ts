@@ -56,6 +56,16 @@ export const automationPolicies = {
   listAutomationSamples: localOnly,
 };
 
+export const memoryPolicies = {
+  listMemoryNotes: localOnly,
+  updateMemoryNote: localOnly,
+  deleteMemoryNote: localOnly,
+  getMemoryHabits: localOnly,
+  updateMemoryReflection: localOnly,
+  resolveMemoryHabit: localOnly,
+  resolveMemoryNoteSuggestion: localOnly,
+};
+
 export const importPolicies = {
   scanImport: localOnly,
   listImportCandidates: localOnly,

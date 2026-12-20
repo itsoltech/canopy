@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { create, equals } from "@bufbuild/protobuf";
   import { ui } from "@canopy/contracts";
+  import { noteScopeLabel } from "@canopy/domain/memory-scopes";
   import { reflectionGatewayUpdate, reflectionWorkerForSave } from "@canopy/domain/reflection-models";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { HttpError } from "#lib/shared/http.ts";
@@ -19,11 +20,22 @@
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import HabitReflectionFields from "./HabitReflectionFields.svelte";
   import HabitReviewDialog from "./HabitReviewDialog.svelte";
-  import { resolveMemoryHabit, updateMemoryReflection } from "./habits-api.ts";
-  import { habitRead, readHabitsOnEntry } from "./habit-suggestions.svelte.ts";
+  import {
+    resolveMemoryHabit,
+    resolveMemoryNoteSuggestion,
+    updateMemoryReflection,
+    type SuggestionDecision,
+  } from "./habits-api.ts";
+  import {
+    habitRead,
+    memorySuggestions,
+    readHabitsOnEntry,
+    suggestionKey,
+    type MemorySuggestion,
+  } from "./habit-suggestions.svelte.ts";
   import { habitExamples } from "./habits-format.ts";
 
-  let { onapproved }: { onapproved: () => void } = $props();
+  let { onnoteschange }: { onnoteschange: () => void } = $props();
 
   const overview = useOverview();
   const settingsSchema = ui.MemoryReflectionSettingsSchema;
@@ -32,13 +44,14 @@
   const suggestionsId = $props.id();
   const read = $derived(habitRead.snapshot);
   const snapshot = $derived(read.data ?? undefined);
+  const suggestions = $derived(memorySuggestions(snapshot));
   const loading = $derived(read.loading || (!read.loaded && !read.error));
   let baseline = untrack(() => editable(habitRead.data?.settings));
   let draft = $state.raw(baseline);
   let saving = $state(false);
   let valid = $state(false);
   let saveFailure = $state<{ conflict: boolean; invalid: boolean; detail: string }>();
-  let review = $state.raw<ui.MemoryHabitSuggestion>();
+  let review = $state.raw<MemorySuggestion>();
   let reviewOpen = $state(false);
   let reviewKey = $state(0);
   let suggestionHeading = $state<HTMLHeadingElement>();
@@ -56,6 +69,8 @@
 
     return create(settingsSchema, {
       enabled,
+      reviewNotes: settings.reviewNotes ?? false,
+      reviewThreadHistory: settings.reviewThreadHistory,
       intervalMinutes: intervalMinutes || defaults.intervalMinutes,
       projectIds,
       provider,
@@ -105,12 +120,30 @@
     saveFailure = undefined;
 
     try {
-      const settings = await updateMemoryReflection({ ...draft, workerId }, lifetime.signal);
+      const reviewNotes = snapshot.noteReview ? draft.reviewNotes : undefined;
+
+      const reviewThreadHistory =
+        snapshot.noteReview && snapshot.settings?.reviewThreadHistory !== undefined
+          ? Boolean(reviewNotes && draft.reviewThreadHistory)
+          : undefined;
+
+      const settings = await updateMemoryReflection(
+        { ...draft, workerId, reviewNotes, reviewThreadHistory },
+        lifetime.signal,
+      );
 
       if (lifetime.signal.aborted) return;
       const current = habitRead.data;
 
-      if (current && (current.settings?.revision ?? 0) <= settings.revision) habitRead.set({ ...current, settings });
+      if (current && (current.settings?.revision ?? 0) <= settings.revision) {
+        const noteSuggestions =
+          settings.reviewThreadHistory === false
+            ? current.noteSuggestions.filter((item) => !item.threadEvidence)
+            : current.noteSuggestions;
+
+        habitRead.set({ ...current, settings, noteSuggestions });
+      }
+
       draft = editable(settings);
       await load(true);
 
@@ -128,38 +161,73 @@
     }
   }
 
-  async function resolve(approve: boolean, rule: string) {
+  async function resolve(decision: SuggestionDecision, text: string) {
     if (!review || !snapshot) return;
     const suggestion = review;
-    await resolveMemoryHabit(suggestion, approve, rule, lifetime.signal);
+    const approve = decision !== "reject";
+    let message: string;
+
+    if ("note" in suggestion) {
+      await resolveMemoryNoteSuggestion(suggestion, decision, text, lifetime.signal);
+      message = decision === "delete" ? "Note deleted" : "Note updated";
+    } else {
+      await resolveMemoryHabit(suggestion, approve, text, lifetime.signal);
+      message = suggestion.suspended ? "Habit resumed" : "Habit saved as a project note";
+    }
 
     if (lifetime.signal.aborted) return;
     reviewOpen = false;
     const current = habitRead.data;
 
-    if (current)
-      habitRead.set({
-        ...current,
-        suggestions: current.suggestions.filter(
-          (item) => item.id !== suggestion.id || item.revision !== suggestion.revision,
-        ),
-      });
+    if (current) {
+      if ("note" in suggestion) {
+        habitRead.set({
+          ...current,
+          noteSuggestions: current.noteSuggestions.filter((item) => item.id !== suggestion.id),
+        });
+      } else {
+        habitRead.set({
+          ...current,
+          suggestions: current.suggestions.filter(
+            (item) => item.id !== suggestion.id || item.revision !== suggestion.revision,
+          ),
+        });
+      }
+    }
 
-    if (approve) onapproved();
-    toast(approve ? (suggestion.suspended ? "Habit resumed" : "Habit saved as a project note") : "Suggestion rejected");
+    if (approve) onnoteschange();
+    toast(approve ? message : "Suggestion rejected");
     void load();
     await tick();
     suggestionHeading?.focus({ preventScroll: true });
   }
 
-  function inspect(suggestion: ui.MemoryHabitSuggestion) {
+  function inspect(suggestion: MemorySuggestion) {
     review = suggestion;
     reviewKey += 1;
     reviewOpen = true;
   }
 
+  function summary(suggestion: MemorySuggestion) {
+    if ("note" in suggestion)
+      return {
+        title: suggestion.note.title,
+        scope: noteScopeLabel(suggestion.note),
+        detail: suggestion.actionLabel,
+        suspended: false,
+      };
+
+    return {
+      title: suggestion.rule,
+      scope: suggestion.projectName,
+      detail: habitExamples(suggestion.evidenceCount),
+      suspended: suggestion.suspended,
+    };
+  }
+
   function reloadSuggestions() {
     reviewOpen = false;
+    onnoteschange();
     void load();
   }
 </script>
@@ -184,8 +252,9 @@
       bind:valid
       projects={snapshot.projects}
       models={snapshot.models}
+      noteReview={snapshot.noteReview}
       usage={snapshot.usage}
-      disabled={loading || saving || conflict}
+      disabled={saving || conflict}
     />
   {:else if loading}
     <p class="flex items-center justify-center gap-2 py-4 text-base/6 text-muted sm:text-sm/6" role="status">
@@ -214,7 +283,9 @@
     <div class="p-3">
       <Alert tone="error" title="Could not save habit settings">
         {saveFailure.invalid
-          ? "Check the selected projects, model and reasoning effort."
+          ? draft.enabled
+            ? "Check the selected projects, model and reasoning effort."
+            : "Check the selected model and reasoning effort."
           : "Check your connection and try again."}
         {#if saveFailure.detail}
           <Disclosure class="mt-2">
@@ -240,24 +311,26 @@
       Suggestions
     </h2>
     <SettingsCard>
-      {#if snapshot.suggestions.length}
+      {#if suggestions.length}
         <ul role="list" class="divide-y divide-divider">
-          {#each snapshot.suggestions as suggestion (suggestion.id)}
+          {#each suggestions as suggestion (suggestionKey(suggestion))}
+            {@const row = summary(suggestion)}
             <li>
               <button
                 type="button"
+                aria-haspopup="dialog"
                 class="settings-row flex w-full min-w-0 items-center gap-3 px-3 py-2 text-start focus-ring hover:bg-zinc-950/5 focus-visible:-outline-offset-2 dark:hover:bg-white/5"
                 onclick={() => inspect(suggestion)}
               >
+                <span class="sr-only">Review suggestion</span>
                 <span class="grid min-w-0 flex-1 grid-cols-1">
-                  <TruncatedText text={suggestion.rule} class="text-base/6 font-medium sm:text-sm/6" />
+                  <TruncatedText text={row.title} class="text-base/6 font-medium sm:text-sm/6" />
                   <span class="flex min-w-0 items-center gap-2">
-                    <TruncatedText text={suggestion.projectName} class="text-sm/5 text-muted" />
-                    {#if suggestion.suspended}<Badge compact tone="amber">Suspended</Badge>{/if}
+                    <TruncatedText text={row.scope} class="text-sm/5 text-muted" />
+                    {#if row.suspended}<Badge compact tone="amber">Suspended</Badge>{/if}
                   </span>
                 </span>
-                <span class="shrink-0 text-sm/5 text-muted tabular-nums">{habitExamples(suggestion.evidenceCount)}</span
-                >
+                <span class="shrink-0 text-sm/5 text-muted tabular-nums">{row.detail}</span>
                 <Icon name="chevron-right" />
               </button>
             </li>
@@ -272,6 +345,12 @@
 
 {#if review}
   {#key reviewKey}
-    <HabitReviewDialog suggestion={review} bind:open={reviewOpen} onresolve={resolve} onreload={reloadSuggestions} />
+    <HabitReviewDialog
+      suggestion={review}
+      bind:open={reviewOpen}
+      onresolve={resolve}
+      onreload={reloadSuggestions}
+      onexited={() => (review = undefined)}
+    />
   {/key}
 {/if}
