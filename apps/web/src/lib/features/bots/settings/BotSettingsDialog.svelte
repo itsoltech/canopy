@@ -37,6 +37,7 @@
     BOT_APPROVAL_OPTIONS,
     BOT_FULL_ACCESS_CONFIRMATION,
     BOT_PERMISSIONS_DESCRIPTION,
+    BOT_THREAD_PERMISSION_DESCRIPTION,
     BOT_THREAD_PERMISSION_OPTIONS,
     isBotApprovalPolicy,
     type BotApprovalPolicy,
@@ -285,7 +286,7 @@
           >
           <BotApprovalRules botId={bot.id} disabled={busy || !!home.reason} />
           {#if settings.moduleEnabled("threads")}
-            <Field label="Threads started by this bot">
+            <Field label="Threads started by this bot" description={BOT_THREAD_PERMISSION_DESCRIPTION}>
               <Select
                 bind:value={
                   () => threadPermission,
@@ -303,7 +304,6 @@
                 options={BOT_THREAD_PERMISSION_OPTIONS}
               />
             </Field>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400">Thread tool requests also appear in this bot’s chat.</p>
           {/if}
         </SettingsSection>
         <SettingsSection

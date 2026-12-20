@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-20, kod źródłowy). W prywatnym czacie instrukcje bota rozróżniają
+[pracę w aplikacji właściciela i osobną sesję przeglądarki](#zlecenie-bota-na-wskazanym-komputerze).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
 można zamykać pojedyncze karty, także podczas [przejęcia sterowania](#przejęcie-przeglądarki-przez-właściciela).
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -402,6 +406,27 @@ Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#mo
 
 Po poleceniu „Sprawdź aplikację na moim Macu” bot może sam wybrać workera
 i założyć wątek, nawet jeśli sesja bota działa na innym workerze.
+
+W prywatnym czacie właściciel może wskazać, gdzie agent ma pracować.
+
+- „Sprawdź kalendarz w otwartej aplikacji Teams na moim Macu” lub „Użyj
+  karty w Brave, w której jestem już zalogowany” oznacza **Agent Desktop**
+  (`required_agent_tool="desktop"`), nawet gdy Agent Browser też jest gotowy.
+  Bot przekazuje wątkowi nazwę aplikacji, okno lub kartę i zakres zadania.
+  Gateway dodaje instrukcję sprawdzenia celu i ograniczenia odczytu do tego,
+  co potrzebne. Przy niejednoznacznym oknie, braku dostępu lub konieczności
+  logowania, weryfikacji albo zapłaty agent powinien zatrzymać ten krok
+  i podać przyczynę. Właściciel wykonuje prywatny krok samodzielnie.
+- „Sprawdź godziny otwarcia na stronie” można wykonać w osobnej sesji
+  **Agent Browser** (`required_agent_tool="browser"`). Sama nazwa usługi
+  nie upoważnia do przeglądania okien właściciela. Canopy Browser ma własną
+  sesję i nie dziedziczy zalogowanych kart z osobistej przeglądarki.
+
+Wyboru dokonuje model na podstawie polecenia. Wątek Desktop ma zwykłe
+uprawnienia wątku. Wskazanie aplikacji w instrukcji nie izoluje jej od reszty
+pulpitu. Agent nie powinien przenosić profilu, ciasteczek ani danych logowania
+lub zastępować niedostępnej sesji inną. Logowanie i wypełnianie formularzy
+z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
 
 1. W turze z uprawnieniami właściciela, przy włączonych modułach Bots i Threads,
    `list_workers` pokazuje w `agent_tools` osobne stany `desktop`, `browser` i `device`.

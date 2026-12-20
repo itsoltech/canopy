@@ -21,6 +21,26 @@ function proposalFields(proposal: NonNullable<ApprovalView["botProposal"]>) {
   ];
 }
 
+export function ApprovalDetails({ action, fields }: Pick<ApprovalView, "action" | "fields">) {
+  const c = useColors();
+
+  return (
+    <>
+      <Text selectable style={[styles.label, { color: c.text }]}>
+        {action}
+      </Text>
+      {fields.map((field, index) => (
+        <View key={index} style={{ gap: 4 }}>
+          <Text style={[styles.overlayMeta, { color: c.muted }]}>{field.label || "Detail"}</Text>
+          <Text selectable style={[styles.overlay, { color: c.text }]}>
+            {field.value}
+          </Text>
+        </View>
+      ))}
+    </>
+  );
+}
+
 /** Sending edits returns a suggestion to the bot and declines the original action. */
 export function ApprovalReview({
   approval,
@@ -35,7 +55,6 @@ export function ApprovalReview({
   onEdit: (text: string) => void;
   children: ReactNode;
 }) {
-  const c = useColors();
   const view = approvalView(approval);
   const fields = view.botProposal ? proposalFields(view.botProposal) : view.fields;
   const [draft, setDraft] = useState<string>();
@@ -53,17 +72,7 @@ export function ApprovalReview({
 
   return (
     <>
-      <Text selectable style={[styles.label, { color: c.text }]}>
-        {view.action}
-      </Text>
-      {fields.map((field, index) => (
-        <View key={index} style={{ gap: 4 }}>
-          <Text style={[styles.overlayMeta, { color: c.muted }]}>{field.label || "Detail"}</Text>
-          <Text selectable style={[styles.overlay, { color: c.text }]}>
-            {field.value}
-          </Text>
-        </View>
-      ))}
+      <ApprovalDetails action={view.action} fields={fields} />
       {view.botProposal && <Notice>The new bot’s replies may incur costs.</Notice>}
       {error ? <Notice error>{error}</Notice> : null}
       {draft === undefined ? (

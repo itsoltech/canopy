@@ -8,12 +8,21 @@ let current: VoiceCall | undefined;
 export class VoiceSession {
   #call?: VoiceCall;
   #trigger?: HTMLButtonElement;
-  state = $state<"idle" | "permission" | "connecting" | "live">("idle");
+  state = $state<"idle" | "permission" | "connecting" | "live" | "ending">("idle");
   muted = $state(false);
   connectedAt = $state(0);
   error = $state<string>();
+  checkTranscript = $state(false);
 
   constructor(private readonly target: VoiceTarget) {}
+
+  get bot() {
+    return !!this.target.botId;
+  }
+
+  get showBar() {
+    return this.state !== "idle" || !!this.error || this.checkTranscript;
+  }
 
   get meter() {
     return this.#call?.meter;
@@ -21,6 +30,7 @@ export class VoiceSession {
 
   start(trigger: HTMLButtonElement, voice?: CodexVoice) {
     if (this.#call) return;
+    this.checkTranscript = false;
 
     if (current) {
       this.error = "Voice mode is already on. End the other call first.";
@@ -41,6 +51,7 @@ export class VoiceSession {
       (error) => {
         this.#call = undefined;
         current = undefined;
+        this.checkTranscript = this.bot && (this.state === "live" || this.state === "ending");
         this.state = "idle";
         this.muted = false;
         this.error = error;
@@ -54,13 +65,24 @@ export class VoiceSession {
   }
 
   toggleMute() {
+    if (this.state === "ending") return;
     this.muted = !this.muted;
     this.#call?.mute(this.muted);
+  }
+
+  hangUp() {
+    if (this.state !== "live" || !this.#call) return;
+
+    if (!this.bot) return this.close(true);
+    this.state = "ending";
+    this.muted = true;
+    this.#call.finishSpeaking();
   }
 
   close(restoreFocus = false) {
     this.#call?.end();
     this.error = undefined;
+    this.checkTranscript = false;
     const trigger = this.#trigger;
     this.#trigger = undefined;
 

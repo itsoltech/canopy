@@ -1,5 +1,7 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). Właściciel może [zezwolić na jedną czynność Agent Desktop](#zgody-pytania-i-edycja) w czacie bota. W prywatnym czacie bot dostaje wskazówki, jak zlecić pracę w otwartym oknie na wskazanym komputerze. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). W prywatnym czacie bot może [przekazać wybór właściciela](#3-wykonanie-i-odtwarzanie) do lokalnego wątku także po zakończeniu pytającej tury i restarcie gatewaya. Dostępność zależy od [wydania](release.md).
@@ -2662,6 +2664,9 @@ Przy `answer_interaction` bot może samodzielnie zezwolić albo odmówić tylko 
 pojedynczej prośby o uprawnienie z tury, którą sam uruchomił. Gateway sprawdza
 zapisane pochodzenie tury oraz bieżący dostęp do wątku. Samo założenie wątku,
 obserwowanie go lub dodanie wiadomości do trwającej tury nie daje tego uprawnienia.
+Wyłącznie właściciel może rozstrzygnąć oczekującą prośbę o dostęp w tle na Macu
+lub sterowanie aplikacją z uprawnieniami administratora na Windows.
+Gateway pomija te prośby przy budzeniu bota i odrzuca jego `answer_interaction`.
 Zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
 wymagają zatwierdzenia przez właściciela.
 Dodanie lub zmiana workspace’u zawsze pyta, także przy zmianie samej etykiety;
@@ -2773,6 +2778,14 @@ Gdy zadanie wymaga konkretnego komputera, bot może podać łącznie `worker_id`
 i `required_agent_tool` (`desktop`, `browser` albo `device`). Gateway sprawdza
 [dostępność narzędzia](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze)
 na wskazanym workerze. Po wykonaniu bot dostaje raport z wątku.
+
+W prywatnym czacie można napisać np. „W otwartym oknie Teams na moim Macu
+znajdź w rozmowie z Anną dokumenty o rozliczeniach”. Dla wskazanego okna,
+aplikacji lub karty z bieżącym logowaniem bot dostaje instrukcję użycia
+Agent Desktop. Sama nazwa serwisu nie oznacza zgody na zaglądanie do prywatnych okien.
+Canopy Browser ma oddzielną sesję. Jeśli właściwe okno jest niedostępne, agent
+powinien zgłosić przeszkodę. Model wybiera narzędzie, a uprawnienia wątku
+i ustawienia komputera określają dostęp. [Szczegóły delegowania](automation-tools.md#zlecenie-bota-na-wskazanym-komputerze).
 
 Do `start_thread` bot przekazuje `id` projektu i `id` wybranego workspace’u z `list_projects`.
 W systemowym projekcie **No project** można podać jego `id` lub `scratch` jako `project_id`.
@@ -3189,7 +3202,13 @@ bota trafia na listę raz, z wątku. Dla kart bota klient ustawia `bot_approvals
 w `AnswerBotApproval`. Powtórne rozstrzygnięcie zwraca zapisany wynik, bez ponownego
 wykonania akcji lub wznowienia pracy. **Open chat** przewija do wybranej karty.
 
-Karta zgody: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
+Gdy wątek prosi o zgodę, **Allow once** i **Deny** w czacie bota dotyczą
+jednego żądania. Karta Agent Desktop pokazuje aplikację i czynność.
+Można też wybrać **Open thread**. W trybie **Full access** bota wątek
+nadal może pytać zgodnie z własnym ustawieniem **Threads started by this bot**.
+Zmiana tego ustawienia dotyczy kolejnych wątków.
+
+Karta zgody na działanie samego bota: „Needs approval ⌄” (menu polityki bota `safe`/`always`/`full_auto`/`full_access`, zapis przez `UpdateBot`, z potwierdzeniem dla `full_access`),
 cel akcji i pola z etykietami. Krótkie wartości są obok etykiety; wielowierszowe lub
 dłuższe niż 50 znaków zajmują pełną szerokość. Prompt korzysta z renderera markdown
 czatu, pokazuje pierwsze cztery linie i pozwala rozwinąć oraz skopiować całość.
@@ -3429,6 +3448,33 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   linie wymian w innych czatach pokazują neutralne „a deleted bot”, bez niedziałającego linku.
 
 ## 8. Weryfikacja i dalsza praca
+
+Testy z prawdziwym Codexem przez CLIProxyAPI uruchamiaj z katalogu głównego.
+Przekaż adres i klucz przez `CANOPY_LIVE_CLIPROXYAPI_URL` oraz
+`CANOPY_LIVE_CLIPROXYAPI_KEY` w prywatnym środowisku testowym.
+W `CANOPY_LIVE_CODEX_MODEL` wskaż model tekstowy dostępny w profilu.
+Model głosowy wybiera Codex. Poniższe testy korzystają z odrębnych
+gatewayów SQLite i danych przykładowych.
+
+- `CANOPY_LIVE=1 CANOPY_LIVE_BOT_DESKTOP=1 bun test tests/integration/bot-desktop.live.test.ts`
+  sprawdza wybór między Agent Desktop i Canopy Browser na tym samym komputerze,
+  izolację zwykłej strony, korektę numeru sprawy, jednorazową zgodę dla Teams
+  i odmowę dla Brave. Skryptowany worker gRPC symuluje Maca.
+  Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
+- `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`
+  sprawdza przekazanie kontroli i powrót do pracy na lokalnych stronach.
+  Podaj bezwzględną ścieżkę do agent-browser w `CANOPY_LIVE_BROWSER`
+  i w razie potrzeby do Chrome w `CANOPY_LIVE_CHROME`.
+  W tym samym pliku `CANOPY_LIVE_BROWSER_VAULT=1` włącza testy logowania
+  z sejfu, w tym powrót do zadania po zmianie tematu i zgodzie właściciela.
+- `CANOPY_LIVE=1 CANOPY_LIVE_THREAD_SKILL=1 bun test tests/integration/thread-skill.live.test.ts`
+  sprawdza szkic skilla po korekcie i odwołaniu części procedury w tym samym
+  wątku, edycję i zapis w bibliotece bez przypisania do komputerów.
+- `CANOPY_LIVE=1 CANOPY_LIVE_BOT_CALL=1 bun test tests/integration/bot-call.live.test.ts`
+  podaje syntetyczną mowę klientowi WebRTC w Chromium i sprawdza, czy ostatnie
+  słowo po zakończeniu rozmowy występuje w transkrypcji dokładnie raz.
+  Wymaga Chrome lub Chromium, eSpeak albo FFmpeg z filtrem `flite` oraz
+  obsługi `POST /v1/live` i WebSocket `/v1/live/{call_id}` przez proxy.
 
 `CANOPY_LIVE=1 CANOPY_LIVE_BOT_THREAD_ANSWER=1 bun test tests/integration/bot-thread-answer.live.test.ts`
 sprawdza przekazanie decyzji z karty do zakończonego wątku. Bot działa z Codexem przez

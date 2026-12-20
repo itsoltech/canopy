@@ -9,6 +9,10 @@ export type VoiceTarget = { threadId: string; botId?: never } | { botId: string;
 const interrupted = "Voice mode disconnected. Check your connection and try again.";
 const connectionFailed = "Couldn’t start voice mode. Check your connection and try again.";
 
+// WebRTC carries speech directly to Codex. Silence lets it detect the end of the utterance.
+// Neither the peer nor the signaling stream acknowledges the final words.
+const transcriptGraceMs = 2500;
+
 function microphoneError(cause: unknown): string {
   if (cause instanceof DOMException) {
     if (cause.name === "NotAllowedError" || cause.name === "SecurityError")
@@ -26,7 +30,9 @@ export class VoiceCall {
   readonly #signal = this.#controller.signal;
   readonly meter = new VoiceMeter(this.#signal);
   #microphone?: MediaStreamTrack;
+  #speaker?: HTMLAudioElement;
   #timeout?: ReturnType<typeof setTimeout>;
+  #ending = false;
   #connected = false;
   #muted = false;
 
@@ -44,13 +50,25 @@ export class VoiceCall {
     this.onend(error);
   }
 
+  /** Explicit hang-up only. Cancellation and navigation still abort immediately via end(). */
+  finishSpeaking() {
+    if (this.#signal.aborted || this.#ending) return;
+    this.#ending = true;
+    this.mute(true);
+
+    if (this.#speaker) this.#speaker.muted = true;
+    clearTimeout(this.#timeout);
+    this.#timeout = setTimeout(() => this.end(), transcriptGraceMs);
+  }
+
   mute(muted: boolean) {
     this.#muted = muted;
 
-    if (this.#microphone) this.#microphone.enabled = !muted && this.#connected;
+    if (this.#microphone) this.#microphone.enabled = !muted && this.#connected && !this.#ending;
   }
 
   #watchConnection() {
+    if (this.#ending) return;
     // The gateway sends a heartbeat with each lease renewal. Stop audio if the signaling stream silently stalls.
     clearTimeout(this.#timeout);
     this.#timeout = setTimeout(() => this.end(this.#connected ? interrupted : connectionFailed), 45_000);
@@ -120,6 +138,7 @@ export class VoiceCall {
     channel.addEventListener("error", () => this.end(interrupted), { signal });
 
     const speaker = new Audio();
+    this.#speaker = speaker;
     speaker.muted = true;
 
     const connected = () => {

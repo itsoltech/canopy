@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  export const emptyProjectsDescription =
+    "A project tells agents which directory to use, like the one with your invoices. You can chat with bots without a project.";
+</script>
+
 <script lang="ts">
   import "#lib/features/navigation/sidebar-rows.css";
   import { goto } from "$app/navigation";
@@ -113,9 +118,7 @@
   {:else}
     <SettingsRow
       title={all.length ? "No matching projects" : "No projects yet"}
-      description={all.length
-        ? `No project name matches “${query.trim()}”.`
-        : "A project groups threads. Its workspaces are directories on your workers."}
+      description={all.length ? `No project name matches “${query.trim()}”.` : emptyProjectsDescription}
     />
   {/each}
 {/if}

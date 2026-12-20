@@ -35,6 +35,9 @@ export const BOT_PERMISSIONS_DESCRIPTION = "Choose what this bot can reach and w
 export const BOT_FULL_ACCESS_CONFIRMATION =
   "This bot runs authorized actions without asking, including posts, settings changes and destructive actions. Pending cards and questions still need your answer. Project access and connected account grants still apply.";
 
+export const BOT_THREAD_PERMISSION_DESCRIPTION =
+  "New threads use separate permissions and can ask for approval in chat even if this bot has full access.";
+
 export const BOT_THREAD_PERMISSION_OPTIONS = [
   {
     value: "user_default",

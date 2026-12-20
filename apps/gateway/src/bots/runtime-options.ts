@@ -33,6 +33,9 @@ export interface BotRuntimeOptions {
   roomsTick?: () => Promise<void>;
   finishChecks?: { tick(signal: AbortSignal): void; drain(): Promise<void> };
   linkedTick?: () => Promise<void>;
-  answerThreadApproval?: (request: bots.AnswerBotApprovalRequest) => Promise<bots.BotApproval | undefined>;
+  answerThreadApproval?: (
+    request: bots.AnswerBotApprovalRequest,
+    owner?: string,
+  ) => Promise<bots.BotApproval | undefined>;
   linkedThreadApprovals?: (botId: string) => Promise<bots.BotApproval[]>;
 }

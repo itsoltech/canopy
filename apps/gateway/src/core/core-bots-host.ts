@@ -74,7 +74,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
       log: () => options.log?.("Finish check queue tick failed"),
     }),
     linkedTick: () => core.linkedAgents.tick(),
-    answerThreadApproval: (request) => answerBotThreadApproval(core, request),
+    answerThreadApproval: (request, owner) => answerBotThreadApproval(core, request, owner),
     linkedThreadApprovals: (botId) => linkedBotThreadApprovals(core.linkedAgents, botId),
   });
 }

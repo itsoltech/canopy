@@ -30,7 +30,7 @@ import { coreState } from "./core-context.ts";
 import { AGENT_WORKER_ID, parseAutomationArguments } from "./agent-tools-validation.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import type { GatewayCore } from "./core.ts";
-import { desktopBackgroundPrompt, LockedUseDisabled } from "./desktop-background.ts";
+import { desktopBackgroundPrompt, LockedUseDisabled } from "../store/desktop-background.ts";
 import { readTurnPermissions } from "./turn-permission-state.ts";
 import {
   type DesktopConsentContext,

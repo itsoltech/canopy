@@ -26,7 +26,7 @@ import type { LinkedAgents } from "./agents.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { answerLinkedInteraction, canDecideLinkedPermission } from "./bot-permission.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
-import { delegationPrompt } from "../bots/external-instructions.ts";
+import { automationTask, delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
 import { SettingsStore } from "../store/settings.ts";
 import { projectInBotScope } from "../bots/project-scope.ts";
@@ -220,7 +220,10 @@ async function botDefaultThreadRequest(
     request.providerProfileId,
     "toGlobal",
   );
-  request.initialMessage = delegationPrompt(turn, request.initialMessage);
+  request.initialMessage = delegationPrompt(
+    turn,
+    automationTask(turn, request.initialMessage, text(args, "required_agent_tool", true)),
+  );
 
   const defaults = await host.scope.run(SettingsStore.use((s) => s.user(host.owner)));
   request.permissionMode = botThreadPermission(bot.configuration!, defaults.threadDefaults?.permissionMode);

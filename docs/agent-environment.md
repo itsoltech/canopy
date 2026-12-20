@@ -1,5 +1,11 @@
 # Środowisko agentów
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie można przygotować
+[skill na podstawie rozmowy w wątku](ui-api.md#skill-z-wątku).
+Po sprawdzeniu szkicu właściciel zapisuje nowy wpis do biblioteki.
+Przypisanie do komputerów i agentów wymaga odrębnego wyboru w **Skills**.
+Dostępność zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-07). Worker rozpoznaje migrację skilli
 Antigravity CLI 1.5+ z `~/.gemini/antigravity-cli/skills` do `~/.gemini/config/skills`
 i przenosi niezmienione wpisy własności z `skills.json` na nowy katalog przy

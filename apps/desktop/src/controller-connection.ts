@@ -20,6 +20,9 @@ export class ControllerConnection {
     remoteUpdate: (command: string) => void = () => {},
   ) {
     controller.stderr.on("data", logs.stream("controller"));
+    // The controller can exit between the writable check and a final presence update.
+    // Node emits EPIPE on stdin separately from the write callback and child process events.
+    controller.stdin.on("error", (error) => logs.write("controller", `Controller input pipe failed: ${error.message}`));
     createInterface({ input: controller.stdout }).on("line", (line) => {
       try {
         // SAFETY: stdout is the private protocol pipe of our spawned, bundled controller; send uses ControllerResponse.
@@ -92,7 +95,11 @@ export class ControllerConnection {
       );
 
       this.requests.set(id, { resolve: resolveRequest, reject, timer });
-      this.controller.stdin.write(JSON.stringify({ id, action, ...args }) + "\n");
+      this.controller.stdin.write(JSON.stringify({ id, action, ...args }) + "\n", (error) => {
+        if (!error || !this.requests.delete(id)) return;
+        clearTimeout(timer);
+        reject(new Error("Desktop services are unavailable; restart Canopy"));
+      });
     });
   }
 }

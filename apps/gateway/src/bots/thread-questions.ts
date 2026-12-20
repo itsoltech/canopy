@@ -1,3 +1,5 @@
+import { DESKTOP_BACKGROUND_PERMISSION } from "../store/desktop-consent.ts";
+import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
 import { browserQuestion } from "./browser-handoff-receipt.ts";
 import { deliverBrowserHandoffs } from "./browser-handoff.ts";
 import { watchReturnsAllowed } from "./watch-return-access.ts";
@@ -23,7 +25,8 @@ export function pendingThreadQuestions(sql: SqlClient.SqlClient) {
   ${join} interaction_requests q ON q.thread_id = th.id AND q.turn_id = w.target_turn_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
     AND q.status = 'pending' AND NOT coalesce((${browserQuestion(sql)}),false) AND (q.kind IN ('question', 'elicitation') OR (
-      q.kind = 'permission' AND (q.expires_at IS NULL OR q.expires_at>${databaseNow(sql)})
+      q.kind = 'permission' AND q.tool_name NOT IN (${DESKTOP_BACKGROUND_PERMISSION}, ${DESKTOP_ELEVATION_PERMISSION})
+      AND (q.expires_at IS NULL OR q.expires_at>${databaseNow(sql)})
       AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
       AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.thread_id=th.id
         AND u.status IN ('queued','running') AND u.trigger='bot' AND u.bot_call_id=w.call_id)))
