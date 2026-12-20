@@ -26,6 +26,8 @@ export interface VirtualFeedProps<T> {
   footerFit?: { fold: FooterFold; margin: number };
   /** How a row inserted between shown rows enters (none by default: e.g. older history above). */
   inserted?: (row: T) => "unfold" | "reveal" | undefined;
+  /** Skip a second entrance when the last, provisional row is replaced by a saved one. */
+  replacesTail?: (row: T, previous: T) => boolean;
   /** Out: the reader follows the end (the latest rows are on screen). */
   atEnd?: boolean;
   /** Reader movement, before the next frame publishes the viewport. */

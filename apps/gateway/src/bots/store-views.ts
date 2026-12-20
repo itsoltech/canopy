@@ -44,6 +44,7 @@ export interface MessageRow {
   messenger_body?: string | null;
   plugin_proposal_file?: Pick<StoredAttachment, "id" | "name" | "mimeType" | "kind" | "sizeBytes" | "sha256"> | null;
   thread_report?: string | null;
+  answered_question_id?: string | null;
   turn_status?: string;
   routine_activity?: boolean;
   error_code?: string;
@@ -241,6 +242,7 @@ export function messageView(row: MessageRow) {
     reactions: row.reactions,
     reactionsAvailable: !!botReactionActor(row),
     threadReplyExcerpt: row.thread_report ? threadReplyExcerpt(row.thread_report, row.sender_id) : "",
+    answeredQuestionId: row.answered_question_id ?? "",
     attachments: (row.attachments ?? []).map(toUiAttachment),
     themeBuilderPatch,
     ...browserCard(row),

@@ -46,7 +46,15 @@ export function BotComposer({
 
   return (
     <>
-      {message.error && <Button title="Load saved draft" variant="ghost" size="sm" onPress={message.reloadDraft} />}
+      {message.draftAction ? (
+        <Button
+          title={message.draftAction}
+          variant="ghost"
+          size="sm"
+          disabled={disabled || busy || Boolean(draft.files.blocker)}
+          onPress={message.reloadDraft}
+        />
+      ) : null}
       <VoiceBar session={voice} retry={voiceButton(true)} />
       <AttachmentChips files={draft.files.files} onRemove={draft.remove} />
       {draft.files.blocker ? <Notice>{draft.files.blocker}</Notice> : null}

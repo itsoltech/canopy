@@ -49,6 +49,7 @@
     footerAccessory,
     footerFit = { fold: "open", margin: 0 },
     inserted,
+    replacesTail,
     atEnd = $bindable(true),
     onreaderscroll,
     onreaderscrollend,
@@ -113,6 +114,8 @@
   });
 
   // --- New rows ---------------------------------------------------------------------------------------
+  let previousTail: T | undefined;
+
   $effect.pre(() => {
     const expanded = entrances.update(
       feed.sized.map((r) => r.key),
@@ -121,7 +124,13 @@
 
         return row === undefined ? undefined : inserted?.(row);
       },
+      (at) =>
+        previousTail !== undefined &&
+        !feed.positions.has(key(previousTail)) &&
+        !!replacesTail?.(rows[at]!, previousTail),
     );
+
+    previousTail = replacesTail ? untrack(() => rows.at(-1)) : undefined;
 
     if (expanded !== undefined && feed.anchor?.key === expanded) feed.anchor.manualOpen = true;
   });
@@ -195,7 +204,7 @@
     navigation.scrollToRow(at, options);
 
   /** Scrolls to the row with this key and focuses it; the reader stops following the end. False without the row. */
-  export const reveal = (rowKey: string) => navigation.reveal(rowKey);
+  export const reveal = (rowKey: string, headerHeight?: number) => navigation.reveal(rowKey, headerHeight);
 
   /** After a turn, let a following reader start an oversized answer at its first line. */
   export const scrollRowToTop = (rowKey: string) => navigation.scrollRowToTop(rowKey);

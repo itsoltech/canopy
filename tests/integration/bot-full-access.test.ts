@@ -271,7 +271,11 @@ describe("bot full access approval policy through gateway", () => {
     expect((await settled(botId)).messages.filter((message) => message.text === "Resumed")).toHaveLength(1);
     expect((await requests())?.approvals.map((card) => card.id)).toEqual([cards[1]!.id]);
     await api.answerBotApproval({ approvalId: cards[1]!.id, botApprovalsOnly: true, approve: false });
-    await settled(botId);
+    const chat = await settled(botId);
+    expect(chat.messages.filter((m) => m.senderId === "system").map((m) => m.answeredQuestionId)).toEqual([
+      first.id,
+      "",
+    ]);
     expect((await requests())?.approvals).toEqual([]);
   }, 15_000);
 

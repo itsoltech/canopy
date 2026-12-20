@@ -147,13 +147,17 @@
   );
 
   const expiredNotice = $derived(chat.connection === expiredAnswer);
+  const failedSend = $derived(chat.pending.some((p) => p.failed));
 
   const entries = $derived.by<ChatEntry[]>(() => {
     // Let the typing status carry the wait until Markdown has a complete line to show.
     const reply = snapshot.streamingText;
     const visible = reply && !streamingText(reply, true).trim() ? { ...snapshot, streamingText: "" } : snapshot;
 
-    return [...botEntries(visible), ...pendingEntries(chat.pending, yours)];
+    return [
+      ...botEntries(visible),
+      ...pendingEntries(chat.pending, yours, failedSend ? composerDraft.requestId : undefined),
+    ];
   });
 
   const policy = $derived<ApprovalPolicy>(isBotApprovalPolicy(config.approvalPolicy) ? config.approvalPolicy : "safe");
@@ -400,7 +404,7 @@
       </ChatView>
     </BotDetailsLayout>
   {/key}
-  {#if chat.connection || chat.pending.some((p) => p.failed)}
+  {#if chat.connection || failedSend}
     <div
       role={expiredNotice ? "status" : "alert"}
       class={[
@@ -409,8 +413,11 @@
       ]}
     >
       {chat.connection || "Your message was not sent."}
-      {#if !bot.archived && chat.pending.some((p) => p.failed)}<Button size="sm" variant="ghost" onclick={chat.resend}
-          >Send again</Button
+      {#if !bot.archived && failedSend}<Button
+          size="sm"
+          variant="ghost"
+          disabled={!canAct || chat.sending || composerDraft.sending}
+          onclick={chat.resend}>Send again</Button
         >{/if}
     </div>
   {/if}

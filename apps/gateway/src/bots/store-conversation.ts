@@ -1,4 +1,5 @@
 import { namedMessengerMessages } from "../messengers/display-names.ts";
+import { uuidPart } from "../messengers/shared-origin.ts";
 import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
 import { withReadSnapshot } from "@canopy/db/sqlite-client";
 import { create } from "@bufbuild/protobuf";
@@ -8,7 +9,7 @@ import { bots, connectors } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { conversationActivity } from "./conversation-activity.ts";
-import { chatActivity } from "./chat-activity.ts";
+import { chatActivity, privateChatTurn } from "./chat-activity.ts";
 import { lockModuleAdmission } from "../store/module-access.ts";
 import { Invalid } from "../store/store.ts";
 import { botHistory } from "./history.ts";
@@ -40,6 +41,26 @@ function scheduledRoutineActivity(sql: SqlClient.SqlClient) {
       'activity:routine-failed','activity:routine-interrupted')
     THEN EXISTS(SELECT 1 FROM bot_routines r WHERE r.id=t.routine_id AND r.kind='routine'
       AND r.bot_id=t.bot_id AND t.bot_id=m.bot_id) ELSE false END`;
+}
+
+/** A harness retry moves the same input event to a new turn. Follow only failed attempts of this private chat. */
+function answeredQuestionId(sql: SqlClient.SqlClient) {
+  const id = uuidPart(sql, sql`attempt.request_key`, 2);
+
+  return sql`CASE WHEN m.message_key='input' AND m.sender_id='system' AND m.kind='event'
+    AND m.bot_id=t.bot_id AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL
+    AND m.messenger_label IS NULL AND t.hops=0 AND t.resume_approval_id IS NULL AND ${privateChatTurn(sql)}
+    THEN (WITH RECURSIVE attempts(request_key) AS (
+      SELECT t.client_request_id UNION SELECT old.client_request_id FROM attempts attempt
+      JOIN bot_turns old ON old.id=${id} AND attempt.request_key='retry:'||old.id
+      JOIN bot_harness_turns h ON h.turn_id=old.id AND h.bot_id=old.bot_id
+      WHERE old.bot_id=t.bot_id AND old.status='failed' AND old.hops=0 AND ${privateChatTurn(sql, sql`old`)}
+    ) SELECT a.id FROM attempts attempt
+      JOIN bot_approvals a ON a.id=${id} AND attempt.request_key='parked:'||a.id
+      JOIN bot_turns src ON src.id=a.turn_id AND src.bot_id=a.bot_id
+      WHERE a.bot_id=t.bot_id AND a.kind='question' AND a.parked AND a.status='approved'
+        AND src.hops=0 AND ${privateChatTurn(sql, sql`src`)})
+    END`;
 }
 
 type ChatPage = Partial<Pick<bots.WatchBotConversationRequest, "pageSize" | "beforeSeq" | "omitRoutineActivity">>;
@@ -96,6 +117,7 @@ export function botConversation(sql: SqlClient.SqlClient, core: BotCore) {
           const rows =
             yield* sql<MessageRow>`SELECT * FROM (SELECT m.*, CAST(m.seq AS TEXT) AS message_seq, t.status AS turn_status,
           c.result -> 'changes' AS setting_changes, ${pluginProposalFile(sql)}, ${omitRoutineActivity ? sql`false` : activityEvent} AS routine_activity,
+          ${answeredQuestionId(sql)} AS answered_question_id,
           CASE WHEN m.message_key='input' AND m.kind='event' AND m.sender_id NOT IN ('user','system','activity')
             AND m.recipient_id=CAST(t.bot_id AS TEXT) AND m.exchange_id IS NULL AND m.messenger_label IS NULL
             AND t.conversation_id IS NULL AND t.routine_id IS NULL

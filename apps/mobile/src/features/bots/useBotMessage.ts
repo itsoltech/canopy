@@ -1,23 +1,25 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ChatMessageView } from "@canopy/domain/bot-chat";
 import { markdownText } from "@canopy/domain/markdown";
 import { QUOTE_LIMITS } from "@canopy/domain";
 import { useSession } from "../../state/session";
+import { useAppActive } from "../../ui/active";
 import { useMessageDraft } from "../composer/useMessageDraft";
 import { useQuoteDraft } from "../quotes/useQuoteDraft";
-import { botComposerState } from "./composer-state";
+import type { BotComposerState } from "./composer-state";
 
 export function useBotMessage(
-  id: string,
+  state: BotComposerState,
   live: boolean,
+  lastSentId: string | undefined,
   onSend: () => void,
   sourceName = "Bot",
-  existing?: ReturnType<typeof botComposerState>,
 ) {
   const { client, online } = useSession();
-  const state = useMemo(() => existing ?? botComposerState(client, id), [existing, client, id]);
+  const { id } = state;
+  const active = useAppActive();
   useSyncExternalStore(state.subscribe, state.snapshot);
   const draft = useMessageDraft({ value: state.value, files: state.files, botId: id, onChange: state.changed });
   const busy = state.sending;
@@ -25,12 +27,12 @@ export function useBotMessage(
   const quoteDraft = useQuoteDraft(() => state.sending, {}, draft);
   const { quotes } = quoteDraft;
   useEffect(() => {
-    if (online) void state.sync.load();
+    if (online && live && active) void state.sync.load();
+  }, [state, online, live, active, lastSentId]);
 
-    return () => {
-      void state.sync.flush().catch(() => {});
-    };
-  }, [state, online]);
+  useEffect(() => {
+    if (active) return () => state.sync.flushPending();
+  }, [state, active]);
 
   async function send() {
     const { text, mentions, attachmentIds, quotes: sentQuotes } = draft.outgoing();
@@ -69,7 +71,7 @@ export function useBotMessage(
       quoteDraft.clear();
       await state.sync.sent(saved);
     } catch {
-      setError(state.sync.error || "Could not confirm delivery. Retry this message unchanged to send it only once.");
+      if (!state.sync.error) setError("Could not confirm delivery. Retry this message unchanged to send it only once.");
     } finally {
       state.sending = false;
       state.notify();
@@ -118,11 +120,14 @@ export function useBotMessage(
     quotes,
     quoteDraft,
     busy,
-    error: error || state.sync.error,
+    error: state.sync.error || error,
+    draftAction: state.sync.error && (state.sync.conflict ? "Load saved draft" : "Retry"),
     loaded: state.sync.loaded,
     reloadDraft: () => {
       setError("");
-      void state.sync.reload();
+
+      if (state.sync.conflict) void state.sync.reload();
+      else void state.sync.load();
     },
     setError,
     send,

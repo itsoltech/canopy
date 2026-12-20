@@ -9,7 +9,16 @@
   import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
-  import { layoutChat, type ExchangeSegment } from "../chat-timeline.ts";
+  import {
+    estimateChatRow,
+    layoutChat,
+    repeatsTime,
+    replacesChatTail,
+    type ExchangeSegment,
+  } from "../chat-timeline.ts";
+  import { answeredQuestions } from "../answered-questions.ts";
+  import { attachmentLabels } from "../attachment-labels.ts";
+  import AnswerBubble from "./AnswerBubble.svelte";
   import type { BotAction } from "../actions.ts";
   import type { ChatHistory } from "../chat-history.ts";
   import type { ChatEntry, ChatMessageView, ConversationView, ParticipantView } from "@canopy/domain/bot-chat";
@@ -40,6 +49,7 @@
     directory = [],
     firstUnreadId,
     overlayHeight,
+    compactHeader = $bindable(false),
     answering = {},
     retrying = false,
     policy,
@@ -66,6 +76,7 @@
     /** Other bots you have: names and avatars in markers, mentions in messages. */
     directory?: readonly ParticipantView[];
     firstUnreadId?: string | undefined;
+    compactHeader?: boolean;
     overlayHeight: number;
     /** Question or approval id → answer being sent. */
     answering?: Readonly<Record<string, string>>;
@@ -110,34 +121,28 @@
   const eventGroups = new ChatEventGroups();
   const openGroups = new SvelteSet<string>();
 
-  const grouped = $derived(
-    eventGroups.layout(
-      layoutChat({
-        entries,
-        participants,
-        me: me.id,
-        kind: conversation.kind,
-        firstUnreadId,
-      }),
-    ),
+  const layout = $derived(layoutChat({ entries, participants, me: me.id, kind: conversation.kind, firstUnreadId }));
+  const fileLabels = $derived(attachmentLabels(layout));
+
+  const answers = $derived(
+    answeredQuestions(layout, conversation.kind === "direct" ? conversation.bots[0]?.id : undefined),
   );
+
+  const grouped = $derived(eventGroups.layout(layout, (id) => answers.replies.has(id)));
 
   const rows = $derived(loading ? [] : visibleChatRows(grouped, openGroups));
 
-  const estimates = new Map<string, number>([
-    ["date", 48],
-    ["message", 84],
-    ["question", 200],
-    ["approval", 150],
-  ]);
-
-  const estimate = (kind: string) => estimates.get(kind) ?? 52;
   const rowKey = (row: BotTimelineRow) => row.id;
   const group = (row: BotTimelineRow) => row.kind;
   const nameOf = (id: string) => participants.get(id)?.name;
 
   let feed: ReturnType<typeof VirtualFeed<BotTimelineRow>> | undefined;
   let atEnd = $state(true);
+
+  $effect(() => {
+    if (atEnd) compactHeader = false;
+  });
+
   let approachingHistory = $state(false);
   let historyViewport = $state.raw<{ start: number; before: bigint }>();
   const firstMessageId = $derived(history?.snapshot?.messages[0]?.id);
@@ -200,7 +205,7 @@
       : undefined,
   );
 
-  export const reveal = (id: string) => feed?.reveal(id) ?? Promise.resolve(false);
+  export const reveal = (id: string) => feed?.reveal(id, overlayHeight) ?? Promise.resolve(false);
   export const followLatest = () => feed?.jumpToLatest();
 
   function messageActions(message: ChatMessageView): BotAction[] {
@@ -235,7 +240,8 @@
   {rows}
   key={rowKey}
   {group}
-  {estimate}
+  estimate={estimateChatRow}
+  replacesTail={replacesChatTail}
   {scrollMemory}
   busy={loading || history?.loadingOlder}
   {loading}
@@ -244,13 +250,22 @@
   {placeholder}
   {footer}
   onviewport={rememberViewport}
-  onreaderscroll={({ up }) => {
+  onreaderscroll={({ up, distance }) => {
+    if (distance > overlayHeight && overlayHeight > 0) compactHeader = true;
+    else if (distance < overlayHeight / 2) compactHeader = false;
     if (up > 0 && !history?.loadingOlder) approachingHistory = true;
   }}
 >
   {#snippet row(row: BotTimelineRow, index: number)}
     {#if row.kind === "date"}
-      <div class={["pb-2", index > 0 && "pt-6"]}><ChatDateLine at={row.at} /></div>
+      {@const next = rows[index + 1]?.kind === "unread" ? rows[index + 2] : rows[index + 1]}
+      <div class={["pb-2", index > 0 && "pt-6"]}>
+        <ChatDateLine
+          at={row.at}
+          afterPause={row.afterPause ?? false}
+          class={row.afterPause && next?.kind === "message" ? "sr-only" : ""}
+        />
+      </div>
     {:else if row.kind === "unread"}
       <div class="pt-4 pb-1"><UnreadDivider /></div>
     {:else if row.kind === "event-group"}
@@ -260,7 +275,10 @@
         >
       </FeedFold>
     {:else if row.kind === "event"}
-      {#if row.event.browserHandoffId && row.event.browserThreadId && conversation.kind === "direct" && !conversation.archived && localBot(conversation.id, conversation.nodeId) && localId(row.event.browserThreadId) && localId(row.event.browserHandoffId)}
+      {@const answer = answers.replies.get(row.id)}
+      {#if answer}
+        <div class="pt-3"><AnswerBubble {answer} {reveal} /></div>
+      {:else if row.event.browserHandoffId && row.event.browserThreadId && conversation.kind === "direct" && !conversation.archived && localBot(conversation.id, conversation.nodeId) && localId(row.event.browserThreadId) && localId(row.event.browserHandoffId)}
         <div class="pt-3">
           {#key conversation.id + ":" + row.event.browserThreadId + ":" + row.event.browserHandoffId}
             <BrowserHandoffCard
@@ -314,6 +332,7 @@
         >
           <QuestionCard
             question={row.question}
+            answeredInChat={answers.questions.has(row.id)}
             answering={answering[row.question.id]}
             onanswer={watching || !onanswer ? undefined : (optionId) => onanswer(row.question.id, optionId)}
           />
@@ -339,18 +358,20 @@
     {:else if row.kind === "message"}
       {@const reactions =
         conversation.kind === "direct" && !conversation.archived && !row.mine ? row.message.reactions : undefined}
-      <div class={row.first ? "pt-3" : "pt-0.5"}>
+      <div class={row.first ? "pt-3" : "pt-1"}>
         {#if findings().some((finding) => finding.correctionEntryId === row.message.id)}
           <p class="mb-1 text-sm font-medium text-muted">Correction</p>
         {/if}
         <ChatBubble
           conversationId={conversation.id}
           message={row.message}
+          {fileLabels}
           sender={row.sender}
           side={row.side}
           mine={row.mine}
           first={row.first}
           last={row.last}
+          showTime={!repeatsTime(row.message, rows[index + 1])}
           showName={row.showName}
           gutter={conversation.kind !== "direct"}
           {bots}

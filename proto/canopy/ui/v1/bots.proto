@@ -110,6 +110,8 @@ message BotMessage {
   string browser_thread_id = 462;
   // Persisted lifecycle events for scheduled routines and their continuations.
   bool routine_activity = 463;
+  // BotApproval.id of the answered private chat question that started this system event's turn.
+  string answered_question_id = 464;
 }
 message BotSettingChange {
   string field = 1;
