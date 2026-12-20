@@ -7,6 +7,7 @@ import { uuid, type ApprovalRow } from "./store-views.ts";
 import type { BotTurn, ToolResult, ToolSpec } from "./types.ts";
 import { BOT_FILE_TOOLS } from "./file-tools.ts";
 import type { BotCore } from "./store-queue.ts";
+import { privateChatTurn } from "./chat-activity.ts";
 
 /** A parked approval waits this long for the owner before its continuation reports that it expired. */
 export const PARKED_TTL_MS = 24 * 60 * 60_000;
@@ -73,11 +74,12 @@ export const parkedResult = (question: boolean, background: boolean) => ({
   message: question
     ? background
       ? "Your question is with the owner. Their answer arrives in a new background run of the same origin. Do not ask again. End this run and say in your final answer what you were doing, so the next run can continue."
-      : "Your question is with the owner. Their answer arrives in a new turn. End this turn, wait for their answer before acting on it, and do not repeat the question."
+      : "Your question is with the owner. Their answer arrives in a new turn. End this turn without acting on the choice. Report only independent results. Do not repeat the question or announce that you are waiting."
     : "This action awaits the owner's decision. If they approve, Canopy runs it at the start of a new background run and gives you the result; otherwise that run reports the decision. Do not retry it. End this run and say in your final answer what you were doing, so the next run can continue.",
 });
 
-type ParkedRow = ApprovalRow & Pick<BotTurn, "hops" | "routine_id" | "routine_title">;
+type ParkedRow = ApprovalRow &
+  Pick<BotTurn, "hops" | "routine_id" | "routine_title"> & { private_turn_active: boolean };
 
 type Outcome = "approved" | "discarded" | "expired";
 
@@ -148,6 +150,7 @@ export function continueParked(
       hops: row.hops,
       sender: "system",
       event: true,
+      deferQuestionEvent: row.kind === "question" && outcome === "approved" && Boolean(row.private_turn_active),
       ...(row.routine_id && { routineId: row.routine_id, routineTitle: row.routine_title }),
       ...(outcome === "approved" && row.kind === "approval" && { resumeApprovalId: row.id }),
     });
@@ -155,14 +158,33 @@ export function continueParked(
 }
 
 export const parkedRow = (sql: SqlClient.SqlClient, id: string) =>
-  sql<ParkedRow>`SELECT a.*, t.hops, t.routine_id, t.routine_title FROM bot_approvals a
-    JOIN bot_turns t ON t.id = a.turn_id WHERE a.id = ${id}`
+  sql<ParkedRow>`SELECT a.*, t.hops, t.routine_id, t.routine_title,
+    (t.hops=0 AND ${privateChatTurn(sql)} AND t.status IN ('running','waiting','queued')) AS private_turn_active
+    FROM bot_approvals a JOIN bot_turns t ON t.id=a.turn_id AND t.bot_id=a.bot_id WHERE a.id=${id}`
     .pipe(approvalRows(sql))
     .pipe(Effect.map((rows) => rows[0]));
 
-/** The ended run's final text travels with its parked cards. */
-export const keepParkedNote = (sql: SqlClient.SqlClient, turnId: string, text: string) =>
-  sql`UPDATE bot_approvals SET note = ${text.slice(0, NOTE_LIMIT)} WHERE turn_id = ${turnId} AND parked`;
+/** Publish early answers after the asking turn's last message, before a claim adds private context to the input. */
+export function finishParked(sql: SqlClient.SqlClient, turn: BotTurn, text?: string) {
+  return Effect.gen(function* () {
+    if (text !== undefined) {
+      const cards = yield* sql`UPDATE bot_approvals SET note = ${text.slice(0, NOTE_LIMIT)}
+        WHERE turn_id = ${turn.id} AND parked RETURNING id`;
+
+      if (!cards.length) return;
+    }
+
+    if (turn.routine_id || !parksPrivateQuestion(turn)) return;
+
+    yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,kind,text)
+      SELECT ${isSqlite(sql) ? sql`canopy_random_uuid()` : sql`gen_random_uuid()`},t.bot_id,t.id,'input','system',
+        CAST(t.bot_id AS TEXT),'event',t.input
+      FROM bot_approvals a JOIN bot_turns t ON t.bot_id=a.bot_id AND t.client_request_id='parked:'||CAST(a.id AS TEXT)
+      WHERE a.turn_id=${turn.id} AND a.bot_id=${turn.bot_id} AND a.parked AND a.kind='question'
+        AND a.status='approved' AND t.status='queued' AND t.hops=0 AND ${privateChatTurn(sql)}
+      ORDER BY t.created_at,t.id ON CONFLICT(turn_id,message_key) DO NOTHING`;
+  });
+}
 
 const RESULT_MARKER = "\n\nResult of the approved action:\n";
 

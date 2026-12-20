@@ -111,7 +111,7 @@
     ]}
   />
   <div
-    class="col-start-3 row-start-3 flex items-center gap-1 pointer-coarse:gap-3 sm:pointer-coarse:gap-4"
+    class="col-start-3 row-start-3 flex items-center gap-3 sm:pointer-coarse:gap-4"
     onpointerdowncapture={(event) => {
       // Blurring the editor would dismiss its suggestions before the send click.
       if (keepEditorFocus) event.preventDefault();

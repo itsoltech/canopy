@@ -8,6 +8,7 @@ import type { BotCore } from "./store-queue.ts";
 import type { BotTurn } from "./types.ts";
 import { routineActivity } from "./routine-activity.ts";
 import { uuid } from "./store-views.ts";
+import { finishParked } from "./parked.ts";
 
 /** Fence output, retain the visible partial reply and persist cancellation before acknowledging Stop. */
 export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: string, requestedBotId: string) {
@@ -59,6 +60,7 @@ export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: stri
         finished_at = ${databaseNow(sql)} WHERE id = ${turn.id}`;
       yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)}
         WHERE turn_id = ${turn.id} AND status = 'pending'`;
+      yield* finishParked(sql, turn);
       yield* sql`UPDATE bots SET status_line = '', revision = revision + 1 WHERE id = ${botId}`;
 
       return { turnId: turn.id, workerId: harness?.worker_id };

@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
+import { SqlClient } from "effect/sql";
 import { Predicate } from "effect";
 import { isUuid } from "../store/uuid.ts";
 import { requireTaskPool } from "../task-pools.ts";
@@ -108,9 +109,8 @@ export async function resolveBotThreadPlacement(
     if (access.mode === "read_only") throw new Invalid("Read-only threads cannot use automation tools.");
   }
 
-  const overview = splitId(workspaceKey).node
-    ? await linkedOverview(host, turn, call, workspaceKey)
-    : await host.overview();
+  if (splitId(workspaceKey).node) await host.authorizeThreadCall(turn, call);
+  const overview = await placementOverview(host, workspaceKey);
 
   const project = overview.projects.find(
     (entry) =>
@@ -182,14 +182,51 @@ function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string |
   return worker;
 }
 
-async function linkedOverview(host: BotPlatformHost, turn: BotTurn, call: StoredCall, workspaceId: string) {
-  await host.authorizeThreadCall(turn, call);
+/** Bind the shortcut before planCall so the card, execution and linked confirmation all see the same id. */
+export async function desktopWorkspace(host: BotPlatformHost, turn: BotTurn, callKey: string, workerId: string) {
+  // A retry must reproduce the recorded arguments, even if the worker has gone offline.
+  const [saved] = await host.actions.run(
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql<{ workspace: string }>`SELECT c.arguments->>'workspace_id' AS workspace FROM bot_tool_calls c
+      WHERE c.turn_id=${turn.id} AND c.call_key=${callKey} AND c.tool->>'source'='platform'
+        AND c.tool->>'name'='start_thread' AND c.arguments->>'required_agent_tool'='desktop'
+        AND c.arguments->>'worker_id'=${workerId} AND c.arguments->>'project_id'='scratch'`,
+    ),
+  );
+
+  if (saved?.workspace) return saved.workspace;
+
+  const access = await automationAccess(host, turn);
+
+  if (!("mode" in access) || access.mode !== "allowed")
+    throw new Invalid("Desktop access is unavailable in this turn.");
+  const scope = await host.currentProjectIds(turn);
+  const overview = await placementOverview(host, workerId);
+  const worker = overview.workers.find((entry) => entry.id === workerId);
+
+  if (!worker?.online) throw new Invalid("The selected computer is unavailable. Check that Canopy is running on it.");
+  const scratch = overview.projects.find((p) => p.kind === "scratch" && !p.archivedAt);
+
+  if (scope && (!scratch || !projectInBotScope(scope, scratch.id))) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
+  const workspace = scratch?.workspaces.find((w) => w.workerId === workerId);
+
+  if (!workspace)
+    throw new Invalid(
+      "The selected computer cannot start tasks without a project. Check that Canopy is up to date and connected on it.",
+    );
+
+  return workspace.id;
+}
+
+async function placementOverview(host: BotPlatformHost, target: string) {
+  if (!splitId(target).node) return host.overview();
 
   return host.linkedAgents.ui(
     "GetOverview",
     create(ui.GetOverviewRequestSchema, { botThreadAccess: true }),
     ui.GetOverviewResponseSchema,
-    await host.linkedAgents.peer(workspaceId),
+    await host.linkedAgents.peer(target),
   );
 }
 

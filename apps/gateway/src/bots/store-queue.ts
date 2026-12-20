@@ -24,7 +24,7 @@ import { chatSteerTarget } from "./store-chat-steer.ts";
 import { currentBotInput, ownerRecipient } from "../bot-current-input.ts";
 import { botOperationResultSql, classifyBotOperation, type BotOperationOutcome } from "./operation-outcome.ts";
 import { enqueueFinishCheck } from "../finish-check/admission.ts";
-import { keepParkedNote } from "./parked.ts";
+import { finishParked } from "./parked.ts";
 
 type BotTurnKey = Pick<BotTurn, "id">;
 
@@ -43,6 +43,7 @@ type EnqueueOptions = RoutineOrigin & {
   steer?: boolean;
   voiceTurnId?: string;
   resumeApprovalId?: string;
+  deferQuestionEvent?: boolean;
 };
 
 function ownerSteer(
@@ -207,11 +208,12 @@ function botEnqueue(
 
         const messageId = uuid();
 
-        const [message] = options.routineId
-          ? []
-          : yield* sql<{
-              created_at: Date | string;
-            }>`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, mentions, quotes, attachments)
+        const [message] =
+          options.routineId || options.deferQuestionEvent
+            ? []
+            : yield* sql<{
+                created_at: Date | string;
+              }>`INSERT INTO bot_messages(id, bot_id, turn_id, message_key, sender_id, recipient_id, kind, text, exchange_id, mentions, quotes, attachments)
       VALUES (${messageId}, ${botId}, ${turnId}, 'input', ${options.sender ?? "user"}, ${botId}, ${options.event ? "event" : "message"}, ${options.displayText ?? input}, ${options.exchangeId ?? null}, ${JSON.stringify(checked.map((m) => toJson(MentionSchema, m)))}, ${JSON.stringify(quotes)}, ${JSON.stringify(images.map(storedBotImage))})
       ON CONFLICT(turn_id, message_key) DO NOTHING RETURNING created_at`;
 
@@ -323,7 +325,7 @@ export function botQueue(sql: SqlClient.SqlClient, access: BotAccess) {
         if (turn.conversation_id) yield* finishChannelTurn(sql, turn, status, text);
         yield* sql`UPDATE bot_turns SET status = ${status}, lease_token = NULL, lease_until = NULL, finished_at = ${databaseNow(sql)} WHERE id = ${turn.id}`;
         yield* sql`UPDATE bot_approvals SET status = 'expired', answered_at = ${databaseNow(sql)} WHERE turn_id = ${turn.id} AND status = 'pending' AND NOT parked`;
-        yield* keepParkedNote(sql, turn.id, generatedText);
+        yield* finishParked(sql, turn, generatedText);
         yield* sql`UPDATE bots SET status_line = '', revision = revision + 1, updated_at = ${databaseNow(sql)} WHERE id = ${turn.bot_id}`;
 
         if (
