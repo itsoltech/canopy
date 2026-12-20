@@ -199,6 +199,9 @@ test("device catalog keeps selection usable without an active session and maps t
   });
   const resolved = await f.tools.resolvePreviewScope(f.scope);
   expect(resolved.executable).toBe(f.path(AgentTool.DEVICE));
+  expect(f.calls().map((call) => call.args)).toEqual([["--version"]]);
+  await expect(f.tools.run(f.scope)).rejects.toThrow("Choose a device");
+  expect(f.calls().some((call) => call.command === "doctor")).toBe(true);
   const runtime = f.runtime();
   const catalog = await deviceCatalog(runtime);
   expect(catalog.selected).toBe(false);

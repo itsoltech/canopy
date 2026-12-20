@@ -7,6 +7,7 @@ import {
   DeviceSharingSchema,
   DeviceSessionDefaultsSchema,
   type AgentToolSessionDefaults,
+  type Item,
   type AgentPreviewEvent,
   type AgentPreviewTarget,
   type RemoteDeviceTarget,
@@ -294,3 +295,35 @@ export const devicePlatforms = [
   { value: "android", label: "Android" },
   { value: "apple", label: "Apple" },
 ];
+
+const previewServers = new Map([
+  ["agent_browser", AgentTool.BROWSER],
+  ["agent_desktop", AgentTool.DESKTOP],
+  ["agent_device", AgentTool.DEVICE],
+]);
+
+export function previewWork(item: Item, tool: AgentTool) {
+  const content = item.content;
+
+  if (content.case === "toolCall") {
+    const { server, name } = content.value;
+
+    if (previewServers.get(server) === tool) return "visual";
+
+    // The enclosing Codex call can span consecutive visual operations on the same watch.
+    if ((!server || server === "functions") && ["exec", "wait", "functions.exec", "functions.wait"].includes(name))
+      return undefined;
+  }
+
+  switch (content.case) {
+    case "userMessage":
+    case "agentMessage":
+    case "reasoning":
+    case undefined:
+      return undefined;
+    case "backgroundTask":
+      return "background";
+    default:
+      return "other";
+  }
+}

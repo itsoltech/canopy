@@ -10,7 +10,7 @@ export type { PreviewSelection } from "@canopy/client-state/thread-preview-activ
 import { SvelteMap } from "svelte/reactivity";
 import { threadCache } from "#lib/features/threads/thread-cache.ts";
 
-// Only a per-thread minimize preference survives leaving the screen. New activity supplies the source.
+// Only a per-thread minimize preference survives leaving the screen. The live gateway confirms the source on return.
 const minimized = new SvelteMap<string, string>();
 
 threadCache.onRelease((id) => (id === undefined ? minimized.clear() : minimized.delete(id)));

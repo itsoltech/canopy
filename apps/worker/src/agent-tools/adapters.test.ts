@@ -424,6 +424,11 @@ test("polling reuses readiness, failures invalidate it and explicit refresh forc
       .length;
 
   const initial = doctors();
+
+  for (const session of ["first", "second"])
+    await manager.resolvePreviewScope(create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session }));
+
+  expect(doctors()).toBe(initial);
   await manager.run(request(browser, "snapshot"));
   await manager.run(request(browser, "snapshot"));
 
@@ -437,6 +442,47 @@ test("polling reuses readiness, failures invalidate it and explicit refresh forc
   await manager.probe();
   expect(doctors()).toBe(initial + 2);
   await manager.run(request(browser, "snapshot"));
+  executable(f.path(browser), f.script(browser, "0.1.0"));
+  await expect(
+    manager.resolvePreviewScope(
+      create(RunAgentToolSchema, { tool: browser, operation: "screenshot", session: "first" }),
+    ),
+  ).rejects.toThrow("found 0.1.0");
+});
+
+test("Desktop Preview shares machine status but verifies Windows permissions for the requested session", async () => {
+  const f = fixture();
+  const scope = create(RunAgentToolSchema, { tool: desktop, operation: "screenshot", session: "thread" });
+
+  for (const platform of ["linux", "win32"] as const) {
+    const manager = new AgentTools({
+      dataDir: f.dir,
+      probe: { which: (name) => (name === "agent-desktop" ? f.path(desktop) : null), platform },
+      env: f.env,
+      send: () => {},
+      progress: () => {},
+    });
+
+    try {
+      f.state(desktop, { platform: platform === "win32" ? "windows" : "linux" });
+      await manager.probe();
+      const before = f.calls().length;
+
+      if (platform === "win32") {
+        f.state(desktop, { platform: "windows", denied: true });
+        await expect(manager.resolvePreviewScope(scope)).rejects.toThrow("Grant Accessibility");
+        expect(f.calls().at(-1)?.args).toEqual(["--session", "thread", "status"]);
+      } else {
+        expect((await manager.resolvePreviewScope(scope)).executable).toBe(f.path(desktop));
+        expect(f.calls()).toHaveLength(before);
+        f.state(desktop, { denied: true });
+        await manager.probe();
+        await expect(manager.resolvePreviewScope(scope)).rejects.toThrow("Grant Accessibility");
+      }
+    } finally {
+      await manager.close();
+    }
+  }
 });
 
 test("wire text truncation counts UTF-8 bytes including the marker", async () => {

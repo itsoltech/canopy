@@ -1,5 +1,12 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-20, kod źródłowy). Przy otwieraniu [Preview](#interaktywny-preview-wątku)
+worker wykorzystuje wspólne wyniki kontroli Browser i Desktop. Device może
+przejść do odczytu katalogu bez dodatkowego wywołania `doctor`.
+[Mini](#automatyczny-mini-preview) wznawia się po powrocie do wątku lub prywatnego
+czatu bota, także na telefonie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Preview](#interaktywny-preview-wątku) dla Browser,
 Desktop i Device w wątkach i zleceniach botów korzysta z osobnego połączenia
 obrazu. Pełny widok ma cel do 60 klatek/s. Worker dostosowuje tempo do źródła i odbiorcy.
@@ -355,9 +362,10 @@ wysłaniem do gatewaya. Obsługiwane są Linux, macOS i Windows na `x64` oraz
 `arm64`; pozostałe platformy pozostają niedostępne.
 
 Worker przechowuje wynik gotowości przez 30 sekund, a wynik negatywny przez
-5 sekund. Klucz cache obejmuje narzędzie, sesję, platformę, identyfikator
-urządzenia oraz tożsamość pliku wykonywalnego; zastąpienie lub usunięcie pliku
-unieważnia wpis. **Check tools** wymusza nowe probe. Worker bada wszystkie trzy
+5 sekund. Klucz cache obejmuje narzędzie, wersję i parametry kontroli
+(sesję, platformę i identyfikator urządzenia). Zastąpienie lub usunięcie
+pliku wykonywalnego unieważnia wpis. **Check tools** wymusza nowe sprawdzenie.
+Worker bada wszystkie trzy
 narzędzia równolegle z ograniczonym dopuszczaniem pracy, a gateway odświeża
 wiele workerów w partiach najwyżej po cztery.
 
@@ -1283,8 +1291,17 @@ także przed jej narysowaniem, aby zwolnić transmisję obrazu nowego celu.
 
 Gateway wyprowadza sesję z właściciela i wątku, wymaga aktualnego grantu
 narzędzia i capability `agent_preview_v1`. Browser i Desktop wymagają Ready.
+Przy otwieraniu Preview worker współdzieli wynik `agent-browser doctor` oraz
+`agent-desktop status` między wątkami, jeśli polecenie sprawdza cały komputer.
+Na Windows Desktop nadal sprawdza uprawnienia dla sesji wątku. Gdy wątek
+ma już przypięty tryb uruchomienia Chrome i plik CLI się nie zmienił, Browser
+może użyć ostatniego pozytywnego wyniku także po 30 sekundach. Stan tej
+przeglądarki odczytuje z jej strumienia bez próbnego uruchamiania drugiej.
+
 Device może otworzyć katalog przed Ready, gdy `agent-device` jest zainstalowany
-w wersji wybranej na workerze, ma grant i nie trwa jego instalacja. Doctor może
+w wersji wybranej na workerze, ma grant i nie trwa jego instalacja. Jeśli brakuje
+aktualnego wyniku, worker sprawdza platformę i wersję CLI bez uruchamiania
+`doctor`. Ta kontrola nie nadaje stanu Ready. Doctor może
 nie wskazać gotowości przy kilku urządzeniach lub braku aktywnej sesji, dlatego
 użytkownik wybiera cel w katalogu. Worker sprawdza wybrany backend przy
 odczycie katalogu i rzeczywistych komendach. Z przypiętego Device przed Ready
@@ -1369,6 +1386,16 @@ Wszyscy dostawcy korzystają z tej samej ścieżki. Aktywność jest przejściow
 nie trafia do transkryptu, snapshotu, journala, lustra ani replayu i nie jest
 odtwarzana z historii przy nowej stronie, przeładowaniu ani catch-upie.
 
+Po powrocie do wątku lub prywatnego czatu bota klient prosi gateway o bieżące
+źródło w ramach [obserwacji wątku](protocol.md#lokalne-narzędzia-automatyzacji).
+Gdy znany jest moment zakończenia wywołania, można wrócić do Mini w trakcie
+akcji i do 15 sekund po ostatniej akcji w tej samej turze. Przejście do innej
+pracy, utrata dostępu lub zakończenie tury wykluczają wznowienie. Limit dotyczy
+tylko otwierania podglądu na nowo. Otwarty podgląd działa dalej.
+Gateway sprawdza uprawnienia i bieżące połączenie z workerem. Klient pobiera
+obraz od workera. Przy starszym gatewayu lub braku sygnału zakończenia
+lokalnych wywołań Mini czeka na kolejną akcję.
+
 Browser zawsze pokazuje aktywną kartę wspólnej sesji wątku. Dla Device bridge
 rozpoznaje jawną platformę i UDID/serial, a dla Desktop — jawne, znane selektory
 aplikacji lub `window_id` z operacji odczytu i przechwytywania. Automatyczny
@@ -1400,8 +1427,8 @@ przez `functions.wait` nie zamyka już oglądanego podglądu. Przy szybkim
 zakończeniu operacji Mini nadal czeka na pierwszą klatkę.
 
 W webie i Canopy Desktop miniatura ma limit 15 klatek/s. Na telefonie
-miniatura w czacie bota ma limit 10 klatek/s. Po powiększeniu obrazu bota
-na każdej platformie limit wzrasta do 60 klatek/s. Klient reguluje tempo
+miniatura w wątku i czacie bota ma limit 10 klatek/s. Powiększenie obrazu na
+telefonie lub w czacie bota na komputerze podnosi limit do 60 klatek/s. Klient reguluje tempo
 potwierdzeniami klatek, zachowując tę samą subskrypcję i rezerwację urządzenia.
 Worker rozpoczyna następne przechwycenie po potwierdzeniu klatki i uwzględnia czas potrzebny na
 odczyt obrazu. Na macOS może przechwytywać treść konkretnego, nawet zasłoniętego
@@ -1420,9 +1447,8 @@ wyświetlanie od ostatniej klatki nadal wybranego celu.
 
 Mini jest tylko do odczytu. Czeka na przeglądarkę agenta bez jej uruchamiania
 ani automatycznej nawigacji. Kolejne operacje dla tego samego zakresu zachowują
-subskrypcję. Klient zapamiętuje minimizację dla maksymalnie 32 wątków w pamięci
-sesji. Ponowne otwarcie wątku lub wznowienie połączenia wymaga bieżącej
-aktywności agenta. Otwarcie Mini zachowuje fokus użytkownika.
+subskrypcję. Web i Desktop zapamiętują minimizację dla maksymalnie 32 wątków
+w pamięci sesji. Otwarcie Mini zachowuje fokus użytkownika.
 
 W [prywatnym czacie bota](bots.md#panel-rozmowy) klient obserwuje aktywność
 maksymalnie czterech [zleconych wątków](ui-api.md#aktywność-w-rozmowie).
@@ -1432,10 +1458,9 @@ Przesyła obraz tylko dla jednego z nich. Gdy kilka wątków korzysta z aplikacj
 ten sam obraz bez otwierania drugiej sesji. `Show actual size` pozwala
 przewijać obraz w oryginalnym rozmiarze, a `Fit to window` znów mieści go
 w oknie. Żaden z tych przycisków nie wysyła poleceń do aplikacji agenta.
-Po ponownym otwarciu czatu trzeba poczekać na kolejne dopuszczone
-wywołanie. Praca przez `desktop_background` nie uruchamia transmisji obrazu.
+Praca przez `desktop_background` nie uruchamia transmisji obrazu.
 
-W wątku nagłówek mini Preview ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
+W webie i Desktopie nagłówek mini Preview w wątku ma stałe miejsca na zwijanie/rozwijanie oraz `Open in sidebar`.
 Ten sam przycisk pokazuje chevron w dół przy rozwiniętym podglądzie i w górę przy
 zwiniętym. Tooltip i dostępna nazwa to odpowiednio `Minimize preview` i `Restore preview`;
 `aria-expanded` odzwierciedla stan obrazu. Przełączenie zachowuje fokus na przycisku.

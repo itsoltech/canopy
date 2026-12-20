@@ -7,7 +7,7 @@ import { paceBotPreviewAcks } from "@canopy/client-state/thread-preview-activity
 import { useSession } from "../../state/session";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
-import type { PreviewSource } from "./BotChatPreview";
+import type { PreviewSource } from "./mini-preview";
 import { useBrowserPaused } from "./browser-lock";
 import { PreviewCursor } from "./PreviewCursor";
 import { previewAcknowledgements } from "./preview-ack";
@@ -133,7 +133,15 @@ function usePictures(source: PreviewSource, large: boolean) {
         if (event.state === "connecting" || event.state === "ready") {
           if (event.data.length) break;
           const { targetId, state } = event;
-          setPictures((old) => (state === "ready" && targetId && old.latest?.targetId === targetId ? old : {}));
+          setPictures((old) => {
+            if (state !== "ready" || !old.latest) return {};
+
+            // Browser can send the first frame before the tab list assigns its ID.
+            if (request.scope?.tool === AgentTool.BROWSER && !old.latest.targetId)
+              return { latest: { ...old.latest, targetId } };
+
+            return targetId && old.latest.targetId === targetId ? old : {};
+          });
           continue;
         }
 

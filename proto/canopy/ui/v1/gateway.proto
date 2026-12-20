@@ -1890,6 +1890,8 @@ message WatchThreadRequest {
   bool requests_only = 816;
   // Refresh running tasks on a foreground sequence watch, including cursor resumes.
   bool include_running_tasks = 817;
+  // Ask the live home gateway for the current Mini source on a foreground sequence watch.
+  bool include_preview_activity = 818;
 }
 
 message ThreadConnector {
@@ -1982,6 +1984,10 @@ message ThreadAutomationActivity {
   // The device host when executing through a remote lease. worker_id identifies the thread worker.
   string executor_worker_id = 11;
   string device_lease_id = 12;
+  // The current source is between calls. No completion will follow for this admission.
+  bool settled = 13;
+  // Timeline items up to this event predate the live source check on a resumed watch.
+  uint64 resume_after_seq = 14;
 }
 
 message ThreadUpdate {

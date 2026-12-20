@@ -5,7 +5,7 @@ import { AgentTool } from "@canopy/contracts";
 import { IconButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { styles, useColors } from "../../ui/theme";
-import type { PreviewSource } from "./BotChatPreview";
+import type { PreviewSource } from "./mini-preview";
 import { ChatPreviewImage } from "./ChatPreviewImage";
 import { headerHeight, useFloatingPreview } from "./useFloatingPreview";
 
@@ -14,14 +14,12 @@ const Root = Platform.OS === "android" ? View : GestureHandlerRootView;
 interface Props {
   source: PreviewSource;
   reserve: number;
-  index: number;
-  count: number;
-  next: () => void;
+  navigation?: { index: number; count: number; next: () => void };
   minimized: boolean;
   toggle: () => void;
 }
 
-function NextSource({ index, count, next }: Pick<Props, "index" | "count" | "next">) {
+function NextSource({ index, count, next }: NonNullable<Props["navigation"]>) {
   const c = useColors();
 
   if (count < 2) return null;
@@ -45,7 +43,7 @@ function NextSource({ index, count, next }: Pick<Props, "index" | "count" | "nex
   );
 }
 
-export function FloatingPreview({ source, reserve, index, count, next, minimized, toggle }: Props) {
+export function FloatingPreview({ source, reserve, navigation, minimized, toggle }: Props) {
   const c = useColors();
   const { tool } = source.selection;
   const name = tool === AgentTool.BROWSER ? "Browser" : tool === AgentTool.DESKTOP ? "Desktop" : "Device";
@@ -84,7 +82,7 @@ export function FloatingPreview({ source, reserve, index, count, next, minimized
                 )}
               </View>
             </View>
-            <NextSource index={index} count={count} next={next} />
+            {navigation && <NextSource {...navigation} />}
             {!minimized && (
               <IconButton
                 icon={panel.large ? "arrows-pointing-in" : "arrows-pointing-out"}

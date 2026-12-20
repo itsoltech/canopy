@@ -12,6 +12,7 @@ import {
   type AgentPreviewTarget,
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { watchPreviewActivity } from "@canopy/client-state/thread-preview-activity";
 import { sharingChoices } from "@canopy/domain/agent-tool-settings";
 import { objectOf, objectsOf, parseObject, str } from "@canopy/domain/json";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -174,6 +175,21 @@ describe.skipIf(!dockerAvailable)("Agent Device across authenticated worker link
     const before = mac.calls().length;
     const standby = secondMac.calls().length;
     expect(text(success(await t.call("snapshot")))).toContain("@e1 Continue");
+    const mini = watchPreviewActivity(gw.api, t, AbortSignal.timeout(5000));
+
+    try {
+      expect(await mini.next()).toMatchObject({ done: false, value: undefined });
+      expect(await mini.next()).toMatchObject({
+        done: false,
+        value: {
+          settled: true,
+          activity: { deviceLeaseId: leaseId, executorWorkerId: mac.workerId, deviceId: simulator.id },
+        },
+      });
+    } finally {
+      await mini.return(undefined);
+    }
+
     expect((await t.call("click", { device: otherId, ref: "@e1" })).isError).toBe(true);
     success(await t.call("batch", { steps: [{ command: "click", input: { ref: "@e1" } }] }));
     const native = mac.calls().slice(before);

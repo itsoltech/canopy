@@ -2,14 +2,27 @@ import type { JsonObject } from "@canopy/domain";
 import { describe, expect, test } from "bun:test";
 import { AgentTool } from "@canopy/contracts";
 import { watchPreviewActivity } from "@canopy/client-state/thread-preview-activity";
-import { BROWSER_ONLY_CAPABILITY, AGENT_BROWSER_HANDOFF_CAPABILITY } from "@canopy/domain/release/protocol";
+import {
+  BROWSER_ONLY_CAPABILITY,
+  AGENT_BROWSER_HANDOFF_CAPABILITY,
+  LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { botsSuite, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
 describe("browser-only bot delegation", () => {
   const { suite, add, send, settled } = botsSuite({
     database: "sqlite",
-    worker: { hello: { capabilities: ["agent_tools_v1", AGENT_BROWSER_HANDOFF_CAPABILITY, BROWSER_ONLY_CAPABILITY] } },
+    worker: {
+      hello: {
+        capabilities: [
+          "agent_tools_v1",
+          AGENT_BROWSER_HANDOFF_CAPABILITY,
+          BROWSER_ONLY_CAPABILITY,
+          LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+        ],
+      },
+    },
   });
 
   test("the gateway restricts the delivered catalog and refuses other calls even from an authorized worker", async () => {
@@ -120,7 +133,8 @@ describe("browser-only bot delegation", () => {
     try {
       // The delegated turn is running, but the live watch has no source until an action is admitted.
       expect(await preview.next()).toMatchObject({ done: false, value: undefined });
-      expect(await automation(AgentTool.BROWSER, "agent_browser_snapshot")).toMatchObject({
+      const call = await automation(AgentTool.BROWSER, "agent_browser_snapshot");
+      expect(call).toMatchObject({
         isError: false,
         content: "allowed",
       });
@@ -128,8 +142,24 @@ describe("browser-only bot delegation", () => {
         done: false,
         value: { activity: { tool: AgentTool.BROWSER, workerId, turnId } },
       });
-      worker.finish(threadId, turnId);
-      expect(await preview.next()).toMatchObject({ done: false, value: undefined });
+      worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } });
+      expect(await preview.next()).toMatchObject({ done: false, value: { settled: true } });
+      await preview.return(undefined);
+
+      // Reopening the same private chat between Browser actions requires no new tool call.
+      const reopened = watchPreviewActivity(gw.api, chat.previewTurns[0]!, signal);
+
+      try {
+        expect(await reopened.next()).toMatchObject({ done: false, value: undefined });
+        expect(await reopened.next()).toMatchObject({
+          done: false,
+          value: { admissionId: call.callId, settled: true, activity: { tool: AgentTool.BROWSER, workerId, turnId } },
+        });
+        worker.finish(threadId, turnId);
+        expect(await reopened.next()).toMatchObject({ done: false, value: undefined });
+      } finally {
+        await reopened.return(undefined);
+      }
     } finally {
       abort.abort();
       await preview.return(undefined);

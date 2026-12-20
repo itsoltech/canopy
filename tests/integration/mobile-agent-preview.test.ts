@@ -3,12 +3,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import {
   AgentTool,
+  ItemStatus,
+  PermissionMode,
   Provider,
   RunAgentToolSchema,
   ui,
   type AgentPreviewCommand,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
+import { ThreadPreviewActivity } from "@canopy/client-state/thread-preview-activity";
+import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
+import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
 import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -121,7 +126,16 @@ async function setupPhone() {
 describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
   beforeAll(async () => {
     gw = await startTestGateway({
-      worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", "agent_browser_handoff_v3"] } },
+      worker: {
+        hello: {
+          capabilities: [
+            "agent_tools_v1",
+            "agent_preview_v1",
+            "agent_browser_handoff_v3",
+            LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+          ],
+        },
+      },
     });
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
@@ -188,6 +202,100 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
     await network?.close();
     await gw?.close();
   }, 30_000);
+
+  test("a mobile cursor catches up earlier shell work without losing the current Browser Mini", async () => {
+    gw.worker.holdTurns = true;
+
+    const { turn } = await phone.api.sendMessage({
+      threadId,
+      text: "Inspect",
+      permissionMode: PermissionMode.FULL_AUTO,
+      clientRequestId: crypto.randomUUID(),
+    });
+
+    const turnId = turn!.id;
+    const signal = AbortSignal.timeout(6000);
+
+    const watch = (syncCursor?: ui.ThreadSyncCursor) =>
+      phone.api.watchThread(
+        { threadId, syncCursor, sequence: true, includePreviewActivity: true, includeRunningTasks: true },
+        { signal },
+      );
+
+    let base: ui.ThreadSnapshot | undefined;
+
+    try {
+      for await (const update of watch()) {
+        base = applyThreadUpdate(base, update);
+
+        if (base.turns.some((t) => t.id === turnId && t.status === "running")) break;
+      }
+
+      if (!base?.syncCursor) throw new Error("Missing mobile thread checkpoint");
+      const itemId = crypto.randomUUID();
+
+      const command = gw.worker.emit(threadId, turnId, {
+        case: "itemCompleted",
+        value: {
+          item: {
+            itemId,
+            status: ItemStatus.COMPLETED,
+            content: { case: "commandExecution", value: { command: "pwd" } },
+          },
+        },
+      });
+
+      expect(
+        await eventually(
+          async () => (await phone.api.getThread({ threadId })).thread?.lastSeq,
+          (seq) => seq === command.journalSeq,
+        ),
+      ).toBe(command.journalSeq);
+
+      const call = await gw.worker.callTool({
+        threadId,
+        turnId,
+        tool: "authorize_local_automation",
+        expiresAt: new Date(Date.now() + 5000),
+        args: { tool: AgentTool.BROWSER, name: "browser_snapshot", arguments: "{}" },
+      });
+
+      expect(call.isError).toBe(false);
+      let finished = false;
+
+      const unsubscribe = gw.core.hub.observeThread(threadId, ({ change }) => {
+        if (change.case === "automationActivityFinished" && change.value.id === call.callId) finished = true;
+      });
+
+      try {
+        gw.worker.link.send({ case: "localAutomationFinished", value: { callId: call.callId } });
+        expect(await eventually(async () => finished, Boolean)).toBe(true);
+      } finally {
+        unsubscribe();
+      }
+
+      const mini = new ThreadPreviewActivity();
+      let snapshot = base;
+
+      for await (const update of watch(base.syncCursor)) {
+        const previous = snapshot;
+        snapshot = applyThreadUpdate(previous, update);
+        mini.apply(snapshot, update, previous);
+
+        if (update.change.case === "batch" && update.change.value.caughtUp) break;
+      }
+
+      expect(snapshot.items.some((entry) => entry.item?.itemId === itemId)).toBe(true);
+      expect(mini.current).toMatchObject({
+        settled: true,
+        admissionId: call.callId,
+        activity: { tool: AgentTool.BROWSER, turnId },
+      });
+    } finally {
+      gw.worker.holdTurns = false;
+      gw.worker.finish(threadId, turnId);
+    }
+  }, 10000);
 
   test.each([
     { label: "browser", scope: { tool: AgentTool.BROWSER } },

@@ -15,7 +15,8 @@ Dostępność zależy od [wydania](release.md) aplikacji.
 
 Status (2026-12-20, kod źródłowy). [Podgląd automatyzacji](#podgląd-automatyzacji-i-limity-kont)
 używa oddzielnych połączeń i potwierdza odbiór klatek na telefonie.
-Limit wynosi 60 klatek/s na pełnym ekranie i w powiększonym podglądzie bota
+Pływające okno wznawia się po powrocie do wątku lub czatu bota.
+Limit wynosi 60 klatek/s na pełnym ekranie i w powiększonym oknie
 oraz 10 klatek/s w miniaturze.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -1566,16 +1567,17 @@ ekran wskazuje potrzebę aktualizacji. [Zakres i sposób liczenia](usage.md#stat
 
 ## Podgląd automatyzacji i limity kont
 
-W prywatnym czacie bota [automatyczny podgląd](automation-tools.md#automatyczny-mini-preview)
+W wątku i prywatnym czacie bota [automatyczny podgląd](automation-tools.md#automatyczny-mini-preview)
 działa jako pływające okno w obrębie rozmowy. Przeciągnij je jednym palcem.
 Zmień rozmiar dwoma palcami lub przyciskiem **Enlarge preview** / **Shrink preview**.
-Gdy agent pracuje w kilku wątkach, naciśnij licznik ze strzałką
+Gdy bot zlecił pracę w kilku wątkach, naciśnij licznik ze strzałką
 (**Show next preview**), aby przełączyć źródło. **Minimize preview** zatrzymuje
 przesyłanie obrazu, a **Restore preview** przywraca podgląd. Gesty w oknie
 zmieniają wyłącznie jego położenie i rozmiar. Telefon nie wysyła nimi poleceń
 do aplikacji agenta.
 
-Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Otwiera
+W wątku telefon korzysta z istniejącej subskrypcji osi czasu. W czacie bota
+obserwuje do czterech par wątek–tura z bieżącej rozmowy. Otwiera
 jeden strumień obrazu po dopuszczeniu wywołania Browser, Desktop lub Device
 dla tej tury i jej workera. Miniatura ogranicza potwierdzenia do 10 klatek/s.
 W dużym oknie telefon zwalnia ten limit i przyjmuje do 60 klatek/s
@@ -1583,8 +1585,9 @@ bez otwierania drugiej subskrypcji. Desktop pokazuje okno
 potwierdzone przez workera albo obraz zwrócony agentowi. **Last view**
 oznacza zachowany zrzut po zakończeniu wywołania. Przejęcie przeglądarki
 przez właściciela wstrzymuje jej podgląd. Zmiana źródła, ukrycie rozmowy,
-rozłączenie lub koniec tury usuwają poprzedni obraz. Po powrocie do czatu
-aplikacja czeka na nowe dopuszczone wywołanie.
+rozłączenie lub koniec tury usuwają poprzedni obraz. Po powrocie do rozmowy
+gateway może potwierdzić bieżące źródło także w przerwie do 15 sekund
+po ostatniej akcji. Telefon pobiera obraz od nowa.
 
 `Open preview` obok Files otwiera natywny pełnoekranowy Preview. Browser, Desktop i Device
 korzystają z `WatchAgentPreview` i `SendAgentPreviewInput` przez ten sam Connect

@@ -2,6 +2,7 @@
 
 Status (2026-12-20, kod źródłowy). [Prywatny czat](#panel-rozmowy) pokazuje
 aplikację, z której korzysta agent, w prawym panelu lub pływającym oknie na telefonie.
+Po powrocie do czatu podgląd może wznowić się w trakcie tej samej akcji.
 Obraz ma ten sam oddzielny kanał co podgląd wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -2198,7 +2199,9 @@ z innymi widzami. Każdy widz potwierdza odbiór osobno. [Transport obrazu](prot
 
 Możesz przełączyć podgląd na inne trwające zadanie. Zwijanie wstrzymuje
 przesyłanie obrazu. Agent nadal pracuje. Zakończenie zadania zamyka jego
-podgląd. Obraz nie trafia do historii rozmowy.
+podgląd. Po powrocie do czatu gateway ponownie sprawdza dostęp do źródła
+w trwającej turze. Może je potwierdzić także przez 15 sekund po zakończeniu
+ostatniej akcji. Obraz nie trafia do historii rozmowy.
 
 Podgląd dotyczy zadań z prywatnego czatu Canopy. Nie obejmuje rutyn,
 komunikatorów, grup ani sesji korzystających z sejfu. Działa również dla

@@ -129,6 +129,7 @@ export class AgentPreviews {
       inputTime: Date.now(),
     };
 
+    if (handoff) this.core.hub.previewSources.clear(request.threadId, AgentTool.BROWSER, true);
     this.#sessions.set(id, preview);
     worker.previewWatches.set(id, (event) => this.#receive(preview, event));
     signal.addEventListener("abort", preview.abort, { once: true });
