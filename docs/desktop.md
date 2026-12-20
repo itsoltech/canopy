@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). W trybie Remote menu pliku w rozmowie i w podglądzie
+pozwala [wskazać plik w menedżerze plików](workspace.md#pliki-w-wiadomości), gdy wątek
+działa na workerze tej aplikacji. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Przy zamykaniu aplikacji](#cykl-życia-i-katalogi)
 Electron obsługuje utratę połączenia z kontrolerem podczas wysyłania ostatniego
 komunikatu. Dostępność w kanałach zależy od [wydania](release.md).
@@ -312,10 +316,14 @@ Proces główny przekazuje do okna inicjującego pobranie tylko liczniki i stan
 powiązane z identyfikatorem żądania. Dane pliku zapisuje Electron.
 Ścieżki plików w rozmowie i menu `File actions` udostępniają `Reveal in Finder`
 na macOS, `Reveal in Explorer` na Windows oraz `Reveal in file manager` na Linux.
-Akcja działa wyłącznie w lokalnym trybie desktopu dla jego wbudowanego workera;
-nie otwiera okna na komputerze zdalnego workera, sparowanego desktopu ani linked computer.
-Gateway wymaga prywatnej tożsamości lokalnego BFF przy `RevealThreadFile` i
-`OpenThreadFile`. Przy otwieraniu w aplikacji systemowej porównuje też workera
+W obu trybach akcja dotyczy tylko workera uruchomionego przez tę aplikację.
+W trybie Remote kontroler udostępnia lokalnemu BFF identyfikator sesji dopiero po
+potwierdzeniu jej przez `DesktopWorkerService.Confirm`. Interfejs dostaje jedynie
+stan potwierdzenia obok identyfikatora workera. Po rozłączeniu kontroler usuwa
+identyfikator sesji. Zmiana gatewaya tworzy osobny stan sesji.
+
+W trybie Local gateway wymaga prywatnej tożsamości lokalnego BFF przy `RevealThreadFile`
+i `OpenThreadFile`. Przy otwieraniu w aplikacji systemowej porównuje też workera
 wątku z ID enrollmentu zgłoszonym przez kontroler desktopu na aktywnym kanale
 `WatchAppControl`. Do czasu połączenia kontrolera akcja jest niedostępna.
 Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-wątku).

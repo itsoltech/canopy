@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
+import type { DesktopControlSession } from "@canopy/domain/bff-target";
 import { routedPinnedTransport } from "@canopy/transport";
 import { Schema } from "effect";
 import type { DesktopClientCredential } from "./remote-client.ts";
@@ -12,8 +13,6 @@ const WorkerIdentity = Schema.Struct({ worker_id: Schema.String, credential: Sch
 /** Controller only. The renderer and Electron main never receive the worker credential. */
 export class RemoteDesktopControl {
   private stopping = new AbortController();
-  private sessionId = "";
-  private confirmed = false;
   private state = create(ui.DesktopUpdateStateSchema, { phase: "idle" });
   private api;
   private worker;
@@ -22,6 +21,7 @@ export class RemoteDesktopControl {
     client: DesktopClientCredential,
     directory: string,
     private readonly command: (command: ui.DesktopUpdateCommand) => void,
+    private readonly session: DesktopControlSession,
   ) {
     const identity = Schema.decodeUnknownSync(WorkerIdentity)(
       JSON.parse(readFileSync(join(directory, "worker.json"), "utf8")),
@@ -36,9 +36,9 @@ export class RemoteDesktopControl {
   async report(json: string) {
     this.state = fromJsonString(ui.DesktopUpdateStateSchema, json);
 
-    if (this.confirmed)
+    if (this.session.id)
       await this.api.report(
-        { sessionId: this.sessionId, state: { ...this.state, workerId: this.workerId } },
+        { sessionId: this.session.id, state: { ...this.state, workerId: this.workerId } },
         { timeoutMs: 3000 },
       );
   }
@@ -54,14 +54,14 @@ export class RemoteDesktopControl {
           { workerId: this.workerId, version: this.state.version, channel: this.state.channel, remoteUpdate: true },
           { signal: this.stopping.signal },
         )) {
-          this.sessionId = event.sessionId;
+          if (this.stopping.signal.aborted) return;
 
           if (!event.confirmed) {
             await this.worker.confirm({ deviceId: this.deviceId, sessionId: event.sessionId }, { timeoutMs: 3000 });
           } else {
-            this.confirmed = true;
+            this.session.id = event.sessionId;
             await this.api.report(
-              { sessionId: this.sessionId, state: { ...this.state, workerId: this.workerId } },
+              { sessionId: event.sessionId, state: { ...this.state, workerId: this.workerId } },
               { timeoutMs: 3000 },
             );
 
@@ -72,7 +72,8 @@ export class RemoteDesktopControl {
         /* Reconnect with the same persisted request; never replay a new mutation. */
       }
 
-      this.confirmed = false;
+      if (this.stopping.signal.aborted) return;
+      this.session.id = "";
       await this.pause();
     }
   }
@@ -95,6 +96,7 @@ export class RemoteDesktopControl {
     });
   }
   stop() {
+    this.session.id = "";
     this.stopping.abort();
   }
 }

@@ -171,6 +171,8 @@ export interface DesktopStatus {
   worker: "offline" | "connecting" | "online";
   /** Enrolled worker running on this desktop, independent of its connection status. */
   workerId?: string | undefined;
+  /** The remote gateway has confirmed this app's control stream with the worker credential. */
+  workerConfirmed?: boolean;
   clis: { claude: boolean; codex: boolean; grok: boolean; agy: boolean };
   error?: string | undefined;
   needsPairing?: boolean | undefined;

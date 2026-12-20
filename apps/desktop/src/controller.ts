@@ -106,7 +106,7 @@ function connectControl() {
   const forward = (command: ui.DesktopUpdateCommand) =>
     send({ event: "remote-update", command: toJsonString(ui.DesktopUpdateCommandSchema, command) });
 
-  if (remote) control = new RemoteDesktopControl(remote.client, remote.directory, forward);
+  if (remote) control = new RemoteDesktopControl(remote.client, remote.directory, forward, remote.control);
   // Local mode: linked computers ask for app updates through this app's own gateway.
   else if (local) control = new LocalDesktopControl(local.client, local.workerId, forward);
   else return;

@@ -373,6 +373,7 @@ export const GATEWAY_RPC_POLICY = {
   deleteThreadFile: forwardHome,
   openThreadFile: localServiceOnly,
   revealThreadFile: localServiceOnly,
+  revealDesktopThreadFile: localOnly,
   getThreadBlob: forwardHome,
   getVisual: forwardHome,
   listThreadArtifacts: forwardHome,

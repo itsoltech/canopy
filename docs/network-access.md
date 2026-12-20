@@ -1,5 +1,9 @@
 # Dostęp sieciowy (Network access)
 
+Status (2026-12-20, kod źródłowy). [Potwierdzona sesja Desktopu](#uwierzytelnianie-na-listenerze)
+pozwala wskazać plik w menedżerze plików na komputerze tej aplikacji.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-12). Listener stosuje wspólne [okna odbioru HTTP/2](protocol.md#transport-http2) po 2 MiB dla sesji i strumienia. Limit 16 równoczesnych strumieni na sesję pozostaje bez zmian.
 
 Status (2026-12-12, kod źródłowy). Domyślny limit załącznika użytkownika wynosi 40 MiB. Zapisane limity właściciela pozostają w mocy.
@@ -172,7 +176,7 @@ warstwa ([actor-policy.ts](../apps/gateway/src/api/actor-policy.ts)) przed handl
 Sparowany telefon, zdalny desktop i połączony komputer dostają `PermissionDenied`.
 Dotyczy to rejestracji źródeł logów (`WatchDiagnosticsLogSource`,
 `ReplyDiagnosticsLogSource`), ogłoszenia obecności
-(`ManageComputer` z `action: "presence"`), otwierania i pokazywania plików, kanału
+(`ManageComputer` z `action: "presence"`), `OpenThreadFile`, `RevealThreadFile`, kanału
 sterowania aplikacją desktopową oraz diagnostyki i powiązania GitHub sesji
 przeglądarki bez urządzenia. Metod spoza listy dozwolonej dla łącza (`acceptLinked: false`,
 na przykład `OpenThreadFile` i `RevealThreadFile`) połączony komputer w ogóle nie wywoła:
@@ -195,6 +199,13 @@ enrollmentu i niezależnego UpdateService (etap 3), które same weryfikują toke
 poświadczenie desktopu otwiera sterowanie aktualizacją aplikacji, a osobny credential
 workera potwierdza bieżącą sesję i powiązanie właściciela. To osobny strumień od
 WorkerLink i zamrożonego UpdateService; nie przekazuje binariów ani adresów feedu.
+Osobną metodą UI `RevealDesktopThreadFile` sparowana aplikacja może wskazać plik
+na własnym workerze. Gateway wymaga aktora właściciela z `clientKind=desktop`
+i identyfikatora bieżącej, otwartej sesji tego urządzenia, potwierdzonej przez
+`DesktopWorkerService.Confirm`. Przed wysłaniem polecenia porównuje workera sesji
+z workerem wątku. Zamknięcie lub zastąpienie sesji odbiera poprzedniej sesji dostęp.
+Metoda ma politykę `localOnly`, więc nie obsługuje wątków połączonych komputerów.
+
 Żądania z nagłówkiem Origin są odrzucane. Minimalna wersja TLS serwera to 1.2
 (starsze telefony); komputery same wymagają 1.3.
 

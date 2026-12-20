@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-20, kod źródłowy). Desktop w trybie Remote korzysta z istniejącego
+polecenia [`RevealFile`](#folder-i-pliki-wątku) na własnym workerze. Wersja
+`WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). Gateway korzysta z listy aktywnych tur i kursorów z `Hello` przy [odzyskiwaniu przeterminowanych startów](durability.md#34-start-po-awarii). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Po [zmianie katalogu](#katalog-kolejnej-tury) w ACP gateway przygotowuje sesję na tym samym profilu i przekazuje historię w pierwszej turze. Dostępność zależy od [wydania](release.md).
@@ -1808,6 +1812,10 @@ wyłącznie dla lokalnego BFF desktopu uwierzytelnionego tokenem usługi; gatewa
 sprawdza dodatni kontekst uwierzytelnienia, rolę `desktop`, właściciela wątku
 i `desktop_bundled` w aktualnym Hello workera. Nie przekazuje tej metody do
 połączonych komputerów i nie przyjmuje zdalnych tokenów urządzeń.
+W trybie Remote osobne `RevealDesktopThreadFile` wymaga [potwierdzonej sesji
+desktopu](network-access.md#uwierzytelnianie-na-listenerze) dla workera wątku.
+Obie metody wysyłają to samo polecenie z katalogiem wątku i wskazówkami
+z tury źródłowej. Identyfikator sesji pozostaje na granicy API gatewaya.
 Worker rozstrzyga ścieżkę w katalogach wątku, z kontrolą granicy po `realpath`;
 szerszy zakres odczytu podglądu nie rozszerza tej akcji.
 Finder/Explorer wskazuje plik; Linux używa `org.freedesktop.FileManager1.ShowItems`

@@ -9,7 +9,7 @@ import { ThreadDirectory } from "../files/thread-directory.ts";
 import { ThreadHighlight } from "../files/thread-highlight.ts";
 import { ThreadWatch } from "../files/thread-watch.ts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { localService } from "./actor.ts";
+import { localService, ownerActor } from "./actor.ts";
 
 /** Git worktrees (docs/worktrees.md): settings scopes and the composer's refs; a thread's folder and files. */
 export function worktreesHandlers(
@@ -42,6 +42,7 @@ export function worktreesHandlers(
   | "deleteThreadFile"
   | "openThreadFile"
   | "revealThreadFile"
+  | "revealDesktopThreadFile"
 > {
   const worktrees = core.worktrees;
   const branches = worktrees.threadBranches;
@@ -117,6 +118,19 @@ export function worktreesHandlers(
         if (core.role !== "desktop" || !localService(context))
           throw new ConnectError("Reveal files from the Canopy app on this computer.", Code.PermissionDenied);
         await files.reveal(request);
+
+        return {};
+      }),
+    revealDesktopThreadFile: (request, context) =>
+      guard(async () => {
+        const actor = ownerActor(core, context);
+
+        if (actor?.authKind !== "device" || actor.clientKind !== "desktop")
+          throw new ConnectError("Paired desktop required", Code.PermissionDenied);
+        const worker = () => core.desktopControl.confirmedWorker(actor.deviceId, request.sessionId);
+
+        if (!worker()) throw new ConnectError("Desktop session not confirmed", Code.PermissionDenied);
+        await files.reveal(request, worker);
 
         return {};
       }),

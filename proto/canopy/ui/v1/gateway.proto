@@ -477,6 +477,8 @@ service GatewayService {
   rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   // Local desktop UI only: select a file in this computer's file manager. Never routed to linked computers.
   rpc RevealThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
+  // Remote desktop UI only: select a file on the worker confirmed by this device's live control session.
+  rpc RevealDesktopThreadFile(RevealDesktopThreadFileRequest) returns (google.protobuf.Empty);
   rpc GetThreadBlob(GetThreadBlobRequest) returns (GetThreadBlobResponse);
   // A version of a thread visual, owner-scoped (docs/agent-visuals.md). Capability thread_visuals_v1.
   rpc GetVisual(GetVisualRequest) returns (GetVisualResponse);
@@ -3988,4 +3990,12 @@ message AnswerAttachment {
   uint32 question_index = 2;
   // UTF-16 position of the numbered marker within this answer's text.
   uint32 start = 3;
+}
+
+message RevealDesktopThreadFileRequest {
+  string thread_id = 1;
+  string path = 2;
+  string item_id = 3;
+  // Supplied by the desktop controller after DesktopWorkerService.Confirm. Never sent to the renderer.
+  string session_id = 4;
 }

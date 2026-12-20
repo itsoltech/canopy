@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-20, kod źródłowy). W trybie Remote Desktop może [wskazać plik
+z rozmowy](#pliki-w-wiadomości) na komputerze, na którym działa aplikacja.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). W webie i Desktopie [podsumowanie wątku](#podsumowanie-wątku)
 pokazuje też samodzielne wątki uruchomione w innych projektach i na innych workerach.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -395,19 +399,21 @@ się przez systemowe okno zapisu, a Canopy pokazuje odebrany i całkowity rozmia
 szacowany czas do końca po zmierzeniu tempa oraz wynik pobierania. Przycisk
 `Cancel` przy pliku przerywa tylko jego pobieranie. W webie postęp i wynik
 można sprawdzić na liście pobrań przeglądarki i tam też anulować pobieranie.
-Opcja `Download file` jest dostępna w webie
-oraz dla plików innych workerów w desktopie. Pobieranie wymaga obsługi `thread_file_download_v1` przez workera
-i jego gateway. Dla wbudowanego workera własnego desktopu menu oferuje
+Opcja `Download file` jest dostępna w webie, w trybie Remote i dla plików innych workerów
+w trybie Local. Pobieranie wymaga obsługi `thread_file_download_v1` przez workera
+i jego gateway. Dla workera uruchomionego przez tę aplikację menu oferuje
 `Reveal in Finder` na macOS, `Reveal in Explorer` na Windows albo `Reveal in file manager`
 na Linux, jeśli worker obsługuje tę akcję. Ta sama akcja jest w `File actions`
 podglądu. Menedżer plików wskazuje plik, bez uruchamiania jego zawartości.
 
 Wskazywanie w menedżerze plików wymaga połączonego workera z capability `thread_file_reveal_v1`.
-Nie pojawia się w przeglądarce, na telefonie, w trybie desktop remote ani dla
-wątków połączonego komputera lub innego workera. Ograniczenie egzekwują także BFF
-i gateway: tylko lokalny desktopowy token usługi, własny wątek i własny wbudowany
-worker; RPC nie jest przekazywane przez linked computers. Bezpośrednie wywołanie
-zdalnym tokenem urządzenia nie uruchomi okna na tamtym komputerze.
+W trybie Remote gateway musi obsługiwać `RevealDesktopThreadFile` i potwierdzić
+powiązanie sesji tej aplikacji z workerem wątku. Przy starszym gatewayu nadal
+można pobrać plik. W trybie Local działa dotychczasowe `RevealThreadFile`.
+Akcji nie ma w przeglądarce, na telefonie ani dla wątków połączonego komputera
+lub innego workera. [Kontrola dostępu](ui-api.md#pliki-wątku) obejmuje również
+bezpośrednie wywołania API. Otwieranie pliku w domyślnej aplikacji pozostaje
+dostępne tylko w trybie Local.
 
 W web/desktop zaznaczenie treści pliku pokazuje wspólną akcję `Cite`; dostępne są
 także menu kontekstowe i `Alt+Q`. Działa w `Rendered`, źródle i edytorze kodu.
