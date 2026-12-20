@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { lockedOwnerModule } from "../store/module-access.ts";
 import type { SqlClient } from "effect/sql";
 import type { JsonObject } from "@canopy/domain";
-import { uuid, type ApprovalRow } from "./store-views.ts";
+import type { ApprovalRow } from "./store-views.ts";
 import type { BotTurn, ToolResult, ToolSpec } from "./types.ts";
 import { BOT_FILE_TOOLS } from "./file-tools.ts";
 import type { BotCore } from "./store-queue.ts";
@@ -214,7 +214,7 @@ export function resumeCall(sql: SqlClient.SqlClient, turn: BotTurn) {
     const key = `resume_${turn.resume_approval_id!.replaceAll("-", "")}`;
 
     yield* sql`INSERT INTO bot_tool_calls(id, turn_id, call_key, tool, arguments)
-      VALUES (${uuid()}, ${turn.id}, ${key}, ${JSON.stringify(source.tool)}, ${JSON.stringify(source.arguments)})
+      VALUES (${Bun.randomUUIDv7()}, ${turn.id}, ${key}, ${JSON.stringify(source.tool)}, ${JSON.stringify(source.arguments)})
       ON CONFLICT(turn_id, call_key) DO NOTHING`;
     yield* sql`INSERT INTO bot_approvals(id, bot_id, turn_id, kind, prompt, proposed_bot, restricted_thread_id, status, answered_at)
       SELECT c.id, ${turn.bot_id}, ${turn.id}, 'approval', a.prompt, a.proposed_bot, a.restricted_thread_id,
