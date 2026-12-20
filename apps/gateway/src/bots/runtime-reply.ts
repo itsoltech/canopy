@@ -11,6 +11,7 @@ import { botMemoryGuidance, botMemoryQuery, isolatedBotCheckpoint } from "./memo
 import { skillGuidance } from "./tools/skills.ts";
 import { memoryContext } from "../memory/tools.ts";
 import { turnCatalog } from "./policy.ts";
+import { ownerAutomationGuidance } from "./external-instructions.ts";
 import { botConfiguration } from "./store.ts";
 import { runParkedApproval } from "./parked-resume.ts";
 import { renewedQuestionContext } from "./thread-question-context.ts";
@@ -69,6 +70,7 @@ export async function botModelContext(
   const guidance = [
     botMemoryGuidance(access, turn),
     skillGuidance(access.skillAccess),
+    access.ownerInput && tools.some((tool) => tool.name === "start_thread") && ownerAutomationGuidance,
     pendingChoice &&
       "Report only the completed part of this thread. Canopy already presented its question and handles the decision separately. Do not ask again, retry, or infer delivery or execution from the thread ending.",
     access.browserReport &&

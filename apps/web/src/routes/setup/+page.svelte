@@ -109,7 +109,7 @@
 
     {#if threads}
       <SettingsGroup
-        title="Add projects"
+        title="Add projects (optional)"
         description={`Choose the directories you want your agent to work in on “${worker.name}”.`}
       >
         <div class="p-4"><SetupProjects {worker} bind:workspaceId /></div>

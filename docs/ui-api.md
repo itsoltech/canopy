@@ -1,5 +1,7 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). Karty uprawnień wątków w czacie bota obsługują jednorazową decyzję właściciela. Web i Desktop wyjaśniają rolę projektu i sposób prowadzenia [rozmowy na żywo](#tryb-głosowy). W wątku można przygotować [szkic skilla](#skill-z-wątku). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). `WatchThread` w tle uwzględnia mniejsze `page_size`
 przy pobieraniu ogona wątku z gatewaya lub lokalnego lustra.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2528,6 +2530,11 @@ i zapisać kadr. Akcja **Remove** przywraca inicjały po potwierdzeniu. Te same
 oznaczenia projektu są widoczne w nagłówkach, na pasku bocznym, w selektorach
 i palecie komend.
 
+W webie i Desktopie ekran konfiguracji oznacza dodawanie projektów jako opcjonalne.
+Lista projektów wyjaśnia, że projekt wskazuje katalog do pracy agenta.
+Może to być np. katalog z fakturami. Prywatną rozmowę z botem można zacząć
+bez dodawania projektu.
+
 Sekcja Bots korzysta z tego samego `GatewayService` i uwierzytelnienia BFF. Osobny
 kontrakt `bots.proto` opisuje CRUD botów, rozmowy i ich stream, zgody oraz zdalne MCP.
 `ListBotApprovalRules` i `DeleteBotApprovalRule` są owner-scoped i trasowane do domowego
@@ -2538,6 +2545,15 @@ bieżącą akcję w jednej transakcji. `BotApproval.rule_options`, `allowed_by_r
 i `request_id` (1001–1004) przenoszą opcje, kopię użytej reguły lub widok oryginalnej zgody
 narzędzia w wątku. Odpowiedź na taki widok jest kierowana do tego samego żądania lokalnie
 lub przez istniejącą trasę połączonego komputera; nie tworzy drugiej decyzji.
+
+Dla karty z `thread_id` klient oferuje **Allow once** i **Deny** bez zmiany polityki bota.
+Dla dostępu w tle na Macu i sterowania aplikacją jako administrator na Windows
+gateway wiąże kliknięcie z uwierzytelnionym właścicielem w `AnswerBotApproval`.
+W transakcji odpowiedzi sprawdza właściciela, dostęp obu modułów, aktywną turę
+i powiązanie wątku z botem, w tym aktualne powiązanie na połączonym komputerze.
+Do zgody potrzebny jest poprawny opis i cel czynności. Karta nie nadaje uprawnień
+na przyszłość. Samo `bot_thread_access` w `AnswerInteraction` nie upoważnia do tej decyzji.
+
 `BotConfiguration.trusted_run_permissions` (1006) rozszerza uprawnienia dopuszczonych tur z komunikatorów i wymian między botami. Pole może ustawić właściciel. Przy tworzeniu domyślną wartością jest `false`, a pominięcie pola przy aktualizacji zachowuje poprzednią wartość, także przy zapisie ze starszego klienta.
 
 `BotConfiguration.thread_permission` (1001) wybiera domyślne uprawnienia nowych wątków bota.
@@ -3571,7 +3587,14 @@ Podczas przygotowania wątku **Cancel voice mode** anuluje samo połączenie. Au
 start wygasa po 45 sekundach, a także po opuszczeniu widoku, ukryciu karty, odświeżeniu
 strony lub rozpoczęciu pisania. Wznowienie tworzenia wątku nie włącza mikrofonu.
 
-W istniejącym wątku Codexa lub w prywatnym czacie z botem Codex wybierz **Start voice mode**
+W webie i Desktopie przycisk **Call** w prywatnym czacie z botem Codex
+rozpoczyna rozmowę na żywo. Po wypowiedzi zrób krótką pauzę.
+**End call** od razu wycisza mikrofon i odpowiedzi. Połączenie pozostaje otwarte
+jeszcze przez 2,5 s, żeby usługa mogła zakończyć transkrypcję. Usługa nie potwierdza
+odbioru ostatnich słów. Przed powtórzeniem polecenia sprawdź zapis w czacie.
+Anulowanie łączenia lub opuszczenie rozmowy zamyka połączenie od razu.
+
+W istniejącym wątku Codexa oraz na telefonie w czacie z botem Codex wybierz **Start voice mode**
 przy polu wiadomości i zezwól na dostęp do mikrofonu. W webie potrzebujesz WebRTC i bezpiecznego
 kontekstu przeglądarki, zwykle HTTPS lub localhost. W Desktopie może też pojawić się pytanie systemowe.
 Na iOS i Androidzie zezwól aplikacji Canopy na dostęp do mikrofonu. Android
@@ -3590,7 +3613,7 @@ jednocześnie. Mikrofonowi odpowiada turkusowa fala, a odpowiedzi Codexa fioleto
 pasek pokazuje **Listening** lub **Mic muted**.
 
 **Mute** wycisza mikrofon. Wciąż słychać odpowiedzi i widać ich falę. **Unmute** włącza
-mikrofon, a **End** kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
+mikrofon, a **End** (w czacie bota w webie i Desktopie **End call**) kończy rozmowę. Podczas łączenia dostępne jest **Cancel**.
 Web i Desktop mierzą poziomy obu ścieżek WebRTC lokalnie przez Web Audio. Przy ograniczonym
 ruchu pozostają etykiety i statyczna poświata. Bez dostępu do Web Audio rozmowa działa
 bez wizualizacji poziomów. Na telefonie poziomy pochodzą z lokalnych statystyk
@@ -4938,6 +4961,22 @@ odczytu ani błędu uruchomienia usługi. Odczyty jednego zasobu nie nakładają
 a spóźniony odczyt nie nadpisuje wyniku udanej zmiany ustawień.
 Przerwa w połączeniu zachowuje również ostatnio potwierdzone capabilities gatewaya,
 aby widoku błędu odczytu nie zastępować nieuzasadnionym żądaniem aktualizacji.
+
+### Skill z wątku
+
+W webie i Desktopie pod ostatnią ukończoną odpowiedzią wybierz **Draft skill**.
+Możesz określić, którą procedurę z rozmowy chcesz zachować. Dopiero **Ask agent**
+wysyła nową wiadomość do tego samego wątku w trybie **Read only**. Akcja wymaga
+aktywnego połączenia, bezczynnego wątku na workerze, obsługi tego trybu przez
+dostawcę i dostępnej biblioteki. Nie pojawia się m.in. dla wątku z profilem
+piaskownicy ani dla samej zaimportowanej historii.
+
+Pod odpowiedzią wybierz **Review skill**. Sprawdź nazwę, opis zastosowania
+i instrukcje. Usuń dane prywatne przed zapisem. Jeśli format odpowiedzi odbiega
+od oczekiwanego, pełny tekst pozostaje do edycji w polu instrukcji.
+**Save to library** tworzy nowy wpis z plikiem `SKILL.md` przez `SaveLibrarySkill`.
+Biblioteka jest współdzielona przez połączone komputery. Wpis nie ma przypisanych
+komputerów ani agentów. Instalację można skonfigurować później w **Skills**.
 
 ### Agent environment
 

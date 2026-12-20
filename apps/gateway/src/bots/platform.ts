@@ -1,5 +1,5 @@
 import { runDatabase } from "../database-runner.ts";
-import { browserTask } from "./external-instructions.ts";
+import { automationTask } from "./external-instructions.ts";
 import { SqlClient } from "effect/sql";
 import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
 import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
@@ -456,10 +456,13 @@ async function startThread(host: BotPlatformHost, turn: BotTurn, call: StoredCal
         model: model.slice(0, 200),
         effort: optional("effort"),
         permissionMode: permission,
-        initialMessage:
-          optional("required_agent_tool") === "browser"
-            ? browserTask(turn, string("prompt"), optional("vault_grant_id"), optional("vault_profile_id"))
-            : string("prompt"),
+        initialMessage: automationTask(
+          turn,
+          string("prompt"),
+          optional("required_agent_tool"),
+          optional("vault_grant_id"),
+          optional("vault_profile_id"),
+        ),
         title: optional("title"),
         clientRequestId: call.id,
         workspaceMode: automationMode(optional("workspace_mode")),

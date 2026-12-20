@@ -4,7 +4,7 @@ import { AgentTool, PermissionMode, Provider } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Schema } from "effect";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
-import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
+import type { BotModel, ModelInput } from "../../apps/gateway/src/bots/types.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, type ScriptedTestGateway, type ScriptedWorker } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -79,7 +79,9 @@ describe("bot automation on another worker", () => {
     gw = await startScriptedSqliteTestGateway({ botModel: (input) => model(input) });
     const target = await gw.addWorker("Office Mac");
     macId = target.workerId;
-    mac = await gw.connect(macId, target.credential, "darwin", { hello: { capabilities: ["agent_tools_v1"] } });
+    mac = await gw.connect(macId, target.credential, "darwin", {
+      hello: { capabilities: ["agent_tools_v1", AGENT_BROWSER_HANDOFF_CAPABILITY, BROWSER_ONLY_CAPABILITY] },
+    });
     mac.holdTurns = true;
     mac.link.send({
       case: "agentToolsReport",
@@ -118,13 +120,16 @@ describe("bot automation on another worker", () => {
     await gw?.close();
   });
 
-  test("finds the granted Mac, starts its workspace and returns the worker's report", async () => {
+  test("delegates the owner's existing tab to Desktop on the selected Mac and returns its report", async () => {
     const bot = await add("App review");
-    const report = "The Mac app displays the sign-in screen.";
+    const task = "Check my calendar in the signed-in Brave tab on my Mac.";
+    const report = "The calendar tab requires sign-in.";
     const results: string[] = [];
+    let owner: ModelInput | undefined;
 
     model = async (input) => {
       if (lastInput(input).includes(report)) return reply(report);
+      owner ??= input;
       const last = input.messages.at(-1)!;
 
       if (last.role === "tool") results.push(last.text);
@@ -133,12 +138,13 @@ describe("bot automation on another worker", () => {
 
       if (results.length === 1) return tool("list_projects");
 
-      if (results.length === 2) return tool("start_thread", desktop());
+      if (results.length === 2) return tool("start_thread", { ...desktop(), prompt: task });
 
       return reply("Waiting for the report");
     };
 
-    await send(bot.id, "Check the app on my Mac");
+    await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: true });
+    await send(bot.id, task);
 
     const chat = await eventually(
       () => read(bot.id),
@@ -146,6 +152,10 @@ describe("bot automation on another worker", () => {
     );
 
     expect(chat.working).toBe(false);
+    expect(owner?.instructions).toContain('required_agent_tool="desktop"');
+    expect(owner?.instructions).toContain('required_agent_tool="browser"');
+    expect(owner?.tools.find((t) => t.name === "list_workers")?.description).toContain("existing browser window");
+    expect(owner?.tools.find((t) => t.name === "start_thread")?.description).toContain("personal browser tab");
     expect(results).toHaveLength(3);
     const [workers, projects, receipt] = results.map((text) => decode(text));
 
@@ -153,7 +163,7 @@ describe("bot automation on another worker", () => {
       expect.objectContaining({
         id: macId,
         os: "darwin",
-        agent_tools: { desktop: "ready", browser: "disabled", device: "discovery" },
+        agent_tools: { desktop: "ready", browser: "ready", device: "discovery" },
       }),
     );
     expect(results[0]).not.toContain("private diagnostic");
@@ -173,18 +183,25 @@ describe("bot automation on another worker", () => {
 
     expect(await eventually(async () => mac.started.has(turnId), Boolean)).toBe(true);
     const start = mac.commands.find((c) => c.case === "startTurn" && c.value.turnId === turnId);
-    expect(start?.case === "startTurn" && start.value.thread).toMatchObject({
+
+    if (start?.case !== "startTurn") throw new Error("Missing Desktop delegation");
+    expect(start.value.thread).toMatchObject({
       threadId,
-      localMcpTools: [AgentTool.DESKTOP, AgentTool.DEVICE],
+      browserOnly: false,
+      localMcpTools: [AgentTool.BROWSER, AgentTool.DESKTOP, AgentTool.DEVICE],
       permissionMode: PermissionMode.FULL_AUTO,
     });
+    expect(start.value.input?.text).toContain(task);
+    expect(start.value.input?.text).toContain("Use Agent Desktop");
+    expect(start.value.input?.text).toContain("Never substitute Canopy Browser");
+    expect(start.value.input?.text).not.toContain("browser_handoff=true");
     expect(gw.worker.created.some((t) => t.threadId === threadId)).toBe(false);
 
     const authorized = await mac.callTool({
       threadId,
       turnId,
       tool: "authorize_local_automation",
-      args: { tool: AgentTool.DESKTOP, name: "snapshot", arguments: "{}" },
+      args: { tool: AgentTool.DESKTOP, name: "desktop_snapshot", arguments: JSON.stringify({ app: "Brave" }) },
       expiresAt: new Date(Date.now() + 5000),
     });
 
@@ -198,6 +215,7 @@ describe("bot automation on another worker", () => {
     );
 
     expect(received).toBe(true);
+    await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });
   }, 15_000);
 
   test("rejects a different computer and a grant revoked while waiting for approval", async () => {
@@ -222,20 +240,33 @@ describe("bot automation on another worker", () => {
 
     expect(card?.prompt).toContain(macId);
     const grant = { workerId: macId, tool: AgentTool.DESKTOP };
+    await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: true });
     await gw.api.setAgentToolEnabled({ ...grant, enabled: false });
 
     try {
       await gw.api.answerBotApproval({ approvalId: card!.id, approve: true });
 
       const denial = await eventually(
-        async () => (await read(bot.id)).messages.some((m) => m.senderId === bot.id && m.text.includes("disabled")),
+        async () =>
+          (await read(bot.id)).messages.some(
+            (m) =>
+              m.senderId === bot.id &&
+              m.text.includes("Agent Desktop is unavailable on the selected worker (disabled)"),
+          ),
         Boolean,
       );
 
       expect(denial).toBe(true);
+      expect(await invoke(bot.id, "list_workers")).toContainEqual(
+        expect.objectContaining({
+          id: macId,
+          agent_tools: expect.objectContaining({ desktop: "disabled", browser: "ready" }),
+        }),
+      );
       expect((await gw.api.listThreads({})).threads).toHaveLength(before);
     } finally {
       await gw.api.setAgentToolEnabled({ ...grant, enabled: true });
+      await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });
     }
   }, 15_000);
 
@@ -306,6 +337,7 @@ describe("bot automation on another worker", () => {
     const owner = gw.userId;
     const now = new Date();
     const results: string[] = [];
+    let instructions = "";
 
     await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: true });
 
@@ -314,6 +346,7 @@ describe("bot automation on another worker", () => {
         expect.objectContaining({ id: macId, agent_tools: expect.objectContaining({ browser: "ready" }) }),
       );
       model = async (input) => {
+        instructions = input.instructions;
         const last = input.messages.at(-1)!;
 
         if (last.role !== "tool") return tool("list_workers");
@@ -375,6 +408,7 @@ describe("bot automation on another worker", () => {
       );
       expect(result).not.toContain("agent_tools");
       expect(result).not.toContain("private diagnostic");
+      expect(instructions).not.toContain('required_agent_tool="desktop"');
       expect(await eventually(async () => gw.core.bots.idle, Boolean)).toBe(true);
     } finally {
       await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });

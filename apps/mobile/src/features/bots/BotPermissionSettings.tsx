@@ -6,6 +6,7 @@ import {
   BOT_APPROVAL_OPTIONS,
   BOT_FULL_ACCESS_CONFIRMATION,
   BOT_PERMISSIONS_DESCRIPTION,
+  BOT_THREAD_PERMISSION_DESCRIPTION,
   BOT_THREAD_PERMISSION_OPTIONS,
   BOT_TRUSTED_RUN_PERMISSIONS,
 } from "@canopy/domain/bot-chat";
@@ -102,7 +103,7 @@ export function BotPermissionSettings({
             expanded={!isPolicy && picker.visible}
             onPress={() => setPicker({ kind: "thread", visible: true })}
           />
-          <Text style={[styles.meta, { color: c.muted }]}>Thread tool requests also appear in this bot’s chat.</Text>
+          <Text style={[styles.meta, { color: c.muted }]}>{BOT_THREAD_PERMISSION_DESCRIPTION}</Text>
         </>
       )}
       <PickerSheet

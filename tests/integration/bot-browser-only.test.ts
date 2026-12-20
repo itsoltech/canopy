@@ -15,7 +15,7 @@ describe("browser-only bot delegation", () => {
     const { gw, currentWorker: worker } = suite;
     worker.holdTurns = true;
     const { workerId } = gw;
-    const enabled = [AgentTool.BROWSER, AgentTool.DEVICE];
+    const enabled = [AgentTool.BROWSER, AgentTool.DEVICE, AgentTool.DESKTOP];
     worker.link.send({
       case: "agentToolsReport",
       value: {
@@ -23,17 +23,17 @@ describe("browser-only bot delegation", () => {
           tool,
           installed: true,
           ready: true,
-          version: tool === AgentTool.BROWSER ? "0.43.0" : "0.21.37",
+          version: tool === AgentTool.BROWSER ? "0.43.0" : tool === AgentTool.DEVICE ? "0.21.37" : "1.3.1",
         })),
       },
     });
 
     const ready = await eventually(
       async () => (await gw.api.getOverview({})).workers.find((w) => w.id === workerId)?.agentTools.length,
-      (n) => n === 2,
+      (n) => n === enabled.length,
     );
 
-    expect(ready).toBe(2);
+    expect(ready).toBe(enabled.length);
 
     for (const tool of enabled) await gw.api.setAgentToolEnabled({ workerId, tool, enabled: true });
     const bot = await add("Browser delegation", { approvalPolicy: "full_access", threadPermission: "full_auto" });
@@ -55,6 +55,9 @@ describe("browser-only bot delegation", () => {
     const start = await eventually(async () => worker.commands.find((c) => c.case === "startTurn"), Boolean);
 
     if (start?.case !== "startTurn" || !start.value.thread) throw new Error("No browser delegation delivered.");
+    expect(start.value.input?.text).toContain("Use Canopy Browser");
+    expect(start.value.input?.text).toContain("browser_handoff=true");
+    expect(start.value.input?.text).not.toContain("Use Agent Desktop");
     const { turnId, thread } = start.value;
     const { threadId } = thread;
 

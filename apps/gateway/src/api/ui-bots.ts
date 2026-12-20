@@ -96,8 +96,12 @@ export function botsHandlers(
 
     readBotExchange: (r) => guard(async () => await core.bots.exchangeView(r)),
 
-    answerBotApproval: (r) =>
-      guard(async () => create(bots.AnswerBotApprovalResponseSchema, { approval: await core.bots.answer(r) })),
+    answerBotApproval: (r, context) =>
+      guard(async () =>
+        create(bots.AnswerBotApprovalResponseSchema, {
+          approval: await core.bots.answer(r, actorUserId(core, context)),
+        }),
+      ),
     listBotApprovalRules: (r) =>
       guard(async () => create(bots.ListBotApprovalRulesResponseSchema, { rules: await core.bots.rules(r.botId) })),
     ...botThreadHandlers(core),

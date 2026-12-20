@@ -16,12 +16,8 @@ import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-ac
 import { storedQuestions } from "./questions.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
-import {
-  desktopConsent,
-  desktopScopeAllowed,
-  ownerDesktopPermission,
-  type DesktopConsentContext,
-} from "./desktop-consent.ts";
+import { desktopConsent, ownerDesktopPermission, type DesktopConsentContext } from "./desktop-consent.ts";
+import { validateDesktopAnswer } from "./desktop-answer.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
@@ -31,6 +27,7 @@ export type InteractionAnswerer =
       userId: string;
       bot?: InteractionBotAnswerer;
       ownerDecision?: boolean;
+      ownerCardId?: string;
       turnPermission?: boolean;
       browserReturn?: boolean;
     }
@@ -260,33 +257,6 @@ function recordInteraction(
   );
 }
 
-function validateDesktopAnswer(current: InteractionRow, by: InteractionAnswerer, answer: ui.AnswerInteractionRequest) {
-  if (
-    answer.desktopInputScope &&
-    (current.tool_name !== DESKTOP_ELEVATION_PERMISSION ||
-      current.kind !== "permission" ||
-      !current.turn_id ||
-      !answer.allow ||
-      answer.cancelled ||
-      !desktopScopeAllowed(answer.desktopInputScope))
-  )
-    return new Invalid("Invalid desktop access scope. Choose Allow once or Deny.");
-
-  if (ownerDesktopPermission(current.tool_name)) {
-    if (
-      !("userId" in by) ||
-      !(by.ownerDecision || (by.turnPermission && !answer.desktopInputScope)) ||
-      by.bot ||
-      answer.botThreadAccess
-    )
-      return new Invalid("Only the owner can answer this request. Open the thread in Canopy.");
-
-    if (answer.allowForSession) return new Invalid("Session access is unavailable. Choose a desktop access option.");
-  }
-
-  return undefined;
-}
-
 export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
   return {
     ...interactionExpiry(sql),
@@ -328,9 +298,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
               return yield* Effect.fail(new Invalid(`interaction is already ${current.status}`));
 
             const answer = yield* browserHandoffAnswer(current, by, incoming);
-            const invalid = validateDesktopAnswer(current, by, answer);
-
-            if (invalid) return yield* Effect.fail(invalid);
+            yield* validateDesktopAnswer(sql, current, by, answer);
 
             const ended = yield* sql`SELECT id FROM turns WHERE id = ${current.turn_id}
             AND status IN ('completed', 'interrupted', 'failed', 'cancelled')`;

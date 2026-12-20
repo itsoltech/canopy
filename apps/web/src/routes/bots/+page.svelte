@@ -278,10 +278,12 @@
     {:else}
       <div class="grid gap-4 text-center">
         <h1 class="text-xl font-semibold">Bots</h1>
-        <p class="max-w-md text-sm text-zinc-500">
-          {canCreateRoom
-            ? "Chat with one bot or start a group conversation."
-            : "Chat with a bot that remembers your messages and works with your connected services and agents."}
+        <p class="max-w-md text-base/6 text-pretty text-muted sm:text-sm/5">
+          {existing?.bots.length === 0
+            ? "A bot can draft emails for you without a project."
+            : canCreateRoom
+              ? "Chat with one bot or start a group conversation."
+              : "Chat with a bot that remembers your messages and works with your connected services and agents."}
         </p>
         <div class="flex flex-wrap justify-center gap-2">
           <Button variant="primary" onclick={openWizard}>Create bot</Button>

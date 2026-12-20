@@ -1,4 +1,6 @@
 import { jsonRows, uuidSet } from "./storage.ts";
+import { desktopCardDescription } from "../store/desktop-answer.ts";
+import { DESKTOP_BACKGROUND_PERMISSION, ownerDesktopPermission } from "../store/desktop-consent.ts";
 import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { botThreadConnection } from "../store/module-access.ts";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -18,6 +20,27 @@ interface ThreadApprovalRow extends InteractionRow {
   allowed_by_bot_rule: JsonValue | null;
 }
 
+function permissionDetails(r: ThreadApprovalRow) {
+  if (!ownerDesktopPermission(r.tool_name))
+    return {
+      prompt: `Needs approval · ${r.tool_name || "Using a tool"} in “${r.title}”`,
+      fields: isJsonObject(r.request) ? approvalFields(r.request) : [],
+    };
+
+  const description =
+    desktopCardDescription(r) ?? "Canopy couldn’t read the request details. Open the thread to review it.";
+
+  const title =
+    r.tool_name === DESKTOP_BACKGROUND_PERMISSION
+      ? "Allow one background action?"
+      : "Allow control of an app as administrator?";
+
+  return {
+    prompt: `Needs approval · ${title}\n${description}`,
+    fields: [{ label: "Action", value: description }, ...(r.title ? [{ label: "Thread", value: r.title }] : [])],
+  };
+}
+
 /** A view of the original request. It has no independent answer/status row. */
 const view = (r: ThreadApprovalRow) =>
   create(bots.BotApprovalSchema, {
@@ -28,8 +51,7 @@ const view = (r: ThreadApprovalRow) =>
     turnId: r.turn_id ?? "",
     threadTurnStartedByBot: Boolean(r.thread_turn_started_by_bot),
     kind: "approval",
-    prompt: `Needs approval · ${r.tool_name || "Using a tool"} in “${r.title}”`,
-    fields: isJsonObject(r.request) ? approvalFields(r.request) : [],
+    ...permissionDetails(r),
     status: threadApprovalStatus(r.status),
     createdAt: timestampFromDate(new Date(r.created_at)),
     expiresAt: r.expires_at ? timestampFromDate(new Date(r.expires_at)) : undefined,

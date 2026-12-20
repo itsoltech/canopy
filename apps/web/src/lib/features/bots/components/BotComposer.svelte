@@ -151,7 +151,7 @@
   {sources}
   placeholder={disabled && disabledReason ? disabledReason : placeholder}
   class={[disabled && "opacity-70", voice.session && voice.session.state !== "idle" && "relative isolate", className]}
-  expanded={!!voice.session && (voice.session.state !== "idle" || !!voice.session.error)}
+  expanded={!!voice.session?.showBar}
   status={files?.notice ?? files?.blocker}
   plus={{
     label: "Attach files",

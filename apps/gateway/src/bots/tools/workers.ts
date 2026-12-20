@@ -63,7 +63,7 @@ export function workerAgentTools(worker: ui.Worker, access: "allowed" | "read_on
 export const workerTools = [
   define(
     "list_workers",
-    "List accessible workers, linked computers, OS and provider instances. With owner permissions, agent_tools shows local Browser, Desktop and Device access for delegated threads. Use ready, or discovery to find or reserve a device. Match id to workspace.workerId in list_projects. Clarify ambiguous targets. If blocked, explain why and keep the requested target. Registration requires the user. Bots cannot obtain credentials.",
+    "List accessible workers, linked computers, OS and provider instances. With owner permissions, agent_tools shows access for delegated threads. Check desktop for a specific app or the owner's existing browser window and browser for a separate Canopy Browser session. Use ready, or discovery to find or reserve a device. Match id to workspace.workerId in list_projects. Clarify ambiguous targets. If blocked, explain why and keep the requested target. Registration requires the user. Bots cannot obtain credentials.",
     object({}),
     "Checking workers",
     async ({ host, turn }) => {

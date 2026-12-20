@@ -22,13 +22,17 @@
   let speaker = $state<Speaker>("quiet");
   let elapsed = $state(0);
   const live = $derived(session.state === "live");
+  const ending = $derived(session.state === "ending");
+  const connected = $derived(live || ending);
   const seconds = $derived(String(elapsed % 60).padStart(2, "0"));
   const minutes = $derived(String(Math.floor(elapsed / 60)).padStart(2, "0"));
 
   const status = $derived.by(() => {
+    if (ending) return "Ending…";
+
     if (session.state === "permission") return "Waiting for microphone access…";
 
-    if (!live) return "Connecting…";
+    if (!live) return session.bot ? "Connecting… Your mic stays muted until the call starts." : "Connecting…";
 
     if (speaker === "reply") return "Codex";
 
@@ -60,11 +64,11 @@
   });
 
   function focusEnd(node: HTMLButtonElement) {
-    if (!live) node.focus({ preventScroll: true });
+    if (!connected) node.focus({ preventScroll: true });
   }
 </script>
 
-{#if session.error || session.state !== "idle"}
+{#if session.showBar}
   <div
     data-feed-edge
     data-keeps-compact
@@ -74,12 +78,22 @@
     data-muted={session.muted || undefined}
     class={["voice", standalone && "relative isolate rounded-2xl bg-surface", className]}
   >
-    {#if session.error}
+    {#if session.error || session.checkTranscript}
       <div class="flex items-center gap-2 py-1.5 pr-2 pl-3 text-sm/5">
-        <p class="min-w-0 flex-1 wrap-anywhere text-rose-700 select-text dark:text-rose-300" role="alert">
-          {session.error}
-        </p>
-        <IconButton icon="x-mark" size="sm" label="Dismiss voice error" onclick={() => session.close(true)} />
+        <div class="min-w-0 flex-1 wrap-anywhere select-text">
+          {#if session.error}
+            <p class="text-rose-700 dark:text-rose-300" role="alert">{session.error}</p>
+          {/if}
+          {#if session.checkTranscript}
+            <p role="status">The transcript may miss your last words. Check the chat before repeating a request.</p>
+          {/if}
+        </div>
+        <IconButton
+          icon="x-mark"
+          size="sm"
+          label={session.error ? "Dismiss voice error" : "Dismiss call notice"}
+          onclick={() => session.close(true)}
+        />
       </div>
     {:else}
       <div class="aura" aria-hidden="true" bind:this={aura}><div class="halo"></div></div>
@@ -87,7 +101,7 @@
         <div
           class="flex min-h-14 flex-wrap items-center justify-between gap-x-2 px-2.5 @max-[23rem]/voice:pb-2 @md/voice:gap-4 @md/voice:px-4"
         >
-          {#if live}
+          {#if connected}
             <div class="flex w-20 shrink-0 items-center gap-2 @md/voice:w-24">
               <span class="indicator" aria-hidden="true"></span>
               <div class="text-(length:--type-compact)/4 font-medium">
@@ -101,29 +115,41 @@
               class="wave min-w-0 flex-1 @max-[23rem]/voice:order-first @max-[23rem]/voice:basis-full"
               aria-hidden="true"
             >
-              <canvas bind:this={canvas} class="block h-13 w-full @max-[23rem]/voice:h-10"></canvas>
+              <canvas bind:this={canvas} class={["block h-13 w-full @max-[23rem]/voice:h-10", ending && "invisible"]}
+              ></canvas>
             </div>
           {:else}
             <Spinner />
-            <span class="min-w-0 flex-1 text-sm/5">{status}</span>
+            <span class="min-w-0 flex-1 text-sm/5" aria-hidden="true">{status}</span>
           {/if}
           <span class="sr-only" role="status">{live ? (session.muted ? "Mic muted" : "Mic on") : status}</span>
           <div class="flex shrink-0 gap-2 pointer-coarse:gap-3">
             {#if session.state !== "permission"}
-              <Button size="sm" variant="secondary" class="w-19" onclick={() => session.toggleMute()}>
+              <Button size="sm" variant="secondary" class="w-19" disabled={ending} onclick={() => session.toggleMute()}>
                 {session.muted ? "Unmute" : "Mute"}
               </Button>
             {/if}
             <Button
               size="sm"
               variant="danger"
-              aria-label={live ? "End voice mode" : "Cancel voice mode"}
-              class="w-16"
-              onclick={() => session.close(true)}
-              {@attach focusEnd}>{live ? "End" : "Cancel"}</Button
+              aria-label={connected ? (session.bot ? "End call" : "End voice mode") : "Cancel voice mode"}
+              disabled={ending}
+              class={session.bot ? "w-20" : "w-16"}
+              onclick={() => (connected ? session.hangUp() : session.close(true))}
+              {@attach focusEnd}>{connected ? (session.bot ? "End call" : "End") : "Cancel"}</Button
             >
           </div>
         </div>
+        {#if connected && session.bot}
+          <div class="grid px-3 pb-2 text-sm/5 text-pretty text-muted">
+            <p class={["col-start-1 row-start-1", ending && "invisible"]}>
+              You’re on a live call. Pause so Codex can transcribe your words.
+            </p>
+            {#if ending}
+              <p class="col-start-1 row-start-1" role="status">Mic muted. Waiting for the transcript…</p>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/if}
   </div>

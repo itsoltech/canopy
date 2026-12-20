@@ -4,12 +4,13 @@ import { Text, View } from "react-native";
 import { ConnectError } from "@connectrpc/connect";
 import { router } from "expo-router";
 import { bots } from "@canopy/contracts";
+import { approvalView } from "@canopy/domain/bot-chat";
 import { create } from "@bufbuild/protobuf";
 import { useSession } from "../../state/session";
 import { Button, Field, Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { RequestHeader } from "../../ui/RequestHeader";
-import { ApprovalReview } from "./ApprovalReview";
+import { ApprovalDetails, ApprovalReview } from "./ApprovalReview";
 import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { styles, useColors } from "../../ui/theme";
@@ -68,6 +69,24 @@ function useApprovalResponse({ approval, readOnly = false, onAnswer }: ApprovalC
   return { answer, setAnswer, busy, error, late, respond };
 }
 
+const labels = {
+  question: { title: "Question", accept: "Send answer", decline: "Skip" },
+  approval: { title: "Approval required", accept: "Approve", decline: "Discard" },
+  permission: { title: "Thread permission", accept: "Allow once", decline: "Deny" },
+};
+
+function permissionOutcome(status: string, late: boolean) {
+  if (late) return "This request expired. No answer was sent.";
+
+  if (status === "expired") return "This request expired.";
+
+  if (status === "approved") return "Allowed";
+
+  if (status === "discarded") return "Denied";
+
+  return "";
+}
+
 export function ApprovalCard({ approval, readOnly = false, onAnswer, singleRequest }: ApprovalCardProps) {
   const c = useColors();
   const { answer, setAnswer, busy, error, late, respond } = useApprovalResponse({ approval, readOnly, onAnswer });
@@ -110,12 +129,20 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       </ChatCard>
     );
 
-  const review = singleRequest && !question && !expired && !readOnly;
+  const permission = !question && approval.threadId ? approvalView(approval) : undefined;
+  const kind = question ? "question" : permission ? "permission" : "approval";
+  const review = singleRequest && kind === "approval" && !expired && !readOnly;
+
+  const outcome = permission
+    ? permissionOutcome(approval.status, late)
+    : expired
+      ? "Expired. The bot no longer needs an answer."
+      : "";
 
   const actions = (
     <ApprovalActions
-      expired={expired}
-      question={question}
+      outcome={outcome}
+      kind={kind}
       busy={busy}
       readOnly={readOnly}
       canSend={!question || Boolean(answer.trim())}
@@ -125,20 +152,21 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
 
   return (
     <ChatCard>
-      <RequestHeader expiresAt={approval.expiresAt} pending={!expired}>
+      <RequestHeader expiresAt={approval.expiresAt} pending={!outcome}>
         <View style={styles.row}>
           <Icon name={question ? "hand-raised" : "shield-exclamation"} color={c.warning} />
-          <Text style={[styles.label, { flex: 1, color: c.text }]}>{question ? "Question" : "Approval required"}</Text>
+          <Text style={[styles.label, { flex: 1, color: c.text }]}>{labels[kind].title}</Text>
         </View>
       </RequestHeader>
-      {!singleRequest && !question && (
+      {!singleRequest && kind === "approval" && (
         <BotApprovalPolicy
           botId={approval.botId}
           disabled={readOnly || busy || approval.status !== "pending" || expired}
         />
       )}
       {origin}
-      {!review && (
+      {permission && <ApprovalDetails action={permission.action} fields={permission.fields} />}
+      {!review && !permission && (
         <Text selectable style={[styles.body, { color: c.text }]}>
           {approval.prompt}
         </Text>
@@ -152,14 +180,14 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
         </Animated.View>
       )}
       {!review && error ? <Notice error>{error}</Notice> : null}
-      {late && <Notice>This request expired. No answer was sent.</Notice>}
+      {late && !permission && <Notice>This request expired. No answer was sent.</Notice>}
       {approval.threadId && (
         <Button
           title="Open thread"
           onPress={() => router.push({ pathname: "/thread/[id]", params: { id: approval.threadId } })}
         />
       )}
-      {!singleRequest && !expired && approval.ruleOptions.length > 0 && (
+      {!singleRequest && !permission && !expired && approval.ruleOptions.length > 0 && (
         <ApprovalRulePicker
           approval={approval}
           disabled={readOnly || busy}
@@ -177,17 +205,17 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
   );
 }
 
-/** The card's answer buttons; expiry swaps them for its note (web `swap`). */
+/** Replace the answer buttons with the outcome when the request closes. */
 function ApprovalActions({
-  expired,
-  question,
+  outcome,
+  kind,
   busy,
   readOnly,
   canSend,
   respond,
 }: {
-  expired: boolean;
-  question: boolean;
+  outcome: string;
+  kind: keyof typeof labels;
   busy: boolean;
   readOnly: boolean;
   canSend: boolean;
@@ -196,25 +224,20 @@ function ApprovalActions({
   const c = useColors();
 
   return (
-    <Swap value={expired ? "expired" : "open"}>
-      {expired ? (
+    <Swap value={outcome || "open"}>
+      {outcome ? (
         <Text accessibilityRole="text" style={[styles.meta, { minHeight: 44, paddingVertical: 12, color: c.muted }]}>
-          Expired. The bot no longer needs an answer.
+          {outcome}
         </Text>
       ) : (
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Button
-              title={question ? "Skip" : "Discard"}
-              busy={busy}
-              disabled={readOnly}
-              onPress={() => respond(false)}
-            />
+            <Button title={labels[kind].decline} busy={busy} disabled={readOnly} onPress={() => respond(false)} />
           </View>
           <View style={{ flex: 1 }}>
             <Button
               variant="primary"
-              title={question ? "Send answer" : "Approve"}
+              title={labels[kind].accept}
               multiline
               disabled={readOnly || !canSend}
               busy={busy}

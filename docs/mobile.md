@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). W czacie bota można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja) na tej samej karcie co w webie. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
 [kompaktowanie kontekstu](transcript.md#bieżące-okno-kontekstu) i jego wynik
 w tym samym miejscu. Na wąskim ekranie aplikacja wyrównuje długość linii na
@@ -3954,7 +3956,12 @@ ustawienia bota i dostęp konektorów korzystają z jednej listy botów parowani
 `feeds` z `bots` lista czyta się raz. Starszy gateway nie wypycha botów: wtedy zapasowy odczyt co 15 s
 na pierwszym planie oraz po powrocie na pierwszy plan i zmianie sieci. Alerty biorą za punkt odniesienia pierwszą
 listę odczytaną po każdym połączeniu, więc nie odtwarzają historii.
-Lista obejmuje przypinanie i sekcję Archived, a karta oczekującej zgody ma skrót do polityki bota.
+Lista obejmuje przypinanie i sekcję Archived. Karta oczekującej zgody na działanie bota
+ma skrót do jego polityki. Karta uprawnienia wątku pokazuje szczegóły prośby
+oraz **Allow once**, **Deny** i **Open thread**. Dla Agent Desktop można
+jednorazowo zezwolić na czynność w tle na Macu lub sterowanie aplikacją
+jako administrator na Windows. Nowe wątki mają oddzielny tryb uprawnień
+również wtedy, gdy sam bot ma pełny dostęp.
 Brak push i wysyłania offline; cache obejmuje wątki i rozmowy botów, zgodnie z opisem powyżej.
 
 ### Logowanie bota z sejfu

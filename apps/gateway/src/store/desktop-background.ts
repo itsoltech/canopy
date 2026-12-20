@@ -1,6 +1,6 @@
 import type { JsonObject } from "@canopy/domain/json";
 import { Schema } from "effect";
-import { DESKTOP_BACKGROUND_PERMISSION } from "../store/desktop-consent.ts";
+import { DESKTOP_BACKGROUND_PERMISSION } from "./desktop-consent.ts";
 
 // Allowlist only details needed for the decision. In particular, never persist the text of set_value.
 const app = Schema.String.check(Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N} ._()+-]{0,127}$/u));

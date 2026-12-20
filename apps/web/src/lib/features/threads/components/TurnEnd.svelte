@@ -274,7 +274,12 @@
       {/if}
     </div>
   {/if}
-  <TurnDetails {turn} {result} answer={replySource ? splitReplySuggestions(replySource.text).text : answer} />
+  <TurnDetails
+    {turn}
+    {result}
+    answer={replySource ? splitReplySuggestions(replySource.text).text : answer}
+    answerId={replySource?.itemId}
+  />
   {#if replySource}<ReplySuggestions source={replySource} class="pt-1" />{/if}
 </div>
 {#if modelOpen && thread}<ThreadModelDialog bind:open={modelOpen} {thread} {worker} />{/if}

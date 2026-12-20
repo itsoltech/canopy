@@ -2,7 +2,7 @@ import { expect, spyOn } from "bun:test";
 import { bots, InteractionKind, PermissionMode } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { linkedBotThreadApprovals } from "../../../apps/gateway/src/computers/bot-thread-approvals.ts";
-import { eventually, type TestGateway } from "./gateway.ts";
+import { eventually, failure, type TestGateway } from "./gateway.ts";
 
 /** A stalled linked home must not delay an ordinary, local owner decision. */
 export async function answerWithoutWaitingForPeer(a: TestGateway, card: bots.BotApproval) {
@@ -27,6 +27,55 @@ export async function answerWithoutWaitingForPeer(a: TestGateway, card: bots.Bot
     release.resolve();
     await answer.catch(() => undefined);
   }
+}
+
+async function checkLinkedDesktopCard(a: TestGateway, b: TestGateway, node: string, threadId: string, turnId: string) {
+  const requestId = crypto.randomUUID();
+  const approvalId = qualifyId(requestId, node);
+
+  b.worker.ask({
+    requestId,
+    threadId,
+    turnId,
+    kind: InteractionKind.PERMISSION,
+    toolName: "agent-desktop · desktop_background",
+    requestJson: JSON.stringify({
+      input: { app: "Editor", action: "snapshot", locked: false, window_id: "w-131" },
+      description: "The agent wants to read the contents of a window in “Editor”.",
+    }),
+  });
+
+  const cards = await eventually(
+    async () => (await a.api.listThreadApprovals({ threadId: qualifyId(threadId, node) })).approvals,
+    (r) => r.some((card) => card.id === approvalId),
+  );
+
+  expect(cards.find((card) => card.id === approvalId)?.prompt).toContain("read the contents of a window in “Editor”");
+  await b.core.linkedAgents.tick();
+
+  const notices = await a.core.linkedAgents.query("SELECT id FROM bot_turns WHERE client_request_id LIKE $1", [
+    `question:%:${requestId}`,
+  ]);
+
+  expect(notices).toHaveLength(0);
+
+  const answer = () => a.api.answerBotApproval({ approvalId, approve: true });
+  await b.core.linkedAgents.query("UPDATE threads SET remote_parent_detached=true WHERE id=$1", [threadId]);
+
+  try {
+    expect(await failure(answer())).toContain("no longer available in bot chat");
+  } finally {
+    await b.core.linkedAgents.query("UPDATE threads SET remote_parent_detached=false WHERE id=$1", [threadId]);
+  }
+
+  expect((await answer()).approval?.status).toBe("approved");
+
+  const delivered = await eventually(
+    async () => b.worker.interactionAnswers.filter((r) => r.requestId === requestId),
+    (rows) => rows.length > 0,
+  );
+
+  expect(delivered).toMatchObject([{ requestId, allow: true }]);
 }
 
 export async function checkLinkedBotApproval(
@@ -67,6 +116,7 @@ export async function checkLinkedBotApproval(
 
     expect(legacy).toEqual({ delivered: false });
 
+    await checkLinkedDesktopCard(a, b, bNode, child, turns[0]!.id);
     const requestId = crypto.randomUUID();
     b.worker.ask({
       requestId,

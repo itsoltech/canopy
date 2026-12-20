@@ -6,7 +6,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useAddProject } from "#lib/features/projects/add/add-project.svelte.ts";
   import { listedProjects } from "#lib/features/projects/project-list.ts";
-  import ProjectList from "#lib/features/projects/ProjectList.svelte";
+  import ProjectList, { emptyProjectsDescription } from "#lib/features/projects/ProjectList.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
@@ -36,7 +36,7 @@
       title={anyProject ? "No project open" : "No projects yet"}
       description={anyProject
         ? "Choose a project in the sidebar to manage its workspaces and settings."
-        : "A project groups threads. Its workspaces are directories on your workers."}
+        : emptyProjectsDescription}
       action={addProject ? add : undefined}
     />
   {:else}

@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-20, kod źródłowy). [Przy zamykaniu aplikacji](#cykl-życia-i-katalogi)
+Electron obsługuje utratę połączenia z kontrolerem podczas wysyłania ostatniego
+komunikatu. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-17, kod źródłowy). W trybie Remote lokalny BFF może raz
 [ponowić negocjację z gatewayem](#granice-i-zgodność) po przekroczeniu limitu
 czasu, także po wybudzeniu komputera. Równoległe żądania współdzielą obie próby.
@@ -1051,6 +1055,11 @@ Callbacki nawigacji zachowują wcześniej przechwycony obiekt lub id, zamiast od
 go ponownie ze zniszczonego okna.
 Uruchomienie drugiej instancji w trakcie zamykania jest zapamiętywane i powoduje relaunch po
 zakończeniu sprzątania, zamiast ginąć w blokadzie jednej instancji.
+
+Jeśli kontroler zakończy pracę tuż przed zapisem do jego `stdin`, np. podczas
+wysyłania stanu `shutting_down`, Electron obsługuje błąd strumienia (`EPIPE`).
+Odrzuca żądanie, którego nie zdołał wysłać, i usuwa jego licznik czasu.
+Nie ponawia operacji. Po wyjściu kontrolera kończy pozostałe oczekujące żądania.
 
 Worker kończy pracę przed gatewayem, a web w kontrolerze od razu zamyka listener i połączenia.
 POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Jeśli trwa

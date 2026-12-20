@@ -427,7 +427,7 @@ export class BotsRuntime {
   cancelReminder(request: bots.CancelBotReminderRequest) {
     return this.run((s) => s.cancelReminder(this.#options.userId, request.botId, request.reminderId));
   }
-  async answer(request: bots.AnswerBotApprovalRequest) {
+  async answer(request: bots.AnswerBotApprovalRequest, owner?: string) {
     if (!splitId(request.approvalId).node) {
       const approval = await this.run((s) => s.answer(this.#options.userId, request));
 
@@ -438,7 +438,7 @@ export class BotsRuntime {
       }
     }
 
-    const thread = await this.#options.answerThreadApproval?.(request);
+    const thread = await this.#options.answerThreadApproval?.(request, owner);
 
     if (thread) return thread;
 

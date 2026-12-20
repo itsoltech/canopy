@@ -132,6 +132,8 @@ appear only as the literal name used by an external tool).
 | gateway | Canopy's central service that the UI connects to | server, backend, hub |
 | push relay | the service that sends mobile push notifications from a gateway | proxy, tunnel |
 | voice mode | a live call with a Codex agent or bot using the microphone | audio mode, realtime session |
+| Call, End call | start or end a live voice conversation with a bot on web and desktop | record, send voice note |
+| Allow once, Deny | decide a single thread tool request in bot chat | Approve, Discard (for thread permissions) |
 | worker | the Canopy process that runs agents on a computer | runner, agent host, node |
 | worker pool | a group of workers Canopy can start on demand with the same setup and limits | fleet, cluster, provisioner |
 | Docker host | where the Docker engine runs a pool’s containers | daemon, node |
