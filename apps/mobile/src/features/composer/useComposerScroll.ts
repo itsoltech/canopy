@@ -4,8 +4,8 @@ import { useKeyboardMotion } from "./useKeyboardMotion";
 import type { useFollowingList } from "../../ui/useFollowingList";
 
 // Match web's ComposerCompaction and FEED_END_THRESHOLD, in native layout points.
-const END_DISTANCE = 8;
-const COMPACT_DISTANCE = 192;
+export const END_DISTANCE = 8;
+export const COMPACT_DISTANCE = 192;
 const COMPACT_TRAVEL = 96;
 
 /** One fold decision per reader gesture; layout, keyboard and explicit scroll corrections consume its intent. */

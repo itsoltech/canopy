@@ -31,7 +31,7 @@ import { useChatRows } from "./useChatRows";
 import { BotQuestionDraftProvider } from "./BotQuestionWizard";
 import { OpenMessengerMessages } from "./MessengerMessage";
 import { BotDetailsPanel } from "./BotDetailsPanel";
-import { BotChatHeader } from "./BotChatHeader";
+import { BotChatHeader, useBotHeaderScroll } from "./BotChatHeader";
 import { ChatBlurTarget } from "../navigation/ChatBlurTarget";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { useFollowingList } from "../../ui/useFollowingList";
@@ -204,6 +204,7 @@ function useBotConversation(id: string, rule: string) {
   const mascotState = conversationMascotState(rows.last, id, busy, waiting, step?.state);
 
   const composer = useFloatingComposer(following, hasDraft);
+  const header = useBotHeaderScroll(composer.listProps.onScroll, following.distance);
   const { expand } = composer;
 
   const setReaction = useMemo(
@@ -262,6 +263,7 @@ function useBotConversation(id: string, rule: string) {
     findingNav,
     activity,
     mascotState,
+    header,
     rows,
     composer,
     onViewableItemsChanged,
@@ -292,7 +294,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
           <BotChatHeader
             bot={bot}
             state={state.mascotState}
-            compact={composer.compact}
+            progress={state.header.progress}
             event={state.rows.messageEvent}
             alive={live && Boolean(conversation)}
             onDetails={() => setDetails(true)}
