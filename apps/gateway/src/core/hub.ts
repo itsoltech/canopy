@@ -1,14 +1,21 @@
 import { ui } from "@canopy/contracts";
-import { toBinary } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 import { WatchChannel, watchOverflow, type ThreadSource } from "./watch-channel.ts";
 import { threadUpdateBytes } from "../thread-update-bytes.ts";
 import { compactOverview } from "./overview-queue.ts";
+import { PreviewSources } from "./preview-sources.ts";
 
 /**
  * In-process fan-out of live changes to UI subscribers. One gateway process serves each database,
  * so committed changes reach every subscriber from here (docs/durability.md, 4.3).
  */
 export class Hub {
+  readonly previewSources = new PreviewSources((thread, id) => {
+    this.publishThread(
+      thread,
+      create(ui.ThreadUpdateSchema, { change: { case: "automationActivityReset", value: id } }),
+    );
+  });
   constructor(
     readonly defer?: (action: () => void) => boolean,
     readonly observe?: (metric: number, value: number) => void,
@@ -149,6 +156,7 @@ export class Hub {
 
   publishThread(threadId: string, update: ui.ThreadUpdate, source?: ThreadSource): void {
     if (this.defer?.(() => this.publishThread(threadId, update, source))) return;
+    this.previewSources.update(threadId, update.change);
     this.#publications++;
 
     for (const notify of this.#threadObservers.get(threadId) ?? []) notify(update);

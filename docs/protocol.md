@@ -3,6 +3,7 @@
 Status (2026-12-20, kod źródłowy). [Podgląd wątku](#interaktywny-podgląd-wątku)
 i zlecenia bota używa osobnego połączenia HTTP/2 po uzgodnieniu
 `agent_preview_stream_v1`. Pełny widok obsługuje do 60 klatek/s.
+Klient może poprosić o bieżące źródło Mini przy otwieraniu `WatchThread`.
 Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -708,11 +709,21 @@ Przy starszym workerze klient korzysta z dostępnych zdarzeń tury.
 Gateway rejestruje odbiorcę sygnałów przed odczytem pierwszego okna historii.
 Wywołanie zatwierdzone w czasie wysyłania snapshotu dociera do niego po snapshocie.
 
-Aktywność jest wyłącznie fan-outem na żywo: nie wchodzi do `ThreadSnapshot`,
-transkryptu, journala, replayu ani lustra i nie jest zwracana przez catch-up
-historii. Nowa strona i przeładowanie nie wywołują mini podglądu na podstawie
-starych wywołań. Gateway zachowuje istniejące sprawdzanie właściciela, workera,
-grantu, stanu wątku i łącza; mini podgląd używa tych samych limitów Preview, z
+Przy `WatchThreadRequest.include_preview_activity` (818) obserwacja sekwencyjna
+na pierwszym planie może otrzymać `automation_activity` również przy otwarciu
+z kursorem. Gateway domu wątku sprawdza właściciela, trwającą turę, workera,
+łącze i uprawnienia, w tym rezerwację zdalnego urządzenia. W pamięci procesu
+śledzi do 32 wywołań w każdym z maksymalnie 256 wątków. Dotyczy to wywołań
+z sygnałem zakończenia, poza pracą na zablokowanym pulpicie. Przez 15 sekund
+od zakończenia ostatniego wywołania może wskazać źródło między akcjami.
+Wtedy ustawia `ThreadAutomationActivity.settled` (13) i zeruje `reports_completion`.
+Pole `resume_after_seq` (14) wskazuje numer ostatniego zdarzenia wątku przy
+sprawdzeniu źródła. Dzięki temu wcześniejsza praca z zaległej partii historii
+nie zamyka właśnie przywróconej miniatury.
+Domyślnie obserwator dostaje tylko nowe zdarzenia. Aktywność nie wchodzi do
+`ThreadSnapshot`, transkryptu, journala, replayu ani lustra.
+
+Mini podgląd używa tych samych limitów Preview, z
 limitem 15 klatek/s w webie i Canopy Desktop oraz 10 klatek/s na telefonie.
 W czacie bota klient ogranicza częstotliwość ACK w miniaturze. Powiększenie
 obrazu przywraca pełne tempo podglądu bez zmiany subskrypcji.

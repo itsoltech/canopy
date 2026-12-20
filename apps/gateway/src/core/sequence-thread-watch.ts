@@ -85,7 +85,7 @@ async function* sequenceView(
   const clock = await runDatabase(store.runtime, threadSequenceClock(input.threadId, owner));
 
   // A live admission can arrive while the first history window is being read or delivered.
-  const metadata = sequenceMetadata(core, input.threadId);
+  const metadata = sequenceMetadata(core, input.threadId, input.includePreviewActivity);
   const close = () => metadata.close();
   signal.addEventListener("abort", close, { once: true });
   let lastSent = 0;
@@ -106,6 +106,7 @@ async function* sequenceView(
 
     if (input.includeRunningTasks) yield* sequenceTasks(store, input.threadId, signal);
     yield await sequenceControls(core, input.threadId);
+    yield* metadata.initial;
 
     while (!signal.aborted) {
       const version = metadata.version;

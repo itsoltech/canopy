@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
-import { AgentTool, PermissionMode, Provider, ui } from "@canopy/contracts";
+import { AgentTool, ItemStatus, PermissionMode, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { type JsonObject } from "@canopy/domain";
 import { qualifyId } from "@canopy/domain/computers";
@@ -96,7 +96,12 @@ function authorize(
   });
 }
 
-async function watch(api: TestGateway["api"], threadId: string, checkpoint?: ui.ThreadSnapshot) {
+async function watch(
+  api: TestGateway["api"],
+  threadId: string,
+  checkpoint?: ui.ThreadSnapshot,
+  includePreviewActivity = false,
+) {
   const abort = new AbortController();
   const activities: ui.ThreadAutomationActivity[] = [];
   const locked: ui.ThreadAutomationActivity[] = [];
@@ -109,7 +114,7 @@ async function watch(api: TestGateway["api"], threadId: string, checkpoint?: ui.
   const reading = (async () => {
     try {
       for await (const update of api.watchThread(
-        { threadId, sequence: true, syncCursor: checkpoint?.syncCursor },
+        { threadId, sequence: true, syncCursor: checkpoint?.syncCursor, includePreviewActivity },
         { signal: abort.signal, timeoutMs: 0 },
       )) {
         snapshot = applyThreadUpdate(snapshot, update);
@@ -276,7 +281,9 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
       await live.until(4);
       expect(live.activities[3]).toMatchObject({ app: "", windowId: "" });
       expect(toJsonString(ui.ThreadSnapshotSchema, live.snapshot)).toBe(checkpoint);
-      expect(JSON.stringify(live.activities)).not.toContain("private-");
+
+      for (const activity of live.activities)
+        expect(toJsonString(ui.ThreadAutomationActivitySchema, activity)).not.toContain("private-");
 
       const durable = await store.query<{ events: number; calls: number }>(
         `SELECT (SELECT count(*)::int FROM thread_events WHERE thread_id=$1::uuid AND raw::text LIKE '%authorize_local_automation%') AS events,
@@ -410,6 +417,101 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
       ).toBe(true);
     } finally {
       worker.finish(scope.threadId, scope.turnId);
+    }
+  });
+
+  test("returning viewers recover active and settled Mini sources only while the same grant and turn are live", async () => {
+    const scoped = await completionWorker(gateway, "Mini return");
+    const scope = await running(scoped);
+    const id = crypto.randomUUID();
+    const reopen = (base?: ui.ThreadSnapshot) => watch(gateway.api, scope.threadId, base, true);
+    let live = await watch(gateway.api, scope.threadId);
+
+    try {
+      expect((await authorize(scoped, scope, AgentTool.BROWSER, "browser_snapshot", {}, id)).isError).toBe(false);
+      await live.until(1);
+      await live.close();
+      live = await reopen(live.snapshot);
+      await live.until(1);
+      expect(live.activities[0]).toMatchObject({ id, turnId: scope.turnId, reportsCompletion: true, settled: false });
+      scoped.worker.link.send({ case: "localAutomationFinished", value: { callId: id } });
+      await live.until(1, 1);
+      await live.close();
+      live = await reopen();
+      await live.until(1);
+      expect(live.activities[0]).toMatchObject({ id, turnId: scope.turnId, reportsCompletion: false, settled: true });
+      expect(toJsonString(ui.ThreadSnapshotSchema, live.snapshot)).not.toContain(id);
+      const grant = { workerId: scoped.workerId, tool: AgentTool.BROWSER };
+      await gateway.api.setAgentToolEnabled(grant);
+      await live.until(1, 0, 1);
+      expect(live.resets).toEqual([id]);
+      await live.close();
+      await gateway.api.setAgentToolEnabled({ ...grant, enabled: true });
+      live = await reopen();
+      expect(live.activities).toEqual([]);
+    } finally {
+      await live.close();
+      scoped.worker.finish(scope.threadId, scope.turnId);
+    }
+  });
+
+  test("a return after the agent switches to shell work does not reopen a settled Device", async () => {
+    const scoped = await completionWorker(gateway, "Mini after shell");
+    const scope = await running(scoped);
+    const id = crypto.randomUUID();
+    let live = await watch(gateway.api, scope.threadId);
+
+    try {
+      expect((await authorize(scoped, scope, AgentTool.DEVICE, "snapshot", {}, id)).isError).toBe(false);
+      scoped.worker.link.send({ case: "localAutomationFinished", value: { callId: id } });
+      await live.until(1, 1);
+      const itemId = crypto.randomUUID();
+      scoped.worker.emit(scope.threadId, scope.turnId, {
+        case: "itemStarted",
+        value: {
+          item: {
+            itemId,
+            status: ItemStatus.IN_PROGRESS,
+            content: { case: "commandExecution", value: { command: "pwd" } },
+          },
+        },
+      });
+      expect(
+        await eventually(async () => live.snapshot.items.some((entry) => entry.item?.itemId === itemId), Boolean),
+      ).toBe(true);
+      await live.close();
+      live = await watch(gateway.api, scope.threadId, undefined, true);
+      expect(live.activities).toEqual([]);
+    } finally {
+      await live.close();
+      scoped.worker.finish(scope.threadId, scope.turnId);
+    }
+  });
+
+  test("returning viewers skip an unavailable Browser and recover a parallel Desktop call", async () => {
+    const scoped = await completionWorker(gateway, "Parallel Mini");
+    const scope = await running(scoped);
+    expect((await authorize(scoped, scope, AgentTool.BROWSER, "browser_snapshot")).isError).toBe(false);
+    const id = crypto.randomUUID();
+    expect((await authorize(scoped, scope, AgentTool.DESKTOP, "desktop_snapshot", {}, id)).isError).toBe(false);
+    scoped.worker.link.send({
+      case: "agentToolsReport",
+      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, version: "1.3.1" }] },
+    });
+    expect(
+      await eventually(
+        async () =>
+          (await gateway.api.getOverview({})).workers.find((w) => w.id === scoped.workerId)?.agentTools.length,
+        (count) => count === 1,
+      ),
+    ).toBe(1);
+    const live = await watch(gateway.api, scope.threadId, undefined, true);
+
+    try {
+      expect(live.activities).toMatchObject([{ id, tool: AgentTool.DESKTOP }]);
+    } finally {
+      await live.close();
+      scoped.worker.finish(scope.threadId, scope.turnId);
     }
   });
 
@@ -677,7 +779,15 @@ test.skipIf(!dockerAvailable)(
         ).isError,
       ).toBe(false);
       await live.until(1);
-      expect(live.activities[0]).toMatchObject({ deviceId: windowId, platform: "android" });
+      await live.close();
+      live = await watch(viewer.gateway.api, threadId, undefined, true);
+      await live.until(1);
+      expect(live.activities[0]).toMatchObject({
+        id: deviceCall,
+        deviceId: windowId,
+        platform: "android",
+        workerId: qualifyId(workerId, home.node),
+      });
 
       const replacement = await home.gateway.connect(workerId, credential, undefined, {
         hello: completionHello,

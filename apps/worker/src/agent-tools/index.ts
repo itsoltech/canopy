@@ -96,7 +96,7 @@ export class AgentTools {
 
     const found = await Promise.all(
       AGENT_TOOL_SPECS.map(({ tool }) =>
-        this.#cache.discover(agentToolSpec(tool, this.#options.dataDir), this.#probeOptions(), {}, true),
+        this.#cache.discover(agentToolSpec(tool, this.#options.dataDir), this.#probeOptions(), {}, "refresh"),
       ),
     );
 
@@ -421,14 +421,13 @@ export class AgentTools {
 
     if (this.#installing.has(scope.tool))
       throw new AgentToolRefused("AGENT_TOOL_INSTALL_RUNNING", `${spec.label} is being installed`);
-    // Discovery uses the active device session; explicit catalog selectors are resolved by the preview backend.
-    const found = await this.#cache.discover(spec, this.#probeOptions(), { session: scope.session });
+    const session = agentToolSession(scope.session);
+    const probe = this.#probeOptions();
+    const pinned = scope.tool === AgentTool.BROWSER && Boolean(this.#browsers.pinned(session));
+    const found = await this.#cache.preview(spec, probe, session, pinned);
 
     // Device discovery can require a selector; its catalog must remain reachable before a target is chosen.
-    const supported = agentToolPlatformSupported(
-      this.#options.probe?.platform ?? process.platform,
-      this.#options.probe?.arch ?? process.arch,
-    );
+    const supported = agentToolPlatformSupported(probe.platform ?? process.platform, probe.arch ?? process.arch);
 
     if (
       !found.ready &&
@@ -436,10 +435,8 @@ export class AgentTools {
     )
       throw new AgentToolRefused("AGENT_TOOL_NOT_READY", found.detail);
     this.#lifecycle.assertOpen(scope.session);
-    const source = this.#probeOptions().env ?? process.env;
+    const source = probe.env ?? process.env;
     const { secrets } = installEnv(source);
-
-    const session = agentToolSession(scope.session);
 
     const launch =
       scope.tool === AgentTool.BROWSER

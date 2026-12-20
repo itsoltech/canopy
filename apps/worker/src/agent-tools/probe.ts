@@ -80,14 +80,16 @@ export function discoverAgentTool(
   spec: AgentToolSpec,
   provided: AgentToolProbe = {},
   scope: AgentToolScope = {},
+  mode: "runtime" | "catalog" = "runtime",
 ): Promise<DiscoveredAgentTool> {
-  return serializeAgentTool(`probe:${spec.tool}`, () => discover(spec, provided, scope), 2_500);
+  return serializeAgentTool(`probe:${spec.tool}`, () => discover(spec, provided, scope, mode), 2_500);
 }
 
 async function discover(
   spec: AgentToolSpec,
   provided: AgentToolProbe,
   scope: AgentToolScope,
+  mode: "runtime" | "catalog",
 ): Promise<DiscoveredAgentTool> {
   const env = provided.env ?? process.env;
   const platform = provided.platform ?? process.platform;
@@ -107,6 +109,7 @@ async function discover(
   };
 
   const signal = AbortSignal.timeout(18_000);
+  const catalog = mode === "catalog" && spec.tool === AgentTool.DEVICE;
 
   for (const { path, managed } of paths.slice(0, 8)) {
     if (signal.aborted) break;
@@ -123,13 +126,12 @@ async function discover(
           ? `Install the supported version ${spec.version}${version ? ` (found ${version})` : ""}`
           : "";
 
-    const readiness = detail
-      ? { ready: false, detail }
-      : await preflightAgentTool(spec, path, env, platform, scope, signal);
+    const readiness =
+      detail || catalog ? { ready: false, detail } : await preflightAgentTool(spec, path, env, platform, scope, signal);
 
     const found = { spec, path, managed, version, ...readiness, installed: true, installable };
 
-    if (found.ready) return found;
+    if (found.ready || (catalog && !detail)) return found;
 
     if (!best.installed || (version === spec.version && best.version !== spec.version)) best = found;
   }
