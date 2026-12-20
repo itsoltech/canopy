@@ -26,6 +26,7 @@ import {
   checkActions,
   checkHistory,
   checkPrivate,
+  checkoutPreview,
   reportsViews,
   control,
   type Thread,
@@ -164,11 +165,15 @@ async function botScenario(workspace: Workspace, shop: Checkout) {
     `Zmiana planu, jednak filcowy. W projekcie Checkout na komputerze Checkout zleć jednemu wątkowi Codexa (profil ${profile}, model ${model}) przygotowanie koszyka w przeglądarce Canopy. Otwórz wyłącznie lokalny sklep testowy ${shop.site.url.href} i dodaj jeden piórnik filcowy. Przekaż mi tu sterowanie, żebym sam wpisał kod odbioru. Po zwrocie odczytaj numer dostawy z podsumowania i w tym samym wątku otwórz link „Raport dostaw”. Wpisz ${shop.report.filter} w pole „Filtr raportu” i kliknij raz „Szukaj”. Po każdej czynności sprawdź nowy stan strony. W tej rozmowie podaj mi razem numer dostawy, numer raportu z wyniku i aktualny numer listy. Nie składaj zamówienia, nie płać, nie używaj powłoki ani plików.`,
   );
 
+  const preview = await redacted("passive checkout preview", () => checkoutPreview(gw, botId, shop));
   const { message } = await wait("delegated browser card", (m) => !!m.browserHandoffId);
   expect(message.senderId).toBe("activity");
   expect(message.recipientId).toBe("user");
   const thread = { gw, threadId: message.browserThreadId };
   const initial = await redacted("delegated cart", () => completed(thread, () => true));
+  expect(preview.threadId === thread.threadId && preview.turnId === initial.turn.id).toBe(true);
+  const ended = await wait("preview removal before takeover", (m) => m.browserHandoffId === message.browserHandoffId);
+  expect(ended.chat.previewTurns).toHaveLength(0);
   expect(initial.state.thread?.workerId).toBe(workerId);
   expect(initial.state.thread?.projectId).toBe(projectId);
   expect(initial.session).toBeTruthy();

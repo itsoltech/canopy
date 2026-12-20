@@ -3635,6 +3635,8 @@ gatewayów SQLite i danych przykładowych.
   Test nie otwiera okien właściciela ani nie sprawdza uprawnień systemowych.
 - `CANOPY_LIVE=1 CANOPY_LIVE_BROWSER_HANDOFF=1 bun test tests/integration/thread-browser-handoff.live.test.ts`
   sprawdza przekazanie kontroli i powrót do pracy na lokalnych stronach.
+  W scenariuszu koszyka sprawdza też, czy klient czatu otrzymuje obraz sklepu
+  z właściwej tury i czy źródło znika przed przejęciem przeglądarki.
   Podaj bezwzględną ścieżkę do agent-browser w `CANOPY_LIVE_BROWSER`
   i w razie potrzeby do Chrome w `CANOPY_LIVE_CHROME`.
   W tym samym pliku `CANOPY_LIVE_BROWSER_VAULT=1` włącza testy logowania
