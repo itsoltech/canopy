@@ -190,7 +190,7 @@
     workspace: workspaceState,
   });
 
-  const allBackgroundTasks = $derived(backgroundTasks(view.ownEntries));
+  const allBackgroundTasks = $derived(backgroundTasks(view.ownEntries, view.supplementalTasks));
 
   const openOutput = provideThreadOutput(workspaceState, () => allBackgroundTasks);
 

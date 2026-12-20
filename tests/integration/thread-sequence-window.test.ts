@@ -1,3 +1,5 @@
+import { threadTaskItems } from "@canopy/domain/background-tasks";
+import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
@@ -7,8 +9,8 @@ import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
 import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type MessageInitShape } from "@bufbuild/protobuf";
-import { Provider, ui } from "@canopy/contracts";
+import { toBinary, type MessageInitShape } from "@bufbuild/protobuf";
+import { ItemStatus, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { prependThreadPage } from "@canopy/domain/history-pages";
@@ -304,6 +306,136 @@ test("SQLite gRPC pages include int64 endpoints, continue through ties and seal 
     } finally {
       stop.abort();
     }
+  } finally {
+    viewer.abort();
+    await gw.close();
+  }
+}, 10000);
+
+test("foreground sequence watches recover running tasks beyond the timeline on open and resume", async () => {
+  const gw = await startSqliteTestGateway(join(tempDir("canopy-task-window-"), "gateway.sqlite"), randomBytes(32), {
+    watchProbeMs: 30,
+  });
+
+  const project = crypto.randomUUID();
+  const threadId = crypto.randomUUID();
+  const turn = crypto.randomUUID();
+  const request = { threadId, sequence: true, includeRunningTasks: true };
+  const ids = Array.from({ length: 17 }, (_, index) => "task-" + index);
+  const viewer = new AbortController();
+
+  const running = (state: ui.ThreadSnapshot) =>
+    threadTaskItems(state)
+      .filter((entry) => entry.item?.status === ItemStatus.IN_PROGRESS)
+      .map((entry) => entry.item?.itemId);
+
+  try {
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO projects(id,name,slug,owner_user_id) VALUES(${project},'Tasks','tasks',${gw.userId})`;
+            yield* sql`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+        VALUES(${threadId},${project},${threadId},${gw.userId},'main','gateway','openai','idle')`;
+            yield* sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
+        VALUES(${turn},${threadId},1,'completed','user',${gw.userId},'{}',1,18)`;
+            yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+        SELECT ${threadId},value,${turn},'background_task','in_progress',
+          json_object('itemId',value,'status',1,'backgroundTask',json_object('taskId',value,'output',${"x".repeat(9000)})),key+1,key+1
+        FROM json_each(${JSON.stringify(ids)})`;
+            yield* sql`WITH RECURSIVE seq(n) AS (SELECT 18 UNION ALL SELECT n+1 FROM seq WHERE n<160)
+        INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+        SELECT ${threadId},'msg-'||n,'agent_message','completed',
+          json_object('itemId','msg-'||n,'agentMessage',json_object('text','ok')),n,n FROM seq`;
+          }),
+        ),
+      ),
+    );
+
+    async function open(pageSize: number, cached?: ui.ThreadSnapshot) {
+      let state = cached;
+      const abort = new AbortController();
+
+      try {
+        for await (const update of gw.api.watchThread(
+          { ...request, pageSize, syncCursor: cached?.syncCursor },
+          { signal: abort.signal, timeoutMs: 4000 },
+        )) {
+          if (cached) expect(update.change.case).not.toBe("snapshot");
+
+          if (update.change.case === "runningTasks")
+            expect(toBinary(ui.ThreadUpdateSchema, update).length).toBeLessThan(65536);
+          state = applyThreadUpdate(state, update);
+
+          if (update.change.case === "batch" && update.change.value.caughtUp) return state;
+        }
+
+        throw new Error("Missing live checkpoint");
+      } finally {
+        abort.abort();
+      }
+    }
+
+    const phone = await open(12);
+    expect(phone.items.length).toBe(72);
+    expect(phone.historyBeforeItemId).toBe("msg-89");
+    expect(running(phone)).toEqual(ids);
+    const desktop = await open(24);
+    expect(desktop.items.length).toBe(128);
+    expect(desktop.historyBeforeItemId).toBe("msg-33");
+    expect(running(desktop)).toEqual(ids);
+    const cached = threadCacheTail(desktop);
+    expect(running(cached)).toEqual([]);
+    const resumed = await open(24, cached);
+    expect(running(resumed)).toEqual(ids);
+
+    const older = await first(gw, {
+      ...request,
+      pageSize: 24,
+      beforeItemId: resumed.historyBeforeItemId,
+      beforeTurnId: turn,
+      historyVersion: resumed.historyVersion,
+    });
+
+    expect(older.items.length).toBe(32);
+    expect(running(prependThreadPage(resumed, older))).toEqual(ids);
+
+    let state = resumed;
+
+    for await (const update of gw.api.watchThread(
+      { ...request, syncCursor: resumed.syncCursor },
+      { signal: viewer.signal, timeoutMs: 4000 },
+    )) {
+      state = applyThreadUpdate(state, update);
+
+      if (update.change.case !== "batch" || !update.change.value.caughtUp) continue;
+
+      if (update.change.value.records.length) break;
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql`UPDATE thread_items
+        SET status='interrupted',last_seq=161,content=json_set(content,'$.status',5,'$.backgroundTask.stopReason','stopped_by_user')
+        WHERE thread_id=${threadId} AND type='background_task'`,
+        ),
+      );
+    }
+
+    expect(running(state)).toEqual([]);
+    expect(threadTaskItems(state)[0]?.item?.status).toBe(ItemStatus.INTERRUPTED);
+    expect(running(prependThreadPage(state, older))).toEqual([]);
+    const settled = await open(24, state);
+    expect(threadTaskItems(settled)).toEqual([]);
+    expect(running(await open(24, resumed))).toEqual([]);
+
+    // A task started while disconnected is both in the reconnect list and in the cursor replay.
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+        VALUES(${threadId},'new-task','background_task','in_progress',
+          '{"itemId":"new-task","status":1,"backgroundTask":{"taskId":"new"}}',162,162)`,
+      ),
+    );
+    expect(running(await open(24, settled))).toEqual(["new-task"]);
   } finally {
     viewer.abort();
     await gw.close();

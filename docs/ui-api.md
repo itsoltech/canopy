@@ -1,8 +1,16 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). [Habits](#refleksja) udostępnia
+przegląd zapisanych notatek z opcjonalnymi cytatami z wątków i zatwierdzanie propozycji zmian w webie,
+Desktopie i aplikacji mobilnej. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). `Thread.started_by_bot_id` wskazuje bota, który utworzył
 wątek. `SetThreadArchived` obejmuje też [samodzielne wątki uruchomione przez wątek główny](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków).
 Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-20, kod źródłowy). Web, Desktop i mobile pokazują działające zadania
+w tle także wtedy, gdy ich początek jest poza wczytaną historią wątku. Wymaga to
+obsługi po stronie klienta i gatewaya. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [załączniki w rozmowie](#szkice-i-załączniki-botów)
 mają osobne akcje podglądu i pobierania, jeśli format obsługuje podgląd.
@@ -1491,6 +1499,19 @@ Pusta strona jednego okna zachowuje jego ostatnią granicę, dopóki drugie okno
 ma starsze dane. Tury dołączone jako kontekst itemów pozostają w cache również
 po następnej partii live. Offline odczyt lustra zachowuje te same granice i seq;
 router nie stronicuje ponownie już ograniczonej odpowiedzi.
+
+Przy otwarciu i wznowieniu wątku klient ustawia `WatchThreadRequest.include_running_tasks`
+(817). Po ustaleniu kursora gateway wysyła `ThreadUpdate.running_tasks` (820)
+z własnymi aktywnymi zadaniami wątku. Pierwsza część zastępuje poprzednią listę
+także przy pustym wyniku. Duże wyniki mają podgląd. Kolejne zmiany, zakończenia
+i usunięcia przychodzą w zwykłych partiach od tego kursora. Odczyt starszej
+historii i dogrzewanie cache pomijają tę listę.
+
+Klient trzyma zadania spoza osi czasu w `ThreadSnapshot.supplemental_tasks` (814).
+Sekcja Background tasks, przycisk nad polem wiadomości i widok wyniku korzystają
+z obu źródeł. Po załadowaniu odpowiedniej strony zadanie przechodzi na oś czasu
+bez duplikatu i z zachowaniem nowszego stanu. Dodatkowe wpisy nie przesuwają
+granic historii. Ze starszym gatewayem klient ma tylko zadania z wczytanych stron.
 
 Item `user_message` z `client_id` steera otrzymuje odpowiadający rekord `Steer`,
 także poza 32 ostatnimi steerami oraz w odziedziczonej historii forka. Razem
@@ -4410,6 +4431,28 @@ go skopiować przed ponownym wczytaniem listy. Desktop sprawdza dostępność
 trzech metod pamięci na podłączonym gatewayu.
 
 ### Refleksja
+
+Pole `note_review` w odpowiedzi `GetMemoryHabits` sygnalizuje obsługę
+[przeglądu notatek](agent-memory.md#przegląd-wszystkich-notatek). Zawiera stan
+i terminy przebiegu, liczbę notatek na początku oraz liczniki przejrzanych,
+pominiętych i nieudanych. Opcjonalne `settings.review_notes` włącza przegląd
+niezależnie od `settings.enabled` i wyboru projektów. Starszy klient, który
+pomija to pole, zachowuje zgodę i nie może zmienić modelu aktywnego przeglądu.
+
+Obecność `settings.review_thread_history` pozwala włączyć wykorzystanie
+[historii wątków i subagentów](agent-memory.md#historia-wątków-i-subagentów).
+Domyślna wartość to `false`. Wyłączenie `review_notes` zeruje tę zgodę.
+Pole `thread_evidence` w sugestii zawiera autora, cytat, czas, tytuł i stan
+archiwizacji. `thread_id`, `turn_id` oraz `item_id` wskazują wiadomość
+do otwarcia. Dla wiadomości otwierającej turę `item_id` jest puste.
+
+`note_suggestions` zwraca do 50 oczekujących propozycji właściciela z treścią
+notatki, uzasadnieniem oraz ewentualną nową treścią i źródłem.
+`POST /api/memory/habits/notes/[suggestionId]` przekazuje decyzję do
+`ResolveMemoryNoteSuggestion`. Klient podaje rewizję notatki. Przy zatwierdzeniu
+edycji wysyła treść, przy usunięciu osobne potwierdzenie `confirm_delete`.
+Po konflikcie klient odświeża listę na żądanie użytkownika. Zmiana postępu
+lub listy odświeża ten sam odczyt przez `memory_habits_changed`.
 
 Status (2026-11-24): Habits we wspólnym rendererze web i desktop oraz w mobilnym
 kliencie Connect łączy modele workerów według dostawcy, profilu i identyfikatora

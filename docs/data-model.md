@@ -1,5 +1,17 @@
 # Model danych gatewaya
 
+Status (2026-12-20, kod źródłowy). [Schemat 37](../packages/db/src/sqlite-schema/v37-memory-note-review.sql)
+dodaje lokalne tabele [przeglądu notatek](agent-memory.md#przegląd-wszystkich-notatek).
+`memory_note_reviews` przechowuje zgodę, harmonogram, kursor i postęp właściciela.
+`memory_note_review_runs` rejestruje próby i dzierżawy bez treści poleceń.
+`memory_note_suggestions` wiąże propozycję i jej źródło z tym samym właścicielem
+i zakresem. Zmiana rewizji albo usunięcie wpisu usuwa powiązane propozycje.
+Przy [cytowaniu wątku](agent-memory.md#historia-wątków-i-subagentów) przechowuje
+identyfikator tury, skrót wiadomości i położenie cytatu. Cytat jest odczytywany
+na bieżąco z historii. Po odrzuceniu gateway czyści uzasadnienie i nową treść.
+Także po aktualizacji i imporcie nowe tabele są puste.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Schemat 35 dodaje [nazwy nadawców i kanałów](../packages/db/src/sqlite-schema/v35-messenger-names.sql) do [kart komunikatorów](bots.md#wspólna-rozmowa-i-adres-odpowiedzi). Gateway wiąże nazwę z kontem właściciela, kanałem i identyfikatorem autora. Pusty identyfikator autora oznacza kanał lub rozmówcę w wiadomościach prywatnych. Usunięcie konta lub zmiana jego tożsamości usuwa nazwy. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 31. Tabela [`discord_account_owners`](../packages/db/src/sqlite-schema/v31-discord-owners.sql) wiąże konto bota Discorda i właściciela instalacji z potwierdzonym użytkownikiem Discorda. Usunięcie konta, zmiana właściciela, dostawcy lub tożsamości bota usuwa powiązanie. Polecenia parowania i zgody na rozmowę pozostają w pamięci gatewaya. [Konfiguracja](bots.md#kanał-głosowy-discorda)

@@ -40,7 +40,7 @@ export function MemorySettings() {
           id: "habits",
           label: "Habits",
           hidden: habits.data === null,
-          content: <MemoryHabits resource={habits} onApproved={notes.refresh} />,
+          content: <MemoryHabits resource={habits} onNotesChanged={notes.refresh} />,
         },
       ]}
     />

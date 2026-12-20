@@ -11,6 +11,7 @@ import { useDateTime } from "./display";
 import { confirmAction, type SettingsApi } from "./resource";
 import { MemoryNoteFields, mergeNoteDraft, noteChanged, type NoteDraft } from "./MemoryNoteFields";
 import { SettingsValue } from "./SettingsValue";
+import { MEMORY_HABITS, usesNote } from "./memory-habits";
 
 async function findSavedNote(api: SettingsApi, note: ui.MemoryNote, signal: AbortSignal) {
   let cursor = "";
@@ -32,8 +33,8 @@ interface SheetProps {
   onClose: () => void;
 }
 
-function useNoteEditor({ note, onChanged, onClose }: SheetProps) {
-  const { client } = useSession();
+function useNoteEditor({ note, onChanged: refreshNotes, onClose }: SheetProps) {
+  const { client, queries } = useSession();
   const [saved, setSaved] = useState(note);
   const [draft, setDraft] = useState<NoteDraft>(note);
   const [conflict, setConflict] = useState(false);
@@ -43,6 +44,13 @@ function useNoteEditor({ note, onChanged, onClose }: SheetProps) {
   const active = useRef<AbortController | null>(null);
 
   useEffect(() => () => active.current?.abort(), []);
+
+  function onChanged() {
+    refreshNotes();
+    const { data } = queries.snapshot<ui.MemoryHabitsSnapshot | null>(MEMORY_HABITS);
+
+    if (data?.noteSuggestions.some((item) => usesNote(item, saved))) queries.invalidate(MEMORY_HABITS);
+  }
 
   async function run(action: "save" | "delete" | "review") {
     if (!client || active.current) return;
@@ -150,13 +158,7 @@ export function MemoryNoteSheet(props: SheetProps) {
               variant="danger"
               busy={busy === "delete"}
               disabled={blocked}
-              onPress={() =>
-                confirmAction(
-                  "Delete note",
-                  `This permanently deletes “${saved.title}” from memory.`,
-                  () => void run("delete"),
-                )
-              }
+              onPress={() => confirmNoteDeletion(saved, () => void run("delete"))}
             />
           </>
         )}
@@ -165,7 +167,11 @@ export function MemoryNoteSheet(props: SheetProps) {
   );
 }
 
-function NotePreview({ note, latest }: { note: ui.MemoryNote; latest: boolean }) {
+export function confirmNoteDeletion(note: ui.MemoryNote, onConfirm: () => void) {
+  confirmAction("Delete note", `This permanently deletes “${note.title}”. Other notes stay in memory.`, onConfirm);
+}
+
+export function NotePreview({ note, latest }: { note: ui.MemoryNote; latest?: boolean }) {
   const c = useColors();
   const type = useTypography();
   const dateTime = useDateTime();

@@ -20,6 +20,18 @@ export function prependThreadPage(
     throw new Error("Thread history changed");
   const turns = new Set(current.turns.map((turn) => turn.id));
   const items = new Set(current.items.map((entry) => `${entry.fromThreadId}:${entry.item?.itemId}`));
+  const supplemental = new Map(current.supplementalTasks.map((entry) => [entry.item?.itemId, entry]));
+
+  const older = page.items
+    .filter((entry) => !items.has(`${entry.fromThreadId}:${entry.item?.itemId}`))
+    .map((entry) => {
+      if (entry.inherited) return entry;
+      const task = supplemental.get(entry.item?.itemId);
+      supplemental.delete(entry.item?.itemId);
+
+      return task && task.lastSeq > entry.lastSeq ? task : entry;
+    });
+
   const steers = new Set(current.steers.map((steer) => steer.id));
   const sequence = /^range:([^:]+):(\d+)$/.exec(checkpoint);
 
@@ -31,10 +43,8 @@ export function prependThreadPage(
         ? { ...current.syncCursor, appliedSeq: BigInt(sequence[2]!) }
         : current.syncCursor,
     turns: orderThreadTurns([...page.turns.filter((turn) => !turns.has(turn.id)), ...current.turns]),
-    items: [
-      ...page.items.filter((entry) => !items.has(`${entry.fromThreadId}:${entry.item?.itemId}`)),
-      ...current.items,
-    ],
+    items: [...older, ...current.items],
+    supplementalTasks: [...supplemental.values()],
     steers: [...page.steers.filter((steer) => !steers.has(steer.id)), ...current.steers],
     historyBeforeTurnId: page.historyBeforeTurnId,
     historyHasMore: page.historyHasMore,
