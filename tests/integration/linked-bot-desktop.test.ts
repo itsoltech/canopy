@@ -115,7 +115,10 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
   async function delegate(
     desktop: boolean | "remember" | "saved",
-    placement = { project_id: remote(project), workspace_id: remote(workspace) },
+    placement: "automatic" | { project_id: string; workspace_id: string } = {
+      project_id: remote(project),
+      workspace_id: remote(workspace),
+    },
   ) {
     const prompt = desktop ? "Inspect the editor window" : "Check the project";
     let result = "";
@@ -123,14 +126,18 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       if (lastInput(input) !== prompt) return reply("Received");
       const last = input.messages.at(-1)!;
 
-      if (last.role !== "tool")
+      if (last.role !== "tool") {
+        const task = { provider: "codex", provider_instance: "native", prompt };
+
+        if (placement === "automatic") return tool("use_desktop", { ...task, worker_id: remote(b.workerId) });
+
         return tool("start_thread", {
           ...placement,
-          provider: "codex",
-          provider_instance: "native",
-          prompt,
+          ...task,
           ...(desktop && { required_agent_tool: "desktop", worker_id: remote(b.workerId) }),
         });
+      }
+
       result = last.text;
 
       return reply("Received");
@@ -155,10 +162,23 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     const response = await eventually(async () => result, Boolean);
     expect(response).toContain("turn_id");
 
-    const job = await running(readReceipt(response), splitId(placement.workspace_id).node ? b : a);
+    const job = await running(
+      readReceipt(response),
+      placement === "automatic" || splitId(placement.workspace_id).node ? b : a,
+    );
 
     return { ...job, botTurnId: turnId };
   }
+
+  test("use_desktop selects the linked worker’s scratch workspace without a project lookup by the bot", async () => {
+    const { threadId, turnId } = await delegate(true, "automatic");
+    expect((await b.api.getThread({ threadId })).thread).toMatchObject({
+      ...(await scratch(b)),
+      workerId: b.workerId,
+    });
+    expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
+    b.worker.finish(threadId, turnId, "Done");
+  }, 20000);
 
   test("revoking and restoring the worker grant does not restore an admitted Desktop turn", async () => {
     const placement = await scratch(b);

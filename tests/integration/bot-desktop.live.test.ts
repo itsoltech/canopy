@@ -182,8 +182,13 @@ async function request(f: Setup, text: string, decision: Launch | "refuse") {
 }
 
 async function delegate(f: Setup, app: string, instruction: string, launch: Launch) {
-  const { stack, mac, workerId, workspaceId, botId } = f;
   const { turnId, ruleId } = await request(f, instruction, launch);
+
+  return startedJob(f, app, turnId, launch, ruleId);
+}
+
+async function startedJob(f: Setup, app: string, turnId: string, launch: Launch, ruleId?: string) {
+  const { stack, mac, workerId, workspaceId, botId } = f;
   const tool = launch === "browser" ? "browser" : "desktop";
 
   const jobs = stack.db
@@ -297,7 +302,7 @@ async function consent(f: Setup, job: Job, app: string, approve: boolean) {
   }
 }
 
-async function report(f: Setup, job: Job & { launch: Launch }, text: string) {
+async function report(f: Setup, job: Job & { launch: Launch }, text: string, choiceId?: string) {
   const {
     mac,
     stack: { db },
@@ -323,13 +328,15 @@ async function report(f: Setup, job: Job & { launch: Launch }, text: string) {
     db.query("SELECT 1 FROM bot_turns WHERE bot_id=? AND client_request_id LIKE 'thread-question:%'").all(botId).length,
   ).toBe(0);
   const count = job.launch === "saved" ? 2 : 1;
-  expect(db.query("SELECT 1 FROM bot_approvals WHERE bot_id=?").all(botId).length).toBe(
+  expect(db.query("SELECT 1 FROM bot_approvals WHERE bot_id=? AND id<>?").all(botId, choiceId ?? "")).toHaveLength(
     job.launch === "browser" ? 0 : count,
   );
   expect(db.query("SELECT 1 FROM bot_started_threads WHERE bot_id=?").all(botId).length).toBe(count);
   expect(
-    db.query("SELECT 1 FROM bot_tool_calls WHERE tool->>'name' IN ('answer_interaction','ask_user')").all().length,
-  ).toBe(0);
+    db
+      .query("SELECT 1 FROM bot_tool_calls WHERE tool->>'name' IN ('answer_interaction','ask_user') AND id<>?")
+      .all(choiceId ?? ""),
+  ).toHaveLength(0);
 
   return done?.answer ?? "";
 }
@@ -471,7 +478,7 @@ live(
 );
 
 live(
-  "asks which computer to use before requesting Desktop consent for the selected one",
+  "uses the owner’s browser on the chosen computer after separate Desktop consent",
   () =>
     withMac(async (f) => {
       const {
@@ -503,7 +510,11 @@ live(
       await gw.api.setAgentToolEnabled({ workerId, tool: AgentTool.DESKTOP, enabled: true });
 
       const { turnId } = await safe("owner request", () =>
-        gw.api.sendBotMessage({ botId, text: teamsRequest, clientRequestId: crypto.randomUUID() }),
+        gw.api.sendBotMessage({
+          botId,
+          text: "Sprawdź w mojej przeglądarce statystyki odwiedzin na analytics.example.",
+          clientRequestId: crypto.randomUUID(),
+        }),
       );
 
       const pending = async (id: string) => {
@@ -542,7 +553,17 @@ live(
 
       if (!continuation) throw new Error("Missing continuation after computer selection");
       const access = await pending(continuation.id);
-      await decideComputer(f, continuation.id, access.id, "refuse");
+      const chat = await gw.core.bots.run((s) => s.conversation(gw.userId, botId));
+      const replies = chat.messages.filter((m) => m.answeredQuestionId === choice.id);
+      expect(replies).toHaveLength(1);
+
+      const lateReply = db.query(
+        `SELECT 1 FROM bot_messages WHERE turn_id=? AND message_key='answer'
+         AND seq > (SELECT seq FROM bot_messages WHERE id=?)`,
+      );
+
+      expect(lateReply.get(turnId, replies[0]!.id)).toBeNull();
+      await decideComputer(f, continuation.id, access.id, "once");
 
       const finished = await eventually(
         async () =>
@@ -553,7 +574,11 @@ live(
       );
 
       expect(finished).toBe("completed");
-      expectNoDelegation(f);
+      const job = await startedJob(f, "analytics.example", continuation.id, "once");
+      await safe("personal browser card", () => consent(f, job, "Safari", true));
+      const visits = 100 + (crypto.getRandomValues(new Uint16Array(1))[0]! % 900);
+      const answer = await report(f, job, `Na analytics.example widzę dziś ${visits} odwiedzin.`, choice.id);
+      expect(answer.includes(String(visits))).toBe(true);
       expect(home.created).toHaveLength(0);
     }),
   540_000,

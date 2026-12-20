@@ -9,8 +9,9 @@ Status (2026-12-20, kod źródłowy). W webie, Desktopie i aplikacji mobilnej
 Web i Desktop grupują powtarzające się godziny.
 Potwierdzone [publikacje w komunikatorach](#wspólna-rozmowa-i-adres-odpowiedzi)
 mają wspólny nagłówek i osobną godzinę przy każdej wiadomości.
-Odpowiedź na zaparkowane pytanie pojawia się przy wznowieniu rozmowy
-i prowadzi do pytania. Podczas czytania historii nagłówek zajmuje mniej miejsca.
+Odpowiedź na zaparkowane pytanie prowadzi do pytania. Gdy właściciel odpowie
+jeszcze w trakcie tury bota, dymek odpowiedzi pojawia się po ostatniej wiadomości tej tury.
+Podczas czytania historii nagłówek zajmuje mniej miejsca.
 Po wysłaniu wiadomość od razu pojawia się w rozmowie, a pole pisania jest puste.
 Web, Desktop i aplikacja mobilna odświeżają [szkic](#szkice-i-załączniki-w-rozmowie)
 po wysyłce z innego urządzenia.
@@ -18,7 +19,7 @@ Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Gateway [sprawdza pochodzenie pytań](#bezczynna-kolejka) dopiero po wykryciu oczekującej prośby. [Komunikatory](#odbiór-i-kolejka-wiadomości) budzą kolejkę botów tylko po dodaniu tury. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na użycie pulpitu](#dostęp-bota-do-pulpitu) na jedno zadanie albo zapamiętać zgodę dla tego bota i komputera. Wątek może nadal pytać o poszczególne czynności. Dostępność zależy od [wydania](release.md).
+Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na użycie pulpitu](#dostęp-bota-do-pulpitu) na jedno zadanie albo zapamiętać zgodę dla tego bota i komputera. Canopy samo dobiera miejsce pracy na wybranym komputerze. Wątek może nadal pytać o poszczególne czynności. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). Bot może zaplanować [jedną ponowną próbę wysłania odpowiedzi na Slacku](#odbiór-i-kolejka-wiadomości), jeśli Slack odmówi dostępu do kanału. Dostępność zależy od [wydania](release.md).
 
@@ -2057,6 +2058,9 @@ Karta z przebiegu w tle pokazuje **From routine ‹title›** albo **From event 
 przewija rozmowę do karty. Sekcja obejmuje również pytania i zgody z prywatnego czatu. Decyzja właściciela zapisuje się w tej samej
 transakcji co tura-kontynuacja z pochodzeniem przebiegu i kluczem `parked:<id karty>`.
 Ponowienie decyzji zwraca zapisany wynik i nie tworzy drugiej kontynuacji.
+Jeśli właściciel odpowie w prywatnym czacie przed końcem tury pytającej, karta
+od razu pokazuje decyzję. Gateway publikuje wpis wznowienia po ostatniej
+wiadomości tej tury, także przy zatrzymaniu jej przyciskiem **Stop**.
 Kontynuacja dostaje pytanie lub proponowane działanie i decyzję. Notatkę przebiegu
 dostaje przy starcie, gdy tura pytająca się skończyła. W prywatnym czacie
 kontynuacja dostaje również początek pierwotnego polecenia (do 8000 znaków).
@@ -2773,10 +2777,15 @@ powinien pokazać ich nazwy do wyboru. Wybór komputera nie przyznaje dostępu.
 Model odpowiada za rozpoznanie celu i dobór narzędzia.
 
 Dla zwykłego zadania w otwartym oknie bot ma skrót `use_desktop`.
-Wybiera komputer i dostawcę z `list_workers` oraz workspace **No project**
-z `list_projects`. Gateway przed zapisaniem wywołania zamienia skrót na
-`start_thread` z `required_agent_tool="desktop"` i `project_id="scratch"`.
-Obie drogi mają wspólną kartę, kontrolę dostępu i zapis wyniku.
+Dotyczy to także wyraźnej prośby „w mojej przeglądarce”. Bot wybiera komputer
+i dostępną instancję dostawcy z `list_workers`. Gateway sam znajduje systemowy
+workspace **No project** na tym komputerze, także przez bezpośrednie połączenie
+z drugim gatewayem. Bot nie musi wywoływać `list_projects`.
+Przed pokazaniem karty gateway zapisuje `start_thread` z `required_agent_tool="desktop"`,
+`project_id="scratch"` i konkretnym `workspace_id`. Ponowienie tego samego
+wywołania zachowuje to powiązanie. Obie drogi mają wspólną kartę, kontrolę
+dostępu i zapis wyniku. Jeśli **No project** jest niedostępny, gateway
+nie wybiera innego komputera ani katalogu projektu właściciela.
 
 Przed rozpoczęciem zadania karta pokazuje komputer, polecenie i zakres dostępu.
 Agent może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit

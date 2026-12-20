@@ -7,7 +7,8 @@ Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Praca bota w otwartej aplikacji wymaga
 [zgody na wskazany komputer](#zlecenie-bota-na-wskazanym-komputerze).
-Właściciel może zapamiętać ją dla tego bota.
+Właściciel może zapamiętać ją dla tego bota. Przy zadaniu bez projektu
+gateway sam dobiera katalog roboczy na wybranym komputerze dla `use_desktop`.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
@@ -450,10 +451,12 @@ z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
    `list_workers` pokazuje w `agent_tools` osobne stany `desktop`, `browser` i `device`.
    Bot identyfikuje komputer po nazwie i systemie. Przy kilku pasujących komputerach
    powinien doprecyzować wybór.
-2. Bot dopasowuje `id` workera do `workerId` workspace’u z `list_projects`.
-   Gdy zadanie nie wymaga plików projektu, może użyć workspace’u **No project**
-   na tym samym workerze, o ile ma do niego dostęp.
-3. Do [`start_thread`](bots.md#wątki) bot przekazuje razem `worker_id`
+2. Do pracy w osobistej przeglądarce lub otwartej aplikacji bez plików projektu
+   bot używa [`use_desktop`](bots.md#dostęp-bota-do-pulpitu). Podaje `worker_id`,
+   dostawcę, instancję i polecenie. Gateway odnajduje **No project** na wybranym
+   workerze i sprawdza dostęp bota. Jeśli go brakuje, zadanie się zatrzymuje.
+3. Przy bezpośrednim [`start_thread`](bots.md#wątki) bot dopasowuje `id` workera
+   do `workerId` workspace’u z `list_projects`. Przekazuje razem `worker_id`
    i `required_agent_tool` (np. `desktop`), a także projekt, workspace,
    dostępną tam instancję dostawcy i polecenie sprawdzenia aplikacji.
    Gateway sprawdza miejsce i dostęp przed ewentualną zgodą i ponownie przy

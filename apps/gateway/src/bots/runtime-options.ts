@@ -25,6 +25,7 @@ export interface BotRuntimeOptions {
   now?: () => Date;
   platform: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
   replayPlatform?: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
+  desktopWorkspace?: (turn: BotTurn, callKey: string, workerId: string) => Promise<string>;
   describeTool?: (tool: ToolSpec, args: JsonObject) => Promise<string>;
   /** Validates a call before an approval card exists; returns the card's wording when the tool has its own. */
   prepareTool?: (turn: BotTurn, call: StoredCall) => Promise<PreparedBotTool | undefined>;

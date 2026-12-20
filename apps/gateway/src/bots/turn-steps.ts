@@ -45,9 +45,9 @@ export async function runToolCall(
   tools: readonly ToolSpec[],
   input: Requested,
 ): Promise<ToolResult | typeof WAITING> {
-  const requested = resolveDesktopShortcut(input, tools);
+  const requested = await resolveDesktopShortcut(input, tools, ctx.options, turn).catch(platformError);
 
-  if (!requested) return { error: "Use only worker_id, workspace_id, provider, provider_instance and prompt." };
+  if ("error" in requested) return requested;
 
   const tool = tools.find((t) => t.name === requested.name);
   let result: ToolResult;
