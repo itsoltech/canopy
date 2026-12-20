@@ -40,20 +40,20 @@ function useReflectionChoices(draft: Settings, snapshot: ui.MemoryHabitsSnapshot
 
   const missingProjects = draft.projectIds.filter((id) => !projects.some((project) => project.id === id));
 
-  const valid =
-    !draft.enabled ||
-    (!!draft.projectIds.length &&
-      !missingProjects.length &&
-      !!chosenModel &&
-      (!draft.effort || chosenModel.efforts.includes(draft.effort)));
+  const validProjects = !draft.enabled || (!!draft.projectIds.length && !missingProjects.length);
+  const needsModel = draft.enabled || (snapshot.noteReview && draft.reviewNotes);
 
-  const projectHint = !projects.length
-    ? "Add a project to turn on habit checks."
-    : draft.enabled && !draft.projectIds.length
-      ? "Choose at least one project to turn on habit checks."
-      : draft.enabled && missingProjects.length
-        ? "Remove unavailable projects to turn on habit checks."
-        : undefined;
+  const valid =
+    validProjects && (!needsModel || (!!chosenModel && (!draft.effort || chosenModel.efforts.includes(draft.effort))));
+
+  const projectHint =
+    !projects.length && draft.enabled
+      ? "Add a project to turn on habit checks."
+      : draft.enabled && !draft.projectIds.length
+        ? "Choose at least one project to turn on habit checks."
+        : draft.enabled && missingProjects.length
+          ? "Remove unavailable projects to turn on habit checks."
+          : undefined;
 
   return { modelChoices, chosenModel, missingProjects, projectHint, valid, workerId };
 }
@@ -61,6 +61,8 @@ function useReflectionChoices(draft: Settings, snapshot: ui.MemoryHabitsSnapshot
 function hasChanges(saved: Settings, draft: Settings) {
   return (
     saved.enabled !== draft.enabled ||
+    !!saved.reviewNotes !== !!draft.reviewNotes ||
+    !!saved.reviewThreadHistory !== !!draft.reviewThreadHistory ||
     saved.intervalMinutes !== draft.intervalMinutes ||
     saved.provider !== draft.provider ||
     saved.profileId !== draft.profileId ||
@@ -71,19 +73,15 @@ function hasChanges(saved: Settings, draft: Settings) {
   );
 }
 
-export function MemoryReflectionSheet({
-  settings,
-  snapshot,
-  onSave,
-  onReload,
-  onClose,
-}: {
+type ReflectionProps = {
   settings: Settings;
   snapshot: ui.MemoryHabitsSnapshot;
   onSave: (draft: Settings) => Promise<void>;
   onReload: () => Promise<void>;
   onClose: () => void;
-}) {
+};
+
+function useReflectionForm({ settings, snapshot, onSave, onReload, onClose }: ReflectionProps) {
   const [draft, setDraft] = useState(settings);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -108,6 +106,11 @@ export function MemoryReflectionSheet({
     try {
       await onSave({
         ...draft,
+        reviewNotes: snapshot.noteReview ? (draft.reviewNotes ?? false) : undefined,
+        reviewThreadHistory:
+          snapshot.noteReview && settings.reviewThreadHistory !== undefined
+            ? !!draft.reviewNotes && !!draft.reviewThreadHistory
+            : undefined,
         workerId: choices.workerId,
         profileId: draft.provider ? draft.profileId || "native" : "",
       });
@@ -119,7 +122,11 @@ export function MemoryReflectionSheet({
         setError("Habit settings changed. Close this sheet and refresh habits.");
         await onReload();
       } else if (code === Code.InvalidArgument) {
-        setError("Could not save habit settings. Check the projects, model and reasoning effort.");
+        setError(
+          draft.enabled
+            ? "Could not save habit settings. Check the projects, model and reasoning effort."
+            : "Could not save habit settings. Check the model and reasoning effort.",
+        );
         await onReload();
       } else {
         setError("Could not save habit settings. Check the connection and retry.");
@@ -129,6 +136,20 @@ export function MemoryReflectionSheet({
       setBusy(false);
     }
   }
+
+  function loadLatest() {
+    setDraft(settings);
+    setError("");
+  }
+
+  return { draft, busy, error, choices, changedElsewhere, needsUpdate, canSave, change, save, loadLatest };
+}
+
+export function MemoryReflectionSheet(props: ReflectionProps) {
+  const { settings, snapshot, onClose } = props;
+
+  const { draft, busy, error, choices, changedElsewhere, needsUpdate, canSave, change, save, loadLatest } =
+    useReflectionForm(props);
 
   return (
     <Sheet
@@ -142,6 +163,7 @@ export function MemoryReflectionSheet({
       <SettingsGroup>
         <SettingToggle
           title="Learn from repeated requests"
+          description="Canopy suggests habits based on your messages in selected projects."
           value={draft.enabled}
           disabled={busy}
           onChange={(enabled) => change({ enabled })}
@@ -154,32 +176,30 @@ export function MemoryReflectionSheet({
           busy={busy}
           onChange={(projectIds) => change({ projectIds })}
         />
-        <SettingChoice
-          title="Check for habits"
-          value={draft.intervalMinutes}
-          options={intervals}
-          disabled={busy}
-          onChange={(intervalMinutes) => change({ intervalMinutes })}
-        />
       </SettingsGroup>
+      {snapshot.noteReview && <NoteReviewOptions settings={settings} draft={draft} busy={busy} onChange={change} />}
       <MemoryReflectionModelFields
         choices={choices.modelChoices}
         selected={choices.chosenModel}
         draft={draft}
         busy={busy}
         onChange={change}
-      />
+      >
+        <SettingChoice
+          title={snapshot.noteReview ? "Schedule" : "Check for habits"}
+          description={
+            snapshot.noteReview ? "Habit checks and note reviews share the same schedule and model." : undefined
+          }
+          value={draft.intervalMinutes}
+          options={intervals}
+          disabled={busy}
+          onChange={(intervalMinutes) => change({ intervalMinutes })}
+        />
+      </MemoryReflectionModelFields>
       {changedElsewhere ? (
         <>
           <Notice error>Habit settings changed. Review the latest version before saving.</Notice>
-          <Button
-            title="Use latest settings"
-            disabled={busy}
-            onPress={() => {
-              setDraft(settings);
-              setError("");
-            }}
-          />
+          <Button title="Use latest settings" disabled={busy} onPress={loadLatest} />
         </>
       ) : needsUpdate ? (
         <Notice>{reflectionGatewayUpdate}</Notice>
@@ -187,6 +207,61 @@ export function MemoryReflectionSheet({
         <Notice error>{error}</Notice>
       ) : null}
     </Sheet>
+  );
+}
+
+function NoteReviewOptions({
+  settings,
+  draft,
+  busy,
+  onChange,
+}: {
+  settings: Settings;
+  draft: Settings;
+  busy: boolean;
+  onChange: (patch: Partial<Settings>) => void;
+}) {
+  const supportsHistory = settings.reviewThreadHistory !== undefined;
+
+  function toggleReviews(reviewNotes: boolean) {
+    if (!reviewNotes && supportsHistory) onChange({ reviewNotes, reviewThreadHistory: false });
+    else onChange({ reviewNotes });
+  }
+
+  return (
+    <SettingsGroup>
+      <SettingToggle
+        title="Review all memory notes"
+        description="Canopy sends note contents from all projects, workers, bots and conversations to the selected model in batches."
+        value={draft.reviewNotes ?? false}
+        disabled={busy}
+        onChange={toggleReviews}
+      >
+        <Notice>A review can take several model calls. You approve each edit or deletion.</Notice>
+        <Notice>The model compares notes only within the same scope. It doesn’t check outside sources.</Notice>
+        {!settings.reviewNotes && (
+          <Notice>When you turn on note reviews, the first usually starts within 30 seconds.</Notice>
+        )}
+      </SettingToggle>
+      {draft.reviewNotes && supportsHistory && (
+        <SettingToggle
+          title="Use related thread history"
+          description="For project and worker notes, the model can also see excerpts from linked threads, including archived threads."
+          value={draft.reviewThreadHistory ?? false}
+          disabled={busy}
+          onChange={(reviewThreadHistory) => onChange({ reviewThreadHistory })}
+        >
+          <Notice>Excerpts come from your messages and final replies from agents and subagents.</Notice>
+        </SettingToggle>
+      )}
+      {settings.reviewThreadHistory && !draft.reviewThreadHistory && (
+        <Notice>
+          {draft.reviewNotes
+            ? "Saving removes pending suggestions based on thread history."
+            : "Saving also turns off thread history for note reviews. Canopy removes pending suggestions based on that history."}
+        </Notice>
+      )}
+    </SettingsGroup>
   );
 }
 
@@ -213,7 +288,13 @@ function HabitProjects({
     ...missing.map((id) => ({ value: id, label: "Unavailable project" })),
   ];
 
-  const summary = all ? "All projects" : selected.length ? `${selected.length} selected` : "Choose projects";
+  const summary = all
+    ? "All projects"
+    : selected.length
+      ? `${selected.length.toLocaleString()} selected`
+      : options.length
+        ? "Choose projects"
+        : "No projects";
 
   return (
     <SettingSelectRow

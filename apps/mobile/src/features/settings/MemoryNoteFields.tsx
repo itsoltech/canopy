@@ -5,6 +5,35 @@ import { SettingToggle } from "./SettingsGroup";
 
 export type NoteDraft = Pick<ui.MemoryNote, "title" | "body" | "aliases" | "pinned">;
 
+export const noteBodyLimit = 4000;
+
+export function NoteBodyField({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  onChange: (body: string) => void;
+}) {
+  return (
+    <Field
+      label={label}
+      value={value}
+      maxLength={noteBodyLimit}
+      editable={!disabled}
+      onChangeText={onChange}
+      multiline
+      returnKeyType="default"
+      submitBehavior="newline"
+      textAlignVertical="top"
+      style={{ minHeight: 130 }}
+    />
+  );
+}
+
 export function mergeNoteDraft(previous: ui.MemoryNote, draft: NoteDraft, latest: ui.MemoryNote): NoteDraft {
   return {
     title: previous.title === draft.title ? latest.title : draft.title,
@@ -50,17 +79,11 @@ export function MemoryNoteFields({
         editable={!disabled}
         onChangeText={(title) => onChange({ ...draft, title })}
       />
-      <Field
+      <NoteBodyField
         label="Body"
         value={draft.body}
-        maxLength={4000}
-        editable={!disabled}
-        onChangeText={(body) => onChange({ ...draft, body })}
-        multiline
-        returnKeyType="default"
-        submitBehavior="newline"
-        textAlignVertical="top"
-        style={{ minHeight: 130 }}
+        disabled={disabled}
+        onChange={(body) => onChange({ ...draft, body })}
       />
       {draft.aliases.map((alias, index) => (
         <View key={index} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>

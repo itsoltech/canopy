@@ -5,6 +5,8 @@ import { decode, encode } from "#lib/shared/wire.ts";
 
 const path = "/api/memory/habits";
 
+export type SuggestionDecision = "approve" | "delete" | "reject";
+
 export async function getMemoryHabits(signal: AbortSignal) {
   try {
     return decode(ui.MemoryHabitsSnapshotSchema, await requestJson("GET", path, undefined, undefined, signal));
@@ -39,4 +41,28 @@ export async function resolveMemoryHabit(
   });
 
   await requestJson("POST", `${path}/${encodeURIComponent(suggestion.id)}`, encode(schema, body), undefined, signal);
+}
+
+export async function resolveMemoryNoteSuggestion(
+  suggestion: ui.MemoryNoteSuggestion & { note: ui.MemoryNote },
+  decision: SuggestionDecision,
+  text: string,
+  signal: AbortSignal,
+) {
+  const schema = ui.ResolveMemoryNoteSuggestionRequestSchema;
+
+  const request = create(schema, {
+    expectedNoteRevision: suggestion.note.revision,
+    approve: decision !== "reject",
+    body: decision === "approve" ? text.trim() : "",
+    confirmDelete: decision === "delete",
+  });
+
+  await requestJson(
+    "POST",
+    `${path}/notes/${encodeURIComponent(suggestion.id)}`,
+    encode(schema, request),
+    undefined,
+    signal,
+  );
 }

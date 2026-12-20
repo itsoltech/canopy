@@ -10,6 +10,7 @@
   import MemoryFilterPicker from "#lib/features/memory/MemoryFilterPicker.svelte";
   import MemoryNoteDialog from "#lib/features/memory/MemoryNoteDialog.svelte";
   import MemoryNoteList from "#lib/features/memory/MemoryNoteList.svelte";
+  import { queries } from "#lib/shared/queries.svelte.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import HabitSettings from "#lib/features/memory/HabitSettings.svelte";
@@ -40,7 +41,7 @@
     filters.scope !== "all" || !!filters.projectId || !!filters.workerId || !!filters.query.trim(),
   );
 
-  // Review habits explicitly opens the panel even if the settings search currently matches Notes.
+  // Review suggestions opens the panel even if the settings search currently matches Notes.
   $effect(() => {
     if (route.url.hash === habitsTopicHash && topics) untrack(() => topics?.selectTopic("habits"));
   });
@@ -126,6 +127,8 @@
 
   function changeNote(id: string, updated?: ui.MemoryNote) {
     notes = updated ? notes.map((note) => (note.id === id ? updated : note)) : notes.filter((note) => note.id !== id);
+
+    if (habitRead.data?.noteReview) queries.invalidate(habitRead.key);
     // Edits can change whether a note matches and move it to another page.
     void load();
   }
@@ -234,7 +237,7 @@
 {/snippet}
 
 {#snippet habits()}
-  <HabitSettings onapproved={() => void load()} />
+  <HabitSettings onnoteschange={() => void load()} />
 {/snippet}
 
 <MemoryNoteDialog bind:this={dialog} onchange={changeNote} onreload={() => load()} />

@@ -1,5 +1,15 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). W [Settings → Memory → Habits](#pamięć-i-nawyki)
+można włączyć okresowy przegląd wszystkich notatek i rozstrzygać sugestie
+zmian. Osobna zgoda pozwala uwzględnić historię powiązanych wątków,
+w tym odpowiedzi subagentów. Dostępność zależy od [wydania](release.md)
+i wersji gatewaya.
+
+Status (2026-12-20, kod źródłowy). W **Workspace and branch** zmiana workera
+i wczytywanie danych Git zachowują położenie panelu. Listy gałęzi i worktree
+korzystają z wirtualizacji. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Not started by you](threads.md#not-started-by-you)
 grupuje wątki według bota i wątku źródłowego. Potwierdzenie archiwizacji uwzględnia
 samodzielne wątki uruchomione przez wątek główny. Dostępność zależy od [wydania](release.md).
@@ -1285,12 +1295,21 @@ Git pozostają widoczne bez możliwości zmiany. Projekt i worker nadal mają w�
 selektory. Jeśli wybrane worktree zniknie z listy, przed wysłaniem wybierz inny
 workspace.
 
-**Workspace and branch** pozwala przejść do wyboru projektu i workera. W
-obsługiwanym repozytorium pokazuje **Current checkout**, **New worktree** i, gdy są
+**Workspace and branch** pozwala przejść do wyboru projektu i workera. Po otwarciu
+listy najpierw widać workery online. Zmiana dostępności aktualizuje opis i możliwość
+wyboru w miejscu. Lista zmienia kolejność dopiero przy ponownym otwarciu.
+Po wyborze workera bez zapisanego odczytu Git szkielet zastępuje listę do czasu
+otrzymania danych. Wysokość panelu zależy od miejsca nad klawiaturą i bezpiecznych
+marginesów ekranu (do 560 dp). Filtrowanie i zmiana liczby wyników jej nie zmieniają.
+Listy gałęzi i worktree korzystają z `SectionList`, która przewija też pola wyboru
+i wyszukiwarkę. Tytuł i przycisk zamknięcia pozostają widoczne.
+
+W obsługiwanym repozytorium panel pokazuje **Current checkout**, **New worktree** i, gdy są
 dostępne zapisane pozycje, **Worktrees**. Zakładka **Worktrees** pokazuje listę,
 a wybór katalogu wymaga dotknięcia wiersza. Dla nowego worktree wybór lokalnej
 lub zdalnej gałęzi bazowej zamyka menu. Dla bieżącego checkoutu i istniejącego
-worktree **Switch branch** otwiera osobny selektor. Powrót z listy prowadzi do
+worktree **Switch branch** otwiera osobny selektor. Po wyborze worktree przycisk
+pozostaje w stopce, niezależnie od długości listy. Powrót z listy prowadzi do
 **Workspace and branch**. Wybór gałęzi zamyka listę przed zmianą checkoutu.
 Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywrócenie
 na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
@@ -3027,6 +3046,8 @@ razie może wyświetlić arkusz lub kartę na szerokim ekranie. Popover rozwija 
 z przycisku i wraca do niego po zamknięciu. `AnchoredMorphSurface` zmienia położenie,
 rozmiar i zaokrąglenie na wątku UI. Przy ograniczeniu ruchu pomija zmianę kształtu.
 Panel dopasowuje się do treści i dostępnego miejsca. Ma do 560 dp wysokości.
+W trybie listy wirtualizowanej zajmuje dostępną wysokość do tego limitu,
+a lista sama obsługuje przewijanie bez otaczającego `ScrollView`.
 Długa lista i rozbudowana stopka przewijają się niezależnie.
 
 Każde otwarte menu ma własny host dla kolejnego wyboru. Dotknięcie poza listą,
@@ -3870,6 +3891,8 @@ Podczas operacji przy blokadzie wątek pokazuje **Working while locked**.
 Status znika 1,2 s po ostatnim wywołaniu lub od razu po zakończeniu tury
 albo utracie połączenia. Nie trafia do historii.
 
+<a id="pamięć-i-nawyki"></a>
+
 Settings → Memory pojawia się, gdy gateway obsługuje listę, zapis i usuwanie notatek.
 Lista ma podział na strony i filtr zakresu. Gdy gateway zwraca opcje filtrów, można
 również wyszukać tekst notatki albo wybrać konkretny projekt i workera.
@@ -3877,11 +3900,49 @@ Arkusz pokazuje całą notatkę i pozwala zmienić tytuł, treść, aliasy i prz
 Usunięcie wymaga potwierdzenia. Zapis i usunięcie sprawdzają rewizję. Po konflikcie
 użytkownik może wczytać aktualną wersję do porównania, zachowując zmienione pola szkicu.
 
-Habits używa osobnych arkuszy konfiguracji refleksji i przeglądu sugestii.
-Właściciel wybiera projekty, harmonogram, model z profilu dostawcy oraz poziom
-rozumowania. Z sugestii może otworzyć wątki źródłowe. Zatwierdzenie odświeża listę notatek.
-Powiadomienie `Review habits` otwiera Memory, a licznik informuje o sugestiach
-czekających na decyzję również po ponownym połączeniu.
+W **Habits → Configure habits** właściciel włącza niezależnie dwie funkcje.
+**Learn from repeated requests** proponuje nawyki na podstawie wiadomości
+z wybranych projektów. Z sugestii można otworzyć wątki źródłowe.
+**Review all memory notes** obejmuje notatki właściciela ze wszystkich projektów,
+workerów, botów i rozmów na tym gatewayu. Nie wymaga wyboru projektów.
+Aplikacja pokazuje tę opcję, gdy `GetMemoryHabits` zwraca `note_review`.
+Obie funkcje korzystają z tego samego harmonogramu, modelu z profilu dostawcy
+i poziomu rozumowania. Włączenie którejkolwiek wymaga wyboru modelu.
+
+Pierwszy przegląd notatek zwykle zaczyna się w ciągu 30 sekund od włączenia.
+Gateway wysyła treść notatek do wybranego modelu partiami, więc jeden przegląd
+może wymagać wielu wywołań. Model porównuje wpisy w obrębie tego samego
+zakresu. Szuka m.in. sprzeczności, powtórzeń i nieaktualnych informacji.
+Nie weryfikuje faktów w źródłach zewnętrznych. Aplikacja pokazuje daty,
+stan przeglądu oraz liczbę notatek ogółem, przejrzanych przez model,
+pominiętych i takich, których analiza się nie udała. Gateway może pominąć notatki
+z poufną treścią, zmienione w trakcie przeglądu lub pochodzące z wyłączonych modułów.
+Nieprawidłowa odpowiedź modelu również wlicza się do nieudanych prób.
+
+Po zaznaczeniu **Review all memory notes** można osobno włączyć
+**Use related thread history**. Opcja jest domyślnie wyłączona. Pojawia się,
+gdy ustawienia z gatewaya zawierają pole `review_thread_history`. Przy przeglądzie
+notatek projektu i workera model może wtedy otrzymać fragmenty wiadomości
+właściciela oraz końcowych odpowiedzi agentów i subagentów z powiązanych
+wątków, również z archiwum. Wybór projektów do nauki nawyków nie ogranicza
+tego przeglądu. Wyłączenie historii usuwa oczekujące sugestie oparte na
+wiadomościach. Wyłączenie przeglądu notatek wyłącza też korzystanie z historii.
+
+**Note suggestions** pokazuje do 50 propozycji naraz. Arkusz zawiera
+uzasadnienie, treść, zakres i daty notatki oraz ewentualną notatkę źródłową.
+Jeśli sugestia odwołuje się do wiadomości, arkusz pokazuje cytat, autora,
+datę, tytuł wątku i informację o archiwizacji. Przy włączonym module **Threads**
+akcja **Open message** otwiera dokładnie tę wiadomość. W wąskim
+układzie powrót przywraca szkic. W szerokim
+układzie aplikacja pyta o odrzucenie niezapisanych zmian przed przejściem
+z ustawień do wątku.
+Właściciel może poprawić proponowaną treść (1–4000 znaków) przed zatwierdzeniem
+aktualizacji, skrótu lub doprecyzowania albo odrzucić propozycję.
+Usunięcie wymaga dodatkowego potwierdzenia. Żadna sugestia nie zmienia notatki
+bez zgody właściciela. Zatwierdzenie odświeża listę notatek. W razie konfliktu
+rewizji aplikacja blokuje decyzję i odświeża notatki oraz sugestie.
+Akcja `Review suggestions` w powiadomieniu otwiera **Memory → Habits**. Licznik obejmuje
+oba rodzaje sugestii dostępnych do przeglądu, także po ponownym połączeniu.
 [Refleksja](agent-memory.md#refleksja)
 
 Settings → Import pokazuje przebiegi importu CLI: postęp, datę, liczniki, bieżący wątek i akcje

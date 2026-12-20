@@ -69,6 +69,7 @@ service GatewayService {
   rpc GetMemoryHabits(google.protobuf.Empty) returns (MemoryHabitsSnapshot);
   rpc UpdateMemoryReflection(UpdateMemoryReflectionRequest) returns (MemoryReflectionSettings);
   rpc ResolveMemoryHabit(ResolveMemoryHabitRequest) returns (google.protobuf.Empty);
+  rpc ResolveMemoryNoteSuggestion(ResolveMemoryNoteSuggestionRequest) returns (google.protobuf.Empty);
   rpc ListMessengerAccounts(ListMessengerAccountsRequest) returns (ListMessengerAccountsResponse);
   rpc SaveMessengerAccount(SaveMessengerAccountRequest) returns (SaveMessengerAccountResponse);
   rpc DeleteMessengerAccount(DeleteMessengerAccountRequest) returns (DeleteMessengerAccountResponse);

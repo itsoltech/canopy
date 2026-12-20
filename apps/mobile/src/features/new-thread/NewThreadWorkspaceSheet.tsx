@@ -6,20 +6,17 @@ import { ProjectPicker } from "./NewThreadPickers";
 import type { useNewThread } from "./useNewThread";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { GitRefs } from "@canopy/contracts";
-import { headLabel, shortWorktreePath } from "@canopy/domain/git-heads";
 import { Notice } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
-import { PickerRow } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
-import { SearchField } from "../../ui/SearchField";
+import { Skeleton } from "../../ui/Skeleton";
 import { Segmented } from "../../ui/Segmented";
 import { styles, useColors, useTypography } from "../../ui/theme";
 import { ThreadPanelSection } from "../threads/ThreadPanelSection";
 import { FailureDetails } from "./FailureDetails";
 import { CheckoutBranchSection } from "./WorkspaceBranchPill";
-import { baseBranchSections } from "./WorkspacePickers";
-import type { WorkspaceChoice, WorkspaceDraft } from "./useWorkspaceDraft";
+import { GitPickerList } from "./WorkspacePickers";
+import type { WorkspaceDraft } from "./useWorkspaceDraft";
 
 type ModeTab = "checkout" | "new" | "existing";
 
@@ -42,21 +39,35 @@ export function NewThreadWorkspaceSheet({
 
   return (
     <>
-      <PickerPopover title="Workspace and branch" anchor={anchor} visible={visible} onClose={onClose}>
-        <WorkspaceTargetRows
-          state={state}
-          onPools={() => {
-            setPoolProject(state.project?.id);
-            onClose();
-          }}
-        />
-        {feedback && (
-          <View>
-            <Notice error={feedback.error}>{feedback.message}</Notice>
-            {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
-          </View>
-        )}
-        <WorkspaceGitBody key={draft.workspaceKey} draft={draft} onClose={onClose} />
+      <PickerPopover
+        list
+        title="Workspace and branch"
+        anchor={anchor}
+        visible={visible}
+        onClose={onClose}
+        footer={
+          draft.available && draft.choice.kind === "existing" ? (
+            <View style={{ paddingHorizontal: 16 }}>
+              <CheckoutBranchSection key={draft.choice.worktree.id} draft={draft} onSwitch={onClose} />
+            </View>
+          ) : undefined
+        }
+      >
+        <WorkspaceGitBody draft={draft} onClose={onClose}>
+          <WorkspaceTargetRows
+            state={state}
+            onPools={() => {
+              setPoolProject(state.project?.id);
+              onClose();
+            }}
+          />
+          {feedback && (
+            <View>
+              <Notice error={feedback.error}>{feedback.message}</Notice>
+              {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
+            </View>
+          )}
+        </WorkspaceGitBody>
       </PickerPopover>
       {state.project && isPoolProject(state.project) && (
         <WorkerPoolSheet
@@ -75,71 +86,108 @@ export function NewThreadWorkspaceSheet({
   );
 }
 
-function WorkspaceGitBody({ draft, onClose }: { draft: WorkspaceDraft; onClose: () => void }) {
-  const c = useColors();
-  const type = useTypography();
-  const [query, setQuery] = useState("");
-  const [browseWorktrees, setBrowseWorktrees] = useState(false);
+function WorkspaceGitBody({
+  draft,
+  onClose,
+  children,
+}: {
+  draft: WorkspaceDraft;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const [browsing, setBrowsing] = useState<string>();
   const readonly = draft.branchSwitch.busy || !draft.canPick;
   const hasWorktrees = draft.worktrees.length > 0;
-  const activeTab = browseWorktrees && hasWorktrees ? "existing" : draft.choice.kind;
-  const checkout = <CheckoutBranchSection draft={draft} onSwitch={onClose} />;
+  const activeTab = browsing === draft.workspaceKey && hasWorktrees ? "existing" : draft.choice.kind;
+
+  if (browsing !== undefined && browsing !== draft.workspaceKey) setBrowsing(undefined);
 
   function selectTab(next: ModeTab) {
     if (readonly || next === activeTab) return;
-    setQuery("");
-    setBrowseWorktrees(next === "existing");
+    setBrowsing(next === "existing" ? draft.workspaceKey : undefined);
 
     if (next !== "existing") draft.choose({ kind: next });
   }
 
-  if (draft.available)
+  return (
+    <GitPickerList
+      workspaceKey={draft.workspaceKey}
+      disabled={readonly}
+      header={
+        <>
+          {children}
+          {draft.available ? (
+            <View style={{ padding: 8, gap: 8 }}>
+              <Segmented<ModeTab>
+                compact
+                wrap
+                value={activeTab}
+                onChange={selectTab}
+                options={[
+                  { value: "checkout", label: "Current checkout", disabled: readonly },
+                  { value: "new", label: "New worktree", disabled: readonly },
+                  ...(hasWorktrees || activeTab === "existing"
+                    ? [{ value: "existing" as const, label: "Worktrees", disabled: readonly }]
+                    : []),
+                ]}
+              />
+              {activeTab === "checkout" && (
+                <CheckoutBranchSection key={draft.workspaceKey} draft={draft} onSwitch={onClose} />
+              )}
+            </View>
+          ) : (
+            <WorkspaceBranchStatus draft={draft} />
+          )}
+        </>
+      }
+      choices={
+        !draft.available
+          ? undefined
+          : activeTab === "new" && draft.gitRefs
+            ? {
+                kind: "base",
+                refs: draft.gitRefs,
+                value: draft.baseRef,
+                onSelect: (ref) => {
+                  draft.chooseBase(ref);
+                  onClose();
+                },
+              }
+            : activeTab === "existing"
+              ? {
+                  kind: "worktrees",
+                  trees: draft.worktrees,
+                  value: draft.choice.kind === "existing" ? draft.choice.worktree.id : "",
+                  onSelect: (tree) => draft.choose({ kind: "existing", worktree: tree }),
+                }
+              : undefined
+      }
+    />
+  );
+}
+
+function WorkspaceBranchStatus({ draft }: { draft: WorkspaceDraft }) {
+  const c = useColors();
+  const type = useTypography();
+
+  if (draft.loading)
     return (
-      <View style={{ paddingHorizontal: 8, paddingTop: 8, gap: 8 }}>
-        <Segmented<ModeTab>
-          compact
-          wrap
-          value={activeTab}
-          onChange={selectTab}
-          options={[
-            { value: "checkout", label: "Current checkout", disabled: readonly },
-            { value: "new", label: "New worktree", disabled: readonly },
-            ...(hasWorktrees || activeTab === "existing"
-              ? [{ value: "existing" as const, label: "Worktrees", disabled: readonly }]
-              : []),
-          ]}
-        />
-        {activeTab === "new" ? (
-          <BaseBranchSection
-            refs={draft.gitRefs}
-            value={draft.baseRef}
-            query={query}
-            onQueryChange={setQuery}
-            disabled={readonly}
-            onSelect={(ref) => {
-              draft.chooseBase(ref);
-              onClose();
-            }}
-          />
-        ) : activeTab === "existing" ? (
-          <ExistingWorktreesSection
-            draft={draft}
-            query={query}
-            onQueryChange={setQuery}
-            disabled={readonly}
-            onSelect={(choice) => {
-              draft.choose(choice);
-              setQuery("");
-            }}
-            checkout={draft.choice.kind === "existing" ? checkout : undefined}
-          />
-        ) : (
-          checkout
-        )}
+      <View
+        accessible
+        accessibilityLabel="Loading branches…"
+        accessibilityState={{ busy: true }}
+        style={{ padding: 8, gap: 8 }}
+      >
+        <Skeleton style={{ height: 34 }} />
+        <Skeleton style={{ height: 40 }} />
+        <Skeleton style={{ height: 14, width: "38%", marginVertical: 8 }} />
+        {[70, 55, 80, 65, 50, 75].map((width) => (
+          <View key={width} style={{ height: 36, justifyContent: "center", paddingHorizontal: 8 }}>
+            <Skeleton style={{ height: 16, width: `${width}%` }} />
+          </View>
+        ))}
       </View>
     );
-
-  if (draft.loading) return <Notice>Loading branches…</Notice>;
 
   if (!draft.branch) return null;
 
@@ -241,134 +289,5 @@ function WorkspaceTargetRows({ state, onPools }: { state: State; onPools: () => 
         />
       </PickerAnchorContext>
     </ThreadPanelSection>
-  );
-}
-
-function BaseBranchSection({
-  refs,
-  value,
-  query,
-  onQueryChange,
-  onSelect,
-  disabled,
-}: {
-  refs: GitRefs | undefined;
-  value: string;
-  query: string;
-  onQueryChange: (next: string) => void;
-  onSelect: (branch: string) => void;
-  disabled: boolean;
-}) {
-  const c = useColors();
-  const needle = query.trim().toLowerCase();
-
-  const groups = baseBranchSections(refs).flatMap(({ title, options }) => {
-    const matches = needle ? options.filter((option) => option.label.toLowerCase().includes(needle)) : options;
-
-    return matches.length ? [{ title, options: matches }] : [];
-  });
-
-  return (
-    <View style={{ gap: 4 }}>
-      {(refs?.refs.length ?? 0) > 6 && (
-        <SearchField label="Search branches" placeholder="Search branches" value={query} onChange={onQueryChange} />
-      )}
-      {groups.map(({ title, options }) => (
-        <View key={title} accessibilityRole="list">
-          <Text accessibilityRole="header" style={[styles.overlayHeading, { color: c.muted, padding: 6 }]}>
-            {title}
-          </Text>
-          {options.map((option) => (
-            <PickerRow
-              key={option.value}
-              option={{ ...option, disabled }}
-              selected={value === option.value}
-              checkable="radio"
-              onPress={() => onSelect(option.value)}
-            />
-          ))}
-        </View>
-      ))}
-      {!groups.length && (
-        <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>
-          {needle ? `Nothing matches “${query.trim()}”.` : "No branches found."}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-function ExistingWorktreesSection({
-  draft,
-  query,
-  onQueryChange,
-  onSelect,
-  disabled,
-  checkout,
-}: {
-  draft: WorkspaceDraft;
-  query: string;
-  onQueryChange: (next: string) => void;
-  onSelect: (choice: WorkspaceChoice) => void;
-  disabled: boolean;
-  checkout: ReactNode;
-}) {
-  const c = useColors();
-  const needle = query.trim().toLowerCase();
-  const selectedId = draft.choice.kind === "existing" ? draft.choice.worktree.id : "";
-
-  const groups = [false, true].flatMap((external) => {
-    const items = draft.worktrees.filter(
-      (tree) =>
-        tree.external === external && (!needle || `${headLabel(tree)} ${tree.path}`.toLowerCase().includes(needle)),
-    );
-
-    return items.length > 0 ? [{ title: external ? "Created outside Canopy" : "Managed by Canopy", items }] : [];
-  });
-
-  return (
-    <View style={{ gap: 6 }}>
-      {draft.worktrees.length > 6 && (
-        <SearchField label="Search worktrees" placeholder="Search worktrees" value={query} onChange={onQueryChange} />
-      )}
-      {groups.map((group) => (
-        <View key={group.title} accessibilityRole="list">
-          <Text accessibilityRole="header" style={[styles.overlayHeading, { color: c.muted, padding: 6 }]}>
-            {group.title}
-          </Text>
-          {group.items.map((tree) => (
-            <PickerRow
-              key={tree.id}
-              option={{
-                value: tree.id,
-                label: headLabel(tree),
-                description: shortWorktreePath(tree.path),
-                accessibilityLabel: `${headLabel(tree)}, ${tree.path}`,
-                icon: "git-fork",
-                badge: tree.locked
-                  ? "Locked"
-                  : tree.prunable
-                    ? "Prunable"
-                    : tree.missing
-                      ? "Missing"
-                      : tree.unavailableReason
-                        ? "Unavailable"
-                        : undefined,
-                disabled: disabled || Boolean(tree.unavailableReason || tree.removedAt),
-              }}
-              selected={selectedId === tree.id}
-              checkable="radio"
-              onPress={() => onSelect({ kind: "existing", worktree: tree })}
-            />
-          ))}
-        </View>
-      ))}
-      {!groups.length && (
-        <Text style={[styles.overlayMeta, { color: c.muted, padding: 12 }]}>
-          {needle ? `Nothing matches “${query.trim()}”.` : "No existing worktrees."}
-        </Text>
-      )}
-      {checkout}
-    </View>
   );
 }

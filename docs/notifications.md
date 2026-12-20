@@ -1,5 +1,8 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-20, kod źródłowy). [Sugestie Habits](#sugestie-habits)
+obejmują też propozycje zmian w notatkach. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-06, kod źródłowy). Gdy bot uruchamia turę w wątku, jej wynik,
 błąd, zatrzymanie, pytania i prośby o zgodę są wyciszone w powiadomieniach push
 i w aplikacji. Dotyczy to również alertu o karcie zgody widocznej w czacie bota.
@@ -187,8 +190,9 @@ bo leży poza paskami tytułu i nie powinien zawieszać przeciągania całego ok
 
 ### Sugestie Habits
 
-Gdy podczas pracy w Canopy pojawi się nowa sugestia gotowa do przeglądu,
-web, desktop i mobile pokazują powiadomienie z akcją `Review habits`.
+Gdy pojawi się nowa propozycja nawyku lub zmiany w notatce,
+web, desktop i mobile pokazują powiadomienie z akcją `Review suggestions`.
+Sam postęp przeglądu nie powoduje powiadomienia.
 Akcja otwiera Settings → Memory, w web/desktop bezpośrednio zakładkę Habits. Powiadomienie respektuje `In-app notifications`
 i jest pomijane, gdy użytkownik już ogląda Memory. Przy pierwszym odczycie
 i po ponownym połączeniu aplikacja odtwarza licznik bieżących sugestii.

@@ -4,6 +4,8 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { MemoryNote } from "./memory_pb.ts";
+import { file_canopy_ui_v1_memory } from "./memory_pb.ts";
 import type { Provider } from "../../worker/v1/worker_link_pb.ts";
 import { file_canopy_worker_v1_worker_link } from "../../worker/v1/worker_link_pb.ts";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file canopy/ui/v1/memory_reflection.proto.
  */
 export const file_canopy_ui_v1_memory_reflection: GenFile = /*@__PURE__*/
-  fileDesc("CiRjYW5vcHkvdWkvdjEvbWVtb3J5X3JlZmxlY3Rpb24ucHJvdG8SDGNhbm9weS51aS52MSLaAgoYTWVtb3J5UmVmbGVjdGlvblNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSGAoQaW50ZXJ2YWxfbWludXRlcxgCIAEoDRITCgtwcm9qZWN0X2lkcxgDIAMoCRIRCgl3b3JrZXJfaWQYBCABKAkSLAoIcHJvdmlkZXIYBSABKA4yGi5jYW5vcHkud29ya2VyLnYxLlByb3ZpZGVyEhIKCnByb2ZpbGVfaWQYBiABKAkSDQoFbW9kZWwYByABKAkSDgoGZWZmb3J0GAggASgJEhAKCHJldmlzaW9uGAkgASgNEi8KC25leHRfcnVuX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtsYXN0X3J1bl9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoObGFzdF9ydW5fc3RhdGUYDCABKAkiMwoXTWVtb3J5UmVmbGVjdGlvblByb2plY3QSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCSKwAQoVTWVtb3J5UmVmbGVjdGlvbk1vZGVsEhEKCXdvcmtlcl9pZBgBIAEoCRITCgt3b3JrZXJfbmFtZRgCIAEoCRIsCghwcm92aWRlchgDIAEoDjIaLmNhbm9weS53b3JrZXIudjEuUHJvdmlkZXISEgoKcHJvZmlsZV9pZBgEIAEoCRINCgVtb2RlbBgFIAEoCRINCgVsYWJlbBgGIAEoCRIPCgdlZmZvcnRzGAcgAygJIksKE01lbW9yeUhhYml0RXZpZGVuY2USEQoJdGhyZWFkX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhIKCm1lc3NhZ2VfaWQYAyABKAki5AEKFU1lbW9yeUhhYml0U3VnZ2VzdGlvbhIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoDRISCgpwcm9qZWN0X2lkGAMgASgJEhQKDHByb2plY3RfbmFtZRgEIAEoCRIMCgRydWxlGAUgASgJEhYKDmV2aWRlbmNlX2NvdW50GAYgASgNEjMKCGV2aWRlbmNlGAcgAygLMiEuY2Fub3B5LnVpLnYxLk1lbW9yeUhhYml0RXZpZGVuY2USEQoJc3VzcGVuZGVkGAggASgIEhUKDW5vdGVfcmV2aXNpb24YCSABKA0ijAEKFU1lbW9yeVJlZmxlY3Rpb25Vc2FnZRIQCghhdHRlbXB0cxgBIAEoDRIUCgxpbnB1dF90b2tlbnMYAiABKAQSFQoNb3V0cHV0X3Rva2VucxgDIAEoBBIeChFyZXBvcnRlZF9jb3N0X3VzZBgEIAEoAUgAiAEBQhQKEl9yZXBvcnRlZF9jb3N0X3VzZCLQAgoUTWVtb3J5SGFiaXRzU25hcHNob3QSOAoIc2V0dGluZ3MYASABKAsyJi5jYW5vcHkudWkudjEuTWVtb3J5UmVmbGVjdGlvblNldHRpbmdzEjcKCHByb2plY3RzGAIgAygLMiUuY2Fub3B5LnVpLnYxLk1lbW9yeVJlZmxlY3Rpb25Qcm9qZWN0EjMKBm1vZGVscxgDIAMoCzIjLmNhbm9weS51aS52MS5NZW1vcnlSZWZsZWN0aW9uTW9kZWwSOAoLc3VnZ2VzdGlvbnMYBCADKAsyIy5jYW5vcHkudWkudjEuTWVtb3J5SGFiaXRTdWdnZXN0aW9uEjIKBXVzYWdlGAUgASgLMiMuY2Fub3B5LnVpLnYxLk1lbW9yeVJlZmxlY3Rpb25Vc2FnZRIiChphdXRvbWF0aWNfd29ya2VyX3NlbGVjdGlvbhgGIAEoCCJZCh1VcGRhdGVNZW1vcnlSZWZsZWN0aW9uUmVxdWVzdBI4CghzZXR0aW5ncxgBIAEoCzImLmNhbm9weS51aS52MS5NZW1vcnlSZWZsZWN0aW9uU2V0dGluZ3MihwEKGVJlc29sdmVNZW1vcnlIYWJpdFJlcXVlc3QSEAoIaGFiaXRfaWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKA0SDwoHYXBwcm92ZRgDIAEoCBIMCgRydWxlGAQgASgJEh4KFmV4cGVjdGVkX25vdGVfcmV2aXNpb24YBSABKA1iBnByb3RvMw", [file_canopy_worker_v1_worker_link, file_google_protobuf_timestamp]);
+  fileDesc("CiRjYW5vcHkvdWkvdjEvbWVtb3J5X3JlZmxlY3Rpb24ucHJvdG8SDGNhbm9weS51aS52MSLEAwoYTWVtb3J5UmVmbGVjdGlvblNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSGAoQaW50ZXJ2YWxfbWludXRlcxgCIAEoDRITCgtwcm9qZWN0X2lkcxgDIAMoCRIRCgl3b3JrZXJfaWQYBCABKAkSLAoIcHJvdmlkZXIYBSABKA4yGi5jYW5vcHkud29ya2VyLnYxLlByb3ZpZGVyEhIKCnByb2ZpbGVfaWQYBiABKAkSDQoFbW9kZWwYByABKAkSDgoGZWZmb3J0GAggASgJEhAKCHJldmlzaW9uGAkgASgNEi8KC25leHRfcnVuX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtsYXN0X3J1bl9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoObGFzdF9ydW5fc3RhdGUYDCABKAkSGQoMcmV2aWV3X25vdGVzGA0gASgISACIAQESIgoVcmV2aWV3X3RocmVhZF9oaXN0b3J5GA4gASgISAGIAQFCDwoNX3Jldmlld19ub3Rlc0IYChZfcmV2aWV3X3RocmVhZF9oaXN0b3J5IjMKF01lbW9yeVJlZmxlY3Rpb25Qcm9qZWN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkisAEKFU1lbW9yeVJlZmxlY3Rpb25Nb2RlbBIRCgl3b3JrZXJfaWQYASABKAkSEwoLd29ya2VyX25hbWUYAiABKAkSLAoIcHJvdmlkZXIYAyABKA4yGi5jYW5vcHkud29ya2VyLnYxLlByb3ZpZGVyEhIKCnByb2ZpbGVfaWQYBCABKAkSDQoFbW9kZWwYBSABKAkSDQoFbGFiZWwYBiABKAkSDwoHZWZmb3J0cxgHIAMoCSJLChNNZW1vcnlIYWJpdEV2aWRlbmNlEhEKCXRocmVhZF9pZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgptZXNzYWdlX2lkGAMgASgJIuQBChVNZW1vcnlIYWJpdFN1Z2dlc3Rpb24SCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKA0SEgoKcHJvamVjdF9pZBgDIAEoCRIUCgxwcm9qZWN0X25hbWUYBCABKAkSDAoEcnVsZRgFIAEoCRIWCg5ldmlkZW5jZV9jb3VudBgGIAEoDRIzCghldmlkZW5jZRgHIAMoCzIhLmNhbm9weS51aS52MS5NZW1vcnlIYWJpdEV2aWRlbmNlEhEKCXN1c3BlbmRlZBgIIAEoCBIVCg1ub3RlX3JldmlzaW9uGAkgASgNIowBChVNZW1vcnlSZWZsZWN0aW9uVXNhZ2USEAoIYXR0ZW1wdHMYASABKA0SFAoMaW5wdXRfdG9rZW5zGAIgASgEEhUKDW91dHB1dF90b2tlbnMYAyABKAQSHgoRcmVwb3J0ZWRfY29zdF91c2QYBCABKAFIAIgBAUIUChJfcmVwb3J0ZWRfY29zdF91c2QiwwMKFE1lbW9yeUhhYml0c1NuYXBzaG90EjgKCHNldHRpbmdzGAEgASgLMiYuY2Fub3B5LnVpLnYxLk1lbW9yeVJlZmxlY3Rpb25TZXR0aW5ncxI3Cghwcm9qZWN0cxgCIAMoCzIlLmNhbm9weS51aS52MS5NZW1vcnlSZWZsZWN0aW9uUHJvamVjdBIzCgZtb2RlbHMYAyADKAsyIy5jYW5vcHkudWkudjEuTWVtb3J5UmVmbGVjdGlvbk1vZGVsEjgKC3N1Z2dlc3Rpb25zGAQgAygLMiMuY2Fub3B5LnVpLnYxLk1lbW9yeUhhYml0U3VnZ2VzdGlvbhIyCgV1c2FnZRgFIAEoCzIjLmNhbm9weS51aS52MS5NZW1vcnlSZWZsZWN0aW9uVXNhZ2USIgoaYXV0b21hdGljX3dvcmtlcl9zZWxlY3Rpb24YBiABKAgSMwoLbm90ZV9yZXZpZXcYByABKAsyHi5jYW5vcHkudWkudjEuTWVtb3J5Tm90ZVJldmlldxI8ChBub3RlX3N1Z2dlc3Rpb25zGAggAygLMiIuY2Fub3B5LnVpLnYxLk1lbW9yeU5vdGVTdWdnZXN0aW9uIsQBChBNZW1vcnlOb3RlUmV2aWV3Eg0KBXN0YXRlGAEgASgJEg0KBXRvdGFsGAIgASgNEg8KB2NoZWNrZWQYAyABKA0SDwoHc2tpcHBlZBgEIAEoDRIOCgZmYWlsZWQYBSABKA0SLwoLbGFzdF9ydW5fYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC25leHRfcnVuX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLqAQoUTWVtb3J5Tm90ZVN1Z2dlc3Rpb24SCgoCaWQYASABKAkSJgoEbm90ZRgCIAEoCzIYLmNhbm9weS51aS52MS5NZW1vcnlOb3RlEg4KBmFjdGlvbhgDIAEoCRIOCgZyZWFzb24YBCABKAkSFQoNcHJvcG9zZWRfYm9keRgFIAEoCRIqCghldmlkZW5jZRgGIAEoCzIYLmNhbm9weS51aS52MS5NZW1vcnlOb3RlEjsKD3RocmVhZF9ldmlkZW5jZRgHIAEoCzIiLmNhbm9weS51aS52MS5NZW1vcnlUaHJlYWRFdmlkZW5jZSK+AQoUTWVtb3J5VGhyZWFkRXZpZGVuY2USEQoJdGhyZWFkX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSDwoHaXRlbV9pZBgDIAEoCRINCgV0aXRsZRgEIAEoCRIOCgZhdXRob3IYBSABKAkSDwoHZXhjZXJwdBgGIAEoCRIvCgtvY2N1cnJlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEAoIYXJjaGl2ZWQYCCABKAgikgEKIlJlc29sdmVNZW1vcnlOb3RlU3VnZ2VzdGlvblJlcXVlc3QSFQoNc3VnZ2VzdGlvbl9pZBgBIAEoCRIeChZleHBlY3RlZF9ub3RlX3JldmlzaW9uGAIgASgNEg8KB2FwcHJvdmUYAyABKAgSDAoEYm9keRgEIAEoCRIWCg5jb25maXJtX2RlbGV0ZRgFIAEoCCJZCh1VcGRhdGVNZW1vcnlSZWZsZWN0aW9uUmVxdWVzdBI4CghzZXR0aW5ncxgBIAEoCzImLmNhbm9weS51aS52MS5NZW1vcnlSZWZsZWN0aW9uU2V0dGluZ3MihwEKGVJlc29sdmVNZW1vcnlIYWJpdFJlcXVlc3QSEAoIaGFiaXRfaWQYASABKAkSGQoRZXhwZWN0ZWRfcmV2aXNpb24YAiABKA0SDwoHYXBwcm92ZRgDIAEoCBIMCgRydWxlGAQgASgJEh4KFmV4cGVjdGVkX25vdGVfcmV2aXNpb24YBSABKA1iBnByb3RvMw", [file_canopy_ui_v1_memory, file_canopy_worker_v1_worker_link, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message canopy.ui.v1.MemoryReflectionSettings
@@ -81,6 +83,20 @@ export type MemoryReflectionSettings = Message<"canopy.ui.v1.MemoryReflectionSet
    * @generated from field: string last_run_state = 12;
    */
   lastRunState: string;
+
+  /**
+   * Independent of learning habits from project messages. Absent on older clients.
+   *
+   * @generated from field: optional bool review_notes = 13;
+   */
+  reviewNotes?: boolean | undefined;
+
+  /**
+   * Separate consent to include messages from the note's original thread and related threads.
+   *
+   * @generated from field: optional bool review_thread_history = 14;
+   */
+  reviewThreadHistory?: boolean | undefined;
 };
 
 /**
@@ -310,6 +326,18 @@ export type MemoryHabitsSnapshot = Message<"canopy.ui.v1.MemoryHabitsSnapshot"> 
    * @generated from field: bool automatic_worker_selection = 6;
    */
   automaticWorkerSelection: boolean;
+
+  /**
+   * Presence signals support for scheduled reviews of all memory notes.
+   *
+   * @generated from field: canopy.ui.v1.MemoryNoteReview note_review = 7;
+   */
+  noteReview?: MemoryNoteReview | undefined;
+
+  /**
+   * @generated from field: repeated canopy.ui.v1.MemoryNoteSuggestion note_suggestions = 8;
+   */
+  noteSuggestions: MemoryNoteSuggestion[];
 };
 
 /**
@@ -318,6 +346,195 @@ export type MemoryHabitsSnapshot = Message<"canopy.ui.v1.MemoryHabitsSnapshot"> 
  */
 export const MemoryHabitsSnapshotSchema: GenMessage<MemoryHabitsSnapshot> = /*@__PURE__*/
   messageDesc(file_canopy_ui_v1_memory_reflection, 6);
+
+/**
+ * @generated from message canopy.ui.v1.MemoryNoteReview
+ */
+export type MemoryNoteReview = Message<"canopy.ui.v1.MemoryNoteReview"> & {
+  /**
+   * running, unavailable, completed, empty
+   *
+   * @generated from field: string state = 1;
+   */
+  state: string;
+
+  /**
+   * @generated from field: uint32 total = 2;
+   */
+  total: number;
+
+  /**
+   * @generated from field: uint32 checked = 3;
+   */
+  checked: number;
+
+  /**
+   * @generated from field: uint32 skipped = 4;
+   */
+  skipped: number;
+
+  /**
+   * @generated from field: uint32 failed = 5;
+   */
+  failed: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp last_run_at = 6;
+   */
+  lastRunAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp next_run_at = 7;
+   */
+  nextRunAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message canopy.ui.v1.MemoryNoteReview.
+ * Use `create(MemoryNoteReviewSchema)` to create a new message.
+ */
+export const MemoryNoteReviewSchema: GenMessage<MemoryNoteReview> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_memory_reflection, 7);
+
+/**
+ * @generated from message canopy.ui.v1.MemoryNoteSuggestion
+ */
+export type MemoryNoteSuggestion = Message<"canopy.ui.v1.MemoryNoteSuggestion"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: canopy.ui.v1.MemoryNote note = 2;
+   */
+  note?: MemoryNote | undefined;
+
+  /**
+   * update, shorten, clarify, delete
+   *
+   * @generated from field: string action = 3;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string reason = 4;
+   */
+  reason: string;
+
+  /**
+   * @generated from field: string proposed_body = 5;
+   */
+  proposedBody: string;
+
+  /**
+   * @generated from field: canopy.ui.v1.MemoryNote evidence = 6;
+   */
+  evidence?: MemoryNote | undefined;
+
+  /**
+   * @generated from field: canopy.ui.v1.MemoryThreadEvidence thread_evidence = 7;
+   */
+  threadEvidence?: MemoryThreadEvidence | undefined;
+};
+
+/**
+ * Describes the message canopy.ui.v1.MemoryNoteSuggestion.
+ * Use `create(MemoryNoteSuggestionSchema)` to create a new message.
+ */
+export const MemoryNoteSuggestionSchema: GenMessage<MemoryNoteSuggestion> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_memory_reflection, 8);
+
+/**
+ * @generated from message canopy.ui.v1.MemoryThreadEvidence
+ */
+export type MemoryThreadEvidence = Message<"canopy.ui.v1.MemoryThreadEvidence"> & {
+  /**
+   * @generated from field: string thread_id = 1;
+   */
+  threadId: string;
+
+  /**
+   * @generated from field: string turn_id = 2;
+   */
+  turnId: string;
+
+  /**
+   * @generated from field: string item_id = 3;
+   */
+  itemId: string;
+
+  /**
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * owner, agent, subagent
+   *
+   * @generated from field: string author = 5;
+   */
+  author: string;
+
+  /**
+   * @generated from field: string excerpt = 6;
+   */
+  excerpt: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp occurred_at = 7;
+   */
+  occurredAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: bool archived = 8;
+   */
+  archived: boolean;
+};
+
+/**
+ * Describes the message canopy.ui.v1.MemoryThreadEvidence.
+ * Use `create(MemoryThreadEvidenceSchema)` to create a new message.
+ */
+export const MemoryThreadEvidenceSchema: GenMessage<MemoryThreadEvidence> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_memory_reflection, 9);
+
+/**
+ * @generated from message canopy.ui.v1.ResolveMemoryNoteSuggestionRequest
+ */
+export type ResolveMemoryNoteSuggestionRequest = Message<"canopy.ui.v1.ResolveMemoryNoteSuggestionRequest"> & {
+  /**
+   * @generated from field: string suggestion_id = 1;
+   */
+  suggestionId: string;
+
+  /**
+   * @generated from field: uint32 expected_note_revision = 2;
+   */
+  expectedNoteRevision: number;
+
+  /**
+   * @generated from field: bool approve = 3;
+   */
+  approve: boolean;
+
+  /**
+   * @generated from field: string body = 4;
+   */
+  body: string;
+
+  /**
+   * @generated from field: bool confirm_delete = 5;
+   */
+  confirmDelete: boolean;
+};
+
+/**
+ * Describes the message canopy.ui.v1.ResolveMemoryNoteSuggestionRequest.
+ * Use `create(ResolveMemoryNoteSuggestionRequestSchema)` to create a new message.
+ */
+export const ResolveMemoryNoteSuggestionRequestSchema: GenMessage<ResolveMemoryNoteSuggestionRequest> = /*@__PURE__*/
+  messageDesc(file_canopy_ui_v1_memory_reflection, 10);
 
 /**
  * @generated from message canopy.ui.v1.UpdateMemoryReflectionRequest
@@ -334,7 +551,7 @@ export type UpdateMemoryReflectionRequest = Message<"canopy.ui.v1.UpdateMemoryRe
  * Use `create(UpdateMemoryReflectionRequestSchema)` to create a new message.
  */
 export const UpdateMemoryReflectionRequestSchema: GenMessage<UpdateMemoryReflectionRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_memory_reflection, 7);
+  messageDesc(file_canopy_ui_v1_memory_reflection, 11);
 
 /**
  * @generated from message canopy.ui.v1.ResolveMemoryHabitRequest
@@ -371,5 +588,5 @@ export type ResolveMemoryHabitRequest = Message<"canopy.ui.v1.ResolveMemoryHabit
  * Use `create(ResolveMemoryHabitRequestSchema)` to create a new message.
  */
 export const ResolveMemoryHabitRequestSchema: GenMessage<ResolveMemoryHabitRequest> = /*@__PURE__*/
-  messageDesc(file_canopy_ui_v1_memory_reflection, 8);
+  messageDesc(file_canopy_ui_v1_memory_reflection, 12);
 

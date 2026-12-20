@@ -56,12 +56,16 @@ const decode = Schema.decodeUnknownOption(
 const secret =
   /-----BEGIN [^-]*KEY-----|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{16}|AIza[\w-]{30}|eyJ[\w-]+\.eyJ|ssh-(?:rsa|ed25519)\s)|\b[\w/+.-]{40,}={0,2}\b/i;
 
+export function sensitiveReflectionText(raw: string) {
+  return secret.test(raw) || redactCredentials(raw) !== raw || /[\p{Cf}\0]/u.test(raw);
+}
+
 const pasted =
   /^(?:\s{4}|\t|\s*[$#]\s|\s*(?:ERROR|WARN|DEBUG|INFO|TRACE|Traceback|Exception|at \S+\s*\(|\d{4}-\d\d-\d\d[T ]\d\d:)|\s*[{}[\]<]|\s*(?:assistant|system|user|tool|agent|log|output|stdout|stderr)\s*:)/im;
 
 /** A message can contain pasted untrusted material even in its original, unexpanded field. */
 export function reflectionText(raw: string) {
-  if (raw.length > 8192 || secret.test(raw) || redactCredentials(raw) !== raw || /\p{Cf}/u.test(raw)) return "";
+  if (raw.length > 8192 || sensitiveReflectionText(raw)) return "";
 
   const cleaned = raw
     .replace(/^`{3,}[^\n]*[\s\S]*?(?:^`{3,}[^\n]*$|(?![\s\S]))/gm, "")

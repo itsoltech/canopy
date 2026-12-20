@@ -17,7 +17,7 @@ import {
 } from "../store/owner-feeds.ts";
 import { delegatedThreadCounts, type DelegatedThreadCounts } from "./bot-delegated-threads.ts";
 import { executingBotIds, listBotSummaries } from "./bot-execution.ts";
-import { habitReviewSuggestions } from "../memory/reflection-review.ts";
+import { memoryReviewFingerprint } from "../memory/reflection-review.ts";
 
 /** Domains an overview stream of this gateway pushes completely (`OverviewUpdate.feeds`). */
 export const OWNER_FEEDS = ["bots", "connectors", "proxies", "updates"] as const;
@@ -204,12 +204,7 @@ export class OwnerFeeds {
     this.#habitReviewsDueAt = now + HABIT_REVIEW_CHECK_MS;
     const { runtime, userId } = this.core[coreState].options;
 
-    const suggestions = await runDatabase(runtime, habitReviewSuggestions(userId));
-
-    const reviews = suggestions
-      .map(({ id, revision }) => `${id}:${revision}`)
-      .sort()
-      .join(",");
+    const reviews = await runDatabase(runtime, memoryReviewFingerprint(userId));
 
     if (!this.#habitWatchers || this.#habitReviews === reviews) return;
     this.#habitReviews = reviews;

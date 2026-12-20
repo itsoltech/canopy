@@ -40,6 +40,8 @@ interface Props {
   titleField?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
+  /** A virtualized list owns scrolling below the title and fills the available panel. */
+  list?: boolean;
   footer?: ReactNode;
   width?: number;
   triggerRadius?: number;
@@ -137,6 +139,7 @@ function OpenPicker({ visible, onClose, onDismiss, remove, ...props }: Props & {
     titleField,
     action,
     children,
+    list,
     footer,
     width = 360,
     triggerRadius = 10,
@@ -164,6 +167,7 @@ function OpenPicker({ visible, onClose, onDismiss, remove, ...props }: Props & {
                 width={width}
                 triggerRadius={triggerRadius}
                 radius={18}
+                list={list}
                 dimBackdrop
                 footer={footer && <View style={{ paddingBottom: 8 }}>{footer}</View>}
               />
@@ -189,7 +193,7 @@ function OpenPicker({ visible, onClose, onDismiss, remove, ...props }: Props & {
         <IconButton ref={closeButton} icon="x-mark" size="sm" label={`Close ${title}`} onPress={close} />
       </View>
       <CompactControls value={true}>
-        <View style={{ paddingHorizontal: 8, paddingBottom: 8 }}>{children}</View>
+        <View style={{ paddingHorizontal: 8, paddingBottom: 8, flex: list ? 1 : undefined }}>{children}</View>
       </CompactControls>
     </AnchoredOverlay>
   );

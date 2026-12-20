@@ -41,6 +41,7 @@ function useMorphBounds(
   coverAnchor: boolean,
   open: boolean,
   progress: SharedValue<number>,
+  list: boolean,
 ) {
   const start = useSharedValue(empty);
   const viewport = useSharedValue({ width: 0, height: 0 });
@@ -83,11 +84,11 @@ function useMorphBounds(
   );
 
   const syncWithRetry = useCallback(
-    (retries: number) => {
+    function retry(retries: number) {
       "worklet";
 
       if (measureOnce(retries === 0) || retries <= 0) return;
-      requestAnimationFrame(() => syncWithRetry(retries - 1));
+      requestAnimationFrame(() => retry(retries - 1));
     },
     [measureOnce],
   );
@@ -121,7 +122,8 @@ function useMorphBounds(
     const available = Math.min(maxHeight, Math.max(0, bottom - top));
     // Keep model controls accessible even with a long list. On short screens they scroll independently.
     const footer = Math.min(footerHeight.get(), available * 0.55);
-    const height = Math.min(bodyHeight.get() + footer, available);
+    // A virtualized list needs a bounded viewport independent of its current render window.
+    const height = list ? available : Math.min(bodyHeight.get() + footer, available);
 
     const upperEdge = coverAnchor ? origin.y + origin.height : origin.y - gutter;
     const lowerEdge = coverAnchor ? origin.y : origin.y + origin.height + gutter;
@@ -150,6 +152,7 @@ export function AnchoredMorphSurface({
   radius = 26,
   coverAnchor = false,
   dimBackdrop = false,
+  list = false,
   footer,
   ...props
 }: SurfaceProps & {
@@ -161,11 +164,12 @@ export function AnchoredMorphSurface({
   radius?: number;
   coverAnchor?: boolean;
   dimBackdrop?: boolean;
+  list?: boolean;
   footer?: ReactNode;
 }) {
   const c = useColors();
   const { content } = props;
-  const { start, end, bodyHeight, footerHeight } = useMorphBounds(props, width, coverAnchor, open, progress);
+  const { start, end, bodyHeight, footerHeight } = useMorphBounds(props, width, coverAnchor, open, progress, list);
   const reduced = useReducedMotion();
 
   useAnimatedReaction(
@@ -236,15 +240,19 @@ export function AnchoredMorphSurface({
         ]}
       >
         <Animated.View style={[{ position: "absolute", top: 0, left: 0 }, body]}>
-          <Animated.ScrollView
-            keyboardShouldPersistTaps="always"
-            keyboardDismissMode="none"
-            bounces={false}
-            style={{ flex: 1 }}
-            onContentSizeChange={(_width, height) => bodyHeight.set(height)}
-          >
-            {content.children}
-          </Animated.ScrollView>
+          {list ? (
+            content.children
+          ) : (
+            <Animated.ScrollView
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
+              bounces={false}
+              style={{ flex: 1 }}
+              onContentSizeChange={(_width, height) => bodyHeight.set(height)}
+            >
+              {content.children}
+            </Animated.ScrollView>
+          )}
           {footer ? (
             <Animated.ScrollView
               keyboardShouldPersistTaps="always"
