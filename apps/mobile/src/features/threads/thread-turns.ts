@@ -16,14 +16,33 @@ export function turnWithdrawal(turn: ui.Turn) {
     : "";
 }
 
+const ordered = new WeakMap<ui.Turn[], { known: Set<string>; turns: ui.Turn[] }>();
+
 /** The timeline's turns. Queued messages wait in the tray's queue; a turn shows once the gateway starts it. */
 export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
-  const all = orderThreadTurns(snapshot?.turns.filter((t) => !turnWithdrawal(t)) ?? []);
-  const known = new Set(all.map((turn) => `${turn.fromThreadId}:${turn.id}`));
-  const turns = all.filter((turn) => !waitingTurn(turn));
+  if (!snapshot) return [];
+  let index = ordered.get(snapshot.turns);
+
+  if (!index) {
+    const all = orderThreadTurns(snapshot.turns.filter((turn) => !turnWithdrawal(turn)));
+    index = { known: new Set(all.map(timelineRowKey)), turns: all.filter((turn) => !waitingTurn(turn)) };
+    ordered.set(snapshot.turns, index);
+  }
+
+  // Streaming text keeps the same ordered turns unless a provider item needs a placeholder.
+  const { known, turns } = index;
+
+  const missing = snapshot.items.some(
+    (item) => !isStandaloneMessage(item) && !known.has(`${item.fromThreadId}:${item.turnId}`),
+  );
+
+  return missing ? withPlaceholders(snapshot, new Set(known), [...turns]) : turns;
+}
+
+function withPlaceholders(snapshot: ui.ThreadSnapshot, known: Set<string>, turns: ui.Turn[]) {
   const sequences = new Map<string, bigint>();
 
-  for (const entry of snapshot?.items ?? []) {
+  for (const entry of snapshot.items) {
     if (isStandaloneMessage(entry)) continue;
     const key = `${entry.fromThreadId}:${entry.turnId}`;
     const previous = sequences.get(key);
@@ -32,7 +51,7 @@ export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
   }
 
   // Provider-origin events can arrive before a turn update. Keep those entries visible.
-  for (const item of snapshot?.items ?? []) {
+  for (const item of snapshot.items) {
     if (isStandaloneMessage(item)) continue;
     const key = `${item.fromThreadId}:${item.turnId}`;
 
@@ -51,7 +70,7 @@ export function visibleTurns(snapshot: ui.ThreadSnapshot | undefined) {
         (turn) =>
           !turn.inherited &&
           !item.inherited &&
-          (sequences.get(`${turn.fromThreadId}:${turn.id}`) ?? snapshot?.lastSeq ?? 0n) > item.firstSeq,
+          (sequences.get(`${turn.fromThreadId}:${turn.id}`) ?? snapshot.lastSeq) > item.firstSeq,
       );
 
       turns.splice(before < 0 ? turns.length : before, 0, placeholder);

@@ -1,7 +1,6 @@
 import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { equals } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
 import { ConnectError } from "@connectrpc/connect";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { useSession } from "./session";
@@ -10,12 +9,13 @@ import { useThreadHistoryPage } from "./thread-history";
 import {
   ThreadWatchRecovery,
   threadWatchMessage,
-  threadSyncStatus,
   threadUpdateFailure,
   threadWatchFailure,
 } from "@canopy/domain/thread-watch-recovery";
 import { recordThreadWatchFailure } from "@canopy/domain/diagnostics";
 import { useThreadPersistence } from "./thread-persistence";
+import { useThreadPresentation } from "./thread-presentation";
+import { useVisibility } from "../ui/viewport";
 import { threadWatchReady } from "@canopy/domain/thread-watch-state";
 import { useThreadLiveness } from "./thread-liveness";
 import {
@@ -34,14 +34,17 @@ export function useThreadSnapshot(id: string) {
   const [lockedTurnId, setLockedTurnId] = useState("");
   const locked = useMemo(() => new LockedDesktopActivity(setLockedTurnId), [id, client]);
   useEffect(() => () => locked.clear(), [locked]);
-  const pageSize = useRef(24);
+  const pageSize = useRef(12);
   const computerAway = useMemo(() => ({ current: false }), [id, client]);
-  const [syncStatus, setSyncStatus] = useState<ui.ThreadSyncStatus>();
+  const visible = useVisibility();
+  const { syncStatus, begin, receive } = useThreadPresentation(persistence);
 
   const stream = useStream(
-    client && loaded
-      ? (signal) =>
-          client.api.watchThread(
+    client && loaded && visible
+      ? (signal) => {
+          begin();
+
+          return client.api.watchThread(
             {
               threadId: id,
               pageSize: pageSize.current,
@@ -53,20 +56,14 @@ export function useThreadSnapshot(id: string) {
               historyVersion: current.current?.historyVersion ?? "",
             },
             { signal },
-          )
+          );
+        }
       : null,
     (update: ui.ThreadUpdate) => {
       const sampled =
         update.change.case === "snapshot" || update.change.case === "batch" ? mobileSnapshotStarted(id) : 0;
 
       if (update.syncStatus) computerAway.current = update.syncStatus.reason === "computer_unreachable";
-
-      const status = update.change.case === "batch" ? threadSyncStatus(update.change.value) : update.syncStatus;
-
-      if (status)
-        setSyncStatus((previous) =>
-          previous && equals(ui.ThreadSyncStatusSchema, previous, status) ? previous : status,
-        );
 
       const previous = current.current;
 
@@ -81,17 +78,15 @@ export function useThreadSnapshot(id: string) {
       }
 
       locked.apply(current.current, update, previous);
-      setSnapshot(current.current);
       mobileSnapshotFinished(sampled);
 
       const caughtUp = threadWatchReady(update);
+      receive(update, previous, caughtUp);
 
       if (caughtUp) {
         computerAway.current = false;
         mobileCurrentVisible(id);
         repair.advanced(current.current.syncCursor?.appliedSeq ?? 0n);
-
-        if (!update.syncStatus?.reason && update.change.case !== "batch") setSyncStatus(undefined);
       }
 
       return caughtUp;
@@ -153,7 +148,7 @@ export function useThreadSnapshot(id: string) {
       loadFromScratch() {
         reset();
         repair.reset();
-        pageSize.current = 24;
+        pageSize.current = 12;
         stream.retry();
       },
     },

@@ -295,17 +295,20 @@ test.skipIf(!dockerAvailable)(
       expect(retention.count).toBeLessThanOrEqual(256);
       expect(retention.bytes).toBeLessThanOrEqual(256 * 1024);
 
-      for await (const update of a.api.watchThread(
-        { threadId: id, sequence: true, background: true, syncCursor: cached?.syncCursor },
-        { timeoutMs: 5000 },
-      )) {
-        expect(update.change.case).toBe("snapshot");
+      const tail: ui.ThreadUpdate[] = [];
 
-        if (update.change.case === "snapshot") {
-          expect(update.change.value.items.length).toBeLessThanOrEqual(128);
-          expect(update.change.value.historyItemsHasMore).toBe(true);
-        }
-      }
+      for await (const update of a.api.watchThread(
+        { threadId: id, sequence: true, background: true, pageSize: 8, syncCursor: cached?.syncCursor },
+        { timeoutMs: 5000 },
+      ))
+        tail.push(update);
+
+      expect(tail).toHaveLength(1);
+      expect(tail[0]?.change.case).toBe("snapshot");
+      const phone = applyThreadUpdate(undefined, tail[0]!);
+      expect(phone.items).toHaveLength(48);
+      expect(phone.items.at(-1)?.item?.itemId).toBe(qualifyId("mirror-warm-400", node));
+      expect(phone.historyItemsHasMore).toBe(true);
     } finally {
       abort.abort();
       await local.close();
