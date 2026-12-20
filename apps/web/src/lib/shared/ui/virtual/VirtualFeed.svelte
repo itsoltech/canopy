@@ -168,7 +168,11 @@
     void ready;
     void feed.viewport;
 
-    untrack(feed.settle);
+    // As work expands, the virtual window can drop rows above the header. Their height
+    // is already in padTop, but VirtualRow's deferred exits still occupy it until the
+    // next microtask. Measure once they're gone, before paint.
+    if (feed.anchor?.manualOpen) queueMicrotask(feed.settle);
+    else untrack(feed.settle);
 
     if (!loading && ready && opening.positioned) untrack(() => onready?.());
   });

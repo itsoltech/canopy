@@ -1,5 +1,10 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie nagłówek pracy lub grupy
+narzędzi pozostaje w miejscu również wtedy, gdy podczas rozwijania znikają
+wiersze spoza widoku. Przy zwijaniu lista wznawia śledzenie końca dopiero wtedy,
+gdy nie musi już przesuwać nagłówka w górę. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie, Desktopie i na telefonie wiersz
 „Compacting context…” zastępuje pusty nagłówek „Working” podczas
 [kompaktowania](transcript.md#bieżące-okno-kontekstu). Nagłówek wraca po

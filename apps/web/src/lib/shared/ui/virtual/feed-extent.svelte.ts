@@ -17,7 +17,9 @@ export class FeedExtent {
     this.height = scrollHeight;
     this.overflows = scrollHeight - clientHeight > FEED_END_THRESHOLD;
 
-    return following || (!manualOpen && shrank && scrollHeight - scrollTop - clientHeight <= FEED_END_THRESHOLD);
+    // A closing fold passes through the reader's scroll threshold while still moving.
+    // Resume only when pinning would no longer pull the header up for the last few frames.
+    return following || (!manualOpen && shrank && scrollHeight - scrollTop - clientHeight < 1);
   }
 
   /** Keeps a following reader at the end. */
