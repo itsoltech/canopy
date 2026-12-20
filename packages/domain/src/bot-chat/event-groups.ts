@@ -47,7 +47,7 @@ const isEvent = (row: ChatRow): row is EventRow =>
 export class ChatEventGroups {
   private anchors = new Set<string>();
 
-  layout(rows: readonly ChatRow[]): BotTimelineRow[] {
+  layout(rows: readonly ChatRow[], standalone?: (id: string) => boolean): BotTimelineRow[] {
     const grouped: BotTimelineRow[] = [];
     const anchors = new Set<string>();
     let events: EventRow[] = [];
@@ -68,7 +68,7 @@ export class ChatEventGroups {
     };
 
     for (const row of rows) {
-      if (isEvent(row)) events.push(row);
+      if (isEvent(row) && !standalone?.(row.id)) events.push(row);
       else {
         flush();
         grouped.push(row);

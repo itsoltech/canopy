@@ -8,10 +8,10 @@ import { databaseNow } from "./storage.ts";
 import type { BotRow } from "./types.ts";
 
 /** Private owner replies and their continuations share this chat. Other bot work has its own audience. */
-function privateChatTurn(sql: SqlClient.SqlClient) {
-  return sql`t.conversation_id IS NULL AND t.slack_context_epoch IS NULL AND t.routine_id IS NULL
-    AND t.handoff_configuration IS NULL AND NOT t.reaction_input
-    AND t.reply_to_bot_id IS NULL AND t.exchange_id IS NULL AND t.remote_recipient_ref IS NULL`;
+export function privateChatTurn(sql: SqlClient.SqlClient, turn = sql`t`) {
+  return sql`${turn}.conversation_id IS NULL AND ${turn}.slack_context_epoch IS NULL AND ${turn}.routine_id IS NULL
+    AND ${turn}.handoff_configuration IS NULL AND NOT ${turn}.reaction_input
+    AND ${turn}.reply_to_bot_id IS NULL AND ${turn}.exchange_id IS NULL AND ${turn}.remote_recipient_ref IS NULL`;
 }
 
 function activeChatTurn(sql: SqlClient.SqlClient, bot: BotRow) {

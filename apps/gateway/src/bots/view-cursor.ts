@@ -6,12 +6,12 @@ export const botChatScope = (id: string, generation = "") => (generation ? `chat
 
 // Changing the history projection replaces the cached tail once, without changing its reset generation.
 export const botChatProjectionScope = (id: string, generation = "", omitRoutineActivity = false) =>
-  botChatScope(id, generation) + (omitRoutineActivity ? ":routine-history" : ":routine-activity");
+  botChatScope(id, generation) + (omitRoutineActivity ? ":routine-history-v2" : ":routine-activity-v2");
 
 const parseCursor = (cursor: string) => /^([a-f0-9-]{36}):(\d{1,19}):(.+)$/.exec(cursor.replace(/:[a-f0-9]{64}$/, ""));
 
 const historyScope = (scope: string | undefined) =>
-  scope?.replace(/:(thread-excerpts|routine-activity|routine-history)$/, "");
+  scope?.replace(/:(thread-excerpts|routine-(activity|history)(?:-v2)?)$/, "");
 
 /** An offline mirror may trail the active conversation or come from a restored database. */
 export function botMirrorCanResume(mirrored: string, requested: string, id: string) {

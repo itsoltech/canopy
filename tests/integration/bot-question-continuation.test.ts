@@ -51,6 +51,16 @@ test("a private bot question outlives its tool deadline and continues once after
     });
 
     const botId = bot!.id;
+
+    const page = async (cursor = "", beforeSeq = 0n) => {
+      for await (const chat of gw.api.watchBotConversation(
+        { botId, incremental: true, omitRoutineActivity: true, cursor, beforeSeq, pageSize: 1 },
+        { timeoutMs: 5000 },
+      ))
+        return chat;
+      throw new Error("Missing bot conversation");
+    };
+
     const original = "Prepare the release notes.";
     gw.core.bots.start();
     await gw.api.sendBotMessage({ botId, clientRequestId: crypto.randomUUID(), text: original });
@@ -88,7 +98,8 @@ test("a private bot question outlives its tool deadline and continues once after
     gw = await openScriptedSqliteTestGateway(file, key, options, gw);
     gw.core.bots.start();
     await gw.core.bots.tick();
-    expect((await read(botId)).approvals.find((a) => a.id === card!.id)).toMatchObject({ status: "pending" });
+    const pending = await page();
+    expect(pending.approvals.find((a) => a.id === card!.id)).toMatchObject({ status: "pending" });
 
     const answer = { approvalId: card!.id, approve: true, answer: "The stable release" };
     await gw.api.answerBotApproval(answer);
@@ -97,6 +108,10 @@ test("a private bot question outlives its tool deadline and continues once after
 
     expect(continued?.input).toContain("The owner answered: The stable release");
     expect(continued?.input).toContain("Original request from that turn:\n" + original);
+    const delta = await page(pending.cursor);
+    expect(delta.delta).toBe(true);
+    const event = delta.messages.find((m) => m.senderId === "system");
+    expect(event).toMatchObject({ kind: "event", recipientId: botId, answeredQuestionId: card!.id });
     gw.worker.finish(botId, continued!.turnId, "Continuing the release notes.");
     await eventually(
       () => read(botId),
@@ -105,6 +120,10 @@ test("a private bot question outlives its tool deadline and continues once after
     expect(
       await query("SELECT status FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE 'parked:%'", [botId]),
     ).toEqual([{ status: "completed" }]);
+    const latest = await page();
+    expect(latest.messages[0]).toMatchObject({ senderId: botId, answeredQuestionId: "" });
+    const history = await page(latest.cursor, latest.historyBeforeSeq);
+    expect(history.messages).toMatchObject([{ id: event!.id, answeredQuestionId: card!.id }]);
   } finally {
     await gw.close();
   }

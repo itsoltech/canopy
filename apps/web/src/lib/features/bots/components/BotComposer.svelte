@@ -44,6 +44,7 @@
     disabled = false,
     disabledReason,
     sending = false,
+    submitting = false,
     running = false,
     stopping = false,
     onstop,
@@ -62,6 +63,8 @@
     disabled?: boolean;
     disabledReason?: string | undefined;
     sending?: boolean;
+    /** This draft is on the timeline. Other requests can also make the send button busy. */
+    submitting?: boolean;
     running?: boolean;
     stopping?: boolean;
     onstop?: (() => void) | undefined;
@@ -111,6 +114,10 @@
   const quoteDrafts = useQuoteDrafts();
   const quotes = $derived(quoteDrafts.list(quoteKey));
 
+  $effect(() => {
+    if (submitting) return quoteDrafts.routeAnswer(quoteKey, null);
+  });
+
   $effect(() => registerUnsentWork(() => !!value.length || !!files?.attached.length || !!quotes.length || sending));
 
   const ready = $derived(
@@ -138,12 +145,24 @@
   }
 </script>
 
+<!-- Keep the actual draft and its attachment keys until confirmation. A failed request reveals it unchanged. -->
 <BotMessageComposer
   bind:root={box}
-  bind:value
-  bind:mentions
+  keepEditorFocus
+  bind:value={
+    () => (submitting ? "" : value),
+    (text) => {
+      if (!submitting) value = text;
+    }
+  }
+  bind:mentions={
+    () => (submitting ? [] : mentions),
+    (items) => {
+      if (!submitting) mentions = items;
+    }
+  }
   bind:editor
-  {quoteKey}
+  quoteKey={submitting ? undefined : quoteKey}
   disabled={disabled || sending}
   onpaste={(event) => intake?.paste(event)}
   acceptChip={(m) =>

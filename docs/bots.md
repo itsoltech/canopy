@@ -1,5 +1,14 @@
 # Boty
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [czat bota](#7-ui-czatu)
+pokazuje samodzielny załącznik bez pustego dymka i grupuje powtarzające się godziny.
+Odpowiedź na zaparkowane pytanie pojawia się przy wznowieniu rozmowy
+i prowadzi do pytania. Podczas czytania historii nagłówek zajmuje mniej miejsca.
+Po wysłaniu wiadomość od razu pojawia się w rozmowie, a pole pisania jest puste.
+Web, Desktop i aplikacja mobilna odświeżają [szkic](#szkice-i-załączniki-w-rozmowie)
+po wysyłce z innego urządzenia.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Gateway [sprawdza pochodzenie pytań](#bezczynna-kolejka) dopiero po wykryciu oczekującej prośby. [Komunikatory](#odbiór-i-kolejka-wiadomości) budzą kolejkę botów tylko po dodaniu tury. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Właściciel może [zezwolić na jedną czynność Agent Desktop](#zgody-pytania-i-edycja) w czacie bota. W prywatnym czacie bot dostaje wskazówki, jak zlecić pracę w otwartym oknie na wskazanym komputerze. Dostępność zależy od [wydania](release.md).
@@ -210,9 +219,6 @@ Status (2026-11-28): lista Bots rozróżnia pracę bota od pracy uruchomionych
 przez niego wątków. Zlecenia są w jego szczegółach, w sekcji [Delegated threads](#aktywność-zleconych-wątków).
 Dostępność w kanałach określa [promocja wydań](release.md).
 
-Status (2026-11-28): zapisane wiadomości botów i użytkownika mają widoczną datę
-i godzinę wysłania w web/desktop oraz na iOS i Androidzie.
-
 Status (2026-11-28): wątek założony przez bota może dołączyć wybrane pliki z workspace’u do wiadomości dla tego bota. Bot może udostępnić załącznik w bieżącej rozmowie. Szczegóły w sekcji [Połączenie z wątkami](#połączenie-z-wątkami). Dostępność w kanałach określa [promocja wydań](release.md).
 
 Status (2026-11-28): właściciel może przydzielić botowi dostęp do konkretnego repozytorium GitHub. Odczyt i opcjonalny zapis korzystają z konta GitHub w domu bota oraz z jego polityki zatwierdzeń. [Dostęp do repozytorium](github.md#dostęp-projektu-i-bota-do-repozytorium)
@@ -340,7 +346,6 @@ Na webie, desktopie i telefonie kolejne zdarzenia w historii można rozwijać i 
 Panel Bots w web/desktop oznacza pracujące boty na przypiętych kafelkach i zwykłych wierszach.
 Aktualizacja rozmowy zachowuje w panelu stan pracy i oczekującej zgody z podsumowania bota.
 Mobilna rozmowa potwierdza odczyt najnowszych wiadomości i odświeża listę botów.
-Wysyłana wiadomość ma przygaszony dymek, który zachowuje wysokość po potwierdzeniu.
 Aktualizacja (2026-11-24): w web/desktop **Connectors → Messaging** (wcześniej w Settings) zarządza kontami
 wiadomości przy włączonym module Bots. Konta Slack User są w zakładce **Tool accounts**.
 Zaimplementowano trwałe rozmowy botów przez Slack Socket Mode,
@@ -1777,11 +1782,18 @@ w pamięci kompozytora; trwałość szkiców botów jest osobnym rozszerzeniem.
 Wysyłanie zachowuje szkic do potwierdzenia gatewaya. Odrzucone żądanie i błąd
 transportu nie kasują treści ani klucza idempotencji. Przyjęta wiadomość czyści
 wyłącznie wysyłaną rewizję; nowszy szkic zapisany na drugim urządzeniu pozostaje.
-Konflikt zapisu jest jawny i nie nadpisuje drugiego urządzenia.
 Wyczyszczenie obejmuje tekst, wzmianki, cytaty i załączniki w tej samej transakcji
 co przyjęcie wiadomości. Wspólny synchronizator web/desktop/mobile odrzuca odczyt
 szkicu rozpoczęty przed potwierdzeniem wysłania, a następnie pobiera aktualny stan.
 Opóźniona odpowiedź nie może przywrócić właśnie wysłanych plików.
+
+Po powrocie do rozmowy, odzyskaniu połączenia lub pojawieniu się w historii
+nowej wiadomości właściciela klient odświeża zapisany szkic. Odczyt w tle
+nie zastępuje niezapisanych zmian ani trwającego przesyłania plików.
+Jeśli właściciel zaczął pisać w pustym polu, a po wysyłce z innego urządzenia
+na serwerze pozostał pusty szkic z nowszą rewizją, klient ponawia zapis
+automatycznie. Przy rozbieżnych treściach zachowuje lokalną wersję w edytorze
+i pozwala po jej skopiowaniu wczytać zapisaną wersję przez **Load saved draft**.
 
 Bot przyjmuje wszystkie typy obsługiwane przez wątki: obrazy, tekst, kod, PDF,
 archiwa i inne pliki binarne. Programy wykonywalne są odrzucane. Web/desktop
@@ -3331,11 +3343,34 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   koloru tekstu dymku. Komentarz jest widoczny w dymku zaraz po znaczniku,
   a pełny cytowany fragment i źródło są w podglądzie. `MessageQuotes`
   zachowuje bloki starszych klientów bez zakresów nad treścią.
-  W webie i Desktopie pod zapisaną wiadomością widać datę i godzinę wysłania.
+  W webie i Desktopie pod wiadomością widać godzinę wysłania. W serii jednego
+  nadawcy wiadomości zapisane w tej samej minucie mają jedną godzinę pod ostatnią
+  z nich. Najechanie na godzinę pokazuje pełną datę. Czytnik ekranu ma dostęp do
+  daty i godziny każdej wiadomości.
   W prywatnym czacie mobilnym godzina pojawia się po prawej podczas przesuwania rozmowy w lewo.
   Czas jest lokalny i uwzględnia ustawienie **Time format**.
-- **Separatory czasu** tylko na początku, po zmianie dnia i po godzinie ciszy
-  („Today 11:46 AM”).
+- **Separatory czasu**. W webie i Desktopie na początku i po zmianie dnia
+  widać samą datę, np. „Today”. Po co najmniej godzinie ciszy tego samego dnia
+  wiadomości dzieli większy odstęp. Przy wpisach bez własnej godziny pokazuje ją
+  separator.
+- **Czytanie historii**. W webie i Desktopie po przewinięciu prywatnej rozmowy
+  w górę awatar i nazwa zajmują jeden wiersz. Powrót do najnowszych wiadomości
+  przywraca pełny nagłówek. Nowe wiadomości pojawiają się bez przesuwania czytanego
+  fragmentu. Przy włączonym ruchu nowy dymek stopniowo się pojawia. Potwierdzenie
+  wysyłki i zakończenie transmisji odpowiedzi nie powtarzają tego efektu.
+- **Załączniki w webie i Desktopie**. Gdy wiadomość zawiera tylko plik, akcje
+  wiadomości są przy pliku. **Reply** cytuje jego nazwę i zachowuje odnośnik do
+  wiadomości. **Copy text** jest dostępne tylko przy treści tekstowej.
+  [Podgląd i pobieranie](ui-api.md#szkice-i-załączniki-botów)
+- **Odpowiedzi w webie i Desktopie**. W prywatnym czacie odpowiedź na
+  [zaparkowane pytanie](#parkowane-pytania-i-zgody) widać po prawej w miejscu
+  wpisu wznawiającego pracę bota. **Your answer** przewija rozmowę do pytania
+  i na chwilę je wyróżnia. Dymek pozostaje widoczny także między zwiniętymi
+  zdarzeniami. Potrzebne są pytanie, odpowiedź i potwierdzone przez gateway
+  [powiązanie wpisów](ui-api.md#szkice-i-załączniki-botów).
+  W pozostałych przypadkach odpowiedź zostaje przy pytaniu. Rozpoznane wznowienie
+  można rozwinąć przez **Question answered**. Zwykłe przypomnienia zachowują treść.
+  Czas utworzenia pytania nie służy jako godzina odpowiedzi.
 - **Zdarzenia w czacie**: co najmniej dwa kolejne wpisy, w tym przebieg
   rutyn i akcje zatwierdzone przez stałą regułę,
   są domyślnie zwinięte pod **Show N events**. Po rozwinięciu szczegóły i linki
@@ -3359,8 +3394,10 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   z podskokiem, sprężystym lądowaniem i zamkniętymi oczami ∩ ∩. Małe awatary,
   ograniczony ruch i wyłączone **Animated mascots** pokazują statyczny rysunek.
 - **Akcje wiadomości**: Reply i Copy pojawiają się obok dymka po
-  najechaniu lub fokusie; na dotyku długie przytrzymanie otwiera menu. Reakcje pominięto —
-  nie ma ich w API. Reply dodaje token z widocznym tekstem wiadomości w miejscu kursora,
+  najechaniu lub fokusie. Na ekranach dotykowych w webie i Desktopie ostatnia
+  wiadomość serii ma skrót do [reakcji](#reakcje-w-prywatnym-czacie).
+  Przytrzymanie dowolnej wiadomości otwiera menu dostępnych akcji, w tym **React**
+  dla zapisanych odpowiedzi bota. Reply dodaje token z widocznym tekstem wiadomości w miejscu kursora,
   bez znaczników markdown. Zaznaczenie fragmentu odpowiedzi pokazuje **Cite** (także
   Alt+Q); wspólne `CiteLayer` i `EditorCitations` pozwalają edytować fragment,
   dodać komentarz i usunąć cytat. Szkice botów mają osobne klucze `bot:<id>`.
@@ -3396,13 +3433,19 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   Przyciski załączania i wysyłania są wyśrodkowane w pionie w jednej linii, a po
   rozwinięciu pola są wyrównane do dołu.
   Markdown na żywo: pogrubienie, kursywa, kod inline i bloki kodu; wklejanie jako czysty tekst.
-  Pole „Message ‹Bot›” rośnie do `min(40dvh,16rem)`; dopiero po osiągnięciu limitu ma
+  Podpowiedź „Message” pomija nazwę bota w panelu węższym niż 480 px
+  lub gdy nazwa ma ponad 24 znaki.
+  Pole rośnie do `min(40dvh,16rem)`. Dopiero po osiągnięciu limitu ma
   stylowane przewijanie. Wiele linii lub cytaty zmieniają pigułkę w zaokrąglone pole,
   z przejściem promienia na tokenach ruchu i obsługą reduced motion. Przycisk wysyłki
   jest stale widoczny i uaktywnia się, gdy można wysłać tekst, cytat lub załącznik.
   Enter wysyła, Shift+Enter dodaje nową linię. Na klawiaturze dotykowej Enter dodaje
-  nową linię. Mikrofon pominięto (nic nie robi). Twoja wiadomość jest
-  widoczna od razu i przygaszona do potwierdzenia. Błąd wysyłki daje „Send again” z tym samym `client_request_id`.
+  nową linię. W webie i Desktopie po użyciu „Send” wiadomość od razu widać
+  w rozmowie. Pod dymkiem w miejscu godziny widnieje „Sending…”. Pole jest
+  puste i chwilowo zablokowane podczas [zapisu i wysyłania szkicu](#szkice-i-załączniki-w-rozmowie).
+  Przy błędzie treść wraca do pola. Po błędzie wysyłki „Send again” ponawia
+  wiadomość z tym samym `client_request_id`. Po zmianie szkicu niewysłaną
+  wersję widać w rozmowie jako „Not sent”.
 - **Autouzupełnianie**: tylko `@`, pozostałe boty użytkownika bez bieżącego: awatar,
   kolor, nazwa, model jako opis, filtr fuzzy. ↑↓ i Enter/Tab wybierają, Esc zamyka;
   dotknięcie wybiera bez utraty fokusu. Desktop ma popover, telefon/wskaźnik coarse panel

@@ -98,6 +98,8 @@ export interface ChatMessageView {
 export interface ChatEventView {
   id: string;
   at: Date;
+  /** Private continuation of a specific question answered by the owner. */
+  answeredQuestionId?: string | undefined;
   kind: "routine_created" | "routine_deleted" | "routines_disabled" | "relayed_message" | "joined" | "info";
   /** The line itself, e.g. "Deleted routine". */
   text: string;

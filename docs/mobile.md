@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-20, kod źródłowy). Aplikacja odświeża
+[szkic bota](bots.md#szkice-i-załączniki-w-rozmowie) po wysyłce z innego urządzenia.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W czacie bota można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja) na tej samej karcie co w webie. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
@@ -4339,8 +4343,13 @@ z natywnym zaznaczaniem tekstu kodu ani diffu; pełne przeglądarki zachowują z
 Szkic bota jest trwały w bazie gatewaya przez `GetBotDraft` / `SaveBotDraft`,
 z kontrolą rewizji. Tekst, strukturalne wzmianki, cytaty i pliki wracają po nawigacji;
 trwające uploady zachowuje stan powiązany z klientem i botem. Przyjęcie wiadomości
-czyści tylko jej rewizję, błąd zachowuje szkic. **Load saved draft** pozwala rozwiązać
-konflikt z innym urządzeniem po skopiowaniu lokalnych zmian. Kompozytor przyjmuje
+czyści tylko jej rewizję. Po błędzie szkic pozostaje w edytorze. Po powrocie
+aplikacji na pierwszy plan, wznowieniu połączenia lub pojawieniu się nowej wiadomości właściciela
+aktywny czat odświeża szkic. Jeśli w pustym polu powstała nowa wiadomość,
+a na serwerze po wysyłce pozostał pusty szkic, klient sam ponawia zapis.
+**Retry** ponawia odczyt lub zapis bez usuwania zmian. **Load saved draft**
+pojawia się przy konflikcie wersji i pozwala wczytać szkic po skopiowaniu
+lokalnych zmian. Kompozytor przyjmuje
 wszystkie typy plików obsługiwane przez wątki przez istniejące wklejanie,
 wybór zdjęć lub plików i upuszczanie.
 Korzysta ze wspólnych limitów, miniaturek i przeglądarek załączników; nie zmienia

@@ -1,12 +1,15 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, type ui } from "@canopy/contracts";
-import { inlineLegacyQuotes } from "@canopy/domain";
+import { inlineLegacyQuotes, mentionPlaceholder } from "@canopy/domain";
 import type { DraftFile } from "#lib/features/attachments/draft.svelte.ts";
 import { draftOf } from "#lib/features/quotes/quote.ts";
 import type { ComposerSnapshot } from "#lib/features/drafts/state.svelte.ts";
 
 /** Rebuild editable tokens, including attachments and citations saved before inline placement. */
-export function composerTurnContent(turn: ui.Turn, message: string): ComposerSnapshot {
+export function composerTurnContent(
+  turn: Pick<ui.Turn, "quotes" | "mentions" | "attachments">,
+  message: string,
+): ComposerSnapshot {
   const restored = inlineLegacyQuotes({ text: message, quotes: turn.quotes.map(draftOf) });
   let text = restored.text;
   const mentions = turn.mentions.map((mention) => clone(MentionSchema, mention));
@@ -38,17 +41,17 @@ export function composerTurnContent(turn: ui.Turn, message: string): ComposerSna
     if (placed.length) continue;
 
     if (text && !/\s$/.test(text)) text += " ";
-    const start = text.length;
-    text += attachment.name;
-    mentions.push(
-      create(MentionSchema, {
-        kind: MentionKind.ATTACHMENT,
-        name: file.key,
-        label: attachment.name,
-        start,
-        end: text.length,
-      }),
-    );
+
+    const mention = create(MentionSchema, {
+      kind: MentionKind.ATTACHMENT,
+      name: file.key,
+      label: attachment.name,
+      start: text.length,
+    });
+
+    text += mentionPlaceholder(mention);
+    mention.end = text.length;
+    mentions.push(mention);
     text += " ";
   }
 

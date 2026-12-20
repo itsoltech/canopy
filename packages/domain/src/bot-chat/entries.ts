@@ -100,6 +100,7 @@ export function botEntries(snapshot: bots.BotConversation): ChatEntry[] {
           text: m.senderId === "system" ? "Reminder" : displayText(m),
           ...(m.senderId === "system" && { detail: m.text }),
           actorId: m.senderId,
+          answeredQuestionId: m.answeredQuestionId || undefined,
           // A thread sends reports, requests and messages into the bot's conversation as inputs.
           threadId: m.recipientId === botId && m.senderId !== botId && isEntityId(m.senderId) ? m.senderId : undefined,
           threadReplyExcerpt: m.threadReplyExcerpt || undefined,

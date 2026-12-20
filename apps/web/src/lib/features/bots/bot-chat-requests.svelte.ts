@@ -62,8 +62,15 @@ const sameMessage = (m: bots.BotMessage, p: PendingMessage) =>
   );
 
 /** Your pending messages the conversation does not show yet, as chat entries after its own. */
-export function pendingEntries(pending: readonly PendingMessage[], yours: readonly bots.BotMessage[]): ChatEntry[] {
-  const unconfirmed = pending.filter((p) => !yours.slice(p.baseline).some((m) => sameMessage(m, p)));
+export function pendingEntries(
+  pending: readonly PendingMessage[],
+  yours: readonly bots.BotMessage[],
+  draftId: string | undefined,
+): ChatEntry[] {
+  // A failed send is already visible in the editor until the owner changes the draft.
+  const unconfirmed = pending.filter(
+    (p) => !(p.failed && p.id === draftId) && !yours.slice(p.baseline).some((m) => sameMessage(m, p)),
+  );
 
   return unconfirmed.map((p): ChatEntry => ({
     kind: "message",
@@ -148,40 +155,50 @@ export class BotChatRequests {
     });
   };
 
-  send = () => {
+  send = async () => {
     const { canAct, view, sent, draft } = this.read();
 
-    if (!canAct) return;
+    if (!canAct || this.sending) return;
+    const message = draft.prepare();
 
-    // The draft flush may finish after navigation. Delivery belongs to the bot selected now.
-    return draft.send((text, mentions, quotes, attachments, requestId, revision) => {
-      const item = {
-        id: requestId,
-        text,
-        mentions,
-        quotes,
-        attachments,
-        revision,
-        at: new Date(),
-        baseline: sent,
-        failed: false,
-      };
+    if (!message) return;
+    const item: PendingMessage = { ...message, at: new Date(), baseline: sent, failed: false, revision: undefined };
 
-      if (view.active) this.pending = [...this.pending.filter((p) => p.id !== item.id), item];
+    // Show one message during both the draft write and the POST. Keep the saved draft intact for retry.
+    draft.sending = true;
+    this.pending = [...this.pending.filter((p) => p.id !== item.id), item];
 
-      return this.deliver(view, item);
-    });
+    try {
+      const saved = await draft.saveForSend(item.id);
+
+      if (!saved) {
+        if (view.active) this.pending = this.pending.filter((p) => p.id !== item.id);
+
+        return;
+      }
+
+      // Navigation can finish before the draft save. Send to the original bot.
+      const outgoing = { ...item, id: saved.clientRequestId, revision: saved.revision };
+
+      if (view.active) this.pending = this.pending.map((p) => (p.id === item.id ? outgoing : p));
+
+      if (await this.deliver(view, outgoing)) await draft.sync.sent(saved);
+    } finally {
+      draft.sending = false;
+    }
   };
 
   resend = () => {
     const failed = this.pending.find((p) => p.failed);
+    const { canAct, draft, view } = this.read();
 
-    if (!failed) return;
-    const { draft, view } = this.read();
+    if (!failed || !canAct || this.sending || draft.sending) return;
+    draft.persist();
+
+    // Retry through the normal send path only when the editor still contains this request.
+    if (draft.sync.value.clientRequestId === failed.id) return this.send();
     this.pending = this.pending.map((p) => (p === failed ? { ...p, failed: false } : p));
-    void this.deliver(view, failed).then(async (accepted) => {
-      if (accepted && draft.sync.value.clientRequestId === failed.id) await draft.sync.sent(draft.sync.value);
-    });
+    void this.deliver(view, failed);
   };
 
   private async reply(request: bots.AnswerBotApprovalRequest, mark: string) {

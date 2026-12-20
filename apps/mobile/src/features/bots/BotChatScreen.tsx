@@ -327,6 +327,7 @@ function BotConversation({ id, rule }: { id: string; rule: string }) {
               bot={bot}
               live={live}
               online={chat.online}
+              lastSentId={conversation?.messages.findLast((message) => message.senderId === "user")?.id}
               hasConversation={Boolean(conversation)}
               running={conversation?.working ?? false}
               stopping={chat.stopping}

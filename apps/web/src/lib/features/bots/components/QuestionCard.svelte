@@ -7,17 +7,19 @@
   import Input from "#lib/shared/ui/Input.svelte";
   import RequestHeader from "#lib/shared/ui/RequestHeader.svelte";
   import { useRemembered } from "#lib/shared/ui/memory.ts";
-  import { timeLabel } from "../chat-timeline.ts";
   import ChatCard from "./ChatCard.svelte";
+  import QuestionAnswer from "./QuestionAnswer.svelte";
   import QuestionOptions, { optionLetters } from "./QuestionOptions.svelte";
 
   let {
     question,
+    answeredInChat = false,
     onanswer,
     answering,
     class: className,
   }: {
     question: QuestionView;
+    answeredInChat?: boolean;
     onanswer?: ((optionId: string) => void) | undefined;
     answering?: string | undefined;
     class?: ClassValue;
@@ -31,17 +33,23 @@
   let step = $state(saved?.step ?? 0);
   let drafts = $state<(Draft | undefined)[]>(saved?.drafts ?? []);
   let heading: HTMLHeadingElement;
-  const questions = $derived(question.questions);
+  const questions = $derived(answeredInChat ? undefined : question.questions);
   const current = $derived(questions?.[step]);
 
   const options = $derived(
     current?.options.map((label, index) => ({ id: `option:${index}`, label })) ?? question.options,
   );
 
-  const resolved = $derived(Boolean(question.answer) || question.expired === true);
+  const answer = $derived(question.answer);
+  const resolved = $derived(Boolean(answer) || question.expired === true);
   const open = $derived(!resolved && !answering && Boolean(onanswer));
   const editingSet = $derived(current && !resolved && Boolean(onanswer));
-  const summary = $derived(current && question.answer?.text && !question.answer.skipped);
+
+  const answerText = $derived(
+    answer && !answer.skipped && !answer.optionId && !question.expired ? answer.text : undefined,
+  );
+
+  const summary = $derived(Boolean(current && answerText));
   const draft = $derived(drafts[step]);
   const text = $derived(draft?.text ?? "");
   const multiple = $derived(current?.multiple === true);
@@ -51,7 +59,7 @@
       ? editingSet
         ? (draft?.selected ?? [])
         : []
-      : [options.findIndex((option) => option.id === (question.answer?.optionId || answering))],
+      : [options.findIndex((option) => option.id === (answer?.optionId || answering))],
   );
 
   const last = $derived(step + 1 === questions?.length);
@@ -148,7 +156,7 @@
 
 <ChatCard labelledby="{id}-prompt" class={["p-1", className]} {onkeydown}>
   {#if question.routineTitle}<p class="px-3 pt-2 text-sm/5 wrap-anywhere text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
-      From {question.routineKind === "trigger" ? "event trigger" : "routine"} “{question.routineTitle}”{#if question.parked}{" "}·
+      From {question.routineKind === "trigger" ? "event trigger" : "routine"} “{question.routineTitle}”{#if question.parked && !resolved}{" "}·
         Your answer starts a new run{/if}
     </p>{/if}
   {#if question.sourceContext}<p
@@ -163,7 +171,10 @@
         id="{id}-prompt"
         tabindex="-1"
         aria-describedby={current && !summary ? `${id}-progress` : undefined}
-        class="font-medium text-pretty wrap-anywhere whitespace-pre-line text-zinc-950 select-text dark:text-white"
+        class={[
+          "text-pretty wrap-anywhere whitespace-pre-line select-text",
+          answeredInChat || (answerText && !summary) ? "text-zinc-700 dark:text-zinc-300" : "font-medium text-ink",
+        ]}
       >
         {summary ? "Your answers" : (current?.question ?? question.prompt)}
       </h3>
@@ -176,7 +187,7 @@
         onclick={() => onanswer?.("discard")}
       />{/if}
   </div>
-  {#if options.length && !summary}
+  {#if options.length && !summary && !answeredInChat}
     {#if multiple && editingSet}
       <p class="px-3 pb-1 text-sm/5 text-zinc-600 sm:text-xs/5 dark:text-zinc-400">Select all that apply.</p>
     {/if}
@@ -190,13 +201,7 @@
       onselect={select}
     />
   {/if}
-  {#if question.answer && !question.answer.optionId && !question.answer.skipped && question.answer.text}
-    <p
-      class="mx-3 mb-1 rounded-xl bg-zinc-950/4 px-3 py-2 text-base/6 wrap-anywhere whitespace-pre-wrap text-zinc-800 select-text sm:text-sm/6 dark:bg-white/5 dark:text-zinc-200"
-    >
-      {#if !summary}<span class="sr-only">Your answer: </span>{/if}{question.answer.text}
-    </p>
-  {/if}
+  {#if answerText && !answeredInChat}<QuestionAnswer text={answerText} {summary} class="mx-3 mb-2" />{/if}
   {#if editingSet || (question.freeText && open)}
     <form
       class="flex items-end gap-2 px-2 pt-1 pb-1"
@@ -230,7 +235,11 @@
   {#if editingSet && tooLong}<p role="alert" class="px-3 py-1 text-sm/5 text-red-700 dark:text-red-400">
       Your answers exceed 32,000 characters. Shorten an answer or skip a question.
     </p>{/if}
-  <div class="flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-2">
+  <div
+    class={answeredInChat || answerText
+      ? "sr-only"
+      : "flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-2"}
+  >
     {#if questions && current && !summary}
       <p id="{id}-progress" class="text-sm/5 text-zinc-500 tabular-nums sm:text-xs/5 dark:text-zinc-400">
         Question {step + 1} of {questions.length}
@@ -255,10 +264,10 @@
       <p role="status" class={["text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400", current && "basis-full"]}>
         {#if question.expired}
           Expired. The bot no longer needs an answer.
-        {:else if question.answer?.skipped}
+        {:else if answer?.skipped}
           Skipped
-        {:else if question.answer}
-          Answered {timeLabel(question.answer.at)}
+        {:else if answer}
+          Answered
         {:else if answering}
           Sending your answer…
         {:else if onanswer}

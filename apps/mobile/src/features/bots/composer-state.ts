@@ -44,11 +44,12 @@ export class BotComposerState {
         },
       },
       () => Crypto.randomUUID(),
+      () => !this.sending && !this.files.current.some((file) => !file.attachment),
     );
     this.sync.subscribe(() => {
       const next = this.sync.value;
 
-      if (!this.#editing && this.sync.loaded && this.#appliedId !== next.clientRequestId) {
+      if (!this.#editing && this.sync.loaded && (!next.clientRequestId || this.#appliedId !== next.clientRequestId)) {
         this.#appliedId = next.clientRequestId;
         this.value.current = { ...inlineLegacyQuotes(next), mentions: next.mentions };
         this.quotes.current = next.quotes;

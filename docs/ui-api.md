@@ -1,5 +1,13 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-20, kod źródłowy). W webie i Desktopie [załączniki w rozmowie](#szkice-i-załączniki-botów)
+mają osobne akcje podglądu i pobierania, jeśli format obsługuje podgląd.
+Wiadomość do bota pojawia się na liście już podczas zapisu szkicu.
+Klienci uzgadniają rewizje pustego szkicu po wysyłce z innego urządzenia.
+Gateway wskazuje [pytanie powiązane z odpowiedzią](bots.md#7-ui-czatu)
+przy wznowieniu prywatnej rozmowy.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). `RevealDesktopThreadFile` pozwala sparowanemu
 Desktopowi [wskazać plik wątku](#pliki-wątku) na własnym workerze. Dostępność
 w kanałach zależy od [wydania](release.md).
@@ -3531,6 +3539,25 @@ expected_revision})` zapisuje pełny szkic w DB domu bota; konflikt rewizji daje
 `GET/PUT /api/bots/:id/draft`; mobile wywołuje te same RPC. Szkic nie jest częścią
 publicznego cache rozmowy i nie jest przechowywany w localStorage.
 
+`BotComposerSync` odświeża szkic przy powrocie do rozmowy i po zmianie
+identyfikatora ostatniej zapisanej wiadomości właściciela. Pomija spóźnione
+odpowiedzi i błędy odświeżenia w tle, jeśli edytor ma już działającą kopię.
+Samo wyświetlenie starszego cytatu lub załącznika w tekście nie wywołuje zapisu.
+Po konflikcie rewizji klient pobiera aktualny szkic. Jeśli użytkownik zaczął
+pisać w pustym polu, a szkic na serwerze jest teraz pusty, klient może raz
+ponowić `SaveBotDraft` z nową rewizją i tym samym `client_request_id`. Pusty szkic
+nie zawiera tekstu, wzmianek, cytatów ani plików. Gdy obie strony już wyczyściły
+treść, wystarczy przyjąć nową rewizję. Klient nie ponawia w ten sposób wysyłki.
+**Retry** ponawia nieudany odczyt lub zapis. **Load saved draft** zastępuje
+lokalną treść po konflikcie dopiero po udanym odczycie.
+
+W webie i Desktopie `BotChatRequests` pokazuje wiadomość w rozmowie przed
+zakończeniem zapisu szkicu. Na czas wysyłki edytor wyświetla puste pole,
+zachowując w szkicu tekst, wzmianki, cytaty i załączniki. Błąd zapisu usuwa
+tymczasowy wpis i przywraca widok szkicu. Po błędzie wysyłki klient ukrywa
+nieudany wpis, dopóki ten sam szkic jest w polu. Ponowienie starszej wiadomości
+po zmianie szkicu zachowuje nową treść w edytorze.
+
 `UploadAttachment.bot_id` (3) kieruje upload do domu bota i akceptuje te same typy
 plików co wątki. `SendBotMessage.attachment_ids` (452) wiąże pliki z wiadomością,
 `BotMessage.attachments` (452) udostępnia wspólne miniatury i viewer. Opcjonalne
@@ -3539,6 +3566,25 @@ samej transakcji co zapis wiadomości. Retry z tym samym `client_request_id`
 zwraca tę samą turę, również po związaniu plików. Nieudana wysyłka zostawia szkic.
 Limity są wspólne z wątkami i ponownie sprawdzane przy wysłaniu. Nowe operacje
 przez połączone komputery wymagają `remote_bot_composer_v1` na całej trasie.
+
+W webie i Desktopie komponent `FileChip` w wiadomościach botów i wątków skraca
+długą nazwę pośrodku, żeby zachować rozszerzenie. Dla pliku z podglądem nazwa
+otwiera podgląd, a osobny przycisk **Download** pobiera plik przez `?download`.
+Dla plików bez podglądu cała karta pobiera plik. Miniatury obrazów i odtwarzacze
+audio mają własne kontrolki.
+Karta wyróżnia numer wersji zapisany przed rozszerzeniem, np. `v2` albo `rev3`.
+Gdy w załadowanej rozmowie botów ten sam nadawca przesłał pod tą samą nazwą
+pliki o różnych sumach SHA-256, karty pokazują czas wysłania, a przy różnych
+dniach również datę. Przy identycznej etykiecie czasu i różnej zawartości
+widoczny jest też rozróżniający początek sumy. Klient nie nadaje numerów wersji.
+
+W prywatnym czacie pole `BotMessage.answered_question_id` (464) przy zdarzeniu
+systemowym wskazuje zatwierdzone zaparkowane pytanie tego samego bota.
+Gateway sprawdza źródło obu tur i śledzi ponowienia po błędzie wykonania.
+Do klienta trafia identyfikator pytania, bez wewnętrznego klucza żądania.
+Zmiana wersji kursora wymusza jednorazowe odświeżenie migawki. Starszy gateway
+pomija pole. Web i Desktop rozdzielają pytanie i odpowiedź tylko wtedy, gdy
+oba wpisy są załadowane i połączone tym identyfikatorem.
 
 ### Tryb głosowy
 

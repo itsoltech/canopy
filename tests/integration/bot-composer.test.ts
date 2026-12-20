@@ -148,6 +148,62 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
     await f.settled(bot.id);
   }, 20_000);
 
+  test("a second device can start a fresh draft after a send without overwriting concurrent edits", async () => {
+    const bot = await f.add(Provider.CODEX);
+    const first = composer(bot.id);
+    const second = composer(bot.id);
+    await Promise.all([first.load(), second.load()]);
+    first.update(create(bots.BotComposerDraftSchema, { text: "First message" }));
+    const sent = await first.outgoing();
+    await deliver(bot.id, sent);
+    await first.sent(sent);
+
+    const image = await upload(bot.id);
+    second.update(create(bots.BotComposerDraftSchema, { text: "Next message", attachments: [image] }));
+    const requestId = second.value.clientRequestId;
+    const next = await second.outgoing();
+    expect(second.error).toBe("");
+    expect(next.clientRequestId).toBe(requestId);
+    expect(next.revision).toBe(sent.revision + 2n);
+    expect(next.text).toBe("Next message");
+    expect(next.attachments.map((file) => file.id)).toEqual([image.id]);
+
+    first.update(create(bots.BotComposerDraftSchema, { text: "Separate edit" }));
+    expect(await failure(first.flush())).toContain("changed on another device");
+    expect(first.conflict).toBe(true);
+    expect(first.value.text).toBe("Separate edit");
+    expect(await f.gw.api.getBotDraft({ botId: bot.id })).toEqual(next);
+    await first.reload();
+    expect(first.value).toEqual(next);
+    expect(first.error).toBe("");
+    expect(first.conflict).toBe(false);
+    await f.settled(bot.id);
+  }, 20_000);
+
+  test("a local edit to a populated draft cannot restore files another device already sent", async () => {
+    const bot = await f.add(Provider.CODEX);
+    const first = composer(bot.id);
+    const second = composer(bot.id);
+    const image = await upload(bot.id);
+    await first.load();
+    first.update(create(bots.BotComposerDraftSchema, { text: "With image", attachments: [image] }));
+    const outgoing = await first.outgoing();
+    await second.load();
+    await deliver(bot.id, outgoing);
+    await first.sent(outgoing);
+
+    second.update({ ...second.value, text: "With image and a local comment" });
+    expect(await failure(second.flush())).toContain("changed on another device");
+    expect(second.value.text).toBe("With image and a local comment");
+    expect(second.value.attachments[0]?.id).toBe(image.id);
+    expect(await f.gw.api.getBotDraft({ botId: bot.id })).toMatchObject({
+      revision: outgoing.revision + 1n,
+      text: "",
+      attachments: [],
+    });
+    await f.settled(bot.id);
+  }, 20_000);
+
   test("a draft read started before send cannot restore acknowledged text, quotes or files", async () => {
     const bot = await f.add(Provider.CODEX);
     const image = await upload(bot.id);

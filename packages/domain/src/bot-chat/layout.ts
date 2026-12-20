@@ -29,7 +29,7 @@ export interface ExchangeSegment {
  * Consecutive bot ⇄ bot messages become one marker line ("Messaged ‹A› and ‹B›", "2 messages with ‹A›").
  */
 export type ChatRow =
-  | { kind: "date"; id: string; at: Date }
+  | { kind: "date"; id: string; at: Date; afterPause?: boolean }
   | { kind: "unread"; id: string }
   | {
       kind: "message";
@@ -74,8 +74,9 @@ export function layoutChat({ entries, participants, me, kind, endSideId, firstUn
     const id = entryId(entry);
     const at = entryAt(entry);
 
-    if (at && (!previousAt || !sameDay(previousAt, at) || at.getTime() - previousAt.getTime() >= DATE_GAP_MS))
-      rows.push({ kind: "date", id: `date:${id}`, at });
+    if (at && (!previousAt || !sameDay(previousAt, at))) rows.push({ kind: "date", id: `date:${id}`, at });
+    else if (at && previousAt && at.getTime() - previousAt.getTime() >= DATE_GAP_MS)
+      rows.push({ kind: "date", id: `date:${id}`, at, afterPause: true });
 
     if (id === firstUnreadId) rows.push({ kind: "unread", id: `unread:${id}` });
 
