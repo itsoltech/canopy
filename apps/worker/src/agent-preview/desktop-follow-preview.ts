@@ -68,11 +68,15 @@ class DesktopFollowPreview implements PreviewBackend {
 
     // A first model image of the same verified window can replace live pixels without blanking the view.
     // When a previous model image expires, slow viewers may still be showing it and need the invalidation.
-    if (this.#target !== target || this.#observation) this.#clear();
+    const sameWindow =
+      target && this.#target?.app === target.app && sameDesktopWindow(this.#target.identity, target.identity);
+
+    if (!sameWindow || this.#observation) this.#clear();
     this.#source.abort();
     this.#source = new AbortController();
 
-    if (this.#target !== target) this.#retireWindow();
+    // A stricter ownership check invalidates the in-flight capture, not the verified window itself.
+    if (!sameWindow && this.#target !== target) this.#retireWindow();
     this.#target = target;
     this.#observation = observation;
     // Give an actual model image priority even if a native capture of the same window is still finishing.
@@ -169,7 +173,7 @@ class DesktopFollowPreview implements PreviewBackend {
       signal.throwIfAborted();
       const started = performance.now();
       const sample = runtime.desktopCursor();
-      let frame = await native?.next(windowSignal).catch(() => undefined);
+      let frame = await native?.next(windowSignal, target.unique).catch(() => undefined);
       signal.throwIfAborted();
 
       if (!frame) {

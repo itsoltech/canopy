@@ -163,7 +163,10 @@ async function harness() {
       tree: { name: "private AX text" },
     });
 
-    return client.callTool({ name: "desktop_snapshot", arguments: { app: win.app_name } });
+    return client.callTool({
+      name: "desktop_snapshot",
+      arguments: { app: win.app_name, ...(exact && { window_id: win.id }) },
+    });
   };
 
   const action = async (name: "type" | "click", ref: string) => {
@@ -209,6 +212,14 @@ async function harness() {
     stop,
     ack,
     action,
+    press: async (windowId?: string) => {
+      reply("desktop_press", "press", delivery);
+
+      return client.callTool({
+        name: "desktop_press",
+        arguments: { app: probe.app_name, combo: "Enter", ...(windowId && { window_id: windowId }) },
+      });
+    },
     screenshot,
     inlineScreenshot,
     snapshot,
@@ -223,6 +234,61 @@ async function harness() {
     },
   };
 }
+
+test("Desktop keeps one live view across window snapshots and process-owned refs until the window becomes ambiguous", async () => {
+  const f = await harness();
+
+  try {
+    await f.hideCursor();
+    const dir = join(f.dir, ".agent-desktop", "sessions", "thread", "snapshots", "exact-ref");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+
+    const owner = {
+      source_app: probe.app_name,
+      pid: probe.pid,
+      process_instance: probe.process_instance,
+      source_window_title: "",
+    };
+
+    writeFileSync(join(dir, "refmap.json"), JSON.stringify({ inner: { "@e1": owner } }), { mode: 0o600 });
+    await f.snapshot(probe, "exact-ref", true);
+    f.start("live", true);
+    await eventually(() => Boolean(f.frame("live")));
+    const first = f.frame("live")!;
+    const mark = f.events.length;
+    await f.press(probe.id);
+    await f.action("click", "@exact-ref:e1");
+    await f.snapshot(probe, "next", true);
+    await f.press();
+    await f.action("type", "@exact-ref:e1");
+    expect(f.ready("live", mark)).toBe(false);
+
+    f.inventory([foreground, { ...probe, title: "Typed" }]);
+    f.ack(first);
+    await eventually(() => Boolean(f.frame("live", mark)));
+    const typed = f.frame("live", mark)!;
+    expect(typed.title).toContain("Typed");
+    expect(typed.targetId).toBe(probe.id);
+
+    // The ref names only a process. A sibling invalidates it even if its snapshot named an exact window.
+    await f.snapshot(probe, "latest", true);
+    expect(f.ready("live", mark)).toBe(false);
+    const gate = join(f.dir, "release-exact");
+    const captures = () => f.calls().filter((call) => call.command === "screenshot" && call.event === "start").length;
+    const before = captures();
+    f.update({ screenshotGate: gate });
+    f.ack(typed);
+    await eventually(() => captures() > before);
+    const split = f.events.length;
+    f.inventory([foreground, probe, { ...probe, id: "sibling" }]);
+    await f.action("click", "@exact-ref:e1");
+    writeFileSync(gate, "");
+    await eventually(() => f.ready("live", split));
+    expect(f.frame("live", split)).toBeUndefined();
+  } finally {
+    await f.close();
+  }
+}, 15_000);
 
 test("mini Desktop Preview follows the background app's AX snapshot, typing and click with the cursor hidden and physical input off", async () => {
   const f = await harness();

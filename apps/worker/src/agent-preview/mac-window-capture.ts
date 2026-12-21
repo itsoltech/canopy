@@ -25,7 +25,7 @@ interface MacWindowFrame {
 const HELPER_EXIT_MS = 4000;
 
 export interface MacWindowCapture {
-  next(signal: AbortSignal): Promise<MacWindowFrame | undefined>;
+  next(signal: AbortSignal, unique: boolean): Promise<MacWindowFrame | undefined>;
   close(): Promise<void>;
 }
 
@@ -87,7 +87,6 @@ class WindowCapture implements MacWindowCapture {
   #kill: ReturnType<typeof setTimeout> | undefined;
   #buffer: Uint8Array = new Uint8Array();
   #closed = false;
-  #pending: Promise<MacWindowFrame> | undefined;
 
   constructor(child: ReturnType<typeof launch>, signal: AbortSignal) {
     this.#child = child;
@@ -181,18 +180,13 @@ class WindowCapture implements MacWindowCapture {
     return Boolean(await this.#bounded(this.#lifetime, 3500, async () => (await this.#read(1))[0] === 1));
   }
 
-  next(signal: AbortSignal): Promise<MacWindowFrame | undefined> {
-    return this.#bounded(signal, 2000, () => {
-      this.#pending ??= this.#frame().finally(() => {
-        this.#pending = undefined;
-      });
-
-      return this.#pending;
-    });
+  next(signal: AbortSignal, unique: boolean): Promise<MacWindowFrame | undefined> {
+    // The follow loop drains one response at a time, including discarded frames from a previous scope.
+    return this.#bounded(signal, 2000, () => this.#frame(unique));
   }
 
-  async #frame(): Promise<MacWindowFrame> {
-    await this.#child.stdin.write(Uint8Array.of(1));
+  async #frame(unique: boolean): Promise<MacWindowFrame> {
+    await this.#child.stdin.write(Uint8Array.of(unique ? 2 : 1));
     await this.#child.stdin.flush();
     const header = await this.#read(24);
 
