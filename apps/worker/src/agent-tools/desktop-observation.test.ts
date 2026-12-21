@@ -348,7 +348,7 @@ test("a new read, a different window, cancellation or a session fence supersedes
   }
 });
 
-test("a global Desktop inventory clears the previously observed window and a timed wait preserves it", async () => {
+test("Desktop keeps a verified window for status and same-app commands but clears it on uncertain input or global inventory", async () => {
   const f = harness();
 
   try {
@@ -361,6 +361,27 @@ test("a global Desktop inventory clears the previously observed window and a tim
     expect(f.targets.current("thread")).toBe(target);
     expect(f.targets.observation("thread")).toBeUndefined();
 
+    const app = { app: editor.app_name };
+
+    const failed = (delivery: string) => ({
+      isError: true,
+      content: [],
+      structuredContent: { command: "press", ok: false, error: { code: "ACTION_FAILED", disposition: { delivery } } },
+    });
+
+    const changes: (string | undefined)[] = [];
+    f.targets.watch("thread", f.stop.signal, () => changes.push(f.targets.current("thread")?.identity.id));
+    await f.run("status", {}, response("status", { platform: "macos" }));
+    await f.run("list-windows", app, response("list-windows", [editor]));
+    await f.run("launch", app, response("launch", { ...app, window: editor }));
+    await f.run("press", { ...app, combo: "Enter" }, failed("not_delivered"));
+    expect(changes).not.toContain(undefined);
+    expect(f.targets.current("thread")?.identity.id).toBe(editor.id);
+    await f.run("press", { ...app, combo: "Enter" }, failed("delivery_uncertain"));
+    expect(f.targets.current("thread")).toBeUndefined();
+
+    await f.run("list-windows", app, response("list-windows", [editor]));
+    expect(f.targets.current("thread")?.identity.id).toBe(editor.id);
     await f.run("list-windows", {}, response("list-windows", [editor, front]));
     expect(f.targets.current("thread")).toBeUndefined();
     expect(f.targets.observation("thread")).toBeUndefined();

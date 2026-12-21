@@ -7,6 +7,10 @@ przejść do odczytu katalogu bez dodatkowego wywołania `doctor`.
 czatu bota, także na telefonie.
 Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-21, kod źródłowy). [Mini Preview Desktop](#automatyczny-mini-preview)
+zachowuje obraz przy kolejnych odczytach, kliknięciach i wpisywaniu tekstu
+w tym samym potwierdzonym oknie. Dostępność zależy od [wydania](release.md) workera.
+
 Status (2026-12-20, kod źródłowy). [Preview](#interaktywny-preview-wątku) dla Browser,
 Desktop i Device w wątkach i zleceniach botów korzysta z osobnego połączenia
 obrazu. Pełny widok ma cel do 60 klatek/s. Worker dostosowuje tempo do źródła i odbiorcy.
@@ -1412,6 +1416,15 @@ wątku. Przy wpisywaniu tekstu lub klikaniu na kwalifikowanej referencji worker
 wiąże ją z oknem źródłowym snapshotu. Po przełączeniu fokusu przez użytkownika
 miniatura nadal pokazuje to okno, również gdy jest zasłonięte. Wybór celu
 działa niezależnie od [widoczności kursora agenta](#kursor-agenta).
+
+Gdy kolejne polecenia dotyczą tego samego okna, worker zachowuje ostatnią
+klatkę w podglądzie wątku lub bota. Sprawdza nazwę aplikacji, identyfikator
+okna, PID i instancję procesu. Jeśli referencja elementu wskazuje tylko proces,
+worker wymaga, by proces miał jedno okno. Odrzuca klatkę rozpoczętą przed
+zaostrzeniem kontroli. Na macOS ten sam proces przechwytujący sprawdza ten
+warunek przed każdą taką klatką i po niej. Zmiana okna, utrata potwierdzenia
+lub niejednoznaczny cel usuwają obraz.
+
 Jeśli wywołanie Desktop zwraca agentowi obraz, Mini może od razu pokazać ten
 sam obraz. Zachowuje bajty PNG lub JPEG mieszczące się w limicie 2 MiB. Większy
 obsługiwany obraz skaluje i kompresuje z tej samej odpowiedzi. Zrzut ekranu bez

@@ -3,7 +3,7 @@
 
 // Each isolated process serves one authenticated target and accepts one pull at a time.
 static WindowID windowID;
-static int pid, unique;
+static int pid;
 static unsigned long long startSeconds, startMicros;
 static Object appName, filter, config, jpegType, jpegOptions;
 static unsigned viewportWidth, viewportHeight, outputWidth, outputHeight;
@@ -20,7 +20,7 @@ static int sameProcess(void) {
            info.pbi_start_tvsec == startSeconds && info.pbi_start_tvusec == startMicros;
 }
 
-static int inspect(unsigned *width, unsigned *height, char *title) {
+static int inspect(unsigned *width, unsigned *height, char *title, int unique) {
     if (!sameProcess()) return 0;
     // Unique targets use the pinned CLI's all-Spaces layer-zero inventory, including minimized windows.
     // For an exact ID WindowServer supplies metadata for that one window only.
@@ -116,7 +116,6 @@ int open_window(unsigned id, int owner, unsigned long long seconds, unsigned lon
     pid = owner;
     startSeconds = seconds;
     startMicros = micros;
-    unique = single;
     if (!CGPreflightScreenCaptureAccess() || !initializeCompletion()) return 0;
     Object pool = make("NSAutoreleasePool");
     appName = SEND(Object, const char *)(get(objc_getClass("NSString"), "alloc"), SELECT("initWithUTF8String:"), app);
@@ -138,7 +137,7 @@ int open_window(unsigned id, int owner, unsigned long long seconds, unsigned lon
         CFRetain(SEND(Object, Object, Object)(objc_getClass("NSDictionary"), SELECT("dictionaryWithObject:forKey:"),
                                               quality, kCGImageDestinationLossyCompressionQuality));
     unsigned w = 0, h = 0;
-    int ok = inspect(&w, &h, 0) && selectWindow(w, h);
+    int ok = inspect(&w, &h, 0, single) && selectWindow(w, h);
     SEND(void)(pool, SELECT("drain"));
     return ok;
 }
@@ -158,11 +157,11 @@ static int encode(Object image, unsigned char *out, unsigned limit) {
     return (int)size;
 }
 
-int next_window(unsigned char *jpeg, unsigned limit, unsigned *dimensions, char *title) {
+int next_window(unsigned char *jpeg, unsigned limit, unsigned *dimensions, char *title, int single) {
     Object pool = make("NSAutoreleasePool");
     int bytes = 0;
     unsigned beforeW = 0, beforeH = 0, afterW = 0, afterH = 0;
-    if (CGPreflightScreenCaptureAccess() && inspect(&beforeW, &beforeH, 0)) {
+    if (CGPreflightScreenCaptureAccess() && inspect(&beforeW, &beforeH, 0, single)) {
         if ((beforeW == viewportWidth && beforeH == viewportHeight) || selectWindow(beforeW, beforeH)) {
             SEND(void, Object, Object, Object)(objc_getClass("SCScreenshotManager"),
                                                SELECT("captureImageWithFilter:configuration:completionHandler:"),
@@ -172,7 +171,7 @@ int next_window(unsigned char *jpeg, unsigned limit, unsigned *dimensions, char 
                 bytes = encode(image, jpeg, limit);
                 CFRelease(image);
             }
-            if (bytes && (!CGPreflightScreenCaptureAccess() || !inspect(&afterW, &afterH, title) ||
+            if (bytes && (!CGPreflightScreenCaptureAccess() || !inspect(&afterW, &afterH, title, single) ||
                           beforeW != afterW || beforeH != afterH))
                 bytes = 0;
         }
