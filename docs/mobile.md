@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-21, kod źródłowy). [Browser Preview](#podgląd-automatyzacji-i-limity-kont)
+rozróżnia utratę ochrony wpisów po restarcie workera i blokadę zwrotu przez
+pola prywatne. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). W prywatnym czacie bot może [korzystać z pulpitu, przeglądarki lub urządzenia](#dostęp-bota-do-pulpitu-przeglądarki-i-urządzenia) bez tworzenia wątku. Pasek pokazuje komputer i bieżący cel. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Na iOS [pierwsza wiadomość](#przygotowanie-nowego-wątku) w nowym wątku
@@ -1653,6 +1657,10 @@ kartach, dokończ je lub wyczyść. Zbędną kartę możesz zamknąć przez
 ta sama akcja jest na liście **Preview source**. Ostatnia karta pozostaje
 otwarta. Aby oddać sterowanie, sprawdź aktywną stronę i ponownie wybierz
 **Return control**.
+
+Jeśli worker utracił filtry prywatnego tekstu, telefon wyłącza **Return control**
+i pokazuje, jak [zacząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+Właściciel nadal może sprawdzić stronę i zapisać pracę.
 
 Po zwrocie narzędzia Browser udostępniają agentowi przefiltrowany tekst
 widoczny na stronie. W tej samej witrynie agent może otwierać widoczne linki,

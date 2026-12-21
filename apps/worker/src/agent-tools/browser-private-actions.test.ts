@@ -106,9 +106,10 @@ function fixture() {
     AGENT_BROWSER_ARGS: process.env["AGENT_BROWSER_ARGS"],
   };
 
-  const handoffs = new BrowserHandoffs(home);
+  const maskKey = crypto.getRandomValues(new Uint8Array(32));
+  let handoffs = new BrowserHandoffs(home);
   const command = browserCommand(cli, env, session);
-  const mcp = new BrowserMcp(cli, env, session, handoffs);
+  let mcp = new BrowserMcp(cli, env, session, handoffs);
   let external = 0;
 
   const foreign = Bun.serve({
@@ -188,6 +189,7 @@ function fixture() {
       stop.signal,
       async () => stop.abort(),
       () => stop.abort(),
+      maskKey,
     );
 
     try {
@@ -211,6 +213,11 @@ function fixture() {
 
   return {
     open: () => run("open", site.url.href),
+    restart() {
+      handoffs.close();
+      handoffs = new BrowserHandoffs(home);
+      mcp = new BrowserMcp(cli, env, session, handoffs);
+    },
     reload: () => run("reload"),
     external: () => external,
     get input() {
@@ -235,6 +242,27 @@ function fixture() {
     },
   };
 }
+
+test.skipIf(!live)(
+  "a restarted worker needs a new handback and still masks earlier input on the same live page",
+  async () => {
+    await using f = fixture();
+    await f.open();
+    await f.owner(true);
+    const old = await f.selector("Advance queue");
+    f.restart();
+    expect(await f.call("snapshot", {}, true)).toContain("Browser Preview");
+    await f.owner();
+    await f.call("click", { selector: old }, true);
+    const view = await f.snapshot();
+    expect(view.includes("Recorded [private]")).toBe(true);
+    await f.call("screenshot", {}, true);
+    await f.call("click", { selector: ref(view, "Advance queue") });
+    await f.verify("window.advances === 1");
+    expect((await f.snapshot()).includes("Recorded [private]")).toBe(true);
+  },
+  30_000,
+);
 
 test.skipIf(!live)(
   "returned Chrome controls act only through fresh single-use MCP references and redact owner echoes",

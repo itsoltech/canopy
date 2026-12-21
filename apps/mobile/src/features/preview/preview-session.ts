@@ -12,7 +12,7 @@ import {
 import type { mobileClient } from "../../api/client";
 import { previewAcknowledgements } from "./preview-ack";
 import { PreviewInputQueue } from "./preview-input";
-import { CLOSE_TAB_FAILED, confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
+import { BROWSER_MASKS_LOST, CLOSE_TAB_FAILED, confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
 
 type PreviewApi = Pick<
   ReturnType<typeof mobileClient>["api"],
@@ -171,6 +171,7 @@ export class NativePreviewSession {
 
     if (event.state === "return-blocked" && this.#returnSent && !event.browserReturned && !event.data.length) {
       clearTimeout(this.#handoffTimer);
+      clearTimeout(this.#noticeTimer);
       this.#returnSent = false;
       this.#retryAck?.();
       this.#retryAck = undefined;
@@ -178,7 +179,9 @@ export class NativePreviewSession {
         ...this.#snapshot,
         state: this.#snapshot.frame ? "frame" : "ready",
         notice:
-          "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
+          event.detail === BROWSER_MASKS_LOST
+            ? BROWSER_MASKS_LOST
+            : "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
       };
       this.changed(this.#snapshot);
 
@@ -290,7 +293,10 @@ export class NativePreviewSession {
         snapshot.uri = undefined;
       }
 
-      if (event.detail && (!this.handoffId || event.detail === CLOSE_TAB_FAILED)) {
+      if (
+        event.detail &&
+        (!this.handoffId || (event.detail === CLOSE_TAB_FAILED && snapshot.notice !== BROWSER_MASKS_LOST))
+      ) {
         clearTimeout(this.#noticeTimer);
         snapshot.notice = event.detail;
         this.#noticeTimer = setTimeout(() => {

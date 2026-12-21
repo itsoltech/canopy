@@ -12,6 +12,7 @@ import {
 } from "@canopy/contracts";
 import { paceBotPreviewAcks } from "@canopy/client-state/thread-preview-activity";
 import { retryDelay } from "@canopy/client-state/connection-recovery";
+import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
 import { HttpError } from "#lib/shared/http.ts";
 import { PreviewInputQueue } from "./preview-input.ts";
 import { PreviewImages } from "./preview-images.svelte.ts";
@@ -33,9 +34,10 @@ export class PreviewSession {
   ) {}
 
   state = $state("idle");
-  #returnState = $state<"idle" | "returning" | "blocked">("idle");
+  #returnState = $state<"idle" | "returning" | "blocked" | "lost">("idle");
   readonly returning = $derived(this.#returnState === "returning");
-  readonly returnBlocked = $derived(this.#returnState === "blocked");
+  readonly masksLost = $derived(this.#returnState === "lost");
+  readonly returnBlocked = $derived(this.#returnState === "blocked" || this.masksLost);
   controlled = $state(false);
   detail = $state("");
   notice = $state("");
@@ -326,7 +328,7 @@ export class PreviewSession {
             // This resolves just the return attempt. Keep the active tab, frame and input queue.
             clearTimeout(timeout);
             returnSent = false;
-            this.#returnState = "blocked";
+            this.#returnState = event.detail === BROWSER_MASKS_LOST ? "lost" : "blocked";
 
             return;
           }

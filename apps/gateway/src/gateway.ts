@@ -157,6 +157,7 @@ const core = new GatewayCore({
   relocation,
   ...(managedPushOrigin && { managedMobilePush: { origin: managedPushOrigin, secretsKey } }),
   relaySettingsKey: secretsKey,
+  browserMaskRoot: secretsKey,
   diagnosticsStorage: gatewayStorageOptions(env, {
     logs: logDirectory,
     spool: () => core.diagnostics.logs.directory,

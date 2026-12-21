@@ -150,7 +150,11 @@ export class AgentPreviews {
         start.followAgent,
         Boolean(start.deviceLeaseId),
         start.browserHandoffId
-          ? { id: start.browserHandoffId, returned: () => this.#stop(start.previewId, start.browserHandoffId) }
+          ? {
+              id: start.browserHandoffId,
+              maskKey: start.browserMaskKey,
+              returned: () => this.#stop(start.previewId, start.browserHandoffId),
+            }
           : undefined,
       );
       this.#groups.set(key, group);

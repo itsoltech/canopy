@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-21, kod źródłowy). Po [przejęciu przeglądarki](#przejęcie-sterowania-przeglądarką)
+web i Desktop odróżniają utratę filtrów po restarcie od blokady przez pola prywatne.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). W webie i Canopy Desktop właściciel może
 [zezwolić botowi na korzystanie z Agent Browser, Agent Device lub Agent Desktop](#zgoda-na-dostęp-bota-do-przeglądarki-urządzenia-lub-pulpitu),
 [śledzić jego pracę i zatrzymać odpowiedź](#aktywność-w-rozmowie) bez otwierania wątku.
@@ -106,7 +110,7 @@ podlegają tym samym limitom załączników co wiadomości właściciela.
 Status (2026-12-15, kod źródłowy). W webie i Desktopie właściciel może
 [przejąć sterowanie przeglądarką](#przejęcie-sterowania-przeglądarką)
 z pytania w wątku, z prywatnej rozmowy z botem lub z Browser Preview
-na macierzystym gatewayu. Gdy worker blokuje zwrot sterowania, podgląd
+na macierzystym gatewayu. Gdy prywatne pola blokują zwrot sterowania, podgląd
 pozostaje aktywny i właściciel może ponowić próbę. Po zwrocie narzędzia
 Browser pozwalają agentowi czytać przefiltrowany tekst i korzystać ze
 zwykłych elementów interfejsu w tej samej witrynie.
@@ -2351,6 +2355,10 @@ Przy kilku kartach przycisk z ich liczbą otwiera listę. **Close tab** przy naz
 zamyka wybraną kartę, a **Close preview** w nagłówku zamyka cały podgląd.
 Po sprawdzeniu aktywnej strony można ponowić **Return control**.
 Ponowienie usuwa ostrzeżenie.
+
+Przy utracie ochrony wcześniejszych wpisów `return-blocked` niesie stały
+komunikat o konieczności zapisania pracy i [rozpoczęcia nowej sesji](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+Podgląd pozostaje aktywny, a **Return control** jest niedostępne.
 
 Zamknięcie okna, rozłączenie i anulowanie prośby nie zdejmują blokady.
 Właściciel może ponownie otworzyć prośbę. **Return control** wysyła osobne

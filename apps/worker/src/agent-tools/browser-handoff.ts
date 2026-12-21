@@ -1,6 +1,6 @@
 import type { AgentPreviewInput } from "@canopy/contracts";
 import { PRIVATE_BROWSER } from "./browser-private-view.ts";
-import { PrivateBrowserInput } from "./browser-private-input.ts";
+import { MASK_VERSION, PrivateBrowserInput } from "./browser-private-input.ts";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -10,6 +10,8 @@ import type { MacSessionReader } from "./mac-session.ts";
 import { serializeAgentTool } from "./queue.ts";
 
 export const BROWSER_PAUSED = "Browser automation is paused. The owner can return control in Browser Preview.";
+
+export class BrowserMasksLost extends Error {}
 
 export const BROWSER_UNCONFIRMED =
   "The previous browser action has no confirmed reply. Do not retry. Check the current page with a snapshot and ask the owner to review it and return control in Browser Preview.";
@@ -77,7 +79,7 @@ export class BrowserHandoffs {
     return join(this.dataDir, "browser-handoffs", createHash("sha256").update(session).digest("hex"));
   }
 
-  // Keep the restriction after handback. Losing the in-memory masks must disable reads.
+  // Only an exclusive owner takeover can restore masks. A marker alone never permits a read.
   privateInput(session: string): PrivateBrowserInput | null | undefined {
     return (
       this.#private.get(session) ??
@@ -85,11 +87,42 @@ export class BrowserHandoffs {
     );
   }
 
-  #protect(session: string): void {
+  #protect(session: string, key?: Uint8Array): void {
     if (this.privateInput(session) !== undefined) return;
     mkdirSync(dirname(this.#marker(session)), { recursive: true, mode: 0o700 });
-    writeFileSync(this.#marker(session) + ".private", "", { flag: "wx", mode: 0o600, flush: true });
-    this.#private.set(session, new PrivateBrowserInput());
+    const input = new PrivateBrowserInput();
+    this.#saveMasks(session, input, key, "wx");
+    this.#private.set(session, input);
+  }
+
+  #saveMasks(session: string, input: PrivateBrowserInput, key: Uint8Array | undefined, flag: "wx" | "w") {
+    const sealed = sessionMarked(session) ? "" : input.seal(session, key);
+    writeFileSync(this.#marker(session) + ".private", sealed, { flag, mode: 0o600, flush: true });
+  }
+
+  #takeControl(session: string, key?: Uint8Array) {
+    this.#fresh.delete(session);
+    const current = this.privateInput(session);
+
+    if (current === undefined) return this.#protect(session, key);
+
+    if (current) {
+      current.discardControls();
+
+      if (current.vault || current.profile) this.#suspendRecovery(session);
+    } else {
+      const marker = readFileSync(this.#marker(session) + ".private", "utf8");
+      const input = PrivateBrowserInput.restore(session, marker, key);
+
+      if (input) this.#private.set(session, input);
+      // A takeover cancels any vault restore. A temporarily missing mask key must
+      // not destroy a checkpoint unless the owner actually enters new text.
+      else if (!marker.startsWith(MASK_VERSION)) this.#suspendRecovery(session);
+    }
+  }
+
+  hasSavedMasks(session: string) {
+    return readFileSync(this.#marker(session) + ".private", "utf8").startsWith(MASK_VERSION);
   }
 
   freshPage(session: string, page?: FreshPage) {
@@ -246,7 +279,14 @@ export class BrowserHandoffs {
   }
 
   /** Reserve synchronously, then drain old viewers outside the session queue (their input may need it). */
-  watch(session: string, id: string, signal: AbortSignal, stop: () => Promise<void>, returned: () => void) {
+  watch(
+    session: string,
+    id: string,
+    signal: AbortSignal,
+    stop: () => Promise<void>,
+    returned: () => void,
+    maskKey?: Uint8Array,
+  ) {
     const viewers = this.#viewers.get(session) ?? new Set<Viewer>();
     const previous = [...viewers];
 
@@ -281,6 +321,7 @@ export class BrowserHandoffs {
 
     const drained = Promise.all(previous.map((v) => v.stop()));
     let acquired = false;
+    let dirty = false;
 
     const handoff: BrowserHandoff = {
       id,
@@ -293,33 +334,42 @@ export class BrowserHandoffs {
 
         if (handoff.acquired) return;
 
-        // Only the request ID goes to disk. A manual recovery leaves the original request usable.
+        // The pause marker retains the original request ID even on a manual recovery.
         if (!this.#marked(session)) {
           mkdirSync(dirname(marker), { recursive: true, mode: 0o700 });
           writeFileSync(marker, id, { flag: "wx", mode: 0o600, flush: true });
         }
 
-        this.#fresh.delete(session);
-        this.#protect(session);
-        this.#suspendRecovery(session);
-        this.#private.get(session)?.discardControls();
+        this.#takeControl(session, maskKey);
         acquired = true;
       },
       observe: (input) => {
-        if (handoff.acquired && !signal.aborted && viewers.has(viewer)) this.#private.get(session)?.observe(input);
+        if (!handoff.acquired || signal.aborted || !viewers.has(viewer)) return;
+
+        // Invalidate the previous masks durably before any new text reaches Chrome.
+        if (!dirty && ["text", "key-down", "login-text"].includes(input.kind)) {
+          this.#suspendRecovery(session);
+          dirty = true;
+        }
+
+        this.#private.get(session)?.observe(input);
       },
       returnControl: (live) =>
         serializeAgentTool(browserSessionQueue(session), async () => {
           signal.throwIfAborted();
 
+          const input = this.#private.get(session);
+
+          if (!input || input.closed || input.exhausted) throw new BrowserMasksLost();
           const document = handoff.acquired && (await live());
 
           if (!document) throw new Error("Reopen the live browser to return control.");
           signal.throwIfAborted();
-          // No await between checking the controlling watch, removing the pause and closing that watch.
-          const input = this.#private.get(session);
 
-          input?.returned(document);
+          // No await between checking the controlling watch, removing the pause and closing that watch.
+          if (input.closed || input !== this.#private.get(session)) throw new BrowserMasksLost();
+          input.returned(document);
+          this.#saveMasks(session, input, maskKey, "w");
 
           this.#clearUnconfirmed(session);
           unlinkSync(marker);

@@ -72,7 +72,22 @@ export async function until(check: () => boolean): Promise<void> {
   }
 }
 
-export function browserLink(tools: AgentTools, threadId: string) {
+export async function filteredSnapshot(tools: AgentTools, session: string) {
+  await tools.report();
+  const bridge = tools.localMcpServers([AgentTool.BROWSER], session)[0]?.configure?.({}).managed;
+
+  const result = await bridge?.call(
+    { name: "agent_browser_snapshot", arguments: {} },
+    AbortSignal.timeout(2000),
+    async () => {
+      throw new Error("Unfiltered read");
+    },
+  );
+
+  return result?.content;
+}
+
+export function browserLink(tools: AgentTools, threadId: string, maskKey?: Uint8Array) {
   const events: AgentPreviewEvent[] = [];
 
   const manager = new AgentPreviews({
@@ -92,6 +107,7 @@ export function browserLink(tools: AgentTools, threadId: string) {
             threadId,
             scope: { tool: AgentTool.BROWSER },
             browserHandoffId,
+            ...(browserHandoffId && maskKey && { browserMaskKey: maskKey }),
             agentToolDefaults: { browser: { showWindow } },
           },
         },

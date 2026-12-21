@@ -1,5 +1,8 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-21, kod źródłowy). Przy ponownym [przejęciu przeglądarki](#wpisanie-przez-właściciela-w-preview)
+worker może odtworzyć zaszyfrowane filtry tekstu. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Gateway [sprawdza wygasanie i dostawy](#kontrakt-i-trwałość)
 jednym odczytem dla właściciela, niezależnie od liczby podłączonych workerów.
 
@@ -386,10 +389,19 @@ Worker nie udostępnia skryptów agenta, pełnego DOM,
 obrazów, PDF, ruchu sieciowego ani pamięci strony. W pamięci workera pozostają
 skróty z losowym kluczem dla fragmentów wpisanego tekstu, używane do maskowania
 powtórzeń w wyniku. Krótka końcówka służy do łączenia kolejnych naciśnięć klawiszy.
-Na dysku pozostaje znacznik ograniczenia bez wartości. Po restarcie workera
-brak klucza blokuje również filtrowany odczyt tej sesji. Możesz nadal samodzielnie
-sprawdzić wynik lub [rozpocząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
-Mechanizm nie unieważnia sesji modelu.
+Przy pierwszym przejęciu i przy zwrocie worker z [kluczem od gatewaya](protocol.md#interaktywny-podgląd-wątku)
+zapisuje w lokalnym znaczniku `.private` zaszyfrowany stan filtrów. AES-256-GCM
+chroni losowy klucz HMAC, skróty, długości okien i licznik znaków. Dane uwierzytelniane
+wiążą zapis z wersją formatu i sesją. Worker nie zapisuje wpisanego tekstu, końcówki,
+treści strony ani klucza szyfrującego. Nie odtwarza w ten sposób loginów projektu
+ani danych z sejfu. Archiwizacja usuwa znacznik po potwierdzonym zamknięciu sesji.
+
+Przed przekazaniem pierwszego tekstu, naciśnięcia klawisza lub loginu worker
+unieważnia wcześniejszy zapis na dysku. Restart w trakcie wpisywania, starszy
+znacznik bez filtrów, brak właściwego klucza lub uszkodzony zapis wykluczają
+zwrot. Właściciel może sprawdzić wynik w Preview i [zacząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+Po restarcie nawet poprawne filtry wymagają ponownego przejęcia, sprawdzenia
+formularzy i jawnego zwrotu. Nie wznawiają działań ani nie zmieniają sesji modelu.
 
 Korzystaj wyłącznie z zaufanej witryny i workera. Witryna otrzymuje wpisane
 dane. Nie ma gwarancji wykrycia niestandardowego pola, autouzupełnienia

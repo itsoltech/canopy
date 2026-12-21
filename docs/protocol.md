@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-21, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku)
+obsługuje odtwarzanie filtrów tekstu po restarcie workera z `agent_browser_masks_v1`.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Worker z `bot_automation_v1` obsługuje
 [Browser i Device w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie).
 Gateway wiąże `RunAgentTool` z sesją `browser-<id karty>` lub `device-<id karty>`.
@@ -831,7 +835,22 @@ Zamknięcie karty podczas przejęcia pozostawia narzędzia wstrzymane.
 
 Zamknięcie, utrata połączenia i zwykłe zwolnienie klawiszy (`release`) pozostawiają narzędzia Agent Browser wstrzymane. Powrót wymaga osobnego `AgentPreviewInput` o rodzaju `return-browser`. Tylko potwierdzenie `closed` z `browser_returned` (22) i identyfikatorem tej samej prośby na tym samym strumieniu pozwala gatewayowi zapisać odpowiedź i wznowić zadanie. Dwukrotne potwierdzenie nie powtarza odpowiedzi. Jeśli łącze zerwie się podczas zwrotu przed otrzymaniem potwierdzenia, sprawdź stan i otwórz ponownie oczekującą kartę. Powrót z `manual` zezwala na filtrowany odczyt i ograniczone działania w tej samej witrynie bez odpowiedzi na pytanie. Zwrot nie jest potwierdzeniem płatności.
 
-Gdy worker nie potwierdzi, że pola prywatne są puste, wysyła `return-blocked` bez obrazu i z identyfikatorem aktywnego przejęcia. Gateway przyjmuje taki stan wyłącznie w odpowiedzi na próbę zwrotu. Zachowuje go niezależnie od kolejnych klatek, zastępuje szczegóły stałym komunikatem i znów pozwala właścicielowi sterować oraz ponowić próbę. Zadanie czeka. Udany zwrot pozostawia [ograniczenia odczytu i działań](secrets.md#wpisanie-przez-właściciela-w-preview) do końca sesji przeglądarki.
+**Odtwarzanie filtrów (2026-12-21).** Tylko przy autoryzowanym przejęciu i capability
+`agent_browser_masks_v1` gateway przekazuje przez bieżące łącze workera
+`StartAgentPreview.browser_mask_key` (9). Klucz 32 B pochodzi z HKDF-SHA256
+z `CANOPY_SECRETS_KEY` w zakresie właściciela, workera i wątku. Ręczne przejęcie
+i prośba w tym samym wątku na tym samym workerze używają tego samego klucza.
+Klucz nie trafia do klienta, Chrome, dziennika ani outboxa. Bez tego pola działa
+przejęcie w bieżącym procesie, bez odzyskania filtrów po restarcie.
+
+Gdy worker nie potwierdzi, że pola prywatne są puste, lub nie może chronić
+wcześniejszych wpisów, wysyła `return-blocked` bez obrazu i z identyfikatorem
+aktywnego przejęcia. Gateway przyjmuje taki stan wyłącznie w odpowiedzi na
+próbę zwrotu. Zachowuje go niezależnie od kolejnych klatek i przekazuje tylko
+stały komunikat o utracie filtrów albo o konieczności sprawdzenia formularzy.
+Właściciel zachowuje sterowanie, a zadanie czeka. Udany zwrot pozostawia
+[ograniczenia odczytu i działań](secrets.md#wpisanie-przez-właściciela-w-preview)
+do końca sesji przeglądarki.
 
 W prywatnym czacie bota `BotMessage.browser_thread_id` (462) i `browser_handoff_id` (461) kierują do prośby w delegowanym wątku. Historia zawiera opis zadania i decyzję. Obraz i wejście podczas przejęcia przechodzą przez nietrwały kanał Preview. Blokada dotyczy narzędzi Canopy Browser. Nadal trzeba ufać workerowi i działającym na nim procesom, a przed oddaniem sterowania zakończyć lub wyczyścić prywatne formularze.
 

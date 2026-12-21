@@ -98,6 +98,9 @@ export const AGENT_PREVIEW_STREAM_CAPABILITY = "agent_preview_stream_v1";
 /** Exclusive browser control via the owner’s live Preview. */
 export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
 
+/** Restore encrypted owner input masks only during an authorized browser takeover. */
+export const AGENT_BROWSER_MASKS_CAPABILITY = "agent_browser_masks_v1";
+
 /** The worker reports when an admitted local automation MCP call settles on its original link. */
 export const LOCAL_AUTOMATION_COMPLETION_CAPABILITY = "local_automation_completion_v1";
 
