@@ -34,7 +34,7 @@ export async function expectThreadDesktop(
   const created = target.created.length;
   const actions: string[] = [];
   target.handlers.set("runAgentTool", (command, reply) => {
-    if (!("operation" in command)) throw new Error("Expected an automation command");
+    if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Expected an automation command");
     const { operation, session } = command;
     actions.push(operation);
 
