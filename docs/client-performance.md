@@ -1,12 +1,13 @@
 # Pomiar wydajności klientów
 
+Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
+[podczas czytania rozmowy](mobile.md#synchronizacja-historii-wątków).
+W otwartej rozmowie ogranicza tę pracę do dwóch innych wątków i przerywa ją
+przy interakcji. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie wskaźniki pracy i maskotki
 pozostają animowane w widocznym oknie także po przeniesieniu fokusu na drugi monitor.
 Ukrycie karty lub okna nadal wstrzymuje animacje. Bezczynne maskotki czekają na następny gest.
-Dostępność w kanałach zależy od [wydania](release.md).
-
-Status (2026-12-20, kod źródłowy). Telefon ogranicza pobieranie historii w tle
-do ekranu głównego i rozkłada pracę nad dużym zapisem na krótsze odcinki.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). BFF czeka na zwolnienie miejsca w buforze SSE
@@ -521,8 +522,19 @@ obejmuje wszystkie wątki.
 
 Na ekranie głównym telefon wybiera 4 ostatnie korzenie, ogranicza cały zestaw
 do 6 wątków i rozdziela starty o 10 s (do 6 odczytów na minutę).
-W otwartej rozmowie dogrzewanie jest wstrzymane. Przy profilowaniu porównaj
-osobno pierwsze otwarcie, powrót z dysku i ciągły napływ wiadomości.
+Po 5 s bezczynności w widocznej, zsynchronizowanej rozmowie ta sama kolejka
+może pobrać zmiany w dwóch innych wątkach. Starty dzieli co najmniej 30 s
+(do 2 odczytów na minutę). Wybór wątków, przetwarzanie kolejnych partii i
+kodowanie wyniku korzystają z `requestIdleCallback`. W tym trybie telefon
+pomija lokalne kopie powyżej 128 KiB i przerywa kodowanie po przekroczeniu
+tego limitu. Rozmiar odpowiedzi sieciowej mierz osobno.
+
+Przy profilowaniu porównaj pierwsze otwarcie, powrót z dysku, spokojne czytanie
+i ciągły napływ wiadomości. Wywołaj zmianę w innym wątku i sprawdź, czy
+`WatchOverview` i `WatchThread` otwartej rozmowy pozostają połączone.
+Sprawdź anulowanie odczytu po dotyku oraz brak dodatkowych odczytów historii
+podczas pisania i trwającej odpowiedzi. Porównaj liczbę wybudzeń, transfer
+i zużycie energii na urządzeniu z pomiarem bez zmian w innych wątkach.
 W trakcie strumienia sprawdź opóźnienie obsługi dotyku również podczas
 okresowego zapisu historii. Koder może przechować do 4 MiB bloków ostatniej
 wersji poza LRU. Po restarcie telefon korzysta z istniejącego cache na dysku.
@@ -531,7 +543,8 @@ Retencja mobilnych widoków korzysta z tego samego `RetainedThreads`: 12 wątkó
 kursor i ręczne wybory foldów/grup; dalekie okno dogrzewania trafia do osobnej kopii,
 a powrót wznawia kursor widoku przez partie rekordów. Wysokości komórek `FlatList`
 nie są zachowywane między ekranami; wymagają weryfikacji na urządzeniu.
-Szczegóły foreground i wykrywania Low Power Mode: [mobile.md](mobile.md).
+Warunki działania i wykrywanie Low Power Mode opisuje
+[synchronizacja historii wątków](mobile.md#synchronizacja-historii-wątków).
 
 Jedno zadanie dogrzewania może działać naraz; starty w BFF są oddalone
 o co najmniej 2 s (najwyżej 30 dodatkowych odczytów gRPC na minutę, łącznie dla wszystkich

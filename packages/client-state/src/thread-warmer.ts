@@ -8,8 +8,9 @@ import { threadCacheCurrent, THREAD_WARM_LIMITS } from "./thread-warm-set.ts";
  */
 export interface WarmThreadCache {
   peek(id: string): ui.ThreadSnapshot | undefined;
-  load(id: string): Promise<ui.ThreadSnapshot | undefined>;
-  save(snapshot: ui.ThreadSnapshot, replaced: boolean): void | Promise<void>;
+  /** null defers an expensive checkpoint until the selection or head changes. */
+  load(id: string, signal: AbortSignal): Promise<ui.ThreadSnapshot | undefined | null>;
+  save(snapshot: ui.ThreadSnapshot, replaced: boolean, signal: AbortSignal): void | Promise<void>;
 }
 
 /** One cancelable job, one timer, bounded heads and retry state. Visible views always own their watch. */
@@ -84,11 +85,11 @@ export class ThreadWarmer {
     this.yieldToNavigation();
   }
 
-  yieldToNavigation() {
+  yieldToNavigation(quietMs = 500) {
     this.#job?.abort.abort();
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    this.#nextAt = Math.max(this.#nextAt, Date.now() + 500);
+    this.#nextAt = Math.max(this.#nextAt, Date.now() + quietMs);
     this.#schedule();
   }
 
@@ -153,10 +154,16 @@ export class ThreadWarmer {
     const signature = `${head.epoch}:${head.appliedSeq}`;
 
     try {
-      let snapshot = await this.cache.load(id);
+      let snapshot = await this.cache.load(id, signal);
       let replaced = false;
 
       if (signal.aborted) return;
+
+      if (snapshot === null) {
+        this.#satisfied.set(id, signature);
+
+        return;
+      }
 
       if (!threadCacheCurrent(snapshot, head)) {
         this.#nextAt = Date.now() + this.options.intervalMs;
@@ -178,7 +185,9 @@ export class ThreadWarmer {
         const current = this.cache.peek(id)?.syncCursor;
 
         if (current?.epoch === snapshot.syncCursor.epoch && current.appliedSeq > snapshot.syncCursor.appliedSeq) return;
-        await this.cache.save(snapshot, replaced);
+        await this.cache.save(snapshot, replaced, signal);
+
+        if (signal.aborted) return;
 
         if (threadCacheCurrent(snapshot, head) || !head.epoch) this.#satisfied.set(id, signature);
         this.#retry.delete(id);

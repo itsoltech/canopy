@@ -1,5 +1,14 @@
 # Canopy na iOS i Android
 
+Status (2026-12-21, kod źródłowy). Przy przewijaniu w górę telefon automatycznie
+[doczytuje starsze wiadomości](#wyświetlanie-rozmowy-i-nawigacja).
+Uzupełnia też odpowiedzi, gdy jedna długa tura zajmuje kilka stron wpisów.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Podczas czytania rozmowy telefon może
+[uzupełniać historię dwóch innych wątków](#synchronizacja-historii-wątków).
+Otwarta rozmowa ma pierwszeństwo. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Karta [dostępu do pulpitu innego komputera](automation-tools.md#agent-desktop-na-innym-komputerze)
 pokazuje nazwę komputera, czynność i zakres zgody właściciela wątku.
 Zgoda dotyczy jednej czynności lub bieżącej tury.
@@ -812,8 +821,9 @@ stosuje limity z ustawień Network access po ich pobraniu.
 Na liście wątków stan pracy pokazuje etykietę „Working” z czasem, tak jak w web i desktop.
 We własnych wiadomościach, wiadomościach agenta i rozwiniętym rozumowaniu można zaznaczyć fragment do skopiowania lub zacytowania.
 Właściciel może potwierdzić Full access dla zadania uruchamiającego nowy wątek przy każdym wykonaniu.
-Gest przewijania wątku doczytuje najwyżej jedną stronę historii. Przy zgodnych
-checkpointach połączenie live pozostaje otwarte.
+Przy przewijaniu w górę telefon [doczytuje historię](#wyświetlanie-rozmowy-i-nawigacja)
+po jednej stronie, dopóki widać początek wczytanej rozmowy.
+Przy zgodnych checkpointach połączenie na żywo pozostaje otwarte.
 Przy otwarciu wątku telefon pobiera pytania i zgody tylko od subagentów z oczekującym żądaniem.
 Przy wklejaniu i upuszczaniu
 Android sprawdza dostawcę i grant odczytu URI. Katalog szkiców kompozytora na iOS
@@ -2858,6 +2868,8 @@ szkielety tylko bez pierwszego wyniku, a podczas odświeżania zachowuje dane. B
 i puste stany pozostają tekstem. Workspace’y i domyślne ustawienia projektu współdzielą
 jeden zasób z Projects; nie pobierają ustawień osobno dla każdej karty.
 
+### Synchronizacja historii wątków
+
 Pair → Threads/Bots → Thread/Chat, plus Settings i New thread. Lista pokazuje projekt,
 worker/katalog, ikonę providera, czas i stan jak web; aktualizuje się przez WatchOverview.
 Są wyszukiwanie, filtr projektów i Archived. WatchThread składa
@@ -2874,23 +2886,45 @@ Na ekranie głównym z włączonym modułem Threads telefon wybiera do dogrzewan
 4 ostatnie korzenie według filtrów paska, wątki pracujące, nieobejrzane wyniki
 i przypięcia, łącznie najwyżej 6. Archiwum jest wykluczone.
 Telefon zbiera zmiany listy przez 500 ms, po czym ponownie wybiera wątki do
-dogrzewania. Po opuszczeniu ekranu głównego zatrzymuje dogrzewanie.
-Otwarcie wątku przełącza obserwację kursorów na jego ID. Gdy inny ekran
-zasłania rozmowę w stosie nawigacji, telefon wstrzymuje jej `WatchThread`,
-kontrolę postępu i odczyt pytań subagentów. Po powrocie wznawia synchronizację
-od ostatniego zastosowanego kursora.
+dogrzewania. Na liście kolejne odczyty dzieli co najmniej 10 s (do 6 na minutę).
 Ostatnie korzenie wybieramy według `Last activity` (ostatnia odpowiedź, a przy jej
 braku data utworzenia), również gdy lista pokazuje `Created` lub `Custom`.
-Ręczna kolejność i pozycja przypięcia nie zastępują recency; przypięcia dołączają
+Ręczna kolejność i pozycja przypięcia nie zmieniają tego wyboru. Przypięcia dołączają
 osobno w ramach tego samego limitu. Projekt i zapytanie ograniczają wybór korzeni.
-Jeden `WatchThreadHeads` niesie kursory tego zestawu. Po zmianie wyboru telefon otwiera go z nowymi ID.
-Główna subskrypcja overview pozostaje otwarta. Gdy gateway nie obsługuje osobnego RPC,
-telefon przekazuje ID w `WatchOverview`. Zmiana kursora uruchamia
+
+Po otwarciu rozmowy telefon najpierw obserwuje jej kursor. Gdy widoczna rozmowa
+jest aktualna i bezczynna przez 5 s, telefon w wolnym czasie JS wybiera najwyżej
+dwa inne główne wątki według `Last activity`, niezależnie od filtrów listy.
+Pomija wątki usunięte, archiwalne, uśpione, boczne, wątki subagentów oraz
+wątki z rozpoczynającą się lub trwającą turą. Przegląda listę porcjami bez
+sortowania całości. Po zmianach listy ponawia wybór najwyżej raz na 30 s.
+Podczas czytania kolejne dodatkowe odczyty historii dzieli co najmniej 30 s
+(do 2 na minutę). Dotyk, edycja szkicu, wysyłanie, odpowiedź agenta, pobieranie
+starszych stron lub opuszczenie rozmowy przerywają dodatkową pracę.
+Gdy inny ekran zasłania rozmowę w stosie nawigacji, telefon wstrzymuje
+jej `WatchThread`, kontrolę postępu i odczyt pytań subagentów. Po powrocie
+wznawia synchronizację od ostatniego zastosowanego kursora.
+
+Jeden `WatchThreadHeads` niesie kursory wybranych wątków oraz otwartej rozmowy.
+Zmiana zestawu otwiera tylko ten strumień z nowymi ID. `WatchOverview` i strumień
+rozmowy pozostają otwarte. Gdy gateway nie obsługuje osobnego RPC, telefon
+przekazuje ID w `WatchOverview`. W otwartej rozmowie ogranicza się wtedy do jej ID
+i wstrzymuje pobieranie historii pozostałych wątków.
+
+Dla brakującej lub nieaktualnej kopii telefon uruchamia
 skończony `WatchThread(sequence=true, background=true)` od checkpointu z tego samego
 trwałego cache. Daleki lub brakujący checkpoint dostaje tylko ograniczony ogon
 (telefon prosi o 8 tur i do 48 wpisów, starszy gateway może zwrócić do 128 wpisów).
-Starsza historia pozostaje stronicowana. Zapis zachowuje cały checkpoint, razem ze stronami historii wczytanymi
-wcześniej, w limitach cache powyżej. Otwierane widoki korzystają ze wspólnego
+Starsza historia pozostaje stronicowana. Podczas czytania telefon pomija lokalne
+kopie innych wątków większe niż 128 KiB i przerywa kodowanie wyniku po przekroczeniu
+tego samego limitu.
+Limit dotyczy rozmiaru protobuf w cache. Odpowiedź sieciowa może być większa.
+Małe kopie czyta z dysku poza kolejką odczytów otwieranych rozmów.
+Kolejne partie danych i porcje zapisu czekają na wolny czas JS. Większą historię
+można uzupełnić na liście lub po otwarciu wątku.
+
+Zapis zachowuje cały checkpoint, razem ze stronami historii wczytanymi wcześniej,
+w limitach cache powyżej. Otwierane widoki korzystają ze wspólnego
 `RetainedThreads`: LRU 12 wątków / 12 MiB protobuf, z osobnymi limitami cache powyżej;
 snapshoty są współdzielone, dopóki dogrzewanie nie potrzebuje osobnego okna.
 Zamontowany ekran jest chroniony przed usunięciem. Po wyjściu lub odświeżeniu w tle
@@ -2900,13 +2934,13 @@ strony historii i kursor czytelnika pozostają, a dogrzewanie kontynuuje z włas
 wpisu cache. Powrót pokazuje zachowany widok i wznawia jego kursor przez przyrostowe
 partie, bez pełnego snapshotu. Restart po utracie retencji korzysta z trwałego cache.
 
-Najwyżej jedno zadanie pracuje naraz i startuje co najmniej 10 s po poprzednim
-(do 6 odczytów na minutę). Zmiany tego samego headu są scalane, a kolejne wątki mają
+Lista i rozmowa współdzielą kolejkę z jednym zadaniem naraz.
+Zmiany tego samego kursora są scalane, a kolejne wątki mają
 rotacyjne pierwszeństwo, żeby ciągły streaming jednego nie blokował pozostałych.
-Powrót na foreground zaczyna od widocznych ostatnich wątków. Background, inactive,
-offline i niedziałający overview anulują pracę; tapnięcie anuluje odczyt przed
-nawigacją i zostawia 500 ms dla ekranu. Jeśli istniejący binary udostępnia moduł
-SDK 58 `ExpoBattery`, stan Low Power Mode i jego zdarzenia również zatrzymują tło.
+Otwarcie wątku z listy anuluje dodatkowy odczyt jeszcze przed nawigacją.
+Przejście aplikacji do stanu `background` lub `inactive`, utrata sieci
+lub przerwa w `WatchOverview` zatrzymują kolejkę. Jeśli aplikacja zawiera
+moduł SDK 58 `ExpoBattery`, Low Power Mode również zatrzymuje kolejkę.
 Bez tego opcjonalnego modułu wykrywanie oszczędzania energii jest niedostępne;
 nie dodajemy zależności wymagającej przebudowania aplikacji.
 
@@ -2932,6 +2966,9 @@ ze spójną historią i kursorem.
 Przy rozliczaniu rozmiaru opuszczonego widoku klient korzysta z rozmiaru
 tej samej rewizji zapisanego w cache. Gdy rozmiar jest nieznany, bajty uzyskane
 przy pomiarze trafiają również do zapisu na dysk.
+
+### Wyświetlanie rozmowy i nawigacja
+
 Lista wątku zaczyna od czterech komórek i dołącza kolejne partiami po trzy,
 zachowując okno przewijania o wysokości siedmiu ekranów. Jedna komórka może
 zawierać całą turę wraz z poleceniami i odpowiedzią.
@@ -2946,10 +2983,25 @@ Klient zatwierdza checkpoint po atomowym zastosowaniu partii współdzielonym re
 Pierwsza strona wątku obejmuje do 12 tur i 72 wpisów, a kolejne strony
 do 24 tur i 128 wpisów. Gateway może dołączyć tury potrzebne jako kontekst
 wpisów. Czat bota i wymiana nadal proszą o 50 wiadomości.
-Ruch palca lub jego bezwładne przewinięcie w stronę starszego końca odwróconej listy
-pobiera najwyżej jedną stronę na gest. Odtworzenie pozycji i zmiany wymiarów listy
-same nie wywołują odczytu. Przycisk „Show earlier messages” pozwala też ponowić odczyt
-lub rozwinąć krótką listę.
+Gateway stronicuje tury i ich wpisy niezależnie. Długa tura może wypełnić całą
+stronę wpisów, choć telefon zna już kilka wcześniejszych pytań. Jeśli przed
+granicą wczytanych wpisów jest zakończona tura z pytaniem bez żadnego wpisu,
+telefon zachowuje ją w pamięci i w wyszukiwarce. Na liście pokazuje ją po
+dotarciu do jej wpisów lub po wyczerpaniu historii. Trwające tury, błędy,
+polecenia powłoki i już wczytane odpowiedzi pozostają widoczne.
+
+Podczas przewijania w górę telefon zaczyna pobierać starsze wiadomości tuż przed
+dotarciem do początku wczytanej historii. Po każdej stronie ponownie sprawdza,
+czy widać tę krawędź listy. Jeśli tak, po 180 ms pobiera kolejną stronę.
+Wystarczy jeden gest, nawet gdy kilka stron należy do jednej zwiniętej tury.
+Krótka lista, której nie da się przewinąć, uzupełnia się sama.
+
+Odczyty zaczynają się po odtworzeniu pozycji czytania, gdy rozmowa jest
+widoczna, aplikacja aktywna, a połączenie na żywo działa. Po powrocie do
+nowszych wiadomości lub zasłonięciu rozmowy telefon nie zaczyna kolejnego odczytu.
+Błąd lub brak postępu obu kursorów zatrzymuje doczytywanie. Kolejny gest
+w stronę starszych wiadomości lub **Retry** pozwala ponowić próbę.
+W trakcie odczytu telefon wstrzymuje synchronizację innych rozmów.
 `maintainVisibleContentPosition` utrzymuje widoczny element przy dopisaniu historii.
 Pozycja czytania jest lokalna dla telefonu i parowania: istniejący magazyn
 `DeviceViewPreferences` zachowuje LRU 100 wątków, z podążaniem za końcem albo
@@ -3947,7 +3999,8 @@ Odliczanie próśb, potwierdzeń, parowania i reconnect używa tego samego zegar
 Timery odczytów panelu wątku, PR, importu i diagnostyki są usuwane poza widocznym
 ekranem lub foreground. Zawieszenie usuwa je już w zdarzeniu AppState; raportowanie
 diagnostyki anuluje także trwającą wysyłkę. Powrót przywraca zwykły rytm bez
-odtwarzania pominiętych ticków. Dogrzewanie cache nadal ma własny limit 12 odczytów/min.
+odtwarzania pominiętych ticków. [Synchronizacja historii](#synchronizacja-historii-wątków)
+ma własne limity do 6 dodatkowych odczytów na minutę na liście i do 2 podczas czytania.
 Podpis miejsca używa wspólnego `threadPlace`: „scratch folder”, HEAD worktree
 (gałąź lub detached commit), potem nazwa katalogu. Inicjały i ton znaku projektu
 są wspólne; neutralny znak w ciemnym motywie używa stopnia 300, tak jak web.

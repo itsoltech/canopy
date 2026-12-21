@@ -46,7 +46,7 @@ export class OverviewThreads {
   private pending = new Map<string, ui.Thread>();
   private rows: ui.Thread[] = [];
   private listeners = new Set<() => void>();
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   snapshot = () => this.rows;
   thread = (id: string | undefined) => (id ? this.byId.get(id) : undefined);
