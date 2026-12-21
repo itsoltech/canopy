@@ -202,6 +202,8 @@ export interface TurnRow {
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    /** Direct UI submission without owner-authored prose, e.g. a suggested reply or a file. */
+    ownerSubmitted?: boolean;
     /** Owner message admitted after this specific policy rejection. */
     policyResumeOf?: string;
     roomDelegatingBotId?: string;

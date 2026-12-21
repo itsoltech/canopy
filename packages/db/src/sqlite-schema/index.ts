@@ -48,6 +48,7 @@ import sqliteV34 from "./v34-connector-batches.sql" with { type: "text" };
 import sqliteV35 from "./v35-messenger-names.sql" with { type: "text" };
 import sqliteV36 from "./v36-project-switch.sql" with { type: "text" };
 import sqliteV37 from "./v37-memory-note-review.sql" with { type: "text" };
+import sqliteV38 from "./v38-owner-push.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -96,13 +97,14 @@ export {
   sqliteV35,
   sqliteV36,
   sqliteV37,
+  sqliteV38,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 37;
+export const SQLITE_SCHEMA_VERSION = 38;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -155,7 +157,9 @@ const v34 = { ...v33, version: 34, derived: v33.derived + "\n" + sqliteV34 };
 const v35 = { ...v34, version: 35, derived: v34.derived + "\n" + sqliteV35 };
 const v36 = { ...v35, version: 36, derived: v35.derived + "\n" + sqliteV36 };
 
-const current = { ...v36, version: SQLITE_SCHEMA_VERSION, derived: v36.derived + "\n" + sqliteV37 };
+const v37 = { ...v36, version: 37, derived: v36.derived + "\n" + sqliteV37 };
+
+const current = { ...v37, version: SQLITE_SCHEMA_VERSION, derived: v37.derived + "\n" + sqliteV38 };
 
 const schemas = [
   v1,
@@ -194,6 +198,7 @@ const schemas = [
   v34,
   v35,
   v36,
+  v37,
   current,
 ];
 
@@ -466,6 +471,8 @@ export const createSqliteSchemaV34 = (db: Database) => createSchema(db, v34);
 export const createSqliteSchemaV35 = (db: Database) => createSchema(db, v35);
 
 export const createSqliteSchemaV36 = (db: Database) => createSchema(db, v36);
+
+export const createSqliteSchemaV37 = (db: Database) => createSchema(db, v37);
 
 export function createSqliteSchemaV12(db: Database) {
   createSchema(db, v12);

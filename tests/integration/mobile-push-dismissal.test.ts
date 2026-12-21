@@ -128,8 +128,9 @@ describe.skipIf(!dockerAvailable)("silent dismissal of pushes read on another de
       const requestId = crypto.randomUUID();
       const request = JSON.stringify({ questions: [{ id: "q", question: "Proceed?", options: [] }] });
       await query(
-        `INSERT INTO interaction_requests(id, thread_id, kind, request, routed_to)
-          VALUES ($1::uuid, $2::uuid, 'question', $3::jsonb, 'human')`,
+        `INSERT INTO interaction_requests(id, thread_id, turn_id, kind, request, routed_to)
+          SELECT $1::uuid, thread_id, id, 'question', $3::jsonb, 'human' FROM turns
+          WHERE thread_id = $2::uuid AND client_request_id = 'push-1'`,
         [requestId, threadId, request],
       );
       const { approvalId } = await seedBotPushes(gw);
