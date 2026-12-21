@@ -6,7 +6,6 @@ import {
   type PreviewSelection,
 } from "@canopy/client-state/thread-preview-activity";
 import { isPreviewReady } from "@canopy/domain/release/agent-tools";
-import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
 import { useAppActive } from "../../ui/active";
@@ -16,6 +15,7 @@ import { useVisibility } from "../../ui/viewport";
 export type Turn = Pick<bots.BotPreviewTurn, "threadId" | "turnId">;
 
 export interface PreviewSource extends Turn {
+  botId?: string;
   workerId: string;
   computer: string;
   desktopApp: string;
@@ -53,11 +53,10 @@ export function usePreviewSessionKey(viewerId?: symbol) {
   const visible = useVisibility();
   const active = useAppActive();
   const covered = useSyncExternalStore(subscribeOverlays, () => screenCovered(viewerId));
-  const { threadsEnabled } = useAppearance();
   const { ready, online, epoch, pathEpoch } = useSession();
   const { stream } = useOverview();
 
-  return threadsEnabled && visible && active && !covered && ready && online && stream.connection === "live"
+  return visible && active && !covered && ready && online && stream.connection === "live"
     ? JSON.stringify([epoch, pathEpoch])
     : undefined;
 }

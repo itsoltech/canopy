@@ -31,7 +31,7 @@ import { computersState, ms, peerMessage, STATE_TEXT } from "./runtime-context.t
 import { computersEmit } from "./runtime-mirrors.ts";
 import type { LinkedComputers } from "./runtime.ts";
 import { alternativeConfigPath, configAllowed, stopConfig } from "./runtime-config.ts";
-import { USAGE_STATS } from "./capabilities.ts";
+import { automationGrantFeature, LINKED_BOT_AUTOMATION, USAGE_STATS } from "./capabilities.ts";
 
 export async function computersStatus(hostContext: LinkedComputers, nodeId: string, status: string, updateNodeId = "") {
   await hostContext.store.status(
@@ -206,10 +206,14 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
     if (this.reads.blocked(nodeId)) throw await this.unavailable(nodeId);
     const keyed = keyedCliInstall(method, request);
     const guardedCli = method.name === "InstallCli" && linkedMessage(ui.InstallCliRequestSchema, request).upgradeOnly;
+
+    const grantFeature = automationGrantFeature(request);
+
     const indirect = this.relay.entries.get(nodeId);
 
     if (indirect) {
       if (
+        grantFeature ||
         guardedCli ||
         keyed ||
         fileHighlightDraft(method, request) ||
@@ -246,20 +250,31 @@ export const computersRemoteMethods: ComputersRemoteMethods = {
 
     const registry = ACP_REGISTRY_METHODS.has(method.name);
 
-    if (method.parent.typeName === link.ConfigSyncService.typeName || registry || keyed) {
+    if (method.parent.typeName === link.ConfigSyncService.typeName || registry || keyed || grantFeature) {
       const configured = [...(this[computersState].active.get(nodeId) ?? [])].filter((c) =>
         configAllowed(this, nodeId, c),
       );
 
       if (!configured.length) throw new ConnectError("Configuration sharing is off", Code.FailedPrecondition);
 
-      const connection = keyed
-        ? configured.find((c) => supportsCliInstall(this, c, guardedCli))
-        : registry
-          ? configured.find((c) => c.capabilities?.has(ACP_THREADS_CAPABILITY))
-          : configured[0];
+      // Pin the grant check to the connection carrying this operation. An older peer would ignore the field.
+      const connection = grantFeature
+        ? configured.find((c) => c.capabilities?.has(grantFeature) && c.capabilities.has(REMOTE_THREADS))
+        : keyed
+          ? configured.find((c) => supportsCliInstall(this, c, guardedCli))
+          : registry
+            ? configured.find((c) => c.capabilities?.has(ACP_THREADS_CAPABILITY))
+            : configured[0];
 
       const grant = connection?.configAccess?.signal;
+
+      if (grantFeature && (!grant || !this.hello().capabilities.includes(grantFeature)))
+        throw new ConnectError(
+          grantFeature === LINKED_BOT_AUTOMATION
+            ? "Update both computers to use Browser or Device in bot chat."
+            : "Update both computers to use Agent Desktop in bot chat.",
+          Code.FailedPrecondition,
+        );
 
       if (!connection?.remote || !grant)
         throw new ConnectError(

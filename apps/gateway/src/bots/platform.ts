@@ -1,3 +1,5 @@
+import { automationKind } from "./automation-approval.ts";
+import { prepareDirectTool } from "./desktop-tool.ts";
 import { runDatabase } from "../database-runner.ts";
 import { automationTask } from "./external-instructions.ts";
 import { SqlClient } from "effect/sql";
@@ -134,6 +136,8 @@ export async function prepareBotTool(
   }
 
   if (call.tool.source !== "platform") return undefined;
+
+  if (call.tool.name === "use_desktop" || automationKind(call.tool.name)) return prepareDirectTool(host, turn, call);
   call = await availableBotCall(host, {
     ...call,
     arguments: localBotMessageArgs(host, call.tool.name, call.arguments),

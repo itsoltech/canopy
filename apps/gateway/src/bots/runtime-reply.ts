@@ -11,7 +11,6 @@ import { botMemoryGuidance, botMemoryQuery, isolatedBotCheckpoint } from "./memo
 import { skillGuidance } from "./tools/skills.ts";
 import { memoryContext } from "../memory/tools.ts";
 import { turnCatalog } from "./policy.ts";
-import { ownerAutomationGuidance } from "./external-instructions.ts";
 import { botConfiguration } from "./store.ts";
 import { runParkedApproval } from "./parked-resume.ts";
 import { renewedQuestionContext } from "./thread-question-context.ts";
@@ -70,7 +69,9 @@ export async function botModelContext(
   const guidance = [
     botMemoryGuidance(access, turn),
     skillGuidance(access.skillAccess),
-    tools.some((tool) => tool.source === "platform" && tool.name === "use_desktop") && ownerAutomationGuidance,
+    config.webAccess === false &&
+      tools.some((tool) => tool.source === "platform" && tool.name === "use_desktop") &&
+      "Web access is off for this bot. Do not browse public pages or bypass this setting through another tool or thread. You can still inspect an existing personal window when the owner explicitly requests it.",
     !turn.conversation_id &&
       !turn.routine_id &&
       turn.hops > 0 &&

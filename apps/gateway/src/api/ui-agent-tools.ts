@@ -1,5 +1,7 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import { BotAutomationPreviews } from "../core/bot-automation-preview.ts";
 import type { GatewayCore } from "../core/core.ts";
+import { actorUserId } from "./actor.ts";
 import { guard, toConnectError } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -16,10 +18,12 @@ export function agentToolsHandlers(
   | "ackAgentPreview"
   | "sendAgentPreviewInput"
 > {
+  const botPreviews = new BotAutomationPreviews(core);
+
   return {
     installAgentTool: (request) => guard(() => core.installAgentTool(request)),
     refreshAgentTools: (request) => guard(() => core.refreshAgentTools(request)),
-    runAgentTool: (request) => guard(() => core.runAgentTool(request)),
+    runAgentTool: (request, context) => guard(() => core.runAgentTool(request, context.signal)),
     setAgentToolEnabled: (request) => guard(() => core.setAgentToolEnabled(request)),
     watchCodexVoice: async function* (request, context) {
       if (context.protocolName === "canopy.link" && (request.discordRouteId || request.discordAccountId))
@@ -36,7 +40,9 @@ export function agentToolsHandlers(
         throw new ConnectError("Take control on the thread’s home gateway.", Code.PermissionDenied);
 
       try {
-        yield* core.agentPreviews.watch(request, context.signal);
+        if (request.botId || request.botTurnId)
+          yield* botPreviews.watch(actorUserId(core, context), request, context.signal);
+        else yield* core.agentPreviews.watch(request, context.signal);
       } catch (cause) {
         throw toConnectError(cause);
       }

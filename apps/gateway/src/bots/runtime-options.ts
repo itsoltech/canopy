@@ -1,4 +1,4 @@
-import type { bots, ui } from "@canopy/contracts";
+import type { bots, ui, RunAgentTool, AgentToolOutput } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain";
 import type { ConnectorsRuntime } from "../connectors/runtime.ts";
 import type { BotDatabaseRuntime } from "./ports.ts";
@@ -25,7 +25,12 @@ export interface BotRuntimeOptions {
   now?: () => Date;
   platform: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
   replayPlatform?: (turn: BotTurn, call: StoredCall) => Promise<ToolResult>;
-  desktopWorkspace?: (turn: BotTurn, callKey: string, workerId: string) => Promise<string>;
+  runAutomation?: (
+    workerId: string,
+    operation: RunAgentTool,
+    signal: AbortSignal | undefined,
+    revision: string,
+  ) => Promise<AgentToolOutput>;
   describeTool?: (tool: ToolSpec, args: JsonObject) => Promise<string>;
   /** Validates a call before an approval card exists; returns the card's wording when the tool has its own. */
   prepareTool?: (turn: BotTurn, call: StoredCall) => Promise<PreparedBotTool | undefined>;

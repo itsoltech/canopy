@@ -76,19 +76,34 @@ const labels = {
   approval: { title: "Approval required", accept: "Approve", decline: "Discard" },
   permission: { title: "Thread permission", accept: "Allow once", decline: "Deny" },
   desktop: { title: "Desktop access", accept: "Allow once", decline: "Deny" },
+  browser: { title: "Agent Browser access", accept: "Allow once", decline: "Deny" },
+  device: { title: "Device access", accept: "Allow once", decline: "Deny" },
 };
 
-function desktopOption(approval: bots.BotApproval) {
-  if (approval.kind !== "approval" || approval.threadId || approval.ruleOptions.length !== 1) return;
-  const [option] = approval.ruleOptions;
+const accessWarning = {
+  desktop: "It can see other windows and use accounts you’re signed in to.",
+  browser: "It can open sites, read pages and submit forms in its own browser session.",
+  device: "It can see the screen and control apps on this device, including apps you’re signed in to.",
+};
 
-  return option?.kind === "desktop" ? option : undefined;
+type AccessRule = bots.BotApprovalRule & { kind: keyof typeof accessWarning };
+
+function isAccessRule(rule: bots.BotApprovalRule): rule is AccessRule {
+  return rule.kind === "desktop" || rule.kind === "browser" || rule.kind === "device";
 }
 
-function confirmDesktopRule(rule: bots.BotApprovalRule, allow: () => void) {
+// Only the gateway's rule option binds an approval to a computer and, for Device, a particular device.
+function accessOption(approval: bots.BotApproval) {
+  if (approval.kind !== "approval" || approval.threadId || approval.ruleOptions.length !== 1) return;
+  const [rule] = approval.ruleOptions;
+
+  return rule && isAccessRule(rule) ? rule : undefined;
+}
+
+function confirmAccessRule({ label, kind }: AccessRule, allow: () => void) {
   confirm({
-    title: "Always allow desktop access?",
-    description: `This bot can start this task and future tasks ${rule.label} without asking again. The agent can see other windows and use accounts you’re signed in to.\n\nTo turn this off, choose Bot details → Edit bot → Allowed actions → Remove rule.`,
+    title: kind === "browser" ? "Always allow Agent Browser access?" : `Always allow ${kind} access?`,
+    description: `This bot can handle this task and future tasks ${label} without asking again. ${accessWarning[kind]}\n\nTo turn this off, choose Bot details → Edit bot → Allowed actions → Remove rule.`,
     confirm: "Always allow",
     action: allow,
   });
@@ -110,7 +125,7 @@ function AllowedByRule({ approval, rule }: { approval: bots.BotApproval; rule: b
   const c = useColors();
   const manage = () => router.push({ pathname: "/bot/[id]", params: { id: approval.botId, rule: rule.id } });
 
-  if (rule.kind === "desktop")
+  if (isAccessRule(rule))
     return (
       <View style={{ paddingVertical: 8, gap: 4 }}>
         <Text style={[styles.meta, { color: c.muted }]}>Allowed by rule: {rule.label}</Text>
@@ -154,9 +169,9 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       </ChatCard>
     );
 
-  const desktop = desktopOption(approval);
-  const permission = !question && (approval.threadId || desktop) ? approvalView(approval) : undefined;
-  const kind = question ? "question" : desktop ? "desktop" : permission ? "permission" : "approval";
+  const access = accessOption(approval);
+  const permission = !question && (approval.threadId || access) ? approvalView(approval) : undefined;
+  const kind = question ? "question" : (access?.kind ?? (permission ? "permission" : "approval"));
   const review = singleRequest && kind === "approval" && !expired && !readOnly;
 
   const outcome = permission
@@ -191,7 +206,7 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
         />
       )}
       {origin}
-      {permission && <ApprovalDetails action={permission.action} fields={permission.fields} showAction={!desktop} />}
+      {permission && <ApprovalDetails action={permission.action} fields={permission.fields} showAction={!access} />}
       {!review && !permission && (
         <Text selectable style={[styles.body, { color: c.text }]}>
           {approval.prompt}
@@ -227,13 +242,13 @@ export function ApprovalCard({ approval, readOnly = false, onAnswer, singleReque
       ) : (
         actions
       )}
-      {!singleRequest && !!desktop?.id && !!desktop.targetId && approval.status === "pending" && !late && (
+      {!singleRequest && !!access?.id && !!access.targetId && approval.status === "pending" && !late && (
         <Button
           title="Always allow"
           variant="ghost"
           multiline
           disabled={readOnly || busy}
-          onPress={() => confirmDesktopRule(desktop, () => void respond(true, "", desktop.id))}
+          onPress={() => confirmAccessRule(access, () => void respond(true, "", access.id))}
         />
       )}
     </ChatCard>
@@ -269,7 +284,7 @@ function ApprovalActions({
           <View style={{ flex: 1 }}>
             <Button
               title={labels[kind].decline}
-              multiline={kind === "desktop"}
+              multiline={kind in accessWarning}
               busy={busy}
               disabled={readOnly}
               onPress={() => respond(false)}

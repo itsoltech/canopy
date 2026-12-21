@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from "react";
-import type { bots } from "@canopy/contracts";
+import { AgentTool, type bots } from "@canopy/contracts";
 import { watchPreviewActivity, type PreviewAdmission } from "@canopy/client-state/thread-preview-activity";
 import { sourceFor, usePreviewSessionKey, type PreviewSource, type Turn } from "./mini-preview";
 import { useOverview } from "../../state/overview";
@@ -7,6 +7,7 @@ import { useOverviewThread } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
 import { useStream } from "../../state/stream";
 import { useBrowserPaused } from "./browser-lock";
+import { directPreviewTool } from "../bots/useBotChatStatus";
 import { ChatPreviewBar, type PreviewTask } from "./ChatPreviewBar";
 
 // The chat stays mounted across reconnects. Only read admissions from the current route.
@@ -59,7 +60,39 @@ function LiveTurn({ threadId, turnId, publish, workerId }: WatchProps & { worker
   return null;
 }
 
-function ChatWatches({ turns, viewerId }: { turns: bots.BotPreviewTurn[]; viewerId: symbol }) {
+interface ChatProps {
+  botId: string;
+  turns: bots.BotPreviewTurn[];
+}
+
+// The gateway selects the target for the bot turn. Switching tools or devices closes the old picture.
+function directTask(botId: string, turn: bots.BotPreviewTurn): PreviewTask {
+  const { turnId, desktopWorkerId: workerId, desktopComputer: computer } = turn;
+  const desktopApp = turn.desktopApp.trim();
+  const tool = directPreviewTool(turn.directTool);
+  const key = JSON.stringify([botId, turnId, workerId, tool, tool === AgentTool.DEVICE ? desktopApp : undefined]);
+
+  return {
+    key,
+    turn,
+    source:
+      desktopApp && tool !== undefined
+        ? {
+            botId,
+            threadId: "",
+            turnId,
+            workerId,
+            computer,
+            desktopApp,
+            selection: { id: turnId, tool },
+            admissionId: turnId,
+            settled: false,
+          }
+        : undefined,
+  };
+}
+
+function ChatWatches({ botId, turns, viewerId }: ChatProps & { viewerId: symbol }) {
   const session = useSession();
   const [sources, setSources] = useState(new Map<string, PreviewSource>());
 
@@ -78,6 +111,11 @@ function ChatWatches({ turns, viewerId }: { turns: bots.BotPreviewTurn[]; viewer
   const available: PreviewTask[] = [];
 
   for (const turn of turns) {
+    if (!turn.threadId) {
+      available.push(directTask(botId, turn));
+      continue;
+    }
+
     const key = sourceKey(turn, session);
     const source = sources.get(key);
 
@@ -86,19 +124,21 @@ function ChatWatches({ turns, viewerId }: { turns: bots.BotPreviewTurn[]; viewer
 
   return (
     <>
-      {turns.map((turn) => (
-        <TurnWatch key={sourceKey(turn, session)} threadId={turn.threadId} turnId={turn.turnId} publish={publish} />
-      ))}
+      {turns
+        .filter((turn) => turn.threadId)
+        .map((turn) => (
+          <TurnWatch key={sourceKey(turn, session)} threadId={turn.threadId} turnId={turn.turnId} publish={publish} />
+        ))}
       {available.length > 0 && <ChatPreviewBar tasks={available} viewerId={viewerId} />}
     </>
   );
 }
 
-export function BotChatPreview({ turns }: { turns: bots.BotPreviewTurn[] }) {
+export function BotChatPreview({ botId, turns }: ChatProps) {
   const [viewerId] = useState(() => Symbol());
   const sessionKey = usePreviewSessionKey(viewerId);
 
   if (!sessionKey) return null;
 
-  return <ChatWatches key={sessionKey} turns={turns} viewerId={viewerId} />;
+  return <ChatWatches key={JSON.stringify([botId, sessionKey])} botId={botId} turns={turns} viewerId={viewerId} />;
 }

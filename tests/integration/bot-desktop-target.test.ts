@@ -13,7 +13,16 @@ const decode = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 async function setup(gw: ScriptedTestGateway) {
   await enableDesktop(gw);
   const { workerId, credential } = await gw.addWorker("Office");
-  const office = await gw.connect(workerId, credential, "darwin", { hello: { capabilities: ["agent_tools_v1"] } });
+
+  const office = await gw.connect(workerId, credential, "darwin", {
+    hello: { scratchRoot: "", capabilities: ["agent_tools_v1"] },
+  });
+
+  for (const worker of [gw.worker, office])
+    worker.handlers.set("runAgentTool", (_command, respond) => {
+      respond(true, { agentTool: { operation: "snapshot", text: "Calendar" } });
+    });
+
   office.link.send({
     case: "agentToolsReport",
     value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, version: "1.3.1" }] },
@@ -47,7 +56,7 @@ async function setup(gw: ScriptedTestGateway) {
 
   gw.core.bots.start();
 
-  return { botId: bot!.id, office: workerId };
+  return { botId: bot!.id, configuration: bot!.configuration!, office: workerId };
 }
 
 test("list_workers remembers the approved private computer across a parked choice, without fallback after removal or reset", async () => {
@@ -59,7 +68,7 @@ test("list_workers remembers the approved private computer across a parked choic
   });
 
   try {
-    const { botId, office } = await setup(gw);
+    const { botId, configuration, office } = await setup(gw);
     const read = () => gw.core.bots.run((s) => s.conversation(gw.userId, botId));
     const send = (text: string) => gw.api.sendBotMessage({ botId, text, clientRequestId: crypto.randomUUID() });
 
@@ -71,13 +80,7 @@ test("list_workers remembers the approved private computer across a parked choic
       return card;
     };
 
-    const desktop = (worker_id: string) =>
-      tool("use_desktop", {
-        worker_id,
-        provider: "codex",
-        provider_instance: "native",
-        prompt: "Check my calendar.",
-      });
+    const desktop = (worker_id: string) => tool("use_desktop", { worker_id, operation: "snapshot", app: "Calendar" });
 
     const lists = new Map<string, string>();
 
@@ -125,13 +128,51 @@ test("list_workers remembers the approved private computer across a parked choic
     const card = await pending();
     expect(card.ruleOptions[0]).toMatchObject({ kind: "desktop", targetId: office });
     await gw.api.answerBotApproval({ approvalId: card.id, approve: true });
-    expect(await list()).toContainEqual(expect.objectContaining({ id: office, last_desktop_target: true }));
+    expect(await list()).toContainEqual(
+      expect.objectContaining({
+        id: office,
+        last_desktop_target: true,
+        agent_tools: { desktop: "ready", browser: "no_workspace", device: "no_workspace" },
+        direct_tools: { desktop: "ready", browser: "not_reported", device: "not_reported" },
+      }),
+    );
 
     await send("Use my laptop");
     const denied = await pending();
     expect(denied.ruleOptions[0]).toMatchObject({ kind: "desktop", targetId: gw.workerId });
     await gw.api.answerBotApproval({ approvalId: denied.id, approve: false });
     expect(await list()).toContainEqual(expect.objectContaining({ id: office, last_desktop_target: true }));
+
+    await gw.api.updateUserSettings({
+      expectedVersion: (await gw.api.getSettings({})).user!.version,
+      modules: { enabled: ["bots"] },
+    });
+    expect(await list()).toContainEqual(
+      expect.objectContaining({
+        id: office,
+        last_desktop_target: true,
+        agent_tools: { desktop: "ready", browser: "threads_unavailable", device: "threads_unavailable" },
+        direct_tools: { desktop: "ready", browser: "not_reported", device: "not_reported" },
+      }),
+    );
+
+    await gw.api.updateBot({ botId, configuration: { ...configuration, threadPermission: "read_only" } });
+    const restricted = await list();
+    expect(restricted).toContainEqual(
+      expect.objectContaining({ id: office, agent_tools: expect.objectContaining({ desktop: "read_only" }) }),
+    );
+    expect(JSON.stringify(restricted)).not.toContain("last_desktop_target");
+    expect(JSON.stringify(restricted)).not.toContain("direct_tools");
+    await gw.api.updateBot({ botId, configuration });
+
+    await gw.api.setAgentToolEnabled({ workerId: office, tool: AgentTool.DESKTOP, enabled: false });
+    expect(await list()).toContainEqual(
+      expect.objectContaining({
+        id: office,
+        last_desktop_target: true,
+        agent_tools: expect.objectContaining({ desktop: "disabled" }),
+      }),
+    );
 
     await gw.api.revokeWorker({ workerId: office });
     await gw.api.archiveWorker({ workerId: office });

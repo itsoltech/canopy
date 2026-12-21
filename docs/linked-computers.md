@@ -8,11 +8,17 @@ Status (2026-12-20, kod źródłowy). [Podgląd zleceń bota](#podgląd-zleceń-
 korzysta z potwierdzenia bieżącej tury przez komputer wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-20, kod źródłowy). [Zgoda na Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
-na drugim komputerze wymaga bezpośredniego połączenia i obsługi `bot_desktop_consent_v1`
-po obu stronach. Zadanie `use_desktop` wymaga także
-`bot_desktop_scratch_report_v1`. Przerwanie wskazanej tury z czatu wymaga
-`targeted_interrupt_v1` na komputerze wątku. Dostępność w kanałach zależy od [wydania](release.md).
+Status (2026-12-21, kod źródłowy). [Agent Browser i Agent Device dla bota](#agent-browser-i-agent-device-dla-bota)
+działają bez wątku na połączonym komputerze. Oba gatewaye muszą obsługiwać
+`bot_automation_grant_revision_v1` i udostępniać sobie konfigurację.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Agent Desktop dla bota](#zgoda-na-agent-desktop-dla-bota)
+działa bezpośrednio przez `use_desktop`, bez wątku. Na drugim komputerze wymaga
+bezpośredniego łącza z włączonym **Share configuration** i obsługą
+`bot_desktop_grant_revision_v1` po obu stronach.
+Osobna delegacja przez `start_thread` wymaga obsługi `bot_desktop_consent_v1`
+po obu stronach. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Lokalne lustro uwzględnia rozmiar strony wybrany
 przez klienta przy odczycie historii w tle.
@@ -91,7 +97,7 @@ zachowaniem tożsamości. Projekt połączony z innym projektem wymaga ponownego
 wyboru, ponieważ ma wspólną listę wątków.
 [Dostęp botów do projektów](bots.md#dostęp-do-projektów)
 
-Status (2026-11-29). Udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
+Status (2026-11-29). W wątkach udostępnianie urządzeń Agent Device obejmuje workery jednego gatewaya. Wybór projektu lub urządzenia do udostępniania należy do gatewaya właściciela. [Urządzenia innego workera](automation-tools.md#urządzenia-innego-workera)
 
 Status (2026-11-28). Polecenia konfigurowalnych agentów ACP należą do ich gatewaya i wskazanych workerów właściciela. Domyślny profil ACP konta lub projektu obowiązuje tylko na komputerze, na którym go wybrano. Gdy wątek ACP deleguje pracę na drugi komputer, jawnie wskazuje agenta z katalogu docelowego workera. Ten sam identyfikator profilu może tam oznaczać inne CLI. [Profile ACP](configured-acp.md)
 
@@ -2055,14 +2061,23 @@ wywołania z turą w kolejce lub w trakcie pracy. W polu
 wątku, tury, projektu i wywołania. Starszy dom pomija to pole.
 
 Dom bota porównuje odpowiedź z zapisanym wynikiem zlecenia i sprawdza
-pochodzenie rozmowy oraz aktualny zakres projektów. Poza zakresem projektów
-dopuszcza wyłącznie pierwotną turę zatwierdzonego `use_desktop`.
+pochodzenie rozmowy oraz aktualny zakres projektów.
 W [`BotConversation.preview_turns`](ui-api.md#aktywność-w-rozmowie) obok
 identyfikatorów wątku i tury dla Desktop pojawia się nazwa komputera z karty
 zgody. Oba identyfikatory wskazują komputer wątku, także gdy
 rozmowę otwarto przez komputer bota. Na komputerze wątku oba są lokalne.
-Podgląd używa zwykłej trasy do domu wątku. Utworzenie sesji Browser przez bota
-nadal wymaga workera podłączonego do jego gatewaya.
+Podgląd używa zwykłej trasy do domu wątku.
+
+Przy bezpośrednim `use_desktop`, `use_browser` lub `use_device` wpis
+w `BotConversation.preview_turns` ma pusty `thread_id`. Wskazuje turę bota,
+komputer, workera i aplikację lub urządzenie. Pole `direct_tool` ma wartość
+`browser`, `device` albo pozostaje puste dla Desktop.
+`WatchAgentPreview` z identyfikatorem bota i tury trafia na komputer bota.
+Jego gateway odczytuje cel z zakończonych operacji i pobiera zrzuty przez
+`RunAgentTool`. Podgląd nie przyjmuje poleceń sterowania.
+Właściciel zatrzymuje tę turę przez `InterruptBot` z `expected_turn_id`. Przesłanie
+takiego żądania na inny komputer wymaga obsługi `targeted_bot_interrupt_v1`
+na komputerze bota. Starszy gateway mógłby zatrzymać kolejną turę.
 
 Zakończenie tury usuwa ją z kolejnego odczytu bez oczekiwania na raport.
 Odłączenie relacji lub utrata połączenia również usuwa źródło.
@@ -2159,8 +2174,89 @@ spawn/odpowiedzi. Karta wskazuje komputer. Dopiero zatwierdzone narzędzie wysy�
 B stosuje własne walidacje i lokalne granty. Odpowiedź użytkownika z UI A na kartę bota B jest
 trasowana na B i dopiero B wznawia model lub narzędzie. Sekrety nie wchodzą do tych żądań ani luster.
 
+#### Agent Browser i Agent Device dla bota
+
+W prywatnym czacie z właścicielem `use_browser` otwiera osobną przeglądarkę,
+a `use_device` steruje wskazanym urządzeniem. Obie operacje działają przy
+wyłączonym module Threads, bez tworzenia wątku i bez projektu na komputerze
+workera. Browser wymaga dostępu bota do sieci. Wyłączenie go daje w
+`list_workers` stan `direct_tools.browser = web_access_disabled`.
+
+Dom bota pyta właściciela o zgodę na czas jednej odpowiedzi, także przy
+**Full access**. Dla każdego narzędzia i workera obowiązuje osobna zgoda.
+Dla Device obejmuje ona również platformę i identyfikator urządzenia.
+Zapamiętana reguła dotyczy tej samej wersji uprawnienia na workerze.
+
+Oba gatewaye wymagają bezpośredniego łącza mTLS, **Share configuration**
+w obu kierunkach i obsługi `bot_automation_grant_revision_v1`. Worker musi
+zgłosić `bot_automation_v1`, a dla Device także `remote_device_v1`.
+Dom bota pobiera bieżące uprawnienia przez `GetOverview` z `bot_automation`.
+Gdy brakuje aktualnej listy urządzeń, dom workera prosi o nią na aktywnym
+połączeniu i czeka do 5 sekund. Dłuższe wykrywanie może zakończyć się
+w tle. Kolejny odczyt uwzględni wynik.
+
+W `list_workers` bot widzi tylko uruchomione urządzenia iOS i Android
+udostępnione dla **No project**. Fizyczne urządzenie wymaga dodatkowo
+wskazania jego stabilnego identyfikatora na komputerze workera. Symulatory
+i emulatory również wymagają zgodnego identyfikatora i platformy z bieżącej
+listy. Identyfikator urządzenia pozostaje niezmieniony przy przesyłaniu
+między komputerami, także gdy jest w formacie UUID.
+
+Przy każdej operacji i klatce podglądu dom bota przesyła przez `RunAgentTool`
+wersję z karty jako `expected_bot_grant_revision`. Dla Device jest to
+wersja udostępniania. Dom workera sprawdza właściciela, aktualne połączenie
+i możliwości workera, gotowość narzędzia, grant i cel przed wysłaniem
+polecenia oraz przed zwróceniem wyniku. Zmiana udostępniania Device albo
+wyłączenie i ponowne włączenie narzędzia unieważnia poprzednią zgodę.
+Gateway odrzuca również wynik operacji w toku.
+
+Sesje `browser-<UUID karty>` i `device-<UUID karty>` są oddzielne od sesji
+wątków. Po zakończeniu odpowiedzi dom bota wysyła `release`. Przy cofnięciu
+dostępu dom workera sam zleca zwolnienie aktywnych sesji tego narzędzia.
+Zwolnienie sesji Device pozostawia aplikację otwartą. Utrata połączenia
+może opóźnić sprzątanie do wygaśnięcia sesji na workerze.
+
 #### Zgoda na Agent Desktop dla bota
 
+W prywatnej rozmowie z właścicielem bot może wywołać `use_desktop` bez
+tworzenia wątku. Na wybranym komputerze wystarczy gotowy i włączony
+Agent Desktop. Bot nie potrzebuje na nim projektu, katalogu roboczego
+ani instancji dostawcy. Pierwsza operacja na danym komputerze wymaga
+zgody właściciela także przy **Full access**. Zgoda obejmuje kolejne
+operacje tej samej tury bota na tym workerze. Właściciel może zapisać
+regułę dla tego bota i komputera.
+
+Gdy bot może używać pulpitu, `list_workers` pobiera aktualny stan osiągalnych
+komputerów równolegle. Pierwsze wywołanie nie wymaga wcześniejszego otwarcia
+listy w aplikacji. Pole `agent_tools.desktop` wskazuje m.in. brak bezpośredniego
+łącza (`direct_link_required`) lub wyłączone współdzielenie konfiguracji
+(`share_configuration_required`).
+
+Gateway bota wysyła każdą operację osobno przez `RunAgentTool`. Na innym
+komputerze obowiązują te same warunki co w **Settings → Agent tools**.
+Oba gatewaye sprawdzają bezpośrednie połączenie z włączonym
+**Share configuration**. Gateway bota wybiera połączenie obsługujące
+`bot_desktop_grant_revision_v1`. Starszy odbiorca mógłby pominąć wymaganą
+wersję uprawnienia, więc gateway odrzuca taką próbę przed wysłaniem.
+
+Karta dla bieżącej tury zawiera wersję uprawnienia workera z
+`WorkerAgentTool.desktop_grant_revision`. Także przy zapisanej regule
+gateway bota przekazuje tę wersję jako `expected_desktop_grant_revision`
+przy każdej operacji i klatce podglądu. Gateway workera przed wysłaniem
+polecenia i przed zwróceniem wyniku sprawdza właściciela, bieżącą rejestrację
+workera, zgodność wersji narzędzia, gotowość i nieprzerwany dostęp.
+Wyłączenie i ponowne włączenie Agent Desktop unieważnia zgodę dla tej tury.
+Bot nie dostanie również wyniku operacji, podczas której zmieniono dostęp.
+Reguła na komputerze bota może nadal zatwierdzić nową turę.
+
+Kolejne operacje korzystają z sesji `bot-<UUID tury>`,
+bez trybu fizycznej klawiatury i myszy. Ta sesja działa również po wyłączeniu
+modułu Threads na komputerze workera. Operacje na sesjach wątków
+z identyfikatorem UUID nadal wymagają tego modułu. Po utracie połączenia
+gateway nie ponawia akcji ani nie wybiera innego komputera. Zatrzymanie
+tury nie cofa operacji już przekazanej do aplikacji.
+
+**Delegacja do wątku** nadal wymaga dostępu do projektu.
 Gdy bot w prywatnym czacie zleca pracę przez `start_thread` z
 `required_agent_tool="desktop"`, jego gateway sprawdza zgodę właściciela
 na użycie wskazanego komputera przez tego bota. Przed utworzeniem wątku
@@ -2169,22 +2265,6 @@ gateway workera sprawdza zgodność workspace’u z workerem i wysyła
 aktywnego wywołania do tego partnera, właściwego identyfikatora bota, workera
 i workspace’u oraz zatwierdzonej karty lub nadal obowiązującej reguły.
 Przez pośrednika lub bez potwierdzenia nie można uruchomić takiego zadania.
-
-W prywatnym czacie właściciel może użyć `use_desktop` także wtedy, gdy
-bot nie ma dostępu do żadnego projektu. Gateway bota wybiera workspace
-**No project** (`scratch`) dla wskazanego workera. Gateway workera sprawdza,
-czy workspace rzeczywiście do niego należy i czy projekt ma rodzaj `scratch`.
-Zadanie wymaga tej samej zgody na komputer. Gateway workera zapisuje
-`input.desktopTask` przy tworzeniu tury. Agent w tej turze nie może pobierać
-listy projektów ani dalej zlecać pracy, nawet po usunięciu historii bota.
-Zwykłe `start_thread` nadal wymaga dostępu do projektu, także przy
-`required_agent_tool="desktop"`.
-
-Poza zakresem projektów do bota wraca tylko końcowy raport z pierwszej
-tury tego zadania. Gateway bota sprawdza prywatne źródło, zgodę i potwierdzenie
-uruchomienia. Porównuje identyfikatory partnera, bota, wywołania, wątku,
-tury, workera, projektu i workspace’u. Zgoda na komputer nie daje botowi
-dostępu do historii wątku, kolejnych wiadomości, pytań ani innych zadań.
 
 Gateway workera zapisuje potwierdzenie dla pierwszej tury wątku wraz
 z wersją uprawnienia workera. Przy każdej akcji Desktop sprawdza lokalnie

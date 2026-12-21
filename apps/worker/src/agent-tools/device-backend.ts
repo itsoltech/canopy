@@ -4,6 +4,8 @@ import { runProcess } from "@canopy/process-governor";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import { installEnv, redactLine } from "../cli-tools/installer.ts";
+import { stopBotDevice } from "./bot-environment.ts";
+import { botSession } from "./bot-scope.ts";
 import { DeviceBootNotStartedError, type DevicePoolBackend } from "./device-pool.ts";
 import { toolArgv, toolCandidates, toolEnvironment } from "./paths.ts";
 import { agentToolVersion, reportedAgentToolVersion, type AgentToolProbe } from "./probe.ts";
@@ -364,7 +366,14 @@ export function createDeviceBackend(probe: () => BackendProbe): DevicePoolBacken
 
       if (!session) throw new Error("Device cleanup requires an explicit session");
       const signal = AbortSignal.timeout(30_000);
-      const command = await resolveCommand(probe(), signal);
+      const options = probe();
+      const command = await resolveCommand(options, signal);
+
+      if (botSession(session) && session.startsWith("device-")) {
+        if (!options.dataDir) throw new Error("Missing bot device state directory.");
+
+        return stopBotDevice(options.dataDir, session, (args) => commandData(command, args, signal));
+      }
 
       const status = z
         .object({ state: z.enum(["running", "stopped", "unreadable", "invalid"]) })

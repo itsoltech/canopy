@@ -1,4 +1,5 @@
-import { checkDesktopTask } from "./desktop-approval.ts";
+import { automationKind, checkBotAutomation } from "./automation-approval.ts";
+import { checkDesktopTask, checkDirectDesktop } from "./desktop-approval.ts";
 import { checkVaultDelegation } from "./vault-browser.ts";
 import { isDeepStrictEqual } from "node:util";
 import { reviewsOwnerCommand } from "./owner-action.ts";
@@ -133,10 +134,17 @@ function startRemoteCall(
       yield* requireExternalSource(sql, turn);
       yield* requireWaitingHarness(sql, turn.id);
       yield* requireProtectedApproval(sql, turn, saved);
+      const kind = saved.tool.source === "platform" ? automationKind(saved.tool.name) : undefined;
+
+      const grant = yield* kind
+        ? checkBotAutomation(sql, turn, call, saved, kind)
+        : checkDirectDesktop(sql, turn, call, saved);
 
       if (linked && call.tool.source === "platform" && ["start_thread", "send_message"].includes(call.tool.name))
         yield* bindWatchReturn(sql, turn, call);
       yield* markRemoteCall(sql, turn, call, linked);
+
+      return grant;
     }),
   );
 }
@@ -147,7 +155,7 @@ export function interruptRemoteCalls(sql: SqlClient.SqlClient, turnId: string) {
     result='{"error":"interrupted: gateway restarted during remote call; outcome unknown; do not retry without user confirmation"}'
     WHERE turn_id=${turnId} AND status='running'
       AND (tool->>'source'='mcp' OR linked_remote
-        OR (tool->>'source'='platform' AND tool->>'name' IN ('write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
+        OR (tool->>'source'='platform' AND tool->>'name' IN ('use_desktop','use_browser','use_device', 'write_file', 'delete_file', 'preview_skill', ${SLACK_SUBSCRIPTION_POST_TOOL}, ${TELEGRAM_SUBSCRIPTION_POST_TOOL}, ${DISCORD_SUBSCRIPTION_POST_TOOL})))`;
 }
 
 export function platformActions(sql: SqlClient.SqlClient, core: BotCore) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { automationAccess } from "../automation-access.ts";
   import { bots } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
   import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -75,7 +76,7 @@
           id="approval-rule-{rule.id}"
           class={[
             "flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0",
-            rule.kind === "desktop" && "@max-[24rem]:flex-col",
+            automationAccess(rule) && "@max-[24rem]:flex-col",
             selectedRule === rule.id && "rounded-lg bg-emerald-500/5 p-3 ring-1 ring-emerald-500/20",
           ]}
         >

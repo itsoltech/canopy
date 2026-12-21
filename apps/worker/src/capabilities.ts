@@ -14,6 +14,7 @@ import {
   AGENT_PREVIEW_STREAM_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
   DESKTOP_LOCKED_USE_CAPABILITY,
+  BOT_AUTOMATION_CAPABILITY,
   REMOTE_DEVICE_CAPABILITY,
   AGENT_TOOL_ATTACHMENTS_CAPABILITY,
   QUESTION_ATTACHMENTS_CAPABILITY,
@@ -62,6 +63,16 @@ import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 export const supportsSkillInstaller = (): boolean =>
   (process.platform === "linux" || process.platform === "darwin") &&
   (process.arch === "x64" || process.arch === "arm64");
+
+const automationCapabilities = [
+  // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
+  "agent_tools_v1",
+  AGENT_TOOL_UPDATES_CAPABILITY,
+  LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+  ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
+  BOT_AUTOMATION_CAPABILITY,
+  REMOTE_DEVICE_CAPABILITY,
+];
 
 const previewCapabilities = [
   "agent_preview_v1",
@@ -149,12 +160,7 @@ export function workerCapabilities(options: WorkerCapabilitiesOptions): string[]
     PROJECT_LOGINS,
     "cli_install",
     CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
-    // agent_tools_v1: owner-scoped Canopy control of the three local automation binaries.
-    "agent_tools_v1",
-    AGENT_TOOL_UPDATES_CAPABILITY,
-    LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
-    ...(process.platform === "darwin" ? [DESKTOP_LOCKED_USE_CAPABILITY] : []),
-    REMOTE_DEVICE_CAPABILITY,
+    ...automationCapabilities,
     ...previewCapabilities,
     // desktop_bundled: the desktop app's own local-mode worker, updated with the app (docs/updates.md).
     ...(options.localWorker ? ["desktop_bundled"] : []),

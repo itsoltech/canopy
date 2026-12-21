@@ -1,6 +1,7 @@
 import { AgentTool, type RunAgentTool } from "@canopy/contracts";
 import type { BrowserLaunch } from "./browser-launch.ts";
 import { operationNames, safeArgument } from "./specs.ts";
+import { botDeviceKey, botSession } from "./bot-scope.ts";
 import { agentToolScopeArgs } from "./scope.ts";
 
 const DEVICE_PLATFORMS = new Set(["ios", "android", "harmonyos", "vega", "macos", "linux", "web", "apple"]);
@@ -133,9 +134,15 @@ function deviceArgs(command: RunAgentTool, screenshotPath: string): string[] {
   if (app && operation !== "open" && operation !== "close")
     throw new Error("Device app is supported only for open and close");
 
+  if (operation === "press" && botSession(command.session)) return [...options, ...botDeviceKey(target)];
+
   if (operation === "screenshot") return [...options, "screenshot", "--", screenshotPath];
 
   if (operation === "snapshot") return [...options, "snapshot", "-i"];
+
+  // An internal bot read can bind a named session to its reserved device without launching an app.
+  if (operation === "open" && !app && !target && botSession(command.session))
+    return [...options, "open", ...(command.platform === "android" ? ["--no-test-ime"] : [])];
 
   if (operation === "open") return [...options, "open", "--", appOperand(app, target)];
 

@@ -14,6 +14,8 @@ export function workerToolReports(userId: string, initialDeviceRevision: string,
       enabled: JsonValue | null;
       policy: JsonValue | null;
       revision: string;
+      desktopGrantRevision: string;
+      browserGrantRevision: string;
       supported: boolean;
       locked_grant: string | null;
       physical_input: boolean;
@@ -21,6 +23,8 @@ export function workerToolReports(userId: string, initialDeviceRevision: string,
       instance: string | null;
     }>`
           SELECT w.id, w.capabilities->'agentTools' AS tools, w.capabilities->'agentToolsEnabled' AS enabled,
+            COALESCE(w.capabilities->>'desktopGrantRevision', 'initial') AS "desktopGrantRevision",
+            COALESCE(w.capabilities->>'browserGrantRevision', 'initial') AS "browserGrantRevision",
             (CAST(w.capabilities->'desktopPhysicalInput' AS TEXT)='true') IS TRUE AS physical_input,
             CASE WHEN w.os='darwin' AND CAST(w.capabilities->'lockedUseSupported' AS TEXT)='true'
               THEN COALESCE(w.capabilities->>'lockedUseGrant', '') END AS locked_grant,

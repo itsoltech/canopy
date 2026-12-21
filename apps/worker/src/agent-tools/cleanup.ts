@@ -180,3 +180,10 @@ export class AgentToolCleanup {
     if (failure) throw failure;
   }
 }
+
+export async function drainCleanup(tasks: Promise<void>[]) {
+  const results = await Promise.allSettled(tasks);
+  const failed = results.find((result) => result.status === "rejected");
+
+  if (failed) throw failed.reason;
+}

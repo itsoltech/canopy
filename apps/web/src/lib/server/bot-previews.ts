@@ -78,7 +78,7 @@ export async function* botEvents(
   async function pump() {
     for await (const conversation of conversations) {
       if (signal.aborted || output.closed) break;
-      const turns = conversation.previewTurns.slice(0, 4);
+      const turns = conversation.previewTurns.filter((turn) => turn.threadId).slice(0, 4);
 
       for (const [id, watch] of watches) {
         if (turns.some((t) => t.threadId === id && t.turnId === watch.turnId)) continue;

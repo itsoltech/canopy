@@ -1303,6 +1303,8 @@ message Interaction {
 message GetOverviewRequest {
   // Linked bot discovering thread projects and workspaces.
   bool bot_thread_access = 1;
+  // Refresh the short-lived inventory when discovering bot automation targets.
+  bool bot_automation = 2;
 }
 
 message GetOverviewResponse {
@@ -3281,6 +3283,10 @@ message WorkerAgentTool {
   CliLatest latest = 10;
   // Present for Agent Desktop when this gateway supports per-worker physical input.
   optional bool allow_physical_input = 11;
+  // Changes when the computer's Desktop access is toggled.
+  string desktop_grant_revision = 12;
+  // Live Browser or Device grant, present only on workers supporting isolated bot sessions.
+  string bot_grant_revision = 13;
 }
 
 message SetAgentToolEnabledRequest {
@@ -3316,6 +3322,9 @@ message RefreshAgentToolsResponse {
 message RunAgentToolRequest {
   string worker_id = 1;
   canopy.worker.v1.RunAgentTool operation = 2;
+  // Direct bot calls bind the operation to the worker grant observed before approval.
+  string expected_desktop_grant_revision = 3;
+  string expected_bot_grant_revision = 4;
 }
 
 message RunAgentToolResponse {
@@ -3351,6 +3360,9 @@ message WatchAgentPreviewRequest {
   string device_worker_id = 8;
   // Pending owner question or "manual" for direct control in Browser Preview.
   string browser_handoff_id = 9;
+  // Direct bot Desktop preview. The gateway derives the worker and window.
+  string bot_id = 10;
+  string bot_turn_id = 11;
 }
 
 message AckAgentPreviewRequest {

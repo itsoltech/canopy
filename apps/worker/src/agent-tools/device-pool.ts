@@ -89,6 +89,7 @@ export class DevicePool {
       if (
         input.deviceId !== state.selector?.deviceId ||
         input.platform !== state.selector?.platform ||
+        input.bot !== state.selector?.bot ||
         input.kind !== state.selector?.kind
       )
         throw new Error("A different device acquisition is already pending for this session");
@@ -124,7 +125,10 @@ export class DevicePool {
 
         const matching = devices.filter((device) => matchesDevice(device, input));
 
-        if (input.kind !== undefined && devices.filter((device) => device.id === input.deviceId).length > 1)
+        if (
+          (input.bot || input.kind !== undefined) &&
+          devices.filter((device) => device.id === input.deviceId).length > 1
+        )
           throw new Error("Device inventory contains an ambiguous device ID");
         const known = [...this.#leases.values()].some((lease) => matchesDevice(lease.device, input, lease.key));
 
@@ -251,6 +255,12 @@ export class DevicePool {
 
       if (!state.releasing) this.#touch(session, state);
     }
+  }
+
+  /** The bot has already fenced and drained its single-use card, so no waiter can reuse the state. */
+  async retire(session: string): Promise<void> {
+    await this.release(session);
+    this.#sessions.delete(session);
   }
 
   release(session: string): Promise<void> {

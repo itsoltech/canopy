@@ -9,7 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { Chevron, Swap } from "../../ui/MotionViews";
 import { styles, useColors } from "../../ui/theme";
 import { Alert } from "../../ui/Alert";
-import { desktopStatus } from "../bots/useBotChatStatus";
+import { automationStatus } from "../bots/useBotChatStatus";
 import type { PreviewSource } from "./mini-preview";
 import { ChatPreviewImage } from "./ChatPreviewImage";
 
@@ -20,7 +20,7 @@ export interface PreviewTask {
 }
 
 // Each keyed row owns its pending request. Never retry a stop against a replacement turn.
-function useStopTask({ threadId, turnId }: bots.BotPreviewTurn) {
+function useStopTask({ turn: { threadId, turnId }, source }: PreviewTask) {
   const { client, online, ready } = useSession();
   const pending = useRef<AbortController | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -30,7 +30,7 @@ function useStopTask({ threadId, turnId }: bots.BotPreviewTurn) {
   const available = !!client && online && ready;
 
   async function stop() {
-    if (!available || pending.current) return;
+    if (!available || pending.current || (!threadId && !source?.botId)) return;
     const controller = new AbortController();
     pending.current = controller;
     const { signal } = controller;
@@ -38,7 +38,10 @@ function useStopTask({ threadId, turnId }: bots.BotPreviewTurn) {
     setStopping(true);
 
     try {
-      await client.api.interruptThread({ threadId, expectedTurnId: turnId }, { signal, timeoutMs: 15000 });
+      const options = { signal, timeoutMs: 15000 };
+
+      if (source?.botId) await client.api.interruptBot({ botId: source.botId, expectedTurnId: turnId }, options);
+      else await client.api.interruptThread({ threadId, expectedTurnId: turnId }, options);
     } catch {
       if (!signal.aborted) setStopFailed(true);
     } finally {
@@ -111,23 +114,9 @@ interface BarProps {
 
 // Switching away closes the picture but keeps any pending Stop attached to its original turn.
 function TaskSlot({ active, ...props }: BarProps & { active: boolean }) {
-  const request = useStopTask(props.task.turn);
+  const request = useStopTask(props.task);
 
   return active ? <TaskBar {...props} {...request} /> : null;
-}
-
-function taskStatus({ source, turn }: PreviewTask) {
-  const computer = turn.desktopComputer.trim() || source?.computer;
-  const tool = source?.selection.tool;
-  const app = source?.desktopApp;
-  const name = tool === AgentTool.BROWSER ? "Browser" : tool === AgentTool.DEVICE ? "Device" : app || "Desktop";
-  const label = computer ? `${name} · ${computer}` : name;
-
-  if (tool === AgentTool.BROWSER || tool === AgentTool.DEVICE || !computer) {
-    return { heading: name, computer, label, description: label };
-  }
-
-  return { heading: app ? `Using ${app}` : "Working on", computer, label, description: desktopStatus(computer, app) };
 }
 
 function TaskBar({
@@ -151,10 +140,11 @@ function TaskBar({
     if (!source) setOpen(false);
   }
 
-  const { heading, computer, label, description } = taskStatus(task);
   const narrow = useWindowDimensions().width < 380;
-  const title = thread?.title || "Untitled thread";
-  const tool = source?.selection.tool;
+  const direct = !turn.threadId;
+  const title = direct ? "" : thread?.title || "Untitled thread";
+  const canExpand = !direct || !!source;
+  const { tool, heading, computer, label, description } = automationStatus(turn, source);
 
   const icon =
     tool === AgentTool.BROWSER ? "globe-alt" : tool === AgentTool.DEVICE ? "device-mobile" : "computer-desktop";
@@ -168,16 +158,16 @@ function TaskBar({
 
   const notice = stopFailed && (
     <Alert tone="error" banner>
-      Couldn’t stop the task. Check the thread and try again.
+      {direct ? "Couldn’t stop the reply. Try again." : "Couldn’t stop the task. Check the thread and try again."}
     </Alert>
   );
 
   const stopButton = !!turn.desktopComputer.trim() && (
     <Button
       size="sm"
-      title="Stop task"
+      title={direct ? "Stop reply" : "Stop task"}
       icon="stop"
-      label={`Stop task on ${turn.desktopComputer} · ${title}`}
+      label={direct ? "Stop reply" : `Stop task on ${turn.desktopComputer} · ${title}`}
       disabled={!available || stopping}
       busy={stopping}
       onPress={() => void stop()}
@@ -188,11 +178,14 @@ function TaskBar({
     <View>
       <View style={[styles.row, { gap: 6 }]}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${description}, ${title}`}
+          disabled={!canExpand}
+          accessibilityRole={canExpand ? "button" : "text"}
+          accessibilityLabel={direct ? description : `${description}, ${title}`}
           accessibilityLiveRegion="polite"
-          accessibilityHint={open ? "Hide details" : source ? "Show preview" : "Show task details"}
-          accessibilityState={{ expanded: open }}
+          accessibilityHint={
+            !canExpand ? undefined : open ? "Hide details" : source ? "Show preview" : "Show task details"
+          }
+          accessibilityState={canExpand ? { expanded: open } : {}}
           onPress={() => {
             if (!open) Keyboard.dismiss();
             setOpen(!open);
@@ -215,10 +208,10 @@ function TaskBar({
               </Text>
             )}
           </View>
-          <Chevron vertical open={!open} size={14} color={c.muted} />
+          {canExpand && <Chevron vertical open={!open} size={14} color={c.muted} />}
         </Pressable>
         {next}
-        {stopButton}
+        {!direct && stopButton}
       </View>
       {notice}
       {open && (
@@ -269,21 +262,32 @@ function TaskDetails({
           />
         </View>
       )}
-      <View style={[styles.row, { gap: 8, minHeight: 48 }]}>
-        <Text numberOfLines={2} style={[styles.meta, styles.fill, { color: c.muted }]}>
-          {title}
-        </Text>
+      {turn.threadId ? (
+        <View style={[styles.row, { gap: 8, minHeight: 48 }]}>
+          <Text numberOfLines={2} style={[styles.meta, styles.fill, { color: c.muted }]}>
+            {title}
+          </Text>
+          <Button
+            size="sm"
+            variant="text"
+            title="Open thread"
+            reserveTouchTarget
+            onPress={() => router.push({ pathname: "/thread/[id]", params: { id: turn.threadId } })}
+          />
+          {source && (
+            <IconButton icon="arrows-pointing-out" label="Open full screen" onPress={() => setFullscreen(true)} />
+          )}
+        </View>
+      ) : (
         <Button
           size="sm"
           variant="text"
-          title="Open thread"
+          title="Open full screen"
+          icon="arrows-pointing-out"
           reserveTouchTarget
-          onPress={() => router.push({ pathname: "/thread/[id]", params: { id: turn.threadId } })}
+          onPress={() => setFullscreen(true)}
         />
-        {source && (
-          <IconButton icon="arrows-pointing-out" label="Open full screen" onPress={() => setFullscreen(true)} />
-        )}
-      </View>
+      )}
     </View>
   );
 }

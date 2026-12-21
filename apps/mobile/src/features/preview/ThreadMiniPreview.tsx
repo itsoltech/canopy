@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAppearance } from "../../state/appearance";
 import { useOverview } from "../../state/overview";
 import type { ThreadState } from "../threads/ThreadScreen";
 import { useBrowserPaused } from "./browser-lock";
@@ -9,11 +10,13 @@ import { sourceFor, usePreviewSessionKey } from "./mini-preview";
 export function ThreadMiniPreview({ state, reserve }: { state: ThreadState; reserve: number }) {
   const { thread, previewActivity, id } = state;
   const { workers } = useOverview();
+  const { threadsEnabled } = useAppearance();
   const sessionKey = usePreviewSessionKey();
   const paused = useBrowserPaused(id);
   const [minimized, setMinimized] = useState(false);
 
   if (
+    !threadsEnabled ||
     !sessionKey ||
     paused ||
     !previewActivity ||

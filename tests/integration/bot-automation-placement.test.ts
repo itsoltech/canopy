@@ -44,15 +44,20 @@ describe("bot automation on another worker", () => {
   const send = (botId: string, text: string) =>
     gw.api.sendBotMessage({ botId, text, clientRequestId: Bun.randomUUIDv7() });
 
-  const shortcut = () => ({
+  const direct = (worker_id = macId) => ({ worker_id, operation: "snapshot", app: "Brave" });
+  const snapshots = (worker: ScriptedWorker) => worker.commands.filter((c) => c.case === "runAgentTool");
+  const snapshotText = "The visitor count is 47.";
+
+  function respondToDesktop(worker: ScriptedWorker) {
+    worker.handlers.set("runAgentTool", (_command, respond) => {
+      respond(true, { agentTool: { operation: "snapshot", text: snapshotText } });
+    });
+  }
+
+  const desktop = () => ({
     worker_id: macId,
     provider: "codex",
     provider_instance: "native",
-    prompt: "Check my browser for the visitor count on analytics.example.",
-  });
-
-  const desktop = () => ({
-    ...shortcut(),
     project_id: "scratch",
     workspace_id: macWorkspace,
     required_agent_tool: "desktop",
@@ -113,6 +118,7 @@ describe("bot automation on another worker", () => {
       hello: { capabilities: ["agent_tools_v1", AGENT_BROWSER_HANDOFF_CAPABILITY, BROWSER_ONLY_CAPABILITY] },
     });
     mac.holdTurns = true;
+    respondToDesktop(mac);
     mac.link.send({
       case: "agentToolsReport",
       value: {
@@ -190,7 +196,10 @@ describe("bot automation on another worker", () => {
     );
 
     expect(chat.working).toBe(false);
-    expect(owner?.instructions).toContain('required_agent_tool="desktop"');
+    expect(owner?.instructions).toContain("use_desktop");
+    expect(owner?.instructions).toContain("use_browser");
+    expect(owner?.instructions).toContain("use_device");
+    expect(owner?.instructions).toContain('operation="snapshot"');
     expect(owner?.instructions).toContain('required_agent_tool="browser"');
     expect(owner?.tools.find((t) => t.name === "list_workers")?.description).toContain("existing browser window");
     expect(owner?.tools.find((t) => t.name === "start_thread")?.description).toContain("personal browser tab");
@@ -202,6 +211,8 @@ describe("bot automation on another worker", () => {
         id: macId,
         os: "darwin",
         agent_tools: { desktop: "ready", browser: "ready", device: "discovery" },
+        direct_tools: expect.objectContaining({ desktop: "ready", browser: "worker_update_required" }),
+        thread_tools: { desktop: "ready", browser: "ready", device: "discovery" },
       }),
     );
     expect(results[0]).not.toContain("private diagnostic");
@@ -243,6 +254,28 @@ describe("bot automation on another worker", () => {
     await denyDesktop(bot.id);
     await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });
   }, 15_000);
+
+  async function denyDirect(botId: string, workerId: string, worker: ScriptedWorker) {
+    const before = snapshots(worker).length;
+
+    const declined = await invoke(botId, "use_desktop", direct(workerId), async (turnId) => {
+      const card = await computerCard(botId, turnId, workerId);
+      expect(snapshots(worker)).toHaveLength(before);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
+    });
+
+    expect(declined).toMatchObject({ status: "discarded" });
+    expect(snapshots(worker)).toHaveLength(before);
+  }
+
+  async function rememberDirect(botId: string) {
+    const accepted = await invoke(botId, "use_desktop", direct(), async (turnId) => {
+      const card = await computerCard(botId, turnId, macId);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
+    });
+
+    expect(accepted).toMatchObject({ text: snapshotText });
+  }
 
   async function denyDesktop(botId: string, args = desktop()) {
     const before = (await gw.api.listThreads({})).threads.map((t) => t.id).sort();
@@ -291,8 +324,8 @@ describe("bot automation on another worker", () => {
       error: expect.stringContaining("different worker"),
     });
 
-    expect(await invoke(bot.id, "use_desktop", { ...shortcut(), workspace_id: otherWorkspace })).toMatchObject({
-      error: expect.stringContaining("different worker"),
+    expect(await invoke(bot.id, "use_desktop", { ...direct(), workspace_id: otherWorkspace })).toMatchObject({
+      error: expect.stringContaining("Use only worker_id"),
     });
 
     model = async (input) => {
@@ -346,19 +379,19 @@ describe("bot automation on another worker", () => {
     }
   }, 15_000);
 
-  test("a ready tool cannot replace missing scratch with a user project or start work after disconnect", async () => {
+  test("Desktop needs no workspace or provider, while a Browser thread still needs an online workspace", async () => {
     const bot = await add("Browser check");
     const { workerId, credential } = await gw.addWorker("Browser host");
 
     const browser = await gw.connect(workerId, credential, "linux", {
+      models: [],
       hello: {
         scratchRoot: "",
         capabilities: ["agent_tools_v1", AGENT_BROWSER_HANDOFF_CAPABILITY, BROWSER_ONLY_CAPABILITY],
       },
     });
 
-    const project = (await gw.api.createProject({ name: "Browser app" })).project!;
-    const workspace = (await gw.api.createWorkspace({ projectId: project.id, workerId, rootPath: "/app" })).workspace!;
+    respondToDesktop(browser);
     browser.link.send({
       case: "agentToolsReport",
       value: {
@@ -368,27 +401,45 @@ describe("bot automation on another worker", () => {
         ],
       },
     });
+    const machine = async () => (await gw.api.getOverview({})).workers.find((w) => w.id === workerId);
+    const ready = await eventually(machine, (w) => !!w && w.appliedVersion > 0n && w.agentTools.length === 2);
+
+    if (!ready?.appliedVersion || ready.agentTools.length !== 2) throw new Error("Missing automation worker");
+    browser.link.send({ case: "configApplied", value: { version: ready.appliedVersion, applied: true } });
+    const target = await eventually(machine, (w) => !!w && !w.providerInstances.some((p) => p.available));
+    expect(target?.providerInstances.some((p) => p.available)).toBe(false);
     expect(
-      await eventually(
-        async () =>
-          (await gw.api.getOverview({})).workers.some(
-            (w) => w.id === workerId && w.agentTools.some((t) => t.tool?.ready),
-          ),
-        Boolean,
-      ),
-    ).toBe(true);
+      (await gw.api.getOverview({})).projects.flatMap((p) => p.workspaces).some((w) => w.workerId === workerId),
+    ).toBe(false);
 
     for (const tool of [AgentTool.BROWSER, AgentTool.DESKTOP])
       await gw.api.setAgentToolEnabled({ workerId, tool, enabled: true });
     expect(await invoke(bot.id, "list_workers")).toContainEqual(
       expect.objectContaining({
         id: workerId,
-        agent_tools: expect.objectContaining({ browser: "ready", desktop: "no_workspace" }),
+        agent_tools: expect.objectContaining({ browser: "no_workspace", desktop: "ready" }),
       }),
     );
-    expect(await invoke(bot.id, "use_desktop", { ...shortcut(), worker_id: workerId })).toMatchObject({
-      error: expect.stringContaining("cannot start tasks without a project"),
+
+    const result = await invoke(bot.id, "use_desktop", direct(workerId), async (turnId) => {
+      const card = await computerCard(bot.id, turnId, workerId);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: true });
     });
+
+    expect(result).toMatchObject({ text: snapshotText });
+    expect(snapshots(browser)).toMatchObject([
+      { value: { tool: AgentTool.DESKTOP, operation: "snapshot", app: "Brave" } },
+    ]);
+    expect(browser.created).toEqual([]);
+
+    const project = (await gw.api.createProject({ name: "Browser app" })).project!;
+    const workspace = (await gw.api.createWorkspace({ projectId: project.id, workerId, rootPath: "/app" })).workspace!;
+    expect(await invoke(bot.id, "list_workers")).toContainEqual(
+      expect.objectContaining({
+        id: workerId,
+        agent_tools: expect.objectContaining({ browser: "ready", desktop: "ready" }),
+      }),
+    );
     browser.link.close();
     expect(await eventually(async () => !gw.core.online.has(workerId), Boolean)).toBe(true);
     expect(
@@ -405,17 +456,6 @@ describe("bot automation on another worker", () => {
     expect((await gw.api.listThreads({ projectId: project.id })).threads).toHaveLength(0);
   }, 15_000);
 
-  async function finishAndReport(botId: string, scope: { threadId: string; turnId: string }, report: string) {
-    model = async (input) => reply(lastInput(input).includes(report) ? report : "Received");
-    mac.finish(scope.threadId, scope.turnId, report);
-    expect(
-      await eventually(
-        async () => (await read(botId)).messages.some((m) => m.senderId === botId && m.text === report),
-        Boolean,
-      ),
-    ).toBe(true);
-  }
-
   test("a computer decision permits use_desktop without giving the bot access to scratch", async () => {
     const limited = await add("Limited");
     const botId = limited.id;
@@ -430,35 +470,21 @@ describe("bot automation on another worker", () => {
         agent_tools: { desktop: "ready", browser: "no_workspace", device: "no_workspace" },
       }),
     );
-    const before = mac.created.length;
+    const before = snapshots(mac).length;
+    const created = mac.created.length;
 
-    const declined = await invoke(botId, "use_desktop", shortcut(), async (turnId) => {
-      const card = await computerCard(botId, turnId, macId);
-      expect(mac.created).toHaveLength(before);
-      await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
-    });
-
-    expect(declined).toMatchObject({ status: "discarded" });
-    expect(mac.created).toHaveLength(before);
+    await denyDirect(botId, macId, mac);
     expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
 
-    const accepted = await invoke(botId, "use_desktop", shortcut(), async (turnId) => {
-      const card = await computerCard(botId, turnId, macId);
-      await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
-    });
-
-    const first = await activeMacThread(accepted);
-    expect((await gw.api.getThread({ threadId: first.threadId })).thread?.workspaceId).toBe(macWorkspace);
-    expect(await snapshot(first)).toMatchObject({ isError: false, content: "allowed" });
-    await finishAndReport(botId, first, "The visitor count is 47.");
-
+    await rememberDirect(botId);
     const { rules } = await gw.api.listBotApprovalRules({ botId });
     expect(rules).toMatchObject([{ kind: "desktop", targetId: macId }]);
-    const next = await activeMacThread(await invoke(botId, "use_desktop", shortcut()));
-    const active = await read(botId);
-    expect(active.approvals.at(-1)?.allowedByRule?.id).toBe(rules[0]!.id);
-    expect(active.previewTurns).toMatchObject([{ ...next, desktopComputer: "Office Mac" }]);
-    expect(await snapshot(next)).toMatchObject({ isError: false, content: "allowed" });
+    expect(await invoke(botId, "use_desktop", direct())).toMatchObject({ text: snapshotText });
+    expect((await read(botId)).approvals.at(-1)?.allowedByRule?.id).toBe(rules[0]!.id);
+    expect(snapshots(mac)).toHaveLength(before + 2);
+    expect(mac.created).toHaveLength(created);
+    expect((await gw.api.listBotDelegatedThreads({ botId })).threads).toEqual([]);
+
     const other = await ownerTask();
 
     try {
@@ -481,14 +507,15 @@ describe("bot automation on another worker", () => {
     } finally {
       mac.finish(other.threadId, other.turnId);
     }
-
-    await finishAndReport(botId, next, "The updated visitor count is 51.");
   }, 25_000);
 
   test("read-only threads cannot control a computer", async () => {
     const reader = await add("Reader", "full_access", "read_only");
     expect(await invoke(reader.id, "start_thread", desktop())).toMatchObject({
       error: expect.stringContaining("Read-only"),
+    });
+    expect(await invoke(reader.id, "use_desktop", direct())).toMatchObject({
+      error: expect.stringContaining("unavailable"),
     });
   }, 15_000);
 
@@ -567,15 +594,16 @@ describe("bot automation on another worker", () => {
         expect.objectContaining({ id: macId, automation_blocked: "owner_permissions_required" }),
       );
       expect(result).not.toContain("agent_tools");
+      expect(result).not.toContain("direct_tools");
       expect(result).not.toContain("private diagnostic");
-      expect(instructions).not.toContain('required_agent_tool="desktop"');
+      expect(instructions).not.toContain("use_desktop");
       expect(await eventually(async () => gw.core.bots.idle, Boolean)).toBe(true);
     } finally {
       await gw.api.setAgentToolEnabled({ workerId: macId, tool: AgentTool.BROWSER, enabled: false });
     }
   }, 15_000);
 
-  test("a private owner turn distinguishes disabled Threads from missing automation grants", async () => {
+  test("a private owner can approve and use Desktop with Threads disabled", async () => {
     const bot = await add("Without threads");
 
     const modules = async (enabled: string[]) =>
@@ -588,14 +616,26 @@ describe("bot automation on another worker", () => {
 
     try {
       const workers = await invoke(bot.id, "list_workers");
-      expect(workers).toContainEqual(expect.objectContaining({ id: macId, automation_blocked: "threads_unavailable" }));
-      expect(JSON.stringify(workers)).not.toContain("agent_tools");
+      expect(workers).toContainEqual(
+        expect.objectContaining({
+          id: macId,
+          agent_tools: { desktop: "ready", browser: "threads_unavailable", device: "threads_unavailable" },
+        }),
+      );
+      expect(JSON.stringify(workers)).not.toContain("automation_blocked");
+
+      const result = await invoke(bot.id, "use_desktop", direct(), async (turnId) => {
+        const card = await computerCard(bot.id, turnId, macId);
+        await gw.api.answerBotApproval({ approvalId: card.id, approve: true, botApprovalsOnly: true });
+      });
+
+      expect(result).toMatchObject({ text: snapshotText });
     } finally {
       await modules(["threads", "bots"]);
     }
   }, 15_000);
 
-  test("a message from another bot cannot discover grants or probe a target through start_thread", async () => {
+  test("a message from another bot cannot inspect computers, start a desktop thread or use Desktop directly", async () => {
     const caller = await add("Caller");
     const recipient = await add("Recipient", "full_access");
     const results: string[] = [];
@@ -610,20 +650,24 @@ describe("bot automation on another worker", () => {
       if (last.role !== "tool") return tool("list_workers");
       results.push(last.text);
 
-      return results.length === 1 ? tool("start_thread", desktop()) : reply("Finished");
+      if (results.length === 1) return tool("start_thread", desktop());
+
+      return results.length === 2 ? tool("use_desktop", direct()) : reply("Finished");
     };
 
     await send(caller.id, "Delegate");
     expect(
       await eventually(
         async () => results.length,
-        (n) => n === 2,
+        (n) => n === 3,
       ),
-    ).toBe(2);
+    ).toBe(3);
     expect(results[0]).toContain(macId);
     expect(results[0]).toContain("owner_permissions_required");
     expect(results[0]).not.toContain("agent_tools");
+    expect(results[0]).not.toContain("direct_tools");
     expect(results[1]).toContain("requires owner permissions");
+    expect(results[2]).toContain("unavailable");
     expect(await eventually(async () => gw.core.bots.idle, Boolean)).toBe(true);
   }, 15_000);
 
@@ -669,15 +713,15 @@ describe("bot automation on another worker", () => {
       if (input.messages.at(-1)?.role === "tool") return reply("Received");
 
       if (input.turn?.client_request_id.startsWith("parked:")) {
-        guided = input.instructions.includes('required_agent_tool="desktop"');
+        guided = input.instructions.includes("use_desktop") && input.instructions.includes('operation="snapshot"');
 
-        return tool("use_desktop", shortcut());
+        return tool("use_desktop", direct());
       }
 
       return tool("ask_user", { question: "Which computer?", options: ["Office Mac", "Laptop"] });
     };
 
-    const { turnId } = await send(botId, shortcut().prompt);
+    const { turnId } = await send(botId, "Check my browser for the visitor count on analytics.example.");
 
     const question = await eventually(
       async () => (await read(botId)).approvals.find((a) => a.turnId === turnId && a.parked),
@@ -685,7 +729,7 @@ describe("bot automation on another worker", () => {
     );
 
     expect(question?.kind).toBe("question");
-    const count = mac.created.length;
+    const count = snapshots(mac).length;
     await gw.api.answerBotApproval({ approvalId: question!.id, approve: true, answer: "Office Mac" });
 
     const card = await eventually(
@@ -695,26 +739,10 @@ describe("bot automation on another worker", () => {
 
     expect(guided).toBe(true);
     expect(card?.ruleOptions[0]).toMatchObject({ kind: "desktop", targetId: macId });
-    expect(mac.created).toHaveLength(count);
+    expect(snapshots(mac)).toHaveLength(count);
     await gw.api.answerBotApproval({ approvalId: card!.id, approve: true });
-    const result = await eventually(async () => mac.created.at(count), Boolean);
-    expect(result).toBeDefined();
-    expect((await gw.api.getThread({ threadId: result!.threadId })).thread).toMatchObject({
-      workerId: macId,
-      workspaceId: macWorkspace,
-    });
-
-    const turn = await eventually(
-      () => gw.runtime.runPromise(GatewayStore.use((store) => store.runningTurn(result!.threadId))),
-      (row) => !!row && mac.started.has(row.id),
-    );
-
-    expect(await snapshot({ threadId: result!.threadId, turnId: turn!.id })).toMatchObject({
-      isError: false,
-      content: "allowed",
-    });
-    model = async () => reply("Received");
-    mac.finish(result!.threadId, turn!.id);
+    expect(await eventually(async () => !(await read(botId)).working, Boolean)).toBe(true);
+    expect(snapshots(mac).slice(count)).toMatchObject([{ value: { operation: "snapshot", app: "Brave" } }]);
   }, 20_000);
 
   test("an ordinary bot task cannot acquire Desktop by spawning a side thread", async () => {
@@ -824,27 +852,14 @@ describe("bot automation on another worker", () => {
     const botId = bot.id;
     await enableDesktop(gw);
 
-    const explicit = { ...shortcut(), workspace_id: macWorkspace };
-
-    const initial = await invoke(botId, "use_desktop", explicit, async (turnId) => {
-      const card = await computerCard(botId, turnId, macId);
-      await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
-    });
-
-    const first = await activeMacThread(initial);
+    await rememberDirect(botId);
     const { rules } = await gw.api.listBotApprovalRules({ botId });
     expect(rules).toMatchObject([{ botId, kind: "desktop", targetId: macId, source: "approval_card" }]);
     const ruleId = rules[0]!.id;
 
     // Both computers are enabled, in the same project. Changing either party requires another decision.
-    const before = mac.created.length;
-    expect(
-      await invoke(other.id, "use_desktop", explicit, async (turnId) => {
-        const card = await computerCard(other.id, turnId, macId);
-        await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
-      }),
-    ).toMatchObject({ status: "discarded" });
-    expect(mac.created).toHaveLength(before);
+    await denyDirect(other.id, macId, mac);
+    await denyDirect(botId, gw.workerId, gw.worker);
     await denyDesktop(other.id);
     await denyDesktop(botId, { ...desktop(), worker_id: gw.workerId, workspace_id: otherWorkspace });
 
@@ -868,6 +883,6 @@ describe("bot automation on another worker", () => {
     expect((await gw.api.getThread({ threadId: automatic.threadId })).thread?.status).toBe("running");
     await denyDesktop(botId);
 
-    for (const { threadId, turnId } of [first, ordinary, automatic]) mac.finish(threadId, turnId);
+    for (const { threadId, turnId } of [ordinary, automatic]) mac.finish(threadId, turnId);
   }, 25_000);
 });

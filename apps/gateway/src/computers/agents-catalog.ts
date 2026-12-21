@@ -5,14 +5,17 @@ import { bots, ui } from "@canopy/contracts";
 import { AGENT_BUS } from "@canopy/domain/computers";
 
 import { linkedModulesConnected, requireLinkedModules } from "./agents-module-access.ts";
+import { LINKED_BOT_AUTOMATION } from "./capabilities.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { linkedMessage, methodNamed } from "./remote.ts";
-import { PEER_CATALOG_BUDGET_MS } from "./timing.ts";
+import { PEER_CATALOG_BUDGET_MS, PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { single } from "../api/routed-context.ts";
+
+type OverviewAccess = "bot-thread" | "bot-automation";
 
 export interface AgentsCatalogMethods {
   catalog(): Promise<JsonValue[]>;
-  overview(access?: "bot-thread"): Promise<ui.GetOverviewResponse>;
+  overview(access?: OverviewAccess): Promise<ui.GetOverviewResponse>;
 }
 
 export const agentsCatalogMethods: AgentsCatalogMethods = {
@@ -88,35 +91,72 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
     return results;
   },
 
-  async overview(this: LinkedAgents, access?: "bot-thread"): Promise<ui.GetOverviewResponse> {
+  async overview(this: LinkedAgents, access?: OverviewAccess): Promise<ui.GetOverviewResponse> {
     if (access === "bot-thread") await requireLinkedModules(this);
-    const own = await this.gateway.overview();
     const computers = this.gateway.computers;
 
-    if (!computers) return own;
+    if (!computers) return this.gateway.overview(access === "bot-automation");
 
-    for (const peer of (await computers.snapshot()).peers) {
-      const node = peer.nodeId;
+    const { peers } = await computers.snapshot();
+    const method = methodNamed("GetOverview")!;
+    const request = create(ui.GetOverviewRequestSchema, { botThreadAccess: access === "bot-thread" });
+    const sources = peers.filter((p) => computers.capabilities(p.nodeId).includes(AGENT_BUS));
+    const live = new Map<string, Promise<ui.GetOverviewResponse | undefined>>();
 
-      if (!computers.capabilities(node).includes(AGENT_BUS)) continue;
+    // A cold background read would omit the requested computer from the first list_workers result.
+    // Fetch reachable homes under one deadline and keep the peer order stable.
+    if (access === "bot-automation") {
+      const signal = AbortSignal.timeout(PEER_READ_TIMEOUT_MS);
 
+      for (const peer of sources) {
+        const { nodeId } = peer;
+
+        if (!computers.reachable().includes(nodeId)) continue;
+
+        const botAutomation =
+          computers.hello().capabilities.includes(LINKED_BOT_AUTOMATION) &&
+          !peer.viaNodeId &&
+          peer.shareConfig &&
+          peer.peerShareConfig &&
+          computers.capabilities(nodeId).includes(LINKED_BOT_AUTOMATION);
+
+        const query = create(ui.GetOverviewRequestSchema, { botAutomation });
+        live.set(
+          nodeId,
+          this.ui("GetOverview", query, ui.GetOverviewResponseSchema, nodeId, signal)
+            .then((response) => {
+              if (!botAutomation)
+                for (const worker of response.workers)
+                  for (const entry of worker.agentTools) entry.botGrantRevision = "";
+
+              return response;
+            })
+            .catch(() => undefined),
+        );
+      }
+    }
+
+    const own = await this.gateway.overview(access === "bot-automation");
+
+    if (access === "bot-automation") own.computers = peers;
+
+    for (const { nodeId: node } of sources) {
       try {
-        const method = methodNamed("GetOverview")!;
-        const request = create(ui.GetOverviewRequestSchema, { botThreadAccess: access === "bot-thread" });
-
         const reachable = computers.reachable().includes(node);
 
         const response =
           access === "bot-thread"
             ? reachable && (await this.ui("GetOverview", request, ui.GetOverviewResponseSchema, node))
-            : computers.reads.read(
-                node,
-                method,
-                request,
-                (signal) => single(this.gateway.forward(node, method, request, signal)),
-                undefined,
-                reachable,
-              );
+            : live.has(node)
+              ? await live.get(node)
+              : computers.reads.read(
+                  node,
+                  method,
+                  request,
+                  (signal) => single(this.gateway.forward(node, method, request, signal)),
+                  undefined,
+                  reachable,
+                );
 
         if (response) {
           const overview = linkedMessage(ui.GetOverviewResponseSchema, response);

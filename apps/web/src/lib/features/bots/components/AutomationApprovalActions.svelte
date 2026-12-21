@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ApprovalView } from "@canopy/domain/bot-chat";
+  import type { AutomationAccess } from "../automation-access.ts";
   import type { ClassValue } from "svelte/elements";
   import Button from "#lib/shared/ui/Button.svelte";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
@@ -9,13 +9,13 @@
 
   let {
     botName,
-    rule,
+    access,
     busy,
     onanswer,
     class: className,
   }: {
     botName: string | undefined;
-    rule: ApprovalView["allowedByRule"];
+    access: AutomationAccess | undefined;
     busy: boolean;
     onanswer: (answer: ApprovalAnswer) => void;
     class?: ClassValue;
@@ -31,7 +31,7 @@
     >
     <Button size="sm" disabled={busy} onclick={() => onanswer({ approve: false })}>Deny</Button>
     <Button size="sm" variant="primary" disabled={busy} onclick={() => onanswer({ approve: true })}>Allow once</Button>
-    {#if rule}
+    {#if access}
       <Button
         size="sm"
         variant="ghost"
@@ -44,14 +44,14 @@
   </div>
 </div>
 
-{#if rule}
-  <Dialog bind:open={confirming} title="Always allow desktop access?" stickyHeader>
-    <div class="grid gap-3 text-base/6 text-pretty sm:text-sm/6">
-      <p>The agent can see other windows and use accounts you’re signed in to.</p>
+{#if access}
+  <Dialog bind:open={confirming} title={access.confirmation} stickyHeader>
+    <div class="grid gap-3 text-base/6 text-pretty wrap-anywhere sm:text-sm/6">
       <p>
         {#if botName}“<bdi>{botName}</bdi>”{:else}This bot{/if}
-        can start future tasks <bdi>{rule.label}</bdi> without asking.
+        can handle this task and future tasks <bdi>{access.rule.label}</bdi> without asking.
       </p>
+      <p>{access.warning}</p>
       <p>To turn this off, choose Edit bot → Allowed actions → Remove rule.</p>
     </div>
     {#snippet footer()}
@@ -62,7 +62,7 @@
           disabled={busy}
           onclick={() => {
             confirming = false;
-            onanswer({ approve: true, ruleOptionId: rule.id });
+            onanswer({ approve: true, ruleOptionId: access.rule.id });
           }}>Always allow</Button
         >
       </DialogActions>

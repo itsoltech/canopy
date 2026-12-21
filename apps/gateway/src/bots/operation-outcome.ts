@@ -24,6 +24,21 @@ const id = Schema.NonEmptyString;
 const yes = Schema.Literal(true);
 
 const platformReceipts = [
+  ...["browser", "device"].flatMap((kind) => [
+    receipt(["use_" + kind], "read", {
+      automation: Schema.Literal(kind),
+      operation: Schema.Literals(["snapshot", "screenshot"]),
+    }),
+    receipt(["use_" + kind], "performed", {
+      automation: Schema.Literal(kind),
+      operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
+    }),
+  ]),
+  receipt(["use_desktop"], "read", { desktop: yes, operation: Schema.Literals(["snapshot", "screenshot"]) }),
+  receipt(["use_desktop"], "performed", {
+    desktop: yes,
+    operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
+  }),
   receipt(["schedule_wakeup"], "performed", { schedule_id: id }),
   receipt(["send_message", "start_thread", "fork_thread"], "accepted", { thread_id: id, turn_id: id }),
   receipt(["send_bot_message"], "accepted", { status: Schema.Literal("queued"), bot_id: id, exchange_id: id }),

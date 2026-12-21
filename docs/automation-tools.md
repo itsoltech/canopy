@@ -1,5 +1,13 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-21, kod źródłowy). Bot może korzystać z [Agent Browser i Agent Device
+w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie) bez wątku, projektu
+i dodatkowej instancji modelu. Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). Po [zgodzie na komputer](#zlecenie-bota-na-wskazanym-komputerze)
+bot sam wykonuje operacje Agent Desktop w swojej odpowiedzi, bez dodatkowego
+wątku lub modelu. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Przy otwieraniu [Preview](#interaktywny-preview-wątku)
 worker wykorzystuje wspólne wyniki kontroli Browser i Desktop. Device może
 przejść do odczytu katalogu bez dodatkowego wywołania `doctor`.
@@ -24,13 +32,6 @@ Dostępność w kanałach zależy od [wydania](release.md).
 Status (2026-12-20, kod źródłowy). Worker [zamyka bezczynne procesy MCP](#wspólny-bridge-mcp-na-workerze)
 narzędzi Browser i Desktop, zachowując sesję wątku i jej katalog narzędzi.
 Przy wznowieniu sprawdza ważność zgody na akcję przed wysłaniem jej do narzędzia.
-Dostępność w kanałach zależy od [wydania](release.md).
-
-Status (2026-12-20, kod źródłowy). Praca bota w otwartej aplikacji wymaga
-[zgody na wskazany komputer](#zlecenie-bota-na-wskazanym-komputerze).
-Właściciel może zapamiętać ją dla tego bota. Przy zadaniu bez projektu
-gateway sam dobiera katalog roboczy dla `use_desktop`, również gdy bot
-nie ma dostępu do żadnego projektu. Czat pozwala zatrzymać to zadanie.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). W [Browser Preview](#interaktywny-preview-wątku)
@@ -439,54 +440,72 @@ Bot może działać na innym workerze tego samego gatewaya albo skorzystać
 z [bezpośredniego połączenia dwóch instalacji](linked-computers.md#zgoda-na-agent-desktop-dla-bota).
 
 Gateway wymaga [zgody właściciela w prywatnym czacie](bots.md#dostęp-bota-do-pulpitu)
-przed utworzeniem wątku Desktop. Zgoda jednorazowa dotyczy pierwszej tury
-konkretnego zlecenia. Stała reguła łączy bota z identyfikatorem komputera.
-Każde nowe zadanie wymaga nowego zlecenia. Zmiana nazwy komputera nie przenosi
+przed pierwszą operacją Desktop. Zgoda jednorazowa dotyczy bieżącej odpowiedzi
+bota na wskazanym komputerze. Stała reguła łączy bota z identyfikatorem komputera.
+Zmiana nazwy komputera nie przenosi
 uprawnienia na inny komputer o tej samej nazwie.
 
 W prywatnym czacie właściciel może wskazać, gdzie agent ma pracować.
 
 - „Sprawdź kalendarz w otwartej aplikacji Teams na moim Macu” lub „Użyj
   karty w Brave, w której jestem już zalogowany” oznacza **Agent Desktop**
-  (`required_agent_tool="desktop"`), nawet gdy Agent Browser też jest gotowy.
-  Bot przekazuje wątkowi nazwę aplikacji, okno lub kartę i zakres zadania.
-  Gateway dodaje instrukcję sprawdzenia celu i ograniczenia odczytu do tego,
+  (`use_desktop`), nawet gdy Agent Browser też jest gotowy.
+  Bot ma sprawdzić aplikację i okno lub kartę oraz ograniczyć odczyt do tego,
   co potrzebne. Przy niejednoznacznym oknie, braku dostępu lub konieczności
   logowania, weryfikacji albo zapłaty agent powinien zatrzymać ten krok
   i podać przyczynę. Właściciel wykonuje prywatny krok samodzielnie.
 - „Sprawdź godziny otwarcia na stronie” można wykonać w osobnej sesji
-  **Agent Browser** (`required_agent_tool="browser"`). Sama nazwa usługi
+  **Agent Browser** (`use_browser`). Sama nazwa usługi
   nie upoważnia do przeglądania okien właściciela. Canopy Browser ma własną
   sesję i nie dziedziczy zalogowanych kart z osobistej przeglądarki.
+- „Sprawdź status dostawy w aplikacji na moim telefonie” wymaga **Agent Device**
+  (`use_device`). Bot wybiera urządzenie z listy `devices` komputera.
+  Zgoda na jeden telefon nie obejmuje drugiego.
 
-Wyboru dokonuje model na podstawie polecenia. Wątek Desktop ma zwykłe
-uprawnienia wątku. Wskazanie aplikacji w instrukcji nie izoluje jej od reszty
+Wyboru dokonuje model na podstawie polecenia. Wskazanie aplikacji w instrukcji nie izoluje jej od reszty
 pulpitu. Agent nie powinien przenosić profilu, ciasteczek ani danych logowania
 lub zastępować niedostępnej sesji inną. Logowanie i wypełnianie formularzy
 z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
 
-1. W turze z uprawnieniami właściciela, przy włączonych modułach Bots i Threads,
-   `list_workers` pokazuje w `agent_tools` osobne stany `desktop`, `browser` i `device`.
-   Bot identyfikuje komputer po nazwie i systemie. Przy kilku pasujących komputerach
-   powinien uwzględnić ostatni zatwierdzony komputer w prywatnym czacie.
+1. W prywatnym czacie z właścicielem
+   `list_workers` pokazuje w `direct_tools` gotowość `desktop`, `browser` i `device`.
+   Pole `thread_tools` dotyczy osobnej delegacji. Bot identyfikuje komputer po nazwie
+   i systemie. Przy Desktop uwzględnia ostatni zatwierdzony komputer w prywatnym czacie.
    Jeśli wybór jest niejasny, powinien zapytać właściciela.
 2. Do pracy w osobistej przeglądarce lub otwartej aplikacji bez plików projektu
    bot używa [`use_desktop`](bots.md#dostęp-bota-do-pulpitu). Podaje `worker_id`,
-   dostawcę, instancję i polecenie. Gateway odnajduje **No project** na wybranym
-   workerze i sprawdza, czy katalog należy do tego komputera. Brak katalogu
-   zatrzymuje zadanie. Bot nie potrzebuje uprawnień do **No project**.
-   Zgoda na pulpit nie zmienia dostępu do projektów. Automatyzacja w tej
-   turze ogranicza się do Agent Desktop. Gateway blokuje dalsze delegowanie
-   i odczytywanie danych innych projektów przez magistralę agentów.
-   Obowiązują zwykłe uprawnienia procesu agenta na komputerze.
-3. Przy bezpośrednim [`start_thread`](bots.md#wątki) bot dopasowuje `id` workera
+   `operation` i dane potrzebne do jednej czynności. Nie potrzebuje projektu,
+   katalogu roboczego ani dostawcy modelu na komputerze docelowym.
+   `snapshot` odczytuje elementy aplikacji wskazanej przez `app`,
+   a `screenshot` zwraca jej obraz. Opcjonalne `window_id` wskazuje okno.
+   `click`, `type` i `fill` wymagają `target` z odczytu elementów, bez
+   `app` i `window_id`. `value` podaje tekst do wpisania lub klawisz dla
+   `press` w wybranej aplikacji, np. PageDown. `open` i `close` dotyczą
+   całej aplikacji. Ta ścieżka nie włącza fizycznej klawiatury i myszy,
+   nie odblokowuje Maca ani nie nadaje uprawnień administratora Windows.
+   Wynik wraca do modelu bota w tej samej turze.
+3. `use_browser` rozpoczyna pracę od `open` z adresem HTTP lub HTTPS w `target`,
+   bez danych logowania. `snapshot` podaje tekst i identyfikatory elementów,
+   `screenshot` zwraca obraz. Bot kopiuje identyfikator z ostatniego odczytu
+   do `target` dla `click`, `type` i `fill`. Klawisz dla `press` lub tekst do
+   wpisania podaje w `value`. Na starszym workerze bez obsługi sesji bota
+   nadal można zlecić pracę w osobnym wątku, jeśli właściciel na to pozwala.
+4. `use_device` wymaga `worker_id`, `platform` i `device_id` przy każdej czynności.
+   Telefon lub uruchomione urządzenie wirtualne musi być udostępnione do pracy
+   poza projektami. Telefon fizyczny wymaga dodatkowo jawnego wyboru w udostępnianiu.
+   Bot wskazuje zainstalowaną aplikację przez `app` dla `open` lub `close`.
+   Do `click` i `fill` kopiuje pełny identyfikator z ostatniego `snapshot`.
+   Gateway dodaje do identyfikatora znak `@` oraz numer odczytu, jeśli narzędzie
+   go podaje (np. `@e28~s4`). `type` wpisuje tekst w aktywne pole. `press` obsługuje Enter, Return, Back i Home.
+   Po zakończeniu odpowiedzi worker zwalnia rezerwację.
+5. Przy osobnym [`start_thread`](bots.md#wątki) bot dopasowuje `id` workera
    do `workerId` workspace’u z `list_projects`. Przekazuje razem `worker_id`
    i `required_agent_tool` (np. `desktop`), a także projekt, workspace,
    dostępną tam instancję dostawcy i polecenie sprawdzenia aplikacji.
    Gateway sprawdza miejsce i dostęp przed ewentualną zgodą i ponownie przy
    wykonaniu. Odrzuca inne położenie workspace’u i połączenie z `pool_id`.
    Gdy brakuje dostępu, bot powinien podać przyczynę i zachować wybór komputera.
-4. Po uruchomieniu obowiązują zwykłe granty workera i uprawnienia tury wątku.
+6. Po uruchomieniu wątku obowiązują zwykłe granty workera i uprawnienia tury wątku.
    Bot dostaje potwierdzenie przyjęcia, a po zakończeniu pracy osobny raport.
    Dopiero na jego podstawie może opisać wynik użytkownikowi.
 
@@ -545,9 +564,10 @@ dostępnego workspace’u i ograniczenie uprawnień wątków bota.
 Wynik pomija ścieżki narzędzi, logi, szczegóły diagnostyczne i listę urządzeń.
 Tura bez uprawnień właściciela nie dostaje pola `agent_tools` i nie może
 użyć tej pary argumentów do sprawdzania dostępu. Wtedy `list_workers` zwraca
-`automation_blocked: "owner_permissions_required"`. W turze właściciela bez
-połączenia z modułem Threads zwraca `automation_blocked: "threads_unavailable"`.
-W obu przypadkach stan narzędzi na komputerze pozostaje nieznany.
+`automation_blocked: "owner_permissions_required"`. Przy wyłączonym module Threads
+w prywatnym czacie stan Desktop pozostaje dostępny, a Browser i Device
+mają stan `threads_unavailable`. Bez prawa do bezpośredniego Desktop
+i bez modułu Threads obowiązuje `automation_blocked: "threads_unavailable"`.
 
 ## Locked use na macOS
 
@@ -1472,8 +1492,12 @@ subskrypcję. Web i Desktop zapamiętują minimizację dla maksymalnie 32 wątk�
 w pamięci sesji. Otwarcie Mini zachowuje fokus użytkownika.
 
 W [prywatnym czacie bota](bots.md#panel-rozmowy) klient obserwuje aktywność
-maksymalnie czterech [zleconych wątków](ui-api.md#aktywność-w-rozmowie).
-Przesyła obraz tylko dla jednego z nich.
+maksymalnie czterech [zadań](ui-api.md#aktywność-w-rozmowie).
+Przesyła obraz tylko dla jednego z nich. Dla `use_desktop`, `use_browser`
+i `use_device` gateway pobiera obraz ostatniego okna, przeglądarki lub
+urządzenia najwyżej raz na sekundę.
+Widok jest tylko do odczytu. Zmiana celu lub utrata zgody w trakcie
+pobierania powoduje odrzucenie klatki.
 Na [telefonie](mobile.md#podgląd-automatyzacji-i-limity-kont) pasek zadania
 nie pobiera obrazu do chwili rozwinięcia. `Show next task` przełącza zadanie
 i zwija podgląd. `Open full screen` umożliwia lokalne przybliżanie obrazu.

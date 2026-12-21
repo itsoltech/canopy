@@ -36,6 +36,8 @@ export interface BotChatContext {
   view: BotPageView;
   /** The bot the page was opened for (retry and interrupt). */
   botId: string;
+  /** The live bot turn using Browser, Device or Desktop, even with its preview closed. */
+  directTurnId: string | undefined;
   canAct: boolean;
   live: boolean;
   snapshot: bots.BotConversation;
@@ -44,6 +46,7 @@ export interface BotChatContext {
   draft: BotComposerDraft;
 }
 
+const stopError = "Could not stop the reply. Check the connection and retry.";
 const reactionError = "Could not save the reaction. Try again.";
 export const expiredAnswer = "This request expired. No answer was sent.";
 
@@ -108,6 +111,7 @@ export class BotChatRequests {
     this.answering = {};
     this.connection = "";
     this.sending = false;
+    this.stopping = false;
   }
 
   private async deliver(view: BotPageView, item: OutgoingMessage) {
@@ -265,15 +269,19 @@ export class BotChatRequests {
   };
 
   interrupt = async () => {
-    if (this.stopping) return;
+    const { view, botId, directTurnId, canAct } = this.read();
+
+    if (this.stopping || !view.active || !canAct) return;
+
+    if (this.connection === stopError) this.connection = "";
     this.stopping = true;
 
     try {
-      await requestJson("POST", `/api/bots/${this.read().botId}/interrupt`, {});
+      await requestJson("POST", `/api/bots/${encodeURIComponent(botId)}/interrupt`, { expectedTurnId: directTurnId });
     } catch {
-      this.connection = "Could not stop the reply. Check the connection and retry.";
+      if (view.active && this.read().directTurnId === directTurnId) this.connection = stopError;
     } finally {
-      this.stopping = false;
+      if (view.active) this.stopping = false;
     }
   };
 }

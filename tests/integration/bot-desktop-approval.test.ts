@@ -5,7 +5,6 @@ import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY }
 import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { waitForTurn } from "./fixtures/bot-room-finish.ts";
-import { enableDesktop } from "./support/desktop-automation.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
@@ -51,6 +50,8 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
 
   if (os === "darwin") capabilities.push(DESKTOP_LOCKED_USE_CAPABILITY);
 
+  const target = "@s123:e2";
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   let gw: ScriptedTestGateway;
   let workspaceId: string;
   let projectId: string;
@@ -61,9 +62,29 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     projectId = (await gw.api.createProject({ name: "Desktop" })).project!.id;
     const rootPath = os === "win32" ? "C:\\repo" : "/repo";
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath })).workspace!.id;
-    await enableDesktop(gw);
+    gw.worker.link.send({
+      case: "agentToolsReport",
+      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, screenshot: true, version: "1.3.1" }] },
+    });
+
+    const worker = await eventually(
+      async () => (await gw.api.getOverview({})).workers.find((w) => w.id === gw.workerId),
+      (w) => !!w?.agentTools[0]?.tool?.screenshot,
+    );
+
+    expect(worker?.agentTools[0]?.tool?.screenshot).toBe(true);
+    await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled: true });
     gw.core.bots.start();
     gw.worker.holdTurns = true;
+    gw.worker.handlers.set("runAgentTool", (command, respond) => {
+      if (!("operation" in command)) throw new Error("Missing Desktop operation");
+      const { operation } = command;
+
+      if (operation === "screenshot")
+        return respond(true, { agentTool: { operation, mimeType: "image/png", data: Buffer.from(png, "base64") } });
+      const text = operation === "snapshot" ? `Search field ${target}` : "Filled";
+      respond(true, { agentTool: { operation, text } });
+    });
   }, 20_000);
 
   afterAll(async () => {
@@ -85,11 +106,11 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     return { threadId, turnId: turn.id };
   }
 
-  async function delegate(tool: "start_thread" | "use_desktop") {
+  async function createBot(name: string, limited = true) {
     const { bot } = await gw.api.createBot({
       clientRequestId: crypto.randomUUID(),
       configuration: {
-        name: tool === "use_desktop" ? "Computer only" : "Desktop coordinator",
+        name,
         shape: "round",
         color: "#238659",
         workerId: gw.workerId,
@@ -105,27 +126,36 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
 
     const botId = bot!.id;
 
-    if (tool === "use_desktop")
+    if (limited)
       await gw.api.updateBot({
         botId,
         configuration: bot!.configuration,
         projectScope: { allProjects: false, projectIds: [] },
       });
 
-    const prompt = "Inspect the editor";
+    return botId;
+  }
+
+  const prompt = "Inspect the editor";
+
+  async function begin(botId: string, index = 0) {
     await gw.api.sendBotMessage({ botId, text: prompt, clientRequestId: crypto.randomUUID() });
-    const { turnId } = await waitForTurn(gw, botId);
-    const source = { botId, threadId: botId, turnId };
+    const { turnId } = await waitForTurn(gw, botId, index);
+
+    return { botId, threadId: botId, turnId };
+  }
+
+  async function delegate() {
+    const source = await begin(await createBot("Desktop coordinator", false));
+    const { botId } = source;
 
     const start = gw.worker.callTool({
       ...source,
-      tool,
+      tool: "start_thread",
       args: {
-        ...(tool === "start_thread" && {
-          project_id: projectId,
-          workspace_id: workspaceId,
-          required_agent_tool: "desktop",
-        }),
+        project_id: projectId,
+        workspace_id: workspaceId,
+        required_agent_tool: "desktop",
         worker_id: gw.workerId,
         provider: "codex",
         provider_instance: "native",
@@ -133,26 +163,14 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
       },
     });
 
-    // Full access does not cover this computer. The thread's own permissions still apply afterwards.
-    const { cards, previewTurns } = await botChat(gw, botId, (chat) =>
-      chat.approvals.some((a) => a.status === "pending"),
-    );
-
-    expect(previewTurns).toEqual([]);
-    expect(cards).toMatchObject([
-      {
-        turnId,
-        kind: "approval",
-        ruleOptions: [{ kind: "desktop", targetId: gw.workerId }],
-      },
-    ]);
-    await gw.api.answerBotApproval({ approvalId: cards[0]!.id, approve: true });
+    const card = await computerCard(source);
+    await gw.api.answerBotApproval({ approvalId: card.id, approve: true });
     const started = await start;
     expect(started.isError, started.content).toBe(false);
     expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
-    const target = parseObject(started.resultJson);
-    const scope = await running(str(target["thread_id"]));
-    expect(scope.turnId).toBe(str(target["turn_id"]));
+    const receipt = parseObject(started.resultJson);
+    const scope = await running(str(receipt["thread_id"]));
+    expect(scope.turnId).toBe(str(receipt["turn_id"]));
     expect((await botChat(gw, botId)).previewTurns).toMatchObject([scope]);
 
     return { source, scope };
@@ -216,7 +234,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
   }
 
   test("the owner can approve once and deny the next request in the same delegated turn", async () => {
-    const { source, scope } = await delegate("start_thread");
+    const { source, scope } = await delegate();
     const { botId } = source;
 
     try {
@@ -297,38 +315,182 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     expect((await botChat(gw, botId)).previewTurns).toEqual([]);
   }, 30_000);
 
-  test("a bot without projects shows its approved computer and routes the thread's decision to the owner", async () => {
-    const { source, scope } = await delegate("use_desktop");
-    const { botId } = source;
+  async function computerCard({ botId, turnId }: Scope & { botId: string }) {
+    const { cards, previewTurns } = await botChat(gw, botId, (chat) =>
+      chat.approvals.some((a) => a.turnId === turnId && a.status === "pending"),
+    );
+
+    expect(previewTurns).toEqual([]);
+    expect(cards).toMatchObject([
+      {
+        turnId,
+        kind: "approval",
+        ruleOptions: [{ kind: "desktop", targetId: gw.workerId }],
+      },
+    ]);
+
+    return cards[0]!;
+  }
+
+  const operations = () => gw.worker.commands.flatMap((c) => (c.case === "runAgentTool" ? [c.value] : []));
+  const snapshot = { operation: "snapshot", app: input.app, window_id: input.window_id };
+
+  function direct(source: Scope & { botId: string }, args: Record<string, string>, callId = crypto.randomUUID()) {
+    return gw.worker.callTool({ ...source, callId, tool: "use_desktop", args: { worker_id: gw.workerId, ...args } });
+  }
+
+  test("full access still needs consent for direct Desktop, valid only for this bot turn", async () => {
+    const botId = await createBot("Computer only");
+    const source = await begin(botId);
+    const before = operations().length;
+    const threads = (await gw.api.listThreads({})).threads.map((t) => t.id);
 
     try {
-      // The delegated agent must not gain a wider route to the owner's projects than the bot itself.
-      for (const tool of ["list_agents", "list_threads", "list_project_secrets", "start_thread"]) {
-        const args = tool === "start_thread" ? { title: "Test", prompt: "Check other projects" } : {};
-        const response = await gw.worker.callTool({ ...scope, tool, args });
-        expect(response.isError).toBe(true);
-        expect(response.content).toContain("desktop task");
-      }
-
-      expect((await botChat(gw, botId)).previewTurns).toMatchObject([{ ...scope, desktopComputer: "laptop" }]);
-      expect((await gw.api.listBotDelegatedThreads({ botId })).threads).toMatchObject([
-        { threadId: scope.threadId, state: "working", desktopComputer: "laptop" },
+      const first = direct(source, snapshot);
+      const card = await computerCard(source);
+      expect(card.threadId).toBe("");
+      expect(card.fields).toMatchObject([
+        { label: "Computer", value: "laptop" },
+        { label: "Task", value: prompt },
+        { label: "Access", value: expect.stringContaining("control apps") },
+      ]);
+      expect(operations()).toHaveLength(before);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+      const result = await first;
+      expect(result.isError, result.content).toBe(false);
+      expect(result.resultJson).toContain(target);
+      expect((await botChat(gw, botId)).previewTurns).toMatchObject([
+        {
+          threadId: "",
+          turnId: source.turnId,
+          desktopComputer: "laptop",
+          desktopWorkerId: gw.workerId,
+          desktopApp: input.app,
+        },
       ]);
 
-      const result = await request(scope, async (requestId) => {
-        expect((await botChat(gw, botId)).cards).toMatchObject([
-          { ...scope, botId, requestId, threadTurnStartedByBot: true, ruleOptions: [] },
-        ]);
-        const { approval } = await gw.api.answerBotApproval({ approvalId: requestId, approve: true });
-        expect(approval).toMatchObject({ requestId, status: "approved" });
-      });
+      const invalid = await direct(source, { operation: "click", target, app: input.app });
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content).toContain("Omit app and window_id");
+      const fill = { operation: "fill", target, value: "Meeting" };
+      const key = crypto.randomUUID();
+      const next = await direct(source, fill, key);
+      expect(next.isError, next.content).toBe(false);
+      const replay = await direct(source, fill, key);
+      expect(parseObject(replay.resultJson)).toEqual({ desktop: true, operation: "fill" });
+      expect((await direct(source, { ...fill, value: "Changed" }, key)).isError).toBe(true);
 
-      expect(result).toMatchObject({ isError: false, content: allowed });
+      const history = await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) =>
+            sql<{
+              arguments: string;
+            }>`SELECT arguments FROM bot_tool_calls WHERE turn_id=${source.turnId} AND call_key=${key}`,
+        ),
+      );
+
+      expect(history).toHaveLength(1);
+      expect(JSON.stringify(history)).not.toContain(fill.value);
+      const session = `bot-${source.turnId}`;
+      expect(operations().slice(before)).toMatchObject([
+        { tool: AgentTool.DESKTOP, session, operation: "snapshot", app: input.app, windowId: input.window_id },
+        { tool: AgentTool.DESKTOP, session, ...fill, app: "", windowId: "" },
+      ]);
+      expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
+      expect((await gw.api.listBotDelegatedThreads({ botId })).threads).toEqual([]);
+      expect((await gw.api.listThreads({})).threads.map((t) => t.id)).toEqual(threads);
     } finally {
-      gw.worker.finish(scope.threadId, scope.turnId);
       gw.worker.finish(botId, source.turnId);
     }
+
+    expect((await botChat(gw, botId, (chat) => !chat.working)).previewTurns).toEqual([]);
+    const later = await begin(botId, 1);
+
+    try {
+      const attempt = direct(later, snapshot);
+      const card = await computerCard(later);
+      await gw.api.answerBotApproval({ approvalId: card.id, approve: false });
+      expect(parseObject((await attempt).resultJson)).toMatchObject({ status: "discarded" });
+      const retry = await direct(later, snapshot);
+      expect(retry.isError).toBe(true);
+      expect(retry.content).toContain("not granted for this reply");
+      expect(operations()).toHaveLength(before + 2);
+    } finally {
+      gw.worker.finish(botId, later.turnId);
+    }
+
+    await botChat(gw, botId, (chat) => !chat.working);
   }, 20_000);
+
+  if (os === "darwin")
+    test("revoking a remembered rule withholds an in-flight read and stops the next direct action", async () => {
+      const botId = await createBot("Remembered computer");
+      const first = await begin(botId);
+
+      try {
+        const callId = crypto.randomUUID();
+        const screenshot = { operation: "screenshot", app: input.app };
+        const before = operations().length;
+        const call = direct(first, screenshot, callId);
+        const card = await computerCard(first);
+        await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
+        const image = await call;
+        expect(image.isError, image.content).toBe(false);
+        expect(parseObject(image.resultJson)["content"]).toContainEqual({
+          type: "image",
+          mimeType: "image/png",
+          data: png,
+        });
+        expect(image.content).not.toContain(png);
+
+        // A redelivered tool call gets the receipt without capturing or returning the screen again.
+        const replay = await direct(first, screenshot, callId);
+        expect(parseObject(replay.resultJson)).toEqual({ desktop: true, operation: "screenshot" });
+        expect(operations()).toHaveLength(before + 1);
+      } finally {
+        gw.worker.finish(botId, first.turnId);
+      }
+
+      await botChat(gw, botId, (chat) => !chat.working);
+      const { rules } = await gw.api.listBotApprovalRules({ botId });
+      expect(rules).toMatchObject([{ kind: "desktop", targetId: gw.workerId }]);
+      const active = await begin(botId, 1);
+
+      try {
+        expect((await direct(active, snapshot)).resultJson).toContain(target);
+        await gw.api.interruptBot({ botId, expectedTurnId: first.turnId });
+        expect((await botChat(gw, botId)).previewTurns).toMatchObject([{ turnId: active.turnId }]);
+        const handler = gw.worker.handlers.get("runAgentTool")!;
+        let deliver: (() => void) | undefined;
+        gw.worker.handlers.set("runAgentTool", (_command, respond) => {
+          deliver = () => respond(true, { agentTool: { operation: "snapshot", text: "Private window after revoke" } });
+        });
+        const reading = direct(active, snapshot);
+
+        try {
+          expect(await eventually(async () => !!deliver, Boolean)).toBe(true);
+          await gw.api.deleteBotApprovalRule({ botId, ruleId: rules[0]!.id });
+        } finally {
+          gw.worker.handlers.set("runAgentTool", handler);
+          deliver?.();
+        }
+
+        const withheld = await reading;
+        expect(withheld.isError).toBe(true);
+        expect(withheld.content).toContain("needs approval");
+        expect(JSON.stringify(withheld)).not.toContain("Private window after revoke");
+        const before = operations().length;
+        expect((await botChat(gw, botId)).previewTurns).toEqual([]);
+        const attempt = await direct(active, { operation: "click", target });
+        expect(attempt.isError).toBe(true);
+        expect(attempt.content).toContain("needs approval");
+        expect(operations()).toHaveLength(before);
+      } finally {
+        gw.worker.finish(botId, active.turnId);
+      }
+
+      await botChat(gw, botId, (chat) => !chat.working);
+    }, 20_000);
 
   if (os === "darwin")
     test("a request ID from an unrelated owner thread grants no access through bot chat", async () => {

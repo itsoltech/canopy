@@ -37,7 +37,8 @@ export function projectsHandlers(
   | "removeWorkspace"
 > {
   return {
-    getOverview: () => guard(() => core.overview()),
+    getOverview: (request) =>
+      guard(() => (request.botAutomation ? core.agentTools.botOverview(core) : core.overview())),
 
     watchOverview: (request, context) =>
       core.watchOverview(context.signal, request.includeSnapshot, request.threadHeadIds, request.watchMemoryHabits),

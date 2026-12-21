@@ -1,5 +1,43 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-21, kod źródłowy). Worker z `bot_automation_v1` obsługuje
+[Browser i Device w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie).
+Gateway wiąże `RunAgentTool` z sesją `browser-<id karty>` lub `device-<id karty>`.
+Model nie podaje nazwy sesji. `GetOverviewRequest.bot_automation` umożliwia
+odświeżenie listy urządzeń. `WorkerAgentTool.bot_grant_revision` identyfikuje
+wersję uprawnienia dla konkretnego narzędzia. Puste pole wyklucza bezpośrednią
+operację. Połączone gatewaye wymagają `bot_automation_grant_revision_v1`.
+Gateway workera sprawdza `RunAgentToolRequest.expected_bot_grant_revision`
+przed operacją i przed oddaniem wyniku, także dla klatek podglądu.
+
+Po zakończeniu odpowiedzi gateway wysyła techniczne `release`. Worker zamyka
+przeglądarkę lub zwalnia rezerwację urządzenia. Jeśli polecenie nie dotrze,
+worker zwalnia sesję po trzech minutach bezczynności. Natywne procesy Browser
+i Device mają dodatkowy limit pięciu minut bezczynności.
+Worker zapisuje identyfikatory wykorzystanych sesji
+i stan zamykania przeglądarki w lokalnym pliku `bot-automation.sqlite`.
+Spóźnione polecenie nie może otworzyć zakończonej sesji ponownie.
+W `bot_tool_calls` pozostaje potwierdzenie czynności, a zamiast argumentów
+`value` i `target` gateway zapisuje skróty związane z wywołaniem.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
+Status (2026-12-21, kod źródłowy). [Bezpośredni Desktop bota](bots.md#dostęp-bota-do-pulpitu)
+korzysta z `RunAgentTool` w sesji `bot-<id tury>`. Gateway ustala sesję,
+weryfikuje zgodę i wysyła jedną operację do wybranego workera.
+`RunAgentToolRequest.expected_desktop_grant_revision` wskazuje wersję uprawnienia
+z karty zgody. Gateway workera porównuje ją przed wysłaniem polecenia i po
+otrzymaniu wyniku, także przy pobieraniu klatki podglądu. Przy połączeniu
+między gatewayami obie strony muszą obsługiwać `bot_desktop_grant_revision_v1`.
+Wynik otrzymuje model bota. W `bot_tool_calls` gateway przechowuje potwierdzenie operacji
+bez treści odczytu i obrazu. Zamiast wpisywanego tekstu zapisuje skrót związany
+z wywołaniem. Po przerwaniu operacji jej powtórne dostarczenie z tym samym
+identyfikatorem nie wykonuje jej drugi raz. Odrębny podgląd klienta pobiera
+zrzuty PNG przez `WatchAgentPreview` z `bot_id` i `bot_turn_id`, bez ACK.
+`InterruptBot.expected_turn_id` chroni kolejną odpowiedź przed spóźnionym Stop.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Podgląd wątku](#interaktywny-podgląd-wątku)
 i zlecenia bota używa osobnego połączenia HTTP/2 po uzgodnieniu
 `agent_preview_stream_v1`. Pełny widok obsługuje do 60 klatek/s.

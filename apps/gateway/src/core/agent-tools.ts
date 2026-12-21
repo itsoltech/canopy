@@ -1,3 +1,5 @@
+import { runWorkerOperation } from "./agent-tool-run.ts";
+import { BotToolSessions, botGrantRevision, refreshBotInventory } from "./agent-tool-bot.ts";
 import { saveDesktopGrant } from "../store/desktop-consent.ts";
 import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
 import type { StoreDatabase } from "../store/transaction.ts";
@@ -28,14 +30,19 @@ import {
   desktopGrantChange,
   validateAgentToolInstall,
   agentToolUpgradeOnly,
-  validateAgentToolOperation as validateOperation,
-  validateAgentToolOutput,
 } from "./agent-tools-validation.ts";
 import { DeviceInventories, withoutDeviceInventory } from "../device-inventories.ts";
 import { saveDeviceSharing, saveToolEnabled } from "../store/device-sharing.ts";
 import { sharingChanged, validDeviceSharing } from "./device-sharing-store.ts";
 
-import { agentToolRows, agentToolView, deviceAvailable, turnToolAccess, type AgentToolRow } from "./agent-tool-rows.ts";
+import {
+  authorizeAgentTool,
+  agentToolRows,
+  agentToolView,
+  pinnedAgentTool,
+  turnToolAccess,
+  type AgentToolRow,
+} from "./agent-tool-rows.ts";
 
 export const AGENT_TOOL_LOG_LINES = 200;
 
@@ -54,11 +61,13 @@ export interface AgentToolsOptions {
 export class AgentTools {
   readonly inventories = new DeviceInventories();
   readonly #options: AgentToolsOptions;
+  readonly #botSessions: BotToolSessions;
   readonly #logs = new Map<string, string[]>();
   readonly #accessChanges = new Map<string, symbol>();
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
+    this.#botSessions = new BotToolSessions(options, this.inventories);
   }
 
   #run<A, E>(effect: Effect.Effect<A, E, StoreDatabase>): Promise<A> {
@@ -109,7 +118,7 @@ export class AgentTools {
 
     if (rows.length && connection === this.#options.link.connections.get(id) && connection.isOpen) {
       const device = report.tools.find((tool) => tool.tool === AgentTool.DEVICE);
-      this.inventories.report(connection, deviceAvailable(device), device?.deviceInventory);
+      this.inventories.report(connection, pinnedAgentTool(device), device?.deviceInventory);
       await this.#options.changed(id);
     }
   }
@@ -136,6 +145,12 @@ export class AgentTools {
     if (!row) throw new ConnectError("worker not found", Code.NotFound);
 
     return row;
+  }
+
+  async botOverview(core: GatewayCore) {
+    await refreshBotInventory(this.#options, this.inventories, await this.#rows());
+
+    return core.overview();
   }
 
   async decorate(workers: ui.Worker[]): Promise<void> {
@@ -165,12 +180,12 @@ export class AgentTools {
     const row = await this.#owned(workerId(id));
     validateTool(tool);
     this.#connection(row.id);
-    this.#authorize(row, tool);
+    authorizeAgentTool(row, tool);
   }
 
   async authorizeLockedUse(connection: WorkerConnection) {
     const row = await this.#owned(connection.workerId);
-    this.#authorize(row, AgentTool.DESKTOP);
+    authorizeAgentTool(row, AgentTool.DESKTOP);
 
     if (
       row.lockedGrant === null ||
@@ -197,22 +212,11 @@ export class AgentTools {
       throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);
     const info = row.report?.tools.find((item) => item.tool === tool);
 
-    if (!deviceAvailable(info))
+    if (!pinnedAgentTool(info))
       throw new ConnectError(
         "install the pinned agent-device version before opening its preview",
         Code.FailedPrecondition,
       );
-  }
-
-  #authorize(row: AgentToolRow, tool: AgentTool) {
-    if (!row.enabled[String(tool)])
-      throw new ConnectError("enable this automation tool on the worker first", Code.PermissionDenied);
-    const info = row.report?.tools.find((item) => item.tool === tool);
-
-    if (!info?.installed || !info.ready)
-      throw new ConnectError("automation tool is not ready", Code.FailedPrecondition);
-
-    return info;
   }
 
   #view(worker: ui.Worker, row: AgentToolRow, tool: AgentToolsReport["tools"][number]): ui.WorkerAgentTool {
@@ -228,7 +232,7 @@ export class AgentTools {
 
     const updates = !connection?.isOpen || connection.hello.capabilities.includes(AGENT_TOOL_UPDATES_CAPABILITY);
 
-    return agentToolView(
+    const view = agentToolView(
       row,
       tool,
       worker.online,
@@ -236,6 +240,10 @@ export class AgentTools {
       this.#logs.get(`${worker.id}/${tool.tool}`) ?? [],
       updates && managedAgentTool(tool) ? this.#options.checks.agentTool(worker.id, tool.tool) : undefined,
     );
+
+    if (worker.online) view.botGrantRevision = botGrantRevision(row, tool.tool, connection, this.#options);
+
+    return view;
   }
 
   async setEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse> {
@@ -311,6 +319,7 @@ export class AgentTools {
     );
 
     if (sharingChanged(result)) {
+      this.#botSessions.revoke(row.id, AgentTool.DEVICE);
       this.#options.deviceGrantChanged(row.id);
       await this.#options.changed(row.id);
     }
@@ -323,7 +332,10 @@ export class AgentTools {
 
     if (sharingChanged(result) && request.tool === AgentTool.DEVICE) this.#options.deviceGrantChanged(id);
 
-    if (!request.enabled) this.#options.toolRevoked(id, request.tool);
+    if (!request.enabled) {
+      this.#botSessions.revoke(id, request.tool);
+      this.#options.toolRevoked(id, request.tool);
+    }
 
     if (!request.enabled && request.tool === AgentTool.DESKTOP) this.#options.desktopRevoked(id);
     // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
@@ -442,36 +454,25 @@ export class AgentTools {
     return create(ui.RefreshAgentToolsResponseSchema, { skipped });
   }
 
-  async run(request: ui.RunAgentToolRequest): Promise<ui.RunAgentToolResponse> {
+  async run(request: ui.RunAgentToolRequest, signal?: AbortSignal): Promise<ui.RunAgentToolResponse> {
     const row = await this.#owned(workerId(request.workerId));
-    const operation = request.operation;
 
-    if (!operation) throw new ConnectError("choose an automation operation", Code.InvalidArgument);
-    validateOperation(operation);
-    const connection = this.#connection(row.id);
-    const tool = this.#authorize(row, operation.tool);
-
-    if (operation.operation === "screenshot" && !tool.screenshot)
-      throw new ConnectError("this tool does not support screenshots", Code.FailedPrecondition);
-    const result = await connection.sendCommand({ case: "runAgentTool", value: operation }, 90_000);
-
-    if (!result.ok || !result.agentTool)
-      throw new ConnectError(
-        result.errorMessage || result.errorCode || "automation operation failed",
-        Code.FailedPrecondition,
-      );
-    const output = result.agentTool;
-
-    validateAgentToolOutput(operation.operation, output);
-
-    return create(ui.RunAgentToolResponseSchema, { result: output });
+    return runWorkerOperation(
+      request,
+      row,
+      this.#connection(row.id),
+      this.#options,
+      this.#botSessions,
+      () => this.#owned(row.id),
+      signal,
+    );
   }
 }
 
 export interface CoreAgentToolsMethods {
   installAgentTool(request: ui.InstallAgentToolRequest): Promise<ui.InstallAgentToolResponse>;
   refreshAgentTools(request: ui.RefreshAgentToolsRequest): Promise<ui.RefreshAgentToolsResponse>;
-  runAgentTool(request: ui.RunAgentToolRequest): Promise<ui.RunAgentToolResponse>;
+  runAgentTool(request: ui.RunAgentToolRequest, signal?: AbortSignal): Promise<ui.RunAgentToolResponse>;
   setAgentToolEnabled(request: ui.SetAgentToolEnabledRequest): Promise<ui.WorkerOperationResponse>;
 }
 
@@ -482,7 +483,9 @@ export const coreAgentToolsMethods: CoreAgentToolsMethods = {
   refreshAgentTools(this: GatewayCore, request) {
     return this.agentTools.refresh(request);
   },
-  async runAgentTool(this: GatewayCore, request) {
+  async runAgentTool(this: GatewayCore, request, signal) {
+    if (request.expectedBotGrantRevision) return this.agentTools.run(request, signal);
+
     if (request.operation?.tool !== AgentTool.BROWSER) return this.agentTools.run(request);
 
     const settings = await coreSettings(this, (s) => s.user(this[coreState].options.userId));

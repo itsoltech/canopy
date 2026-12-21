@@ -6,7 +6,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import Disclosure from "#lib/shared/ui/Disclosure.svelte";
-  import { availablePreview, type BotPreview } from "../bot-previews.svelte.ts";
+  import { availablePreview, desktopStatus, type BotPreview } from "../bot-previews.svelte.ts";
 
   let {
     turn,
@@ -31,7 +31,7 @@
       : "",
   );
 
-  const status = $derived(app ? `Using ${turn.desktopComputer} · ${app}` : `Working on ${turn.desktopComputer}`);
+  const status = $derived(desktopStatus(turn.desktopComputer, app));
   let expanded = $state(false);
   let stopping = $state(false);
   let failed = $state(false);

@@ -1,16 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
-import { SqlClient } from "effect/sql";
 import { Predicate } from "effect";
 import { isUuid } from "../store/uuid.ts";
 import { requireTaskPool } from "../task-pools.ts";
-import { desktopAccessNotice, desktopTask } from "./desktop-approval.ts";
+import { desktopAccessNotice } from "./desktop-approval.ts";
 import { approvalPrompt } from "./policy.ts";
 import { forwardingApproval } from "./forwarding.ts";
 import { poolApprovalMode } from "./task-pools.ts";
 import { requiredString } from "./json.ts";
-import { automationAccess, workerAgentTools } from "./tools/workers.ts";
+import { automationComputerName, automationAccess, workerAgentTools } from "./tools/workers.ts";
 import { Invalid } from "../store/errors.ts";
 import { BOT_PROJECT_UNAVAILABLE, projectInBotScope } from "./project-scope.ts";
 import type { BotPlatformHost } from "./ports.ts";
@@ -118,10 +117,7 @@ export async function resolveBotThreadPlacement(
       entry.workspaces.some((workspace) => workspace.id === workspaceKey),
   );
 
-  const shortcut = call.tool.desktopShortcut && desktopTask(call) && projectId === "scratch";
-
-  if (scope && !shortcut && (!project || !projectInBotScope(scope, project.id)))
-    throw new Invalid(BOT_PROJECT_UNAVAILABLE);
+  if (scope && (!project || !projectInBotScope(scope, project.id))) throw new Invalid(BOT_PROJECT_UNAVAILABLE);
 
   if (!project && projectId === "scratch")
     throw new Invalid("For scratch, choose a workspace under No project from list_projects.");
@@ -135,19 +131,7 @@ export async function resolveBotThreadPlacement(
     const worker = requireAutomationTarget(overview.workers, workspace?.workerId, call);
 
     if (call.arguments["required_agent_tool"] === "desktop") {
-      const label = computerName(worker);
-      const duplicate = overview.workers.some((w) => w.id !== worker.id && computerName(w) === label);
-      const { id, node } = splitId(worker.id);
-
-      const machine = node
-        ? (await host.linkedAgents.machine(await host.linkedAgents.peer(worker.id)))
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 100)
-        : "";
-
-      const name = duplicate ? `${label} (${id.slice(-8)})` : label;
-      desktopComputer = machine && machine !== label ? `${name} · ${machine}` : name;
+      desktopComputer = await automationComputerName(host, overview.workers, worker);
     }
   }
 
@@ -156,10 +140,6 @@ export async function resolveBotThreadPlacement(
     ...(desktopComputer && { desktopComputer }),
     arguments: { ...call.arguments, project_id: project.id, workspace_id: workspaceKey },
   };
-}
-
-function computerName(worker: ui.Worker) {
-  return (worker.name.trim() || worker.hostname.trim() || "Computer").replace(/\s+/g, " ").slice(0, 100);
 }
 
 function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string | undefined, call: StoredCall) {
@@ -183,41 +163,6 @@ function requireAutomationTarget(workers: ui.Worker[], workspaceWorker: string |
   }
 
   return worker;
-}
-
-/** Bind the shortcut before planCall so the card, execution and linked confirmation all see the same id. */
-export async function desktopWorkspace(host: BotPlatformHost, turn: BotTurn, callKey: string, workerId: string) {
-  // A retry must reproduce the recorded arguments, even if the worker has gone offline.
-  const [saved] = await host.actions.run(
-    SqlClient.SqlClient.use(
-      (sql) =>
-        sql<{ workspace: string }>`SELECT c.arguments->>'workspace_id' AS workspace FROM bot_tool_calls c
-      WHERE c.turn_id=${turn.id} AND c.call_key=${callKey} AND c.tool->>'source'='platform'
-        AND c.tool->>'name'='start_thread' AND c.arguments->>'required_agent_tool'='desktop'
-        AND c.arguments->>'worker_id'=${workerId} AND c.arguments->>'project_id'='scratch'`,
-    ),
-  );
-
-  if (saved?.workspace) return saved.workspace;
-
-  const access = await automationAccess(host, turn);
-
-  if (!("mode" in access) || access.mode !== "allowed")
-    throw new Invalid("Desktop access is unavailable in this turn.");
-  const overview = await placementOverview(host, workerId);
-  const worker = overview.workers.find((entry) => entry.id === workerId);
-
-  if (!worker?.online) throw new Invalid("The selected computer is unavailable. Check that Canopy is running on it.");
-  const scratch = overview.projects.find((p) => p.kind === "scratch" && !p.archivedAt);
-
-  const workspace = scratch?.workspaces.find((w) => w.workerId === workerId);
-
-  if (!workspace)
-    throw new Invalid(
-      "The selected computer cannot start tasks without a project. Check that Canopy is up to date and connected on it.",
-    );
-
-  return workspace.id;
 }
 
 async function placementOverview(host: BotPlatformHost, target: string) {
