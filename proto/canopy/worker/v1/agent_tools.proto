@@ -194,6 +194,9 @@ message StartAgentPreview {
   string device_lease_id = 7;
   // Requires agent_browser_handoff_v3. Never silently downgrade to a shared preview.
   string browser_handoff_id = 8;
+  // Only for an authorized takeover on a worker with agent_browser_masks_v1.
+  // Ephemeral delivery. Never log, journal or forward to the browser or client.
+  bytes browser_mask_key = 9;
 }
 
 message StopAgentPreview { string preview_id = 1; }

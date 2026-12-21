@@ -1,5 +1,7 @@
 import { AgentTool, type AgentPreviewInput, type RunAgentTool, type AgentToolSessionDefaults } from "@canopy/contracts";
 import type { AgentTools } from "../agent-tools/index.ts";
+import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
+import { BrowserMasksLost } from "../agent-tools/browser-handoff.ts";
 import { browserPreview, PrivateReturnBlocked } from "./browser.ts";
 import { screenshotPreview } from "./screenshots.ts";
 import { followDesktopPreview } from "./desktop-follow-preview.ts";
@@ -55,7 +57,7 @@ export class PreviewGroup {
     defaults?: AgentToolSessionDefaults,
     followAgent = false,
     leasedDevice = false,
-    control?: { id: string; returned: () => void },
+    control?: { id: string; maskKey: Uint8Array; returned: () => void },
   ) {
     this.#followAgent = followAgent;
 
@@ -70,6 +72,7 @@ export class PreviewGroup {
           return this.close();
         },
         () => control?.returned(),
+        control?.maskKey,
       );
     }
 
@@ -80,11 +83,14 @@ export class PreviewGroup {
     this.#input = new PreviewInputQueue(
       () => this.#ready,
       (owner, error) => {
-        if (this.#returning && error instanceof PrivateReturnBlocked && control) {
+        if (
+          this.#returning &&
+          control &&
+          (error instanceof PrivateReturnBlocked || error instanceof BrowserMasksLost)
+        ) {
           this.#returning = false;
-          this.watches
-            .get(owner)
-            ?.offer({ state: "return-blocked", browserHandoffId: control.id, detail: error.message });
+          const detail = error instanceof BrowserMasksLost ? BROWSER_MASKS_LOST : error.message;
+          this.watches.get(owner)?.offer({ state: "return-blocked", browserHandoffId: control.id, detail });
 
           return;
         }

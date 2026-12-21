@@ -1,7 +1,8 @@
+import { hkdfSync } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui, type AgentPreviewEvent, type AgentPreviewInput } from "@canopy/contracts";
 import { parseObject } from "@canopy/domain/json";
-import { AGENT_BROWSER_HANDOFF_CAPABILITY } from "@canopy/domain/release/protocol";
+import { AGENT_BROWSER_HANDOFF_CAPABILITY, AGENT_BROWSER_MASKS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
@@ -24,10 +25,20 @@ export class BrowserHandoff {
   constructor(
     readonly id: string,
     readonly threadId: string,
-    capabilities: readonly string[],
+    private readonly capabilities: readonly string[],
   ) {
     if (!capabilities.includes(AGENT_BROWSER_HANDOFF_CAPABILITY))
       throw new ConnectError("Update this worker to take control of the browser.", Code.Unimplemented);
+  }
+
+  // A new request or a manual takeover can recover the same thread on the same worker.
+  maskKey(core: GatewayCore, workerId: string) {
+    const { browserMaskRoot, userId } = core[coreState].options;
+
+    if (!browserMaskRoot || !this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY)) return;
+    const scope = JSON.stringify([userId, workerId, this.threadId]);
+
+    return new Uint8Array(hkdfSync("sha256", browserMaskRoot, "canopy/browser-masks/v1", scope, 32));
   }
 
   async authorize(core: GatewayCore) {

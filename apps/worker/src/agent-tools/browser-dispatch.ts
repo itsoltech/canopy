@@ -54,6 +54,21 @@ const observations = new Set([
   "agent_browser_dialog_status",
 ]);
 
+export function browserRestarted(handoffs: BrowserHandoffs, session: string, vault: boolean) {
+  if (vault && handoffs.recoverable(session))
+    return browserText(
+      "Worker restarted. Use agent_browser_vault_restore once with the original login and HTTPS URL. Never replay a previous action.",
+      true,
+    );
+
+  return browserText(
+    handoffs.hasSavedMasks(session)
+      ? "The worker restarted. Ask the owner to review the page in Browser Preview and return control before taking a fresh snapshot."
+      : "The worker lost the private text filters. Returning control cannot restore them. Ask the owner to save their work, archive the thread and unarchive it to start a new browser.",
+    true,
+  );
+}
+
 export function browserBlocked(handoffs: BrowserHandoffs, session: string, tool: string, live?: () => boolean) {
   if (live && !live()) return browserText("The browser authorization ended. Check the current turn.", true);
 

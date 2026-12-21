@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, Provider, ui } from "@canopy/contracts";
+import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -91,6 +92,42 @@ function previewWorker(gw: ScriptedTestGateway) {
     gw.worker.link.send({ case: "agentPreview", value: { previewId, browserHandoffId, state: "ready" } });
   };
 }
+
+test("only owner takeovers receive the same mask key across requests on one thread", async () => {
+  const gw = await startScriptedSqliteTestGateway({
+    worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", capability, "agent_browser_masks_v1"] } },
+  });
+
+  try {
+    const start = await prepare(gw);
+    const thread = await start();
+    const request = await ask(gw, thread);
+    previewWorker(gw);
+
+    const keyFor = async (threadId: string, handoff: string) => {
+      const active = watch(gw, threadId, handoff);
+      const { previewId } = (await active.next()).value;
+      await active.return?.();
+
+      const command = gw.worker.previewCommands.find(
+        ({ kind }) => kind.case === "start" && kind.value.previewId === previewId,
+      );
+
+      if (command?.kind.case !== "start") throw new Error("Missing preview start");
+
+      return Buffer.from(command.kind.value.browserMaskKey);
+    };
+
+    expect((await keyFor(thread, "")).length).toBe(0);
+    const key = await keyFor(thread, request);
+    expect(key.length).toBe(32);
+    expect(key.equals(gw.secretsKey)).toBe(false);
+    expect(key.equals(await keyFor(thread, "manual"))).toBe(true);
+    expect(key.equals(await keyFor(await start(), "manual"))).toBe(false);
+  } finally {
+    await gw.close();
+  }
+}, 15000);
 
 test("a blocked return survives newer preview updates, leaves the request open and allows a retry", async () => {
   const gw = await startScriptedSqliteTestGateway({
@@ -217,8 +254,16 @@ test("unsolicited or malformed blocked returns close the watch without releasing
     const { previewId } = (await active.next()).value;
     const control = { previewId, browserHandoffId };
     await gw.api.sendAgentPreviewInput({ threadId, previewId, inputs: returnInput });
-    gw.worker.link.send({ case: "agentPreview", value: { ...control, state: "return-blocked" } });
-    expect((await active.next()).value).toMatchObject({ ...control, state: "return-blocked", browserReturned: false });
+    gw.worker.link.send({
+      case: "agentPreview",
+      value: { ...control, state: "return-blocked", detail: BROWSER_MASKS_LOST },
+    });
+    expect((await active.next()).value).toMatchObject({
+      ...control,
+      state: "return-blocked",
+      browserReturned: false,
+      detail: BROWSER_MASKS_LOST,
+    });
     // A previous attempt cannot later release the browser after the worker already refused it.
     gw.worker.link.send({ case: "agentPreview", value: { ...control, state: "closed", browserReturned: true } });
     expect(await failure(active.next())).toContain("Invalid preview");

@@ -14,7 +14,7 @@ import { abortable } from "../agent-tools-mcp/protocol.ts";
 import type { AutomationCall, AutomationContext } from "../agent-tools-mcp/session-policy.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import { BROWSER_PAUSED, type BrowserHandoffs } from "./browser-handoff.ts";
-import { browserBlocked, browserDispatch, projectLoginNavigation } from "./browser-dispatch.ts";
+import { browserBlocked, browserDispatch, browserRestarted, projectLoginNavigation } from "./browser-dispatch.ts";
 import { privateBrowserCall } from "./browser-private-view.ts";
 import { BrowserAuth } from "./browser-auth.ts";
 import { pristineBrowser, noteFreshPage, vaultSignIn } from "./browser-vault.ts";
@@ -173,13 +173,7 @@ export class BrowserMcp implements Managed {
       const protection = this.handoffs.privateInput(this.session);
 
       if (protection !== undefined) {
-        if (!protection)
-          return browserText(
-            this.#vault && this.handoffs.recoverable(this.session)
-              ? "Worker restarted. Use agent_browser_vault_restore once with the original login and HTTPS URL. Never replay a previous action."
-              : "The worker restarted. Browser reads are blocked for this session. Ask the owner to check Browser Preview.",
-            true,
-          );
+        if (!protection) return browserRestarted(this.handoffs, this.session, Boolean(this.#vault));
 
         const logins = sessionLogins(this.session, (s) => browserEndpoint(this.#command, s));
         const view = await privateBrowserCall(this.#command, protection, call, signal, context?.browserLive);

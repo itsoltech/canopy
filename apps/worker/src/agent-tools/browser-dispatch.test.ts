@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { create } from "@bufbuild/protobuf";
+import { AgentPreviewInputSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
-import { BrowserHandoffs } from "./browser-handoff.ts";
+import { BrowserHandoffs, BrowserMasksLost } from "./browser-handoff.ts";
 import { BrowserMcp } from "./browser-mcp.ts";
 import type { MacSessionState } from "./mac-session.ts";
 
@@ -52,6 +54,62 @@ function setup() {
 
   return { session, start, state };
 }
+
+test.each(["old marker", "missing key", "wrong key", "interrupted input"])(
+  "missing browser masks keep the owner in control after restart (%s)",
+  async (reason) => {
+    const { session, start } = setup();
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const request = crypto.randomUUID();
+    let returned = 0;
+
+    const watch = async (handoffs: BrowserHandoffs, maskKey?: Uint8Array) => {
+      const owner = handoffs.watch(
+        session,
+        request,
+        AbortSignal.timeout(5_000),
+        async () => {},
+        () => {
+          returned++;
+        },
+        maskKey,
+      );
+
+      if (!owner.ready) throw new Error("Missing browser handoff");
+      await owner.ready();
+      owner.handoff.acquire();
+
+      return owner;
+    };
+
+    const first = start();
+    const owner = await watch(first.handoffs, reason === "old marker" ? undefined : key);
+    owner.handoff.observe(create(AgentPreviewInputSchema, { kind: "text", text: "private input" }));
+
+    if (reason !== "interrupted input") await owner.handoff.returnControl(async () => "first-document");
+    owner.release();
+    first.handoffs.close();
+    const restarted = start();
+
+    const retryKey = reason === "wrong key" ? crypto.getRandomValues(new Uint8Array(32)) : key;
+    const next = await watch(restarted.handoffs, reason === "missing key" ? undefined : retryKey);
+
+    await expect(next.handoff.returnControl(async () => "current-document")).rejects.toThrow(BrowserMasksLost);
+    next.release();
+    expect(returned).toBe(reason === "interrupted input" ? 0 : 1);
+    expect(restarted.handoffs.paused(session)).toBe(true);
+    expect((await restarted.call("snapshot"))?.isError).toBe(true);
+
+    if (reason === "missing key" || reason === "wrong key") {
+      const retry = await watch(restarted.handoffs, key);
+      await retry.handoff.returnControl(async () => "current-document");
+      retry.release();
+      expect(restarted.handoffs.privateInput(session)?.redact("Echo PRIVATEINPUT")).toBe("Echo [private]");
+    }
+
+    restarted.handoffs.close();
+  },
+);
 
 test("a lost locked click fences queued input and survives unlock and restart until verified handback", async () => {
   const { session, start, state } = setup();

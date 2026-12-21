@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useIsFocused } from "expo-router";
 import { AgentTool } from "@canopy/contracts";
+import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
 import { isEntityId } from "@canopy/domain/computers";
 import { useOverviewThread } from "../../state/overview-threads";
 import { useOverview } from "../../state/overview";
@@ -293,7 +294,7 @@ function LiveBrowser({ preview, onReturn }: { preview: Preview; onReturn: () => 
               />
               <IconButton icon="ellipsis-horizontal" label="Show more controls" onPress={() => setMode("more")} />
             </View>
-            <Button title="Return control" onPress={onReturn} />
+            <Button title="Return control" disabled={preview.notice === BROWSER_MASKS_LOST} onPress={onReturn} />
           </>
         )}
       </View>

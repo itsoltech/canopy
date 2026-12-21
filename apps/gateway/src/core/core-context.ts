@@ -40,6 +40,7 @@ export interface GatewayCoreOptions extends DiagnosticsOptions {
   readonly relocation?: import("../migration/relocation-fence-runtime.ts").RelocationRuntime;
   readonly managedMobilePush?: import("../push/managed-enrollment.ts").ManagedPushOptions;
   readonly relaySettingsKey?: Buffer;
+  readonly browserMaskRoot?: Buffer;
   readonly skillSources?: import("../agent-environment/source-discovery.ts").SourceOptions;
   readonly updates?: Partial<Omit<GatewayUpdatesOptions, "persistence" | "authenticate">>;
   readonly sshSecretsKey?: Buffer;

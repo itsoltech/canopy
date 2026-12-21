@@ -3,7 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui, AgentPreviewEventSchema, AgentTool, type AgentPreviewEvent } from "@canopy/contracts";
 import { AGENT_PREVIEW_FOLLOW_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
+import { BROWSER_MASKS_LOST, MAX_PREVIEW_FPS } from "@canopy/domain/agent-tool-settings";
 import { BrowserHandoff } from "./browser-handoff.ts";
 import { coreSettings } from "./core-settings.ts";
 import { coreState } from "./core-context.ts";
@@ -136,6 +136,7 @@ export class AgentPreviews {
     preview.timer = detachDatabaseScope(() => setInterval(() => void this.#heartbeat(preview), 1000));
 
     try {
+      const browserMaskKey = handoff?.maskKey(this.core, worker.workerId);
       worker.send({
         case: "agentPreview",
         value: {
@@ -146,6 +147,7 @@ export class AgentPreviews {
               threadId: request.threadId,
               scope,
               browserHandoffId: request.browserHandoffId,
+              ...(browserMaskKey && { browserMaskKey }),
               deviceLeaseId: device?.leaseId ?? "",
               maxFps: Math.min(
                 request.maxFps || (request.clientAck ? MAX_PREVIEW_FPS : 12),
@@ -233,7 +235,9 @@ export class AgentPreviews {
         previewId: preview.id,
         browserHandoffId: event.browserHandoffId,
         detail:
-          "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
+          event.detail === BROWSER_MASKS_LOST
+            ? BROWSER_MASKS_LOST
+            : "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
       });
 
     const discarded = preview.mailbox.push(event);

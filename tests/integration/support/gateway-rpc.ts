@@ -63,6 +63,7 @@ export async function startGatewayRpc(
     ),
     ...(options.managedMobilePush && { managedMobilePush: { ...options.managedMobilePush, secretsKey } }),
     relaySettingsKey: secretsKey,
+    browserMaskRoot: secretsKey,
     ...(options.skillSources && { skillSources: options.skillSources }),
     runtime,
     instanceId: "test",

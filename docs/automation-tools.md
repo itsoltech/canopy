@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-21, kod źródłowy). Po restarcie workera właściciel może ponownie
+[oddać przeglądarkę agentowi](#przejęcie-przeglądarki-przez-właściciela), gdy Chrome nadal działa
+i worker odtworzył ochronę wcześniejszych wpisów. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Bot może korzystać z [Agent Browser i Agent Device
 w prywatnym czacie](bots.md#przeglądarka-i-urządzenia-w-czacie) bez wątku, projektu
 i dodatkowej instancji modelu. Dostępność w kanałach zależy od [wydania](release.md).
@@ -1218,7 +1222,7 @@ oraz jednorazowe `RunAgentTool.open` korzystają z trybu sesji wątku.
 
 ### Przejęcie przeglądarki przez właściciela
 
-Status (2026-12-16, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
+Status (2026-12-21, kod źródłowy). Worker z `agent_browser_handoff_v3` obsługuje
 wyłączne sterowanie działającą przeglądarką wątku, sprawdzanie pól przed zwrotem i ograniczone działania po zwrocie. Przejęcie i ponowne otwarcie
 podglądu korzystają z trybu aktywnej sesji. Zmiana **Show Chrome window**
 w trakcie wypełniania formularza dotyczy kolejnych sesji. Przy włączonym oknie
@@ -1258,8 +1262,14 @@ W zwykłym wątku uprawnienia do powłoki i innych narzędzi pozostają odrębne
    `return-browser`. Worker sprawdza połączenie po wykonaniu wcześniejszych
    poleceń i potwierdza zwrot zdarzeniem `closed` z `browser_returned=true`.
    Ręczny zwrot nie odpowiada na prośbę.
-2. Jeśli Chrome już nie działa, również po zamknięciu osieroconej sesji
-   zawierającej login projektu, worker pozostawia pauzę. Aby zacząć od nowa,
+2. Po restarcie workera także wcześniej oddana prywatna przeglądarka wymaga
+   ponownego przejęcia i zwrotu. Przy przejęciu worker z `agent_browser_masks_v1`
+   [odtwarza filtry](secrets.md#wpisanie-przez-właściciela-w-preview).
+   Sprawdź stronę i wybierz **Return control**. Po zwrocie agent musi ponownie
+   odczytać stronę. Poprzednie odwołania do kontrolek wygasły.
+3. Gdy nie da się odtworzyć filtrów, zachowujesz sterowanie. Zapisz swoją pracę.
+   Jeśli Chrome już nie działa, również po zamknięciu osieroconej sesji
+   zawierającej login projektu, worker nie potwierdzi zwrotu. Aby zacząć od nowa,
    zarchiwizuj wątek przez **Archive thread**, poczekaj na zakończenie
    sprzątania na połączonym workerze i wybierz **Unarchive**. Dopiero po
    potwierdzeniu zamknięcia poprzedniej sesji worker usuwa znacznik. Otwórz

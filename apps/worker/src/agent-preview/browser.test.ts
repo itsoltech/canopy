@@ -17,7 +17,7 @@ import sharp from "sharp";
 import { executable } from "../agent-tools/fixtures.test-support.ts";
 import { AgentTools } from "../agent-tools/index.ts";
 import { agentToolSpec } from "../agent-tools/specs.ts";
-import { previewCdp, browserLink, until } from "./browser-cdp.test-support.ts";
+import { previewCdp, browserLink, filteredSnapshot, until } from "./browser-cdp.test-support.ts";
 import { browserPreview } from "./browser.ts";
 import { AgentPreviews } from "./index.ts";
 import { sendBrowserText } from "./browser-support.ts";
@@ -755,6 +755,7 @@ test("browser takeover drains native MCP and shared viewers, then only its live 
 
 test("dropped browser links keep the pause across worker restart, reject a different request and support manual recovery", async () => {
   await using f = fixture(false);
+  const maskKey = crypto.getRandomValues(new Uint8Array(32));
   const session = f.runtime.scope.session;
   const request = crypto.randomUUID();
   const command = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "snapshot" });
@@ -762,12 +763,17 @@ test("dropped browser links keep the pause across worker restart, reject a diffe
   const defaults = create(AgentToolSessionDefaultsSchema, { browser: { showWindow: true } });
   const [server] = f.tools.localMcpServers([AgentTool.BROWSER], session, defaults);
   await server!.prepare!("agent_browser_open", AbortSignal.timeout(2000));
-  await using first = browserLink(f.tools, session);
+  await using first = browserLink(f.tools, session, maskKey);
+  first.start("initial", "manual", true);
+  await first.wait("initial", "ready");
+  first.send("initial", input("text", { text: "ForestSample" }));
+  first.send("initial", input("return-browser"));
+  expect((await first.wait("initial", "closed")).browserReturned).toBe(true);
   first.start("owner", request, true);
   await first.wait("owner", "ready");
   expect(f.display()).toBe(":42");
   const closing = first.close();
-  await using second = browserLink(f.tools, session);
+  await using second = browserLink(f.tools, session, maskKey);
   second.start("viewer");
   expect((await second.wait("viewer", "error")).detail).toContain("paused");
   // A change to the default must not re-launch Chrome and destroy the owner's form.
@@ -783,7 +789,7 @@ test("dropped browser links keep the pause across worker restart, reject a diffe
   await f.tools.close();
 
   const restarted = f.createTools();
-  await using third = browserLink(restarted, session);
+  await using third = browserLink(restarted, session, maskKey);
 
   try {
     await restarted.recover();
@@ -796,24 +802,12 @@ test("dropped browser links keep the pause across worker restart, reject a diffe
     await third.wait("recover", "ready");
     third.send("again", input("return-browser"));
     await expect(restarted.run(command)).rejects.toThrow("paused");
+    third.send("recover", input("text", { text: "726" }));
+    f.cdp.page(true, "Ready FORESTSAMPLE (7 2 6)");
     third.send("recover", input("return-browser"));
     expect(await third.wait("recover", "closed")).toMatchObject({ browserHandoffId: "manual", browserReturned: true });
     await expect(restarted.run(command)).rejects.toThrow("filtered text");
-    await restarted.report();
-    const bridge = restarted.localMcpServers([AgentTool.BROWSER], session)[0]?.configure?.({}).managed;
-
-    const result = await bridge?.call(
-      { name: "agent_browser_snapshot", arguments: {} },
-      AbortSignal.timeout(2000),
-      async () => {
-        throw new Error("Unfiltered read");
-      },
-    );
-
-    expect(result?.isError).toBe(true);
-    expect(result?.content.some((block) => block.type === "text" && block.text.includes("worker restarted"))).toBe(
-      true,
-    );
+    expect(await filteredSnapshot(restarted, session)).toEqual([{ type: "text", text: "Ready [private] [private]" }]);
   } finally {
     await third.close();
     await restarted.close();
