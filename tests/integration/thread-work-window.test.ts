@@ -5,10 +5,34 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway } from "./support/gateway.ts";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
 import { hasWorkHistoryGap } from "../../apps/web/src/lib/features/threads/work-history.ts";
+import {
+  loadedTimelineRows,
+  TimelineEntries,
+  timelineRowKey,
+  timelineRows,
+} from "../../apps/mobile/src/features/threads/timeline-entries.ts";
+import { TimelineLookup } from "../../apps/mobile/src/features/threads/timeline-lookup.ts";
+import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
 import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { prependThreadPage } from "@canopy/domain/history-pages";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { dockerAvailable } from "@canopy/db/testing";
+
+/** Use the persisted gateway window, including the independent boundary that survives a live resume. */
+function mobileReplies(snapshot: ui.ThreadSnapshot) {
+  const turns = visibleTurns(snapshot);
+  const lookup = new TimelineLookup();
+  lookup.sync(snapshot, turns, snapshot.thread);
+  const { rows, parents } = timelineRows(turns, snapshot.items);
+  const entries = new TimelineEntries().build(snapshot.items, parents);
+  const loaded = loadedTimelineRows(rows, entries, lookup.historyBoundary());
+
+  return loaded.map((row) => {
+    const answer = entries.get(timelineRowKey(row))?.findLast((entry) => entry.item?.content.case === "agentMessage");
+
+    return ["item" in row ? undefined : row.inputText, answer?.item?.itemId];
+  });
+}
 
 test.skipIf(!dockerAvailable)(
   "bounded foreground and persisted windows prefetch missing work without losing their checkpoint",
@@ -120,6 +144,7 @@ test.skipIf(!dockerAvailable)(
         }),
       );
       expect(feed(state).filter((row) => row.kind === "work-gap")).toHaveLength(3);
+      expect(mobileReplies(state)).toEqual([["Turn 3", "item-600"]]);
 
       for (let count = 0; count < 8; count++) {
         const rows = feed(state);
@@ -129,10 +154,21 @@ test.skipIf(!dockerAvailable)(
         expect(page.items.length).toBeLessThanOrEqual(128);
         state = prependThreadPage(state, page, checkpoint);
         expect(state.cursor).toBe(checkpoint);
+
+        if (count === 0)
+          expect(mobileReplies(state)).toEqual([
+            ["Turn 2", "item-400"],
+            ["Turn 3", "item-600"],
+          ]);
       }
 
       expect(state.items).toHaveLength(600);
       expect(state.historyItemsHasMore).toBe(false);
+      expect(mobileReplies(state)).toEqual([
+        ["Turn 1", "item-200"],
+        ["Turn 2", "item-400"],
+        ["Turn 3", "item-600"],
+      ]);
       expect(feed(state).some((row) => row.kind === "work-gap")).toBe(false);
       expect(feed(state).filter((row) => row.kind === "answer" && row.row)).toHaveLength(3);
     } finally {

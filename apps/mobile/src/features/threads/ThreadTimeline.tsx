@@ -14,7 +14,13 @@ import type { useFloatingComposer } from "../composer/useFloatingComposer";
 import { TimelineDirectoryProvider, type TimelineDirectory } from "../timeline/directory";
 import { TimelineTurn, type TurnContext } from "../timeline/TimelineTurn";
 import { newDays } from "./thread-turns";
-import { TimelineEntries, timelineRowKey, timelineRows, type TimelineRow } from "./timeline-entries";
+import {
+  loadedTimelineRows,
+  TimelineEntries,
+  timelineRowKey,
+  timelineRows,
+  type TimelineRow,
+} from "./timeline-entries";
 import { StandaloneMessageView } from "../timeline/TimelineBodyRow";
 import type { ThreadState } from "./ThreadScreen";
 import { mobileFeedLayout } from "../settings/client-diagnostics";
@@ -247,15 +253,17 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const rewind = useRewindTimeline(turns);
 
   const [entryIndex] = useState(() => new TimelineEntries());
+  const boundary = lookup.historyBoundary();
 
   const { latestFirst, days, entries, parents } = useMemo(() => {
     const items = snapshot?.items ?? EMPTY_ENTRIES;
-    const { rows, parents } = timelineRows(rewind.shown, items);
+    const { rows: all, parents } = timelineRows(rewind.shown, items);
     const entries = entryIndex.build(items, parents);
+    const rows = loadedTimelineRows(all, entries, boundary);
     const days = newDays(rows, entries);
 
     return { latestFirst: staging ? [] : [...rows].reverse(), days, entries, parents };
-  }, [rewind.shown, snapshot?.items, staging, entryIndex]);
+  }, [rewind.shown, snapshot?.items, boundary, staging, entryIndex]);
 
   const memory = useThreadScrollMemory(
     state.id,
@@ -269,10 +277,12 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   );
 
   const jump = useProjectMessageJump(state, latestFirst, parents, memory, composer.restoreReading);
-  useThreadSeen(state, memory.positioned && !jump.pending);
+  const positioned = memory.positioned && !jump.pending;
+  useThreadSeen(state, positioned);
+  const canPage = positioned && state.threadVisible && state.stream.connection === "live";
 
   const onScroll = useThreadHistoryScroll(memory.onScroll, () => {
-    if (memory.positioned && !following.anchoring.get()) void state.history.load();
+    if (canPage && !following.anchoring.get()) void state.history.load();
   });
 
   const preparation = usePreparationAnchor(initial ? creation : undefined, following, onScroll, Boolean(staging));
@@ -305,6 +315,7 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     latestFirst,
     memory,
     jump,
+    canPage,
     preparation,
     visible,
     arrival,
@@ -383,19 +394,15 @@ export function ThreadTimeline({
 
   const listEmpty = useMemo(() => (staging ? <ThreadPreparationRow job={staging} /> : undefined), [staging]);
 
-  const listFooter = useMemo(
-    () => (
-      <TimelineHead
-        hasMore={Boolean(snapshot?.historyHasMore || snapshot?.historyItemsHasMore)}
-        history={state.history}
-        hasSnapshot={Boolean(snapshot)}
-        hasThread={Boolean(snapshot?.thread)}
-        hasTurns={model.latestFirst.length > 0}
-        archived={state.archived}
-        staging={Boolean(staging)}
-      />
-    ),
-    [snapshot, state.history, model.latestFirst.length, state.archived, staging],
+  const listFooter = (
+    <TimelineHead
+      ready={model.canPage}
+      snapshot={snapshot}
+      history={state.history}
+      hasTurns={model.latestFirst.length > 0}
+      archived={state.archived}
+      staging={Boolean(staging)}
+    />
   );
 
   const listHeader = useMemo(

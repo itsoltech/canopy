@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { usePathname } from "expo-router";
 import type { ui } from "@canopy/contracts";
-import { ThreadWarmer } from "@canopy/client-state/thread-warmer";
+import { MobileThreadWarmer, listLimits } from "./mobile-thread-warmer";
 import { threadWarmSet } from "@canopy/client-state/thread-warm-set";
 import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
 import { expandProjectIds, projectChoices } from "@canopy/domain/projects";
@@ -14,7 +14,11 @@ import { useLowPowerMode } from "./low-power";
 import { mobileMeasurements } from "../features/settings/client-diagnostics";
 import { whileForeground } from "./foreground-work";
 
-const limits = { recent: 4, count: 6, intervalMs: 10_000, retryMs: 30_000 };
+function idle(task: () => void) {
+  const handle = requestIdleCallback(task);
+
+  return () => cancelIdleCallback(handle);
+}
 
 /** Group changes to background candidates. Navigation still reads the latest selection immediately. */
 function useWarmCandidates(enabled: boolean) {
@@ -54,14 +58,15 @@ export function useThreadWarmerInstance() {
   return useMemo(
     () =>
       client && threadCache
-        ? new ThreadWarmer(
-            threadCache.warming,
+        ? new MobileThreadWarmer(
+            threadCache,
             (threadId, syncCursor, signal) =>
               client.api.watchThread(
                 { threadId, syncCursor, sequence: true, background: true, pageSize: 8 },
                 { signal },
               ),
-            { ...limits, requested: () => mobileMeasurements.record(14, 1) },
+            idle,
+            () => mobileMeasurements.record(14, 1),
           )
         : undefined,
     [client, threadCache],
@@ -78,17 +83,17 @@ export function ThreadWarmingController({
   live,
   query,
 }: {
-  warming: ThreadWarmer | undefined;
+  warming: MobileThreadWarmer | undefined;
   projects: ui.Project[];
   live: boolean;
   query: string;
 }) {
   const { threadCache, active, online } = useSession();
   const { sidebar, threadsEnabled } = useAppearance();
-  const setHeadIds = useOverviewHeadSelection();
+  const { select, legacy } = useOverviewHeadSelection();
   const lowPower = useLowPowerMode();
   const pathname = usePathname();
-  // Only speculate on the list. A conversation still needs its own head for watch recovery.
+  const store = useOverviewThreadStore();
   const browsing = threadsEnabled && pathname === "/" && !lowPower;
   const threads = useWarmCandidates(browsing);
 
@@ -104,33 +109,37 @@ export function ThreadWarmingController({
       threads,
       sidebar.pinnedThreadIds,
       visible.map((thread) => thread.id),
-      limits,
+      listLimits,
     );
   }, [threads, projects, sidebar, query, browsing]);
 
   const open = threadsEnabled && pathname.startsWith("/thread/") ? decodeURIComponent(pathname.slice(8)) : "";
-  const selection = open || [...ids].sort().join(",");
   const priority = ids.join(",");
+  // Older gateways would restart the entire overview on every change of peers.
+  const reading = Boolean(open) && !lowPower && !legacy;
+  const permitted = (browsing || reading) && active && online && live;
 
   useEffect(() => {
-    setHeadIds(selection);
+    if (!warming) select(open);
+    const stop = warming?.route(open, priority ? priority.split(",") : [], reading ? store : undefined, select);
 
-    return () => setHeadIds("");
-  }, [selection, setHeadIds]);
+    return () => {
+      stop?.();
+      select("");
+    };
+  }, [warming, priority, open, reading, store, select]);
+
   useEffect(() => {
-    warming?.select(priority ? priority.split(",") : []);
-  }, [warming, priority]);
-  useEffect(() => {
-    warming?.activate(open);
-  }, [warming, open]);
-  useEffect(() => {
-    warming?.enable(browsing && active && online && live && AppState.currentState === "active");
-  }, [warming, active, online, live, browsing]);
-  useEffect(() => {
-    const app = AppState.addEventListener("change", (state) => {
-      if (state !== "active") warming?.enable(false);
+    if (!warming || !permitted) return;
+
+    return whileForeground(AppState, () => {
+      warming.allow(true);
+
+      return () => warming.allow(false);
     });
+  }, [warming, permitted]);
 
+  useEffect(() => {
     const stop = whileForeground(AppState, () => {
       const timer = setInterval(() => {
         if (threadCache) mobileMeasurements.record(15, threadCache.usage.bytes);
@@ -140,7 +149,6 @@ export function ThreadWarmingController({
     });
 
     return () => {
-      app.remove();
       stop();
       warming?.close();
     };

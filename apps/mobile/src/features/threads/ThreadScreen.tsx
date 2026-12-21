@@ -42,6 +42,7 @@ import { ThreadWorkspace } from "../models3d/ThreadModels";
 import { WorkspaceFile } from "../workspace/WorkspaceFile";
 import { VisibilityScope } from "../../ui/viewport";
 import { WorkspaceModule } from "../workspace/WorkspaceModule";
+import { useThreadReading } from "./useThreadReading";
 import { useThreadRewind } from "./useThreadRewind";
 import { RewindSheet } from "./RewindSheet";
 import { Button } from "../../ui/Button";
@@ -253,7 +254,6 @@ function useThreadComposer(state: ThreadState) {
 }
 
 function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
-  const { warming } = useOverview();
   const { workspace: store } = useSession();
   const workspace = useSyncExternalStore(store.subscribe, () => store.view(id));
   useSyncExternalStore(store.subscribe, () => workspace.active);
@@ -261,10 +261,6 @@ function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
   useEffect(() => {
     if (thread) store.bindCheckout(workspace, thread);
   }, [store, workspace, thread]);
-
-  useEffect(() => {
-    warming?.yieldToNavigation();
-  }, [warming, workspace.active]);
 
   useEffect(() => {
     store.touch(workspace);
@@ -288,6 +284,7 @@ function useThreadWorkspace(id: string, thread: ui.Thread | undefined) {
 
 export function ThreadScreen({ id }: { id: string }) {
   const state = useThreadState(id);
+  const interaction = useThreadReading(state);
   const { viewLoaded } = useDevicePreferences();
   const workspace = useThreadWorkspace(id, state.thread);
   const fileTab = workspace.currentFile;
@@ -341,6 +338,9 @@ export function ThreadScreen({ id }: { id: string }) {
       >
         <ChatKeyboard composerHeight={composer.height}>
           <View
+            onTouchStart={interaction?.touchStart}
+            onTouchEnd={interaction?.touchEnd}
+            onTouchCancel={interaction?.touchEnd}
             style={[
               { flex: 1 },
               activeTab ? { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, opacity: 0 } : undefined,

@@ -219,6 +219,104 @@ describe("durable bounded thread snapshots", () => {
     expect(await cache.load("after")).toBeUndefined();
   });
 
+  test("a peer skips a large disk history and yields a pending decode to the newly opened reader", async () => {
+    const reads: string[] = [];
+
+    class ObservedDisk extends DiskThreadStorage {
+      override read(name: string) {
+        reads.push(name);
+
+        return super.read(name);
+      }
+    }
+
+    const disk = new ObservedDisk(directory("canopy-cache-peer-load-"));
+    const initial = new PersistentThreadCache(disk);
+    await initial.save(snapshot("large", "x".repeat(150 * 1024)));
+    const base = snapshot("peer");
+    await initial.save(base);
+    const cache = new PersistentThreadCache(disk);
+    const controller = new AbortController();
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    expect(await cache.loadPeer("large", controller.signal, async () => {})).toBeNull();
+    expect(reads).toEqual([]);
+
+    const oversized = create(ui.ThreadSnapshotSchema, {
+      thread: { id: "peer" },
+      cursor: "range:test:18",
+      items: Array.from({ length: 18 }, () => ({
+        item: { content: { case: "agentMessage" as const, value: { text: "x".repeat(8192) } } },
+      })),
+    });
+
+    await cache.savePeer(oversized, false, controller.signal, async () => {});
+    expect(cache.peek("peer")).toBeUndefined();
+    expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(base.cursor);
+
+    const loading = cache.loadPeer("peer", controller.signal, () => {
+      ready.resolve();
+
+      return release.promise;
+    });
+
+    try {
+      await ready.promise;
+      controller.abort();
+      const foreground = snapshot("peer", "Newer foreground revision");
+      await cache.save(foreground);
+      release.resolve();
+      await loading;
+      expect(cache.peek("peer")).toBe(foreground);
+      expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(foreground.cursor);
+    } finally {
+      release.resolve();
+      await loading;
+      await cache.close();
+    }
+  });
+
+  test("a queued peer write yields to navigation and cannot suppress a later foreground save", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const written: string[] = [];
+
+    class BusyDisk extends DiskThreadStorage {
+      override async write(id: string, bytes: Uint8Array) {
+        if (id === "busy") {
+          entered.resolve();
+          await release.promise;
+        }
+
+        await super.write(id, bytes);
+        written.push(id);
+      }
+    }
+
+    const disk = new BusyDisk(directory("canopy-cache-peer-"));
+    const cache = new PersistentThreadCache(disk);
+    const saving = cache.save(snapshot("busy"));
+    const controller = new AbortController();
+    const peer = snapshot("peer");
+    const queued = cache.savePeer(peer, false, controller.signal, async () => {});
+
+    try {
+      await entered.promise;
+      expect(cache.peek("peer")).toBe(peer);
+      controller.abort();
+      release.resolve();
+      await queued;
+      expect(written).toEqual(["busy"]);
+      await cache.checkpoint(peer);
+      expect((await new PersistentThreadCache(disk).load("peer"))?.cursor).toBe(peer.cursor);
+    } finally {
+      release.resolve();
+      await Promise.all([saving, queued]);
+      await cache.close();
+    }
+  });
+
   test("a delayed leave accounts a retained reader without overwriting the warmer's fresh window", async () => {
     const cache = new PersistentThreadCache(new DiskThreadStorage(directory("canopy-cache-views-idle-")));
     const loaded = snapshot("reader", "Loaded older pages");

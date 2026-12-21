@@ -1,10 +1,15 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useSession } from "./session";
 import { useStream } from "./stream";
 
-const Selection = createContext<((ids: string) => void) | null>(null);
+interface HeadSelection {
+  select: (ids: string) => void;
+  legacy: boolean;
+}
+
+const Selection = createContext<HeadSelection | null>(null);
 
 /** Only the selector and its small stream change when navigating. Children share the stable setter. */
 export function ThreadHeadSelectionProvider({
@@ -38,17 +43,20 @@ export function ThreadHeadSelectionProvider({
     receive,
     `heads:${ids}`,
   );
+
   useEffect(() => {
     if (legacy) fallback(ids);
   }, [legacy, ids, fallback]);
 
-  return <Selection.Provider value={select}>{children}</Selection.Provider>;
+  const selection = useMemo(() => ({ select, legacy }), [legacy]);
+
+  return <Selection.Provider value={selection}>{children}</Selection.Provider>;
 }
 
 export function useOverviewHeadSelection() {
-  const select = useContext(Selection);
+  const selection = useContext(Selection);
 
-  if (!select) throw new Error("Missing ThreadHeadSelectionProvider");
+  if (!selection) throw new Error("Missing ThreadHeadSelectionProvider");
 
-  return select;
+  return selection;
 }

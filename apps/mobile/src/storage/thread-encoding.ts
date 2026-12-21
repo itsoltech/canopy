@@ -23,9 +23,15 @@ const schema = ui.ThreadSnapshotSchema;
 export class ThreadSnapshotEncoder {
   #blocks = new WeakMap<Row, Block>();
 
-  *encode(snapshot: ui.ThreadSnapshot) {
+  encode(snapshot: ui.ThreadSnapshot): Generator<void, Uint8Array>;
+  encode(snapshot: ui.ThreadSnapshot, maxBytes: number): Generator<void, Uint8Array | undefined>;
+  *encode(snapshot: ui.ThreadSnapshot, maxBytes = Infinity): Generator<void, Uint8Array | undefined> {
     let start = performance.now();
-    const parts: Uint8Array[] = [toBinary(schema, create(schema, { thread: snapshot.thread }))];
+    const header = toBinary(schema, create(schema, { thread: snapshot.thread }));
+    let size = header.byteLength;
+
+    if (size > maxBytes) return;
+    const parts: Uint8Array[] = [header];
     const next = new WeakMap<Row, Block>();
     let cached = 0;
 
@@ -43,6 +49,10 @@ export class ThreadSnapshotEncoder {
           block = { rows: group, bytes: toBinary(schema, create(schema, { [field]: group })) };
         }
 
+        // A speculative write can stop before encoding later pages or allocating the joined buffer.
+        size += block.bytes.byteLength;
+
+        if (size > maxBytes) return;
         parts.push(block.bytes);
 
         if (cached + block.bytes.length <= reuseBudget) {
@@ -57,8 +67,12 @@ export class ThreadSnapshotEncoder {
       }
     }
 
-    parts.push(toBinary(schema, { ...snapshot, thread: undefined, turns: [], items: [] }));
-    const bytes = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+    const tail = toBinary(schema, { ...snapshot, thread: undefined, turns: [], items: [] });
+    size += tail.byteLength;
+
+    if (size > maxBytes) return;
+    parts.push(tail);
+    const bytes = new Uint8Array(size);
     let offset = 0;
 
     for (const part of parts) {

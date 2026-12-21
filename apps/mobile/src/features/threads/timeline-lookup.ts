@@ -12,8 +12,9 @@ function sameNoticeList(
   if (!a || a.length !== b.length) return false;
 
   for (let i = 0; i < a.length; i++) {
-    const left = a[i];
-    const right = b[i];
+    // SAFETY: Both dense notice lists have the same length and i is within that length.
+    const left = a[i]!;
+    const right = b[i]!;
 
     if (
       left !== right &&
@@ -174,6 +175,12 @@ export class TimelineLookup {
 
   item(id: string): Item | undefined {
     return this.#items.get(id);
+  }
+
+  historyBoundary() {
+    const snapshot = this.snapshot;
+
+    return snapshot?.historyItemsHasMore ? this.#entriesByItemId.get(snapshot.historyBeforeItemId) : undefined;
   }
 
   content(id: string) {

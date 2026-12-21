@@ -15,6 +15,33 @@ export { isStandaloneMessage };
 export const timelineRowKey = (row: TimelineRow) =>
   `${row.fromThreadId}:${"item" in row ? `item:${row.item.itemId}` : row.id}`;
 
+/** A turn can supply its prompt long before the independent item page reaches its answer.
+ * Keep those prompts in the snapshot for paging and search, outside the rendered conversation. */
+export function loadedTimelineRows(
+  rows: readonly TimelineRow[],
+  entries: ReadonlyMap<string, readonly ui.TimelineItem[]>,
+  first: ui.TimelineItem | undefined,
+) {
+  if (!first?.turnId) return rows;
+
+  const boundary = rows.findIndex(
+    (row) => !("item" in row) && row.id === first.turnId && row.fromThreadId === first.fromThreadId,
+  );
+
+  if (boundary <= 0) return rows;
+
+  return rows.filter(
+    (row, index) =>
+      index >= boundary ||
+      "item" in row ||
+      row.status !== "completed" ||
+      row.shellCommand !== undefined ||
+      row.rewindId ||
+      !(row.inputText || row.messageText || row.attachments.length || row.quotes.length) ||
+      entries.has(timelineRowKey(row)),
+  );
+}
+
 /** Keep turn order, interleaving standalone speech by the sequence of its own source thread. */
 export function timelineRows(turns: readonly ui.Turn[], items: readonly ui.TimelineItem[]) {
   const parents = new Map<string, string>();
