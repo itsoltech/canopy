@@ -37,6 +37,7 @@ import {
   sqliteV35,
   sqliteV36,
   sqliteV37,
+  sqliteV38,
   SQLITE_SCHEMA_VERSION,
   sqliteV2Base,
   sqliteV2Derived,
@@ -184,7 +185,9 @@ function migrateSchema(db: Database, library?: string) {
     if (version < 35) db.exec(sqliteV35);
 
     if (version < 36) db.exec(sqliteV36);
-    db.exec(sqliteV37);
+
+    if (version < 37) db.exec(sqliteV37);
+    db.exec(sqliteV38);
     db.exec(`PRAGMA user_version=${SQLITE_SCHEMA_VERSION}`);
     assertSqliteSchema(db);
 

@@ -205,7 +205,7 @@ export const coreQueueMethods: CoreQueueMethods = {
     const input =
       current.input.humanAuthored && !composed.shellCommand
         ? { ...composed, message: text, humanAuthored: true }
-        : composed;
+        : { ...composed, ownerSubmitted: true };
 
     if (hasProjectRoleMention(mentions)) await requireProjectAgentRoles(this, thread.project_id);
 

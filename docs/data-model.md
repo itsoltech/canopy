@@ -1,5 +1,14 @@
 # Model danych gatewaya
 
+Status (2026-12-21, kod źródłowy). [Schemat 38](../packages/db/src/sqlite-schema/v38-owner-push.sql)
+ogranicza [push na telefon](notifications.md#push-na-ios-i-androidzie) do tur z wiadomością
+właściciela. Widok `mobile_push_owner_turns` sprawdza autora i pochodzenie pierwszej
+wiadomości lub wiadomości dostarczonej do trwającej tury. Pole `ownerSubmitted`
+oznacza wysłanie np. sugerowanej odpowiedzi bez przypisywania właścicielowi autorstwa
+tekstu (`humanAuthored`). Widok `mobile_push_owner_bot_turns` wymaga prywatnej wiadomości
+wejściowej do tego bota w tej samej turze. Oba widoki służą do zapisu w kolejce
+i kontroli przed wysyłką. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Schemat 37](../packages/db/src/sqlite-schema/v37-memory-note-review.sql)
 dodaje lokalne tabele [przeglądu notatek](agent-memory.md#przegląd-wszystkich-notatek).
 `memory_note_reviews` przechowuje zgodę, harmonogram, kursor i postęp właściciela.

@@ -29,6 +29,7 @@ import { coreSendSteer, coreSteers, coreThreadSupportsSteer, type LinkedMessageI
 import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
+import { ownerMessageInput } from "./owner-message-input.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 
 /** A validated message, admitted later under the thread lock. `thread` is the row it was validated against. */
@@ -225,9 +226,7 @@ export async function admitMessage(
   const original = prepared.input;
 
   const input =
-    ownerInput && !linked && !request.replySuggestionItemId && !original?.shellCommand && request.text.trim()
-      ? { ...original, text: original?.text ?? request.text, message: request.text, humanAuthored: true }
-      : original;
+    ownerInput && !linked ? ownerMessageInput(original, request.text, !!request.replySuggestionItemId) : original;
 
   const userId = core[coreState].options.userId;
   const running = await coreRun(core, (s) => s.steerTarget(threadId));

@@ -1,11 +1,15 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-21, kod źródłowy). Gateway wysyła [push na telefon](#push-na-ios-i-androidzie)
+tylko dla tur, w których właściciel wysłał wiadomość do wątku lub bota. Zmiana
+wymaga aktualizacji gatewaya. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-20, kod źródłowy). [Sugestie Habits](#sugestie-habits)
 obejmują też propozycje zmian w notatkach. Dostępność zależy od [wydania](release.md).
 
 Aktualizacja (2026-12-06, kod źródłowy). Gdy bot uruchamia turę w wątku, jej wynik,
-błąd, zatrzymanie, pytania i prośby o zgodę są wyciszone w powiadomieniach push
-i w aplikacji. Dotyczy to również alertu o karcie zgody widocznej w czacie bota.
+błąd, zatrzymanie, pytania i prośby o zgodę są wyciszone w aplikacji.
+Dotyczy to również alertu o karcie zgody widocznej w czacie bota.
 Kartę może rozstrzygnąć właściciel lub bot, który uruchomił obserwowaną turę.
 Bot dostaje do rozpatrzenia prośbę o jednorazowe uprawnienie, a po zakończeniu tury
 otrzymuje zamówiony raport. [Zgody botów](bots.md#stałe-reguły-zgody)
@@ -89,8 +93,9 @@ Kod: `apps/web/src/lib/features/notifications`, `apps/desktop/src/notifications.
 Miejsce wątku to nazwa projektu (bez systemowego No project), a dla wątku połączonego
 komputera `‹projekt› on ‹komputer›`. Toast ma akcję `Open thread` albo `Open chat`.
 Pod nagłówkiem toastu widnieje tytuł wątku albo nazwa bota, bez cudzysłowu.
-Wiadomość bota obejmuje odpowiedź, `message_user` rutyny, przypomnienie i odpowiedź
-z wymiany bot–bot skierowaną do użytkownika. Wiadomości między botami i błędy odpowiedzi
+W aplikacji oraz w alertach systemowych webu i desktopu wiadomość bota obejmuje
+odpowiedź, `message_user` rutyny, przypomnienie i odpowiedź z wymiany bot–bot
+skierowaną do użytkownika. Wiadomości między botami i błędy odpowiedzi
 nie powiadamiają. Tury zatrzymanej przez użytkownika (`Thread.interrupted_by_user`) też nie.
 
 Kliknięcie otwiera `/threads/<id>` albo `/bots/<id>`. Wątek otwiera się na końcu osi
@@ -312,6 +317,17 @@ System decyduje o widoczności podglądu na ekranie blokady. Podczas pracy w Can
 pozostają alerty w aplikacji. Dotknięcie powiadomienia otwiera rozmowę przez
 sparowany gateway, jeśli telefon ma do niego trasę.
 
+Gateway sprawdza każdą turę osobno. Wiadomość właściciela rozpoczynająca turę
+lub dostarczona w trakcie jej trwania pozwala wysyłać push od tego momentu.
+Jeśli wiadomość trafiła do kolejki na następną turę, dotyczy tylko tej następnej.
+Sama wcześniejsza rozmowa z wątkiem lub botem nie wystarcza.
+
+Zasada obejmuje wyniki, błędy, zatrzymania, wiadomości botów, pytania i prośby
+o zgodę. Bez wiadomości właściciela w danej turze telefon nie dostaje alertu
+o pracy zleconej przez inny wątek lub bota, raporcie subagenta, przypomnieniu
+ani wyniku rutyny. W czacie nadal widać te zdarzenia. Licznik nieprzeczytanych
+i alerty w aplikacji zachowują własne zasady.
+
 Po powrocie do aplikacji i przy zmianach wątków na pierwszym planie telefon
 porównuje identyfikatory dostarczonych powiadomień ze stanem odczytu na gatewayu.
 Usuwa z ekranu blokady i centrum powiadomień przeczytane wyniki wątków i wiadomości
@@ -358,8 +374,9 @@ skonfigurowanego przez operatora.
 Push powstaje na sparowanym gatewayu po zakończeniu, błędzie lub systemowym
 przerwaniu tury, prośbie o zgodę lub pytaniu z wątku oraz po wiadomości, prośbie
 o zgodę lub pytaniu bota. Lokalna transakcja zapisuje identyfikatory zdarzenia
-i urządzeń w kolejce. Filtry uwzględniają włączone moduły, archiwum,
-subagentów, tury uruchomione przez bota, odczytane wyniki i rozstrzygnięte interakcje. Kolejka przeżywa restart.
+i urządzeń w kolejce. Gateway ponownie sprawdza pochodzenie tury przed wysyłką,
+także dla zdarzeń sprzed aktualizacji. Filtry uwzględniają włączone moduły,
+archiwum, subagentów, odczytane wyniki i rozstrzygnięte interakcje. Kolejka przeżywa restart.
 Wyciszenie wątku wstrzymuje wysyłkę oczekujących alertów z tego wątku i jego
 ręcznych wątków bocznych. Zdarzenia z okresu wyciszenia nie trafiają do kolejki.
 Lustra połączonych komputerów nie tworzą nowych powiadomień. Próby wysłania
@@ -402,6 +419,8 @@ Aplikacja odnawia 30-dniową ważność rejestracji, gdy użytkownik do niej wra
   odpowiedź, `interrupted_by_user`, czyszczenie po `MarkThreadSeen`.
 - `tests/integration/bots.test.ts`: `pending_approval` w `ListBots`, pusta lista innego
   właściciela, brak karty po odpowiedzi.
+- `apps/gateway/src/push/sqlite-outbox.test.ts` sprawdza źródło wiadomości w turze,
+  dostarczenie wiadomości w trakcie pracy i kolejkę sprzed aktualizacji.
 - `tests/integration/mobile-push.test.ts`: trwałe zdarzenie wątku, zaszyfrowany podgląd
   i licznik iOS przez HTTPS, weryfikacja powiązania podglądu z identyfikatorem,
   izolacja urządzeń, czyszczenie alertów botów oraz aktywacja relaya z testowym

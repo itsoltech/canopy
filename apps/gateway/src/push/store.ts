@@ -1,6 +1,5 @@
-import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { databaseNow, secondsFromNow, rowLock } from "../store/storage-sql.ts";
-import { daysFromNow, mutedThread, pushWallTime } from "./sql.ts";
+import { daysFromNow, mutedThread, ownerPushTurn, pushWallTime } from "./sql.ts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { ownerModule } from "../store/module-access.ts";
@@ -38,15 +37,8 @@ const reachable = (sql: SqlClient.SqlClient) => sql`(
       AND b.archived_at IS NULL AND b.deleted_at IS NULL AND b.moved_to IS NULL))
 )`;
 
-const deliverable = (sql: SqlClient.SqlClient) => sql`${reachable(sql)} AND (
-  o.event_kind NOT IN ('turn', 'interaction') OR (
-    NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)}
-    AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.thread_id = o.destination_id AND u.id =
-      CASE WHEN o.event_kind = 'turn' THEN o.event_id ELSE
-        (SELECT i.turn_id FROM interaction_requests i WHERE i.id = o.event_id AND i.thread_id = o.destination_id) END
-      AND ${sql.literal(botStartedTurn())})
-  )
-)`;
+const deliverable = (sql: SqlClient.SqlClient) => sql`${reachable(sql)} AND ${ownerPushTurn(sql)}
+  AND (o.event_kind NOT IN ('turn', 'interaction') OR NOT ${mutedThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)})`;
 
 export const resolveMobilePush = (owner: string, device: string, id: string) =>
   Effect.gen(function* () {

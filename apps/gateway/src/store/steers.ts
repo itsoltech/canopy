@@ -41,6 +41,7 @@ export interface SteerRow {
       TurnRow["input"],
       | "attachments"
       | "humanAuthored"
+      | "ownerSubmitted"
       | "sender"
       | "sourceKind"
       | "sourceStatus"

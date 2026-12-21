@@ -33,6 +33,7 @@ import {
   reserveWorktreeThread,
   singleCreation,
 } from "./worktree-preparation.ts";
+import { ownerMessageInput } from "./owner-message-input.ts";
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
@@ -156,15 +157,8 @@ async function startPreparedThread(
           text: request.initialMessage,
           userId,
           clientRequestId: request.clientRequestId,
-          ...(humanAuthored
-            ? {
-                input: {
-                  ...input,
-                  text: input?.text ?? request.initialMessage,
-                  message: request.initialMessage,
-                  humanAuthored,
-                },
-              }
+          ...(options.ownerInput && !options.automated
+            ? { input: ownerMessageInput(input, request.initialMessage) }
             : input && { input }),
         }),
       );

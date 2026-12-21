@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { tempDirs } from "@canopy/testing";
-import { createSqliteSchemaV15 } from "../../../../packages/db/src/sqlite-schema/index.ts";
+import { createSqliteSchemaV15, createSqliteSchemaV37 } from "../../../../packages/db/src/sqlite-schema/index.ts";
 import { upgradeSqliteSchema } from "../../../../packages/db/src/sqlite-schema/upgrade.ts";
 import { readMobilePushBadge } from "./badge.ts";
 import { Effect, ManagedRuntime } from "effect";
@@ -48,7 +48,8 @@ test("a bot reply reaches its owner's phone once across SQLite claimers and is d
         VALUES (${bot}, ${owner}, 'bot', '{}', 'codex', 'native')`;
         yield* sql`INSERT INTO bot_turns (id, bot_id, client_request_id, input) VALUES (${turn}, ${bot}, 'turn', 'question')`;
         yield* sql`INSERT INTO bot_messages (id, bot_id, turn_id, message_key, sender_id, recipient_id, text)
-        VALUES (${message}, ${bot}, ${turn}, 'answer', ${bot}, 'user', 'answer')`;
+        VALUES (${crypto.randomUUID()}, ${bot}, ${turn}, 'input', 'user', ${bot}, 'question'),
+               (${message}, ${bot}, ${turn}, 'answer', ${bot}, 'user', 'answer')`;
       }),
     );
     expect(await first.runPromise(sql`SELECT device_id, owner_user_id FROM mobile_push_outbox`)).toEqual([
@@ -124,7 +125,7 @@ function pushThread(db: Database) {
     VALUES (?,?,?,?,'main','gateway','openai')`).run(thread, thread, project, owner);
   db.query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES (?,?)").run(thread, bot);
 
-  return { owner, thread, bot, botCall };
+  return { owner, thread, bot, botCall, botTurn };
 }
 
 test("upgrading suppresses queued bot pushes and admits only eligible events in the same thread", async () => {
@@ -187,7 +188,7 @@ test("upgrading suppresses queued bot pushes and admits only eligible events in 
     const user = crypto.randomUUID();
     const userQuestion = crypto.randomUUID();
     db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
-      VALUES (?,?,5,'user',?,'{}')`).run(user, thread, owner);
+      VALUES (?,?,5,'user',?,'{"humanAuthored":true,"text":"help"}')`).run(user, thread, owner);
     request.run(userQuestion, thread, user);
     expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(1);
     db.query(`UPDATE interaction_requests SET status='cancelled',answered_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now')
@@ -205,7 +206,8 @@ test("upgrading suppresses queued bot pushes and admits only eligible events in 
     finish.run(7, linkedThreadTurn);
 
     const jobs = await runtime.runPromise(claimPushJobs(owner, undefined));
-    expect(jobs.map((job) => job.event_id).sort()).toEqual([user, userQuestion, linkedThreadTurn].sort());
+    expect(events()).not.toContain(linkedThreadTurn);
+    expect(jobs.map((job) => job.event_id).sort()).toEqual([user, userQuestion].sort());
     expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(1);
 
     const questionCall = crypto.randomUUID();
@@ -227,6 +229,99 @@ test("upgrading suppresses queued bot pushes and admits only eligible events in 
     finish.run(8, answerTurn);
     expect(events()).not.toContain(answerTurn);
     expect(await runtime.runPromise(readMobilePushBadge(owner))).toBe(0);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test("push requires a message in the receiving turn, including jobs queued before the upgrade", async () => {
+  const file = join(directory("canopy-owner-push-"), "gateway.sqlite");
+  using db = new Database(file, { create: true });
+  createSqliteSchemaV37(db);
+  const { owner, thread, bot, botTurn, botCall } = pushThread(db);
+  const source = crypto.randomUUID();
+  const user = crypto.randomUUID();
+  db.query(`INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider)
+    SELECT ?,?,project_id,owner_user_id,'main','gateway','openai' FROM threads WHERE id=?`).run(source, source, thread);
+  db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
+    VALUES (?,?,1,'user',?,'{"humanAuthored":true,"text":"First task"}')`).run(user, source, owner);
+
+  const delegate = (ordinal: number) => {
+    const call = crypto.randomUUID();
+    const turn = crypto.randomUUID();
+    db.query(`INSERT INTO agent_bus_calls(id,source_thread_id,source_turn_id,target_thread_id,tool,arguments,hops)
+      VALUES (?,?,?,?,'send_message','{}',1)`).run(call, source, user, thread);
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,agent_call_id,hops,input)
+      VALUES (?,?,?,'agent_bus',?,1,'{}')`).run(turn, thread, ordinal, call);
+
+    return turn;
+  };
+
+  const finish = db.query("UPDATE turns SET status='completed', last_seq=? WHERE id=?");
+
+  const ask = db.query(`INSERT INTO interaction_requests(id,thread_id,turn_id,kind,routed_to,request)
+    VALUES (?,?,?,'question','human','{}')`);
+
+  const message = db.query(`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
+    VALUES (?,?,?,?,?,?,'Message')`);
+
+  const approve = db.query(
+    `INSERT INTO bot_approvals(id,bot_id,turn_id,kind,prompt) VALUES (?,?,?,'approval','Proceed?')`,
+  );
+
+  const queued = () => db.query("SELECT count(*) FROM mobile_push_outbox").values()[0]![0];
+  const old = delegate(1);
+  ask.run(crypto.randomUUID(), thread, old);
+  finish.run(2, old);
+  message.run(crypto.randomUUID(), bot, botTurn, "input", thread, bot);
+  message.run(crypto.randomUUID(), bot, botTurn, "answer", bot, "user");
+  approve.run(botCall, bot, botTurn);
+  expect(queued()).toBe(4);
+
+  upgradeSqliteSchema(db);
+  const runtime = ManagedRuntime.make(sqliteLayer(file, { existing: true }));
+
+  try {
+    expect(await runtime.runPromise(claimPushJobs(owner, undefined))).toEqual([]);
+    const current = delegate(2);
+    const steer = crypto.randomUUID();
+    db.query(`INSERT INTO turn_steers(id,thread_id,turn_id,input,author_user_id,status)
+      VALUES (?,?,?,'{"humanAuthored":true,"text":"Check this too"}',?,'accepted')`).run(steer, thread, current, owner);
+    ask.run(crypto.randomUUID(), thread, current);
+    ask.run(crypto.randomUUID(), thread, null);
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
+      VALUES (?,?,4,'user',?,'{"text":"Automated task"}')`).run(crypto.randomUUID(), thread, owner);
+    db.query("UPDATE turns SET status='failed' WHERE thread_id=? AND ordinal=4").run(thread);
+    expect(queued()).toBe(4);
+
+    const question = crypto.randomUUID();
+    db.query("UPDATE turn_steers SET status='delivered',delivered_seq=3 WHERE id=?").run(steer);
+    ask.run(question, thread, current);
+    finish.run(4, current);
+    const direct = crypto.randomUUID();
+    const card = crypto.randomUUID();
+    db.query("INSERT INTO bot_turns(id,bot_id,input,client_request_id) VALUES (?,?,'Message','owner')").run(
+      direct,
+      bot,
+    );
+    message.run(crypto.randomUUID(), bot, direct, "input", "user", bot);
+    db.query(`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments)
+      VALUES (?,?,'request','{}','{}')`).run(card, direct);
+    approve.run(card, bot, direct);
+
+    // Activity from the delegated turn stays quiet even after a direct message to this bot.
+    const delegatedCard = crypto.randomUUID();
+    db.query(`INSERT INTO bot_tool_calls(id,turn_id,call_key,tool,arguments)
+      VALUES (?,?,'confirm','{}','{}')`).run(delegatedCard, botTurn);
+    approve.run(delegatedCard, bot, botTurn);
+    message.run(crypto.randomUUID(), bot, botTurn, "follow-up", bot, "user");
+    const reply = crypto.randomUUID();
+    db.query(`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input)
+      VALUES (?,?,5,'user',?,'{"ownerSubmitted":true,"text":"Suggested reply"}')`).run(reply, thread, owner);
+    finish.run(5, reply);
+    expect(queued()).toBe(8);
+    const jobs = await runtime.runPromise(claimPushJobs(owner, undefined));
+    expect(jobs.map((job) => job.event_id).sort()).toEqual([current, question, card, reply].sort());
   } finally {
     await runtime.dispose();
   }

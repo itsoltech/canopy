@@ -1,3 +1,4 @@
+import { ownerBotInput } from "../messengers/owner-input.ts";
 import type { SqlClient, Statement } from "effect/sql";
 import { databaseNow, isSqlite, secondsFromNow } from "../store/storage-sql.ts";
 
@@ -20,4 +21,35 @@ export function mutedThread(sql: SqlClient.SqlClient, threadId: Statement.Fragme
   if (!isSqlite(sql)) return sql`mobile_push_thread_muted(${threadId}, ${owner})`;
 
   return sql`EXISTS (SELECT 1 FROM mobile_push_muted_threads WHERE thread_id = ${threadId} AND owner_user_id = ${owner})`;
+}
+
+/** Recheck the exact event's turn, including jobs queued before the owner filter was installed. */
+export function ownerPushTurn(sql: SqlClient.SqlClient) {
+  const turns = isSqlite(sql)
+    ? sql`mobile_push_owner_turns`
+    : sql`(
+    SELECT u.id, u.thread_id FROM turns u
+    WHERE (u.trigger = 'user' AND u.author_user_id = o.owner_user_id
+      AND coalesce(u.input->'humanAuthored', u.input->'ownerSubmitted') = 'true'::jsonb)
+      OR EXISTS (SELECT 1 FROM turn_steers s WHERE s.turn_id = u.id AND s.thread_id = u.thread_id
+        AND s.author_user_id = o.owner_user_id AND s.status = 'delivered'
+        AND coalesce(s.input->'humanAuthored', s.input->'ownerSubmitted') = 'true'::jsonb)
+  )`;
+
+  const botTurns = isSqlite(sql)
+    ? sql`mobile_push_owner_bot_turns`
+    : sql`(
+    SELECT t.id, t.bot_id FROM bot_turns t JOIN bot_messages m ON m.turn_id = t.id
+    WHERE ${ownerBotInput(sql)}
+  )`;
+
+  return sql`CASE WHEN o.event_kind IN ('turn', 'interaction') THEN
+    EXISTS (SELECT 1 FROM ${turns} eligible WHERE eligible.thread_id = o.destination_id AND eligible.id =
+      CASE WHEN o.event_kind = 'turn' THEN o.event_id ELSE
+        (SELECT i.turn_id FROM interaction_requests i WHERE i.id = o.event_id AND i.thread_id = o.destination_id) END)
+    ELSE EXISTS (SELECT 1 FROM ${botTurns} eligible WHERE eligible.bot_id = o.destination_id AND eligible.id =
+      CASE WHEN o.event_kind = 'message' THEN
+        (SELECT m.turn_id FROM bot_messages m WHERE m.id = o.event_id AND m.bot_id = o.destination_id)
+      ELSE (SELECT a.turn_id FROM bot_approvals a WHERE a.id = o.event_id AND a.bot_id = o.destination_id) END)
+    END`;
 }

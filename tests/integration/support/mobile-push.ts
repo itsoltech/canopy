@@ -128,8 +128,14 @@ export async function seedBotPushes(gateway: TestGateway) {
   );
   await query(
     `INSERT INTO bot_turns (id, bot_id, client_request_id, input, status)
-      VALUES ($1::uuid, $2::uuid, 'push-turn', '', 'waiting')`,
+      VALUES ($1::uuid, $2::uuid, 'push-turn', 'Hello', 'waiting')`,
     [turnId, botId],
+  );
+
+  await query(
+    `INSERT INTO bot_messages (id, bot_id, turn_id, message_key, sender_id, recipient_id, text)
+      VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'input', 'user', $1::uuid::text, 'Hello')`,
+    [botId, turnId],
   );
 
   const [message] = await query<{ seq: string }>(
