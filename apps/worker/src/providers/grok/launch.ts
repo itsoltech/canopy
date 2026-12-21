@@ -10,6 +10,8 @@ import { textOnlyConfig } from "./text-agent.ts";
 import { isolatedHomeEnvironment } from "../home.ts";
 import { grokAuthPath, grokProcessHome } from "./home.ts";
 
+const automationServers = ["agent_browser", "agent_desktop", "agent_remote_desktop", "agent_device"];
+
 interface GrokLaunch {
   home: string;
   options: AcpOptions;
@@ -191,8 +193,7 @@ export function grokLaunch(options: {
     const allowed = ["MCPTool(canopy__*)"];
 
     if (options.bot?.webAccess) allowed.push("WebSearch(*)", "WebFetch(*)");
-    else if (!options.bot)
-      allowed.push("MCPTool(agent_browser__*)", "MCPTool(agent_desktop__*)", "MCPTool(agent_device__*)");
+    else if (!options.bot) allowed.push(...automationServers.map((name) => `MCPTool(${name}__*)`));
 
     config += `\n[permission]\nallow = ${JSON.stringify(allowed)}\n`;
   }

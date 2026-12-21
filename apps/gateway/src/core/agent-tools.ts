@@ -484,7 +484,8 @@ export const coreAgentToolsMethods: CoreAgentToolsMethods = {
     return this.agentTools.refresh(request);
   },
   async runAgentTool(this: GatewayCore, request, signal) {
-    if (request.expectedBotGrantRevision) return this.agentTools.run(request, signal);
+    if (request.expectedBotGrantRevision || request.expectedDesktopGrantRevision)
+      return this.agentTools.run(request, signal);
 
     if (request.operation?.tool !== AgentTool.BROWSER) return this.agentTools.run(request);
 

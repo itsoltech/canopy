@@ -2,20 +2,20 @@ import { create, toJson, type DescMessage, type JsonValue, type Message } from "
 
 import { bots, ui } from "@canopy/contracts";
 
-import { AGENT_BUS } from "@canopy/domain/computers";
+import { AGENT_BUS, nodeRef, splitId } from "@canopy/domain/computers";
 
 import { linkedModulesConnected, requireLinkedModules } from "./agents-module-access.ts";
-import { LINKED_BOT_AUTOMATION } from "./capabilities.ts";
+import { LINKED_BOT_AUTOMATION, LINKED_DESKTOP_REVISION } from "./capabilities.ts";
 import type { LinkedAgents } from "./agents.ts";
 import { linkedMessage, methodNamed } from "./remote.ts";
 import { PEER_CATALOG_BUDGET_MS, PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { single } from "../api/routed-context.ts";
 
-type OverviewAccess = "bot-thread" | "bot-automation";
+type OverviewAccess = "bot-thread" | "bot-automation" | "thread-desktop";
 
 export interface AgentsCatalogMethods {
   catalog(): Promise<JsonValue[]>;
-  overview(access?: OverviewAccess): Promise<ui.GetOverviewResponse>;
+  overview(access?: OverviewAccess, desktopWorkerId?: string): Promise<ui.GetOverviewResponse>;
 }
 
 export const agentsCatalogMethods: AgentsCatalogMethods = {
@@ -91,7 +91,11 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
     return results;
   },
 
-  async overview(this: LinkedAgents, access?: OverviewAccess): Promise<ui.GetOverviewResponse> {
+  async overview(
+    this: LinkedAgents,
+    access?: OverviewAccess,
+    desktopWorkerId?: string,
+  ): Promise<ui.GetOverviewResponse> {
     if (access === "bot-thread") await requireLinkedModules(this);
     const computers = this.gateway.computers;
 
@@ -100,12 +104,18 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
     const { peers } = await computers.snapshot();
     const method = methodNamed("GetOverview")!;
     const request = create(ui.GetOverviewRequestSchema, { botThreadAccess: access === "bot-thread" });
-    const sources = peers.filter((p) => computers.capabilities(p.nodeId).includes(AGENT_BUS));
+    const selected = desktopWorkerId ? splitId(desktopWorkerId).node : undefined;
+
+    const sources = peers.filter(
+      (p) =>
+        (!desktopWorkerId || nodeRef(p.nodeId) === selected) && computers.capabilities(p.nodeId).includes(AGENT_BUS),
+    );
+
     const live = new Map<string, Promise<ui.GetOverviewResponse | undefined>>();
 
     // A cold background read would omit the requested computer from the first list_workers result.
     // Fetch reachable homes under one deadline and keep the peer order stable.
-    if (access === "bot-automation") {
+    if (access === "bot-automation" || access === "thread-desktop") {
       const signal = AbortSignal.timeout(PEER_READ_TIMEOUT_MS);
 
       for (const peer of sources) {
@@ -113,7 +123,18 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
 
         if (!computers.reachable().includes(nodeId)) continue;
 
+        if (
+          access === "thread-desktop" &&
+          (peer.viaNodeId ||
+            !peer.shareConfig ||
+            !peer.peerShareConfig ||
+            !computers.hello().capabilities.includes(LINKED_DESKTOP_REVISION) ||
+            !computers.capabilities(nodeId).includes(LINKED_DESKTOP_REVISION))
+        )
+          continue;
+
         const botAutomation =
+          access === "bot-automation" &&
           computers.hello().capabilities.includes(LINKED_BOT_AUTOMATION) &&
           !peer.viaNodeId &&
           peer.shareConfig &&
@@ -138,11 +159,13 @@ export const agentsCatalogMethods: AgentsCatalogMethods = {
 
     const own = await this.gateway.overview(access === "bot-automation");
 
-    if (access === "bot-automation") own.computers = peers;
+    if (access === "bot-automation" || access === "thread-desktop") own.computers = peers;
 
     for (const { nodeId: node } of sources) {
       try {
         const reachable = computers.reachable().includes(node);
+
+        if (access === "thread-desktop" && !live.has(node)) continue;
 
         const response =
           access === "bot-thread"

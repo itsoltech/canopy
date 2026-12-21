@@ -1,7 +1,7 @@
 import { AgentTool, PermissionMode, Provider, type ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
 import { isRoutableDevice, safeDeviceInventory } from "@canopy/domain/device-inventory";
-import { agentToolVersionMatches, isPreviewReady } from "@canopy/domain/release/agent-tools";
+import { directDesktopStatus, toolStatus, linkBlocker } from "../../desktop-status.ts";
 import { define, label, object, str } from "./shared.ts";
 import { NotFound } from "../../store/store.ts";
 import { botThreadConnectionEnabled, ownerModuleEnabled } from "../../store/module-access.ts";
@@ -85,49 +85,6 @@ async function workerAccess(host: BotPlatformHost, turn: BotTurn) {
     direct: desktop ? policy.mode : undefined,
     workerId: policy.mode === "allowed" ? desktop?.workerId : undefined,
   };
-}
-
-/** Only return fixed states. Tool reports may contain paths, logs and device identifiers. */
-function toolStatus(worker: ui.Worker, tool: AgentTool) {
-  if (!worker.online) return "offline";
-  const entry = worker.agentTools.find((item) => item.tool?.tool === tool);
-
-  if (!entry?.tool) return "not_reported";
-  const info = entry.tool;
-
-  if (info.install?.state === "running") return "installing";
-
-  if (entry.blockedReason) return "worker_update_required";
-
-  if (!entry.enabled) return "disabled";
-
-  if (!info.installed) return "not_installed";
-
-  if (!agentToolVersionMatches(info)) return "version_mismatch";
-
-  if (!isPreviewReady(info)) return "needs_setup";
-
-  return info.ready ? "ready" : "discovery";
-}
-
-function linkBlocker(worker: ui.Worker, computers: readonly ui.LinkedComputer[]) {
-  if (!worker.online) return "offline";
-  const peer = computers.find((computer) => computer.nodeId === worker.nodeId);
-
-  if (peer?.viaNodeId) return "direct_link_required";
-
-  if (peer?.configUpdateNodeId) return "worker_update_required";
-
-  if (peer && (!peer.shareConfig || !peer.peerShareConfig)) return "share_configuration_required";
-
-  return undefined;
-}
-
-export function directDesktopStatus(worker: ui.Worker, computers: readonly ui.LinkedComputer[]) {
-  const status = linkBlocker(worker, computers) ?? toolStatus(worker, AgentTool.DESKTOP);
-  const grant = worker.agentTools.find((entry) => entry.tool?.tool === AgentTool.DESKTOP)?.desktopGrantRevision;
-
-  return status === "ready" && !grant ? "worker_update_required" : status;
 }
 
 type BotTool = AgentTool.BROWSER | AgentTool.DEVICE;

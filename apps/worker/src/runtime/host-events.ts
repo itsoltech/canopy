@@ -37,7 +37,9 @@ function isMediaPublication(call: AgentToolCall): boolean {
 export function liveAutomationTool(call: AgentToolCall) {
   if (call.connectorAccountId || call.botId) return undefined;
 
-  return call.toolName === "authorize_local_automation" || call.toolName === "route_agent_device"
+  return call.toolName === "authorize_local_automation" ||
+    call.toolName === "route_agent_desktop" ||
+    call.toolName === "route_agent_device"
     ? call.toolName
     : undefined;
 }
@@ -93,7 +95,7 @@ export class HostEvents {
       secrets.finishProjectTurn(threadId, turnId);
 
       for (const { call, cancel } of this.ctx.state.toolCalls.values())
-        if (call.threadId === threadId && call.turnId === turnId && liveAutomationTool(call) === "route_agent_device")
+        if (call.threadId === threadId && call.turnId === turnId && liveAutomationTool(call)?.startsWith("route_"))
           cancel?.();
     }
 
@@ -458,6 +460,9 @@ function disconnectedToolResult(call: AgentToolCall): AgentToolResult {
 
   if (tool === "authorize_local_automation")
     content = "Lost the gateway connection that authorizes this automation action.";
+
+  if (tool === "route_agent_desktop")
+    content = "Lost the connection for this desktop action. Check the app before trying again.";
 
   if (tool === "route_agent_device")
     content = "Lost the gateway connection for this shared device call. The outcome may be unknown.";

@@ -1,5 +1,11 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-21, kod źródłowy). [Agent Desktop na innym komputerze](automation-tools.md#agent-desktop-na-innym-komputerze)
+używa `InteractionKind.PERMISSION` z nazwą `Remote desktop access` i trasą `human`.
+Pole `input.scope` ma wartość `once` lub `turn`. Karta w wątku pozwala zaakceptować
+ten zakres lub odmówić. Gateway odrzuca zgodę na całą sesję.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Po [przejęciu przeglądarki](#przejęcie-sterowania-przeglądarką)
 web i Desktop odróżniają utratę filtrów po restarcie od blokady przez pola prywatne.
 Dostępność zależy od [wydania](release.md).

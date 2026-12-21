@@ -6,6 +6,7 @@ import { recordCommandResult } from "./command-result.ts";
 import { recordPrepared, switchCapabilityRefusal } from "./provider-switch-dispatch.ts";
 import { stopLegacyThreadWork } from "./legacy-thread-cleanup.ts";
 import { coreSettings } from "./core-settings.ts";
+import { remoteDesktopThread } from "./remote-desktop-session.ts";
 import { hasDeviceSharing } from "./device-sharing.ts";
 import { restrictRoomWorkspaceTools } from "../bot-rooms/thread-delegation-tool.ts";
 import { create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
@@ -437,6 +438,7 @@ async function prepareThreadTools(core: GatewayCore, workerId: string, command: 
 
   spec.localMcpTools = access.tools;
   spec.remoteDeviceTools = remote;
+  spec.remoteDesktopTools = remoteDesktopThread(thread, core.link.connections.get(workerId));
   const defaults = settings.agentToolDefaults;
   spec.agentToolDefaults = defaults;
 

@@ -1,4 +1,4 @@
-import { DESKTOP_BACKGROUND_PERMISSION } from "../store/desktop-consent.ts";
+import { DESKTOP_BACKGROUND_PERMISSION, REMOTE_DESKTOP_PERMISSION } from "../store/desktop-consent.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
 import { currentRunContext } from "../messengers/run-context-grant.ts";
 import { SqlClient } from "effect/sql";
@@ -146,13 +146,13 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
         LEFT JOIN turns t ON t.id=i.turn_id AND t.thread_id=th.id
         WHERE c.owner_user_id=$1 AND c.direction='incoming' AND c.target_kind='thread' AND NOT c.detached
         AND (CASE WHEN c.actor_kind='bot' AND i.kind='permission' THEN
-          i.tool_name NOT IN ($2, $3) AND c.operation IN ('spawn','send') AND c.notify AND c.report_status='pending'
+          i.tool_name NOT IN ($2, $3, $4) AND c.operation IN ('spawn','send') AND c.notify AND c.report_status='pending'
           AND c.target_turn_id=t.id AND t.linked_call_id=c.call_id AND (i.expires_at IS NULL OR i.expires_at>${d.now})
           AND t.trigger='linked_agent' AND t.status IN ('queued','running')
           AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL AND ${sameThreadConversation}
         ELSE c.parent_link AND i.routed_to='parent' AND (c.actor_kind=c.target_kind OR c.report_status<>'dropped') END)
         AND NOT EXISTS(SELECT 1 FROM computer_agent_events e WHERE e.owner_user_id=c.owner_user_id AND e.peer_node_id=c.peer_node_id AND e.call_id=c.call_id AND e.event_id=i.id)`,
-        [this.owner, DESKTOP_BACKGROUND_PERMISSION, DESKTOP_ELEVATION_PERMISSION],
+        [this.owner, DESKTOP_BACKGROUND_PERMISSION, DESKTOP_ELEVATION_PERMISSION, REMOTE_DESKTOP_PERMISSION],
         { json: ["request"], dates: ["created_at"] },
       );
 

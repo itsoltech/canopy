@@ -5,7 +5,7 @@ import { AutomationStdio, type LocalAutomationServer } from "./stdio.ts";
 import { elevatedTools, type ElevatedInput } from "./elevated-input.ts";
 import { bindAutomationCall } from "./policy.ts";
 import { BACKGROUND, LOCKED_USE_OFF, desktopBackgroundRead } from "./desktop-background.ts";
-import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedDeviceMcp } from "./remote-device.ts";
+import { MAX_ROUTED_DEVICE_RESULT_BYTES, type RoutedAutomationMcp } from "./remote-device.ts";
 import type { AutomationCall, AutomationContext, AutomationScope } from "./session-policy.ts";
 import {
   abortable,
@@ -27,7 +27,8 @@ export type McpToolsListed = (server: string, tools: readonly { name: string }[]
 
 export interface LocalAutomationMcpOptions {
   servers: readonly LocalAutomationServer[];
-  routedDevice?: RoutedDeviceMcp;
+  routedDesktop?: RoutedAutomationMcp;
+  routedDevice?: RoutedAutomationMcp;
   elevatedInput?: ElevatedInput | undefined;
   env: Record<string, string>;
   toolsListed?: McpToolsListed;
@@ -55,7 +56,7 @@ export interface LocalAutomationMcp {
 interface Endpoint {
   name: string;
   token: string;
-  backend: { stdio: AutomationStdio; scope: AutomationScope | undefined } | { routed: RoutedDeviceMcp };
+  backend: { stdio: AutomationStdio; scope: AutomationScope | undefined } | { routed: RoutedAutomationMcp };
   pending: Map<RpcId, AbortController>;
 }
 
@@ -71,6 +72,8 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
 
   for (const descriptor of options.servers)
     register(descriptor.name, { scope: descriptor.scope, stdio: new AutomationStdio(descriptor, options.env) });
+
+  if (options.routedDesktop) register("agent_remote_desktop", { routed: options.routedDesktop });
 
   if (options.routedDevice) register("agent_device", { routed: options.routedDevice });
 
@@ -122,7 +125,9 @@ export function createLocalAutomationMcp(options: LocalAutomationMcpOptions): Lo
       name: endpoint.name,
       url: `http://127.0.0.1:${server.port}${path}`,
       headers: { Authorization: `Bearer ${endpoint.token}` },
-      ...("routed" in endpoint.backend && { timeoutMs: REMOTE_DEVICE_TRANSFER_MS }),
+      ...("routed" in endpoint.backend && {
+        timeoutMs: endpoint.name === "agent_remote_desktop" ? 305_000 : REMOTE_DEVICE_TRANSFER_MS,
+      }),
       ...(endpoint.name === "agent_desktop" && options.elevatedInput && { timeoutMs: 305_000 }),
     })),
     releaseIdle() {

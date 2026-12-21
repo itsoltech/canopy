@@ -15,6 +15,7 @@ export function browserOnlySpec(spec: ThreadSpec): boolean {
     spec.hasDelegatingBot &&
     spec.localMcpTools.length === 1 &&
     spec.localMcpTools[0] === AgentTool.BROWSER &&
+    !spec.remoteDesktopTools &&
     !spec.remoteDeviceTools &&
     !spec.enableAgentBus &&
     !spec.connectorTools.length &&

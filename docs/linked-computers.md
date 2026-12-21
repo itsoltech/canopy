@@ -1,5 +1,12 @@
 # Połączone komputery
 
+Status (2026-12-21, kod źródłowy). [Wątek może używać Agent Desktop](automation-tools.md#agent-desktop-na-innym-komputerze)
+na bezpośrednio połączonym komputerze po zgodzie właściciela w wątku.
+Obie strony muszą udostępniać konfigurację i obsługiwać `bot_desktop_grant_revision_v1`.
+Gateway wątku pobiera bieżącą listę i przekazuje pojedyncze operacje `RunAgentTool`
+do gatewaya wybranego workera. Operacja nie tworzy tam wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Gatewaye z `preview_link_v1` przesyłają
 [podgląd wątków i zleceń botów](#osobne-połączenie-podglądu) przez osobną sesję HTTP/2.
 Dostępność w kanałach zależy od [wydania](release.md).

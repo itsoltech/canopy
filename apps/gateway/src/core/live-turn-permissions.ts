@@ -10,7 +10,7 @@ import { coreAnswer } from "./core-interactions.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { threadSandbox } from "../store/thread-sandbox.ts";
 import { isAdvisorReportOnly } from "../store/advisor-tool-policy.ts";
-import { ownerDesktopPermission } from "../store/desktop-consent.ts";
+import { ownerDesktopPermission, REMOTE_DESKTOP_PERMISSION } from "../store/desktop-consent.ts";
 import { permissionChanges, permissionsChanged, withTurnPermissionMutation } from "./turn-permission-state.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -24,6 +24,7 @@ export async function allowFullAccessPermission(
     interaction.kind !== InteractionKind.PERMISSION ||
     interaction.status !== "pending" ||
     !interaction.turnId ||
+    interaction.toolName === REMOTE_DESKTOP_PERMISSION ||
     (!sandboxedAutomation && ownerDesktopPermission(interaction.toolName))
   )
     return;

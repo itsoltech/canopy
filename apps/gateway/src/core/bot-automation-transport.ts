@@ -17,14 +17,27 @@ export async function runBotAutomation(
   signal: AbortSignal | undefined,
   revision: string,
 ): Promise<AgentToolOutput> {
+  if (
+    operation.tool === AgentTool.DESKTOP &&
+    (!operation.session.startsWith("bot-") || !isUuid(operation.session.slice(4)))
+  )
+    throw new ConnectError("Choose a Desktop session for this bot turn.", Code.InvalidArgument);
+
+  return runDirectAutomation(core, workerId, operation, signal, revision);
+}
+
+export async function runDirectAutomation(
+  core: GatewayCore,
+  workerId: string,
+  operation: RunAgentTool,
+  signal: AbortSignal | undefined,
+  revision: string,
+): Promise<AgentToolOutput> {
   signal?.throwIfAborted();
   const { id, node } = splitId(workerId);
   agentToolWorkerId(id);
   const { tool, session, app, windowId, target, value, platform, deviceId } = operation;
   const desktop = tool === AgentTool.DESKTOP;
-
-  if (desktop && (!session.startsWith("bot-") || !isUuid(session.slice(4))))
-    throw new ConnectError("Choose a Desktop session for this bot turn.", Code.InvalidArgument);
 
   if (desktop && revision !== "initial" && !isUuid(revision))
     throw new ConnectError("Desktop access needs a current worker grant.", Code.PermissionDenied);

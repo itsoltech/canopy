@@ -1,5 +1,18 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-21, kod źródłowy). Worker wątku z `remote_desktop_v1` obsługuje
+[`ThreadSpec.remote_desktop_tools` (525)](automation-tools.md#agent-desktop-na-innym-komputerze).
+Serwer MCP `agent_remote_desktop` przekazuje `list_desktops` i `use_desktop`
+przez `AgentToolCall.tool_name = route_agent_desktop`. Gateway sprawdza właściciela,
+aktywne połączenie, pochodzenie zlecenia i tryb tury. Zgoda właściciela dotyczy
+konkretnej tury, połączenia źródłowego, workera docelowego i rewizji dostępu.
+Gateway nadaje sesję `remote-<id tury>`. Do wykonania wystarcza istniejący
+`RunAgentTool` z `expected_desktop_grant_revision`. Gateway celu sprawdza rewizję
+także przy przekazaniu komendy i odbiorze wyniku. Gateway źródła sprawdza dostęp
+przed wysłaniem odpowiedzi. Po rozłączeniu worker nie ponawia wywołania.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). [Przejęcie przeglądarki](#interaktywny-podgląd-wątku)
 obsługuje odtwarzanie filtrów tekstu po restarcie workera z `agent_browser_masks_v1`.
 Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).

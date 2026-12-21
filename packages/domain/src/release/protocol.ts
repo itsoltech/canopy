@@ -110,6 +110,9 @@ export const DESKTOP_LOCKED_USE_CAPABILITY = "desktop_locked_use_v1";
 /** Private bot replies can reserve and release isolated Browser and Device sessions. */
 export const BOT_AUTOMATION_CAPABILITY = "bot_automation_v1";
 
+/** Owner-approved Desktop calls from a thread on another worker. */
+export const REMOTE_DESKTOP_CAPABILITY = "remote_desktop_v1";
+
 /** Project-scoped device sharing, remote reservations and bounded app artifact transfers. */
 export const REMOTE_DEVICE_CAPABILITY = "remote_device_v1";
 

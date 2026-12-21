@@ -62,7 +62,7 @@ export function claudeSessionMcp(
         : []),
       ...(options.viewImage ? [CLAUDE_VIEW_IMAGE_TOOL] : []),
       `mcp__${BUS_SERVER}__*`,
-      ...["agent_browser", "agent_desktop", "agent_device"].map((name) => `mcp__${name}__*`),
+      ...["agent_browser", "agent_desktop", "agent_remote_desktop", "agent_device"].map((name) => `mcp__${name}__*`),
     ],
     refreshFor(query: Query) {
       const refresh = claudeConnectorRefresh(
