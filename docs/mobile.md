@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-21, kod źródłowy). Karta [dostępu do pulpitu innego komputera](automation-tools.md#agent-desktop-na-innym-komputerze)
+pokazuje nazwę komputera, czynność i zakres zgody właściciela wątku.
+Zgoda dotyczy jednej czynności lub bieżącej tury.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). [Browser Preview](#podgląd-automatyzacji-i-limity-kont)
 rozróżnia utratę ochrony wpisów po restarcie workera i blokadę zwrotu przez
 pola prywatne. Dostępność zależy od [wydania](release.md).

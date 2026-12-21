@@ -20,7 +20,7 @@ import type { AutomationCall } from "./session-policy.ts";
 
 export const MAX_ROUTED_DEVICE_RESULT_BYTES = MAX_BYTES + REMOTE_DEVICE_RESULT_CONTEXT_BYTES;
 
-export interface RoutedDeviceMcp {
+export interface RoutedAutomationMcp {
   tools: Tool[];
   call(params: AutomationCall, signal: AbortSignal): Promise<CallToolResult>;
 }
@@ -45,9 +45,9 @@ function catalog(defaults: DeviceSessionDefaults | undefined): Tool[] {
 
 const errorResult = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
-function deviceResult(result: AgentToolResult): CallToolResult {
+function routedResult(result: AgentToolResult, label: string): CallToolResult {
   if (Buffer.byteLength(result.resultJson) > MAX_ROUTED_DEVICE_RESULT_BYTES)
-    return errorResult("Shared device response too large");
+    return errorResult(`${label} response too large`);
 
   const json = parseJson(result.resultJson);
 
@@ -60,7 +60,7 @@ function deviceResult(result: AgentToolResult): CallToolResult {
   if (result.isError && result.content && Buffer.byteLength(result.content) <= MAX_BYTES)
     return errorResult(result.content);
 
-  return errorResult("The gateway returned an invalid device response");
+  return errorResult(`The gateway returned an invalid ${label === "Shared device" ? "device" : "desktop"} response`);
 }
 
 /** Only the gateway can authorize the requested action and choose its executor. */
@@ -68,24 +68,47 @@ export function routedDeviceMcp(
   callTool: (call: AgentToolCall, signal: AbortSignal) => Promise<AgentToolResult>,
   spec: ThreadSpec,
   currentTurn: () => string,
-): RoutedDeviceMcp {
-  return {
+): RoutedAutomationMcp {
+  return routedAutomation(callTool, spec, currentTurn, {
     tools: catalog(spec.agentToolDefaults?.device),
+    route: "route_agent_device",
+    label: "Shared device",
+    timeout: remoteDeviceCallTimeoutMs,
+    validate: validateRemoteDeviceCall,
+  });
+}
+
+export function routedAutomation(
+  callTool: (call: AgentToolCall, signal: AbortSignal) => Promise<AgentToolResult>,
+  spec: ThreadSpec,
+  currentTurn: () => string,
+  config: {
+    tools: Tool[];
+    route: "route_agent_device" | "route_agent_desktop";
+    label: string;
+    timeout(name: string): number;
+    validate(name: string, args: AutomationCall["arguments"]): void;
+  },
+): RoutedAutomationMcp {
+  const { label } = config;
+
+  return {
+    tools: config.tools,
     async call(params, signal) {
       try {
-        validateRemoteDeviceCall(params.name, params.arguments);
+        config.validate(params.name, params.arguments);
       } catch (error) {
-        return errorResult(error instanceof Error ? error.message : "Invalid shared device call");
+        return errorResult(error instanceof Error ? error.message : `Invalid ${label} call`);
       }
 
       const turnId = currentTurn();
 
-      if (!turnId) return errorResult("Shared device tools require an active turn");
+      if (!turnId) return errorResult(`${label} tools require an active turn`);
       const argumentsJson = JSON.stringify({ name: params.name, arguments: params.arguments });
 
       if (Buffer.byteLength(argumentsJson) > 100_000)
-        return errorResult("Shared device arguments exceed the 100,000-byte limit");
-      const timeout = remoteDeviceCallTimeoutMs(params.name);
+        return errorResult(`${label} arguments exceed the 100,000-byte limit`);
+      const timeout = config.timeout(params.name);
       const deadline = requestDeadline([signal], timeout);
       const callId = Bun.randomUUIDv7();
 
@@ -99,7 +122,7 @@ export function routedDeviceMcp(
               itemId: callId,
               threadId: spec.threadId,
               turnId,
-              toolName: "route_agent_device",
+              toolName: config.route,
               argumentsJson,
               expiresAt: timestampFromDate(new Date(Date.now() + timeout)),
             }),
@@ -108,14 +131,14 @@ export function routedDeviceMcp(
           deadline.signal,
         );
 
-        if (currentTurn() !== turnId) return errorResult("The device call's turn ended");
+        if (currentTurn() !== turnId) return errorResult(`The ${label} call's turn ended`);
 
-        return deviceResult(result);
+        return routedResult(result, label);
       } catch {
         return errorResult(
           deadline.signal.aborted
-            ? "Shared device request interrupted. Its outcome may be unknown."
-            : "Lost the shared device response. Its outcome may be unknown.",
+            ? `${label} request interrupted. Its outcome may be unknown.`
+            : `Lost the ${label} response. Its outcome may be unknown.`,
         );
       } finally {
         deadline.dispose();

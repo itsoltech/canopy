@@ -9,6 +9,7 @@ import { threadMemoryCall } from "./thread-memory.ts";
 import type { AgentToolCall } from "@canopy/contracts";
 import type { WorkerConnection } from "../worker-link/index.ts";
 import { authorizeLocalAutomation } from "./automation-permissions.ts";
+import { routeDesktop } from "./remote-desktop.ts";
 import { getRemoteDevices } from "./remote-devices.ts";
 import { leaseVaultLogin } from "./vault-login-call.ts";
 import { LEASE_PROJECT_LOGIN, leaseProjectLogin } from "./project-login-call.ts";
@@ -83,6 +84,12 @@ export async function handleWorkerToolCall(core: GatewayCore, connection: Worker
           content: refusal,
         })
       : await handleRoomTool(core, connection, call);
+
+    if (!roomResult && !call.botId && !call.connectorAccountId && call.toolName === "route_agent_desktop") {
+      await routeDesktop(core, connection, call);
+
+      return;
+    }
 
     if (!roomResult && !call.botId && call.toolName === "route_agent_device") {
       await getRemoteDevices(core).route(call, connection);

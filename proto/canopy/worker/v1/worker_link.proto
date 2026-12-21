@@ -714,6 +714,8 @@ message ThreadSpec {
   bool remote_device_tools = 523;
   // Dedicated session for a bot-delegated browser task. Requires browser_only_v3.
   bool browser_only = 524;
+  // Direct access to another worker’s desktop through the gateway.
+  bool remote_desktop_tools = 525;
   // Utwórz zarządzany katalog scratch przed uruchomieniem harnessu.
   bool scratch = 410;
   string thread_id = 1;

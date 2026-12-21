@@ -1,4 +1,5 @@
 import { InteractionKind, ui, type InteractionPrompt } from "@canopy/contracts";
+import { REMOTE_DESKTOP_PERMISSION } from "@canopy/domain/remote-desktop-tools";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { num, objectOf, parseObject, str } from "@canopy/domain/json";
 
@@ -12,6 +13,8 @@ const subjects = new Map([
 ]);
 
 export function permissionSubject(toolName: string, desktop: DesktopPermission | undefined) {
+  if (toolName === REMOTE_DESKTOP_PERMISSION) return desktop?.target ? `Desktop access on ${desktop.target}` : toolName;
+
   if (toolName === backgroundTool)
     return desktop?.target ? `Background access to ${desktop.target}` : "Background access to an app";
 
@@ -41,18 +44,40 @@ export function desktopInputAttribution(prompt: InteractionPrompt) {
     : `you allowed all apps for this ${period}`;
 }
 
-/** Neither desktop approval grants session access. Incomplete requests can only be denied. */
+/** Desktop approvals never grant session access. Incomplete requests can only be denied. */
 export function desktopPermission(prompt: Pick<InteractionPrompt, "kind" | "toolName" | "requestJson">) {
   if (prompt.kind !== InteractionKind.PERMISSION) return;
   const background = prompt.toolName === backgroundTool;
 
-  if (!background && prompt.toolName !== elevatedInputTool) return;
+  const remote = prompt.toolName === REMOTE_DESKTOP_PERMISSION;
+
+  if (!remote && !background && prompt.toolName !== elevatedInputTool) return;
 
   const request = parseObject(prompt.requestJson);
   const input = objectOf(request["input"]);
   const app = str(input["app"]);
   const pid = num(input["pid"]);
   const description = str(request["description"]);
+
+  if (remote) {
+    const computer = str(input["computer"]);
+    const turn = input["scope"] === "turn";
+    const target = `“${computer}”`;
+    const index = description.lastIndexOf(target);
+    const complete = Boolean(computer.trim() && index >= 0 && (turn || input["scope"] === "once"));
+
+    return {
+      title: turn ? "Allow desktop access for this turn?" : "Allow one desktop action?",
+      allowLabel: turn ? "Allow" : "Allow once",
+      before: complete ? description.slice(0, index) : "",
+      target: complete ? target : "",
+      after: complete
+        ? description.slice(index + target.length)
+        : "Canopy couldn’t read the request. Deny it and ask the agent to try again.",
+      complete,
+      scopes: false,
+    };
+  }
 
   const labels = background
     ? {

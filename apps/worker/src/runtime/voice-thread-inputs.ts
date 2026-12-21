@@ -33,6 +33,7 @@ function sameSession(active: ThreadSpec, spec: ThreadSpec) {
     ...spec,
     connectorTools: active.connectorTools,
     localMcpTools: active.localMcpTools,
+    remoteDesktopTools: active.remoteDesktopTools,
     remoteDeviceTools: active.remoteDeviceTools,
     agentToolDefaults: active.agentToolDefaults,
   });

@@ -1,4 +1,5 @@
 import { AgentTool, ui, type InteractionRequest } from "@canopy/contracts";
+import { REMOTE_DESKTOP_PERMISSION } from "@canopy/domain/remote-desktop-tools";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
@@ -9,8 +10,14 @@ import { isSqlite } from "./storage-sql.ts";
 export const DESKTOP_BACKGROUND = "desktop_background";
 export const DESKTOP_BACKGROUND_PERMISSION = `agent-desktop · ${DESKTOP_BACKGROUND}`;
 
+export { REMOTE_DESKTOP_PERMISSION };
+
 export function ownerDesktopPermission(toolName: string) {
-  return toolName === DESKTOP_ELEVATION_PERMISSION || toolName === DESKTOP_BACKGROUND_PERMISSION;
+  return (
+    toolName === REMOTE_DESKTOP_PERMISSION ||
+    toolName === DESKTOP_ELEVATION_PERMISSION ||
+    toolName === DESKTOP_BACKGROUND_PERMISSION
+  );
 }
 
 /** Store a fresh grant per opt-in. The general Desktop switch clears it on every change. */

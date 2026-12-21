@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-21, kod źródłowy). Wątek może używać [Agent Desktop na innym komputerze](#agent-desktop-na-innym-komputerze)
+bez uruchamiania drugiego wątku lub dodatkowego modelu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Po restarcie workera właściciel może ponownie
 [oddać przeglądarkę agentowi](#przejęcie-przeglądarki-przez-właściciela), gdy Chrome nadal działa
 i worker odtworzył ochronę wcześniejszych wpisów. Dostępność zależy od [wydania](release.md).
@@ -433,6 +437,38 @@ rozstrzyga oczekujące zgody automatyzacji tej tury, nadal sprawdzając aktualny
 grant, właściciela i żywe łącze. `FULL_AUTO` również zwalnia taką zgodę przez
 bridge po ponownym sprawdzeniu trybu i grantu. Nie rozstrzyga pytań ani formularzy.
 Szczegóły i ograniczenia pozostałych harnessów: [protocol.md](protocol.md#modele-effort-i-steer).
+
+## Agent Desktop na innym komputerze
+
+Właściciel może wskazać w rozmowie komputer i aplikację, np. „Sprawdź statystyki
+w mojej otwartej przeglądarce na laptopie”. Agent pracuje nadal w swoim wątku.
+Na laptopie musi działać worker z włączonym i gotowym Agent Desktop w obsługiwanej wersji.
+Nie potrzeba tam projektu, katalogu roboczego ani zalogowanego dostawcy modelu.
+
+1. `list_desktops` zwraca nazwy, systemy i identyfikatory dostępnych komputerów
+   poza workerem wątku. Obejmuje workery tego samego właściciela na tym samym
+   gatewayu oraz [bezpośrednio połączone komputery](linked-computers.md) z obustronnym
+   **Share configuration**. Do własnego pulpitu nadal służy lokalny Agent Desktop.
+2. Agent kopiuje `worker_id` do każdego `use_desktop`. Gdy wybór jest niejasny,
+   powinien zapytać właściciela. Nie przenosi profilu ani danych logowania.
+3. Przy pierwszej czynności na każdym komputerze właściciel potwierdza dostęp
+   w wątku. W trybach `FULL_AUTO` i `FULL_ACCESS` zgoda obejmuje wszystkie
+   aplikacje na tym komputerze do końca tury. W `ASK` i `ACCEPT_EDITS` dotyczy
+   jednej czynności. Agent nadrzędny ani bot nie mogą odpowiedzieć za właściciela.
+   `READ_ONLY` wyklucza również odczyt listy. Z tej ścieżki nie korzystają
+   zlecenia botów i grup, sesje ograniczone do przeglądarki, profile piaskownicy
+   ani role z ograniczoną listą narzędzi.
+4. `snapshot` zwraca kontrolki aplikacji `app`, a `screenshot` jej obraz.
+   Opcjonalne `window_id` wybiera okno. Do `click`, `type` i `fill` służy
+   `target` z ostatniego odczytu tego komputera. `type` i `fill` przyjmują
+   tekst w `value`, a `press` nazwę klawisza w `value` i aplikację w `app`.
+   `open` i `close` dotyczą całej aplikacji.
+
+Wynik wraca do modelu w bieżącym wątku. Ta ścieżka nie przełącza Preview
+wątku i nie włącza fizycznego sterowania, pracy przy blokadzie ani uprawnień
+administratora. Po utracie połączenia agent powinien sprawdzić stan aplikacji
+przed kolejną czynnością. Wyłączenie i ponowne włączenie Agent Desktop wymaga
+nowej zgody. [Protokół](protocol.md)
 
 ## Zlecenie bota na wskazanym komputerze
 

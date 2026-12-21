@@ -47,10 +47,10 @@ function batchableDelta(event: ThreadEvent) {
   return delta?.field === ItemDeltaField.TEXT || delta?.field === ItemDeltaField.OUTPUT ? delta : undefined;
 }
 
-type KindInit = NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>;
-
 /** One command variant, e.g. `{ case: "unloadThread", value: { threadId } }`. */
-export type CommandInit = Exclude<KindInit, { case: undefined }>;
+export type CommandInit = Exclude<NonNullable<MessageInitShape<typeof CommandSchema>["kind"]>, { case: undefined }>;
+
+type AdmittedKind = "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" | "runAgentTool";
 
 interface PendingCommand {
   promise: Promise<CommandResult>;
@@ -222,14 +222,16 @@ export class WorkerConnection {
   }
 
   sendAdmittedCommand(
-    command: Extract<CommandInit, { case: "runBotTurn" | "generateText" | "readGitPrContext" | "startTurn" }>,
+    command: Extract<CommandInit, { case: AdmittedKind }>,
     timeout: number,
     id: string,
     admit: () => Promise<void>,
+    signal?: AbortSignal,
   ) {
     assertWorkerRpcAllowed(command.case);
+    const lifetime = signal ? AbortSignal.any([this.#lifetime.signal, signal]) : this.#lifetime.signal;
 
-    return this.#dispatchCommand(command, timeout, id, undefined, undefined, this.#lifetime.signal, admit);
+    return this.#dispatchCommand(command, timeout, id, undefined, undefined, lifetime, admit);
   }
 
   /** Publish generation under module admission. Its acknowledgement can only be awaited after commit. */

@@ -11,6 +11,7 @@ import { botThreadConnectionEnabled, moduleDisabledMessage } from "../../apps/ga
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { linkedComputers } from "./support/computers.ts";
+import { expectThreadDesktop } from "./support/thread-desktop.ts";
 import { enableDesktop } from "./support/desktop-automation.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
@@ -83,7 +84,11 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     });
 
   beforeAll(async () => {
-    a = await startScriptedSqliteTestGateway({ role: "desktop", botModel: (input) => model(input) });
+    a = await startScriptedSqliteTestGateway({
+      role: "desktop",
+      worker: { hello: { capabilities: ["remote_desktop_v1"] } },
+      botModel: (input) => model(input),
+    });
     b = await startScriptedSqliteTestGateway({
       role: "desktop",
       worker: { hello: { host: { os: "darwin" }, capabilities: ["agent_tools_v1"] } },
@@ -236,6 +241,12 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       controller.abort();
     }
   }
+
+  test("a thread uses the linked desktop on its own turn without creating a remote thread", async () => {
+    const scope = await ownerTask();
+    await expectThreadDesktop(a, scope, b.worker, remote(b.workerId));
+    a.worker.finish(scope.threadId, scope.turnId);
+  }, 15000);
 
   test("use_desktop runs on the approved linked worker with Threads off and no project access", async () => {
     const configuration = (await a.core.bots.get(botId)).configuration!;

@@ -45,7 +45,16 @@ export async function runWorkerOperation(
     validateAgentToolOperation(operation);
     const authorize = (current: AgentToolRow) => authorizeOperation(current, operation, desktop, connection, options);
     authorize(row);
-    result = await send();
+    // A grant can change while the target link is backpressured. Recheck at actual dispatch.
+    result = desktop
+      ? await connection.sendAdmittedCommand(
+          { case: "runAgentTool", value: operation },
+          90_000,
+          Bun.randomUUIDv7(),
+          async () => authorize(await reload()),
+          signal,
+        )
+      : await send();
 
     if (desktop) authorize(await reload());
   }

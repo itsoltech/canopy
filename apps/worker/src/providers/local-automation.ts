@@ -10,6 +10,7 @@ import {
   type ThreadSpec,
 } from "@canopy/contracts";
 import { createLocalAutomationMcp, type McpToolsListed } from "../agent-tools-mcp/index.ts";
+import { routedDesktopMcp } from "../agent-tools-mcp/remote-desktop.ts";
 import { routedDeviceMcp } from "../agent-tools-mcp/remote-device.ts";
 import { toolEnvironment, type ToolEnv } from "../agent-tools/paths.ts";
 import type { LocalAgentToolMcpServer } from "../agent-tools/index.ts";
@@ -51,7 +52,8 @@ function automationServers(options: AutomationMcpOptions, spec: ThreadSpec) {
 
   if (
     spec.browserOnly &&
-    (spec.remoteDeviceTools ||
+    (spec.remoteDesktopTools ||
+      spec.remoteDeviceTools ||
       servers.length !== 1 ||
       servers[0]?.name !== "agent_browser" ||
       servers[0].scope?.tool !== AgentTool.BROWSER ||
@@ -71,7 +73,7 @@ export function automationMcp(
 ) {
   const servers = automationServers(options, spec);
 
-  if (!servers.length && !spec.remoteDeviceTools) return undefined;
+  if (!servers.length && !spec.remoteDeviceTools && !spec.remoteDesktopTools) return undefined;
 
   const openInput = servers.find(
     (server) => server.name === "agent_desktop" && server.scope?.tool === AgentTool.DESKTOP,
@@ -138,6 +140,7 @@ export function automationMcp(
 
   return createLocalAutomationMcp({
     servers,
+    ...(spec.remoteDesktopTools && { routedDesktop: routedDesktopMcp(options.callTool, spec, turnId) }),
     ...(spec.remoteDeviceTools && { routedDevice: routedDeviceMcp(options.callTool, spec, turnId) }),
     ...(toolsListed && { toolsListed }),
     env: servers.length ? toolEnvironment(options.automationEnv ?? process.env) : {},
@@ -198,4 +201,4 @@ export function automationMcp(
 
 /** Defaults changes refresh the private bridge without resetting native sessions. */
 export const automationMcpKey = (spec: ThreadSpec): string =>
-  JSON.stringify([spec.localMcpTools, spec.agentToolDefaults, spec.remoteDeviceTools]);
+  JSON.stringify([spec.localMcpTools, spec.agentToolDefaults, spec.remoteDeviceTools, spec.remoteDesktopTools]);

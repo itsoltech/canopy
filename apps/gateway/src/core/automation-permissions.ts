@@ -325,7 +325,7 @@ export async function authorizeLocalAutomation(
   }
 }
 
-async function expirePermission(
+export async function expirePermission(
   core: GatewayCore,
   request: AgentToolCall,
   lease: { permissionId?: string },
