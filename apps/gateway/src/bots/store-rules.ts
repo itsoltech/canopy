@@ -1,3 +1,4 @@
+import { automationKind, automationOption, currentAutomationGrant } from "./automation-approval.ts";
 import { desktopTask, desktopOption, desktopIncludesFiles, desktopRevision } from "./desktop-approval.ts";
 import { databaseNow } from "./storage.ts";
 import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
@@ -66,9 +67,13 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
       ),
     matchingRule: (user: string, botId: string, call: StoredCall, phrase: string) =>
       Effect.gen(function* () {
-        const options = desktopTask(call)
-          ? [yield* desktopOption(sql, user, botId, call)]
-          : ruleOptions(call.tool, call.arguments, phrase);
+        const kind = call.tool.source === "platform" ? automationKind(call.tool.name) : undefined;
+
+        const options = kind
+          ? [yield* automationOption(sql, user, botId, call, kind)]
+          : desktopTask(call) || (call.tool.source === "platform" && call.tool.name === "use_desktop")
+            ? [yield* desktopOption(sql, user, botId, call)]
+            : ruleOptions(call.tool, call.arguments, phrase);
 
         const bot = yield* core.owned(user, botId);
 
@@ -83,6 +88,9 @@ export function botRules(sql: SqlClient.SqlClient, core: BotCore) {
         const option = decodedRules(options).find((o) => o.id === optionId);
 
         if (!option) return yield* Effect.fail(new Invalid("Choose an allowed action shown on this request."));
+
+        if (option.kind === "browser" || option.kind === "device")
+          yield* currentAutomationGrant(sql, user, option.kind, option.targetId, option.automationRevision);
 
         if (option.kind === "desktop" && (yield* desktopRevision(sql, user, option.targetId)) !== option.toolName)
           return yield* Effect.fail(new Invalid("Desktop access changed. Request access again."));

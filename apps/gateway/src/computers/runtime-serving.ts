@@ -32,12 +32,44 @@ import { serveConfig } from "./runtime-config.ts";
 import { publishThreadWatch } from "./thread-watch-publish.ts";
 import { ui } from "@canopy/contracts";
 import { keyedCliInstall, supportsCliInstall, supportsGuardedCli } from "./cli-access.ts";
+import { automationGrantFeature } from "./capabilities.ts";
 import { configAllowed } from "./runtime-config.ts";
 import { watchTiming } from "./watch-liveness.ts";
 import { readThreadRange } from "./range-source.ts";
 import { requireAgentOrigin, requireLinkedAnswerAudience } from "./agents-audience.ts";
 import { serveUsageBuckets } from "./usage-serving.ts";
 import type { ComputerDiagnostics } from "./ports.ts";
+
+function automationSignal(
+  hostContext: LinkedComputers,
+  nodeId: string,
+  connection: Connection,
+  request: Message,
+  signal: AbortSignal,
+  route?: RelayRoute,
+) {
+  const grantFeature = automationGrantFeature(request);
+
+  if (grantFeature) {
+    if (
+      route?.targetNodeId ||
+      route?.originNodeId ||
+      route?.relayHops ||
+      !configAllowed(hostContext, nodeId, connection) ||
+      !connection.configAccess
+    )
+      throw new ConnectError(
+        "Bot automation requires a direct link with Share configuration enabled.",
+        Code.PermissionDenied,
+      );
+
+    if (!connection.capabilities?.has(grantFeature) || !hostContext.hello().capabilities.includes(grantFeature))
+      throw new ConnectError("Update both computers to use automation in bot chat.", Code.FailedPrecondition);
+    signal = AbortSignal.any([signal, connection.configAccess.signal]);
+  }
+
+  return signal;
+}
 
 // ------------------------------------------------------------------ stage 2: remote threads
 
@@ -58,6 +90,8 @@ export async function* computersServeRemote(
     request,
     Boolean(route?.targetNodeId || route?.originNodeId || route?.relayHops),
   );
+
+  signal = automationSignal(hostContext, nodeId, connection, request, signal, route);
 
   if (keyedCliInstall(method, request)) {
     if (

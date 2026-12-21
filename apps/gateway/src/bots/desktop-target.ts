@@ -27,8 +27,9 @@ export function privateDesktopTarget(owner: string, turn: BotTurn) {
       JOIN bot_messages m ON m.turn_id=t.id AND m.seq<=previous.seq
       WHERE b.id=${turn.bot_id} AND b.owner_user_id=${owner} AND ${ownerBotInput(sql)}
         AND ${resetPrivateMessageFloor(sql, turn.bot_id)} AND prior.hops=0 AND ${privateChatTurn(sql, sql`prior`)}
-        AND c.tool->>'source'='platform' AND c.tool->>'name'='start_thread'
-        AND c.arguments->>'required_agent_tool'='desktop' AND a.kind='approval' AND a.status='approved'
+        AND c.tool->>'source'='platform' AND (c.tool->>'name'='use_desktop'
+          OR (c.tool->>'name'='start_thread' AND c.arguments->>'required_agent_tool'='desktop'))
+        AND a.kind='approval' AND a.status='approved'
         AND a.rule_options->0->>'kind'='desktop' AND a.rule_options->0->>'targetId'=c.arguments->>'worker_id'
       ORDER BY previous.seq DESC,a.created_at DESC,a.id DESC LIMIT 1`;
 

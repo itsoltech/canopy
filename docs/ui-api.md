@@ -1,7 +1,8 @@
 # API dla UI i architektura frontendu
 
-Status (2026-12-20, kod źródłowy). W webie i Canopy Desktop właściciel może
-[sprawdzić i zatrzymać zadanie Desktop](#aktywność-w-rozmowie) w prywatnym czacie z botem.
+Status (2026-12-21, kod źródłowy). W webie i Canopy Desktop właściciel może
+[zezwolić botowi na korzystanie z Agent Browser, Agent Device lub Agent Desktop](#zgoda-na-dostęp-bota-do-przeglądarki-urządzenia-lub-pulpitu),
+[śledzić jego pracę i zatrzymać odpowiedź](#aktywność-w-rozmowie) bez otwierania wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek celu](goals.md#pasek-celu-nad-kompozytorem)
@@ -46,7 +47,7 @@ wiadomości, której dotyczy.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W czacie bota w webie i Desktopie właściciel
-może zezwolić na [dostęp do pulpitu](#zgoda-na-dostęp-bota-do-pulpitu) jednorazowo
+może zezwolić na [dostęp do pulpitu](#zgoda-na-dostęp-bota-do-przeglądarki-urządzenia-lub-pulpitu) jednorazowo
 albo zapisać zgodę dla tego bota i komputera. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). `RevealDesktopThreadFile` pozwala sparowanemu
@@ -1226,8 +1227,8 @@ Gateway buforuje nowe sygnały aktywności także podczas odczytu i wysyłania
 pierwszego snapshotu do obserwatora. Kolejne partie historii w tym samym
 połączeniu zachowują przyjętą aktywność. Zmiana epoki historii ją usuwa.
 
-`AgentPreviewMini` wyświetla obraz tylko do odczytu z limitem 15 klatek/s
-dla Browser, Desktop i Device. Powiększenie obrazu w czacie bota pozwala
+Dla zadań w wątku `AgentPreviewMini` wyświetla obraz tylko do odczytu z limitem
+15 klatek/s dla Browser, Desktop i Device. Powiększenie obrazu z wątku w czacie bota pozwala
 na 60 klatek/s w ramach tej samej subskrypcji. Gdy Desktop zwraca zrzut, Mini może pokazać
 dokładnie ten obraz. Kolejne operacje w tym samym zakresie zachowują subskrypcję.
 Samo zakończenie wywołania nie wstrzymuje odbioru klatek. Jeśli worker
@@ -2215,7 +2216,9 @@ Zapis i reset ustawień sesji nie zmieniają zgód workerów.
 Zakres to wszystkie workery użytkownika; wartości i pierwszeństwo jawnych argumentów
 opisuje [automation-tools.md](automation-tools.md#domyślne-ustawienia-sesji).
 
-`WatchAgentPreview` przyjmuje `thread_id`, `scope` i `max_fps`; `scope` wybiera
+W wątku `WatchAgentPreview` przyjmuje `thread_id`, `scope` i `max_fps`.
+[Podgląd bezpośrednio w czacie bota](#aktywność-w-rozmowie) korzysta z osobnego
+wariantu tego wywołania. W wątku `scope` wybiera
 wyłącznie narzędzie i cel. Gateway wyprowadza sesję i worker z własnego wątku,
 sprawdza grant i `agent_preview_v1`. `SendAgentPreviewInput` wiąże ograniczoną
 partię wejścia z tym samym `thread_id` i wydanym `preview_id`.
@@ -2539,21 +2542,57 @@ wiadomości z `BotConversation.chat_activity` (1115). Pole niesie zamknięty zes
 stanów prywatnego czatu i przechodzi przez ten sam strumień co historia, również
 w aktualizacji bez nowych wiadomości. Przy `IDLE` znika status samego bota.
 Przy `UNSPECIFIED` starszego gatewaya telefon korzysta z `status_line` i `working`.
-`status_line` pozostaje dostępne dla podglądu pracy w tle, a dostępność
-przycisku **Stop reply** nadal zależy od `working`.
+`status_line` pozostaje dostępne dla podglądu pracy w tle.
 
-`BotConversation.preview_turns` (1116) zawiera do czterech par
-`BotPreviewTurn.thread_id` i `turn_id`, po jednej na wątek. Gateway sprawdza
+`BotConversation.preview_turns` (1116) zawiera do czterech wpisów. W prywatnym
+czacie bota wpis z pustym `thread_id` oznacza, że bot sam korzysta z narzędzia.
+Pole `turn_id` wskazuje turę bota, a `desktop_worker_id` i `desktop_computer`
+wskazują komputer. W webie i Desktopie rodzaj podglądu zależy od `direct_tool`.
+
+| Narzędzie | `direct_tool` | `desktop_app` | Przykładowy status |
+|---|---|---|---|
+| `use_browser` | `browser` | `Browser` | Using Agent Browser on MacBook Pro |
+| `use_device` | `device` | Nazwa urządzenia | Using Pixel 9 via MacBook Pro |
+| `use_desktop` | Puste | Nazwa aplikacji | Using MacBook Pro · Brave |
+
+Przy pustym `desktop_app` klient pokazuje np. **Working on MacBook Pro**.
+Narzędzia działają też przy wyłączonym module Threads. Na komputerze docelowym
+nie potrzeba projektu, katalogu roboczego ani dostawcy modelu. Dla Agent Device
+właściciel musi udostępnić działające urządzenie do pracy bez projektu.
+
+Przycisk **Stop reply** obok pola wiadomości zatrzymuje całą odpowiedź, także
+przy zwiniętym podglądzie lub bez obrazu. Dla tej tury klient wysyła
+`POST /api/bots/:botId/interrupt` z `expectedTurnId` równym `turn_id`.
+BFF przekazuje do `InterruptBot` identyfikator bota ze ścieżki i identyfikator tury.
+Spóźnione żądanie nie zatrzyma kolejnej odpowiedzi. Dla zwykłej odpowiedzi
+o dostępności przycisku decyduje `working`, a klient nadal wysyła `{}`.
+
+Podgląd bota pojawia się tylko z niepustym `desktop_app` w aktualnym
+strumieniu rozmowy. Widoczny, rozwinięty podgląd w panelu szczegółów lub nad
+czatem wysyła `POST /api/bots/:botId/preview/events`. BFF przyjmuje wyłącznie
+`botId` zgodne ze ścieżką (również kwalifikowane), `botTurnId` i opcjonalne
+`maxFps`. Gateway ustala cel na podstawie zatwierdzonej czynności. `WatchAgentPreview` zwraca klatki
+PNG w trybie `screenshots` z rosnącym `frameId` w ramach jednego `previewId`.
+Klient prosi o jedną klatkę na sekundę także po powiększeniu. Nie otwiera
+`WatchThread`, nie wysyła potwierdzeń klatek ani poleceń do komputera.
+Zwinięcie lub ukrycie podglądu kończy odbiór i usuwa obraz. Zmiana tury,
+narzędzia, komputera lub etykiety celu zamyka poprzednią subskrypcję.
+Podgląd Agent Browser w czacie bota służy wyłącznie do oglądania. Przejęcie
+przeglądarki przez **Take control** nadal dotyczy osobnej sesji wątku.
+
+Wpisy z niepustym `thread_id` dotyczą zadań zleconych w wątkach
+(`start_thread`), po jednej parze `thread_id` i `turn_id` na wątek. Gateway sprawdza
 właściciela, moduły Bots i Threads, bieżący zakres projektów oraz pochodzenie
 zlecenia z prywatnego czatu. Uwzględnia wątki uruchomione przez tego bota
 z `required_agent_tool` ustawionym na `browser`, `desktop` lub `device`.
 Dla Browser i Device może wskazać pierwszą turę albo kolejną zleconą przez
 bota osobną turę w tym wątku. Dla Desktop wskazuje tylko zatwierdzoną turę.
-Poza zakresem projektów dozwolona jest wyłącznie tura z `use_desktop`. Wykonywana tura ma pierwszeństwo przed oczekującą w kolejce.
+Poza zakresem projektów gateway obsługuje jeszcze dawne zatwierdzone zlecenia
+Desktop bez projektu. Wykonywana tura ma pierwszeństwo przed oczekującą w kolejce.
 Dopisek do cudzej tury, praca w tle, wiadomość z komunikatora i sesja
 z sejfem nie są źródłami podglądu.
 
-W webie i Desktopie każda para z niepustym `BotPreviewTurn.desktop_computer`
+W webie i Desktopie każda para wątku i tury z niepustym `BotPreviewTurn.desktop_computer`
 w bieżącym strumieniu ma własny wiersz nad polem wiadomości i przycisk **Stop task**.
 Wiersze zastępują ogólny komunikat o oczekiwaniu na wynik wątku. Pokazują
 `Working on MacBook Pro`, a w trakcie wywołania Desktop np. `Using MacBook Pro · Brave`.
@@ -2696,25 +2735,38 @@ i powiązanie wątku z botem, w tym aktualne powiązanie na połączonym kompute
 Do zgody potrzebny jest poprawny opis i cel czynności. Karta nie nadaje uprawnień
 na przyszłość. Samo `bot_thread_access` w `AnswerInteraction` nie upoważnia do tej decyzji.
 
-#### Zgoda na dostęp bota do pulpitu
+#### Zgoda na dostęp bota do przeglądarki, urządzenia lub pulpitu
 
-Przed uruchomieniem wątku z `required_agent_tool=desktop` gateway może przesłać
-kartę `BotApproval` rodzaju `approval`, bez `thread_id`, z jedną opcją
-`rule_options` rodzaju `desktop`. Jej `target_id` wskazuje workera. Karta pokazuje
-komputer, zadanie i zakres dostępu, w tym dostęp do innych okien i zalogowanych kont.
-Nie pozwala edytować zadania ani zmieniać polityki bota.
+Dla `use_browser`, `use_device` i `use_desktop` gateway wysyła kartę `BotApproval`
+rodzaju `approval`, bez `thread_id`, z jedną opcją `rule_options`. Jej `kind`
+to odpowiednio `browser`, `device` lub `desktop`. Pole `target_id` wskazuje
+workera. Klient pokazuje **Computer**, **Task** i **Access**, a dla Agent Device
+również **Device**. Karta nie pozwala edytować zadania ani zmieniać polityki bota.
 
-**Deny** odrzuca zlecenie, a **Allow once** zatwierdza tylko to zadanie.
-Te same dwie akcje są dostępne w **Decisions**. W czacie **Always allow** otwiera
-osobne potwierdzenie z fokusem na **Cancel**. Dopiero potwierdzenie wysyła
-`rule_option_id` i pozwala botowi zlecać kolejne zadania na pulpicie tego komputera
-bez ponownego pytania o ten dostęp.
+**Deny** odrzuca prośbę. **Allow once** daje botowi dostęp do wskazanego narzędzia
+na wybranym komputerze do końca odpowiedzi, także na kolejne czynności w tej turze.
+Dla Agent Device zgoda obejmuje tylko wybraną platformę i urządzenie.
+Bot pyta również w trybie **Never (full access)**, jeśli nie ma odpowiedniej
+reguły. **Stop reply** kończy bieżącą turę. Zwolnienie sesji Agent Device
+nie zamyka aplikacji na urządzeniu.
+
+W **Decisions** dostępne są tylko **Deny** i **Allow once**. W czacie
+**Always allow** otwiera dodatkowe potwierdzenie z fokusem na **Cancel**.
+Właściciel widzi zakres przyszłego dostępu i jego skutki. W osobnej sesji
+Agent Browser bot może czytać strony i wysyłać formularze. Na urządzeniu
+widzi ekran i może sterować aplikacjami, również z zalogowanymi kontami.
+Na pulpicie ma dostęp także do innych okien. Dopiero potwierdzenie wysyła
+`rule_option_id`. Gateway wiąże regułę z botem, celem i wersją uprawnień.
 
 Po zatwierdzeniu **Manage rules** otwiera listę **Allowed actions**.
-Przy automatycznej zgodzie (`allowed_by_rule.kind=desktop`) **Manage rule**
-pokazuje użytą regułę na początku listy. Właściciel może też wybrać
-**Edit bot → Allowed actions → Remove rule**, aby cofnąć zgodę na kolejne zadania.
-Prośby o uprawnienia z uruchomionego wątku nadal wymagają osobnej decyzji.
+Przy automatycznej zgodzie **Manage rule** pokazuje użytą regułę na początku
+listy. Właściciel może też wybrać **Edit bot → Allowed actions → Remove rule**,
+aby cofnąć zgodę na kolejne zadania.
+
+Przed utworzeniem wątku przez `start_thread` z `required_agent_tool=desktop`
+gateway może przesłać kartę z opcją `desktop`. Dla takiego zlecenia **Allow once**
+zatwierdza tylko wskazane zadanie. Prośby o uprawnienia z uruchomionego wątku
+nadal wymagają osobnej decyzji.
 
 #### Konfiguracja uprawnień bota
 

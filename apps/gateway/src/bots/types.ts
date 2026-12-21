@@ -8,7 +8,7 @@ import type { BotConversationAccess } from "./conversation-access-key.ts";
 export type ToolResult = JsonValue | undefined | readonly ToolResult[] | { readonly [key: string]: ToolResult };
 
 export interface ToolSpec {
-  /** Gateway-only marker for a private use_desktop call resolved to start_thread. */
+  /** Legacy marker on saved calls from before direct Desktop. Used to verify existing thread reports. */
   desktopShortcut?: boolean;
   /** Gateway snapshot of a deletion's actual targets and dependent work, never supplied by the model. */
   deletionScope?: string;

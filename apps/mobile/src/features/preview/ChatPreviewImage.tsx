@@ -26,7 +26,9 @@ interface Pictures {
 }
 
 // One scope can span consecutive calls. An observation only belongs to the call that produced it.
-function requestFor({ threadId, selection: { tool, target } }: PreviewSource) {
+function requestFor({ botId, turnId, threadId, selection: { tool, target } }: PreviewSource) {
+  if (botId) return create(ui.WatchAgentPreviewRequestSchema, { botId, botTurnId: turnId });
+
   return create(ui.WatchAgentPreviewRequestSchema, {
     threadId,
     scope: {
@@ -58,6 +60,9 @@ function confirmedFrame(request: ui.WatchAgentPreviewRequest, event: AgentPrevie
   }
 
   if (event.followingAgent || event.agentObservation) return false;
+
+  if (request.botId) return event.mode === "screenshots" && event.mimeType === "image/png" && !event.targetId;
+
   const scope = request.scope;
 
   if (scope?.tool !== AgentTool.DEVICE) return true;
@@ -114,7 +119,9 @@ function usePictures(source: PreviewSource, large: boolean) {
         fail();
       });
 
-      const acknowledge = paceBotPreviewAcks(signal, 10, (previewId, frameId) => send({ previewId, frameId }));
+      const acknowledge = request.clientAck
+        ? paceBotPreviewAcks(signal, 10, (previewId, frameId) => send({ previewId, frameId }))
+        : undefined;
 
       let previewId = "";
       let last = 0n;
@@ -148,7 +155,7 @@ function usePictures(source: PreviewSource, large: boolean) {
         const { admissionId, heldTarget, large: enlarged } = activity();
 
         if (!event.agentObservation && heldTarget === targetId) {
-          acknowledge(previewId, frameId, enlarged);
+          acknowledge?.(previewId, frameId, enlarged);
           continue;
         }
 
@@ -174,7 +181,7 @@ function usePictures(source: PreviewSource, large: boolean) {
 
           return { latest: image, observation: old.observation };
         });
-        acknowledge(previewId, frameId, enlarged);
+        acknowledge?.(previewId, frameId, enlarged);
       }
     }
 
@@ -350,6 +357,8 @@ export function ChatPreviewImage(props: Props) {
 
   // Switching any part of the authority or target unmounts both the watch and the native image.
   const key = JSON.stringify([
+    source.botId,
+    source.botId && source.desktopApp,
     source.threadId,
     source.turnId,
     source.workerId,

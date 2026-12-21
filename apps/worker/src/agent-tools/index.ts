@@ -17,11 +17,12 @@ import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
 import { agentToolOperationArgs, validateAgentToolCommand } from "./argv.ts";
 import { installAgentTool, prepareAgentToolInstall, type AgentToolInstallInput } from "./install.ts";
 import { agentToolSession } from "./scope.ts";
+import { BotAutomation, botSession } from "./bot-automation.ts";
 import { BrowserHandoffs } from "./browser-handoff.ts";
 import { closeLoginBrowsers, configureBrowserLogins } from "./browser-login-sessions.ts";
 import { AgentToolDiscoveryCache } from "./cache.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
-import { AgentToolCleanup, closeBrowserSession } from "./cleanup.ts";
+import { AgentToolCleanup, closeBrowserSession, drainCleanup } from "./cleanup.ts";
 import { DeviceAutomation } from "./device-automation.ts";
 import { windowsInput } from "../agent-tools-mcp/windows-input.ts";
 import { DesktopCursors } from "./desktop-cursor.ts";
@@ -54,8 +55,10 @@ export class AgentTools {
   readonly #cache = new AgentToolDiscoveryCache();
   readonly #lifecycle = new AgentToolLifecycle();
   readonly #devices: DeviceAutomation;
+  readonly #bots: BotAutomation;
   readonly #desktopCursors: DesktopCursors;
-  readonly #cleanup = new AgentToolCleanup(() => this.#probeOptions());
+  readonly #probeOptions = (): AgentToolProbe => agentProbeOptions(this.#options);
+  readonly #cleanup = new AgentToolCleanup(this.#probeOptions);
   #last: ReportInit | undefined;
   #installRevision = 0;
   #browserExecutable: string | undefined;
@@ -64,30 +67,23 @@ export class AgentTools {
   constructor(options: AgentToolsOptions) {
     this.#options = options;
     const readSession = options.macSessionReader ?? macSessionReader(options.probe?.platform);
-    this.#browsers = new BrowserLaunches(() => this.#probeOptions(), readSession);
+    this.#browsers = new BrowserLaunches(this.#probeOptions, readSession);
     this.#desktopCursors = new DesktopCursors(
       options.desktopPointer ?? new DesktopPointerPresentation(options.dataDir),
       readSession,
     );
-    this.#devices = new DeviceAutomation(
-      options.dataDir,
-      () => this.#probeOptions(),
-      () => {
-        const report = this.#last;
+    this.#devices = new DeviceAutomation(options.dataDir, this.#probeOptions, () => {
+      const report = this.#last;
 
-        if (report) void deliver(() => this.#publishInventory(report));
-      },
-    );
+      if (report) void deliver(() => this.#publishInventory(report));
+    });
+    this.#bots = new BotAutomation(options, this.#devices, (tool) => this.#installing.has(tool));
     this.browserHandoffs = new BrowserHandoffs(options.dataDir, readSession);
     configureBrowserLogins(options.dataDir, options.projectLogins);
   }
 
   get last(): ReportInit | undefined {
     return this.#last;
-  }
-
-  #probeOptions(): AgentToolProbe {
-    return agentProbeOptions(this.#options);
   }
 
   async report(): Promise<ReportInit> {
@@ -338,6 +334,8 @@ export class AgentTools {
   }
 
   async run(command: RunAgentTool): Promise<Awaited<ReturnType<typeof runAgentToolOperation>>> {
+    if (botSession(command.session)) return this.#bots.run(command);
+
     return this.#lifecycle.run(command.session, () => {
       if (command.tool !== AgentTool.BROWSER) return this.#run(command);
 
@@ -384,16 +382,13 @@ export class AgentTools {
     }
   }
 
-  /** Startup cleanup: managed devices, and browsers a crashed worker left holding login values. */
+  /** Recover managed devices, bot sessions and browsers holding login values after a crash. */
   async recover(): Promise<void> {
-    const results = await Promise.allSettled([
+    await drainCleanup([
       this.#devices.recover(),
+      this.#bots.recover(),
       closeLoginBrowsers((session) => closeBrowserSession(this.#probeOptions(), session), true),
     ]);
-
-    const failed = results.find((result) => result.status === "rejected");
-
-    if (failed) throw failed.reason;
   }
 
   async close(): Promise<void> {
@@ -401,7 +396,10 @@ export class AgentTools {
     this.#desktopCursors.close();
 
     try {
-      await closeLoginBrowsers((session) => closeBrowserSession(this.#probeOptions(), session), false);
+      await drainCleanup([
+        this.#bots.close(),
+        closeLoginBrowsers((session) => closeBrowserSession(this.#probeOptions(), session), false),
+      ]);
     } finally {
       await this.#devices.close();
     }
@@ -409,6 +407,8 @@ export class AgentTools {
 
   /** Preview backends resolve once, then retain this pinned runtime until their lease ends. */
   async resolvePreviewScope(scope: RunAgentTool, defaults?: AgentToolSessionDefaults) {
+    if (botSession(scope.session)) throw new Error("Bot previews use one-shot screenshots.");
+
     return this.#lifecycle.run(scope.session, () => this.#resolvePreviewScope(scope, defaults));
   }
 

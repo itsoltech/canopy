@@ -29,7 +29,11 @@ export async function watchAgentPreview(
   onmessage: PreviewEventHandler,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`/api/threads/${encodeURIComponent(request.threadId)}/preview/events`, {
+  const path = request.botId
+    ? `bots/${encodeURIComponent(request.botId)}`
+    : `threads/${encodeURIComponent(request.threadId)}`;
+
+  const response = await fetch(`/api/${path}/preview/events`, {
     method: "POST",
     headers: { accept: "text/event-stream", "content-type": "application/json" },
     body: JSON.stringify(encode(ui.WatchAgentPreviewRequestSchema, request)),
@@ -42,11 +46,33 @@ export async function watchAgentPreview(
 
   const confirmed = confirmDevicePreview(request);
   let controlledPreview = "";
+  let directPreview = "";
+  let directFrame = 0n;
   await readServerEvents(response.body, signal, {
     maxEventBytes: MAX_EVENT_BYTES,
     interrupted: "The preview connection was interrupted.",
     onmessage(data) {
       const event = fromJsonString(AgentPreviewEventSchema, data, { ignoreUnknownFields: true });
+
+      if (request.botId && event.state === "frame") {
+        if (
+          !event.previewId ||
+          (directPreview && directPreview !== event.previewId) ||
+          event.frameId <= directFrame ||
+          event.mode !== "screenshots" ||
+          event.targetId ||
+          event.followingAgent ||
+          event.agentObservation ||
+          event.mimeType !== "image/png" ||
+          !event.data.length ||
+          !event.width ||
+          !event.height
+        )
+          throw new ConnectError("Could not confirm the bot’s preview.", Code.FailedPrecondition);
+
+        directPreview = event.previewId;
+        directFrame = event.frameId;
+      }
 
       // A legacy gateway can ignore an additive watch option. Never display or acknowledge
       // its frames as controlled, or deliver controlled frames to an ordinary reportable preview.

@@ -96,7 +96,7 @@ export function coreLinkedAgentsHost(core: GatewayCore): LinkedAgentsHost {
     get worktrees() {
       return core.worktrees;
     },
-    overview: () => core.overview(),
+    overview: (botAutomation) => (botAutomation ? core.agentTools.botOverview(core) : core.overview()),
     getThread: (threadId) => core.getThread(threadId),
     listThreads: (projectId, includeArchived, sidebarOnly, memoryAudiences, delegatedThreads) =>
       core.listThreads(projectId, includeArchived, sidebarOnly, memoryAudiences, delegatedThreads),

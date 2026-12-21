@@ -3,13 +3,14 @@
   import { botChatStep } from "@canopy/client-state/bot-chat-activity";
   import type { ParticipantView } from "@canopy/domain/bot-chat";
   import Button from "#lib/shared/ui/Button.svelte";
-  import type { BotPreview } from "../bot-previews.svelte.ts";
+  import { directStatus, type BotPreview, type DirectBotPreview } from "../bot-previews.svelte.ts";
   import DesktopTaskStatus from "./DesktopTaskStatus.svelte";
   import BotStatusLine from "./BotStatusLine.svelte";
 
   let {
     bot,
     activity,
+    direct,
     turns,
     previews,
     onchangeworker,
@@ -17,6 +18,7 @@
     bot: ParticipantView;
     turns: bots.BotPreviewTurn[];
     previews: BotPreview[];
+    direct: DirectBotPreview | undefined;
     activity?: bots.BotChatActivity | undefined;
     onchangeworker?: (() => void) | undefined;
   } = $props();
@@ -25,12 +27,16 @@
     turns.slice(0, 4).filter((turn) => turn.desktopComputer.trim() && turn.threadId && turn.turnId),
   );
 
-  const step = $derived(
-    tasks.length && activity === bots.BotChatActivity.WAITING_FOR_THREAD_RESULT ? undefined : botChatStep(activity),
-  );
+  const step = $derived.by(() => {
+    const current = botChatStep(activity);
+
+    if (direct && (!current || current.active)) return { label: directStatus(direct), active: true };
+
+    return tasks.length && activity === bots.BotChatActivity.WAITING_FOR_THREAD_RESULT ? undefined : current;
+  });
 </script>
 
-<div role="status" aria-atomic="true">
+<div role="status" aria-atomic="true" class={direct && "max-h-[max(6rem,20dvh)] overflow-y-auto overscroll-contain"}>
   {#if step}<BotStatusLine {bot} text={step.label} active={step.active} class="pb-2" />{/if}
 </div>
 {#if activity === bots.BotChatActivity.WAITING_FOR_WORKER && onchangeworker}

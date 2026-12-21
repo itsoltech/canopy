@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
+  import type { DirectBotPreview } from "#lib/features/bots/bot-previews.svelte.ts";
   import { devicePreviewRequest } from "@canopy/domain/agent-tool-settings";
   import Button from "#lib/shared/ui/Button.svelte";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
@@ -22,6 +23,7 @@
    */
   let {
     threadId,
+    direct,
     worker,
     tool,
     target,
@@ -36,6 +38,7 @@
     offline = "",
   }: {
     threadId: string;
+    direct?: DirectBotPreview;
     worker?: ui.Worker;
     tool: AgentTool;
     target?: AgentPreviewTarget;
@@ -66,9 +69,22 @@
     tool === AgentTool.BROWSER ? "globe-alt" : tool === AgentTool.DEVICE ? "square" : "computer-desktop",
   );
 
-  const followAgent = $derived(tool === AgentTool.DESKTOP);
+  const followAgent = $derived(!direct && tool === AgentTool.DESKTOP);
   const workerId = $derived(worker?.id ?? "");
-  const scopeKey = $derived(previewScopeKey(threadId, workerId, tool, target, followAgent));
+  const computer = $derived(direct?.turn.desktopComputer ?? worker?.name ?? "");
+
+  const scopeKey = $derived(
+    direct
+      ? JSON.stringify([
+          direct.botId,
+          direct.turn.turnId,
+          direct.turn.desktopWorkerId,
+          direct.tool,
+          direct.turn.desktopApp,
+        ])
+      : previewScopeKey(threadId, workerId, tool, target, followAgent),
+  );
+
   const item = $derived(worker?.agentTools.find((entry) => entry.tool?.tool === tool));
 
   const leased = $derived(
@@ -77,38 +93,41 @@
 
   const ready = $derived(leased ? Boolean(item?.remoteDeviceSupported) : isPreviewReady(item?.tool));
   const installing = $derived(!leased && item?.tool?.install?.state === "running");
-  const unavailable = $derived(Boolean(offline || !connected || !worker?.online));
-  const allowed = $derived(!unavailable && ready && Boolean(leased || (item?.enabled && !item.blockedReason)));
+  const unavailable = $derived(Boolean(offline || !connected || (!direct && !worker?.online)));
 
-  const watching = $derived(
-    active &&
-      !minimized &&
-      foreground &&
-      (visible || enlarged) &&
-      allowed &&
-      !(tool === AgentTool.BROWSER && browserControl.paused(threadId)),
+  const allowed = $derived(
+    !unavailable &&
+      (direct
+        ? Boolean(direct.turn.desktopApp.trim())
+        : ready && Boolean(leased || (item?.enabled && !item.blockedReason))),
   );
+
+  const browserPaused = $derived(!direct && tool === AgentTool.BROWSER && browserControl.paused(threadId));
+
+  const watching = $derived(active && !minimized && foreground && (visible || enlarged) && allowed && !browserPaused);
 
   const failed = $derived(["error", "closed", "unconfirmed"].includes(session.state));
   const currentSession = $derived(watchedScope === scopeKey ? session : undefined);
   const frame = $derived(watching ? currentSession?.frame : undefined);
   const lastImage = $derived(settled && frame?.agentObservation);
 
-  const caption = $derived(
-    followAgent
-      ? (frame?.title ?? "")
-      : (leased && currentSession?.title) || target?.label || frame?.title || currentSession?.title || "",
-  );
+  const caption = $derived.by(() => {
+    if (direct) return tool === AgentTool.BROWSER ? "" : direct.turn.desktopApp;
+
+    if (followAgent) return frame?.title ?? "";
+
+    return (leased && currentSession?.title) || target?.label || frame?.title || currentSession?.title || "";
+  });
 
   const source = $derived(followAgent ? frame : currentSession);
   const selected = $derived(source?.targets.find((entry) => entry.id === source.targetId));
   const canExpand = $derived(!followAgent || !frame || Boolean(frame.targetId && selected));
 
   const status = $derived.by(() => {
-    if (tool === AgentTool.BROWSER && browserControl.paused(threadId))
-      return { title: "Preview paused", detail: "Open Browser Preview to return control." };
+    if (browserPaused) return { title: "Preview paused", detail: "Open Browser Preview to return control." };
 
-    if (offline || !worker?.online) return { title: "Computer offline", detail: "Reconnect this computer to resume." };
+    if (offline || (!direct && !worker?.online))
+      return { title: "Computer offline", detail: "Reconnect this computer to resume." };
 
     if (connected === undefined) return { title: "Connecting…", detail: "" };
 
@@ -116,12 +135,13 @@
 
     if (installing) return { title: "Installing tool…", detail: "" };
 
-    if (!ready) return { title: "Tool not ready", detail: "Open Preview to check this tool." };
+    if (!direct && !ready) return { title: "Tool not ready", detail: "Open Preview to check this tool." };
 
     if (!leased && item?.blockedReason)
       return { title: "Preview unavailable", detail: "Open Preview to check access and tool status." };
 
-    if (!leased && !item?.enabled) return { title: "Access needed", detail: "Open Preview to allow agent access." };
+    if (!direct && !leased && !item?.enabled)
+      return { title: "Access needed", detail: "Open Preview to allow agent access." };
 
     if (!active || !foreground || (!enlarged && visible === false)) return { title: "Preview paused", detail: "" };
 
@@ -136,7 +156,7 @@
     if (session.state === "ready" && !frame) {
       if (followAgent) return { title: "Waiting for the agent’s view…", detail: "" };
 
-      if (tool === AgentTool.DEVICE && !session.targetId)
+      if (!direct && tool === AgentTool.DEVICE && !session.targetId)
         return { title: "Choose a target", detail: "Open Preview to choose a device." };
     }
 
@@ -176,11 +196,13 @@
     watchedScope = key;
 
     const stop = untrack(() =>
-      session.connect(threadId, previewScope(tool, target), {
-        maxFps: onexpand ? 15 : 0,
-        followAgent,
-        ...devicePreviewRequest(tool, false, target),
-      }),
+      direct
+        ? session.connectBot(direct.botId, direct.turn.turnId, direct.tool)
+        : session.connect(threadId, previewScope(tool, target), {
+            maxFps: onexpand ? 15 : 0,
+            followAgent,
+            ...devicePreviewRequest(tool, false, target),
+          }),
     );
 
     stopWatch = stop;
@@ -247,7 +269,7 @@
       <div class="flex min-w-0 flex-1 gap-1 overflow-hidden text-sm/5 text-muted sm:text-xs/5">
         {#if !minimized}
           {#if lastImage && !moveHandle}<span class="shrink-0">Last view{caption ? " ·" : ""}</span>{/if}
-          <TruncatedText text={caption || (!onexpand ? (worker?.name ?? "") : "")} />
+          <TruncatedText text={caption || (!onexpand ? computer : "")} />
         {/if}
       </div>
     {/if}
@@ -291,7 +313,7 @@
 {#if !onexpand}
   <Dialog bind:open={enlarged} title={`${name} preview`} size="wide">
     <div class="mb-2 flex min-w-0 items-center gap-2 text-sm text-muted">
-      <TruncatedText text={worker?.name ?? ""} class={caption && "max-w-1/3 shrink-0"} />
+      <TruncatedText text={computer} class={caption && "max-w-1/3 shrink-0"} />
       {#if lastImage}<span class="shrink-0">Last view</span>{/if}
       {#if caption}<TruncatedText text={caption} />{/if}
       <div class="ml-auto shrink-0">

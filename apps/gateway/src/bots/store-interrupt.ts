@@ -11,14 +11,16 @@ import { uuid } from "./store-views.ts";
 import { finishParked } from "./parked.ts";
 
 /** Fence output, retain the visible partial reply and persist cancellation before acknowledging Stop. */
-export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: string, requestedBotId: string) {
+export function interruptBot(
+  sql: SqlClient.SqlClient,
+  core: BotCore,
+  user: string,
+  requestedBotId: string,
+  expected?: string,
+) {
   return sql.withTransaction(
     Effect.gen(function* () {
       const { id: botId } = yield* core.owned(user, requestedBotId, true);
-
-      if (isSqlite(sql))
-        yield* sql`UPDATE finish_checks SET state='cancelled',decision='stopped' WHERE owner_user_id=${user}
-          AND kind='bot' AND scope_id=${botId} AND state IN ('queued','checking','reacting')`;
 
       const turn =
         (yield* sql<BotTurn>`SELECT *, CAST(slack_context_epoch AS TEXT) AS slack_context_epoch FROM bot_turns
@@ -27,6 +29,12 @@ export function interruptBot(sql: SqlClient.SqlClient, core: BotCore, user: stri
         ORDER BY CASE WHEN status IN ('running','waiting') THEN 0 ELSE 1 END, created_at, id LIMIT 1 ${rowLock(sql)}`.pipe(
           turnRows(sql),
         ))[0];
+
+      if (expected && turn?.id !== expected) return undefined;
+
+      if (isSqlite(sql))
+        yield* sql`UPDATE finish_checks SET state='cancelled',decision='stopped' WHERE owner_user_id=${user}
+          AND kind='bot' AND scope_id=${botId} AND state IN ('queued','checking','reacting')`;
 
       if (!turn) return undefined;
 

@@ -1,5 +1,7 @@
 # Canopy na iOS i Android
 
+Status (2026-12-21, kod źródłowy). W prywatnym czacie bot może [korzystać z pulpitu, przeglądarki lub urządzenia](#dostęp-bota-do-pulpitu-przeglądarki-i-urządzenia) bez tworzenia wątku. Pasek pokazuje komputer i bieżący cel. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Na iOS [pierwsza wiadomość](#przygotowanie-nowego-wątku) w nowym wątku
 pozostaje widoczna poniżej nagłówka, dopóki rozmowa mieści się nad polem wiadomości.
 Dostępność zależy od [wydania](release.md) aplikacji.
@@ -76,7 +78,7 @@ nazwę pliku. Menu można też otworzyć przytrzymaniem nazwy. Android zapisuje
 plik w wybranym folderze, a iOS otwiera arkusz udostępniania.
 [Rozróżnianie plików o tej samej nazwie](ui-api.md#szkice-i-załączniki-botów)
 
-Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na korzystanie z pulpitu wybranego komputera](#dostęp-bota-do-pulpitu) przy jednym zadaniu lub zapamiętać zgodę. Osobno można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja). Dostępność zależy od [wydania](release.md).
+Status (2026-12-20, kod źródłowy). W prywatnym czacie można [zezwolić botowi na korzystanie z pulpitu wybranego komputera](#dostęp-bota-do-pulpitu-przeglądarki-i-urządzenia) przy jednym zadaniu lub zapamiętać zgodę. Osobno można [rozstrzygać prośby wątku o dostęp do pulpitu](bots.md#zgody-pytania-i-edycja). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje trwające
 [kompaktowanie kontekstu](transcript.md#bieżące-okno-kontekstu) i jego wynik
@@ -1573,9 +1575,23 @@ Dla Browser i Device widać go po potwierdzeniu aktywności. Dla zadania Desktop
 już przed pierwszym obrazem widać **Working on** i nazwę komputera.
 Gdy bieżące wywołanie wskazuje aplikację, nad nazwą komputera pojawia się
 np. **Using Brave**.
-Po zakończeniu wywołania nazwa aplikacji znika, nawet jeśli pozostał ostatni obraz.
 
-- Dotknij paska, aby zobaczyć dostępny obraz, tytuł zadania i **Open thread**.
+Przy bezpośredniej obsłudze narzędzi pasek widać również po wyłączeniu modułu Threads.
+Przy pracy w osobnej przeglądarce pokazuje **Agent Browser**, a przy obsłudze
+urządzenia jego nazwę. Poniżej widać komputer, który udostępnia narzędzie.
+Podgląd można rozwinąć po wskazaniu celu. Przycisk **Stop reply**
+przy polu wiadomości zatrzymuje całą odpowiedź bota i kończy dostęp w tej turze.
+Na pełnym ekranie ten sam przycisk jest dostępny w nagłówku.
+Telefon otwiera strumień PNG dopiero po rozwinięciu paska, podając identyfikatory
+bota i jego tury. Nie subskrybuje wątku ani nie wysyła potwierdzeń klatek.
+Zmiana narzędzia, aplikacji lub urządzenia usuwa poprzedni obraz.
+W podglądzie bota nie można sterować urządzeniem ani przejąć przeglądarki.
+Przejęcie przeglądarki pozostaje dostępne w zadaniach prowadzonych przez wątek.
+
+W zadaniu przekazanym do wątku nazwa aplikacji znika po zakończeniu wywołania,
+nawet jeśli pozostał ostatni obraz.
+
+- Dotknij paska, aby zobaczyć obraz. Przy zadaniu w wątku zobaczysz też tytuł i **Open thread**.
   Ponowne dotknięcie paska lub otwarcie klawiatury zwija podgląd i zatrzymuje
   przesyłanie obrazu. Agent nadal pracuje.
 - Dotknij obrazu lub wybierz **Open full screen**, aby przejść na pełny ekran.
@@ -1584,13 +1600,13 @@ Po zakończeniu wywołania nazwa aplikacji znika, nawet jeśli pozostał ostatni
   Gesty działają tylko na telefonie. **Exit full screen** przywraca miniaturę.
 - Przy kilku zadaniach dotknij licznika ze strzałką (**Show next task**).
   Kolejne zadanie pojawi się ze zwiniętym podglądem.
-- **Stop task** zatrzymuje wyłącznie wybraną turę Desktop. Działa również
+- **Stop task** zatrzymuje wyłącznie wybraną turę Desktop w wątku. Działa również
   przy zwiniętym podglądzie. **Stop reply** zatrzymuje odpowiedź bota.
 
 W **Bot details → Delegated threads** zadania Desktop pokazują nazwę
 komputera w miejscu projektu, także po zakończeniu.
 
-Telefon obserwuje do czterech par wątek–tura z bieżącej rozmowy. Dopiero
+Telefon pokazuje do czterech zadań z bieżącej rozmowy. Dopiero
 po rozwinięciu [podglądu](automation-tools.md#automatyczny-mini-preview)
 otwiera jeden strumień obrazu dla dopuszczonego wywołania i jego workera.
 
@@ -1601,7 +1617,7 @@ Przeciągnij je jednym palcem. Zmień rozmiar dwoma palcami lub przyciskiem
 przesyłanie obrazu, a **Restore preview** przywraca podgląd. Gesty w oknie
 nie wysyłają poleceń do aplikacji agenta.
 
-Miniatura ogranicza potwierdzenia do 10 klatek/s. Na pełnym ekranie i w powiększonym
+Dla zadań w wątku miniatura ogranicza potwierdzenia do 10 klatek/s. Na pełnym ekranie i w powiększonym
 oknie telefon przyjmuje do 60 klatek/s bez otwierania drugiej subskrypcji. Desktop pokazuje okno
 potwierdzone przez workera albo obraz zwrócony agentowi. **Last view**
 oznacza zachowany zrzut po zakończeniu wywołania. Przejęcie przeglądarki
@@ -4192,19 +4208,33 @@ Po osiągnięciu celu panel służy do odczytu, a × na pasku ukrywa osiągnięt
 Urządzenie zapamiętuje ten wybór dla danego parowania. Kolejny cel pojawia się normalnie.
 Wyczyszczony cel znika z zasobnika.
 
-### Dostęp bota do pulpitu
+### Dostęp bota do pulpitu, przeglądarki i urządzenia
 
-Przed rozpoczęciem zadania karta **Desktop access** pokazuje komputer, zadanie i zakres dostępu.
-Agent może widzieć inne okna i korzystać z kont, na których jesteś zalogowany.
-**Deny** odrzuca prośbę. **Allow once** pozwala rozpocząć tylko to zadanie.
+Karta zgody pokazuje komputer, zadanie i zakres dostępu. Każde narzędzie
+wymaga osobnej zgody na danym komputerze.
+
+- **Desktop access** pozwala botowi obsługiwać aplikacje na pulpicie.
+  Bot może widzieć inne okna i korzystać z kont, na których jesteś zalogowany.
+- **Agent Browser access** pozwala otwierać strony, czytać ich treść i wysyłać
+  formularze w osobnej sesji przeglądarki.
+- **Device access** dotyczy tylko urządzenia wskazanego na karcie. Bot widzi
+  jego ekran i może sterować aplikacjami, również tymi z aktywnym logowaniem.
+  Po zakończeniu odpowiedzi zwalnia urządzenie. Otwarte aplikacje mogą nadal działać.
+
+**Deny** odrzuca prośbę. Przy bezpośrednim dostępie **Allow once** zezwala
+botowi na korzystanie z danego narzędzia do końca bieżącej odpowiedzi.
+Bot może wykonać kilka czynności. Na tym komputerze nie potrzebuje projektu,
+osobnego modelu ani wątku. Bez zapisanej reguły pyta o dostęp także przy **Full access**.
+Jeśli bot zleca zadanie w wątku, jednorazowa zgoda pozwala rozpocząć tylko to zadanie.
 Karta nie oferuje edycji ani zmiany polityki zgód. W [Decisions](execution.md#kolejka-decyzji-właściciela)
 można podjąć tylko jednorazową decyzję.
 
 W prywatnym czacie **Always allow** wymaga dodatkowego potwierdzenia.
-Zatwierdzasz bieżące zadanie i zapisujesz regułę tylko dla tego bota na wskazanym komputerze.
+Zatwierdzasz bieżące zadanie i zapisujesz regułę dla tego bota, narzędzia
+i komputera. Dla **Device access** reguła obejmuje tylko wybrane urządzenie.
 Wątek nadal może pytać o poszczególne czynności.
 Aby cofnąć zgodę na kolejne zadania, otwórz **Bot details → Edit bot → Allowed actions**
-i wybierz **Remove rule** przy odpowiednim komputerze.
+i wybierz **Remove rule** przy regule dla danego narzędzia i celu.
 Po automatycznej zgodzie **Manage rule** w czacie otwiera tę regułę na początku listy.
 
 ### Logowanie bota z sejfu

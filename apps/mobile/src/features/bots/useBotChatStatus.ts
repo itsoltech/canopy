@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { bots } from "@canopy/contracts";
+import type { PreviewSource } from "../preview/mini-preview";
+import { AgentTool, bots } from "@canopy/contracts";
 import { botChatStep } from "@canopy/client-state/bot-chat-activity";
 import { botParticipant } from "@canopy/domain/bot-chat";
 import { stateForStatus } from "@canopy/ui/mascot-expression";
@@ -28,27 +29,76 @@ function useChatActivity(bot: bots.Bot | undefined, step: ReturnType<typeof curr
   );
 }
 
-export function desktopStatus(computer: string, app = "") {
-  return app ? `Using ${computer} · ${app}` : `Working on ${computer}`;
+export function directPreviewTool(kind: string) {
+  if (!kind) return AgentTool.DESKTOP;
+
+  if (kind === "browser") return AgentTool.BROWSER;
+
+  if (kind === "device") return AgentTool.DEVICE;
 }
 
-export function useBotChatStatus(conversation: bots.BotConversation | undefined, waiting: boolean, enabled: boolean) {
+export function automationStatus(turn: bots.BotPreviewTurn, source?: PreviewSource) {
+  const direct = !turn.threadId;
+  const tool = direct ? directPreviewTool(turn.directTool) : source?.selection.tool;
+  const computer = turn.desktopComputer.trim() || source?.computer;
+  const app = direct ? turn.desktopApp.trim() : source?.desktopApp;
+
+  if (tool === AgentTool.BROWSER || tool === AgentTool.DEVICE) {
+    const browser = tool === AgentTool.BROWSER;
+    const heading = browser ? (direct ? "Agent Browser" : "Browser") : app || "Device";
+    const label = computer ? `${heading} · ${computer}` : heading;
+    let description = label;
+
+    if (direct && computer) {
+      if (!app) description = `Working on ${computer}`;
+      else description = browser ? `Using Agent Browser on ${computer}` : `Using ${app} via ${computer}`;
+    }
+
+    return { tool, heading, computer, label, description };
+  }
+
+  const name = app || "Desktop";
+  const label = computer ? `${name} · ${computer}` : name;
+
+  if (!computer) return { tool, heading: name, computer, label, description: label };
+  const description = app ? `Using ${computer} · ${app}` : `Working on ${computer}`;
+
+  return { tool, heading: app ? `Using ${app}` : "Working on", computer, label, description };
+}
+
+function visibleTask(turn: bots.BotPreviewTurn, threadsEnabled: boolean) {
+  if (!turn.turnId) return false;
+
+  if (turn.threadId) return threadsEnabled;
+
+  return !!turn.desktopWorkerId && !!turn.desktopComputer.trim() && directPreviewTool(turn.directTool) !== undefined;
+}
+
+export function useBotChatStatus(
+  conversation: bots.BotConversation | undefined,
+  waiting: boolean,
+  enabled: boolean,
+  threadsEnabled: boolean,
+) {
   const previewTurns = useMemo(
-    () => (enabled ? (conversation?.previewTurns.slice(0, 4).filter((t) => t.threadId && t.turnId) ?? []) : []),
-    [conversation?.previewTurns, enabled],
+    () =>
+      enabled ? (conversation?.previewTurns.filter((turn) => visibleTask(turn, threadsEnabled)).slice(0, 4) ?? []) : [],
+    [conversation?.previewTurns, enabled, threadsEnabled],
   );
 
-  const desktopTasks = previewTurns.filter((turn) => turn.desktopComputer.trim());
-  const first = desktopTasks[0];
+  const tasks = previewTurns.filter((turn) => turn.desktopComputer.trim());
+  const first = tasks[0];
   const step = currentActivity(conversation, waiting);
 
   const activity = useChatActivity(
     conversation?.bot,
-    first && conversation?.chatActivity === bots.BotChatActivity.WAITING_FOR_THREAD_RESULT ? undefined : step,
+    first &&
+      ((!first.threadId && !waiting) || conversation?.chatActivity === bots.BotChatActivity.WAITING_FOR_THREAD_RESULT)
+      ? undefined
+      : step,
   );
 
-  const summary =
-    first && (desktopTasks.length > 1 ? `${desktopTasks.length} desktop tasks` : desktopStatus(first.desktopComputer));
+  const summary = first && (tasks.length > 1 ? `${tasks.length} tasks` : automationStatus(first).description);
 
   return {
     previewTurns,

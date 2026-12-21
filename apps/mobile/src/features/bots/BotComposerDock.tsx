@@ -86,7 +86,7 @@ export function BotComposerDock({
           onPick={(option) => draft.pickMention(option.mention)}
         />
       }
-      accessory={previewTurns.length ? <BotChatPreview turns={previewTurns} /> : null}
+      accessory={previewTurns.length ? <BotChatPreview botId={id} turns={previewTurns} /> : null}
       onAccessoryLayout={composer.measureAccessory}
       motion={composer.motion}
       onLayout={composer.measure}

@@ -26,7 +26,6 @@ import type { LinkedAgents } from "./agents.ts";
 import { PEER_READ_TIMEOUT_MS } from "./timing.ts";
 import { answerLinkedInteraction, canDecideLinkedPermission } from "./bot-permission.ts";
 import { requireDesktopLink } from "./bot-desktop.ts";
-import { desktopPlacement } from "../bots/desktop-placement.ts";
 import { botThreadPermission } from "../bots/thread-permission.ts";
 import { automationTask, delegationPrompt } from "../bots/external-instructions.ts";
 import { readThreadPage, wantsThreadPage } from "../bots/tools/read-thread-page.ts";
@@ -41,8 +40,8 @@ export interface AgentsBotToolsMethods {
 export const agentsBotToolsMethods: AgentsBotToolsMethods = {
   canDecidePermission: canDecideLinkedPermission,
   async botTool(this: LinkedAgents, turn: BotTurn, call: StoredCall, projectScope?: readonly string[]) {
-    // The batch is local. Never redirect its saved targets to another home.
-    if (call.tool.name === "archive_threads") return undefined;
+    // Archive batches and direct automation actions have their own routing at the bot home.
+    if (["archive_threads", "use_desktop", "use_browser", "use_device"].includes(call.tool.name)) return undefined;
 
     if (!isToolArguments(call.arguments)) return fail("Invalid linked agent arguments");
     const args = call.arguments;
@@ -98,15 +97,10 @@ export const agentsBotToolsMethods: AgentsBotToolsMethods = {
             "Worktrees on linked computers are not supported yet. Open Canopy on the workspace's home computer to use a worktree.",
           );
 
-        const desktop = desktopPlacement(call);
-
-        if (call.tool.desktopShortcut === true && !desktop) return fail("Invalid desktop task placement.");
-
-        if (args["required_agent_tool"] === "desktop") requireDesktopLink(this, node, !!desktop);
+        if (args["required_agent_tool"] === "desktop") requireDesktopLink(this, node);
 
         return action(async () =>
           this.send(node, "spawn", actor, call.id, {
-            ...(desktop && { desktop_scratch_id: splitId(desktop.project).id }),
             ...(args["required_agent_tool"] === "desktop" && {
               desktop_worker_id: splitId(text(args, "worker_id")).id,
             }),

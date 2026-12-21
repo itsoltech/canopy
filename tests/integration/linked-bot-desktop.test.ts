@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { AgentTool, PermissionMode, Provider, computerLink, ui } from "@canopy/contracts";
-import { qualifyId, splitId } from "@canopy/domain/computers";
-import { remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { AgentTool, PermissionMode, Provider, RunAgentToolSchema, computerLink, ui } from "@canopy/contracts";
+import { CONFIG_SYNC, REMOTE_THREADS, qualifyId, splitId } from "@canopy/domain/computers";
+import { parseJson } from "@canopy/domain/json";
+import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { Schema } from "effect";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
+import { runBotAutomation } from "../../apps/gateway/src/core/bot-automation-transport.ts";
+import { botThreadConnectionEnabled, moduleDisabledMessage } from "../../apps/gateway/src/store/module-access.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -12,6 +15,7 @@ import { enableDesktop } from "./support/desktop-automation.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { setModules } from "./support/module-settings.ts";
 
 const id = () => Bun.randomUUIDv7();
 const receiptSchema = Schema.Struct({ thread_id: Schema.String, turn_id: Schema.String });
@@ -19,11 +23,21 @@ const receipt = Schema.decodeUnknownSync(receiptSchema);
 const readReceipt = Schema.decodeSync(Schema.fromJsonString(receiptSchema));
 const denied = { isError: true, content: expect.stringContaining("Automation action refused") };
 
-async function link(gw: ScriptedTestGateway) {
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGLsAAAAASUVORK5CYII=",
+  "base64",
+);
+
+async function link(gw: ScriptedTestGateway, capabilities?: string[]) {
+  const handlers = uiHandlers(gw.core);
+
   const links = linkedComputers({
     store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey),
     host: "127.0.0.1",
-    serve: remoteServe(uiHandlers(gw.core), gw.core),
+    core: gw.core,
+    ...(capabilities && { capabilities }),
+    serve: remoteServe(handlers, gw.core),
+    shared: sharedHost(gw.core, handlers),
   });
 
   gw.core.computers = links;
@@ -40,6 +54,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
   let botId: string;
   let workspace: string;
   let project: string;
+  let sharedProject: string;
   let model: BotModel;
   const remote = (value: string) => qualifyId(value, node);
   const chat = () => a.core.bots.run((s) => s.conversation(a.userId, botId));
@@ -75,16 +90,36 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     });
     a.worker.holdTurns = true;
     b.worker.holdTurns = true;
-    await enableDesktop(b);
+    b.worker.link.send({
+      case: "agentToolsReport",
+      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, screenshot: true, version: "1.3.1" }] },
+    });
+    expect(
+      await eventually(
+        async () =>
+          (await b.api.getOverview({})).workers.find((w) => w.id === b.workerId)?.agentTools[0]?.tool?.screenshot,
+        Boolean,
+      ),
+    ).toBe(true);
+    await b.api.setAgentToolEnabled({ workerId: b.workerId, tool: AgentTool.DESKTOP, enabled: true });
     const home = await link(a);
     const other = await link(b);
     node = other.hello().nodeId;
-    const invitation = await a.api.createComputerPairing({});
-    await b.api.linkComputer({ address: home.addresses[0]!, code: invitation.code });
+    const invitation = await home.createPairing(true);
+    await other.pair(home.addresses[0]!, invitation.code, true);
     expect(await eventually(async () => home.canCall(node) && other.canCall(home.hello().nodeId), Boolean)).toBe(true);
     project = (await b.api.createProject({ name: "Desktop" })).project!.id;
     workspace = (await b.api.createWorkspace({ projectId: project, workerId: b.workerId, rootPath: "/repo" }))
       .workspace!.id;
+
+    // Sharing configuration gives the same project a local ID on the bot home.
+    const synced = await eventually(
+      async () => (await a.core.overview()).projects.find((p) => p.name === "Desktop"),
+      Boolean,
+    );
+
+    expect(synced).toBeDefined();
+    sharedProject = synced!.id;
     botId = (
       await a.api.createBot({
         clientRequestId: id(),
@@ -128,8 +163,8 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
   async function delegate(
     desktop: boolean | "remember" | "saved",
-    placement: "automatic" | { project_id: string; workspace_id: string } = {
-      project_id: remote(project),
+    placement: { project_id: string; workspace_id: string } = {
+      project_id: sharedProject,
       workspace_id: remote(workspace),
     },
   ) {
@@ -141,8 +176,6 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
       if (last.role !== "tool") {
         const task = { provider: "codex", provider_instance: "native", prompt };
-
-        if (placement === "automatic") return tool("use_desktop", { ...task, worker_id: remote(b.workerId) });
 
         return tool("start_thread", {
           ...placement,
@@ -164,7 +197,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
         Boolean,
       );
 
-      expect(card?.ruleOptions[0]).toMatchObject({ kind: "desktop", targetId: remote(b.workerId) });
+      expect(card?.ruleOptions[0], result).toMatchObject({ kind: "desktop", targetId: remote(b.workerId) });
       await a.api.answerBotApproval({
         approvalId: card!.id,
         approve: true,
@@ -175,120 +208,217 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     const response = await eventually(async () => result, Boolean);
     expect(response).toContain("turn_id");
 
-    const job = await running(
-      readReceipt(response),
-      placement === "automatic" || splitId(placement.workspace_id).node ? b : a,
-    );
+    const job = await running(readReceipt(response), splitId(placement.workspace_id).node ? b : a);
 
     return { ...job, botTurnId: turnId };
   }
 
-  test("use_desktop selects the linked worker’s scratch workspace without a project lookup by the bot", async () => {
-    const { threadId, turnId } = await delegate(true, "automatic");
-    expect((await b.api.getThread({ threadId })).thread).toMatchObject({
-      ...(await scratch(b)),
-      workerId: b.workerId,
-    });
-    expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
-    const [task] = await previews(true);
-    expect(task).toMatchObject({ threadId: remote(threadId), turnId: remote(turnId) });
-    await a.api.interruptThread({ threadId: task!.threadId, expectedTurnId: task!.turnId });
-    expect(
-      await eventually(
-        async () =>
-          b.worker.commands.some(
-            (c) => c.case === "interruptTurn" && c.value.threadId === threadId && c.value.turnId === turnId,
-          ),
-        Boolean,
-      ),
-    ).toBe(true);
-    b.worker.finish(threadId, turnId, "Done");
-  }, 20000);
+  const operations = (gw: ScriptedTestGateway) =>
+    gw.worker.commands.flatMap((c) => (c.case === "runAgentTool" ? [c.value] : []));
 
-  test("a private computer task outside project access returns only its exact linked Desktop result", async () => {
+  async function desktopRevision(home = b) {
+    const worker = (await home.api.getOverview({})).workers.find((w) => w.id === home.workerId)!;
+
+    return worker.agentTools.find((tool) => tool.tool?.tool === AgentTool.DESKTOP)!.desktopGrantRevision;
+  }
+
+  async function linkedFrame(turnId: string) {
+    const controller = new AbortController();
+    const nodeId = a.core.computers!.hello().nodeId;
+    const request = { botId: qualifyId(botId, nodeId), botTurnId: qualifyId(turnId, nodeId) };
+
+    try {
+      for await (const event of b.api.watchAgentPreview(request, { signal: controller.signal, timeoutMs: 5000 }))
+        return event;
+
+      throw new Error("Missing Desktop preview on the linked computer");
+    } finally {
+      controller.abort();
+    }
+  }
+
+  test("use_desktop runs on the approved linked worker with Threads off and no project access", async () => {
     const configuration = (await a.core.bots.get(botId)).configuration!;
 
     const scope = (allProjects: boolean) =>
       a.api.updateBot({ botId, configuration, projectScope: { allProjects, projectIds: [] } });
 
-    await scope(false);
+    const worker_id = remote(b.workerId);
+    const app = "Test Editor";
+    const window_id = id();
+    const target = "@s123:e2";
+    const prompt = "Select the search field in the editor";
+    const before = operations(b).length;
+    const threads = (await b.api.listThreads({})).threads.map((t) => t.id);
+    const results: string[] = [];
+    let listing = "";
+    const resume = Promise.withResolvers<void>();
+    b.worker.handlers.set("runAgentTool", (command, respond) => {
+      if (!("operation" in command)) throw new Error("Missing Desktop operation");
 
-    try {
-      const { threadId, turnId, botTurnId } = await delegate(true, "automatic");
-      const placement = await scratch(b);
-      expect((await b.api.getThread({ threadId })).thread).toMatchObject({ ...placement, workerId: b.workerId });
-      expect(await snapshot(threadId, turnId)).toMatchObject({ isError: false, content: "allowed" });
-      expect(await b.worker.callTool({ threadId, turnId, tool: "list_agents", args: {} })).toMatchObject({
-        isError: true,
-        content: expect.stringContaining("desktop task"),
-      });
-      const approval = (await chat()).approvals.find((c) => c.turnId === botTurnId)!;
-      const home = a.core.computers!.hello().nodeId;
+      if (command.operation === "screenshot")
+        return respond(true, { agentTool: { operation: "screenshot", mimeType: "image/png", data: png } });
+      const text = command.operation === "snapshot" ? `Search field ${target}` : "Field selected";
+      respond(true, { agentTool: { operation: command.operation, text } });
+    });
+    model = async (input) => {
+      if (lastInput(input) !== prompt) return reply("Received");
+      const last = input.messages.at(-1)!;
 
-      const args = {
-        event: turnId,
-        project_id: placement.projectId,
-        desktop_thread: threadId,
-        desktop_workspace: placement.workspaceId,
-        desktop_worker: b.workerId,
-        text: "This callback is not the task result",
-        status: "completed",
-      };
+      if (last.role !== "tool") return tool("list_workers");
 
-      for (const field of ["event", "project_id", "desktop_thread", "desktop_workspace", "desktop_worker"]) {
-        expect(
-          await b.core.linkedAgents.call(home, "report", actor(), approval.id, { ...args, [field]: id() }),
-        ).toEqual({ delivered: false });
+      if (!listing) {
+        listing = last.text;
+
+        return tool("use_desktop", { worker_id, operation: "snapshot", app, window_id });
       }
 
-      expect(await b.core.linkedAgents.call(home, "question", actor(), approval.id, args)).toEqual({
-        delivered: false,
-      });
-      const report = "The selected window shows 47 items.";
-      model = async (input) => reply(lastInput(input).includes(report) ? report : "Received");
-      b.worker.finish(threadId, turnId, report);
+      results.push(last.text);
+
+      if (results.length === 1 && last.text.includes(target)) {
+        await resume.promise;
+
+        return tool("use_desktop", { worker_id, operation: "click", target });
+      }
+
+      return reply("Finished");
+    };
+
+    await scope(false);
+    const connected = () => a.runtime.runPromise(botThreadConnectionEnabled(a.userId));
+
+    try {
+      await setModules(b, "bots");
+      expect(await eventually(connected, (enabled) => !enabled)).toBe(false);
+      // Only a separate Desktop session works here. Ordinary thread sessions remain disabled on B.
       expect(
-        await eventually(async () => {
-          await b.core.linkedAgents.tick();
+        await failure(
+          a.core.linkedAgents.ui(
+            "RunAgentTool",
+            create(ui.RunAgentToolRequestSchema, {
+              workerId: worker_id,
+              operation: { tool: AgentTool.DESKTOP, operation: "snapshot", app, session: remote(id()) },
+            }),
+            ui.RunAgentToolResponseSchema,
+            node,
+          ),
+        ),
+      ).toContain(moduleDisabledMessage("threads"));
+      const { turnId } = await a.api.sendBotMessage({ botId, text: prompt, clientRequestId: id() });
 
-          return (await chat()).messages.some((m) => m.senderId === botId && m.text === report);
-        }, Boolean),
-      ).toBe(true);
+      const card = await eventually(
+        async () => (await chat()).approvals.find((c) => c.turnId === turnId && c.status === "pending"),
+        Boolean,
+      );
 
-      const blocked: string[] = [];
+      expect(parseJson(listing)).toContainEqual(
+        expect.objectContaining({ id: worker_id, agent_tools: expect.objectContaining({ desktop: "ready" }) }),
+      );
+      expect(card, results.join(" ")).toMatchObject({
+        threadId: "",
+        ruleOptions: [{ kind: "desktop", targetId: worker_id, desktopGrantRevision: await desktopRevision() }],
+      });
+      expect(operations(b)).toHaveLength(before);
+      await a.api.answerBotApproval({ approvalId: card!.id, approve: true });
+      expect(await eventually(async () => results[0], Boolean)).toContain(target);
+      // A stale Stop from another computer must not interrupt this reply.
+      const home = a.core.computers!.hello().nodeId;
+      await b.api.interruptBot({ botId: qualifyId(botId, home), expectedTurnId: qualifyId(id(), home) });
+      expect(await previews(true)).toMatchObject([
+        {
+          threadId: "",
+          turnId,
+          desktopWorkerId: worker_id,
+          desktopApp: app,
+          desktopComputer: expect.stringMatching(/.+/),
+        },
+      ]);
+      expect(await linkedFrame(turnId)).toMatchObject({ state: "frame", width: 1, height: 1, mimeType: "image/png" });
+      resume.resolve();
+      expect(await eventually(async () => results[1], Boolean)).toContain("Field selected");
+      const session = `bot-${turnId}`;
+      expect(operations(b).slice(before)).toMatchObject([
+        { tool: AgentTool.DESKTOP, session, operation: "snapshot", app, windowId: window_id },
+        { tool: AgentTool.DESKTOP, session, operation: "screenshot", app, windowId: window_id },
+        { tool: AgentTool.DESKTOP, session, operation: "click", target, app: "", windowId: "" },
+      ]);
+      expect(operations(a)).toHaveLength(0);
+      expect((await eventually(chat, (c) => !c.working)).working).toBe(false);
+      expect(await previews()).toEqual([]);
+    } finally {
+      resume.resolve();
+      b.worker.handlers.delete("runAgentTool");
+      await setModules(b, "threads", "bots");
+      expect(await eventually(connected, Boolean)).toBe(true);
+      await scope(true);
+    }
+
+    expect((await b.api.listThreads({})).threads.map((t) => t.id)).toEqual(threads);
+    expect((await a.api.listBotDelegatedThreads({ botId })).threads).toEqual([]);
+  }, 20000);
+
+  test("the linked transport checks both worker access and configuration sharing for every action", async () => {
+    const before = operations(b).length;
+
+    const operation = create(RunAgentToolSchema, {
+      tool: AgentTool.DESKTOP,
+      operation: "snapshot",
+      app: "Test Editor",
+      session: `bot-${id()}`,
+    });
+
+    const run = (revision: string) => runBotAutomation(a.core, remote(b.workerId), operation, undefined, revision);
+    const approved = await desktopRevision();
+    const grant = { workerId: b.workerId, tool: AgentTool.DESKTOP };
+    let deliver: (() => void) | undefined;
+    b.worker.handlers.set("runAgentTool", (_command, respond) => {
+      deliver = () => respond(true, { agentTool: { operation: "snapshot", text: "Stale window contents" } });
+    });
+    const pending = failure(run(approved));
+
+    try {
+      expect(await eventually(async () => !!deliver, Boolean)).toBe(true);
+      await b.api.setAgentToolEnabled({ ...grant, enabled: false });
+      expect(await failure(run(approved))).toContain("enable this automation tool");
+    } finally {
+      await b.api.setAgentToolEnabled({ ...grant, enabled: true });
+      deliver?.();
+      b.worker.handlers.delete("runAgentTool");
+    }
+
+    // Neither the in-flight response nor another request may cross the grant change.
+    expect(await pending).toContain("Desktop access changed");
+    expect(await failure(run(approved))).toContain("Desktop access changed");
+    const current = await desktopRevision();
+    expect(current).not.toBe(approved);
+    const share = (enabled: boolean) => a.api.manageComputer({ action: "share_config", nodeId: node, enabled });
+    await share(false);
+
+    try {
+      expect(await failure(run(current))).toContain("Share configuration");
+      let listing = "";
       model = async (input) => {
         const last = input.messages.at(-1)!;
 
-        if (last.role !== "tool") return tool("read_thread", { thread_id: remote(threadId) });
-        blocked.push(last.text);
+        if (last.role !== "tool") return tool("list_workers");
+        listing = last.text;
 
-        if (blocked.length === 1)
-          return tool("start_thread", {
-            project_id: "scratch",
-            workspace_id: remote(placement.workspaceId),
-            required_agent_tool: "desktop",
-            worker_id: remote(b.workerId),
-            provider: "codex",
-            provider_instance: "native",
-            prompt: "Inspect the same window",
-          });
-
-        return reply("Finished");
+        return reply("Checked access");
       };
 
-      await a.api.sendBotMessage({ botId, text: "Read that thread", clientRequestId: id() });
-      expect(
-        await eventually(
-          async () => blocked.length,
-          (count) => count === 2,
-        ),
-      ).toBe(2);
-
-      for (const error of blocked) expect(error).toContain("outside the bot’s access");
+      await a.api.sendBotMessage({ botId, text: "Check computer availability", clientRequestId: id() });
+      expect(parseJson(await eventually(async () => listing, Boolean))).toContainEqual(
+        expect.objectContaining({
+          id: remote(b.workerId),
+          agent_tools: expect.objectContaining({ desktop: "share_configuration_required" }),
+        }),
+      );
+      expect(operations(b)).toHaveLength(before + 1);
+      expect(operations(a)).toHaveLength(0);
     } finally {
-      await scope(true);
+      await share(true);
     }
-  }, 20000);
+  }, 15000);
 
   test("revoking and restoring the worker grant does not restore an admitted Desktop turn", async () => {
     const placement = await scratch(b);
@@ -323,6 +453,16 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     b.worker.finish(second.threadId, second.turnId);
     const third = await delegate(true);
     expect((await chat()).approvals.find((c) => c.turnId === third.botTurnId)?.allowedByRule).toBeUndefined();
+    await a.api.interruptThread({ threadId: remote(third.threadId), expectedTurnId: remote(third.turnId) });
+    expect(
+      await eventually(
+        async () =>
+          b.worker.commands.some(
+            (c) => c.case === "interruptTurn" && c.value.threadId === third.threadId && c.value.turnId === third.turnId,
+          ),
+        Boolean,
+      ),
+    ).toBe(true);
     b.worker.finish(third.threadId, third.turnId);
   }, 20000);
 
@@ -580,4 +720,44 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       }
     }, 20000);
   }
+
+  test("a linked computer that cannot enforce Desktop revisions accepts only ordinary independent operations", async () => {
+    const legacy = await startScriptedSqliteTestGateway({
+      role: "desktop",
+      worker: { hello: { host: { os: "darwin" }, capabilities: ["agent_tools_v1"] } },
+    });
+
+    try {
+      await enableDesktop(legacy);
+      legacy.worker.handlers.set("runAgentTool", (_command, respond) => {
+        respond(true, { agentTool: { operation: "snapshot", text: "Ordinary result" } });
+      });
+      const peer = await link(legacy, [REMOTE_THREADS, CONFIG_SYNC]);
+      const home = a.core.computers!;
+      const invitation = await home.createPairing(true);
+      await peer.pair(home.addresses[0]!, invitation.code, true);
+      const target = peer.hello().nodeId;
+      expect(await eventually(async () => home.canCall(target) && peer.canCall(home.hello().nodeId), Boolean)).toBe(
+        true,
+      );
+      const workerId = qualifyId(legacy.workerId, target);
+
+      const operation = create(RunAgentToolSchema, {
+        tool: AgentTool.DESKTOP,
+        operation: "snapshot",
+        app: "Test Editor",
+      });
+
+      expect((await a.api.runAgentTool({ workerId, operation })).result?.text).toBe("Ordinary result");
+      const revision = await desktopRevision(legacy);
+      operation.session = `bot-${id()}`;
+      expect(await failure(runBotAutomation(a.core, workerId, operation, undefined, revision))).toContain(
+        "Update both computers to use Agent Desktop in bot chat",
+      );
+      expect(operations(legacy)).toHaveLength(1);
+    } finally {
+      await legacy.core.computers?.close();
+      await legacy.close();
+    }
+  }, 20000);
 });

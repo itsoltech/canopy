@@ -114,7 +114,7 @@ export function botsHandlers(
 
     interruptBot: (r) =>
       guard(async () => {
-        await core.bots.interrupt(r.botId);
+        await core.bots.interrupt(r.botId, r.expectedTurnId);
 
         return create(bots.InterruptBotResponseSchema);
       }),

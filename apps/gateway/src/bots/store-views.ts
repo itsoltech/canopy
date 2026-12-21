@@ -1,4 +1,5 @@
-import { desktopAccessNotice, desktopComputer } from "./desktop-approval.ts";
+import { automationNotice } from "./automation-approval.ts";
+import { desktopAccessNotice, desktopComputer, directDesktopNotice } from "./desktop-approval.ts";
 import { browserHandoffKey } from "./browser-handoff-receipt.ts";
 import { isUuid } from "../store/uuid.ts";
 import { isSqlite, jsonObjectFunction, uuidSet, messageRows } from "./storage.ts";
@@ -277,11 +278,19 @@ function visibleFields(row: ApprovalRow, desktop: bots.BotApprovalRule | undefin
 
   if (!row.arguments || question) return [];
 
+  if (desktop && (desktop.kind === "browser" || desktop.kind === "device"))
+    return [
+      { label: "Computer", value: desktop.automationComputer },
+      ...(desktop.kind === "device" ? [{ label: "Device", value: desktop.automationDevice }] : []),
+      { label: "Task", value: row.prompt.split("\n").slice(2).join("\n") },
+      { label: "Access", value: automationNotice(desktop.kind) },
+    ];
+
   const fields = desktop
     ? [
         { label: "Computer", value: desktopComputer(desktop) },
-        { label: "Task", value: String(row.arguments["prompt"] ?? "") },
-        { label: "Access", value: desktopAccessNotice },
+        { label: "Task", value: String(row.arguments["prompt"] ?? row.prompt.split("\n").slice(2).join("\n")) },
+        { label: "Access", value: row.arguments["operation"] ? directDesktopNotice : desktopAccessNotice },
       ]
     : [
         ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),
@@ -301,7 +310,7 @@ export function approvalView(row: ApprovalRow, questionArgs = row.arguments) {
   const questions = row.kind === "question" ? storedBotQuestions(questionArgs) : [];
   const deadline = approvalDeadline(row);
   const ruleOptions = decodedRules(row.rule_options);
-  const desktop = ruleOptions.find((option) => option.kind === "desktop");
+  const desktop = ruleOptions.find((option) => ["desktop", "browser", "device"].includes(option.kind));
 
   return create(bots.BotApprovalSchema, {
     id: row.id,

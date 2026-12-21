@@ -200,7 +200,7 @@ export function botTurns(sql: SqlClient.SqlClient, core: BotCore) {
         .pipe(callRows(sql))
         .pipe(Effect.map((r) => r[0]!)),
     ...platformActions(sql, core),
-    interrupt: (user: string, id: string) => interruptBot(sql, core, user, id),
+    interrupt: (user: string, id: string, expected?: string) => interruptBot(sql, core, user, id, expected),
     retry: (user: string, id: string) =>
       sql.withTransaction(
         Effect.gen(function* () {

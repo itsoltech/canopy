@@ -6,6 +6,7 @@ import type { SqlClient } from "effect/sql";
 import { provenBotRun } from "../messengers/private-bot-run.ts";
 import { delegationStopped } from "../store/delegation-stop.ts";
 import { botThreadConnection } from "../store/module-access.ts";
+import { directPreview } from "./direct-preview.ts";
 import { privateThreadInputs } from "./private-thread-report.ts";
 import { projectInBotScope, storedBotProjectIds } from "./project-scope.ts";
 import { approvedComputer, approvedDesktopOption } from "./store-delegation.ts";
@@ -131,11 +132,26 @@ function remoteCandidates(sql: SqlClient.SqlClient, bot: BotRow, turns: bots.Lin
 export function previewTurns(sql: SqlClient.SqlClient, bot: BotRow, remote: bots.LinkedBotPreviewTurn[]) {
   return Effect.gen(function* () {
     if (bot.archived_at || bot.moved_to || bot.deleted_at) return [];
+    const previews = new Map<string, bots.BotPreviewTurn>();
+    const direct = yield* directPreview(sql, bot.owner_user_id, bot.id);
+
+    if (direct)
+      previews.set(
+        "",
+        create(bots.BotPreviewTurnSchema, {
+          turnId: direct.turnId,
+          directTool: direct.kind,
+          desktopComputer: direct.computer,
+          desktopWorkerId: direct.worker,
+          desktopApp: direct.label,
+        }),
+      );
+
     const scope = storedBotProjectIds(bot.configuration);
 
     const candidates = [...(yield* localCandidates(sql, bot)), ...(yield* remoteCandidates(sql, bot, remote))];
 
-    if (!candidates.length) return [];
+    if (!candidates.length) return [...previews.values()];
 
     const calls = uuidSet(
       sql,
@@ -155,14 +171,12 @@ export function previewTurns(sql: SqlClient.SqlClient, bot: BotRow, remote: bots
 
     const allowed = new Map(sources.map((r) => [r.id, r]));
 
-    const previews = new Map<string, bots.BotPreviewTurn>();
-
     for (const { call_id, thread_id, turn_id, project_id } of candidates) {
       const source = allowed.get(call_id);
 
       if (!source || previews.has(thread_id)) continue;
 
-      // use_desktop approves this one call. It does not open the scratch project to the bot.
+      // Older Desktop shortcuts approved one scratch thread without extending the bot's project scope.
       if (!projectInBotScope(scope, project_id) && !(source.shortcut && source.desktop)) continue;
       previews.set(
         thread_id,

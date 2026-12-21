@@ -1,4 +1,4 @@
-import { checkpointArguments } from "./connector-request.ts";
+import { releaseBotAutomation } from "./automation-cleanup.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import type { BotRuntimeOptions } from "./runtime-options.ts";
 import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
@@ -21,7 +21,7 @@ import { splitId } from "@canopy/domain/computers";
 import { runHandoff } from "./runtime-handoff.ts";
 import { botView, BotStore } from "./store.ts";
 import type { BotModel, BotSteerDelivery, BotTurn, ModelInput } from "./types.ts";
-import { runToolCall, turnInstructions, WAITING } from "./turn-steps.ts";
+import { checkpointCall, runToolCall, turnInstructions, WAITING } from "./turn-steps.ts";
 import { HarnessTools } from "./harness-tools.ts";
 import { botToolGuidance, externalInstructions } from "./external-instructions.ts";
 import { watchConversation } from "./watch-conversation.ts";
@@ -265,12 +265,7 @@ export class BotsRuntime {
         if (reply.calls.length > 32 || reply.text.length > 100_000)
           throw new Error("Model response exceeds bot limits");
 
-        // Canonical ids survive a restart and do not depend on a provider reusing call ids.
-        const calls = reply.calls.map((c) => ({
-          id: `call_${Bun.randomUUIDv7().replaceAll("-", "")}`,
-          name: c.name,
-          arguments: checkpointArguments(c),
-        }));
+        const calls = reply.calls.map(checkpointCall);
 
         messages.push({ role: "assistant", text: reply.text, calls });
         await this.run((s) => s.checkpoint(turn, messages));
@@ -287,6 +282,9 @@ export class BotsRuntime {
       clearInterval(heartbeat);
 
       if (deadline) clearTimeout(deadline);
+      await releaseBotAutomation(this.#options, turn.id).catch(() =>
+        this.#options.log?.("bots: session cleanup deferred to worker"),
+      );
     }
   }
 
@@ -382,8 +380,8 @@ export class BotsRuntime {
 
     for (const a of active) if (interrupted.has(a.turn.id)) a.abort.abort();
   }
-  async interrupt(id: string) {
-    const stopped = await this.run((s) => s.interrupt(this.#options.userId, id));
+  async interrupt(id: string, expected?: string) {
+    const stopped = await this.run((s) => s.interrupt(this.#options.userId, id, expected));
 
     for (const task of this.#active.values()) if (task.turn.id === stopped?.turnId) task.abort.abort();
 

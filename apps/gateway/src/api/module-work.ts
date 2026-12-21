@@ -53,7 +53,6 @@ const threadWork = new Set<string>([
   "retryWorkspaceCopyJob",
   "switchWorkspaceBranch",
   "cleanUpFailedWorktree",
-  "watchAgentPreview",
   "sendAgentPreviewInput",
   "runAgentTool",
   "pullThreadOrigin",
@@ -123,6 +122,9 @@ const botWork = new Set<string>([
 ] satisfies (keyof UiHandlers)[]);
 
 function workModule(method: string, request?: Message): ModuleId | undefined {
+  if (method === "watchAgentPreview")
+    return isMessage(request, ui.WatchAgentPreviewRequestSchema) && request.botId ? "bots" : "threads";
+
   if (method === "watchCodexVoice")
     return isMessage(request, ui.WatchCodexVoiceRequestSchema) && request.botId ? "bots" : "threads";
 

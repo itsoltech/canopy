@@ -170,6 +170,12 @@ message BotApprovalRule {
   string label = 6; // gateway-resolved, plain language
   google.protobuf.Timestamp created_at = 7;
   string source = 8; // approval_card
+  // Only for the direct Desktop decision on this turn, not the standing rule.
+  string desktop_grant_revision = 9;
+  // Gateway-resolved scope on the Browser or Device approval card.
+  string automation_computer = 10;
+  string automation_device = 11;
+  string automation_revision = 12;
 }
 message ListBotApprovalRulesRequest { string bot_id = 1; }
 message ListBotApprovalRulesResponse { repeated BotApprovalRule rules = 1; }
@@ -234,6 +240,11 @@ message BotPreviewTurn {
   string thread_id = 1;
   string turn_id = 2;
   string desktop_computer = 3; // Approved computer name for Desktop tasks.
+  // Direct Desktop has no thread. turn_id identifies the private bot turn.
+  string desktop_worker_id = 4;
+  string desktop_app = 5;
+  // "browser" or "device" uses the computer and display label above without a thread.
+  string direct_tool = 6;
 }
 message BotRoutine {
   string id = 1;
@@ -423,7 +434,10 @@ message AnswerBotApprovalRequest {
   bool bot_approvals_only = 1002;
 }
 message AnswerBotApprovalResponse { BotApproval approval = 1; }
-message InterruptBotRequest { string bot_id = 1; }
+message InterruptBotRequest {
+  string bot_id = 1;
+  string expected_turn_id = 2;
+}
 message InterruptBotResponse {}
 // Ponawia ostatnią turę, jeśli zakończyła się błędem: ta sama wiadomość użytkownika, bez nowego wpisu w czacie.
 message RetryBotRequest { string bot_id = 1; }

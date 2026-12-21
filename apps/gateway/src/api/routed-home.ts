@@ -28,7 +28,7 @@ import { watchRemoteThread } from "../computers/thread-watch.ts";
 import { boundRoutedThread } from "./routed-thread-batch.ts";
 import { remoteAttachment, carryAttachments } from "./routed-attachments.ts";
 import { forgetGitHub, offlineGitHub, rememberGitHub } from "./routed-github-cache.ts";
-import { AGENT_PREVIEW_CLIENT_ACK, TARGETED_INTERRUPT } from "../computers/capabilities.ts";
+import { AGENT_PREVIEW_CLIENT_ACK, TARGETED_BOT_INTERRUPT, TARGETED_INTERRUPT } from "../computers/capabilities.ts";
 import {
   isModuleListResponse,
   markModuleListFilter,
@@ -324,9 +324,12 @@ async function* send(
 
   // An older home would ignore the turn ID and stop whatever is currently running.
   if (
-    method.name === "InterruptThread" &&
-    linkedMessage(ui.InterruptThreadRequestSchema, request).expectedTurnId &&
-    !computers.capabilities(nodeId).includes(TARGETED_INTERRUPT)
+    (method.name === "InterruptBot" &&
+      linkedMessage(bots.InterruptBotRequestSchema, request).expectedTurnId &&
+      !computers.capabilities(nodeId).includes(TARGETED_BOT_INTERRUPT)) ||
+    (method.name === "InterruptThread" &&
+      linkedMessage(ui.InterruptThreadRequestSchema, request).expectedTurnId &&
+      !computers.capabilities(nodeId).includes(TARGETED_INTERRUPT))
   )
     throw new ConnectError("Update Canopy on the linked computer to stop a specific task.", Code.Unimplemented);
 

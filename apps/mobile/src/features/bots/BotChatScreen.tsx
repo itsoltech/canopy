@@ -58,7 +58,8 @@ function useBotChat(id: string) {
     setStopping(true);
 
     try {
-      await client.api.interruptBot({ botId: id });
+      const direct = conversation?.previewTurns.find((turn) => !turn.threadId && turn.desktopWorkerId);
+      await client.api.interruptBot({ botId: id, expectedTurnId: direct?.turnId });
     } finally {
       setStopping(false);
     }
@@ -177,7 +178,8 @@ function useBotConversation(id: string, rule: string) {
   const status = useBotChatStatus(
     live ? conversation : undefined,
     waiting,
-    threadsEnabled && chat.online && conversation?.bot?.id === id && overviewStream.connection === "live",
+    chat.online && conversation?.bot?.id === id && overviewStream.connection === "live",
+    threadsEnabled,
   );
 
   const mascotState = conversationMascotState(rows.last, id, busy, waiting, status.activityState);

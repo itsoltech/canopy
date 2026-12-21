@@ -23,7 +23,7 @@ import { coreRedeliver } from "./redeliver.ts";
 import { authorizeBotThreadCall, triggerListableSchedules, triggerThreadReads } from "./bot-thread-audience.ts";
 import { authorizeBotProjectCall, currentBotProjectIds } from "./bot-project-access.ts";
 import { conversationFiles } from "./bot-files.ts";
-import { desktopWorkspace } from "../bots/start-thread-placement.ts";
+import { runBotAutomation } from "./bot-automation-transport.ts";
 import { botPoolOrigin } from "../bots/task-pools.ts";
 import { coreState, type GatewayCoreOptions } from "./core-context.ts";
 import { cancelDelegation } from "./cancel-delegation.ts";
@@ -50,7 +50,7 @@ export function createCoreBots(core: GatewayCore, options: GatewayCoreOptions): 
     ...(options.log && { log: options.log }),
     platform: (turn, call) => botPlatform(host, turn, call),
     replayPlatform: (turn, call) => replayBotPlatform(host, turn, call),
-    desktopWorkspace: (turn, key, worker) => desktopWorkspace(host, turn, key, worker),
+    runAutomation: (worker, operation, signal, revision) => runBotAutomation(core, worker, operation, signal, revision),
     describeTool: (tool, args) => describeBotTool(host, tool, args),
     prepareTool: (turn, call) => prepareBotTool(host, turn, call),
     roomsTick: () => tickBotRooms(core),

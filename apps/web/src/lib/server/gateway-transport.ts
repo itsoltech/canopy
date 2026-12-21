@@ -87,7 +87,7 @@ export function isolatedGatewayTransport(factory: (interceptors: Interceptor[]) 
     const message = create(args[0].input, first.value);
 
     const pool = isMessage(message, ui.WatchAgentPreviewRequestSchema)
-      ? previews(Boolean(splitId(message.threadId).node))
+      ? previews(Boolean(splitId(message.botId || message.threadId).node))
       : subscriptions(targetsLinkedComputer(args[0].input, message));
 
     async function* messages() {

@@ -150,10 +150,7 @@ export class PreviewSession {
       >
     > = {},
   ): () => void {
-    this.#stop?.();
-    this.#reset("connecting");
-
-    let request = create(ui.WatchAgentPreviewRequestSchema, {
+    const request = create(ui.WatchAgentPreviewRequestSchema, {
       threadId,
       scope,
       clientAck: true,
@@ -161,12 +158,25 @@ export class PreviewSession {
       ...options,
     });
 
+    return this.#connect(request, scope.tool);
+  }
+
+  connectBot(botId: string, botTurnId: string, tool: AgentTool): () => void {
+    const request = create(ui.WatchAgentPreviewRequestSchema, { botId, botTurnId, maxFps: 1 });
+
+    return this.#connect(request, tool);
+  }
+
+  #connect(initial: ui.WatchAgentPreviewRequest, tool: AgentTool): () => void {
+    this.#stop?.();
+    this.#reset("connecting");
+    let request = initial;
     let retries = 0;
     let timer: ReturnType<typeof setTimeout>;
     let cancel: () => void;
 
     const start = () => {
-      cancel = this.#watch(request, scope.tool, (cause, liveSince) => {
+      cancel = this.#watch(request, tool, (cause, liveSince) => {
         // A catalog can become a lease while open. A replacement watch must still address that exact device.
         const needsLease = request.remoteDevice && !request.deviceLeaseId && Boolean(this.previewId);
         const bound = needsLease && this.targets.find((entry) => entry.id === this.targetId && entry.deviceLeaseId);
@@ -265,7 +275,7 @@ export class PreviewSession {
       () => fail(new Error("Input could not keep up. Retry the preview to continue.")),
     );
 
-    this.#queue = queue;
+    this.#queue = request.botId ? undefined : queue;
     this.#fail = () => fail(new Error("Could not display the preview image. Retry to reconnect."));
 
     const acknowledge = async (previewId: string, frameId: bigint) => {
@@ -298,7 +308,8 @@ export class PreviewSession {
     const send = (id: string, frame: bigint) => void acknowledge(id, frame);
     const enlarged = this.enlarged;
 
-    if (enlarged && !request.maxFps) {
+    if (!request.clientAck) this.#acknowledge = undefined;
+    else if (enlarged && !request.maxFps) {
       const paced = paceBotPreviewAcks(signal, 15, send);
       this.#acknowledge = (id, frame) => paced(id, frame, enlarged());
     } else this.#acknowledge = send;
