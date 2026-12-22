@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-22, kod źródłowy). W webie i Desktopie czat bota używa tych
+samych tabel Markdown i [ikon witryn](ui-api.md#ikony-witryn-w-wiadomościach)
+co wątki. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Właściciel może poprosić bota w prywatnym czacie
 o [otwarcie strony lub obsługę telefonu](#przeglądarka-i-urządzenia-w-czacie).
 Bot wykonuje zadanie w swojej odpowiedzi, także przy wyłączonych wątkach.
@@ -3523,6 +3527,10 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
   aby ponowne parsowanie markdown nie powodowało zwężania. Limit nadal reaguje na zmianę
   szerokości okna. Po zakończeniu odpowiedź dopasowuje się do treści; miejsce na akcje jest zarezerwowane.
   Akapity i listy markdown mają limit 78ch, tabele i kod korzystają z całej szerokości dymka.
+  W webie i Desktopie szerokie tabele przewijają się poziomo wewnątrz dymka.
+  Linki w odpowiedzi i odnośniki typu `web` pod nią domyślnie pokazują ikonę witryny.
+  Ustawienie **Website icons in messages** w **Appearance** dotyczy też wątków
+  na tym urządzeniu.
   Twoje wiadomości pozostają po prawej, do 36rem. Dymek pokazuje nazwę bota z awatarem
   tylko w zakresie zapisanej wzmianki, a bota rozpoznaje po jej ID. Nazwa wpisana
   w zwykłym tekście, także w odpowiedzi bota, zachowuje formatowanie autora. `CitationChip` pokazuje

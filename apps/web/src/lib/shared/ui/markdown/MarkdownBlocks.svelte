@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MarkdownTable from "./MarkdownTable.svelte";
   import ChoiceControl from "../ChoiceControl.svelte";
   import MathView from "./Math.svelte";
   import { isMathToken, normalizeHtmlTokens, isHtmlToken } from "@canopy/domain/markdown";
@@ -115,38 +116,34 @@
     </blockquote>
   {:else if token.type === "table"}
     {@const table = token as Tokens.Table}
-    <div class="overflow-x-auto">
-      <table class="w-full text-left text-sm/6 wrap-normal">
-        <thead>
-          <tr class="border-b border-zinc-950/10 dark:border-white/10">
-            {#each table.header as cell, cellIndex (cellIndex)}
-              <th
+    <MarkdownTable>
+      <thead>
+        <tr>
+          {#each table.header as cell, cellIndex (cellIndex)}
+            <th
+              scope="col"
+              class={[align(table.align[cellIndex] ?? null), breaks ? "whitespace-pre-wrap" : "whitespace-nowrap"]}
+              ><MarkdownInline tokens={inline(cell)} /></th
+            >
+          {/each}
+        </tr>
+      </thead>
+      <tbody>
+        {#each table.rows as row, rowIndex (rowIndex)}
+          <tr>
+            {#each row as cell, cellIndex (cellIndex)}
+              <td
                 class={[
-                  "px-2 py-1.5 font-semibold text-zinc-950 first:pl-0 dark:text-white",
                   align(table.align[cellIndex] ?? null),
-                  breaks ? "whitespace-pre-wrap" : "whitespace-nowrap",
-                ]}><MarkdownInline tokens={inline(cell)} /></th
+                  breaks && "whitespace-pre-wrap",
+                  cell.text.length <= 16 && !/\s/.test(cell.text) && "text-nowrap",
+                ]}><MarkdownInline tokens={inline(cell)} /></td
               >
             {/each}
           </tr>
-        </thead>
-        <tbody class="divide-y divide-zinc-950/5 dark:divide-white/5">
-          {#each table.rows as row, rowIndex (rowIndex)}
-            <tr>
-              {#each row as cell, cellIndex (cellIndex)}
-                <td
-                  class={[
-                    "px-2 py-1.5 align-top first:pl-0",
-                    align(table.align[cellIndex] ?? null),
-                    breaks && "whitespace-pre-wrap",
-                  ]}><MarkdownInline tokens={inline(cell)} /></td
-                >
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+        {/each}
+      </tbody>
+    </MarkdownTable>
   {:else if token.type === "hr"}
     <hr class="border-zinc-950/10 dark:border-white/10" />
   {:else if token.type === "text"}

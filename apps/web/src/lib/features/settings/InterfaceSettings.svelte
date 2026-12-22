@@ -49,6 +49,15 @@
   />
 {/if}
 <DeviceChoiceRow
+  preference="linkIcons"
+  title="Website icons in messages"
+  description="Canopy sends the main domain of each website to Google for its icon."
+  options={[
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+  ]}
+/>
+<DeviceChoiceRow
   preference="renderMath"
   title="Render math"
   description="Show LaTeX formulas in messages and previews."
