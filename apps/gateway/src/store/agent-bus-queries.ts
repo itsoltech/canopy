@@ -42,6 +42,7 @@ export type ThreadNodeRow = Pick<
   | "remote_parent_kind"
   | "remote_parent_detached"
   | "started_by_bot"
+  | "started_by_thread_id"
   | "parent_thread_id"
   | "owner_user_id"
   | "provider"
@@ -56,6 +57,7 @@ export const node = (row: ThreadNodeRow): ThreadNode => ({
   id: row.id,
   hasDelegatingBot: hasDelegatingBot(row),
   rootId: row.root_thread_id,
+  ...(row.started_by_thread_id && { startedByThreadId: row.started_by_thread_id }),
   depth: row.remote_parent_ref ? 1 : row.depth,
   ancestorIds: row.parent_thread_id
     ? [row.parent_thread_id, ...(row.root_thread_id !== row.parent_thread_id ? [row.root_thread_id] : [])]

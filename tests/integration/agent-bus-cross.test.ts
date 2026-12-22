@@ -452,7 +452,7 @@ describe.skipIf(!dockerAvailable)("agent bus across providers and trees (gateway
     await settled(sender.id);
   }, 30_000);
 
-  test("hops carry across trees; control and waiting stay with descendants; reads reach any thread of the owner", async () => {
+  test("messages carry hops across trees without granting control or waiting rights", async () => {
     const a = await mainThread("Tree A", Provider.CODEX);
     const b = await mainThread("Tree B", Provider.CODEX, { projectId: laptopProject, workspaceId: laptopWorkspace });
     // Simulate a long conversation that has already exceeded the old eight-step limit.

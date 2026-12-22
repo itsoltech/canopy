@@ -209,7 +209,7 @@ async function executeCall(
       s.facts({
         source,
         targetIds: targetsOf(call),
-        matchAudience: ["send_message", "schedule_wakeup", "schedule_recurring"].includes(call.tool),
+        tool: call.tool,
         ...(spawn?.ok && { spawnTarget: spawn.target }),
         ...(call.tool === "answer_interaction" && { interactionId: call.args.request_id }),
         ...(call.tool === "cancel_schedule" && { scheduleId: call.args.schedule_id }),

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
-import { GatewayStore } from "@canopy/gateway/store";
+import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import {
   eventually,
   SCRIPTED_MODELS,
@@ -60,6 +61,151 @@ async function waitForTurn(threadId: string, turnId: string, status: "running" |
 
   expect(turns.find((turn) => turn.id === turnId)?.status).toBe(status);
 }
+
+test("the starter can wait across workers for a message and then the independent thread's result", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  const { api, worker, runtime } = gateway;
+
+  try {
+    const added = await gateway.addWorker("Build host", ["/build"]);
+    const builder = await gateway.connect(added.workerId, added.credential);
+    worker.holdTurns = true;
+    builder.holdTurns = true;
+    const projectId = (await api.createProject({ name: "Planning" })).project!.id;
+
+    const workspaceId = (await api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo" }))
+      .workspace!.id;
+
+    const buildProject = (await api.createProject({ name: "Release" })).project!.id;
+
+    const build = (await api.createWorkspace({ projectId: buildProject, workerId: added.workerId, rootPath: "/build" }))
+      .workspace!;
+
+    const caller = (
+      await api.createThread({ projectId, workspaceId, provider: Provider.CODEX, initialMessage: "Check the build" })
+    ).thread!;
+
+    const turns = (id: string) => runtime.runPromise(GatewayStore.use((store) => store.turnsOf(id)));
+
+    const [active] = await eventually(
+      () => turns(caller.id),
+      (rows) => rows[0]?.status === "running",
+    );
+
+    expect(active?.status).toBe("running");
+    const source = { threadId: caller.id, turnId: active!.id };
+
+    const started = result<{ thread_id: string; turn_id: string }>(
+      await worker.callTool({
+        ...source,
+        tool: "start_thread",
+        args: { workspace: build.id, title: "Build check", prompt: "Check the build" },
+      }),
+    );
+
+    const id = started.thread_id;
+
+    const [running] = await eventually(
+      () => turns(id),
+      (rows) => rows[0]?.status === "running",
+    );
+
+    expect(running).toMatchObject({ id: started.turn_id, status: "running" });
+
+    const waitFor = async (respond: () => void | Promise<void>) => {
+      const callId = Bun.randomUUIDv7();
+
+      const waiting = worker.callTool({
+        ...source,
+        callId,
+        tool: "wait_threads",
+        args: { thread_ids: [id], timeout_seconds: 10 },
+      });
+
+      try {
+        const call = await eventually(
+          () => runtime.runPromise(AgentBusStore.use((store) => store.storedCall(callId))),
+          (row) => row !== undefined,
+        );
+
+        expect(call?.status).toBe("requested");
+        await respond();
+      } catch (error) {
+        await waiting;
+        throw error;
+      }
+
+      return result(await waiting);
+    };
+
+    const update = await waitFor(async () => {
+      result(
+        await builder.callTool({
+          threadId: id,
+          turnId: started.turn_id,
+          tool: "send_message",
+          args: { thread_id: caller.id, prompt: "Use the release branch", notify: false, delivery: "steer" },
+        }),
+      );
+    });
+
+    expect(update).toMatchObject({
+      done: false,
+      messages: [{ thread_id: id, text: "Use the release branch" }],
+    });
+
+    const completed = await waitFor(() => {
+      builder.finish(id, started.turn_id, "Build verified");
+    });
+
+    expect(completed).toMatchObject({
+      done: true,
+      messages: [],
+      threads: [
+        {
+          thread_id: id,
+          settled: true,
+          last_turn: { turn_id: started.turn_id, status: "completed" },
+          last_message: "Build verified",
+        },
+      ],
+    });
+
+    const followUp = result<{ turn_id: string }>(
+      await worker.callTool({
+        ...source,
+        tool: "send_message",
+        args: { thread_id: id, prompt: "Check the artifact", notify: false },
+      }),
+    );
+
+    const next = await waitFor(async () => {
+      const rows = await eventually(
+        () => turns(id),
+        (rows) => rows[1]?.status === "running",
+      );
+
+      expect(rows[1]).toMatchObject({ id: followUp.turn_id, status: "running" });
+      builder.finish(id, followUp.turn_id, "Artifact verified");
+    });
+
+    expect(next).toMatchObject({
+      done: true,
+      threads: [{ last_turn: { turn_id: followUp.turn_id }, last_message: "Artifact verified" }],
+    });
+    expect(worker.steered.size).toBe(0);
+    worker.finish(caller.id, active!.id);
+
+    const finished = await eventually(
+      () => turns(caller.id),
+      (rows) => rows[0]?.status === "completed",
+    );
+
+    expect(finished.map((row) => row.status)).toEqual(["completed", "cancelled"]);
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
 
 describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + scripted workers)", () => {
   beforeAll(async () => {

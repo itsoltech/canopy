@@ -2,6 +2,7 @@ import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { advisorReportOnlyWhere } from "./advisor-tool-policy.ts";
+import { LOCAL_START_SOURCE } from "./thread-starts.ts";
 
 export interface BusMessage {
   call_id: string;
@@ -30,14 +31,21 @@ const unentered = `c.arguments->'files' IS NULL AND NOT EXISTS (SELECT 1 FROM tu
     (u.status <> 'queued' OR EXISTS (SELECT 1 FROM worker_commands w WHERE w.turn_id = u.id
       AND w.kind = 'startTurn' AND w.status IN ('pending', 'delivered', 'completed'))))`;
 
-export const pendingMessages = (sql: SqlClient.SqlClient, recipient: string, senders: readonly string[]) =>
+export const pendingMessages = (
+  sql: SqlClient.SqlClient,
+  recipient: string,
+  senders: readonly string[],
+  scope: "tree" | "wait" = "tree",
+) =>
   sql<BusMessage>`SELECT c.id AS call_id, c.source_thread_id AS thread_id, c.source_turn_id AS turn_id,
        c.arguments->>'prompt' AS text, ${isSqlite(sql) ? sql`substr(c.created_at,1,23)||'Z'` : sql`to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`} AS sent_at
      FROM agent_bus_calls c JOIN threads t ON t.id = c.source_thread_id
+     JOIN threads r ON r.id = c.target_thread_id AND r.owner_user_id = t.owner_user_id AND r.memory_audience = t.memory_audience
      WHERE c.tool = 'send_message' AND c.status = 'completed' AND c.message_consumed IS NULL
        AND c.target_thread_id = ${recipient} AND c.source_thread_id IN (${uuidSet(sql, senders)})
        AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id=c.source_turn_id AND u.rewind_id IS NOT NULL)
-       AND t.id <> ${recipient} AND t.root_thread_id = (SELECT root_thread_id FROM threads WHERE id = ${recipient})
+       AND t.id <> r.id AND (t.root_thread_id = r.root_thread_id
+         ${scope === "wait" ? sql`OR (${sql.literal(LOCAL_START_SOURCE)}) = r.id` : sql``})
        AND ${sql.literal(unentered)} ORDER BY c.created_at, c.id`;
 
 /** Caller holds the recipient lock, also used by send, notification delivery and queue dispatch. */

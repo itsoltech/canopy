@@ -25,7 +25,7 @@ export async function busWait(
             const threads = yield* Effect.forEach(args.thread_ids, (id) => s.summary(id));
             const ready = threads.map((t) => t.settled || t.waiting_for_parent > 0);
             const done = args.until === "all" ? ready.every(Boolean) : ready.some(Boolean);
-            const messages = yield* s.messages(source.threadId, args.thread_ids);
+            const messages = yield* s.messages(source.threadId, args.thread_ids, "wait");
 
             if (!done && messages.length === 0 && Date.now() < deadline) return undefined;
 

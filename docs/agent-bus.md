@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-21, kod źródłowy). Agent może przez `wait_threads` poczekać na
+[samodzielny wątek](#uruchamianie-samodzielnych-wątków), który sam uruchomił na
+tym samym gatewayu, także na innym workerze. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Automatyczne [powiadomienia o konfliktach i wynikach CI](#checki-ci)
 trafiają do głównego agenta bez uruchamiania jego subagentów.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -678,14 +682,22 @@ commita bazowego i checkoutu bez hooków oraz filtrów. `read_only` pozwala uży
 
 Pierwsza tura zachowuje pochodzenie, licznik `hops` i powiązanie z wywołaniem.
 Narzędzie zwraca ID wątku, tury i miejsca uruchomienia. Domyślnie początkowa tura
-wysyła raport zwrotny. Agent może też sprawdzić stan przez `get_thread` i kontynuować
-pracę przez `send_message`. Ponowne dostarczenie tego samego wywołania odczytuje
+wysyła raport zwrotny. Agent może kontynuować pracę przez `send_message`.
+Ponowne dostarczenie tego samego wywołania odczytuje
 zapisany wynik. `spawn_thread` obsługuje delegację w drzewie i fork historii.
 
+Gdy agent ma inne zadania, wykonuje je do czasu otrzymania raportu. Gdy potrzebuje
+wyniku, może poczekać przez `wait_threads` (domyślnie 120 s, maksymalnie 300 s)
+i ponowić oczekiwanie po upływie limitu. Działa to także przy `notify: false`
+i w kolejnych turach samodzielnego wątku. Instrukcje workera zalecają używać
+`get_thread`, `read_thread` i `list_threads` do konkretnych odczytów i diagnozy.
+
 Powiązanie pierwszej tury z zakończonym wywołaniem `start_thread` służy do grupowania
-według źródła i [wspólnej archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków).
-Gateway sprawdza właściciela, ID wątku i ID tury docelowej. Powiązanie nie rozszerza
-uprawnień agenta. Na osobnym połączonym komputerze służy wyłącznie do pokazania źródła.
+według źródła, [wspólnej archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
+i sprawdzenia, czy wywołujący może czekać na wynik. Gateway sprawdza właściciela,
+grupę odbiorców, ID wątku i ID tury docelowej. Czekać może bezpośredni zleceniodawca.
+Samo wysłanie wiadomości do innego drzewa nie daje tej możliwości. Na osobnym
+połączonym komputerze powiązanie służy wyłącznie do pokazania źródła.
 
 #### Etap planu na tymczasowym workerze
 
@@ -708,9 +720,8 @@ Przykład dla puli o ID `build`. Użytkownik zleca sprawdzenie ostatniego commit
 Agent zapisuje etap planu przez `update_tasks`, wywołuje
 `start_thread({ pool_id: "build", title: "Check the build", prompt: "Run the build and report any failures." })`
 i odbiera raport pierwszej tury. Sam wpis na liście zadań niczego nie uruchamia.
-Agent może sprawdzić wynik przez `get_thread`. Lokalny `spawn_thread` zachowuje
-wspólnego workera i workspace z rodzicem. Wątek w puli jest samodzielny,
-więc nie można czekać na niego przez `wait_threads`.
+Na samodzielny wątek w puli zleceniodawca może też poczekać przez `wait_threads`.
+Lokalny `spawn_thread` zachowuje wspólnego workera i workspace z rodzicem.
 
 Gateway przyjmuje wywołanie z prywatnego wątku głównego w zwykłym katalogu
 projektu na stałym workerze. Wymaga uprawnień do zapisu, aktywnej tury
@@ -745,7 +756,7 @@ Agent może napisać do **dowolnego wątku tego samego właściciela**, jak czł
 
 - `send_message`, `get_thread`, `read_thread`: cel = dowolny wątek właściciela (nie tylko drzewo). Wątki innych właścicieli są nieodróżnialne od nieistniejących (`thread <id> not found`).
 - Znalezienie celu: `list_threads` z `scope: "all"` (wszystkie niezarchiwizowane wątki właściciela, najnowsza aktywność najpierw; `query` dopasowuje tytuł rozmyto jak `SearchThreads`, `limit` do 50; każdy z `project`, `worker`, `provider`), albo wątek wspomniany przez użytkownika (`#`).
-- `wait_threads` i **sterowanie** (`interrupt_thread`, `close_thread`, `answer_interaction`, harmonogramy innych) bez zmian: tylko drzewo / potomkowie.
+- Poza drzewem `wait_threads` obejmuje tylko wątki, które wywołujący sam uruchomił za pomocą `start_thread` na tym samym gatewayu. **Sterowanie** (`interrupt_thread`, `close_thread`, `answer_interaction`, harmonogramy innych) pozostaje ograniczone do potomków.
 - **Przeskoki** działają między drzewami: tura celu ma `hops` wywołującego + 1, odpowiedź (`notify`, domyślnie włączone) + 1 dalej; limit zatrzymuje dwa agenty piszące do siebie w kółko.
 - Wiadomość zawiera czas wysłania UTC, np. `[canopy] Message from the thread "<tytuł>" (thread_id: …), sent at 2026-11-07T10:15:00.000Z:`. Jeśli czekała podczas pracy odbiorcy, notatka dodaje `queued while your previous turn was running`; dotyczy to też fallbacku steera. Czas bezwzględny pozostaje prawdziwy niezależnie od długości kolejki i restartu. Poza drzewem pozostaje dopisek `an agent outside your thread tree; your final message of this turn is reported back to it` (część o odpowiedzi tylko z `notify`).
 - Worker mówi tylko za swoje wątki: wywołanie szyny z `thread_id` wątku innego workera jest odrzucane (`thread … not found`), bo wiadomość może teraz dotrzeć na inny worker.
@@ -804,7 +815,7 @@ dodatkowej tury.
 - Gdy lokalny odbiorca jest w `wait_threads` na nadawcę, wiadomość bez plików wraca przez wynik oczekiwania, bez dodatkowego steera. Do czasu odbioru jest trwałą turą oczekującą za trwającą turą rodzica. Przerwane lub wygasłe oczekiwanie pozostawia ją w kolejce do zwykłego dostarczenia. Oczekiwanie na dziecko połączonego komputera odpytuje jego podsumowanie i nie odbiera wiadomości tą ścieżką ([połączone komputery](linked-computers.md)).
 - Raport zakończenia także pozostaje `pending`, gdy rodzic ma aktywne oczekiwanie na ten wątek. Oczekiwanie odbiera go przez podsumowanie; po wygaśnięciu lub przerwaniu oczekiwania zwykłe dostarczenie wznawia `sweep`.
 - `spawn_thread` i `send_message` nie blokują. Wynik przychodzi jako **powiadomienie** (`notify`, domyślnie włączone): po zakończeniu wskazanej tury docelowej gateway wstrzykuje raport do trwającej tury wywołującego jako steer platformy z oznaczeniem nadawcy (wątku docelowego). Korzysta ze ścieżki `SteerTurn` i fallbacku notatek platformy opisanej w [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania). Bez trwającej tury albo gdy steer nie wejdzie (odmowa dostawcy, tura skończyła się wcześniej), powstaje tura `trigger = agent_bus`. Raport zawiera status i ostatnią wiadomość **tej tury docelowej**, a nie późniejszej tury tego wątku. Przeskoki pozostają takie same: `hops` wywołania + 1 (zarówno steer, jak i jego fallback).
-- `wait_threads` jest dla orkiestracji synchronicznej i jest **ograniczone w czasie oraz ponawialne**. Claude SDK ma twardy limit czasu wywołania narzędzia MCP, a limit narzędzi dynamicznych Codexa nie jest udokumentowany. Zwraca wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość tekstową bez plików. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`; `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa dla każdego oczekiwanego wątku drzewa, również rodzeństwa.
+- `wait_threads` pozwala czekać na wynik przez ograniczony czas i ponowić oczekiwanie. Może zwrócić wynik wcześniej, gdy wątek czeka na odpowiedź rodzica albo wysłał do wywołującego wiadomość tekstową bez plików. `messages` zawiera `call_id`, `thread_id` nadawcy, jego `turn_id`, `text` i `sent_at`. Pole `done` nadal mówi o zakończeniu pracy według `any`/`all`, więc sam komunikat może dać `done: false`. Reguła wiadomości działa przy lokalnym oczekiwaniu zarówno w drzewie, jak i dla samodzielnych wątków uruchomionych przez wywołującego.
 
 #### Kiedy wynik został już odebrany
 
@@ -826,7 +837,7 @@ Migracja `0095_bus_message_consumption` dodaje niezależne `agent_bus_calls.mess
 1. `wait_threads` zwraca i zużywa oczekujące wiadomości adresowane do wywołującego od faktycznie oczekiwanych wątków: `consumed_by_wait`.
 2. `get_thread` zwraca takie wiadomości od wskazanego wątku w `messages` obok podsumowania, także gdy nadawca jeszcze pracuje: `consumed_by_read`. Sam status bez zwróconej treści niczego nie zużywa.
 3. `read_thread` zwraca w `messages` tylko wiadomości pokryte stroną: itemem wywołania `send_message` (`items`) albo wiadomością agenta tej samej tury o dokładnie tej treści (`messages`/`items`). Pusta lub wcześniejsza strona niczego nie zużywa. Pełna treść w `messages` usuwa niejednoznaczność skróconego itemu.
-4. Zużycie dotyczy komunikacji w drzewie. `list_threads` i odczyty UI niczego nie zużywają. Odczyt jest kierunkowy: tylko adresat może odebrać wiadomość wysłaną do niego.
+4. Poza drzewem tylko `wait_threads` odbiera w ten sposób wiadomości od samodzielnego wątku uruchomionego przez adresata. `get_thread` i `read_thread` zachowują tam kolejkę wiadomości. `list_threads` i odczyty UI niczego nie zużywają. Tylko adresat może odebrać wiadomość wysłaną do niego.
 
 Snapshot odczytu, anulowanie nierozpoczętej tury lub steera i zapis wyniku narzędzia są jedną transakcją pod blokadą wiersza odbiorcy. Dostarczenie, tworzenie outboxa steera i fallback używają tej samej blokady. Tura z `StartTurn` już w outboxie oraz steer z potwierdzonym itemem `user_message` pozostają w historii. Spóźnione potwierdzenie lub odmowa wycofanego steera nie odtwarza kolejki. Zapisany wynik narzędzia przeżywa restart i jest zwracany przy ponowieniu `call_id`.
 
@@ -1051,7 +1062,7 @@ pozostaje jego pierwotnym kluczem, a nie nowym czasem wykonania.
 
 Czysta funkcja `authorizeBusCall` (`packages/domain`), wywoływana przez gateway w tej samej transakcji co zapis.
 
-- **Czekać** (`wait_threads`) można na każdy inny wątek drzewa: dzieci, rodzica, rodzeństwo.
+- **Czekać** (`wait_threads`) można na każdy inny wątek drzewa (dzieci, rodzica, rodzeństwo) oraz na [samodzielne wątki uruchomione bezpośrednio przez wywołującego](#uruchamianie-samodzielnych-wątków) na tym samym gatewayu.
 - **Pisać i czytać** (`send_message`, `get_thread`, `read_thread`) można do każdego wątku tego samego właściciela, także spoza drzewa ([Wiadomości między dowolnymi wątkami](#wiadomości-między-dowolnymi-wątkami)). Wątki innych właścicieli są nieodróżnialne od nieistniejących.
 - **Sterowanie** (przerwanie, zamknięcie, odpowiadanie na interakcje, harmonogramy innych) tylko nad potomkami.
 - **Limity** (domyślne, konfigurowalne): 8 wątków bocznych na wątek główny, 16 aktywnych wątków w drzewie, 10 harmonogramów na wątek, 256 przeskoków.
