@@ -9,6 +9,7 @@ import type { Workspace, WorkspaceTab } from "@canopy/domain/workspace";
 import type { WorkspaceFile as FileDocument } from "@canopy/domain/workspace-file";
 import { fileName } from "@canopy/domain/file-references";
 import { useContentPadding } from "../../ui/ScreenFrame";
+import { useFileTransfer } from "../files/useFileTransfer";
 import { FileActions } from "../files/FileActions";
 import { FileConfirmation, type FileConfirmationKind } from "../files/FileConfirmation";
 import { FilePreview } from "../files/FilePreview";
@@ -100,6 +101,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   }, [document, active]);
 
   const viewer = workspaceFileState(view, tab, setConfirmation);
+  const transfer = useFileTransfer(document.file, document.target);
   const name = fileName(document.path);
   const { displaying, toggle } = useFileModel(document, name);
   const markdown = isMarkdownFile(name);
@@ -115,16 +117,19 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   }
 
   const actions = (
-    <View style={{ gap: 8 }}>
+    <>
       <FileActions
         viewer={viewer}
-        saveDisabled={document.changedOnDisk}
-        onDiscard={() => (document.dirty ? setConfirmation("discard") : document.discard())}
-        onDelete={() => setConfirmation("delete")}
+        path={document.path}
+        changedOnDisk={document.changedOnDisk}
+        transferring={transfer.busy}
+        onDownload={transfer.download}
+        onConfirm={setConfirmation}
+        onKeep={tab.preview ? () => view.keep(tab.id) : undefined}
       />
       {toggle}
       {!displaying && markdown && viewer.editable ? (
-        <Segmented options={FILE_MODES} value={mode} onChange={changeMode} />
+        <Segmented wrap options={FILE_MODES} value={mode} onChange={changeMode} />
       ) : !displaying && document.editable ? (
         <Button
           size="sm"
@@ -133,7 +138,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
           onPress={() => changeMode(mode === "source" ? "edit" : "source")}
         />
       ) : null}
-    </View>
+    </>
   );
 
   const textView = !displaying && document.file && !document.file.binary && !viewer.editable;
@@ -160,18 +165,11 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
         }}
       >
         {textView ? (
-          <WorkspaceReader tab={tab} name={name} actions={actions} onKeep={() => view.keep(tab.id)} />
+          <WorkspaceReader transfer={transfer} tab={tab} name={name} actions={actions} />
         ) : !document.file && document.lookup && !document.loading ? (
           <FileLookup file={document.lookup} name={name} onSelect={(path) => void document.load(path)} />
         ) : (
-          <FilePreview
-            viewer={viewer}
-            name={name}
-            detail={document.lookup?.relativePath || document.path}
-            actions={actions}
-            preview={preview}
-            onDiscard={() => setConfirmation("discard")}
-          />
+          <FilePreview transfer={transfer} viewer={viewer} name={name} actions={actions} preview={preview} />
         )}
       </WorkspaceConflict>
       <FileConfirmation

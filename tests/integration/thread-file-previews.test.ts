@@ -28,6 +28,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
+import { FileChanged, workspaceRanges } from "../../apps/mobile/src/features/files/file-ranges.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
 import { worktreeFixture } from "./support/worktrees.ts";
@@ -419,6 +420,28 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     );
 
     expect(Buffer.concat([first.content, ...parts]).equals(bytes)).toBe(true);
+  });
+
+  test("mobile downloads an exact link in full and rejects a replaced preview of the same size", async () => {
+    const bytes = randomBytes(LIMIT + 37);
+    bytes.write("%PDF-1.7\n");
+    const path = put("assets/report.pdf", bytes);
+    const target = { threadId: q(), path: "./assets/report.pdf" };
+    const file = await caller.api.readThreadFile(target);
+    expect(file).toMatchObject({ truncated: true, mimeType: "application/pdf", path });
+    const read = () => workspaceRanges(caller.api, target.threadId, target.path, new AbortController().signal, file);
+    const chunks: Uint8Array[] = [];
+
+    for await (const part of read()) chunks.push(part.bytes);
+    expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+
+    writeFileSync(path, Buffer.alloc(bytes.length));
+
+    const replaced = await read()
+      .next()
+      .catch((cause: unknown) => cause);
+
+    expect(replaced).toBeInstanceOf(FileChanged);
   });
 
   test("a linked range can probe the header, seek, and read fewer bytes at EOF", async () => {
