@@ -1,16 +1,8 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
-import type { Client } from "@connectrpc/connect";
-import { FileResolution, type ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
 import { num, parseObject, str } from "@canopy/domain/json";
-import {
-  isExactThreadFilePath,
-  modelFormat,
-  modelResourcePath,
-  MODEL_PREVIEW_BYTES,
-  THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
-} from "@canopy/domain/thread-files";
-
-type FileApi = Pick<Client<typeof ui.GatewayService>, "getAttachment" | "readThreadFile">;
+import { modelFormat, modelResourcePath, MODEL_PREVIEW_BYTES } from "@canopy/domain/thread-files";
+import { attachmentRanges, type FileApi, workspaceRanges } from "../files/file-ranges";
 
 type WorkspaceModel = { threadId: string; path: string; file?: ui.ThreadFile; draft?: string };
 
@@ -20,7 +12,7 @@ const BRIDGE_BYTES = 128 * 1024;
 
 type Range = { size: number; bytes: Uint8Array };
 
-async function* workspaceRanges(api: FileApi, source: WorkspaceModel, name: string, signal: AbortSignal) {
+async function* modelRanges(api: FileApi, source: WorkspaceModel, name: string, signal: AbortSignal) {
   const { threadId, path, file, draft } = source;
   const exact = file?.relativePath ? "./" + file.relativePath.replaceAll("\\", "/") : path;
   const resource = name ? modelResourcePath(exact, name) : undefined;
@@ -28,81 +20,16 @@ async function* workspaceRanges(api: FileApi, source: WorkspaceModel, name: stri
   if (name && !resource) throw new Error("Invalid model resource");
   const target = resource ?? path;
 
-  if (!name && file && (draft !== undefined || (!file.truncated && file.content.length === Number(file.size)))) {
-    const bytes = draft !== undefined ? new TextEncoder().encode(draft) : file.content;
+  if (!name && file && draft !== undefined) {
+    const bytes = new TextEncoder().encode(draft);
     yield { size: bytes.length, bytes };
 
     return;
   }
 
-  let offset = 0;
-  let revision = "";
-  let resolved = "";
-  let size = name || !file ? undefined : file.size;
-
-  do {
-    const part = await api.readThreadFile(
-      {
-        threadId,
-        path: offset && !isExactThreadFilePath(target) ? resolved : target,
-        downloadRange: {
-          offset: BigInt(offset),
-          expectedRevision: revision,
-          maxBytes: THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
-        },
-      },
-      { signal, timeoutMs: 40_000 },
-    );
-
-    const chunk = part.downloadChunk;
-    size ??= part.size;
-
-    if (!offset) {
-      resolved = part.path;
-      revision = chunk?.revision ?? "";
-
-      if (
-        !name &&
-        (modelFormat(resolved) !== modelFormat(path) || (file?.modelRevision && revision !== file.modelRevision))
-      )
-        throw new Error("Model changed");
-    }
-
-    if (
-      !resolved ||
-      !/^[a-f0-9]{64}$/.test(revision) ||
-      part.resolution !== FileResolution.FOUND ||
-      part.truncated ||
-      part.searchIncomplete ||
-      resolved !== part.path ||
-      part.size !== size ||
-      chunk?.offset !== BigInt(offset) ||
-      chunk.revision !== revision ||
-      chunk.gzipOriginalBytes ||
-      part.content.length !== Math.min(Number(size) - offset, THREAD_FILE_DOWNLOAD_CHUNK_BYTES)
-    )
-      throw new Error("File changed during transfer");
-    yield { size: Number(size), bytes: part.content };
-    offset += part.content.length;
-  } while (offset < Number(size));
-}
-
-async function* attachmentRanges(api: FileApi, file: ui.Attachment, signal: AbortSignal) {
-  const size = Number(file.sizeBytes);
-
-  for (let start = 0; start < size; start += BRIDGE_BYTES) {
-    const offset = BigInt(start);
-    const limit = Math.min(BRIDGE_BYTES, size - start);
-    const result = await api.getAttachment({ attachmentId: file.id, offset, limit }, { signal, timeoutMs: 40_000 });
-
-    if (
-      result.totalSize !== file.sizeBytes ||
-      result.offset !== offset ||
-      result.data.length !== limit ||
-      result.mimeType !== file.mimeType
-    )
-      throw new Error("Attachment changed");
-    yield { size, bytes: result.data };
+  for await (const part of workspaceRanges(api, threadId, target, signal, name ? undefined : file)) {
+    if (!name && modelFormat(part.path) !== modelFormat(path)) throw new Error("Model changed");
+    yield part;
   }
 }
 
@@ -133,8 +60,8 @@ export function transfer(api: FileApi, source: ModelSource, signal: AbortSignal,
 
       current =
         "attachment" in source
-          ? attachmentRanges(api, source.attachment, signal)
-          : workspaceRanges(api, source, name, signal);
+          ? attachmentRanges(api, source.attachment, signal, BRIDGE_BYTES)
+          : modelRanges(api, source, name, signal);
     } else if (action !== "next" || id !== last || !current) return;
 
     pending = true;

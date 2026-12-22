@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status (2026-12-22, kod źródłowy). W [karcie pliku](#akcje-pliku) menu **File**
+pozwala pobrać cały plik, również powyżej 2 MiB. **Save** pojawia się po zmianie
+treści. PDF i inne dokumenty z karty lub załącznika można otworzyć na telefonie.
+Na Androidzie potrzebna jest kompilacja z modułem `canopy-file-viewer`.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Przy przewijaniu w górę telefon automatycznie
 [doczytuje starsze wiadomości](#wyświetlanie-rozmowy-i-nawigacja).
 Uzupełnia też odpowiedzi, gdy jedna długa tura zajmuje kilka stron wpisów.
@@ -1791,17 +1797,50 @@ ponownego odczytu. Unpair i odwołanie dostępu czyszczą dokumenty, tokeny i st
 również przy późnej odpowiedzi rozpoczętego zapisu. Zmiana korzenia zachowuje szkic
 do jawnego skopiowania lub porzucenia; nie nadpisuje pliku w nowym worktree.
 
-Viewer zachowuje Markdown/source, kopiowanie i obrazy. Source jest oknem linii
-z numerami, pozycją i zakresem z linku lub Go to line. Powrót do karty przywraca
-zapamiętany offset dopiero po
+### Akcje pliku
+
+Obok ścieżki znajduje się menu **File**. **Copy path** kopiuje pełną ścieżkę.
+Na Androidzie przytrzymanie ścieżki na pasku kopiuje jej wyświetlaną wersję
+bez skracania, a na iOS można zaznaczyć tekst. **Keep tab** utrwala kartę
+podglądu. Dla pliku tekstowego **Copy text** kopiuje wczytaną treść.
+Jeśli karta zawiera tylko początek pliku, ta akcja nosi nazwę **Copy preview**.
+
+**File → Download file** pobiera całą zapisaną wersję, gdy w karcie nie ma
+niezapisanych zmian. Przy PDF i innych plikach bez wbudowanego podglądu
+**Download** widać od razu obok nazwy i rozmiaru. Na iOS arkusz udostępniania
+pozwala wybrać **Save to Files**, na Androidzie systemowe okno zapisu pozwala
+wybrać nazwę i miejsce docelowe. **Cancel** zatrzymuje transfer.
+
+**Preview** otwiera Quick Look na iOS. **Open with…** na Androidzie przekazuje
+wybranej aplikacji tymczasowy dostęp do odczytu jednej kopii. Obsługiwane formaty
+zależą od urządzenia i aplikacji. Dotyczy to m.in. PDF, DOCX, XLSX, PPTX, obrazów,
+filmów i archiwów ZIP. Brak programu do otwarcia pliku nie blokuje pobierania.
+HTML i SVG pozostają kodem źródłowym.
+
+Telefon wykorzystuje pełne bajty już dostępne w karcie albo pobiera plik na
+żądanie przez `ReadThreadFile.downloadRange` w częściach do 1 MiB. Wymaga to
+obsługi `thread_file_download_v1` po stronie komputera. Każda część musi pasować
+do tej samej ścieżki, wersji i rozmiaru. Telefon sprawdza też zgodność z bajtami
+obecnymi w karcie. Załączniki dokumentów korzystają z zakresów `GetAttachment`.
+Prywatna kopia w pamięci podręcznej służy wyłącznie do podglądu lub eksportu.
+Telefon usuwa ją po eksporcie, przerwaniu transferu lub zamknięciu widoku.
+Przy pierwszym pobraniu po ponownym uruchomieniu usuwa też pozostałości poprzedniej sesji.
+
+Po zmianie treści pod ścieżką pojawia się **Unsaved**, a obok menu przycisk
+**Save**. W menu można wtedy skopiować szkic (**Copy changes**) lub odrzucić
+zmiany (**Discard changes**). **Reload** i **Delete file** są dostępne tylko
+bez niezapisanych zmian. Usunięcie pliku i odrzucenie zmian wymagają potwierdzenia.
+Menu w nagłówku wątku nadal dotyczy rozmowy.
+
+**Source** pokazuje ponumerowane linie i zakres wskazany przez link lub **Go to line**.
+Po powrocie do karty aplikacja przywraca pozycję przewijania dopiero po
 ukończeniu indeksowania i pomiarze listy. Nowy link do linii ma pierwszeństwo;
 zdarzenia przewijania podczas przygotowania listy nie nadpisują starego offsetu.
 Bardzo długie linie dzieli na fragmenty do 4096 znaków bez utraty treści i par
 surogatów, pod tym samym numerem.
 Edycja pozostaje natywnym polem tekstowym bez kolorów podczas pisania. Edytowalny
 Markdown otwiera się w **Edit**. **Source** pokazuje szkic z numerami linii,
-a **Rendered** formatuje bieżący szkic, także przed zapisaniem. **Unsaved changes**
-wyświetla się obok ścieżki pliku. W widoku tylko do
+a **Rendered** formatuje bieżący szkic, także przed zapisaniem. W widoku tylko do
 odczytu pozostają akcje **View source** i **Render Markdown**. **Rendered** montuje
 komponent web/desktop w lokalnym WebView. HTML przechodzi przez wspólną listę
 dozwolonych elementów, a Mermaid ładuje się z pakietu aplikacji przy pierwszym
@@ -1812,6 +1851,8 @@ i kopiowania wykonuje aplikacja. Podświetlanie źródła i **Preview changes** 
 pozostałych plików korzystają z ograniczonych okien tokenów z workera.
 Nie dodajemy modułu natywnego. Link pliku z izolowanego transkryptu przechodzi do
 workspace'u właściwego wątku; załączniki i bloby zachowują swoje viewery.
+
+### Moduły wątku
 
 `+` obok przełącznika kart otwiera moduły Files, Pull requests, Tasks i Connectors w pełnej
 karcie bieżącego wątku. Modules otwiera arkusz minimalnego modułu z wyborem,
@@ -1848,8 +1889,8 @@ uprawnienia i limity są wspólne z webem; dla połączonego komputera odczyt wy
 Podgląd pokazuje względną ścieżkę i komputer, tekst/Markdown, a dla obrazów rastrowych również
 wymiary i rozmiar. Binaria nie mają akcji Edit. Reload zachowuje rozstrzygniętą ścieżkę i hash;
 edycja tekstu oraz Delete file wymagają hasha odczytu. Nieudany zapis i reconnect nie porzucają szkicu,
-a zamknięcie lub porzucenie zmian wymaga potwierdzenia. Limit odczytu to 2 MiB, edycji 400 KiB.
-Implementacja `features/files` używa istniejących komponentów i modułów; nie zmienia konfiguracji natywnej.
+a zamknięcie lub porzucenie zmian wymaga potwierdzenia. Karta wczytuje do 2 MiB,
+a edytor obsługuje do 400 KiB. [Pobranie całego pliku](#akcje-pliku) działa niezależnie od tych limitów.
 
 Pełnoekranowy viewer obrazów (`ImageViewer`) obsługuje galerie, obrazy w wiadomościach agenta i wszystkie
 obrazy załączone do jednej wiadomości. Gesty działają na wątku UI (Gesture Handler + Reanimated): przesunięcie
@@ -3433,10 +3474,10 @@ Załączniki tekstowe i Markdown otwierają się także z composera po wysłaniu
 gatewaya. `GetAttachment.preview` pobiera do 128 KiB przez istniejące trasowanie do
 domu i autoryzację właściciela. Cache podglądów jest ograniczony do 64 wpisów na klienta
 sesji, a widok do 2000 wierszy, z jawnym komunikatem o obcięciu. Nieprawidłowy UTF-8
-dekoduje się z zastępowaniem; treść binarna nie ma podglądu. „Rendered” / „Source”
+dekoduje się z zastępowaniem. Treść binarna nie trafia do czytnika tekstu. „Rendered” / „Source”
 używa natywnego renderera Markdown i preferencji urządzenia; tekst można kopiować,
 zawijać oraz zapisać/udostępnić w całości. Pełne bajty tekstowego załącznika są
-pobierane dopiero po wybraniu eksportu (do 40 MiB).
+pobierane dopiero po wybraniu **Download**.
 „Show full output” / „Show full diff” otwiera pełny tekst w osobnym widoku. Podgląd inline
 nadal ma 12 tys. znaków. Bloby są pobierane dopiero po otwarciu przez `GetThreadBlob`,
 po autoryzacji właściciela i z routingiem do domu wątku. Gateway i viewer ograniczają
@@ -3477,9 +3518,9 @@ Treść wiadomości jest w nim wyłącznie tekstem, a kolejne aktualizacje wiado
 Obrazy i bloby odziedziczonych tur są odczytywane przez ich wątek źródłowy.
 
 Plakietka załącznika otwiera wspólną przeglądarkę: obrazy jako miniatury i pełny ekran,
-tekst UTF-8 do 128 KiB i 2000 wierszy (Markdown także renderowany), pozostałe pliki do 40 MiB z eksportem
-przez Share na iOS albo zapis do wskazanego katalogu na Androidzie. Nie renderujemy PDF
-ani plików biurowych wewnątrz aplikacji; web również udostępnia ich pobranie.
+tekst UTF-8 do 128 KiB i 2000 wierszy (Markdown także renderowany) oraz dokumenty
+z [podglądem systemowym i pobieraniem](#akcje-pliku). Otwarcie plakietki PDF lub
+arkusza nie pobiera automatycznie całej zawartości załącznika.
 Akcja „Quote passage” przy odpowiedzi, rozumowaniu, kodzie, wyniku i diffie otwiera
 arkusz z przewijanym podglądem fragmentu i źródłem. Jawnie oznaczony Markdown
 jest renderowany, a zwykły tekst i kod zachowują swój format. Komentarz opcjonalny

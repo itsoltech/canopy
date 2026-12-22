@@ -1,9 +1,9 @@
 import { modelFormat } from "@canopy/domain/thread-files";
 import { ModelPreview } from "../models3d/ModelPreview";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, Text } from "react-native";
 import type { ui } from "@canopy/contracts";
-import { MAX_ATTACHMENT_FILE_BYTES, MAX_ATTACHMENT_FILE_MIB } from "@canopy/domain";
+import { MAX_ATTACHMENT_FILE_BYTES } from "@canopy/domain";
 import { formatBytes } from "@canopy/domain/format";
 import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
 import { useSession } from "../../state/session";
@@ -11,7 +11,8 @@ import { Button } from "../../ui/Button";
 import { FullScreenViewer } from "../../ui/FullScreenViewer";
 import { styles, useColors } from "../../ui/theme";
 import { TextViewer } from "../viewers/TextViewer";
-import { exportFile } from "./export-file";
+import { FileDownload, TransferStatus } from "../files/FileDownload";
+import { useFileTransfer } from "../files/useFileTransfer";
 import { ImageViewer } from "./ImageViewer";
 import { readAttachmentPreview } from "./preview";
 import { attachmentFailure } from "./failure";
@@ -32,52 +33,10 @@ export function AttachmentViewer({ file, onClose }: { file: ui.Attachment; onClo
   );
 }
 
-function SaveFile({
-  file,
-  data,
-  disabled,
-  failed,
-}: {
-  file: ui.Attachment;
-  data?: Uint8Array;
-  disabled: boolean;
-  failed: (message: string) => void;
-}) {
-  const { client } = useSession();
-  const [busy, setBusy] = useState(false);
-  const { id, mimeType } = file;
-
-  async function save() {
-    if (!client || busy) return;
-    setBusy(true);
-
-    try {
-      const bytes = data ?? (await client.api.getAttachment({ attachmentId: id })).data;
-
-      if (bytes.length > MAX_ATTACHMENT_FILE_BYTES) throw new Error("File too large");
-      await exportFile(file.name, bytes, mimeType);
-    } catch {
-      failed("Could not export the file. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Button
-      title={Platform.OS === "android" ? "Save file" : "Share file"}
-      busy={busy}
-      disabled={disabled || !client}
-      onPress={() => void save()}
-      size="sm"
-    />
-  );
-}
-
 function FileViewer({ file, onClose }: { file: ui.Attachment; onClose: () => void }) {
   const { client } = useSession();
   const c = useColors();
-  const [data, setData] = useState<Uint8Array>();
+  const transfer = useFileTransfer(file);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [text, setText] = useState<string>();
@@ -91,55 +50,33 @@ function FileViewer({ file, onClose }: { file: ui.Attachment; onClose: () => voi
   const connection = useAttachmentConnection(id);
 
   useEffect(() => {
-    if (!client || tooLarge || model) return;
+    if (!client || model || !previewable) return;
     const controller = new AbortController();
     setError("");
     setText(undefined);
     setLoaded(false);
 
-    if (previewable) {
-      void readAttachmentPreview(client.api, file)
-        .then((preview) => {
-          if (controller.signal.aborted) return;
-          setText(preview.text);
-          setTruncated(preview.truncated);
-          setLoaded(true);
-        })
-        .catch((cause: unknown) => {
-          if (!controller.signal.aborted)
-            setError(attachmentFailure(cause, "Could not load the preview. Check the connection, then retry."));
-        });
-
-      return () => controller.abort();
-    }
-
-    void client.api
-      .getAttachment({ attachmentId: id }, { signal: controller.signal })
-      .then((response) => {
+    void readAttachmentPreview(client.api, file)
+      .then((preview) => {
         if (controller.signal.aborted) return;
-
-        if (response.data.length > MAX_ATTACHMENT_FILE_BYTES) throw new Error("File too large");
-        setData(response.data);
+        setText(preview.text);
+        setTruncated(preview.truncated);
         setLoaded(true);
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(attachmentFailure(cause, "Could not load the file. Check the connection, then retry."));
+          setError(attachmentFailure(cause, "Could not load the preview. Check the connection, then retry."));
       });
 
     return () => controller.abort();
-  }, [client, id, mimeType, tooLarge, retry, previewable, file, connection, model]);
+  }, [client, retry, previewable, file, connection, model]);
 
-  const action = <SaveFile file={file} data={data} disabled={(!loaded && !model) || tooLarge} failed={setError} />;
+  const action = <Button title="Download" size="sm" onPress={transfer.download} disabled={transfer.disabled} />;
 
   if (model && !tooLarge)
     return (
       <FullScreenViewer title={file.name} onClose={onClose} actions={action}>
-        {error && (
-          <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
-            {error}
-          </Text>
-        )}
+        <TransferStatus transfer={transfer} />
         <ModelPreview key={connection} source={model} />
       </FullScreenViewer>
     );
@@ -152,39 +89,31 @@ function FileViewer({ file, onClose }: { file: ui.Attachment; onClose: () => voi
         label={file.name}
         onClose={onClose}
         extraActions={action}
+        toolbar={<TransferStatus transfer={transfer} />}
         attachment
         markdown={kind === "markdown"}
-        notice={`${formatBytes(file.sizeBytes)}${truncated ? " · Showing up to 128 KB and 2,000 lines. Save or share for the full file." : ""}`}
+        notice={`${formatBytes(file.sizeBytes)}${truncated ? " · Showing up to 128 KB and 2,000 lines. Download the full file to read more." : ""}`}
       />
     );
 
   return (
-    <FullScreenViewer title={file.name} onClose={onClose} actions={action}>
-      <View style={{ padding: 20, gap: 12 }}>
-        <Text style={[styles.body, { color: c.text }]}>
-          {formatBytes(file.sizeBytes)} · {mimeType}
-        </Text>
-        {tooLarge ? (
-          <Text accessibilityRole="alert" style={[styles.body, { color: c.muted }]}>
-            {`This file exceeds the ${MAX_ATTACHMENT_FILE_MIB} MiB limit. Attach a smaller file to view it.`}
-          </Text>
-        ) : error ? (
+    <FullScreenViewer title={file.name} onClose={onClose}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        {error ? (
           <>
             <Text accessibilityRole="alert" style={[styles.body, { color: c.danger }]}>
               {error}
             </Text>
             <Button title="Retry" onPress={() => setRetry((n) => n + 1)} />
           </>
-        ) : !loaded ? (
+        ) : previewable && !loaded ? (
           <ActivityIndicator accessibilityLabel="Loading file" color={c.muted} />
-        ) : (
-          <Text style={[styles.body, { color: c.muted }]}>
-            {previewable
-              ? "No text preview. Save or share the file to open it."
-              : "Save or share this file to open it in another app."}
-          </Text>
+        ) : null}
+        {(!previewable || loaded || error) && (
+          <FileDownload name={file.name} mime={mimeType} size={file.sizeBytes} transfer={transfer} />
         )}
-      </View>
+        <TransferStatus transfer={transfer} />
+      </ScrollView>
     </FullScreenViewer>
   );
 }

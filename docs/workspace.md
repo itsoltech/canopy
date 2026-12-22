@@ -1,5 +1,11 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-22, kod źródłowy). Na telefonie [pasek pliku](#pasek-pliku)
+zawiera menu **File** i przycisk **Save** dla niezapisanych zmian.
+Można [pobrać cały plik i otworzyć dokument na telefonie](#binaria-obrazy-i-duże-pliki),
+również gdy plik przekracza 2 MiB.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek](#jeden-rząd-nagłówka-i-przepełnienie)
 zajmuje mniej miejsca i dopasowuje liczbę kart do długości nazw. Widoki panelu
 mają podpisy **Files**, **Diff** i **Preview**. W wąskim oknie wybór widoku mieści
@@ -331,7 +337,7 @@ szerokości i dzielą tło chrome; macOS zachowuje traffic lights po lewej.
 
 ### Pasek pliku
 
-Nad plikiem jest jeden rząd (40 px): ścieżka (katalog wyciszony, nazwa wyróżniona,
+W webie i Desktopie nad plikiem jest jeden rząd (40 px): ścieżka (katalog wyciszony, nazwa wyróżniona,
 obie do zaznaczenia), dla Markdown przełącznik `Source`/`Rendered`, `Edit` (podczas
 edycji w tym samym miejscu `Discard changes`/`Stop editing` i `Save file`) oraz
 jedno menu `⋯`: `Keep tab` (dla podglądu), `Reload`, `Go to line`, `Copy path`,
@@ -344,8 +350,11 @@ W web i desktopie `Rendered` centruje treść Markdown zgodnie z Thread width.
 Pasek pliku i `Source`, także podczas edycji, zajmują całą dostępną szerokość
 karty. [Wygląd](appearance.md#szerokość-w-web-i-desktopie)
 
-W aplikacji mobilnej pasek edytowalnego pliku Markdown ma przełącznik **Edit**,
-**Source** i **Rendered**. Oba widoki podglądu korzystają z bieżącego szkicu.
+W aplikacji mobilnej [menu **File**](mobile.md#akcje-pliku) jest obok ścieżki.
+**Download file** zapisuje kopię pliku na telefonie, gdy w karcie nie ma zmian.
+Po zmianie treści na pasku pojawia się **Save**. Dla edytowalnego pliku Markdown
+pod paskiem jest przełącznik **Edit**, **Source** i **Rendered**.
+Oba widoki podglądu korzystają z bieżącego szkicu.
 Renderowanie uruchamia się po wybraniu **Rendered** i montuje tylko okno bloków
 dokumentu. [Aplikacja mobilna](mobile.md)
 
@@ -1006,7 +1015,7 @@ przy otwarciu panelu.
 
 ### Odczyt, edycja i koszty podświetlania
 
-Zachowujemy limit odczytu **2 MiB**, edycji **400 KiB** i wyłączony zapis/usunięcie
+Zachowujemy limit odczytu do podglądu **2 MiB**, edycji **400 KiB** i wyłączony zapis/usunięcie
 przy `truncated` albo pustym hashu. Sprawdzamy również limit nowej treści oraz
 rozmiar body protobuf JSON przed wysłaniem; rozmiar po base64/escapowaniu może być
 większy. Brak podnoszenia limitów BFF w ramach nowego layoutu.
@@ -1069,11 +1078,18 @@ z obsługą `thread_file_download_v1`.
 
 Rastrowe PNG/JPEG/WebP/GIF/AVIF tylko po sniffingu typu i sprawdzeniu rozmiaru,
 z wymiarami i rozmiarem w stopce. Limit dekodowania: 16 megapikseli i jedna aktywna
-bitmapa; nie animujemy GIF w tle. Przekroczenie daje metadane i instrukcję
-otwarcia na komputerze wątku, bez próby dekodowania. Zwalniamy object URL i bitmapę
+bitmapa; nie animujemy GIF w tle. Po przekroczeniu limitu web i Desktop pokazują
+metadane i instrukcję otwarcia na komputerze wątku. Zwalniamy object URL i bitmapę
 przy dezaktywacji. Dla SVG i HTML pokazujemy źródło, nigdy aktywny dokument.
-Pozostałe archiwa, PDF i inne binaria poza modelami 3D mają stan metadanych, bez Edit i bez automatycznego
-pobierania zasobów. Nie rozszerzamy podglądu do przeglądarki dokumentów.
+W webie i Desktopie pozostałe archiwa, PDF i inne binaria poza modelami 3D
+pokazują metadane bez edycji i bez automatycznego pobierania zasobów.
+
+Na telefonie karta PDF, dokumentu biurowego lub dużego obrazu udostępnia
+[podgląd systemowy i pobranie oryginału](mobile.md#akcje-pliku). iOS używa
+Quick Look, a Android otwiera plik w wybranej aplikacji. Jeśli urządzenie
+nie obsługuje formatu, nadal można zapisać plik. Limit 2 MiB dotyczy treści
+wyświetlanej bezpośrednio w karcie. Większy plik telefon pobiera na żądanie
+zakresami z kontrolą wersji.
 
 Tekst ponad 2 MiB ma jawny napis `Showing the first 2 MB` i pozostaje read-only.
 Cel linii poza odczytanym prefiksem nie udaje sukcesu: `This line is outside the preview.`
