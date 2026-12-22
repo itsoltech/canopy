@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-22, kod źródłowy). W webie i Desktopie wątki i czaty z botami
+mają wspólny wygląd tabel Markdown i domyślnie pokazują [ikony witryn przy linkach](#ikony-witryn-w-wiadomościach).
+Pobieranie ikon można wyłączyć w Appearance na danym urządzeniu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). [Agent Desktop na innym komputerze](automation-tools.md#agent-desktop-na-innym-komputerze)
 używa `InteractionKind.PERMISSION` z nazwą `Remote desktop access` i trasą `human`.
 Pole `input.scope` ma wartość `once` lub `turn`. Karta w wątku pozwala zaakceptować
@@ -4098,6 +4103,35 @@ lightboxa i API. Manifest `images` przypina załącznik do href i zakresu tokenu
 w niezmienionym tekście. Ramka 16:9 rezerwuje miejsce przed pobraniem miniatury;
 błąd importu pozostawia klikalny plik i komunikat odzyskiwania. Zdalne URL
 są wyłącznie linkami, bez automatycznego żądania do zewnętrznego hosta.
+
+#### Ikony witryn w wiadomościach
+
+W webie i Desktopie linki w treści Markdown wiadomości oraz odnośniki typu
+`web` pod wiadomościami botów domyślnie pokazują ikonę witryny. Wybór
+**Off** w **Settings → Appearance → Interface → Website icons in messages**
+wyłącza pobieranie na tym urządzeniu. Linki pozostają aktywne. Podglądy plików
+Markdown nie pobierają ikon.
+
+Przeglądarka pobiera ikonę z `GET /api/link-icon/:domain` w Canopy.
+Z linku HTTP lub HTTPS klient wybiera tylko domenę rejestrowalną według listy
+ICANN, np. `example.co.uk` dla `docs.example.co.uk`. Pomija adresy IP,
+nazwy lokalne, domeny `.onion` i `.arpa`, a także adresy z danymi logowania
+lub niestandardowym portem. BFF ponownie sprawdza domenę i wymaga nagłówków
+`Sec-Fetch-Site: same-origin` oraz `Sec-Fetch-Dest: image`.
+
+BFF pyta wyłącznie usługę Google pod `https://t3.gstatic.com/faviconV2`.
+Google widzi domenę główną i publiczny adres IP serwera Canopy (w Desktopie
+zwykle adres użytkownika). BFF pomija subdomenę, ścieżkę, parametry i fragment
+linku. Nie odwiedza strony z wiadomości, nie przekazuje ciasteczek ani nagłówków
+klienta i nie podąża za przekierowaniami.
+
+BFF przyjmuje wyłącznie statyczny PNG do 16 KiB i 64 × 64 px. Sprawdza typ,
+sygnaturę, strukturę i sumy kontrolne pliku. Limit czasu wynosi 3,5 s.
+Proces łączy równoległe zapytania o tę samą domenę i przechowuje do 256 wyników
+w pamięci (ikona przez 24 godziny, brak ikony przez 5 minut). Do Google wysyła
+maksymalnie 12 zapytań jednocześnie i 60 na minutę. Przy błędzie, braku wymaganych
+nagłówków lub przekroczeniu limitu w miejscu ikony pozostaje symbol globu.
+
 #### Visuals
 
 `GetVisual(thread_id, visual_id, version)` (0 = najnowsza) zwraca manifest,
@@ -4155,9 +4189,11 @@ Markdown korzysta z tego samego `Markdown` co oś czasu; wybór „Rendered” /
 zapisuje się w preferencjach urządzenia. W web/desktop dozwolony HTML wewnątrz Markdown
 renderuje się jako bezpieczne drzewo elementów Svelte (nagłówki, formatowanie, listy,
 tabele, `details`/`summary` i `align`), bez skryptów, stylów i handlerów zdarzeń.
-W tabelach Markdown i osadzonych tabelach HTML przeglądarka dobiera szerokości kolumn
-według naturalnych miejsc podziału tekstu. Gdy kolumny nie mieszczą się w wiadomości,
-poziomo przewija się samą tabelę.
+Tabele Markdown i osadzone tabele HTML mają wspólną ramkę, wyróżnione nagłówki,
+delikatne linie między wierszami i cyfry o równej szerokości. Przeglądarka dobiera
+szerokości kolumn według naturalnych miejsc podziału tekstu. Na wąskim ekranie
+odstępy w komórkach maleją. Jeśli kolumny nadal się nie mieszczą, można przewijać
+poziomo samą tabelę.
 Samodzielne pliki HTML pokazują źródło. Podgląd załącznika i obrazu osadzonego w Markdown
 workspace'u wskazuje bezpośrednio odpowiedź HTTP. Przy otwarciu SVG w osobnej karcie nadal
 obowiązują CSP `sandbox` i `nosniff`. Wariant `?image` odczytu pliku workspace'u sprawdza

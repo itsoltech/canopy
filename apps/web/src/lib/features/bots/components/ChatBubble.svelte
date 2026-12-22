@@ -5,6 +5,7 @@
   import ConnectorChip from "#lib/features/connectors/ConnectorChip.svelte";
   import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
+  import LinkIcon from "#lib/features/messages/LinkIcon.svelte";
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
   import { anchorOnly } from "#lib/shared/ui/Popover.svelte";
   import type { BotAction } from "../actions.ts";
@@ -161,10 +162,11 @@
 
 {#snippet agentText()}
   <Markdown
+    linkIcon={LinkIcon}
     text={message.text}
     {streaming}
     animateProse={streaming}
-    class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width)"
+    class="min-w-0 [&_blockquote]:max-w-(--chat-prose-width) [&_ol]:max-w-(--chat-prose-width) [&_p]:max-w-(--chat-prose-width) [&_ul]:max-w-(--chat-prose-width) max-sm:[&>.markdown-table]:mx-[calc(var(--theme-space)*-3)]"
     elements={inline.length > 0 ? { ranges: inline, render: mention } : undefined}
   />
 {/snippet}
