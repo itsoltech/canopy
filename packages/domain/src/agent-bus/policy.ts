@@ -17,7 +17,7 @@ import { SETTINGS_GUIDE_TOOL } from "./settings-guide.ts";
  *
  * - Two levels: main threads (depth 0) orchestrate; side threads (depth 1) cannot start
  *   or control other threads, and are not offered those tools at all.
- * - The communication domain is one thread tree: wait for any other thread of the tree (children, parent, siblings).
+ * - Wait for another thread in the tree or an independent thread started directly by the caller on this gateway.
  *   Messages and reads reach any thread of the same owner, like the user writing there (other trees, projects,
  *   workers); threads of other owners look like missing ones.
  * - Control (interrupt, close, answering interactions, schedules of others) only over own descendants.
@@ -33,6 +33,8 @@ export interface ThreadNode {
   readonly depth: number;
   /** Parent first, root last. Empty for the root. */
   readonly ancestorIds: readonly string[];
+  /** Verified local start_thread source for waits. This is not a parent relationship. */
+  readonly startedByThreadId?: string;
   /** The user the thread belongs to. */
   readonly ownerId: string;
   readonly provider: string;
@@ -211,9 +213,12 @@ export function authorizeBusCall(
 
     case "wait_threads": {
       for (const id of call.args.thread_ids) {
-        const target = inTree(facts, id);
+        const target = sameOwner(facts, id);
 
         if (Result.isFailure(target)) return deny(target.failure);
+
+        if (target.success.rootId !== caller.rootId && target.success.startedByThreadId !== caller.id)
+          return deny(`thread ${id} not found in your thread tree or among threads you started`);
       }
 
       return allow;

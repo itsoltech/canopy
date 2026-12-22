@@ -424,6 +424,7 @@ async function waitLinkedThreads(
           itemId: request.itemId,
         },
         targetIds: localIds,
+        tool: call.tool,
       }),
     ),
   );

@@ -16,7 +16,7 @@ Stan kodu źródłowego na 2026-12-21. Dokument opisuje zaimplementowane zachowa
 - **Zmiana dostawcy (2026-11-28).** Wątek może kontynuować pracę na innym profilu lub u innego dostawcy z zachowaniem kontekstu zadania. [Zmiana dostawcy](thread-provider-switching.md)
 - **[Agent Desktop na innym komputerze](automation-tools.md#agent-desktop-na-innym-komputerze) (2026-12-21).** Agent wątku może po zgodzie właściciela korzystać z aplikacji na innym workerze bez uruchamiania wątku bocznego. Działa to także przez bezpośrednie połączenie gatewayów z obustronnym udostępnianiem konfiguracji.
 - **Urządzenia innego workera (2026-11-29).** Wątek może testować aplikację na urządzeniu innego workera podłączonego do jego gatewaya. Gateway autoryzuje oba końce operacji i przekazuje build oraz wyniki między workerami. [Udostępnianie urządzeń](automation-tools.md#urządzenia-innego-workera)
-- **Szyna agentów (2026-12-16).** Szyna uruchamia samodzielne wątki w wybranych projektach i na wybranych workerach. Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmieniać worktree oraz projekt](worktrees.md#zmiana-worktree-przez-agenta) na tym samym workerze. [Szyna agentów](agent-bus.md)
+- **Szyna agentów (2026-12-21).** Agent może poczekać na samodzielny wątek uruchomiony przez siebie na dowolnym workerze tego samego gatewaya. Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmieniać worktree oraz projekt](worktrees.md#zmiana-worktree-przez-agenta) na tym samym workerze. [Szyna agentów](agent-bus.md)
 - **Konektory (2026-11-23).** Dostęp wątków do konektorów wynika z grantów projektów (2026-11-22). Wątki poza projektami korzystają z osobnego grantu No project. [Konektory](connectors.md)
 - **Serwer MCP (2026-12-03).** Gateway z SQLite może przyjmować połączenia z zewnętrznych agentów przez osobny nasłuch MCP z OAuth. Właściciel zarządza nasłuchem i zgodami w webie lub Desktopie. Gateway może sam obsługiwać Tailscale Serve. [Serwer MCP gatewaya](external-mcp.md)
 - **Zużycie.** Statystyki tokenów i zgłoszonych kosztów są trwałe i zawierają szacunki według stawek API OpenAI, xAI, Google i Anthropic. [Zużycie](usage.md)
@@ -539,7 +539,8 @@ Delegowanie i harmonogramy w wątkach udostępnia **szyna agentów** platformy: 
 - `spawn_thread` i `send_message` nie blokują; wynik przychodzi jako powiadomienie (steer do trwającej tury, inaczej nowa tura) albo przez ograniczone w czasie `wait_threads`. Wiadomość dziecka do pracującego rodzica domyślnie dołącza do jego tury; gdy rodzic czeka na dziecko, kończy oczekiwanie z treścią wiadomości. Odczytane wejścia oczekujące są wycofywane transakcyjnie.
 - `start_thread` wybiera workspace po nazwie albo ID projektu i workera. Wątek
   główny pojawia się w wybranym projekcie, a pierwsza tura może odesłać raport źródłu.
-- Domena komunikacji to drzewo wątków; sterowanie tylko nad potomkami; limity liczby wątków, harmonogramów i przeskoków (`hops`) bez udziału człowieka.
+  Na tym samym gatewayu źródło może też poczekać przez `wait_threads` na wiadomość lub wynik z tego wątku.
+- Sterowanie obejmuje tylko potomków. Szyna ogranicza liczbę wątków, harmonogramów i przeskoków (`hops`) bez udziału człowieka.
 - Narzędzia trafiają do Claude jako serwer MCP w procesie workera, do Codexa jako `dynamicTools`, a do agentów ACP przez serwer MCP przypisany do sesji. Wykonuje je gateway.
 
 Szczegóły, diagram przepływu i reguły: [agent-bus.md](agent-bus.md).

@@ -79,13 +79,18 @@ export const SendMessage = Schema.Struct({
 });
 
 export const WaitThreads = Schema.Struct({
-  thread_ids: Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  thread_ids: Schema.Array(
+    ThreadId.annotate({
+      description:
+        "Another thread in your tree or one you started directly on this gateway. Preserve any computer suffix.",
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
   until: Schema.optionalKey(
     Schema.Literals(["any", "all"]).annotate({ description: "Return when any (default) or all threads are idle." }),
   ),
   timeout_seconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 300 })).annotate({
-      description: "Max wait (default 120). On timeout you get the current status; call again to keep waiting.",
+      description: "Max wait in seconds (default 120). Use 300 for long tasks. On timeout, call again to keep waiting.",
     }),
   ),
 });
@@ -251,7 +256,8 @@ export const AGENT_BUS_TOOLS = {
       "Start an independent main thread and queue its first task in one of the user's configured placements. " +
       "Omit project, worker and workspace to use your current placement. Call list_agents to discover destinations and models. " +
       "Include the context the task needs. Returns thread_id and turn_id, and reports the outcome to you when the first turn finishes by default. " +
-      "For an isolated step in a plan, pool_id waits for a temporary worker to start. Copy pools use the project checkout’s committed HEAD. SSH pools clone an allowed git_branch from the saved repository. Local edits and untracked files stay here. Ask the agent to return a patch or publish its work to an authorized destination before the worker expires. Use get_thread to follow it. Use spawn_thread to delegate within your thread tree.",
+      "Continue other work or use wait_threads if blocked on a thread started on this gateway, even on another worker. " +
+      "For an isolated step in a plan, pool_id waits for a temporary worker to start. Copy pools use the project checkout’s committed HEAD. SSH pools clone an allowed git_branch from the saved repository. Local edits and untracked files stay here. Ask the agent to return a patch or publish its work to an authorized destination before the worker expires. Use spawn_thread to delegate within your thread tree.",
     args: StartThread,
     mutates: true,
   }),
@@ -283,24 +289,24 @@ export const AGENT_BUS_TOOLS = {
   wait_threads: define({
     name: "wait_threads",
     description:
-      "Wait for subagents (side threads) to finish their current work: until any (default) or all are done, bounded by timeout_seconds. " +
-      "Returns each thread's status, last turn's outcome and final message (reported automatically). Returns early for questions or messages " +
-      "from a waited-on thread. Text-only messages are consumed without another input. Pass last_message_cursor to read_thread as message_cursor for the full reply. Call again to keep waiting.",
+      "Wait for any (default) or all threads to finish their current work. Use for other threads in your tree and threads you directly started with start_thread on this gateway, even on another worker. " +
+      "On linked computers only your subagents support waiting. Returns each thread's status, last turn's outcome and final message. Can return early for questions routed to a parent or local text messages. Returned text-only messages are consumed without another input. " +
+      "Pass last_message_cursor to read_thread as message_cursor for the full reply. On timeout, call wait_threads again if still blocked.",
     args: WaitThreads,
     mutates: false,
   }),
   get_thread: define({
     name: "get_thread",
     description:
-      "Status of a thread (yours, in your tree or any other of the user's): running or queued work, pending questions, provider, model and " +
-      "permissions, last turn's outcome and final message. Pass last_message_cursor to read_thread as message_cursor for the full reply. Also returns and consumes pending text-only messages from that thread.",
+      "One-time status lookup. Use wait_threads to wait for delegated work. Shows running or queued work, pending questions, provider, model and " +
+      "permissions, last turn's outcome and final message. Pass last_message_cursor to read_thread as message_cursor for the full reply. Within your tree, also returns and consumes pending text-only messages from that thread.",
     args: GetThread,
     mutates: false,
   }),
   read_thread: define({
     name: "read_thread",
     description:
-      "Read your own user and agent messages, or another thread's transcript. Continue with after_seq set to nextSeq until entries is empty. Reading another thread consumes only the pending text messages returned in messages. " +
+      "Read your own user and agent messages, or another thread's transcript. Use wait_threads to wait for delegated work. To page through history, pass nextSeq as after_seq. Stop at an empty page. Reading another thread consumes only the pending text messages returned in messages. " +
       "For the full text of a truncated user or agent message, follow message_cursor and concatenate text pages without separators until next_cursor is null. These reads consume nothing.",
     args: ReadThread,
     mutates: false,

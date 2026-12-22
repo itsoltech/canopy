@@ -62,7 +62,7 @@ export interface BusThreadStore {
     { turn: TurnRow; result: JsonValue; steerId?: undefined } | { turn?: undefined; steerId: string; result: JsonValue }
   >;
   summary(threadId: string): Fx<ThreadSummary>;
-  messages(recipient: string, senders: readonly string[]): Fx<readonly BusMessage[]>;
+  messages(recipient: string, senders: readonly string[], scope?: "tree" | "wait"): Fx<readonly BusMessage[]>;
   /**
    * Threads of the caller's tree: its children, or the whole tree (without the caller); or (all) any thread of the
    * caller's owner, by title (fuzzy) when `query` is given, the most recent activity first.
@@ -194,7 +194,7 @@ const spawn = (
         permission_mode: busPermissionMode(settings.permissionMode),
         note: notify
           ? "The side thread is working. You will get a message in this thread when it finishes its turn; continue meanwhile or call wait_threads."
-          : "The side thread is working. Follow it with wait_threads or get_thread.",
+          : "The side thread is working. Use wait_threads when you need its result.",
       };
 
       yield* sql`
@@ -214,7 +214,7 @@ export function busThreadStore(sql: SqlClient.SqlClient): BusThreadStore {
     send: (input) => sendBusMessage(sql, input),
 
     summary: (threadId) => summary(sql, threadId),
-    messages: (recipient, senders) => pendingMessages(sql, recipient, senders),
+    messages: (recipient, senders, scope) => pendingMessages(sql, recipient, senders, scope),
 
     listThreads: (caller, scope, options) =>
       Effect.gen(function* () {
