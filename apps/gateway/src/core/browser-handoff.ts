@@ -1,9 +1,9 @@
-import { hkdfSync } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui, type AgentPreviewEvent, type AgentPreviewInput } from "@canopy/contracts";
 import { parseObject } from "@canopy/domain/json";
 import { AGENT_BROWSER_HANDOFF_CAPABILITY, AGENT_BROWSER_MASKS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { browserMaskKey } from "./browser-mask-key.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { coreAnswer } from "./core-interactions.ts";
@@ -33,12 +33,10 @@ export class BrowserHandoff {
 
   // A new request or a manual takeover can recover the same thread on the same worker.
   maskKey(core: GatewayCore, workerId: string) {
-    const { browserMaskRoot, userId } = core[coreState].options;
+    if (this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY))
+      return browserMaskKey(core[coreState].options, workerId, this.threadId);
 
-    if (!browserMaskRoot || !this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY)) return;
-    const scope = JSON.stringify([userId, workerId, this.threadId]);
-
-    return new Uint8Array(hkdfSync("sha256", browserMaskRoot, "canopy/browser-masks/v1", scope, 32));
+    return undefined;
   }
 
   async authorize(core: GatewayCore) {

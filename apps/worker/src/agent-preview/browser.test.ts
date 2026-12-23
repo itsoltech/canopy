@@ -1,5 +1,4 @@
 import { expect, spyOn, test } from "bun:test";
-import type { ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
@@ -14,10 +13,16 @@ import {
 } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import sharp from "sharp";
-import { executable } from "../agent-tools/fixtures.test-support.ts";
 import { AgentTools } from "../agent-tools/index.ts";
 import { agentToolSpec } from "../agent-tools/specs.ts";
-import { previewCdp, browserLink, filteredSnapshot, until } from "./browser-cdp.test-support.ts";
+import {
+  previewCli,
+  previewCdp,
+  previewStream,
+  browserLink,
+  filteredSnapshot,
+  until,
+} from "./browser-cdp.test-support.ts";
 import { browserPreview } from "./browser.ts";
 import { AgentPreviews } from "./index.ts";
 import { sendBrowserText } from "./browser-support.ts";
@@ -31,88 +36,12 @@ function fixture(enabled: boolean, connected = true, viewport = { width: 512, he
   const root = temp("canopy-browser-preview-");
   const log = join(root, "calls.jsonl");
   const state = join(root, "state.json");
-  const sockets = new Set<ServerWebSocket<undefined>>();
-  const messages: string[] = [];
-  const connections: URL[] = [];
-
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(request, server) {
-      if (server.upgrade(request)) {
-        connections.push(new URL(request.url));
-
-        return;
-      }
-
-      return new Response("WebSocket required", { status: 400 });
-    },
-    websocket: {
-      open(socket) {
-        sockets.add(socket);
-        const current = JSON.parse(readFileSync(state, "utf8"));
-        socket.send(
-          JSON.stringify({
-            type: "status",
-            connected: current.connected,
-            viewportWidth: 512,
-            viewportHeight: 256,
-            engine: "chrome",
-          }),
-        );
-
-        if (!current.connected || !initialTabs) return;
-        socket.send(
-          JSON.stringify({
-            type: "tabs",
-            tabs: [{ tabId: "t7", title: "Fixture", url: current.url || "https://fixture.invalid/", active: true }],
-          }),
-        );
-      },
-      message(_socket, message) {
-        messages.push(message.toString());
-      },
-      close(socket) {
-        sockets.delete(socket);
-      },
-    },
-  });
-
+  const { sockets, connections, messages, server } = previewStream(state, initialTabs);
   writeFileSync(state, JSON.stringify({ enabled, connected, port: server.port, ...viewport }));
 
   const cdp = previewCdp();
 
-  const cli = executable(
-    join(root, "browser-cli"),
-    `
-import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-if (process.argv.includes("doctor")) { console.log(JSON.stringify({ success: true, checks: [{ id: "launch.elapsed", status: "pass", message: "Ready" }] })); process.exit(0); }
-if (process.argv.includes("cdp-url")) { console.log(JSON.stringify({success:true,data:{cdpUrl:${JSON.stringify(cdp.url)}}})); process.exit(0); }
-if (process.argv.includes("tab") && process.argv.includes("list")) { console.log(JSON.stringify({success:true,data:{tabs:[{targetId:"t7",active:true}]}})); process.exit(0); }
-if (process.argv.includes("list")) { console.log(JSON.stringify({success:true,data:{sessions:[]}})); process.exit(0); }
-const args = process.argv.slice(2).slice(5);
-appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
-const path = ${JSON.stringify(state)};
-const state = JSON.parse(readFileSync(path, "utf8"));
-if (args[1] === "status") state.display = process.env.DISPLAY ?? "";
-const gate = args[1] === "disable" ? state.releaseDisable : args[1] === "status" ? state.releaseStatus : undefined;
-if (gate) while (!existsSync(gate)) await new Promise(resolve => setTimeout(resolve, 5));
-if (args[0] === "open") { state.connected = true; state.url = args[1]; }
-if (args[1] === "enable") state.enabled = true;
-if (args[1] === "disable") state.enabled = false;
-if (args[0] === "set" && args[1] === "viewport") { state.width = Number(args[2]); state.height = Number(args[3]); }
-const data = args[0] === "eval" ? { result: { width: state.width, height: state.height } } : { ...state, port: state.enabled ? state.port : null };
-if (args[1] === "status" && state.openAfterStatus) {
-  appendFileSync(${JSON.stringify(log)}, JSON.stringify(["open", state.openAfterStatus]) + "\\n");
-  state.connected = true;
-  state.url = state.openAfterStatus;
-  delete state.openAfterStatus;
-}
-writeFileSync(path, JSON.stringify(state));
-console.log(JSON.stringify({ success: true, data }));
-`,
-  );
-
+  const cli = previewCli(root, log, state, cdp.url);
   const updates: PreviewUpdate[] = [];
   const controller = new AbortController();
 
@@ -185,17 +114,10 @@ console.log(JSON.stringify({ success: true, data }));
       const current = JSON.parse(readFileSync(state, "utf8"));
       writeFileSync(state, JSON.stringify({ ...current, connected: false }));
     },
-    holdStatus: () => {
-      const gate = join(root, "release-status");
+    hold: (key: "releaseDisable" | "releaseStatus") => {
+      const gate = join(root, key);
       const current = JSON.parse(readFileSync(state, "utf8"));
-      writeFileSync(state, JSON.stringify({ ...current, releaseStatus: gate }));
-
-      return () => writeFileSync(gate, "");
-    },
-    holdDisable: () => {
-      const gate = join(root, "release-disable");
-      const current = JSON.parse(readFileSync(state, "utf8"));
-      writeFileSync(state, JSON.stringify({ ...current, releaseDisable: gate }));
+      writeFileSync(state, JSON.stringify({ ...current, [key]: gate }));
 
       return () => writeFileSync(gate, "");
     },
@@ -215,7 +137,7 @@ const input = (kind: string, init: Parameters<typeof create<typeof AgentPreviewI
 test("stopThread waits for an already removed browser watch to release its native stream", async () => {
   await using f = fixture(false);
   const manager = new AgentPreviews({ tools: f.tools, send: () => {} });
-  const release = f.holdDisable();
+  const release = f.hold("releaseDisable");
 
   try {
     manager.accept(
@@ -705,7 +627,7 @@ test("browser takeover drains native MCP and shared viewers, then only its live 
   f.cdp.page(true, `Report ${marker.toUpperCase()} OTP:(${short.split("").join(" ")}) OK`);
   const statuses = () => f.calls().filter((args) => args[1] === "status").length;
   const before = statuses();
-  const release = f.holdStatus();
+  const release = f.hold("releaseStatus");
   link.send("owner", input("navigate", { text: "https://fixture.invalid/after" }));
   link.send("owner", input("return-browser"));
   link.send("owner", input("text", { text: "stale" }));
@@ -798,8 +720,13 @@ test("dropped browser links keep the pause across worker restart, reject a diffe
     expect((await third.wait("viewer", "error")).detail).toContain("paused");
     third.start("wrong", crypto.randomUUID());
     expect((await third.wait("wrong", "error")).detail).toContain("original browser request");
+    const reset = (value = "") => restarted.run({ ...command, operation: "reset-browser", value });
+    const offer = await reset();
+    expect(offer.text).toBeTruthy();
     third.start("recover", "manual");
     await third.wait("recover", "ready");
+    await expect(reset(offer.text)).rejects.toThrow("browser changed");
+    expect((await reset()).text).toBe("");
     third.send("again", input("return-browser"));
     await expect(restarted.run(command)).rejects.toThrow("paused");
     third.send("recover", input("text", { text: "726" }));
@@ -807,10 +734,20 @@ test("dropped browser links keep the pause across worker restart, reject a diffe
     third.send("recover", input("return-browser"));
     expect(await third.wait("recover", "closed")).toMatchObject({ browserHandoffId: "manual", browserReturned: true });
     await expect(restarted.run(command)).rejects.toThrow("filtered text");
-    expect(await filteredSnapshot(restarted, session)).toEqual([{ type: "text", text: "Ready [private] [private]" }]);
   } finally {
     await third.close();
     await restarted.close();
+  }
+
+  const next = f.createTools();
+
+  try {
+    await next.recover();
+    expect(await filteredSnapshot(next, session, maskKey)).toEqual([
+      { type: "text", text: "Ready [private] [private]" },
+    ]);
+  } finally {
+    await next.close();
   }
 });
 
@@ -824,7 +761,7 @@ test("a missing live browser cannot be taken over or launched by the handoff", a
   expect(f.connections).toHaveLength(0);
 });
 
-test("a disconnected browser cannot acknowledge return and archive clears the pause after session cleanup", async () => {
+test.each(["reset", "archive"])("a disconnected browser stays paused until %s confirms cleanup", async (action) => {
   await using f = fixture(true);
   const session = f.runtime.scope.session;
   await using link = browserLink(f.tools, session);
@@ -835,14 +772,62 @@ test("a disconnected browser cannot acknowledge return and archive clears the pa
   expect((await link.wait("control", "error")).detail).toContain("disconnected");
   link.send("control", input("return-browser"));
   link.start("recovery", "manual");
-  expect((await link.wait("recovery", "error")).detail).toContain("archive");
+  expect((await link.wait("recovery", "error")).detail).toContain("Reset browser");
   await link.close();
   expect(link.events.some((event) => event.browserReturned)).toBe(false);
   const command = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "snapshot" });
   await expect(f.tools.run(command)).rejects.toThrow("paused");
-  await f.tools.closeThread(session);
-  await f.tools.threadOpened(session);
-  await f.tools.run(command);
+
+  if (action === "archive") {
+    await f.tools.closeThread(session);
+    await f.tools.threadOpened(session);
+    await f.tools.run(command);
+
+    return;
+  }
+
+  const previous = await f.tools.run({ ...command, operation: "reset-browser" });
+  expect(previous.text).toBeTruthy();
+  await f.tools.close();
+  const restarted = f.createTools();
+  const reset = (value = "") => restarted.run({ ...command, operation: "reset-browser", value });
+  await expect(reset(previous.text)).rejects.toThrow("browser changed");
+  const { text } = await reset();
+  expect(text).toBeTruthy();
+  await expect(restarted.run(command)).rejects.toThrow("paused");
+  await reset(text);
+  await restarted.run(command);
+  expect((await reset()).text).toBe("");
+  expect(link.events.some((event) => event.browserReturned)).toBe(false);
+  await restarted.close();
+});
+
+test("reset drains the active takeover after a restart loses private filters", async () => {
+  await using f = fixture(true);
+  const session = f.runtime.scope.session;
+  await using link = browserLink(f.tools, session);
+  link.start("owner", "manual");
+  await link.wait("owner", "ready");
+  await link.close();
+  await f.tools.close();
+  const restarted = f.createTools();
+  await using recovery = browserLink(restarted, session);
+
+  try {
+    recovery.start("retry", "manual");
+    await recovery.wait("retry", "ready");
+    recovery.send("retry", input("return-browser"));
+    await recovery.wait("retry", "return-blocked");
+    const command = create(RunAgentToolSchema, { tool: AgentTool.BROWSER, session, operation: "reset-browser" });
+    const { text } = await restarted.run(command);
+    expect(text).toBeTruthy();
+    await restarted.run({ ...command, value: text });
+    expect(recovery.events.some((event) => event.browserReturned)).toBe(false);
+    await restarted.run({ ...command, operation: "snapshot" });
+  } finally {
+    await recovery.close();
+    await restarted.close();
+  }
 });
 
 test("a link lost while checking a requested return keeps the session paused", async () => {
@@ -854,7 +839,7 @@ test("a link lost while checking a requested return keeps the session paused", a
   link.start("control", request);
   await link.wait("control", "ready");
   const count = f.calls().length;
-  const release = f.holdStatus();
+  const release = f.hold("releaseStatus");
 
   try {
     link.send("control", input("return-browser"));

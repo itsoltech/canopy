@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { AgentPreviewInputSchema, AgentTool } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { z } from "zod";
+import { AutomationStdio } from "../agent-tools-mcp/stdio.ts";
 import { bindAutomationCall } from "../agent-tools-mcp/policy.ts";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import { BrowserHandoffs } from "./browser-handoff.ts";
@@ -98,12 +99,14 @@ function fixture() {
 
   const env = {
     HOME: home,
-    PATH: process.env["PATH"],
+    PATH: process.env["PATH"] ?? "",
     // Chrome appends its own profile directory and a Unix socket to TMPDIR.
-    TMPDIR: process.env["TMPDIR"],
+    TMPDIR: process.env["TMPDIR"] ?? home,
     AGENT_BROWSER_SOCKET_DIR: home,
-    AGENT_BROWSER_EXECUTABLE_PATH: process.env["AGENT_BROWSER_EXECUTABLE_PATH"],
-    AGENT_BROWSER_ARGS: process.env["AGENT_BROWSER_ARGS"],
+    ...(process.env["AGENT_BROWSER_EXECUTABLE_PATH"] && {
+      AGENT_BROWSER_EXECUTABLE_PATH: process.env["AGENT_BROWSER_EXECUTABLE_PATH"],
+    }),
+    ...(process.env["AGENT_BROWSER_ARGS"] && { AGENT_BROWSER_ARGS: process.env["AGENT_BROWSER_ARGS"] }),
   };
 
   const maskKey = crypto.getRandomValues(new Uint8Array(32));
@@ -148,7 +151,8 @@ function fixture() {
     name: string,
     args: AutomationCall["arguments"] = {},
     denied = false,
-    browserLive?: () => boolean,
+    browserLive: () => boolean = () => true,
+    key: Uint8Array | null = maskKey,
   ) => {
     let forwarded = false;
 
@@ -165,7 +169,7 @@ function fixture() {
 
         return { content: [] };
       },
-      browserLive ? { browserLive } : undefined,
+      { browserLive, ...(name === "snapshot" && key && { browserMaskKey: key }) },
     );
 
     expect(forwarded).toBe(false);
@@ -219,6 +223,36 @@ function fixture() {
       mcp = new BrowserMcp(cli, env, session, handoffs);
     },
     reload: () => run("reload"),
+    closeBrowser: () => run("close"),
+    async startEmptyDaemon() {
+      expect(await command(["get", "cdp-url"], signal())).toMatchObject({
+        success: false,
+        error: "Browser not launched",
+      });
+    },
+    async reopen() {
+      const scope = { tool: AgentTool.BROWSER, session };
+
+      const stdio = new AutomationStdio(
+        {
+          name: "agent_browser",
+          command: cli,
+          args: ["--session", session, "mcp", "--tools", "core,tabs"],
+          scope,
+          env: { AGENT_BROWSER_SESSION: session },
+          managed: mcp,
+        },
+        env,
+      );
+
+      try {
+        const open = bindAutomationCall({ name: "agent_browser_open", arguments: { url: site.url.href } }, scope);
+        const result = await stdio.call(open, signal(), { browserLive: () => true });
+        expect(result && !result.isError).toBe(true);
+      } finally {
+        await stdio.close();
+      }
+    },
     external: () => external,
     get input() {
       const current = handoffs.privateInput(session);
@@ -244,22 +278,60 @@ function fixture() {
 }
 
 test.skipIf(!live)(
-  "a restarted worker needs a new handback and still masks earlier input on the same live page",
+  "a restarted worker resumes only an authorized snapshot on the returned document and keeps masking earlier input",
   async () => {
     await using f = fixture();
     await f.open();
     await f.owner(true);
     const old = await f.selector("Advance queue");
     f.restart();
-    expect(await f.call("snapshot", {}, true)).toContain("Browser Preview");
-    await f.owner();
     await f.call("click", { selector: old }, true);
+    expect(await f.call("snapshot", {}, true, () => true, null)).toContain("Browser Preview");
+    await f.call("snapshot", {}, true, () => true, new Uint8Array(32));
+    await f.call("snapshot", {}, true, () => false);
+    expect(await f.call("snapshot", { selector: "#note" }, true)).toContain("without selectors");
+    expect(await f.call("open", { url: "https://example.test" }, true)).toContain("agent_browser_snapshot");
+    // A password manager may fill a field without replacing the document.
+    await f.verify('Boolean(document.querySelector("#secret").value = "HiddenMarker")');
+    expect(await f.call("snapshot", {}, true)).toContain("Browser Preview");
+    await f.verify('(document.querySelector("#secret").value = "") === ""');
     const view = await f.snapshot();
+    await f.call("click", { selector: old }, true);
+    await f.verify("window.advances === 0");
     expect(view.includes("Recorded [private]")).toBe(true);
     await f.call("screenshot", {}, true);
     await f.call("click", { selector: ref(view, "Advance queue") });
     await f.verify("window.advances === 1");
+    f.restart();
     expect((await f.snapshot()).includes("Recorded [private]")).toBe(true);
+    await f.verify("window.advances === 1");
+    await f.call("click", { selector: await f.selector("Read bulletin") });
+    f.restart();
+    expect((await f.snapshot()).includes("Bulletin archive")).toBe(true);
+    await f.reload();
+    f.restart();
+    await f.call("snapshot", {}, true);
+    await f.owner();
+    expect((await f.snapshot()).includes("Bulletin archive")).toBe(true);
+  },
+  30_000,
+);
+
+test.skipIf(!live)(
+  "after restart only an explicit open can replace a closed private browser with a fresh session",
+  async () => {
+    await using f = fixture();
+    await f.open();
+    await f.owner(true);
+    await f.verify("Boolean(document.cookie = 'sample=old')");
+    await f.closeBrowser();
+    f.restart();
+    expect(await f.call("snapshot", {}, true)).toContain("agent_browser_open");
+    await f.call("screenshot", {}, true);
+    await f.startEmptyDaemon();
+    await f.call("open", { url: "file:///example" }, true);
+    await f.reopen();
+    await f.verify("document.cookie === '' && document.querySelector('#note').value === ''");
   },
   30_000,
 );
@@ -469,6 +541,7 @@ test.skipIf(!live)(
     expect(result.includes("Do not retry")).toBe(true);
     await f.verify('window.advances === 1 && document.querySelector("#secret").value.length > 0');
     await f.verify('(document.querySelector("#secret").value = "") === ""');
+    f.restart();
     await f.call("click", { selector }, true);
     await f.call("snapshot", {}, true);
     await f.verify("window.advances === 1");

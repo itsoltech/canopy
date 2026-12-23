@@ -1,5 +1,5 @@
 import { AGENT_TOOLS } from "./agent-tools-validation.ts";
-import { workerToolReports } from "../store/agent-tool-reports.ts";
+import { workerToolReports, type WorkerToolScope } from "../store/agent-tool-reports.ts";
 import { agentToolUpdate, agentToolVersionMatches } from "@canopy/domain/release/agent-tools";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { WorkerConnection } from "../worker-link/index.ts";
@@ -33,10 +33,10 @@ export interface AgentToolRow {
   instance: string | null;
 }
 
-export function agentToolRows(userId: string, ids?: readonly string[]) {
+export function agentToolRows(userId: string, scope?: WorkerToolScope) {
   return Effect.gen(function* () {
-    if (ids?.length === 0) return new Map<string, AgentToolRow>();
-    const workers = yield* workerToolReports(userId, initialDeviceRevision, ids);
+    if (scope && "length" in scope && !scope.length) return new Map<string, AgentToolRow>();
+    const workers = yield* workerToolReports(userId, initialDeviceRevision, scope);
 
     return new Map<string, AgentToolRow>(
       workers.map((worker) => {

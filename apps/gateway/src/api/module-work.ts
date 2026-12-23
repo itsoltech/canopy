@@ -54,6 +54,7 @@ const threadWork = new Set<string>([
   "switchWorkspaceBranch",
   "cleanUpFailedWorktree",
   "sendAgentPreviewInput",
+  "resetThreadBrowser",
   "runAgentTool",
   "pullThreadOrigin",
   "switchThreadBranch",

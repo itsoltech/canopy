@@ -98,8 +98,14 @@ export const AGENT_PREVIEW_STREAM_CAPABILITY = "agent_preview_stream_v1";
 /** Exclusive browser control via the owner’s live Preview. */
 export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
 
-/** Restore encrypted owner input masks only during an authorized browser takeover. */
+/** Deliver the mask key to an authorized browser takeover. */
 export const AGENT_BROWSER_MASKS_CAPABILITY = "agent_browser_masks_v1";
+
+/** Admitted snapshots can resume a previously returned browser on the same document. */
+export const AGENT_BROWSER_RESUME_CAPABILITY = "agent_browser_resume_v1";
+
+/** Owner-confirmed replacement of a blocked private browser without archiving its thread. */
+export const AGENT_BROWSER_RESET_CAPABILITY = "agent_browser_reset_v1";
 
 /** The worker reports when an admitted local automation MCP call settles on its original link. */
 export const LOCAL_AUTOMATION_COMPLETION_CAPABILITY = "local_automation_completion_v1";

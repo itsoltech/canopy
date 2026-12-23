@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-23, kod źródłowy). Po zwrocie sterowania agent może
+[automatycznie wznowić pracę w przeglądarce](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+W razie blokady właściciel może [zresetować przeglądarkę](#resetowanie-przeglądarki-wątku) bez archiwizacji wątku. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Etykieta „Queued” obejmuje też czas oczekiwania na start po wysłaniu polecenia do workera.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -1682,9 +1686,9 @@ ta sama akcja jest na liście **Preview source**. Ostatnia karta pozostaje
 otwarta. Aby oddać sterowanie, sprawdź aktywną stronę i ponownie wybierz
 **Return control**.
 
-Jeśli worker utracił filtry prywatnego tekstu, telefon wyłącza **Return control**
-i pokazuje, jak [zacząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
-Właściciel nadal może sprawdzić stronę i zapisać pracę.
+Jeśli worker utracił filtry prywatnego tekstu, telefon blokuje **Return control**.
+Właściciel nadal może sprawdzić stronę i zapisać pracę przed
+[resetem przeglądarki](#resetowanie-przeglądarki-wątku).
 
 Po zwrocie narzędzia Browser udostępniają agentowi przefiltrowany tekst
 widoczny na stronie. W tej samej witrynie agent może otwierać widoczne linki,
@@ -1771,6 +1775,30 @@ statyczne etykiety dla czytnika ekranu z numerem konta i pozostałym limitem.
 [Stany i proporcje pasków](provider-accounts.md#limity-planu-i-dodatkowe-użycie). Konta proxy pokazują
 pace i steady-use target tak jak web. Limit osiągnięty oznacza 0% pozostałego
 limitu również bez liczby użytego procentu.
+
+### Resetowanie przeglądarki wątku
+
+Po restarcie workera agent może sam wznowić odczyt wcześniej oddanej
+przeglądarki, jeśli worker potwierdzi zgodność strony i odtworzy filtry.
+Reset przydaje się, gdy nie można bezpiecznie odzyskać dostępu.
+
+W lokalnym wątku otwórz **Open preview → Browser → Take control**.
+Możesz też wrócić do prośby **Browser control** w wątku lub czacie bota.
+Po przejęciu lub nieudanej próbie telefon pyta workera o możliwość resetu.
+**Reset browser** pojawia się tylko po potwierdzeniu blokady przez workera.
+Jeśli po utracie filtrów reset jest niedostępny, sprawdź połączenie z workerem
+i wybierz **Check again**. Podgląd pozostanie otwarty.
+
+Jeśli widzisz stronę, zapisz pracę przed potwierdzeniem. Reset zamyka wszystkie
+karty tej sesji i usuwa niezapisane zmiany. Nie oddaje sterowania agentowi
+i nie odpowiada na prośbę. Po komunikacie **Browser reset** zamknij podgląd.
+Oczekującą prośbę możesz odrzucić przez **Dismiss request**. Poproś agenta
+o otwarcie nowej przeglądarki.
+
+Telefon przechowuje krótkotrwały token z `ResetThreadBrowser` tylko w pamięci.
+Wysyła go raz po potwierdzeniu właściciela. Zamknięcie strumienia obrazu przez
+workera nie rozstrzyga wyniku resetu. Po błędzie **Retry** ponownie sprawdza
+sterowanie. Kolejny reset wymaga nowej próby i potwierdzenia.
 
 ## Transport: czy React Native obsługuje gRPC?
 

@@ -18,6 +18,7 @@ import { agentToolOperationArgs, validateAgentToolCommand } from "./argv.ts";
 import { installAgentTool, prepareAgentToolInstall, type AgentToolInstallInput } from "./install.ts";
 import { agentToolSession } from "./scope.ts";
 import { BotAutomation, botSession } from "./bot-automation.ts";
+import { resetBrowser } from "./browser-reset.ts";
 import { BrowserHandoffs } from "./browser-handoff.ts";
 import { closeLoginBrowsers, configureBrowserLogins } from "./browser-login-sessions.ts";
 import { AgentToolDiscoveryCache } from "./cache.ts";
@@ -179,11 +180,8 @@ export class AgentTools {
         const headed = session && tool === AgentTool.DESKTOP && defaults?.desktop?.allowPhysicalInput;
         const browserProfile = session && tool === AgentTool.BROWSER ? ["--tools", "core,tabs"] : [];
 
-        const [command, ...args] = toolArgv(
-          path,
-          [...scope, ...(headed ? ["--headed"] : []), "mcp", ...browserProfile],
-          env,
-        );
+        const argv = [...scope, ...(headed ? ["--headed"] : []), "mcp", ...browserProfile];
+        const [command, ...args] = toolArgv(path, argv, env);
 
         return command
           ? [
@@ -337,6 +335,9 @@ export class AgentTools {
     if (botSession(command.session)) return this.#bots.run(command);
 
     return this.#lifecycle.run(command.session, () => {
+      if (command.operation === "reset-browser")
+        return resetBrowser(command, this.browserHandoffs, this.#browsers, this.#probeOptions());
+
       if (command.tool !== AgentTool.BROWSER) return this.#run(command);
 
       return this.browserHandoffs.run(agentToolSession(command.session), () => this.#run(command));

@@ -58,6 +58,10 @@ const snapshot = z.strictObject({
   includeUrls: z.literal(false).optional(),
 });
 
+export function isPrivateSnapshot(call: AutomationCall) {
+  return call.name === "agent_browser_snapshot" && snapshot.safeParse(call.arguments).success;
+}
+
 function action(call: AutomationCall) {
   switch (call.name) {
     case "agent_browser_click":
@@ -270,13 +274,12 @@ export async function privateBrowserCall(
   try {
     if (!input.document) return browserText(REVIEW, true);
 
-    if (call.name === "agent_browser_snapshot" && snapshot.safeParse(call.arguments).success)
-      return await observe(command, input, signal);
+    if (isPrivateSnapshot(call)) return await observe(command, input, signal);
     const operation = action(call);
 
     return operation ? await perform(command, input, operation, signal, live) : browserText(PRIVATE_BROWSER, true);
   } catch {
-    if (call.name === "agent_browser_snapshot" && input.suspendRecovery)
+    if (call.name === "agent_browser_snapshot" && input.vault && input.suspendRecovery)
       return browserText(
         "Canopy could not verify the page. If the browser was lost or sign-in expired, use agent_browser_vault_restore once with the original login and HTTPS URL. Never replay a previous action.",
         true,

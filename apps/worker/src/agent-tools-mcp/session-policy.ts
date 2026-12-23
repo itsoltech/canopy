@@ -14,6 +14,8 @@ export type LoginLease = { ok: true; requestId: string; turnId: string } | { ok:
 export interface AutomationContext {
   /** The originating browser turn and its connection still own the admission. */
   browserLive?: () => boolean;
+  /** Internal snapshot admission only. Never pass to the MCP process. */
+  browserMaskKey?: Uint8Array | undefined;
   /** The original Desktop action is still admitted on this turn and connection. */
   desktopLive?: () => boolean;
   /** Bound to one explicitly approved Mac app call, turn and WorkerLink. */

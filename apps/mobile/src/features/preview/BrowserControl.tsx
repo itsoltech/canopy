@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useIsFocused } from "expo-router";
 import { AgentTool } from "@canopy/contracts";
-import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
 import { isEntityId } from "@canopy/domain/computers";
 import { useOverviewThread } from "../../state/overview-threads";
 import { useOverview } from "../../state/overview";
@@ -18,6 +17,7 @@ import { PreviewCanvas } from "./PreviewCanvas";
 import { PrivateBrowserInput } from "./PreviewEditor";
 import { browserControlCommands, sendPreviewInputs } from "./preview-commands";
 import { useAgentPreview } from "./useAgentPreview";
+import { useBrowserReset } from "./useBrowserReset";
 
 export const localBrowserId = (id: string) => isEntityId(id) && !id.includes("~");
 
@@ -53,9 +53,10 @@ function Panel({ children }: { children: ReactNode }) {
 // A route or pairing change ends control. Only a deliberate tap can start a fresh watch.
 export function BrowserControl(props: ControlProps) {
   const { threadId, handoffId } = props;
-  const { client, online, ready, pathEpoch } = useSession();
+  const { client, online, ready, epoch, pathEpoch } = useSession();
   const active = useAppActive();
   const focused = useIsFocused();
+  const c = useColors();
   const thread = useOverviewThread(threadId);
   const { workers } = useOverview();
   const worker = workers.find((item) => item.id === thread?.workerId);
@@ -69,14 +70,26 @@ export function BrowserControl(props: ControlProps) {
   const connection = useMemo(
     () =>
       active && focused && online && ready && allowed && client
-        ? { client, pathEpoch, threadId, handoffId }
+        ? { client, epoch, pathEpoch, threadId, handoffId, workerId: thread?.workerId }
         : undefined,
-    [active, focused, online, ready, allowed, client, pathEpoch, threadId, handoffId],
+    [active, focused, online, ready, allowed, client, epoch, pathEpoch, threadId, handoffId, thread?.workerId],
   );
 
   const [started, setStarted] = useState(props.startOnOpen ? connection : undefined);
+  const [reset, setReset] = useState<typeof connection>();
 
-  if (started && started === connection) return <ControlledStream {...props} />;
+  if (reset && reset === connection)
+    return (
+      <Panel>
+        <Text accessibilityLiveRegion="polite" style={[styles.heading, { color: c.text }]}>
+          Browser reset
+        </Text>
+        <Notice>Ask the agent to open a new browser. You can dismiss any pending browser request.</Notice>
+        <Button title="Close preview" onPress={props.onClose} />
+      </Panel>
+    );
+
+  if (started && started === connection) return <ControlledStream {...props} onReset={() => setReset(started)} />;
 
   return (
     <Panel>
@@ -122,7 +135,13 @@ export function BrowserTrust({ threadId }: { threadId: string }) {
 
 type Preview = ReturnType<typeof useAgentPreview>;
 
-function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlProps) {
+function ControlledStream({
+  threadId,
+  handoffId,
+  onClose,
+  onReturned,
+  onReset,
+}: ControlProps & { onReset: () => void }) {
   const { queries } = useSession();
 
   const preview = useAgentPreview({
@@ -138,6 +157,8 @@ function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlP
   const { state } = preview;
 
   const held = state === "frame" || state === "ready";
+  const phase = held ? (preview.masksLost ? "blocked" : "controlled") : state === "error" ? "failed" : undefined;
+  const reset = useBrowserReset(threadId, phase, onReset);
   useEffect(() => {
     if (held) markBrowserControl(queries, threadId, true);
   }, [queries, threadId, held]);
@@ -147,6 +168,19 @@ function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlP
     markBrowserControl(queries, threadId, false);
     onReturned?.();
   }, [queries, threadId, state, onReturned]);
+
+  if (reset.confirming || reset.pending)
+    return (
+      <Panel>
+        <Text accessibilityRole="header" style={[styles.heading, { color: c.text }]}>
+          Reset browser?
+        </Text>
+        <Notice>Canopy closes all tabs in this thread’s browser. You lose any unsaved work.</Notice>
+        <Notice>Resetting doesn’t return control to the agent. Any pending browser request stays open.</Notice>
+        <Button title="Reset browser" variant="danger" busy={reset.pending} onPress={() => void reset.submit()} />
+        <Button title="Cancel" disabled={reset.pending} onPress={reset.cancel} />
+      </Panel>
+    );
 
   if (state === "returned")
     return (
@@ -158,21 +192,31 @@ function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlP
       </Panel>
     );
 
-  if (state === "error")
+  if (state === "error" || reset.failed)
     return (
       <Panel>
-        <Notice error>
-          Canopy couldn’t confirm browser control. Check the connection and the worker’s Browser settings.
-        </Notice>
-        <Notice>The agent’s Browser tools may still be paused. Retry here or use Preview in the thread.</Notice>
+        {reset.failed ? (
+          <Notice error>Canopy couldn’t confirm the reset. Retry to check browser control again.</Notice>
+        ) : (
+          <>
+            <Notice error>
+              Canopy couldn’t confirm browser control. Check the connection and the worker’s Browser settings.
+            </Notice>
+            <Notice>The agent’s Browser tools may still be paused.</Notice>
+          </>
+        )}
         <Button
           title="Retry"
           onPress={() => {
             setConfirming(false);
+            reset.retry();
             preview.retry();
           }}
         />
         <Button title="Close preview" variant="ghost" onPress={onClose} />
+        {!reset.failed && (
+          <View style={{ minHeight: 40 }}>{reset.available && <ResetButton onPress={reset.open} />}</View>
+        )}
       </Panel>
     );
 
@@ -185,7 +229,7 @@ function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlP
       </Panel>
     );
 
-  if (confirming)
+  if (confirming && !reset.available && !preview.masksLost)
     return (
       <Panel>
         <Text accessibilityRole="header" style={[styles.heading, { color: c.text }]}>
@@ -212,10 +256,22 @@ function ControlledStream({ threadId, handoffId, onClose, onReturned }: ControlP
       </Panel>
     );
 
-  return <LiveBrowser preview={preview} onReturn={() => setConfirming(true)} />;
+  return <LiveBrowser preview={preview} reset={reset} onReturn={() => setConfirming(true)} />;
 }
 
-function LiveBrowser({ preview, onReturn }: { preview: Preview; onReturn: () => void }) {
+function ResetButton({ onPress }: { onPress: () => void }) {
+  return <Button title="Reset browser" variant="danger" onPress={onPress} />;
+}
+
+function LiveBrowser({
+  preview,
+  reset,
+  onReturn,
+}: {
+  preview: Preview;
+  reset: ReturnType<typeof useBrowserReset>;
+  onReturn: () => void;
+}) {
   const [mode, setMode] = useState<"inspect" | "tabs" | "type" | "more">();
   const c = useColors();
   const { input, frame, uri, targets, targetId } = preview;
@@ -226,6 +282,10 @@ function LiveBrowser({ preview, onReturn }: { preview: Preview; onReturn: () => 
   if (mode === "type" && !typing) setMode(undefined);
   const menu = mode === "tabs" || mode === "more";
 
+  const notice = reset.unavailable
+    ? "Browser reset is unavailable. Check the worker connection and try again."
+    : preview.notice || (reset.available && "This browser needs a reset. Save any work you can first.");
+
   return (
     <PreviewLayout>
       <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
@@ -234,9 +294,9 @@ function LiveBrowser({ preview, onReturn }: { preview: Preview; onReturn: () => 
           {site || (preview.url === "about:blank" ? "Blank page" : "Site unavailable")}
         </Text>
       </View>
-      {preview.notice && !typing && !menu ? (
+      {notice && !typing && !menu ? (
         <Alert tone="error" banner>
-          {preview.notice}
+          {notice}
         </Alert>
       ) : null}
       {menu ? (
@@ -294,7 +354,13 @@ function LiveBrowser({ preview, onReturn }: { preview: Preview; onReturn: () => 
               />
               <IconButton icon="ellipsis-horizontal" label="Show more controls" onPress={() => setMode("more")} />
             </View>
-            <Button title="Return control" disabled={preview.notice === BROWSER_MASKS_LOST} onPress={onReturn} />
+            {reset.unavailable ? (
+              <Button title="Check again" onPress={reset.checkAgain} />
+            ) : reset.available ? (
+              <ResetButton onPress={reset.open} />
+            ) : (
+              <Button title="Return control" disabled={preview.masksLost} onPress={onReturn} />
+            )}
           </>
         )}
       </View>

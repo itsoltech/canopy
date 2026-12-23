@@ -221,3 +221,67 @@ test("an operation queued behind another session cannot start its native command
     await pending;
   }
 });
+
+test("owner reset after restart closes only the protected browser and keeps the lock if cleanup fails", async () => {
+  const f = cleanupFixture();
+  const session = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const first = f.manager();
+
+  const control = first.browserHandoffs.watch(
+    session,
+    "manual",
+    AbortSignal.timeout(10_000),
+    async () => {},
+    () => {},
+  );
+
+  await control.ready?.();
+  control.handoff?.acquire();
+  await control.handoff?.returnControl(async () => "document");
+  control.release();
+  await first.close();
+
+  const manager = f.manager();
+
+  const reset = (value = "", thread = session) =>
+    manager.run(create(RunAgentToolSchema, { tool: BROWSER, session: thread, operation: "reset-browser", value }));
+
+  const sessions = { [session]: [], [other]: [] };
+  f.state(BROWSER, { sessions, failClose: true });
+  f.state(DEVICE, { sessions, running: true });
+  f.state(DESKTOP, { sessions });
+  expect(manager.browserHandoffs.privateInput(session)).toBeNull();
+  const token = (await reset()).text;
+  expect(token).toBeTruthy();
+  expect((await reset("", other)).text).toBe("");
+  await expect(reset(token, other)).rejects.toThrow("browser changed");
+  expect(f.calls().some((call) => call.args.includes("close"))).toBe(false);
+  await expect(reset(token)).rejects.toThrow("cleanup failed");
+  expect(manager.browserHandoffs.privateInput(session)).toBeNull();
+  await expect(reset(token)).rejects.toThrow("browser changed");
+  const next = (await reset()).text;
+  expect(next).not.toBe(token);
+  const gate = join(f.dir, "allow-close");
+  f.state(BROWSER, { sessions, waitClose: gate });
+  const result = reset(next);
+
+  try {
+    await waitFor(() => f.calls().filter((call) => call.args.includes("close")).length === 2);
+    expect(manager.browserHandoffs.paused(session)).toBe(true);
+    await expect(reset(next)).rejects.toThrow("browser changed");
+    const snapshot = create(RunAgentToolSchema, { tool: BROWSER, session, operation: "snapshot" });
+    await expect(manager.run(snapshot)).rejects.toThrow("paused");
+  } finally {
+    writeFileSync(gate, "");
+    await result;
+  }
+
+  expect(f.read(BROWSER).sessions).toEqual({ [other]: [] });
+  expect(f.read(DEVICE).sessions).toEqual(sessions);
+  expect(f.read(DESKTOP).sessions).toEqual(sessions);
+  expect(manager.browserHandoffs.privateInput(session)).toBeUndefined();
+  expect((await reset()).text).toBe("");
+  expect(f.manager().browserHandoffs.privateInput(session)).toBeUndefined();
+  await manager.close();
+});

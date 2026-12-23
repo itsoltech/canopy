@@ -1,7 +1,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { BotAutomationPreviews } from "../core/bot-automation-preview.ts";
+import { resetThreadBrowser } from "../core/browser-reset.ts";
 import type { GatewayCore } from "../core/core.ts";
-import { actorUserId } from "./actor.ts";
+import { actorUserId, ownerActor } from "./actor.ts";
 import { guard, toConnectError } from "./ui-errors.ts";
 import type { UiHandlers } from "./ui-service.ts";
 
@@ -15,6 +16,7 @@ export function agentToolsHandlers(
   | "setAgentToolEnabled"
   | "watchCodexVoice"
   | "watchAgentPreview"
+  | "resetThreadBrowser"
   | "ackAgentPreview"
   | "sendAgentPreviewInput"
 > {
@@ -47,6 +49,13 @@ export function agentToolsHandlers(
         throw toConnectError(cause);
       }
     },
+    resetThreadBrowser: (request, context) =>
+      guard(async () => {
+        if (!ownerActor(core, context))
+          throw new ConnectError("Reset the browser on the thread’s home gateway.", Code.PermissionDenied);
+
+        return resetThreadBrowser(core, request, context.signal);
+      }),
     sendAgentPreviewInput: (request) => guard(() => core.agentPreviews.input(request)),
     ackAgentPreview: (request) => guard(() => core.agentPreviews.acknowledge(request)),
   };
