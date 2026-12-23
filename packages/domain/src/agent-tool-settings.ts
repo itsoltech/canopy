@@ -22,8 +22,12 @@ export const MAX_PREVIEW_FPS = 60;
 export const BROWSER_TAB_ID = /^t[1-9]\d{0,18}$/;
 export const CLOSE_TAB_FAILED = "Canopy couldn’t close the tab. Check the tab list and try again.";
 
+/** Stable return-blocked detail recognized by earlier gateways and clients. */
 export const BROWSER_MASKS_LOST =
   "Canopy can’t protect private text in this browser. Save your work. Archive the thread, then unarchive it to start a new browser.";
+
+export const BROWSER_RESET_NOTICE =
+  "Canopy can’t protect private text in this browser. Save your work before you reset the browser.";
 
 /** Normalize only this tool so unrelated saves do not interrupt an editor. */
 export function sessionDefaults(value: AgentToolSessionDefaults | undefined, tool: AgentTool) {

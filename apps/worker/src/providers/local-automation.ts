@@ -130,12 +130,15 @@ export function automationMcp(
       finish: () => finish?.(),
       live: () => turnId() === turn && !!live?.(),
       content: result.content,
+      browserMaskKey: result.browserMaskKey,
     };
   }
 
   const admissions = new Map<
     string,
-    { desktopLive: () => boolean } | { background: BackgroundGrant } | { browserLive: () => boolean }
+    | { desktopLive: () => boolean }
+    | { background: BackgroundGrant }
+    | { browserLive: () => boolean; browserMaskKey: Uint8Array | undefined }
   >();
 
   return createLocalAutomationMcp({
@@ -156,7 +159,8 @@ export function automationMcp(
 
       const grant = await admit(...args);
 
-      if (args[0] === "agent_browser") admissions.set(grant.id, { browserLive: grant.live });
+      if (args[0] === "agent_browser")
+        admissions.set(grant.id, { browserLive: grant.live, browserMaskKey: grant.browserMaskKey });
       else if (binding) {
         // Older gateways can approve background actions without checking the Mac's locked-use grant.
         const expected = binding.locked ? "desktop-background-locked-approved-v1" : "desktop-background-approved-v1";

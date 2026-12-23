@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-23, kod źródłowy). Worker z `agent_browser_resume_v1` obsługuje
+[automatyczne wznowienie po zwrocie przeglądarki](#interaktywny-podgląd-wątku).
+`agent_browser_reset_v1` pozwala właścicielowi zamknąć zablokowaną sesję. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Opcjonalne pole `ForkSpec.prior_context` (5) przenosi
 wiadomości do [forka z chronioną historią Codexa](codex-adapter.md#sekrety-projektu).
 Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
@@ -852,13 +856,29 @@ Zamknięcie karty podczas przejęcia pozostawia narzędzia wstrzymane.
 
 Zamknięcie, utrata połączenia i zwykłe zwolnienie klawiszy (`release`) pozostawiają narzędzia Agent Browser wstrzymane. Powrót wymaga osobnego `AgentPreviewInput` o rodzaju `return-browser`. Tylko potwierdzenie `closed` z `browser_returned` (22) i identyfikatorem tej samej prośby na tym samym strumieniu pozwala gatewayowi zapisać odpowiedź i wznowić zadanie. Dwukrotne potwierdzenie nie powtarza odpowiedzi. Jeśli łącze zerwie się podczas zwrotu przed otrzymaniem potwierdzenia, sprawdź stan i otwórz ponownie oczekującą kartę. Powrót z `manual` zezwala na filtrowany odczyt i ograniczone działania w tej samej witrynie bez odpowiedzi na pytanie. Zwrot nie jest potwierdzeniem płatności.
 
-**Odtwarzanie filtrów (2026-12-21).** Tylko przy autoryzowanym przejęciu i capability
+**Odtwarzanie filtrów (2026-12-23).** Przy autoryzowanym przejęciu i capability
 `agent_browser_masks_v1` gateway przekazuje przez bieżące łącze workera
 `StartAgentPreview.browser_mask_key` (9). Klucz 32 B pochodzi z HKDF-SHA256
 z `CANOPY_SECRETS_KEY` w zakresie właściciela, workera i wątku. Ręczne przejęcie
 i prośba w tym samym wątku na tym samym workerze używają tego samego klucza.
 Klucz nie trafia do klienta, Chrome, dziennika ani outboxa. Bez tego pola działa
 przejęcie w bieżącym procesie, bez odzyskania filtrów po restarcie.
+
+Dla workera z `agent_browser_resume_v1` gateway przekazuje ten sam klucz
+w opcjonalnym polu `AgentToolResult.browser_mask_key` (6) w odpowiedzi na
+`authorize_local_automation`. Wymaga dopuszczonego `agent_browser_snapshot`
+dla sesji o identyfikatorze wątku. Klucz przechodzi wyłącznie przez aktywne
+łącze. Nie trafia do trwałego wyniku, procesu MCP ani modelu. Worker może
+wznowić filtrowany odczyt tylko po wcześniejszym zwrocie, weryfikacji
+[stanu strony i filtrów](secrets.md#wpisanie-przez-właściciela-w-preview)
+i ponownym sprawdzeniu aktywności wywołania. Nie wysyła `browser_returned`
+ani odpowiedzi na pytanie. Starszy gateway pomija pole, więc do odtworzenia
+filtrów potrzebny jest ponowny zwrot. Wersja WorkerLink pozostaje bez zmian.
+
+Jeśli `session info` i `session list` potwierdzają brak uruchomionej
+przeglądarki w zwykłej sesji bez trwałego profilu, nowe dozwolone
+`agent_browser_open` może rozpocząć czystą sesję. Sam błąd połączenia
+z Chrome nie wystarcza do usunięcia ochrony.
 
 Gdy worker nie potwierdzi, że pola prywatne są puste, lub nie może chronić
 wcześniejszych wpisów, wysyła `return-blocked` bez obrazu i z identyfikatorem
@@ -868,6 +888,23 @@ stały komunikat o utracie filtrów albo o konieczności sprawdzenia formularzy.
 Właściciel zachowuje sterowanie, a zadanie czeka. Udany zwrot pozostawia
 [ograniczenia odczytu i działań](secrets.md#wpisanie-przez-właściciela-w-preview)
 do końca sesji przeglądarki.
+
+**Reset przeglądarki (2026-12-23).** Właściciel wywołuje `ResetThreadBrowser`
+bezpośrednio na gatewayu wątku. Gateway sprawdza aktywny wątek, bieżące
+połączenie z jego workerem, uprawnienie do Browser i `agent_browser_reset_v1`.
+Wysyła jednorazowe polecenie `RunAgentTool` z `operation=reset-browser`,
+`session=thread_id` i tokenem w `value`. Zwykłe RPC `RunAgentTool` odrzuca tę
+operację. Polecenie nie trafia do trwałej kolejki ani do dziennika workera.
+
+Puste `token` w żądaniu oznacza sprawdzenie blokady bez zamykania kart.
+Worker zwraca pusty wynik albo losowy token ważny do dwóch minut dla danej
+sesji w tym procesie. Ponowne przejęcie i zwrot unieważniają token.
+Po potwierdzeniu przez właściciela klient wysyła token na ten sam adres.
+Worker zużywa go przed próbą zamknięcia, zatrzymuje podglądy, ponownie
+sprawdza blokadę w kolejce sesji i potwierdza brak sesji w Agent Browser
+przed usunięciem ochrony. Nieudana próba wymaga nowego sprawdzenia.
+Zakończenie strumienia nie zastępuje odpowiedzi RPC. Reset nie wysyła
+`browser_returned`, nie odpowiada na pytanie i nie wznawia tury.
 
 W prywatnym czacie bota `BotMessage.browser_thread_id` (462) i `browser_handoff_id` (461) kierują do prośby w delegowanym wątku. Historia zawiera opis zadania i decyzję. Obraz i wejście podczas przejęcia przechodzą przez nietrwały kanał Preview. Blokada dotyczy narzędzi Canopy Browser. Nadal trzeba ufać workerowi i działającym na nim procesom, a przed oddaniem sterowania zakończyć lub wyczyścić prywatne formularze.
 

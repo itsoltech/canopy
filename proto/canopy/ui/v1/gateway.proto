@@ -439,6 +439,7 @@ service GatewayService {
   rpc SetAgentToolEnabled(SetAgentToolEnabledRequest) returns (WorkerOperationResponse);
   rpc WatchCodexVoice(WatchCodexVoiceRequest) returns (stream canopy.worker.v1.CodexVoiceEvent);
   rpc WatchAgentPreview(WatchAgentPreviewRequest) returns (stream canopy.worker.v1.AgentPreviewEvent);
+  rpc ResetThreadBrowser(ResetThreadBrowserRequest) returns (ResetThreadBrowserResponse);
   rpc AckAgentPreview(AckAgentPreviewRequest) returns (WorkerOperationResponse);
   rpc SendAgentPreviewInput(SendAgentPreviewInputRequest) returns (WorkerOperationResponse);
 
@@ -3365,6 +3366,18 @@ message WatchAgentPreviewRequest {
   // Direct bot Desktop preview. The gateway derives the worker and window.
   string bot_id = 10;
   string bot_turn_id = 11;
+}
+
+// Owner-only recovery of a protected browser. A probe cannot close a session.
+message ResetThreadBrowserRequest {
+  string thread_id = 1;
+  // Empty to probe. Send the returned token once after explicit owner confirmation.
+  string token = 2;
+}
+
+message ResetThreadBrowserResponse {
+  // Empty after reset or when no reset is available.
+  string token = 1;
 }
 
 message AckAgentPreviewRequest {

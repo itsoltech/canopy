@@ -18,6 +18,16 @@ export function browserQuestion(interaction: ui.Interaction): boolean {
   );
 }
 
+/** Shared only by the owner takeover and the same thread's authorized snapshot. */
+export function browserMaskKey(core: GatewayCore, workerId: string, threadId: string) {
+  const { browserMaskRoot, userId } = core[coreState].options;
+
+  if (!browserMaskRoot) return;
+  const scope = JSON.stringify([userId, workerId, threadId]);
+
+  return new Uint8Array(hkdfSync("sha256", browserMaskRoot, "canopy/browser-masks/v1", scope, 32));
+}
+
 /** One live preview. Neither a client-side dialog nor closing the stream can answer a question. */
 export class BrowserHandoff {
   #phase: "opening" | "active" | "returning" = "opening";
@@ -33,12 +43,10 @@ export class BrowserHandoff {
 
   // A new request or a manual takeover can recover the same thread on the same worker.
   maskKey(core: GatewayCore, workerId: string) {
-    const { browserMaskRoot, userId } = core[coreState].options;
+    if (this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY))
+      return browserMaskKey(core, workerId, this.threadId);
 
-    if (!browserMaskRoot || !this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY)) return;
-    const scope = JSON.stringify([userId, workerId, this.threadId]);
-
-    return new Uint8Array(hkdfSync("sha256", browserMaskRoot, "canopy/browser-masks/v1", scope, 32));
+    return undefined;
   }
 
   async authorize(core: GatewayCore) {

@@ -14,6 +14,10 @@ const masks = z.strictObject({
   windows: z.array(z.base64().length(44)).max(2 * MAX_INPUT),
   lengths: z.array(z.int().min(1).max(WINDOW)).max(WINDOW),
   count: z.int().min(0).max(MAX_INPUT),
+  document: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 
 function normalize(text: string): string {
@@ -68,8 +72,8 @@ export class PrivateBrowserInput {
     return this.#count > MAX_INPUT;
   }
 
-  // Never checkpoint a partial entry, a grant, a document or a Chrome handle.
-  seal(session: string, key?: Uint8Array): string {
+  // Only the checked document digest can accompany the masks. No page data, grants or Chrome handles.
+  seal(session: string, key?: Uint8Array, document?: string): string {
     if (key?.length !== 32 || this.#length || this.exhausted || this.vault || this.profile) return "";
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
@@ -81,6 +85,7 @@ export class PrivateBrowserInput {
         windows: [...this.#windows],
         lengths: [...this.#lengths],
         count: this.#count,
+        document: document && /^[a-f0-9]{64}$/.test(document) ? document : undefined,
       }),
     );
 
@@ -106,6 +111,8 @@ export class PrivateBrowserInput {
 
       for (const length of state.lengths) input.#lengths.add(length);
       input.#count = state.count;
+
+      if (state.document) input.returned(state.document);
 
       return input;
     } catch {

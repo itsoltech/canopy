@@ -15,6 +15,7 @@ test("gateway policies cover the contract and restrict which actions a linked ho
   expect(SERVED.has("SaveComposerDraft")).toBe(false);
   expect(WORKER_SETTINGS.has("InstallAcpRegistryAgent")).toBe(true);
   expect(SERVED.has("StartProviderLogin")).toBe(false);
+  expect(SERVED.has("ResetThreadBrowser")).toBe(false);
   expect(GATEWAY_RPC_POLICY.watchDiagnosticsLogSource.auth).toBe("localServiceOnly");
   expect(SERVED.has("WatchDiagnosticsLogSource")).toBe(false);
 });

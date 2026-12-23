@@ -12,7 +12,12 @@ import {
 import type { mobileClient } from "../../api/client";
 import { previewAcknowledgements } from "./preview-ack";
 import { PreviewInputQueue } from "./preview-input";
-import { BROWSER_MASKS_LOST, CLOSE_TAB_FAILED, confirmDevicePreview } from "@canopy/domain/agent-tool-settings";
+import {
+  BROWSER_MASKS_LOST,
+  BROWSER_RESET_NOTICE,
+  CLOSE_TAB_FAILED,
+  confirmDevicePreview,
+} from "@canopy/domain/agent-tool-settings";
 
 type PreviewApi = Pick<
   ReturnType<typeof mobileClient>["api"],
@@ -53,6 +58,7 @@ export interface PreviewSnapshot {
   state: string;
   detail: string;
   notice: string;
+  masksLost?: boolean;
   frame?: PreviewFrame | undefined;
   uri?: string | undefined;
   targets: AgentPreviewTarget[];
@@ -175,13 +181,14 @@ export class NativePreviewSession {
       this.#returnSent = false;
       this.#retryAck?.();
       this.#retryAck = undefined;
+      const masksLost = event.detail === BROWSER_MASKS_LOST;
       this.#snapshot = {
         ...this.#snapshot,
         state: this.#snapshot.frame ? "frame" : "ready",
-        notice:
-          event.detail === BROWSER_MASKS_LOST
-            ? BROWSER_MASKS_LOST
-            : "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
+        masksLost,
+        notice: masksLost
+          ? BROWSER_RESET_NOTICE
+          : "Canopy couldn’t verify that private fields are clear. Finish or clear private forms in every tab, then try again.",
       };
       this.changed(this.#snapshot);
 
@@ -293,10 +300,7 @@ export class NativePreviewSession {
         snapshot.uri = undefined;
       }
 
-      if (
-        event.detail &&
-        (!this.handoffId || (event.detail === CLOSE_TAB_FAILED && snapshot.notice !== BROWSER_MASKS_LOST))
-      ) {
+      if (event.detail && (!this.handoffId || (event.detail === CLOSE_TAB_FAILED && !snapshot.masksLost))) {
         clearTimeout(this.#noticeTimer);
         snapshot.notice = event.detail;
         this.#noticeTimer = setTimeout(() => {

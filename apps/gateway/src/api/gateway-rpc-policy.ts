@@ -340,6 +340,7 @@ export const GATEWAY_RPC_POLICY = {
   setAgentToolEnabled: workerSetting,
   watchCodexVoice: forwardHome,
   watchAgentPreview: forwardHome,
+  resetThreadBrowser: localOnly,
   ackAgentPreview: forwardHome,
   sendAgentPreviewInput: forwardHome,
   uploadAttachment: forwardHome,

@@ -15,7 +15,8 @@ import {
   InteractionRequestSchema,
 } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain/json";
-import { DESKTOP_LOCKED_USE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { browserMaskKey } from "./browser-handoff.ts";
+import { AGENT_BROWSER_RESUME_CAPABILITY, DESKTOP_LOCKED_USE_CAPABILITY } from "@canopy/domain/release/protocol";
 import { coreRun } from "./core-broadcast.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
@@ -103,6 +104,20 @@ async function activeMode(core: GatewayCore, request: AgentToolCall, lease: Auth
   }
 
   return isAdvisorReportOnly(turn) ? "READ_ONLY" : turn.permission_mode || thread.settings.permissionMode || "ASK";
+}
+
+function snapshotMaskKey(core: GatewayCore, lease: Authorization) {
+  const { admitted, connection, threadId } = lease;
+
+  if (
+    admitted?.tool !== AgentTool.BROWSER ||
+    admitted.name !== "agent_browser_snapshot" ||
+    admitted.input["session"] !== threadId ||
+    !connection.hello.capabilities.includes(AGENT_BROWSER_RESUME_CAPABILITY)
+  )
+    return;
+
+  return browserMaskKey(core, connection.workerId, threadId);
 }
 
 async function execute(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<AgentToolResult> {
@@ -242,6 +257,7 @@ async function execute(core: GatewayCore, request: AgentToolCall, lease: Authori
     return create(AgentToolResultSchema, {
       callId: request.callId,
       content: grant ? "desktop-elevation-approved-v1" : "allowed",
+      browserMaskKey: snapshotMaskKey(core, lease),
     });
   } catch (error) {
     if (error instanceof LockedUseDisabled)

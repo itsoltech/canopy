@@ -1,5 +1,9 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-23, kod źródłowy). Po restarcie workera agent może
+[odzyskać dostęp do przeglądarki](#przejęcie-przeglądarki-przez-właściciela)
+bez ponownego przejmowania sterowania przez właściciela. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Wątek może używać [Agent Desktop na innym komputerze](#agent-desktop-na-innym-komputerze)
 bez uruchamiania drugiego wątku lub dodatkowego modelu.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -1289,27 +1293,39 @@ muszą zachować protokół, host i port strony oddanej przez właściciela.
 Po zmianie witryny, otwarciu nowej karty lub niepewnym wyniku agent powinien
 poprosić o sprawdzenie strony i ponowny zwrot. Nie powinien powtarzać operacji.
 Jednorazowe komendy Browser pozostają zablokowane. Ograniczenia znikają dopiero po
-potwierdzonym zamknięciu sesji przy archiwizacji. Używaj tylko zaufanego workera.
+potwierdzeniu, że poprzednia sesja przeglądarki się zakończyła. Używaj tylko zaufanego workera.
 W zwykłym wątku uprawnienia do powłoki i innych narzędzi pozostają odrębne.
 
-1. Po zamknięciu podglądu, zerwaniu połączenia lub restarcie workera pauza
-   pozostaje. Otwórz ponownie tę samą prośbę albo przejmij sterowanie ręcznie
+1. Jeśli sterowanie nadal należy do właściciela, pauza trwa także po
+   zamknięciu podglądu, utracie połączenia lub restarcie workera.
+   Otwórz ponownie tę samą prośbę albo przejmij sterowanie ręcznie
    w Browser Preview wątku. Tylko aktywny podgląd może wysłać samodzielne
    `return-browser`. Worker sprawdza połączenie po wykonaniu wcześniejszych
    poleceń i potwierdza zwrot zdarzeniem `closed` z `browser_returned=true`.
    Ręczny zwrot nie odpowiada na prośbę.
-2. Po restarcie workera także wcześniej oddana prywatna przeglądarka wymaga
-   ponownego przejęcia i zwrotu. Przy przejęciu worker z `agent_browser_masks_v1`
-   [odtwarza filtry](secrets.md#wpisanie-przez-właściciela-w-preview).
-   Sprawdź stronę i wybierz **Return control**. Po zwrocie agent musi ponownie
-   odczytać stronę. Poprzednie odwołania do kontrolek wygasły.
-3. Gdy nie da się odtworzyć filtrów, zachowujesz sterowanie. Zapisz swoją pracę.
-   Jeśli Chrome już nie działa, również po zamknięciu osieroconej sesji
-   zawierającej login projektu, worker nie potwierdzi zwrotu. Aby zacząć od nowa,
-   zarchiwizuj wątek przez **Archive thread**, poczekaj na zakończenie
-   sprzątania na połączonym workerze i wybierz **Unarchive**. Dopiero po
-   potwierdzeniu zamknięcia poprzedniej sesji worker usuwa znacznik. Otwórz
-   stronę ponownie w nowej sesji. Archiwizacja nie odzyskuje zawartości kart.
+2. Jeśli właściciel już oddał sterowanie, po restarcie wystarczy pierwszy
+   dozwolony `agent_browser_snapshot` bez selektorów. Worker z obsługą
+   `agent_browser_resume_v1` i zgodnym gatewayem [odtwarza filtry](secrets.md#wpisanie-przez-właściciela-w-preview),
+   sprawdza dokumenty i pola prywatne oraz zwraca nowe odwołania do kontrolek.
+   Po zmianie dokumentu, przy niepewnym wyniku działania lub starszym zapisie
+   filtrów sprawdź stronę w Preview i wybierz **Return control**.
+3. Gdy poprzednia przeglądarka już nie działa, agent może otworzyć stronę
+   przez `agent_browser_open` w czystej sesji bez trwałego profilu. Może być
+   potrzebne ponowne logowanie. Sesje z sejfem mają osobne zasady odzyskiwania.
+4. Jeśli wcześniejsze wpisy utraciły ochronę i nie da się wznowić pracy,
+   otwórz **Browser Preview → Take control**. Jeśli zwrot jest niemożliwy,
+   po sprawdzeniu blokady pojawi się **Reset browser**. Zapisz swoją pracę
+   przed potwierdzeniem. Reset zamyka wszystkie karty przeglądarki tego wątku.
+   Niezapisane zmiany przepadną. Wątek, historia rozmowy i sesja modelu zostają.
+5. Po potwierdzeniu zamknięcia przez workera możesz poprosić agenta o otwarcie
+   strony w nowej sesji. Może być potrzebne ponowne logowanie. Reset pozostawia
+   oczekującą prośbę otwartą. Możesz ją odrzucić. Nie powtarzaj działań
+   o nieznanym wyniku, zwłaszcza płatności. Zamknięcie kart ich nie cofa.
+
+Reset wymaga obsługi w kliencie, gatewayu wątku i workerze. Jeśli worker jest
+offline, najpierw przywróć połączenie. Na starszych wersjach pozostaje
+archiwizacja i przywrócenie wątku po zakończeniu sprzątania. Archiwizacja
+przerywa pracę wątku.
 
 ### Pozostałe zasady sterowania w Preview
 

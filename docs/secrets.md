@@ -1,5 +1,9 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-23, kod źródłowy). Po zwrocie sterowania worker może
+[odtworzyć filtry po restarcie](#wpisanie-przez-właściciela-w-preview)
+na tej samej stronie. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Użycie loginu lub pliku sekretu projektu nie blokuje
 [forka wątku Codexa](codex-adapter.md#sekrety-projektu). Nowy wątek wymaga własnego przydziału. Dostępność zależy od [wydania](release.md).
 
@@ -394,17 +398,28 @@ skróty z losowym kluczem dla fragmentów wpisanego tekstu, używane do maskowan
 powtórzeń w wyniku. Krótka końcówka służy do łączenia kolejnych naciśnięć klawiszy.
 Przy pierwszym przejęciu i przy zwrocie worker z [kluczem od gatewaya](protocol.md#interaktywny-podgląd-wątku)
 zapisuje w lokalnym znaczniku `.private` zaszyfrowany stan filtrów. AES-256-GCM
-chroni losowy klucz HMAC, skróty, długości okien i licznik znaków. Dane uwierzytelniane
+chroni losowy klucz HMAC, skróty, długości okien i licznik znaków. Przy zwrocie
+worker dołącza skrót identyfikujący połączenie z Chrome, karty, aktywną kartę,
+dokumenty ramek i adresy stron. Dane uwierzytelniane
 wiążą zapis z wersją formatu i sesją. Worker nie zapisuje wpisanego tekstu, końcówki,
 treści strony ani klucza szyfrującego. Nie odtwarza w ten sposób loginów projektu
-ani danych z sejfu. Archiwizacja usuwa znacznik po potwierdzonym zamknięciu sesji.
+ani danych z sejfu. Zarówno **Reset browser**, jak i archiwizacja usuwają
+znacznik dopiero po potwierdzonym zamknięciu sesji. Jeśli worker nie może
+potwierdzić zamknięcia, utrzymuje ochronę. Agent nie może wywołać resetu.
 
 Przed przekazaniem pierwszego tekstu, naciśnięcia klawisza lub loginu worker
 unieważnia wcześniejszy zapis na dysku. Restart w trakcie wpisywania, starszy
 znacznik bez filtrów, brak właściwego klucza lub uszkodzony zapis wykluczają
 zwrot. Właściciel może sprawdzić wynik w Preview i [zacząć od nowa](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
-Po restarcie nawet poprawne filtry wymagają ponownego przejęcia, sprawdzenia
-formularzy i jawnego zwrotu. Nie wznawiają działań ani nie zmieniają sesji modelu.
+
+Po restarcie pierwszy dozwolony odczyt strony przez `agent_browser_snapshot`
+może automatycznie odtworzyć filtry po potwierdzonym zwrocie. Worker sprawdza
+zgodność dokumentów oraz pola prywatne we wszystkich kartach i ramkach.
+Zwraca tylko przefiltrowany tekst i nowe odwołania do kontrolek. Przed wysłaniem
+działania usuwa z zapisu skrót dokumentów, zachowując filtry. Przywraca go
+dopiero po potwierdzeniu wyniku. Brak skrótu, także w starszym zapisie,
+zmiana dokumentu lub wykrycie prywatnego wpisu wymagają ponownego sprawdzenia
+i zwrotu przez właściciela. Worker nie odtwarza kliknięć ani nie zmienia sesji modelu.
 
 Korzystaj wyłącznie z zaufanej witryny i workera. Witryna otrzymuje wpisane
 dane. Nie ma gwarancji wykrycia niestandardowego pola, autouzupełnienia

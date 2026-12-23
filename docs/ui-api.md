@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-23, kod źródłowy). Po zwrocie sterowania agent może
+[automatycznie wznowić pracę w przeglądarce](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+W razie blokady właściciel może [zresetować przeglądarkę](#przejęcie-sterowania-przeglądarką) bez archiwizacji wątku. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Web i Desktop pokazują „Queued” do potwierdzenia startu tury przez workera.
 W [odpowiedziach subagentów](agent-bus.md#wiadomości-między-dowolnymi-wątkami) pokazują nazwę modelu z listy wyboru i poziom rozumowania tury nadawcy.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -2371,9 +2375,31 @@ zamyka wybraną kartę, a **Close preview** w nagłówku zamyka cały podgląd.
 Po sprawdzeniu aktywnej strony można ponowić **Return control**.
 Ponowienie usuwa ostrzeżenie.
 
-Przy utracie ochrony wcześniejszych wpisów `return-blocked` niesie stały
-komunikat o konieczności zapisania pracy i [rozpoczęcia nowej sesji](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
+Przy utracie ochrony wcześniejszych wpisów `return-blocked` zachowuje
+`BROWSER_MASKS_LOST` dla zgodności ze starszymi klientami. Web i Desktop
+pokazują `BROWSER_RESET_NOTICE` z prośbą o zapisanie pracy przed resetem.
 Podgląd pozostaje aktywny, a **Return control** jest niedostępne.
+
+Po restarcie workera agent może sam wznowić odczyt wcześniej oddanej
+przeglądarki, jeśli worker potwierdzi zgodność strony i odtworzy filtry.
+Reset przydaje się, gdy nie można bezpiecznie odzyskać dostępu.
+
+Po restarcie workera właściciel może wejść w **Browser Preview → Take control**
+w lokalnym wątku, nawet jeśli zwykły podgląd nie działa. Po przejęciu sterowania,
+nieudanej próbie lub utracie ochrony klient sprawdza możliwość resetu przez
+`POST /api/threads/[threadId]/preview/reset` z ciałem `{}` (RPC `ResetThreadBrowser`).
+**Reset browser** pojawia się tylko po otrzymaniu krótkotrwałego tokenu dla tego
+wątku. Odpowiedź ma `no-store`. Klient trzyma token wyłącznie w pamięci na czas
+bieżącej próby. Dopiero gdy właściciel potwierdzi utratę kart i niezapisanej pracy,
+klient wysyła `{token}` na ten sam adres. Zakończenie strumienia Preview nie rozstrzyga
+wyniku resetu. Klient czeka na odpowiedź RPC i nie powtarza operacji automatycznie.
+Po błędzie lub wygaśnięciu tokenu **Check again** ponownie sprawdza dostępność resetu.
+Kolejny reset wymaga ponownego potwierdzenia.
+
+Po udanym resecie klient usuwa lokalną blokadę. Reset zamyka sesję przeglądarki
+bez zwrotu sterowania i bez odpowiedzi na pytanie. Właściciel może zamknąć okno,
+odrzucić pytanie przez **Dismiss request** i poprosić agenta o
+[rozpoczęcie nowej sesji](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
 
 Zamknięcie okna, rozłączenie i anulowanie prośby nie zdejmują blokady.
 Właściciel może ponownie otworzyć prośbę. **Return control** wysyła osobne

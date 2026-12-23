@@ -1,4 +1,6 @@
 import type { AgentPreviewInput } from "@canopy/contracts";
+import { checkpointMasks, saveMasks } from "./browser-mask-store.ts";
+import { BrowserResets } from "./browser-reset.ts";
 import { PRIVATE_BROWSER } from "./browser-private-view.ts";
 import { MASK_VERSION, PrivateBrowserInput } from "./browser-private-input.ts";
 import { createHash } from "node:crypto";
@@ -9,7 +11,8 @@ import { browserSessionQueue } from "./browser-session.ts";
 import type { MacSessionReader } from "./mac-session.ts";
 import { serializeAgentTool } from "./queue.ts";
 
-export const BROWSER_PAUSED = "Browser automation is paused. The owner can return control in Browser Preview.";
+export const BROWSER_PAUSED =
+  "Browser automation is paused. Wait for the owner to return control in Browser Preview. If the browser is gone, the owner can choose Reset browser there. Never repeat an unconfirmed action.";
 
 export class BrowserMasksLost extends Error {}
 
@@ -37,6 +40,7 @@ interface Viewer {
 export interface BrowserHandoff {
   readonly id: string;
   readonly recovering: boolean;
+  needsResetIfDisconnected(): boolean;
   readonly acquired: boolean;
   acquire(): void;
   observe(input: AgentPreviewInput): void;
@@ -45,6 +49,7 @@ export interface BrowserHandoff {
 
 /** All WorkerLinks share the same AgentTools. Both the pause and the restriction survive a link or process restart. */
 export class BrowserHandoffs {
+  readonly #resets = new BrowserResets();
   readonly #viewers = new Map<string, Set<Viewer>>();
   readonly #private = new Map<string, PrivateBrowserInput>();
   readonly #fresh = new Map<string, FreshPage>();
@@ -79,7 +84,7 @@ export class BrowserHandoffs {
     return join(this.dataDir, "browser-handoffs", createHash("sha256").update(session).digest("hex"));
   }
 
-  // Only an exclusive owner takeover can restore masks. A marker alone never permits a read.
+  // A marker alone never permits a read. Only a verified snapshot or a new handback can resume.
   privateInput(session: string): PrivateBrowserInput | null | undefined {
     return (
       this.#private.get(session) ??
@@ -91,16 +96,42 @@ export class BrowserHandoffs {
     if (this.privateInput(session) !== undefined) return;
     mkdirSync(dirname(this.#marker(session)), { recursive: true, mode: 0o700 });
     const input = new PrivateBrowserInput();
-    this.#saveMasks(session, input, key, "wx");
+    saveMasks(this.#marker(session) + ".private", session, input, key, "wx");
     this.#private.set(session, input);
   }
 
-  #saveMasks(session: string, input: PrivateBrowserInput, key: Uint8Array | undefined, flag: "wx" | "w") {
-    const sealed = sessionMarked(session) ? "" : input.seal(session, key);
-    writeFileSync(this.#marker(session) + ".private", sealed, { flag, mode: 0o600, flush: true });
+  restartCandidate(session: string, key: Uint8Array) {
+    const marker = readFileSync(this.#marker(session) + ".private", "utf8");
+
+    return PrivateBrowserInput.restore(session, marker, key);
+  }
+
+  // Called in the session queue only after checking the live document or confirming Chrome is gone.
+  resume(session: string, restored?: { input: PrivateBrowserInput; key: Uint8Array }) {
+    if (
+      this.#closed ||
+      this.paused(session) ||
+      this.unconfirmed(session) ||
+      this.#pending.has(session) ||
+      sessionMarked(session) ||
+      this.privateInput(session) !== null ||
+      this.recoverable(session)
+    )
+      return false;
+    this.#resets.invalidate(session);
+
+    if (restored) {
+      checkpointMasks(this.#marker(session) + ".private", session, restored.input, restored.key);
+      this.#private.set(session, restored.input);
+    } else {
+      unlinkSync(this.#marker(session) + ".private");
+    }
+
+    return true;
   }
 
   #takeControl(session: string, key?: Uint8Array) {
+    this.#resets.invalidate(session);
     this.#fresh.delete(session);
     const current = this.privateInput(session);
 
@@ -214,6 +245,7 @@ export class BrowserHandoffs {
 
   consumeRecovery(session: string, grant: string, url: string) {
     const previous = this.recoverySource(session, grant, url);
+    this.#resets.invalidate(session);
     this.#suspendRecovery(session);
     previous?.close();
     this.#private.delete(session);
@@ -237,7 +269,9 @@ export class BrowserHandoffs {
 
   paused(session: string): boolean {
     return (
-      this.#marked(session) || [...(this.#viewers.get(session) ?? [])].some((v) => v.exclusive && !v.signal.aborted)
+      this.#resets.active.has(session) ||
+      this.#marked(session) ||
+      [...(this.#viewers.get(session) ?? [])].some((v) => v.exclusive && !v.signal.aborted)
     );
   }
 
@@ -287,6 +321,7 @@ export class BrowserHandoffs {
     returned: () => void,
     maskKey?: Uint8Array,
   ) {
+    if (this.#resets.active.has(session)) throw new Error(BROWSER_PAUSED);
     const viewers = this.#viewers.get(session) ?? new Set<Viewer>();
     const previous = [...viewers];
 
@@ -319,6 +354,7 @@ export class BrowserHandoffs {
       return { release };
     }
 
+    this.#resets.invalidate(session);
     const drained = Promise.all(previous.map((v) => v.stop()));
     let acquired = false;
     let dirty = false;
@@ -326,11 +362,14 @@ export class BrowserHandoffs {
     const handoff: BrowserHandoff = {
       id,
       recovering,
+      needsResetIfDisconnected: () => recovering || this.privateInput(session) === null,
       get acquired() {
         return acquired;
       },
       acquire: () => {
         signal.throwIfAborted();
+
+        if (this.#resets.active.has(session)) throw new Error(BROWSER_PAUSED);
 
         if (handoff.acquired) return;
 
@@ -368,8 +407,9 @@ export class BrowserHandoffs {
 
           // No await between checking the controlling watch, removing the pause and closing that watch.
           if (input.closed || input !== this.#private.get(session)) throw new BrowserMasksLost();
+          this.#resets.invalidate(session);
           input.returned(document);
-          this.#saveMasks(session, input, maskKey, "w");
+          saveMasks(this.#marker(session) + ".private", session, input, maskKey, "w");
 
           this.#clearUnconfirmed(session);
           unlinkSync(marker);
@@ -397,8 +437,41 @@ export class BrowserHandoffs {
     this.#fresh.clear();
   }
 
-  /** Archive may clear a pause only after native cleanup verified the session is gone. */
+  #blocked(session: string) {
+    if (this.#closed || this.#pending.has(session)) return false;
+    const input = this.privateInput(session);
+
+    // Lost filters cannot be replaced under an existing live page. A disconnected
+    // takeover can also leave a pause with no Chrome to hand back.
+    return (
+      input === null ||
+      input?.exhausted ||
+      input?.closed ||
+      (this.#marked(session) && ![...(this.#viewers.get(session) ?? [])].some((v) => v.exclusive && !v.signal.aborted))
+    );
+  }
+
+  async reset(session: string, token: string, close: () => Promise<void>) {
+    if (!token) return !this.#resets.active.has(session) && this.#blocked(session) ? this.#resets.offer(session) : "";
+
+    await this.#resets.confirm(session, token, async () => {
+      if (!this.#blocked(session)) throw new Error(BROWSER_PAUSED);
+
+      // Stop and drain Preview outside the queue: pending inputs can need the same slot.
+      await Promise.all([...(this.#viewers.get(session) ?? [])].map((viewer) => viewer.stop()));
+      await serializeAgentTool(browserSessionQueue(session), async () => {
+        if (this.#viewers.has(session) || !this.#blocked(session)) throw new Error(BROWSER_PAUSED);
+        await this.archive(session, close);
+      });
+    });
+
+    return "";
+  }
+
+  /** Only verified native cleanup can clear a pause, during archive or an explicit browser reset. */
   async archive(session: string, close: () => Promise<void>): Promise<void> {
+    this.#resets.invalidate(session);
+
     if (
       sessionMarked(session) ||
       this.#marked(session) ||

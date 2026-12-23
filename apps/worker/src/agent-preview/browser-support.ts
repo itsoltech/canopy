@@ -182,8 +182,8 @@ export function acquireBrowserStream(runtime: PreviewRuntime, handoff?: BrowserH
 
     if (handoff && !status.connected)
       throw new Error(
-        handoff.recovering
-          ? "The paused browser is gone. To start a new session, archive the thread, wait for cleanup and unarchive it."
+        handoff.needsResetIfDisconnected()
+          ? "The browser disconnected. Choose Reset browser to start a new session in this thread."
           : "Open a page in the thread browser before taking control.",
       );
     let owned = false;

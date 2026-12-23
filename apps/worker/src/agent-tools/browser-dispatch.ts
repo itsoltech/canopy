@@ -63,8 +63,8 @@ export function browserRestarted(handoffs: BrowserHandoffs, session: string, vau
 
   return browserText(
     handoffs.hasSavedMasks(session)
-      ? "The worker restarted. Ask the owner to review the page in Browser Preview and return control before taking a fresh snapshot."
-      : "The worker lost the private text filters. Returning control cannot restore them. Ask the owner to save their work, archive the thread and unarchive it to start a new browser.",
+      ? "The worker restarted. Ask the owner to review the page in Browser Preview and return control before taking a fresh snapshot. If the browser is gone, the owner can choose Reset browser. Never repeat an unconfirmed action."
+      : "The worker lost the private text filters. Returning control cannot restore them. Ask the owner to save their work and choose Reset browser in Browser Preview. This closes the old tabs. Never repeat an unconfirmed action.",
     true,
   );
 }

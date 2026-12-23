@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
-import { AgentTool, Provider, ui } from "@canopy/contracts";
+import { create, equals } from "@bufbuild/protobuf";
+import { AgentTool, PermissionMode, Provider, RunAgentToolSchema, ui } from "@canopy/contracts";
 import { BROWSER_MASKS_LOST } from "@canopy/domain/agent-tool-settings";
+import { qualifyId } from "@canopy/domain/computers";
+import { AGENT_BROWSER_RESUME_CAPABILITY, AGENT_BROWSER_RESET_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { setModules } from "./support/module-settings.ts";
+import { snapshot } from "./support/thread-move.ts";
 
 const tool = AgentTool.BROWSER;
 const capability = "agent_browser_handoff_v3";
@@ -31,9 +35,16 @@ async function prepare(gw: ScriptedTestGateway) {
   const workspaceId = (await api.createWorkspace({ projectId, workerId, rootPath: "/repo" })).workspace!.id;
   worker.holdTurns = true;
 
-  const start = async () =>
-    (await api.createThread({ projectId, workspaceId, provider: Provider.CODEX, initialMessage: "Review cart" }))
-      .thread!.id;
+  const start = async (permissionMode?: PermissionMode) =>
+    (
+      await api.createThread({
+        projectId,
+        workspaceId,
+        provider: Provider.CODEX,
+        initialMessage: "Review cart",
+        ...(permissionMode !== undefined && { permissionMode }),
+      })
+    ).thread!.id;
 
   return start;
 }
@@ -93,9 +104,19 @@ function previewWorker(gw: ScriptedTestGateway) {
   };
 }
 
-test("only owner takeovers receive the same mask key across requests on one thread", async () => {
+test("only owner takeovers and admitted snapshots share the mask key of a thread", async () => {
   const gw = await startScriptedSqliteTestGateway({
-    worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", capability, "agent_browser_masks_v1"] } },
+    worker: {
+      hello: {
+        capabilities: [
+          "agent_tools_v1",
+          "agent_preview_v1",
+          capability,
+          "agent_browser_masks_v1",
+          AGENT_BROWSER_RESUME_CAPABILITY,
+        ],
+      },
+    },
   });
 
   try {
@@ -123,7 +144,36 @@ test("only owner takeovers receive the same mask key across requests on one thre
     expect(key.length).toBe(32);
     expect(key.equals(gw.secretsKey)).toBe(false);
     expect(key.equals(await keyFor(thread, "manual"))).toBe(true);
-    expect(key.equals(await keyFor(await start(), "manual"))).toBe(false);
+    const threadId = await start(PermissionMode.FULL_AUTO);
+    const second = await keyFor(threadId, "manual");
+    expect(key.equals(second)).toBe(false);
+
+    const running = await eventually(
+      () => turns(gw, threadId),
+      (rows) => rows[0]?.status === "running",
+    );
+
+    expect(running[0]?.status).toBe("running");
+
+    const authorize = (name: string, session = threadId) =>
+      gw.worker.callTool({
+        threadId,
+        turnId: running[0]!.id,
+        tool: "authorize_local_automation",
+        args: { tool, name, arguments: JSON.stringify({ session }) },
+        expiresAt: new Date(Date.now() + 10_000),
+      });
+
+    const admitted = await authorize("agent_browser_snapshot");
+    expect(admitted.isError).toBe(false);
+    expect(admitted.content === "allowed" && !admitted.resultJson).toBe(true);
+    expect(second.equals(admitted.browserMaskKey ?? new Uint8Array())).toBe(true);
+    expect((await authorize("agent_browser_snapshot", thread)).browserMaskKey === undefined).toBe(true);
+    expect((await authorize("agent_browser_open")).browserMaskKey === undefined).toBe(true);
+    await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool, enabled: false });
+    const denied = await authorize("agent_browser_snapshot");
+    expect(denied.isError).toBe(true);
+    expect(denied.browserMaskKey === undefined).toBe(true);
   } finally {
     await gw.close();
   }
@@ -368,6 +418,8 @@ test("shared previews cannot return control and older workers cannot offer exclu
     const threadId = await start();
     previewWorker(gw);
     expect(await failure(watch(gw, threadId, "manual").next())).toContain("Update this worker");
+    expect(await failure(gw.api.resetThreadBrowser({ threadId }))).toContain("Update this worker");
+    expect(gw.worker.commands.some((command) => command.case === "runAgentTool")).toBe(false);
     expect(gw.worker.previewCommands).toHaveLength(0);
     const ordinary = watch(gw, threadId, "");
     const { previewId } = (await ordinary.next()).value;
@@ -376,6 +428,148 @@ test("shared previews cannot return control and older workers cannot offer exclu
     );
     gw.worker.link.send({ case: "agentPreview", value: { previewId, state: "return-blocked" } });
     expect(await failure(ordinary.next())).toContain("Invalid preview");
+  } finally {
+    await gw.close();
+  }
+}, 15000);
+
+const resetGateway = () =>
+  startScriptedSqliteTestGateway({
+    worker: {
+      hello: { capabilities: ["agent_tools_v1", "agent_preview_v1", capability, AGENT_BROWSER_RESET_CAPABILITY] },
+    },
+  });
+
+test("owner browser reset survives preview closure without answering the pending question or resuming", async () => {
+  const gw = await resetGateway();
+  const { api, worker } = gw;
+
+  try {
+    const start = await prepare(gw);
+    const threadId = await start();
+    const browserHandoffId = await ask(gw, threadId);
+    const operation = "reset-browser";
+    const token = crypto.randomUUID();
+    const expected = (value: string) => create(RunAgentToolSchema, { tool, session: threadId, operation, value });
+    const sent = () => worker.commands.flatMap((c) => (c.case === "runAgentTool" ? [c.value] : []));
+
+    expect(await failure(api.runAgentTool({ workerId: gw.workerId, operation: expected(token) }))).toContain(
+      "unsupported automation operation",
+    );
+    expect(await failure(api.resetThreadBrowser({ threadId, token: "invalid" }))).toContain("Invalid browser reset");
+    expect(sent()).toHaveLength(0);
+
+    previewWorker(gw);
+    const stream = watch(gw, threadId, browserHandoffId);
+    const { previewId } = (await stream.next()).value;
+    worker.handlers.set("runAgentTool", (_, reply) => reply(true, { agentTool: { operation, text: token } }));
+    const offered = await api.resetThreadBrowser({ threadId });
+    expect(offered.token === token).toBe(true);
+    expect(equals(RunAgentToolSchema, sent()[0]!, expected(""))).toBe(true);
+
+    let finish: (() => void) | undefined;
+    worker.handlers.set("runAgentTool", (_, reply) => {
+      finish = () => reply(true, { agentTool: { operation } });
+      worker.link.send({ case: "agentPreview", value: { previewId, browserHandoffId, state: "closed" } });
+    });
+    const reset = api.resetThreadBrowser({ threadId, token: offered.token });
+
+    try {
+      expect((await stream.next()).value).toMatchObject({ state: "closed", browserReturned: false });
+      expect((await stream.next()).done).toBe(true);
+    } finally {
+      finish?.();
+    }
+
+    expect((await reset).token).toBe("");
+    expect(sent()).toHaveLength(2);
+    expect(equals(RunAgentToolSchema, sent()[1]!, expected(token))).toBe(true);
+    const state = await snapshot(gw, threadId);
+    expect(state.interactions.some((q) => q.requestId === browserHandoffId && q.status === "pending")).toBe(true);
+    expect(state.thread?.archivedAt).toBeUndefined();
+    expect(await turns(gw, threadId)).toHaveLength(1);
+    expect(worker.previewCommands.some(({ kind }) => kind.case === "input")).toBe(false);
+
+    worker.handlers.set("runAgentTool", () => worker.link.close());
+    expect(await failure(api.resetThreadBrowser({ threadId }))).toContain("Could not confirm");
+
+    const disconnected = await eventually(async () => !gw.core.link.connections.get(gw.workerId)?.isOpen, Boolean);
+
+    expect(disconnected).toBe(true);
+    expect(await failure(api.resetThreadBrowser({ threadId, token }))).toContain("Reconnect");
+
+    const queued = await gw.core.linkedAgents.query<{ id: string }>(
+      "SELECT id FROM worker_commands WHERE worker_id=$1 AND kind='runAgentTool'",
+      [gw.workerId],
+    );
+
+    expect(queued).toHaveLength(0);
+  } finally {
+    await gw.close();
+  }
+}, 15000);
+
+test("browser reset rejects stale grants, inactive and linked threads, and untrusted worker responses", async () => {
+  const gw = await resetGateway();
+  const { worker, api, workerId } = gw;
+
+  try {
+    const start = await prepare(gw);
+    const threadId = await start();
+    await ask(gw, threadId);
+    const operation = "reset-browser";
+    const token = crypto.randomUUID();
+    const reset = () => api.resetThreadBrowser({ threadId, token });
+    const enable = (enabled: boolean) => api.setAgentToolEnabled({ workerId, tool, enabled });
+    const sent = () => worker.commands.filter((c) => c.case === "runAgentTool").length;
+    const remote = qualifyId(threadId, "0123456789abcdef0123456789abcdef");
+    expect(await failure(api.resetThreadBrowser({ threadId: remote, token }))).toContain("another computer");
+    await enable(false);
+    expect(await failure(reset())).toContain("enable this automation tool");
+    await enable(true);
+    await setModules(gw, "bots");
+    expect(await failure(reset())).toContain("Enable Threads");
+    await setModules(gw, "threads", "bots");
+    expect(sent()).toBe(0);
+
+    worker.handlers.set("runAgentTool", (_, reply) => reply(true, { agentTool: { operation } }));
+    expect((await api.resetThreadBrowser({ threadId })).token).toBe("");
+
+    for (const agentTool of [
+      { operation: "snapshot", text: token },
+      { operation, text: "Synthetic diagnostic" },
+      { operation, text: token, truncated: true },
+    ]) {
+      worker.handlers.set("runAgentTool", (_, reply) => reply(true, { agentTool }));
+      expect(await failure(api.resetThreadBrowser({ threadId }))).toContain("Browser reset unavailable");
+    }
+
+    worker.handlers.set("runAgentTool", (_, reply) => reply(true, { agentTool: { operation, text: token } }));
+    expect(await failure(reset())).toContain("Browser reset unavailable");
+    worker.handlers.set("runAgentTool", (_, reply) => reply(false, { errorMessage: token }));
+    const refused = await failure(reset());
+    expect(refused.includes(token)).toBe(false);
+    expect(refused).toContain("Browser reset unavailable");
+
+    let deliver: (() => void) | undefined;
+    worker.handlers.set("runAgentTool", (_, reply) => {
+      deliver = () => reply(true, { agentTool: { operation, text: token } });
+    });
+    const pending = failure(api.resetThreadBrowser({ threadId }));
+
+    try {
+      expect(await eventually(async () => !!deliver, Boolean)).toBe(true);
+      await enable(false);
+      await enable(true);
+    } finally {
+      deliver?.();
+    }
+
+    expect(await pending).toContain("Browser access changed");
+    await api.setThreadArchived({ threadId, archived: true });
+    const before = sent();
+    expect(await failure(reset())).toContain("active thread");
+    expect(sent()).toBe(before);
   } finally {
     await gw.close();
   }

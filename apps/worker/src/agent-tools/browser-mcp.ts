@@ -14,7 +14,8 @@ import { abortable } from "../agent-tools-mcp/protocol.ts";
 import type { AutomationCall, AutomationContext } from "../agent-tools-mcp/session-policy.ts";
 import type { LocalAutomationServer } from "../agent-tools-mcp/stdio.ts";
 import { BROWSER_PAUSED, type BrowserHandoffs } from "./browser-handoff.ts";
-import { browserBlocked, browserDispatch, browserRestarted, projectLoginNavigation } from "./browser-dispatch.ts";
+import { browserBlocked, browserDispatch, projectLoginNavigation } from "./browser-dispatch.ts";
+import { resumeBrowser } from "./browser-resume.ts";
 import { privateBrowserCall } from "./browser-private-view.ts";
 import { BrowserAuth } from "./browser-auth.ts";
 import { pristineBrowser, noteFreshPage, vaultSignIn } from "./browser-vault.ts";
@@ -65,6 +66,13 @@ const captureTools = new Set(["agent_browser_screenshot", "agent_browser_pdf"]);
 // Collecting field contents for a capture can return a long text field.
 const CAPTURE_MESSAGE_BYTES = 64 * 1024 * 1024;
 
+const reads = new Set([
+  "agent_browser_snapshot",
+  "agent_browser_get_title",
+  "agent_browser_get_url",
+  "agent_browser_get_text",
+]);
+
 const watched = new Set([
   openTool,
   "agent_browser_eval",
@@ -92,7 +100,7 @@ export class BrowserMcp implements Managed {
 
   constructor(
     cli: string,
-    env: ToolEnv,
+    private readonly env: ToolEnv,
     private readonly session: string,
     private readonly handoffs: BrowserHandoffs,
     private readonly readSecret?: (requestId: string) => string | undefined,
@@ -172,24 +180,27 @@ export class BrowserMcp implements Managed {
       await retireOrphanedSession(this.session, this.#command, signal);
       const protection = this.handoffs.privateInput(this.session);
 
-      if (protection !== undefined) {
-        if (!protection) return browserRestarted(this.handoffs, this.session, Boolean(this.#vault));
+      if (protection === null) {
+        const response = await resumeBrowser(
+          this.handoffs,
+          this.session,
+          this.#command,
+          this.env,
+          !!this.#vault,
+          call,
+          signal,
+          context,
+        );
 
+        if (response) return response;
+      } else if (protection) {
         const logins = sessionLogins(this.session, (s) => browserEndpoint(this.#command, s));
         const view = await privateBrowserCall(this.#command, protection, call, signal, context?.browserLive);
 
         return maskBrowserResult(view, logins.entered, []);
       }
 
-      if (
-        ![
-          "agent_browser_snapshot",
-          "agent_browser_get_title",
-          "agent_browser_get_url",
-          "agent_browser_get_text",
-        ].includes(call.name)
-      )
-        this.handoffs.freshPage(this.session);
+      if (!reads.has(call.name)) this.handoffs.freshPage(this.session);
       const values = this.#logins()?.entered ?? [];
 
       const dispatch = browserDispatch(this.handoffs, this.session, next, context?.browserLive);
