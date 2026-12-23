@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import type { connectors, github, moduleLists } from "@canopy/contracts";
-import { workState } from "@canopy/domain/thread-activity";
+import { pendingTurnLabel, workState } from "@canopy/domain/thread-activity";
 import { splitId } from "@canopy/domain/computers";
 import { useSession } from "../../state/session";
 import { useAppearance } from "../../state/appearance";
@@ -49,7 +49,7 @@ function Thread({ id, history, close }: { id: string; history?: connectors.Issue
     activity === "needs"
       ? "Needs input"
       : activity === "starting"
-        ? "Starting"
+        ? pendingTurnLabel(status)
         : activity === "asks"
           ? "Asking agent"
           : activity === "background"

@@ -1,5 +1,8 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-23, kod źródłowy). Web i Desktop pokazują „Queued” do potwierdzenia startu tury przez workera.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-22, kod źródłowy). W webie i Desktopie wątki i czaty z botami
 mają wspólny wygląd tabel Markdown i domyślnie pokazują [ikony witryn przy linkach](#ikony-witryn-w-wiadomościach).
 Pobieranie ikon można wyłączyć w Appearance na danym urządzeniu.
@@ -3711,7 +3714,7 @@ w szkicu do sprawdzenia wyniku. Podczas wysyłania blokuje edycję i pokazuje ws
 w przycisku wysyłki. W web/desktop czytnik ekranu otrzymuje komunikat „Sending…”.
 Szczegóły dostarczenia, np. powód przekierowania wiadomości do kolejki, zajmują
 miejsce nazwy komputera w wierszu pod edytorem. Po przyjęciu tury nagłówek pracy
-przechodzi z „Starting” do „Working” w tym samym miejscu. Potwierdzenie domu obejmuje także `/goal`;
+przechodzi z „Queued” do „Working” w tym samym miejscu. Potwierdzenie domu obejmuje także `/goal`;
 odczyt wyniku nie tworzy drugiej wiadomości po końcu tury. Szczegóły limitów,
 trwałych potwierdzeń i lokalnego revision probe: [linked-computers.md](linked-computers.md).
 
@@ -4293,10 +4296,10 @@ w pełnym kompozytorze osobno dla każdego wątku w lokalnych preferencjach wido
 Nawigacja i ponowne uruchomienie klienta przywracają zapisany stan panelu. Klient
 pamięta do 100 ostatnio zwiniętych kolejek. Domyślnie panel jest rozwinięty.
 
-`Thread.turn_starting` (162) przenosi ten sam stan startu do overview i aktualizacji wątku. Pozwala pokazać „Starting” także przed zdarzeniem `running`, zamiast poprzedniego wyniku tury.
+`Thread.turn_starting` (162) przenosi ten sam stan startu do overview i aktualizacji wątku. Tworzenie wątku ma etykietę „Starting”, a oczekiwanie na start tury „Queued”.
 Podczas tworzenia wątku z pierwszą wiadomością flaga obejmuje też czas od gotowości sesji do zapisania `StartTurn` w outboxie. W tym czasie wątek pozostaje w sekcji Working.
 
-`Turn.dispatched` (162) pochodzi z obecności komendy workera w stanie `pending`, `delivered` albo `completed` — z tego samego warunku, którym gateway chroni wystartowane tury przed zmianami kolejki. Tura `queued` z `dispatched = true` już startuje: jest na osi czasu, poza panelem i licznikami kolejki oraz bez jej akcji. `running` nadal potwierdza worker. Gateway zapisuje wiadomość do gotowego, bezczynnego wątku i jej `StartTurn` w jednej transakcji, więc pierwszy snapshot, zdarzenie i odpowiedź nie pokazują jej jako oczekującej. Przy starcie głowy istniejącej kolejki publikuje zmianę tury przed dostarczeniem komendy. Steer z `status = queued` pozostaje w kolejce do wystartowania jego tury. Web nie dodaje lokalnego wiersza tury przed odpowiedzią gatewaya.
+`Turn.dispatched` (162) pochodzi z obecności komendy workera w stanie `pending`, `delivered` albo `completed` — z tego samego warunku, którym gateway chroni wystartowane tury przed zmianami kolejki. Tura `queued` z `dispatched = true` ma zarezerwowane miejsce na osi czasu i etykietę „Queued”. Worker może jeszcze czekać na koniec wcześniejszej tury. Wiadomość pozostaje poza panelem i licznikami kolejki oraz bez jej akcji. `running` nadal potwierdza worker. Gateway zapisuje wiadomość do gotowego, bezczynnego wątku i jej `StartTurn` w jednej transakcji, więc pierwszy snapshot, zdarzenie i odpowiedź pokazują ją już na osi czasu. Przy starcie głowy istniejącej kolejki publikuje zmianę tury przed dostarczeniem komendy. Steer z `status = queued` pozostaje w kolejce do wystartowania jego tury. Web nie dodaje lokalnego wiersza tury przed odpowiedzią gatewaya.
 
 Panel nad kompozytorem pokazuje wyłącznie wiadomości użytkownika (`trigger = user`, puste `source_kind` i `source_thread_id`). Raporty szyny agentów, fallbacki steerów platformy, notatki zadań w tle i inne wyzwalacze platformowe są z niego wykluczone, także przy lokalnym przestawianiu kolejności. Nie wyglądają jak wiadomości użytkownika oczekujące na wysłanie. Reguły dostarczenia i wygaszania raportów: [agent-bus.md](agent-bus.md#asynchroniczność). API kolejki zachowuje możliwość przestawiania tur platformy przez innych klientów.
 

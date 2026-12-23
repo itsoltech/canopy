@@ -26,7 +26,7 @@ function WorkingTitle({ summary, starting, locked }: { summary: WorkSummary; sta
   const now = useLiveTime(viewport.visible && !locked && !starting && summary.startMs !== undefined);
   const span = summary.startMs === undefined ? undefined : Math.max(0, now - summary.startMs);
 
-  const title = starting ? "Starting" : span === undefined ? "Working" : `Working for ${formatSpan(span)}`;
+  const title = starting ? "Queued" : span === undefined ? "Working" : `Working for ${formatSpan(span)}`;
 
   return (
     <View
@@ -69,7 +69,7 @@ export function WorkFold({
   const span = summary.spanMs;
 
   const label = starting
-    ? "Starting"
+    ? "Queued"
     : summary.live
       ? span === undefined
         ? "Working"

@@ -33,7 +33,7 @@
 
   const label = $derived(
     starting
-      ? "Starting"
+      ? "Queued"
       : summary.live
         ? summary.startMs === undefined
           ? "Working"

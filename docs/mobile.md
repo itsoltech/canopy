@@ -1,5 +1,8 @@
 # Canopy na iOS i Android
 
+Status (2026-12-23, kod źródłowy). Etykieta „Queued” obejmuje też czas oczekiwania na start po wysłaniu polecenia do workera.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-22, kod źródłowy). W [karcie pliku](#akcje-pliku) menu **File**
 pozwala pobrać cały plik, również powyżej 2 MiB. **Save** pojawia się po zmianie
 treści. PDF i inne dokumenty z karty lub załącznika można otworzyć na telefonie.
@@ -3579,9 +3582,9 @@ Tura powłoki (`Turn.shell_command`) ma kartę
 z kodem wyjścia, 4 wierszami wyniku i „Show output”. Po karcie pokazuje tę samą pracę
 i odpowiedź agenta co zwykła tura; odpowiedź pozostaje poza foldem, a zakończona praca
 bez wierszy ma nieinteraktywny nagłówek „Worked for …”. `!` na początku kompozytora włącza tryb
-powłoki (obramowanie rose, nota w miejscu kontrolek). Wiadomość czekająca w kolejce nie jest
+powłoki (obramowanie rose, nota w miejscu kontrolek). Wiadomość przed zleceniem startu nie jest
 turą na osi czasu (jak w web): pokazuje ją kolejka w zasobniku, a tura pojawia się po `dispatched`
-z notą „Starting”; pliki tury są odznakami w dymku.
+z notą „Queued”. Pliki tury są odznakami w dymku.
 
 Status (2026-11-28). Na iOS i Androidzie historia pokazuje zmianę modelu lub
 poziomu rozumowania przy turze, która używa nowego wyboru. Zmianę dostawcy lub profilu oznaczają również nazwy instancji,
@@ -3617,7 +3620,7 @@ otwiera kolejny panel nad listą. Otwarcie nie zmienia wysokości zasobnika ani
 miejsca zarezerwowanego na rozmowę.
 Nagłówki działają także przy zwiniętym kompozytorze.
 Wysyłanie sygnalizuje wskaźnik w przycisku wysyłki. Przy oczekiwaniu na komputer
-komunikat pojawia się w nakładce poza pomiarem kompozytora. „Starting” korzysta
+komunikat pojawia się w nakładce poza pomiarem kompozytora. „Queued” korzysta
 z nagłówka pracy tury, który po starcie pokazuje czas pracy agenta.
 Nad zasobnikiem są wiersze statusu („Syncing…”, sekrety, błąd wysyłki, komputer offline)
 i chip zadań w tle.

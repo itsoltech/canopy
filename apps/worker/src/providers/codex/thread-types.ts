@@ -42,6 +42,8 @@ export interface CodexThreadsOptions extends AutomationMcpOptions {
     quota?: import("@canopy/contracts").CodexQuotaObservation | null,
   ): void;
   readQuota?: boolean;
+  /** Interval between observations of a missed rollout end. */
+  readonly rolloutPollMs?: number;
   readonly browser?: Awaited<ReturnType<typeof import("./browser-only.ts").browserCodexLaunch>>["browser"];
   readonly launch: CodexAppServerLaunch;
   readonly clientVersion: string;
@@ -82,6 +84,8 @@ export interface BoundTurn {
   platformId: string;
   command: boolean;
   interrupting?: boolean;
+  /** Stop accepting input immediately, but retain the binding until the end is durable. */
+  ending?: boolean;
   /** Undefined while awaiting the start, null if unavailable, otherwise the ID actually published. */
   publishedTurnId?: string | null;
 }

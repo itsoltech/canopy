@@ -71,6 +71,19 @@ async function listAfterResume(threadId: string, turnId: string, bridge: typeof 
   notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
 }
 
+function inputEcho(threadId: string, turnId: string, params: JsonObject, text: string) {
+  return {
+    threadId,
+    turnId,
+    item: {
+      id: `input-${turnId}`,
+      type: "userMessage",
+      clientId: jsonString(params["clientUserMessageId"]) ?? "",
+      content: [{ type: "text", text, text_elements: [] }],
+    },
+  };
+}
+
 async function start(id: JsonObject[string], params: JsonObject) {
   const threadId = jsonString(params["threadId"])!;
   const parts = params["input"];
@@ -128,16 +141,7 @@ async function start(id: JsonObject[string], params: JsonObject) {
     notify("turn/completed", { threadId, turn: turn(previous, "completed") });
   }
 
-  const echo = {
-    threadId,
-    turnId,
-    item: {
-      id: `input-${turnId}`,
-      type: "userMessage",
-      clientId: jsonString(params["clientUserMessageId"]) ?? "",
-      content: [{ type: "text", text, text_elements: [] }],
-    },
-  };
+  const echo = inputEcho(threadId, turnId, params, text);
 
   if (resumedBridge || text.startsWith("Wait for a steer\n")) {
     pendingEcho = echo;
@@ -148,6 +152,7 @@ async function start(id: JsonObject[string], params: JsonObject) {
   }
 
   notify("item/completed", echo);
+
   let reply = text === "Continue" && instructions ? `Context: ${instructions}` : `Echo: ${text}`;
 
   if (text === "Ask for a format") {
@@ -180,7 +185,7 @@ async function start(id: JsonObject[string], params: JsonObject) {
 
   if (text === "Spawn a helper") reply = JSON.stringify(await spawnAnswer.promise);
 
-  message(threadId, turnId, reply);
+  if (text !== "Finish in rollout") message(threadId, turnId, reply);
 
   if (!previous)
     notify("item/started", {
@@ -200,6 +205,13 @@ async function start(id: JsonObject[string], params: JsonObject) {
         durationMs: null,
       },
     });
+
+  if (text === "Finish in rollout") {
+    previous = turnId;
+
+    return;
+  }
+
   notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
 
   if (previous)
@@ -247,7 +259,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       agentBus =
         Array.isArray(params["dynamicTools"]) &&
         params["dynamicTools"].some((tool) => jsonObject(tool)?.["name"] === "spawn_thread");
-      send({ id, result: { thread: { id: "fixture-thread", path: null } } });
+      send({ id, result: { thread: { id: "fixture-thread", path: process.env["CANOPY_TEST_ROLLOUT"] ?? null } } });
       break;
     }
 

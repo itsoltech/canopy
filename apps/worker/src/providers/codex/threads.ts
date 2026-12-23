@@ -13,6 +13,7 @@ import { RpcError } from "./rpc.ts";
 
 import { CodexThreadError, type CodexThreadsOptions, type CodexThreadContext, type Entry } from "./thread-types.ts";
 import { serverRequestHandler } from "./dynamic-tools.ts";
+import { watchRolloutEnds } from "./live-recovery.ts";
 import { threadEvents, threadExit } from "./thread-events.ts";
 import { threadCatalog, threadTurnSettings } from "./thread-catalog.ts";
 import { codexMentionCatalog } from "./mention-catalog.ts";
@@ -150,6 +151,17 @@ function openProjectSecretProtection(launch: CodexThreadsOptions["launch"], code
   ).pipe(Effect.map((resource) => resource?.protection));
 }
 
+function configuredEffort(codex: CodexAppServer["Service"]) {
+  // Read the launched config so explicit launch flags can override the effort configured in Canopy.
+  return Effect.cached(
+    codex.request("config/read", {}).pipe(
+      Effect.map((response) => response?.config?.model_reasoning_effort ?? undefined),
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+}
+
 const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHandler) => void) =>
   Effect.gen(function* () {
     const codex = yield* CodexAppServer;
@@ -168,7 +180,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       ...(projectSecrets && { projectSecrets }),
     };
 
-    const { record } = threadEvents(ctx);
+    const { record, drainRollout } = threadEvents(ctx);
     const usage = trackCodexUsage(ctx);
 
     ctx.connectorMcp = codexConnectorMcp(ctx);
@@ -236,9 +248,12 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
       ),
     );
 
+    const watcher = yield* Effect.forkScoped(watchRolloutEnds(ctx, drainRollout));
+
     // Let the last notifications finish journaling before reconciling this process's remaining turns.
     yield* Effect.forkScoped(
       codex.exited.pipe(
+        Effect.tap(() => Fiber.interrupt(watcher)),
         Effect.tap(() => Effect.promise(() => ctx.projectSecrets?.close() ?? Promise.resolve())),
         Effect.tap(() => Fiber.await(consumer)),
         Effect.flatMap(settleAfterExit),
@@ -251,15 +266,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
     if (options.readQuota) yield* Effect.forkScoped(usage.poll);
     setRoute(options.browser?.auth.onServerRequest ?? serverRequestHandler(ctx));
 
-    // Read the launched config so explicit launch flags can override the effort configured in Canopy.
-    const instanceEffort = yield* Effect.cached(
-      codex.request("config/read", {}).pipe(
-        Effect.map((response) => response?.config?.model_reasoning_effort ?? undefined),
-        Effect.timeout("5 seconds"),
-        Effect.orElseSucceed(() => undefined),
-      ),
-    );
-
+    const instanceEffort = yield* configuredEffort(codex);
     const catalog = threadCatalog(ctx, instanceEffort);
     ctx.mediaForModel = catalog.mediaForModel;
     const turnSettings = threadTurnSettings(ctx, catalog);
