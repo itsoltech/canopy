@@ -192,7 +192,7 @@ export function threadTurns(
       const codexTurn = entry?.platformToCodex.get(turnId);
       const active = codexTurn && entry?.activeTurns.get(codexTurn);
 
-      if (!entry || !codexTurn || !active)
+      if (!entry || !codexTurn || !active || active.ending)
         return yield* new CodexThreadError({ threadId, operation: "interrupt", message: "turn is not running here" });
 
       if (active.interrupting) return;
@@ -227,7 +227,7 @@ function threadSteering(ctx: CodexThreadContext) {
       if (entry?.steered.has(inputId)) return; // redelivered SteerTurn
       const codexTurn = entry?.platformToCodex.get(turnId);
 
-      if (!entry || !codexTurn || !entry.activeTurns.has(codexTurn)) {
+      if (!entry || !codexTurn || !entry.activeTurns.has(codexTurn) || entry.activeTurns.get(codexTurn)?.ending) {
         return yield* new SteerError({
           code: "STEER_NOT_RUNNING",
           message: "the turn is not running on this worker",
@@ -257,7 +257,7 @@ function threadSteering(ctx: CodexThreadContext) {
         .pipe(
           trackInput(entry, inputId, input),
           Effect.mapError((error) =>
-            entry.finishedTurns.has(codexTurn)
+            entry.finishedTurns.has(codexTurn) || entry.activeTurns.get(codexTurn)?.ending
               ? new SteerError({
                   code: "STEER_NOT_RUNNING",
                   message: "the turn ended before the message could join it",

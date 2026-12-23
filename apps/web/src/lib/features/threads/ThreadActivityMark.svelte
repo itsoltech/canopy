@@ -6,7 +6,7 @@
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import { iconSwap, pop } from "#lib/shared/ui/motion.ts";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
-  import { workState } from "./activity.ts";
+  import { pendingTurnLabel, workState } from "./activity.ts";
   import { runningAnimation } from "#lib/shared/activity.ts";
   import { workingColors } from "@canopy/ui/thread-row";
 
@@ -33,7 +33,7 @@
       : state === "asks"
         ? "Asking its agent"
         : state === "starting"
-          ? "Starting"
+          ? pendingTurnLabel(thread.status)
           : state === "running"
             ? tasks > 0
               ? `Working · ${tasksLabel}`

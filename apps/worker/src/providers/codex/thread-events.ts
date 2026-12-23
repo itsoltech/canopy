@@ -102,33 +102,33 @@ function mapNotification(entry: Entry, next: ServerNotification): ThreadEventIni
   return entry.mapper.map(next);
 }
 
+/** New rollout items of turns started in this process, as the notification the mapper reads. */
+const rolloutItems = (entry: Entry): ServerNotification[] => {
+  const rollout = entry.rollout;
+
+  if (!rollout) return [];
+  const items: ServerNotification[] = [];
+
+  for (const line of rollout.tail.read()) {
+    if (line.kind === "turn") {
+      // Turns of other processes (forked or resumed history) are skipped.
+      rollout.turn = !line.ended && entry.platformTurn(line.turnId) ? line.turnId : undefined;
+
+      if (line.ended && entry.activeTurns.has(line.turnId)) rollout.ended.add(line.turnId);
+    } else if (rollout.turn) {
+      items.push({
+        method: "rawResponseItem/completed",
+        params: { threadId: entry.codexId, turnId: rollout.turn, item: line.item },
+      });
+    }
+  }
+
+  return items;
+};
+
 export function threadEvents(ctx: CodexThreadContext) {
   const { options, journal } = ctx;
   const suppressNativeTurn = nativeTurnFence(ctx);
-
-  /** New rollout items of turns started in this process, as the notification the mapper reads. */
-  const rolloutItems = (entry: Entry): ServerNotification[] => {
-    const rollout = entry.rollout;
-
-    if (!rollout) return [];
-    const items: ServerNotification[] = [];
-
-    for (const line of rollout.tail.read()) {
-      if (line.kind === "turn") {
-        // Turns of other processes (forked or resumed history) are skipped.
-        rollout.turn = !line.ended && entry.platformTurn(line.turnId) ? line.turnId : undefined;
-
-        if (line.ended) rollout.ended.add(line.turnId);
-      } else if (rollout.turn) {
-        items.push({
-          method: "rawResponseItem/completed",
-          params: { threadId: entry.codexId, turnId: rollout.turn, item: line.item },
-        });
-      }
-    }
-
-    return items;
-  };
 
   /** Read on item notifications; before turn/completed, until the turn's end is in the file (written asynchronously). */
   const fromRollout = (entry: Entry, notification: ServerNotification) =>
@@ -140,7 +140,7 @@ export function threadEvents(ctx: CodexThreadContext) {
       const turnId = notification.params.turn.id;
       const items = rolloutItems(entry);
 
-      for (let attempt = 0; !entry.rollout.ended.delete(turnId) && attempt < 40; attempt++) {
+      for (let attempt = 0; !entry.rollout.ended.has(turnId) && attempt < 40; attempt++) {
         yield* Effect.sleep("25 millis");
         items.push(...rolloutItems(entry));
       }
@@ -148,7 +148,7 @@ export function threadEvents(ctx: CodexThreadContext) {
       return items;
     });
 
-  const recordNotification = (entry: Entry, notification: ServerNotification) =>
+  const recordNotification = (entry: Entry, notification: ServerNotification, fromTail = false) =>
     Effect.gen(function* () {
       if (yield* suppressNativeTurn(entry, notification)) return [];
       warnLateEvent(ctx, entry, notification);
@@ -161,15 +161,17 @@ export function threadEvents(ctx: CodexThreadContext) {
 
       // Stop/steer can race rollout reconciliation and journal enrichment. The provider has already ended.
       if (notification.method === "turn/completed") {
-        entry.finishTurn(notification.params.turn.id);
+        const id = notification.params.turn.id;
+
+        if (entry.finishedTurns.has(id)) return [];
+        const bound = entry.activeTurns.get(id);
+
+        if (bound) bound.ending = true;
         entry.turnStartPublication.unavailable(notification.params.turn.id);
       }
 
       // Codex keeps the HTTP endpoints for the next turn, including across unsubscribe/resume.
-      if (
-        (notification.method === "turn/completed" || notification.method === "thread/closed") &&
-        !entry.activeTurns.size
-      )
+      if (notification.method === "thread/closed" && !entry.activeTurns.size)
         ctx.connectorMcp?.releaseIdle(entry.platformId);
 
       const notifications = [...(yield* fromRollout(entry, notification)), notification];
@@ -182,7 +184,7 @@ export function threadEvents(ctx: CodexThreadContext) {
 
         // Native raw items duplicate the authoritative rollout tail when raw usage metadata is enabled.
         const mapped =
-          next === notification && next.method === "rawResponseItem/completed" && entry.rollout
+          !fromTail && next === notification && next.method === "rawResponseItem/completed" && entry.rollout
             ? [{ rawJson: JSON.stringify(next) }]
             : next.method === "thread/realtime/transcript/done"
               ? voiceTranscript(next.params)
@@ -218,6 +220,11 @@ export function threadEvents(ctx: CodexThreadContext) {
           if (event.body.case === "itemCompleted") itemJournaled(entry, next, event.body.value.item);
 
           if (start) ctx.projectSecrets?.beginTurn(entry.platformId, entry.codexId, start);
+
+          if (event.body.case === "turnFinished" && next.method === "turn/completed") {
+            entry.finishTurn(next.params.turn.id);
+          }
+
           options.publish(event);
 
           if (start) entry.turnStartPublication.published(start, event.turnId);
@@ -262,7 +269,12 @@ export function threadEvents(ctx: CodexThreadContext) {
         }),
     ).pipe(entry.recording.withPermit);
 
-  return { record };
+  const drainRollout = (entry: Entry) =>
+    Effect.gen(function* () {
+      for (const item of rolloutItems(entry)) yield* recordNotification(entry, item, true);
+    });
+
+  return { record, drainRollout };
 }
 
 export function threadExit(ctx: CodexThreadContext) {

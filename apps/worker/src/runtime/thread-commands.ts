@@ -107,6 +107,8 @@ export class ThreadCommands {
     return this.ctx.state.turnAdmissions.enqueue(threadId, async (current) => {
       // The gateway outbox retains this unacknowledged command across restarts/reconnects.
       // Provider wake-ups can precede their turn_started event reaching the gateway.
+      let reportedWait = false;
+
       while (
         [...this.ctx.state.running].some(
           (key) => key.startsWith(`${threadId}/`) && key !== `${threadId}/${kind.value.turnId}`,
@@ -116,6 +118,12 @@ export class ThreadCommands {
 
         if (this.ctx.state.shuttingDown || this.ctx.state.closing)
           throw new CommandError("WORKER_DRAINING", "worker is stopping", false);
+
+        if (!reportedWait) {
+          this.ctx.ops.log(JSON.stringify({ event: "turn_waiting_for_previous", threadId, turnId: kind.value.turnId }));
+          reportedWait = true;
+        }
+
         await Bun.sleep(50);
       }
 

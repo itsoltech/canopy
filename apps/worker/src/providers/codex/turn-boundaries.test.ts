@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -34,6 +34,7 @@ function fixture(
   options: Partial<
     Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool" | "allowProviderTurn" | "localMcpServers">
   > = {},
+  rollout?: string,
 ) {
   const root = temp("canopy-codex-turn-boundaries-");
   const profile = resolveProfiles([{ id: "native", kind: "native", providers: ["codex"] }])[0]!.resolved!;
@@ -41,7 +42,7 @@ function fixture(
   return CodexThreads.layer({
     launch: {
       command: [process.execPath, join(import.meta.dir, "fixtures/turn-boundaries.ts")],
-      env: { PATH: process.env["PATH"] },
+      env: { PATH: process.env["PATH"], ...(rollout && { CANOPY_TEST_ROLLOUT: rollout }) },
     },
     clientVersion: "test",
     profile: () => profile,
@@ -49,6 +50,7 @@ function fixture(
     log: (message) => logs.push(message),
     interact: async () => create(InteractionResponseSchema, { allow: false }),
     callTool: async () => create(AgentToolResultSchema, { isError: true }),
+    ...(rollout && { rolloutPollMs: 10 }),
     ...options,
   }).pipe(Layer.provideMerge(Journal.layer(join(root, "journal.db"))));
 }
@@ -67,6 +69,80 @@ function finished(events: ThreadEvent[], turnId: string) {
     while (!events.some((e) => e.turnId === turnId && e.body.case === "turnFinished")) yield* Effect.sleep("5 millis");
   }).pipe(Effect.timeout("5 seconds"));
 }
+
+test("a missing live end is recovered once from its own complete rollout record while Codex stays loaded", async () => {
+  const events: ThreadEvent[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  const path = join(temp("canopy-live-end-"), "rollout.jsonl");
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      const journal = yield* Journal;
+      yield* threads.create(thread);
+      const input = create(UserInputSchema, { text: "Finish in rollout" });
+      const native = yield* threads.startTurn(thread, turnId, input);
+
+      while (
+        !events.some(
+          (e) =>
+            e.turnId === turnId && e.body.case === "itemStarted" && e.body.value.item?.itemId === "background-command",
+        )
+      )
+        yield* Effect.sleep("5 millis");
+
+      const end = JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: native } });
+
+      const records = [
+        { type: "event_msg", payload: { type: "task_complete", turn_id: "different" } },
+        { type: "turn_context", payload: { turn_id: native } },
+        {
+          type: "event_msg",
+          payload: {
+            type: "item_completed",
+            turn_id: native,
+            item: { type: "AgentMessage", id: "answer", content: [{ type: "Text", text: "Recovered reply" }] },
+          },
+        },
+        {
+          type: "response_item",
+          payload: { type: "custom_tool_call", call_id: "cell", name: "exec", input: "text(1)" },
+        },
+      ];
+
+      appendFileSync(path, records.map((r) => JSON.stringify(r)).join("\n") + "\n" + end);
+
+      while (!events.some((e) => e.rawJson.includes("rawResponseItem/completed"))) yield* Effect.sleep("5 millis");
+      expect(threads.running(thread.threadId)).toBe(true);
+      expect(yield* threads.startTurn(thread, turnId, input)).toBe(native);
+      appendFileSync(path, "\n");
+      yield* finished(events, turnId);
+      expect(threads.running(thread.threadId)).toBe(false);
+      expect(yield* journal.openTurns()).toEqual([]);
+      expect(yield* threads.startTurn(thread, turnId, input)).toBe(native);
+
+      expect(threads.backgroundTasks().get(thread.threadId)).toEqual(["background-process"]);
+      expect(
+        events.some((e) => e.body.case === "itemCompleted" && e.body.value.item?.itemId === "background-command"),
+      ).toBe(false);
+
+      // The next command also triggers a late native completion of the recovered turn.
+      const next = Bun.randomUUIDv7();
+      yield* threads.startTurn(thread, next, create(UserInputSchema, { text: "Next" }));
+      yield* finished(events, next);
+      const own = events.filter((e) => e.turnId === turnId);
+      expect(own.filter((e) => e.body.case === "turnStarted")).toHaveLength(1);
+      expect(own.flatMap((e) => (e.body.case === "turnFinished" ? [e.body.value] : []))).toMatchObject([
+        { outcome: TurnOutcome.COMPLETED, providerTurnRef: native },
+      ]);
+      expect(own.filter((e) => e.body.case === "itemCompleted" && e.body.value.item?.itemId === "answer")).toHaveLength(
+        1,
+      );
+      expect(events.filter((e) => e.turnId === next && e.body.case === "turnStarted")).toHaveLength(1);
+    }).pipe(Effect.provide(fixture(events, [], {}, path)), Effect.scoped, Effect.timeout("5 seconds")),
+  );
+});
 
 test("Codex drops the Desktop discovery process when the turn ends while the thread stays loaded", async () => {
   const events: ThreadEvent[] = [];

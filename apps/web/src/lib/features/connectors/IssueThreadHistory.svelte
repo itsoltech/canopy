@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { connectors, ui } from "@canopy/contracts";
   import { checkLook } from "@canopy/domain/github-pr";
-  import { workState } from "@canopy/domain/thread-activity";
+  import { pendingTurnLabel, workState } from "@canopy/domain/thread-activity";
   import CheckStateIcon from "#lib/features/github/CheckStateIcon.svelte";
   import PullRequestState from "#lib/features/github/PullRequestState.svelte";
   import { pullRequestHref } from "#lib/features/github/presentation.ts";
@@ -23,7 +23,7 @@
 
     if (activity === "needs" || status === "waiting_input") return "Needs input";
 
-    if (activity === "starting" || status === "creating") return "Starting";
+    if (activity === "starting" || status === "creating") return pendingTurnLabel(live?.status ?? status);
 
     if (status === "running") return "Working";
 

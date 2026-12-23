@@ -86,6 +86,9 @@ export function registerThread(
       if (finishedTurns.has(id)) return;
       finishedTurns.set(id, activeTurns.get(id) ?? {});
       activeTurns.delete(id);
+      rollout?.ended.delete(id);
+
+      if (!activeTurns.size) ctx.connectorMcp?.releaseIdle(platformId);
     },
     rollout,
     steered: new Set(),

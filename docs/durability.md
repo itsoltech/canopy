@@ -1,5 +1,8 @@
 # Trwałość, graceful shutdown i aktualizacje w trakcie działania
 
+Status (2026-12-23, kod źródłowy). Worker [odzyskuje zakończenie tury Codexa](codex-adapter.md) również bez restartu.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Worker Desktopu zachowuje powód `worker_update` przy [instalacji aktualizacji](updates.md#zdalna-aktualizacja-aplikacji-desktopowej). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-17, kod źródłowy). Gateway [rozlicza przeterminowane polecenia startu](#34-start-po-awarii) po połączeniu workera i odtworzeniu dziennika. Dostępność zależy od [wydania](release.md).
@@ -539,6 +542,9 @@ Zdarzenia na żywo (`ThreadUpdate.event`) nie są publikowane ponownie: UI wznaw
 [Test naprawy](../tests/integration/post-ingest-repair.test.ts)
 
 ### 4.3.3 Diagnostyka granic tur
+
+`turn_started` ze stanem `running` opisuje zdarzenie startu. Gateway może później zamknąć turę np. po starcie innej tury dostawcy lub na podstawie `Hello.running_turns` bez osobnego zdarzenia końca od workera.
+`message_decision` z powodem `no_running_turn` oznacza, że w transakcji przyjęcia gateway nie znalazł celu dla steera i zlecił nową turę. Worker osobno sprawdza, czy poprzednia tura zwolniła wątek. Jeśli musi czekać, raz na dostawę zapisuje `turn_waiting_for_previous`. Po opublikowaniu końca poprzedniej tury może wykonać to samo polecenie. Ten mechanizm działa niezależnie od odzyskiwania wygasłych poleceń `StartTurn` po 24 godzinach.
 
 Diagnostyka granic tur: gateway zapisuje pojedyncze linie JSON `message_decision`
 (nowa tura / steer / kolejka i powód), `steer_delivery` (przyjęcie RPC, potwierdzone

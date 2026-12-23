@@ -36,7 +36,7 @@
       case "needs":
         return statusLook("waiting_input");
       case "starting":
-        return statusLook("creating");
+        return statusLook(thread.status === "creating" ? "creating" : "queued");
       case "background":
         return { label: "Background tasks", tone: "sky" as const };
       case "idle":
