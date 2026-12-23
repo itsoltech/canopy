@@ -1,9 +1,9 @@
-import { hkdfSync } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui, type AgentPreviewEvent, type AgentPreviewInput } from "@canopy/contracts";
 import { parseObject } from "@canopy/domain/json";
 import { AGENT_BROWSER_HANDOFF_CAPABILITY, AGENT_BROWSER_MASKS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { browserMaskKey } from "./browser-mask-key.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { coreState } from "./core-context.ts";
 import { coreAnswer } from "./core-interactions.ts";
@@ -16,16 +16,6 @@ export function browserQuestion(interaction: ui.Interaction): boolean {
     interaction.routedTo === "human" &&
     parseObject(interaction.requestJson)["browser_handoff"] === true
   );
-}
-
-/** Shared only by the owner takeover and the same thread's authorized snapshot. */
-export function browserMaskKey(core: GatewayCore, workerId: string, threadId: string) {
-  const { browserMaskRoot, userId } = core[coreState].options;
-
-  if (!browserMaskRoot) return;
-  const scope = JSON.stringify([userId, workerId, threadId]);
-
-  return new Uint8Array(hkdfSync("sha256", browserMaskRoot, "canopy/browser-masks/v1", scope, 32));
 }
 
 /** One live preview. Neither a client-side dialog nor closing the stream can answer a question. */
@@ -44,7 +34,7 @@ export class BrowserHandoff {
   // A new request or a manual takeover can recover the same thread on the same worker.
   maskKey(core: GatewayCore, workerId: string) {
     if (this.capabilities.includes(AGENT_BROWSER_MASKS_CAPABILITY))
-      return browserMaskKey(core, workerId, this.threadId);
+      return browserMaskKey(core[coreState].options, workerId, this.threadId);
 
     return undefined;
   }

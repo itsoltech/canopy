@@ -15,8 +15,8 @@ import {
   InteractionRequestSchema,
 } from "@canopy/contracts";
 import type { JsonObject } from "@canopy/domain/json";
-import { browserMaskKey } from "./browser-handoff.ts";
 import { AGENT_BROWSER_RESUME_CAPABILITY, DESKTOP_LOCKED_USE_CAPABILITY } from "@canopy/domain/release/protocol";
+import { browserMaskKey } from "./browser-mask-key.ts";
 import { coreRun } from "./core-broadcast.ts";
 import { corePublishInteraction } from "./core-interactions.ts";
 import { allowFullAccessPermission } from "./live-turn-permissions.ts";
@@ -117,7 +117,7 @@ function snapshotMaskKey(core: GatewayCore, lease: Authorization) {
   )
     return;
 
-  return browserMaskKey(core, connection.workerId, threadId);
+  return browserMaskKey(core[coreState].options, connection.workerId, threadId);
 }
 
 async function execute(core: GatewayCore, request: AgentToolCall, lease: Authorization): Promise<AgentToolResult> {
