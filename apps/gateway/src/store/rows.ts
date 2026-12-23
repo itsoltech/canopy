@@ -174,7 +174,22 @@ export interface ThreadWorktreeColumns {
   branch_source?: string;
 }
 
-export interface TurnRow {
+/** Joined columns describing the thread an agent's steer or turn came from (ui.AgentSender). */
+export interface SenderColumns {
+  source_thread_id?: string | null;
+  source_title?: string | null;
+  source_provider?: string | null;
+  source_profile_id?: string | null;
+  source_model?: string | null;
+  source_project_id?: string | null;
+  source_worker_id?: string | null;
+  sender_turn_model?: string | null;
+  sender_turn_effort?: string | null;
+  sender_turn_provider?: string | null;
+  sender_turn_profile_id?: string | null;
+}
+
+export interface TurnRow extends SenderColumns {
   provider_switch?: import("./provider-switch-intent.ts").ProviderSwitchIntent | null;
   resumes_turn_id?: string | null;
   resume_reason?: string | null;
@@ -258,13 +273,6 @@ export interface TurnRow {
   goal_id?: string | null;
   /** Joined from turn_sources (with the sender's thread: SenderColumns). */
   source_kind?: string | null;
-  source_thread_id?: string | null;
-  source_title?: string | null;
-  source_provider?: string | null;
-  source_profile_id?: string | null;
-  source_model?: string | null;
-  source_project_id?: string | null;
-  source_worker_id?: string | null;
   source_status?: string | null;
   question_kind?: string | null;
   question_tool?: string | null;

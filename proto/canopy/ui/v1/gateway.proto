@@ -1067,6 +1067,8 @@ message AgentSender {
   string bot_shape = 9;
   string bot_color = 10;
   string computer_name = 11;
+  // Poziom rozumowania tury nadawcy. Pusty, gdy nie został podany.
+  string effort = 12;
 }
 
 // Dokąd dotarło wywołanie spawn_thread / send_message wątku: karta na osi czasu nadawcy śledzi turę docelową.

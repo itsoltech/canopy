@@ -100,7 +100,7 @@
       <div
         class="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400"
       >
-        {#if sender && !botId}<ProviderModel provider={sender.provider} model={sender.model} />{/if}
+        {#if sender && !botId}<ProviderModel {...sender} />{/if}
         {#if sender?.computerName}<span class="min-w-0 break-words">on {sender.computerName}</span>{/if}
         {@render metadata?.()}
         {#if !pending}<AgentMessageActions {text} />{/if}

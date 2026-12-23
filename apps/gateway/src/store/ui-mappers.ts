@@ -14,7 +14,7 @@ import { threadSandbox } from "./thread-sandbox.ts";
 import { threadNotice } from "./thread-notice.ts";
 import { threadTasks } from "./thread-tasks.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
-import type { InteractionRow, ThreadRow, TurnRow } from "./rows.ts";
+import type { InteractionRow, SenderColumns, ThreadRow, TurnRow } from "./rows.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
 
 export function toInteraction(row: InteractionRow): ui.Interaction {
@@ -197,17 +197,6 @@ export function toUiThread(row: ThreadRow): ui.Thread {
   });
 }
 
-/** Joined columns describing the thread an agent's steer or turn came from (ui.AgentSender). */
-export interface SenderColumns {
-  source_thread_id?: string | null;
-  source_title?: string | null;
-  source_provider?: string | null;
-  source_profile_id?: string | null;
-  source_model?: string | null;
-  source_project_id?: string | null;
-  source_worker_id?: string | null;
-}
-
 export function toUiSender(row: SenderColumns, snapshot?: JsonValue): ui.AgentSender | undefined {
   if (snapshot) return fromJson(ui.AgentSenderSchema, snapshot);
 
@@ -216,9 +205,10 @@ export function toUiSender(row: SenderColumns, snapshot?: JsonValue): ui.AgentSe
   return create(ui.AgentSenderSchema, {
     threadId: row.source_thread_id,
     title: row.source_title,
-    provider: providerOf(row.source_provider),
-    providerProfileId: row.source_profile_id ?? "",
-    model: row.source_model ?? "",
+    provider: providerOf(row.sender_turn_provider ?? row.source_provider),
+    providerProfileId: row.sender_turn_profile_id ?? row.source_profile_id ?? "",
+    model: row.sender_turn_model ?? row.source_model ?? "",
+    effort: row.sender_turn_effort ?? "",
     projectId: row.source_project_id ?? "",
     workerId: row.source_worker_id ?? "",
   });

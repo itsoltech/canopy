@@ -1,6 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { ui, type computerLink } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
+import { providerOf } from "@canopy/domain/harnesses";
 import type { LinkedAgents } from "./agents.ts";
 import type { Actor } from "./agents-context.ts";
 
@@ -21,12 +22,20 @@ export async function localAgentSender(host: LinkedAgents, actor: Actor): Promis
 
   const thread = await host.gateway.getThread(actor.id);
 
+  const [turn] = actor.sourceTurnId
+    ? await host.query<{ provider: string | null; provider_profile_id: string | null; model: string; effort: string }>(
+        "SELECT provider, provider_profile_id, model, effort FROM turns WHERE thread_id=$1 AND id=$2",
+        [thread.id, actor.sourceTurnId],
+      )
+    : [];
+
   return create(ui.AgentSenderSchema, {
     threadId: thread.id,
     title: thread.title,
-    provider: thread.provider,
-    providerProfileId: thread.providerProfileId,
-    model: thread.model,
+    provider: turn?.provider ? providerOf(turn.provider) : thread.provider,
+    providerProfileId: turn?.provider_profile_id ?? thread.providerProfileId,
+    model: turn?.model ?? thread.model,
+    effort: turn?.effort ?? "",
     projectId: thread.projectId,
     workerId: thread.workerId,
   });

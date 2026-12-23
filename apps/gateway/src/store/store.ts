@@ -33,17 +33,9 @@ import { StoreHooks } from "./hooks.ts";
 
 export { Invalid, NotFound } from "./errors.ts";
 
-export type { InteractionResponse, InteractionRow, OutboxRow, ThreadRow, TurnRow } from "./rows.ts";
+export type { InteractionResponse, InteractionRow, OutboxRow, SenderColumns, ThreadRow, TurnRow } from "./rows.ts";
 
-export {
-  permissionModeName,
-  permissionModeOf,
-  toInteraction,
-  toUiSender,
-  toUiThread,
-  toUiTurn,
-  type SenderColumns,
-} from "./ui-mappers.ts";
+export { permissionModeName, permissionModeOf, toInteraction, toUiSender, toUiThread, toUiTurn } from "./ui-mappers.ts";
 
 export class GatewayStore extends Context.Service<
   GatewayStore,
