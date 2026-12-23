@@ -802,6 +802,8 @@ message ForkSpec {
   string after_turn_id = 3;
   // Punkt forka u dostawcy: Codex id tury, Claude uuid wiadomości kończącej turę.
   string after_provider_turn_ref = 4;
+  // Redacted Canopy history through the pinned turn. Only for Codex when its native history is protected.
+  optional string prior_context = 5;
 }
 
 // Tworzy wątek u dostawcy (Codex thread/start lub thread/fork, Claude forkSession lub nowa sesja).

@@ -15,7 +15,12 @@ import { SqlClient } from "effect/sql";
 import { createHash, randomBytes } from "node:crypto";
 import { GatewayStore, Ingest } from "../src/store/index.ts";
 import { storeHooksLayer } from "../src/store-hooks.ts";
-import { providerHistoryBudget, providerHistoryContext, readProviderHistory } from "../src/store/provider-history.ts";
+import {
+  forkHistoryContext,
+  providerHistoryBudget,
+  providerHistoryContext,
+  readProviderHistory,
+} from "../src/store/provider-history.ts";
 import { compactTranscript } from "../src/maintenance/transcript.ts";
 
 let pg: TestPostgres;
@@ -234,6 +239,20 @@ describe.skipIf(!dockerAvailable)("transcript storage on PostgreSQL", () => {
     const full = await runtime.runPromise(
       SqlClient.SqlClient.use((sql) => providerHistoryContext(sql, fork, 0n, undefined, 65536)),
     );
+
+    const prefix = await runtime.runPromise(forkHistoryContext(fork));
+
+    for (const kept of ["original task", "use blue", "[redacted]"]) expect(prefix).toContain(kept);
+
+    for (const excluded of [
+      "private thoughts",
+      "bun test",
+      "first line",
+      "lease-secret",
+      "TEST_CREDENTIAL",
+      "newly queued switch input",
+    ])
+      expect(prefix).not.toContain(excluded);
 
     for (const kept of [
       "original task",

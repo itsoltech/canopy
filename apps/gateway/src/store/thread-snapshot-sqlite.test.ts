@@ -11,7 +11,7 @@ import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/in
 import { GatewayStore } from "./store.ts";
 import { storeHooksLayer } from "../store-hooks.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
-import { providerHistoryContext, readProviderHistory } from "./provider-history.ts";
+import { forkHistoryContext, providerHistoryContext, readProviderHistory } from "./provider-history.ts";
 
 test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind and exact projection bytes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "canopy-fork-history-"));
@@ -174,6 +174,11 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     expect(await runtime.runPromise(SqlClient.SqlClient.use((sql) => providerHistoryContext(sql, fork, 2n)))).toContain(
       "Source reply",
     );
+    const prefix = await runtime.runPromise(forkHistoryContext(fork));
+    expect(prefix).toContain("Source reply");
+    expect(prefix).not.toContain("Excluded reply");
+    expect(prefix).not.toContain(admission);
+    expect(prefix).not.toContain("Private");
     const first = await read(owner);
     expect(first.entries[0]?.text).toBe(text.slice(0, 24));
     const next = await read(owner, first.next_cursor!);

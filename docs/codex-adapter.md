@@ -1,5 +1,8 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-23, kod źródłowy). Po użyciu pliku sekretu lub loginu projektu
+fork Codexa korzysta z [historii Canopy](#sekrety-projektu). Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Worker odczytuje pominięty koniec tury także podczas pracy app-servera.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -228,6 +231,7 @@ Gotowe:
 
 **Fork od tury** ([threads.md](threads.md#fork-od-tury-fork-from-here)): `thread/fork { threadId: źródło, lastTurnId: provider_turn_ref tury }` (codex-cli 0.164, schemat v2 `ThreadForkParams.lastTurnId`: tury po niej są pominięte; nie z tury w toku, a tury nieudane i przerwane są dozwolone). `thread/rollback` nie jest potrzebny. Bez `after_provider_turn_ref` przy podanej turze worker odmawia (`FORK_POINT_UNKNOWN`) zamiast forkować całą historię. Na żywo: `fork-from-turn.live.test.ts` (trzy tury, fork od drugiej pamięta drugą jako ostatnią).
 
+Po użyciu [sekretu projektu](#sekrety-projektu) worker tworzy fork z wiadomości Canopy.
 Gdy Codex odrzuci `thread/fork` z powodu zarchiwizowanej sesji źródłowej,
 worker przywraca jej rollout przez `thread/unarchive` i raz ponawia żądanie
 z tym samym `lastTurnId`. Dotyczy też cofania historii opartego na `thread/fork`.
@@ -601,9 +605,17 @@ Wtedy surowe wyniki z rolloutu mogą trafić do modelu, jeśli program
 wypisał sekret. Nowy plik sekretu nadal wymaga potwierdzenia hooka
 i filtra żądań. Podczas odzyskiwania przerwanej tury z natywnego zapisu
 worker pomija surowe wyniki także w późniejszych turach tej sesji.
-Markery obu rodzajów chronią
-historię przed ponownym użyciem przy forku, rewindzie, transferze wątku
-i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
+Markery obu rodzajów nadal blokują użycie surowej historii przy rewindzie,
+transferze wątku i przygotowaniu sesji dla innego profilu. Rewind do pustej sesji jest dostępny.
+
+Jeżeli dziennik workera wskazuje użycie loginu lub pliku sekretu projektu
+w sesji źródłowej, worker tworzy nową sesję przez `thread/start`. Dotyczy to
+również forka do tury sprzed przydziału. Worker nie otwiera rolloutu źródła.
+Przed ogłoszeniem `thread_ready` zapisuje w nowej sesji przez `thread/inject_items`
+wiadomości z `ForkSpec.prior_context`, dodatkowo maskując znane wartości źródła.
+Osobna instrukcja oznacza cytat jako dane historyczne. Dawne zgody nie uprawniają
+do nowych działań. Fork nie dziedziczy plików sekretów ani przydziałów.
+Bez znacznika worker nadal używa `thread/fork` z wybraną granicą tury.
 
 ## Tryb kodu (code mode)
 

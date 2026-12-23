@@ -1,4 +1,5 @@
 import { lockThreadRow } from "../store/thread-lock.ts";
+import { forkHistoryContext } from "../store/provider-history.ts";
 import { readForkPoint } from "../store/thread-creation-admission.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
@@ -138,14 +139,17 @@ export async function coreStartThread(hostContext: GatewayCore, row: ThreadRow):
 
   if (row.fork_source_thread_id) {
     const source = await coreRun(hostContext, (s) => s.thread(row.fork_source_thread_id ?? ""));
-    const turns = await coreRun(hostContext, (s) => s.turnsOf(source.id));
+    const point = row.fork_after_turn_id;
     // The fork point the database pinned at insert (a chosen turn, or the latest completed one then).
-    const last = turns.find((t) => t.id === row.fork_after_turn_id);
+    const last = point ? (await coreRun(hostContext, (s) => s.turnsOf(source.id, [point])))[0] : undefined;
     fork = {
       sourceThreadId: source.id,
       sourceProviderThreadId: last?.provider_session_id ?? source.provider_thread_id ?? "",
       afterTurnId: last?.id ?? "",
       afterProviderTurnRef: last?.provider_turn_ref ?? "",
+      ...(row.provider === "codex" && {
+        priorContext: await hostContext[coreState].actions.run(forkHistoryContext(row.id)),
+      }),
     };
   }
 
