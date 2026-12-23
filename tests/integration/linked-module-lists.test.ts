@@ -661,7 +661,28 @@ test("Issues merge tied rows in both directions and fence remote source and proj
       Code.InvalidArgument,
     );
 
+    const waitForRemoteGrant = async (expected: "granted" | "revoked") => {
+      const applied = await eventually(
+        async () => {
+          const { accounts } = await a.gateway.api.listConnectors({});
+          const account = accounts.find((row) => row.id === remote.account.id);
+
+          if (!account || account.allProjects) return false;
+
+          return expected === "granted"
+            ? account.projectIds.includes(local.projectId)
+            : account.projectIds.length === 0;
+        },
+        Boolean,
+        15_000,
+      );
+
+      expect(applied, `Expected the remote connector grant to be ${expected} on A`).toBe(true);
+    };
+
+    await waitForRemoteGrant("granted");
     const revoked = await page(a, sessionA, "", local.projectId);
+    expect(revoked.nextCursor).not.toBe("");
     const remoteAccount = (await b.gateway.api.listConnectors({})).accounts.find((row) => row.id === remote.account.id);
     await b.gateway.api.setConnectorAccess({
       accountId: remote.account.id,
@@ -670,7 +691,11 @@ test("Issues merge tied rows in both directions and fence remote source and proj
     });
     expect(await prErrorCode(page(a, sessionA, revoked.nextCursor, local.projectId))).toBe(Code.FailedPrecondition);
 
+    // B rejects its old cursor immediately. Applying the same revocation on A changes
+    // the local Issues scope, so let it commit before taking the snapshot for disconnect.
+    await waitForRemoteGrant("revoked");
     const beforeOffline = await page(a, sessionA);
+    expect(beforeOffline.nextCursor).not.toBe("");
     await b.gateway.api.updateNetworkAccess({ action: "set_enabled", enabled: false });
     await b.links.close();
     expect(
