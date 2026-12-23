@@ -69,7 +69,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   const call = (threadId: string, turnId: string, tool: string, args: JsonValue) =>
     gw.worker.callTool({ threadId, turnId, tool, args });
 
-  const start = async () => {
+  const start = async (selection?: { model: string; effort: string }) => {
     gw.worker.holdTurns = true;
 
     const parent = (
@@ -95,7 +95,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
         threadId: parent.id,
         turnId: turn!.id,
         tool: "spawn_thread",
-        args: { title: "Child", prompt: "read file", notify: true },
+        args: { title: "Child", prompt: "read file", notify: true, ...selection },
       }),
     ) as { thread_id: string; turn_id: string };
 
@@ -235,7 +235,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   });
 
   test("a report in a long conversation joins the running turn with its sender and full hop count", async () => {
-    const pair = await start();
+    const pair = await start({ model: "gpt-5.5", effort: "high" });
     // Seed an admitted task from a long chain, preserving its call and turn provenance.
     await query("UPDATE agent_bus_calls SET hops = 101 WHERE id = $1::uuid", pair.callId);
     await query("UPDATE turns SET hops = 101 WHERE id = $1::uuid", pair.childTurn);
@@ -251,7 +251,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
     const view = await snapshot(pair.parentId);
     expect(view.steers[0]).toMatchObject({
       sourceThreadId: pair.childId,
-      sender: { title: "Child", provider: Provider.CODEX },
+      sender: { title: "Child", provider: Provider.CODEX, model: "gpt-5.5", effort: "high" },
       text: "answer from child",
     });
     expect(await notification(pair.callId)).toMatchObject({
@@ -325,7 +325,7 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
   }
 
   test("an idle caller gets exactly one agent_bus report turn", async () => {
-    const pair = await start();
+    const pair = await start({ model: "gpt-6.1-sol", effort: "xhigh" });
     await finishParent(pair);
     gw.worker.finish(pair.childId, pair.childTurn, "idle result");
 
@@ -335,8 +335,10 @@ describe.skipIf(!dockerAvailable)("agent bus report delivery", () => {
     );
 
     expect(all[1]).toMatchObject({ trigger: "agent_bus", hops: 2 });
+    await gw.api.updateThread({ threadId: pair.childId, model: "gpt-5.5", effort: "low" });
     expect((await snapshot(pair.parentId)).turns[1]).toMatchObject({
       sourceKind: "report",
+      sender: { model: "gpt-6.1-sol", effort: "xhigh" },
       sourceThreadId: pair.childId,
     });
     await gw.core.bus.deliverNotifications();

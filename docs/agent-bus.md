@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-23, kod źródłowy). W webie i Desktopie podpis odpowiedzi subagenta
+pokazuje nazwę modelu z listy wyboru i poziom rozumowania zapisany dla danej tury.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Agent może przez `wait_threads` poczekać na
 [samodzielny wątek](#uruchamianie-samodzielnych-wątków), który sam uruchomił na
 tym samym gatewayu, także na innym workerze. Dostępność w kanałach zależy od [wydania](release.md).
@@ -761,7 +765,7 @@ Agent może napisać do **dowolnego wątku tego samego właściciela**, jak czł
 - Wiadomość zawiera czas wysłania UTC, np. `[canopy] Message from the thread "<tytuł>" (thread_id: …), sent at 2026-11-07T10:15:00.000Z:`. Jeśli czekała podczas pracy odbiorcy, notatka dodaje `queued while your previous turn was running`; dotyczy to też fallbacku steera. Czas bezwzględny pozostaje prawdziwy niezależnie od długości kolejki i restartu. Poza drzewem pozostaje dopisek `an agent outside your thread tree; your final message of this turn is reported back to it` (część o odpowiedzi tylko z `notify`).
 - Worker mówi tylko za swoje wątki: wywołanie szyny z `thread_id` wątku innego workera jest odrzucane (`thread … not found`), bo wiadomość może teraz dotrzeć na inny worker.
 
-**Oznaczenie nadawcy** (UI): tura od agenta (`source_kind` `task` / `message` / `report`) i steer agenta mają `sender` (`AgentSender`: wątek nadawcy, tytuł, dostawca, instancja, model tury, która wysłała, projekt, worker; widok `turn_sources` z migracji `0023` i zapytanie steerów). Pierwsze zadanie lub wiadomość otwierająca wątek od agenta albo bota oraz steer mają osobny link do nadawcy i rozwijany podgląd pierwszej linii, także dla krótkiej treści. Po rozwinięciu widać pełną wiadomość w Markdown, załączniki i dostępne metadane nadawcy. W kolejnych turach od agenta linia nadawcy stoi nad dymkiem, który zwija się, gdy tekst zajmuje więcej niż jedną linię. W web/desktop Enter lub Spacja przełącza rozwinięcie, stan zapamiętuje wiersz wirtualnej listy, a wyszukiwanie w przeglądarce może odsłonić dopasowanie przez `beforematch`.
+**Oznaczenie nadawcy** (UI): tura od agenta (`source_kind` `task` / `message` / `report`) i steer agenta mają `sender` (`AgentSender`: wątek nadawcy, tytuł, dostawca, instancja, model i poziom rozumowania tury nadawcy, projekt, worker; widok `turn_sources` z migracji `0023` i zapytanie steerów). Pierwsze zadanie lub wiadomość otwierająca wątek od agenta albo bota oraz steer mają osobny link do nadawcy i rozwijany podgląd pierwszej linii, także dla krótkiej treści. Po rozwinięciu widać pełną wiadomość w Markdown, załączniki i dostępne metadane nadawcy. Dla raportu ustawienia pochodzą z tury, której wynik otrzymał rodzic. Web i Desktop odczytują nazwę modelu z katalogu workera i profilu nadawcy tak jak w selektorze modelu. Jeśli tura nie podaje poziomu rozumowania, podpis go pomija. W kolejnych turach od agenta linia nadawcy stoi nad dymkiem, który zwija się, gdy tekst zajmuje więcej niż jedną linię. W web/desktop Enter lub Spacja przełącza rozwinięcie, stan zapamiętuje wiersz wirtualnej listy, a wyszukiwanie w przeglądarce może odsłonić dopasowanie przez `beforematch`.
 
 **Karta wysłanej wiadomości** (oś czasu nadawcy, `MessageDeliveryCard`): wątek docelowy (tytuł, projekt i worker, gdy inne), dostarczenie (`Queued as its next turn` / `Steered into its running turn`) i żywy status tury docelowej. Dane: `ThreadSnapshot.bus_deliveries` i `ThreadUpdate.bus_delivery` (`BusDelivery`: `call_id`, wątek i tura docelowa, `delivery`, `status`; `steering`, dopóki steer nie wszedł). Gateway publikuje je wątkowi nadawcy przy każdej zmianie tury z `agent_call_id` i każdego steera agenta.
 

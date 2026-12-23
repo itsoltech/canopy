@@ -8,7 +8,7 @@ import { steerRows } from "./steer-select.ts";
 import type { SteerRow } from "./steers.ts";
 import { Invalid, NotFound, type TurnRow } from "./store.ts";
 import { lockedOwnerModule } from "./module-access.ts";
-import { DISPATCHED, policyAdmission, PREPARED_SWITCH, queuePositions } from "./turn-select.ts";
+import { DISPATCHED, policyAdmission, PREPARED_SWITCH, queuePositions, turnsWithSources } from "./turn-select.ts";
 import { queryFamily, queryMethods } from "../diagnostics/query-context.ts";
 
 /**
@@ -54,8 +54,7 @@ const lockThread = (sql: SqlClient.SqlClient, threadId: string, ownerUserId: str
 /** The turns with their sources (as GatewayStore.turnsOf), in the given order. */
 const read = (sql: SqlClient.SqlClient, ids: readonly string[]) =>
   sql<TurnRow>`
-    SELECT u.*, s.*, ${sql.literal(DISPATCHED)} AS dispatched, (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id = bc.turn_id WHERE bc.id = u.bot_call_id) AS bot_id
-      FROM turns u JOIN turn_sources s ON s.turn_id = u.id WHERE u.id IN (${uuidSet(sql, ids)})`.pipe(
+    ${turnsWithSources(sql)} WHERE u.id IN (${uuidSet(sql, ids)})`.pipe(
     turnRows(sql),
     queryFamily("queue.read"),
     Effect.map((rows) => {

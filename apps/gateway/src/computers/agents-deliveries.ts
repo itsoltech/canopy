@@ -212,6 +212,7 @@ export const agentsDeliveriesMethods: AgentsDeliveriesMethods = {
           const sender = r.details
             ? await localAgentSender(this, {
                 id: r.target_id,
+                sourceTurnId: r.target_turn_id,
                 kind: r.target_kind,
                 hops: r.hops,
                 name: r.details.title,
