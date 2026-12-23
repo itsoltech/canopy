@@ -1,5 +1,8 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-23, kod źródłowy). Użycie loginu lub pliku sekretu projektu nie blokuje
+[forka wątku Codexa](codex-adapter.md#sekrety-projektu). Nowy wątek wymaga własnego przydziału. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Przy ponownym [przejęciu przeglądarki](#wpisanie-przez-właściciela-w-preview)
 worker może odtworzyć zaszyfrowane filtry tekstu. Dostępność zależy od [wydania](release.md).
 

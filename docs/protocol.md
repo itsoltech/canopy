@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-23, kod źródłowy). Opcjonalne pole `ForkSpec.prior_context` (5) przenosi
+wiadomości do [forka z chronioną historią Codexa](codex-adapter.md#sekrety-projektu).
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Worker wątku z `remote_desktop_v1` obsługuje
 [`ThreadSpec.remote_desktop_tools` (525)](automation-tools.md#agent-desktop-na-innym-komputerze).
 Serwer MCP `agent_remote_desktop` przekazuje `list_desktops` i `use_desktop`
@@ -1458,7 +1462,7 @@ Numer `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
 
 | Komenda | Efekt na workerze | Wynik |
 |---|---|---|
-| `CreateThread` | Walidacja absolutnego, istniejącego katalogu `cwd` i profilu dostawcy. Nowy wątek u dostawcy albo fork (`ForkSpec`: Claude `forkSession`, Codex `thread/fork`). | `CommandResult` + `thread_ready` (`provider_thread_id`) |
+| `CreateThread` | Walidacja absolutnego, istniejącego katalogu `cwd` i profilu dostawcy. Nowy wątek u dostawcy albo fork (`ForkSpec`: Claude `forkSession`, Codex `thread/fork` lub `thread/start` z historią Canopy). | `CommandResult` + `thread_ready` (`provider_thread_id`) |
 | `StartTurn` | Nowa tura. Wątek jest wznawiany w razie potrzeby (Claude `resume`, Codex `thread/resume`) na podstawie pełnego `ThreadSpec`. Idempotentne po `turn_id`. | `CommandResult` + zdarzenia tury |
 | `InterruptTurn` | Przerwanie tury (Claude `interrupt()`, Codex `turn/interrupt`). Zadania w tle działają dalej. | `CommandResult` + `turn_finished` (interrupted); `TURN_NOT_RUNNING`, gdy ten proces tury nie prowadzi (gateway kończy ją u siebie) |
 | `UnloadThread` | Zatrzymanie pracy wątku i zwolnienie jego procesów, sesji, podglądów oraz uchwytów. Historia zostaje; przywrócenie samo nie uruchamia zasobów. | `CommandResult` po zakończeniu sprzątania |
@@ -1475,6 +1479,7 @@ Numer `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
   - Worker wysyła ten wynik kolejką danych dopiero po wysłaniu zdarzeń wątku, które ma już w dzienniku. Każde polecenie czeka na stan dziennika z chwili własnego wyniku. Jeśli zdarzenia nie wyjdą w ciągu 30 s (np. wstrzymany wątek), worker porzuca oczekiwanie i nie odpowiada. Gateway ponawia wtedy to samo polecenie, a dziennik zwraca zapamiętany wynik z nowym stanem.
   - Gateway zatrzymuje wynik, dopóki nie potwierdzi zdarzeń wątku do najwyższego `journal_seq` odebranego przed wynikiem. Prawdziwy `turn_finished` ustala więc wynik tury przed zakończeniem awaryjnym. Późniejsze zdarzenia wątku nie wydłużają oczekiwania.
   - Oczekiwanie kończą termin polecenia, rozłączenie i zwolnienie zdarzeń nieznanego wątku. Bez wyniku polecenie zostaje w outboxie i trafi do workera ponownie.
+- Do forka Codexa gateway dołącza w `ForkSpec.prior_context` do 64 KiB wiadomości z odziedziczonych tur. Stosuje zapisane granice każdego źródła i maskowanie historii. Pomija wyniki narzędzi oraz wejścia z poleceniami powłoki. Tylko worker zna znaczniki użycia sekretu projektu i tylko wtedy korzysta z tego pola. Pusty ciąg oznacza brak wiadomości. Brak pola ze starszego gatewaya powoduje odmowę utworzenia chronionego forka. Starszy worker ignoruje pole i zachowuje dotychczasowe ograniczenie.
 - `thread_ready.replaces_provider_thread_id` wskazuje sesję, którą worker zastąpił. Gateway porównuje ten identyfikator z bieżącym. Bieżący adapter Codexa używa tej ścieżki po utracie pustego rolloutu. Dla starszych workerów gateway przyjmuje również wymianę sesji po zakończonej turze z wydanym sekretem lub loginem projektu. Sprawdza przydział dla poprzedniej sesji i oba identyfikatory w zdarzeniu workera. Następna tura przy starcie dostaje nowy identyfikator sesji. W turze zaczętej poleceniem `!` przypisanie następuje przy pierwszym natywnym `provider_turn_ref` Codexa. Wcześniejsze tury zachowują swoje identyfikatory.
 - Gateway czeka na `CommandResult` z timeoutem (np. 10 s). Brak odpowiedzi to błąd w UI, nie cicha porażka.
 - Gateway zapisuje komendy w outboxie z `expires_at` zależnym od typu. Po `Welcome` dosyła niepotwierdzone komendy, które nadal można dostarczyć. Worker deduplikuje po `command_id` (pamięta wyniki). Przeterminowany `StartTurn` o niepewnym wyniku wymaga `worker_cold_start_v1`, pełnej listy `running_turns` i odtworzenia dziennika wątku. Szczegóły: [durability.md](durability.md#42-outbox-komend).

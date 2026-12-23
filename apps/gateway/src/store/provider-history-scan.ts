@@ -41,6 +41,7 @@ interface Scan {
 /** All text passes through the same projection on initial handoff and subsequent reads. */
 export function scanHistory(sql: SqlClient.SqlClient, request: Scan) {
   return Effect.gen(function* () {
+    const fork = request.summary?.purpose === "fork";
     const segments = yield* historySegments(sql, request.thread, request.through);
     const visibleKey = (key: string) => request.resume === undefined || key >= request.resume;
 
@@ -49,6 +50,8 @@ export function scanHistory(sql: SqlClient.SqlClient, request: Scan) {
 
     for (const seg of segments) {
       if (seg.level > 0 && request.incremental) continue;
+
+      if (seg.level === 0 && fork) continue;
       const prefix = orderedKey(seg.level, false, "0", "input", "").slice(0, 13);
 
       if (request.resume && request.resume.slice(0, 13) > prefix) continue;
@@ -63,6 +66,8 @@ export function scanHistory(sql: SqlClient.SqlClient, request: Scan) {
 
         for (const [i, k] of moved.keys.entries()) {
           if (chosen && !chosen.has(k)) continue;
+
+          if (fork && !["input", "steer", "user_message", "agent_message"].includes(k.category)) continue;
 
           if (request.filters.turn_id && k.turn !== request.filters.turn_id) continue;
 
@@ -85,7 +90,7 @@ export function scanHistory(sql: SqlClient.SqlClient, request: Scan) {
       }
 
       const seek = request.resume?.startsWith(prefix) ? seekFromKey(request.resume) : undefined;
-      const options = { limit: left + 1, ...(seek && { seek }) };
+      const options = { limit: left + 1, messagesOnly: fork, ...(seek && { seek }) };
 
       const select = (summary: boolean) =>
         historyKeys(sql, seg, request.after, request.filters, request.incremental, { ...options, summary });

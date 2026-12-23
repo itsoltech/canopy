@@ -5,7 +5,12 @@ import type { HistoryFilter, HistoryKey, Segment } from "./provider-history-rows
 
 export const pageKeys = 12;
 
-export type KeyQuery = { limit: number; seek?: { seq: string; rank: number; id: string }; summary?: boolean };
+export type KeyQuery = {
+  limit: number;
+  seek?: { seq: string; rank: number; id: string };
+  summary?: boolean;
+  messagesOnly?: boolean;
+};
 
 export function historyKeys(
   sql: SqlClient.SqlClient,
@@ -67,7 +72,8 @@ export function historyKeys(
     ), ordered AS (
       SELECT kind,id COLLATE ${keyCollation} AS id,coalesce(CAST(turn_id AS TEXT),'') AS turn_id,pos,category,
         CASE kind WHEN 'input' THEN 0 WHEN 'end' THEN 2 ELSE 1 END AS rank FROM keys
-      WHERE (pos>CAST(${after} AS BIGINT) OR (pos=0 AND ${!incremental})) AND pos<=CAST(${cutoff} AS BIGINT)
+      WHERE ${page.messagesOnly ? sql`category IN ('input','steer','user_message','agent_message')` : sql`true`}
+        AND (pos>CAST(${after} AS BIGINT) OR (pos=0 AND ${!incremental})) AND pos<=CAST(${cutoff} AS BIGINT)
         AND (CAST(${filter.item_id ?? null} AS TEXT) IS NULL OR id COLLATE ${keyCollation}=${filter.item_id ?? null})
     ), eligible AS (
       SELECT * FROM ordered ${page.seek ? sql`WHERE (pos,rank,id)>=(CAST(${page.seek.seq} AS BIGINT),${page.seek.rank},${page.seek.id} COLLATE ${keyCollation})` : sql``}

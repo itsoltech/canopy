@@ -61,7 +61,13 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
 
         const data = yield* Effect.promise(() => fields.entity(key));
 
-        if (key.kind === "steer") return snapshotSteer(fromBinary(ui.SteerSchema, data));
+        if (key.kind === "steer") {
+          const steer = fromBinary(ui.SteerSchema, data);
+
+          if (summary?.purpose === "fork" && steer.shellCommand) return;
+
+          return snapshotSteer(steer);
+        }
 
         if (key.kind === "goal") {
           const goal = fromBinary(ui.GoalSchema, data);
@@ -80,6 +86,8 @@ export function movedHistory(sql: SqlClient.SqlClient, segment: Segment) {
         const t = fromBinary(ui.TurnSchema, data);
 
         if (key.kind === "end") return historyOutcome(t.status, t.error || t.interruptReason);
+
+        if (summary?.purpose === "fork" && t.shellCommand) return;
         const role = historyRole(t.trigger, t.sourceKind, !t.sourceThreadId && !t.sender?.botId);
 
         return snapshotInput(t, t.messageText, role, t.sourceKind || "message");

@@ -557,6 +557,10 @@ describe.skipIf(!dockerAvailable)("gateway end to end (UI API -> worker -> UI)",
       `ct-${t2!.id.slice(-4)}`,
     ]);
 
+    expect(spec?.priorContext).toContain("Echo: one");
+    expect(spec?.priorContext).toContain("Echo: two");
+    expect(spec?.priorContext).not.toContain("three");
+
     const inherited = await eventually(
       () => turnsOf(fork.id),
       (t) => t.length === 2,
