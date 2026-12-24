@@ -28,8 +28,8 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/setup-bun
-        with:
-          install: "false"
+      - name: Prepare the nightly build version
+        run: bash scripts/mobile-version.sh "$RELEASE_TAG"
       - name: Select the completed Expo build
         run: printf '%s\n' 7c7480e2-06c0-417a-ae4d-6d30a3832b22 > "$RUNNER_TEMP/build-id"
       - name: Verify the completed Android build
@@ -39,15 +39,15 @@ jobs:
         run: |
           set -euo pipefail
           result="$RUNNER_TEMP/build.json"
-          while true; do
-            if ! bunx "$EAS_CLI" build:view "$(cat "$RUNNER_TEMP/build-id")" --json > "$result" 2> "$RUNNER_TEMP/view.err"; then exit 1; fi
-            status=$(jq -er .status "$result")
-            echo "$status"
-            case "$status" in
-              FINISHED) break ;;
-              *) jq '.error.errorCode' "$result"; exit 1 ;;
-            esac
+          for attempt in 1 2 3; do
+            if bunx "$EAS_CLI" build:view "$(cat "$RUNNER_TEMP/build-id")" --json > "$result" 2> "$RUNNER_TEMP/view.err"; then break; fi
+            if [[ "$attempt" == 3 ]]; then
+              echo '::error::EAS could not read the completed build.'
+              exit 1
+            fi
+            sleep 10
           done
+          jq -e '.status == "FINISHED"' "$result"
           jq -e --arg sha "$RELEASE_SHA" 'select(.platform == "ANDROID" and .gitCommitHash == $sha and .buildProfile == "preview" and .message == "Canopy Android APK v0.16.0-nightly.87") | {id,status,buildProfile,updateChannel,gitCommitHash,appVersion,appBuildVersion,runtimeVersion}' "$result"
       - name: Return encrypted install link
         run: |
