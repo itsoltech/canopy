@@ -1,5 +1,11 @@
 # Antigravity CLI przez ACP
 
+Status (2026-12-24, kod źródłowy). Worker zamyka blok rozumowania także wtedy,
+gdy Antigravity podaje `messageId`. Kolejne fragmenty z tym samym identyfikatorem
+tworzą jeden blok do wywołania narzędzia, zmiany identyfikatora, początku odpowiedzi
+lub przyjęcia dodatkowej wiadomości użytkownika. Zakończone bloki znikają z licznika
+aktywnej pracy jeszcze w trakcie tury. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Po [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) Antigravity otrzymuje historię wątku z Canopy w nowej sesji ACP w katalogu docelowym. Dostępność zależy od [wydania](release.md).
 
 Aktualizacja (2026-12-07, kod źródłowy). Synchronizacja skilli CLI urządzenia
