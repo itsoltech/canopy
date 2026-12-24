@@ -159,7 +159,21 @@ async function prompt(id: number, params: JsonObject) {
     });
   } else if (text.includes("Wait for interruption")) {
     activePrompt = id;
-    say("Waiting for interruption");
+
+    const think = (messageId: string, text: string) =>
+      update({ sessionUpdate: "agent_thought_chunk", messageId, content: { type: "text", text } });
+
+    think("first", "Check ");
+    think("first", "the file");
+    update({ sessionUpdate: "tool_call", toolCallId: "read", title: "Read file", status: "in_progress" });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "read", status: "completed" });
+    think("first", "Review the result");
+    think("second", "Prepare the reply");
+    update({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "second",
+      content: { type: "text", text: "Waiting for interruption" },
+    });
   } else if (text.includes("Emit the quota notice")) {
     const file = process.env["TEST_AGY_USAGE_FILE"];
 

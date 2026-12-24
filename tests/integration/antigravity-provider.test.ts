@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { MentionKind, PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
+import { ItemStatus, MentionKind, PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { dockerAvailable } from "@canopy/db/testing";
 import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -755,7 +755,21 @@ test.skipIf(!dockerAvailable)(
           })
         ).turn!.id;
 
-        await stateWhen(gateway, threadId, (s) => replies(s, interrupted).includes("Waiting for interruption"));
+        const streaming = await stateWhen(gateway, threadId, (s) =>
+          replies(s, interrupted).includes("Waiting for interruption"),
+        );
+
+        const thoughts = streaming.items.flatMap(({ turnId, item }) =>
+          turnId === interrupted && item?.content.case === "reasoning"
+            ? [{ text: item.content.value.text, status: item.status }]
+            : [],
+        );
+
+        expect(thoughts).toEqual([
+          { text: "Check the file", status: ItemStatus.COMPLETED },
+          { text: "Review the result", status: ItemStatus.COMPLETED },
+          { text: "Prepare the reply", status: ItemStatus.COMPLETED },
+        ]);
 
         await gateway.api.interruptThread({ threadId });
 
