@@ -106,6 +106,12 @@ test("Codex prefix replacement excludes superseded turns after a runtime restart
     );
 
     expect(restored.at(-1)).toBe("APPLE | BANANA | CHERRY | RESTORED");
+    // The model keeps its history without returning it to the worker in a single RPC.
+    expect(readFileSync(join(root, "history-requests"), "utf8").trim().split("\n")).toEqual([
+      `thread/fork ${original} metadata`,
+      `thread/resume ${result.providerThreadId} metadata`,
+      `thread/resume ${original} metadata`,
+    ]);
   } finally {
     await worker.dispose();
   }

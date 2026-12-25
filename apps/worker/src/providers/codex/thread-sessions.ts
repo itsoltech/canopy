@@ -103,7 +103,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       ctx,
       spec,
       entry.codexId,
-      { ...params, ...resumeFromPath(params, entry.privateRollout), excludeTurns: true },
+      { ...params, ...resumeFromPath(params, entry.privateRollout) },
       operation,
     );
 
@@ -198,8 +198,9 @@ function resumeThread(
   params: Omit<v2.ThreadResumeParams, "threadId">,
   operation = "resume",
 ) {
+  // Codex keeps the full conversation. Registration only needs metadata, even on a cold load.
   return ctx.codex
-    .request("thread/resume", { threadId, ...params })
+    .request("thread/resume", { threadId, ...params, excludeTurns: true })
     .pipe(
       Effect.catch((error) =>
         !params.path && noRollout.test(error.message)
@@ -376,6 +377,7 @@ export function threadSessions(ctx: CodexThreadContext) {
               threadId: request.restoreProviderThreadId,
               ...params,
               ...resumeFromPath(params, privatePath),
+              excludeTurns: true,
             })
             .pipe(Effect.mapError(fail(spec.threadId, "restore rewind")));
 

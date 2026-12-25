@@ -179,17 +179,33 @@ export class JsonRpcPeer {
 /** Splits a byte stream into lines (UTF-8, \n separated). */
 export async function* readLines(stream: ReadableStream<Uint8Array>): AsyncIterable<string> {
   const decoder = new TextDecoder();
-  let buffer = "";
+  // Scan each chunk once. A large response may span thousands of pipe reads.
+  const parts: string[] = [];
 
   for await (const chunk of stream) {
-    buffer += decoder.decode(chunk, { stream: true });
+    const text = decoder.decode(chunk, { stream: true });
+    let start = 0;
     let index: number;
 
-    while ((index = buffer.indexOf("\n")) >= 0) {
-      yield buffer.slice(0, index);
-      buffer = buffer.slice(index + 1);
+    while ((index = text.indexOf("\n", start)) >= 0) {
+      const end = text.slice(start, index);
+
+      if (parts.length) {
+        parts.push(end);
+        const line = parts.join("");
+        parts.length = 0;
+        yield line;
+      } else yield end;
+
+      start = index + 1;
     }
+
+    if (start < text.length) parts.push(text.slice(start));
   }
 
-  if (buffer.length > 0) yield buffer;
+  const tail = decoder.decode();
+
+  if (tail) parts.push(tail);
+
+  if (parts.length) yield parts.join("");
 }

@@ -38,7 +38,7 @@ export function forkThread(
 ) {
   return Effect.gen(function* () {
     const path = yield* previousRollout(ctx, spec, params.threadId, params.modelProvider);
-    const fork = ctx.codex.request("thread/fork", { ...params, ...(path && { path }) });
+    const fork = ctx.codex.request("thread/fork", { ...params, ...(path && { path }), excludeTurns: true });
 
     return yield* fork.pipe(
       Effect.catch((error) => {

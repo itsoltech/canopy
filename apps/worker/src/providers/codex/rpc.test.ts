@@ -106,6 +106,28 @@ describe("JsonRpcPeer", () => {
 });
 
 describe("readLines", () => {
+  test("a fragmented long response preserves adjacent messages and an unterminated tail", async () => {
+    const text = "a".repeat(1024);
+    const encoder = new TextEncoder();
+    const chunk = encoder.encode(text);
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('first\n{"data":"'));
+
+        for (let i = 0; i < 1024; i++) controller.enqueue(chunk);
+        controller.enqueue(encoder.encode('"}\r'));
+        controller.enqueue(encoder.encode("\n\nnext\nlast"));
+        controller.close();
+      },
+    });
+
+    const lines: string[] = [];
+
+    for await (const line of readLines(stream)) lines.push(line);
+    expect(lines).toEqual(["first", `{"data":"${text.repeat(1024)}"}\r`, "", "next", "last"]);
+  });
+
   test("splits across chunk boundaries and multi-byte characters", async () => {
     const bytes = new TextEncoder().encode('{"a":"zażółć"}\n{"b":1}\n{"c"');
 
