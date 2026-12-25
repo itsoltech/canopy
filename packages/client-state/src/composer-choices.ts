@@ -1,4 +1,5 @@
-import { PermissionMode, type ui } from "@canopy/contracts";
+import { create } from "@bufbuild/protobuf";
+import { PermissionMode, ui } from "@canopy/contracts";
 import { SPAWN_PERMISSION_MODES } from "@canopy/domain";
 
 const permissionRank = (mode: PermissionMode) =>
@@ -38,6 +39,24 @@ export interface ComposerPick {
   effort?: string;
   serviceTier?: string;
   permissionMode?: PermissionMode;
+}
+
+/** A suggestion uses the composer's resolved turn settings without submitting any draft content. */
+export function suggestedReplyMessage(
+  reply: { threadId: string; itemId: string; text: string; clientRequestId: string },
+  override: ComposerPick,
+) {
+  return create(ui.SendMessageRequestSchema, {
+    threadId: reply.threadId,
+    text: reply.text,
+    replySuggestionItemId: reply.itemId,
+    clientRequestId: reply.clientRequestId,
+    delivery: ui.MessageDelivery.QUEUE,
+    model: override.model ?? "",
+    effort: override.effort ?? "",
+    serviceTier: override.serviceTier,
+    permissionMode: override.permissionMode ?? PermissionMode.UNSPECIFIED,
+  });
 }
 
 /** Both clients restore a thread's own user choices, independently of the loaded history window. */

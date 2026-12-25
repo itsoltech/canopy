@@ -1,13 +1,17 @@
+import { create } from "@bufbuild/protobuf";
+import { suggestedReplyMessage } from "@canopy/client-state/composer-choices";
+import { ui } from "@canopy/contracts";
+import type { PendingMessage } from "#lib/features/drafts/pending-message.ts";
 import { HttpError } from "#lib/shared/http.ts";
-import type { ui } from "@canopy/contracts";
-import { sendMessage } from "./api.ts";
+import { sendComposerMessage } from "./send-composer-message.ts";
+import type { ComposerSelection } from "./thread-directory.ts";
 
 class ReplyChoice {
   selected = $state("");
   status = $state<"idle" | "sending" | "sent" | "error">("idle");
   failure = $state("");
   retryable = $state(false);
-  readonly requestId = crypto.randomUUID();
+  pending?: PendingMessage;
 }
 
 /** Retained with the thread, so virtual rows and navigation cannot unlock a selected group. */
@@ -30,30 +34,35 @@ export class ReplySuggestionsState {
     threadId: string,
     itemId: string,
     text: string,
-    available: () => boolean,
+    selection: ComposerSelection,
     received: (response: ui.SendMessageResponse) => void,
   ) {
     const choice = this.choice(itemId);
 
-    if (this.sending || !available() || choice.status === "sent" || (choice.selected && choice.selected !== text))
-      return;
+    if (this.sending || choice.status === "sent" || (choice.selected && choice.selected !== text)) return;
+
+    if (!choice.pending) {
+      const message = suggestedReplyMessage(
+        { threadId, itemId, text, clientRequestId: crypto.randomUUID() },
+        selection.override,
+      );
+
+      choice.pending = {
+        message,
+        target: selection.target && create(ui.SwitchThreadProviderRequestSchema, { ...selection.target, message }),
+      };
+    }
+
     this.sending = true;
     choice.selected = text;
     choice.status = "sending";
     choice.failure = "";
 
     try {
-      const response = await sendMessage(
-        threadId,
-        text,
-        choice.requestId,
-        { replySuggestionItemId: itemId },
-        "queue",
-        [],
-        [],
-        [],
-        undefined,
-        { signal: AbortSignal.timeout(45_000) },
+      const response = await sendComposerMessage(
+        choice.pending.message,
+        choice.pending.target,
+        AbortSignal.timeout(45_000),
       );
 
       choice.status = "sent";

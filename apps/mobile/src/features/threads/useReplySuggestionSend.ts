@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as Crypto from "expo-crypto";
-import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ui } from "@canopy/contracts";
+import type { ui } from "@canopy/contracts";
+import { suggestedReplyMessage, type ComposerPick } from "@canopy/client-state/composer-choices";
 import type { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { useSession } from "../../state/session";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
 import { withSentMessage } from "./sent-message";
+import { switchRequest, type ThreadProvider } from "./provider-switch";
 
 export interface ReplySendOptions {
   id: string;
+  thread: ui.Thread | undefined;
+  overrides: ComposerPick;
+  target?: ThreadProvider;
   sourceId?: string;
   connection: ComposerConnection;
   sendingRef: RefObject<boolean>;
@@ -79,7 +83,7 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
         if (code === Code.Unauthenticated) await expired();
         else
           setError(
-            "continueTurnId" in request
+            "continueTurnId" in request && request.continueTurnId
               ? ConnectError.from(cause).rawMessage
               : code === Code.FailedPrecondition
                 ? "This reply is no longer available. Write a message to continue."
@@ -97,17 +101,17 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
   function send(itemId: string, text: string) {
     if (itemId !== sourceId || invalidIds.current.has(itemId) || pending.current || sendingRef.current) return;
 
-    if (!client || !connection.live || options.draftLocked()) return;
-    invalidate();
-    void deliver(
-      create(ui.SendMessageRequestSchema, {
-        threadId: options.id,
-        text,
-        replySuggestionItemId: itemId,
-        clientRequestId: Crypto.randomUUID(),
-        delivery: ui.MessageDelivery.QUEUE,
-      }),
+    const { thread, target, overrides } = options;
+
+    if (!client || !connection.live || options.draftLocked() || !thread || thread.id !== options.id) return;
+
+    const message = suggestedReplyMessage(
+      { threadId: thread.id, itemId, text, clientRequestId: Crypto.randomUUID() },
+      overrides,
     );
+
+    invalidate();
+    void deliver(target ? switchRequest(thread, target, message) : message);
   }
 
   return {

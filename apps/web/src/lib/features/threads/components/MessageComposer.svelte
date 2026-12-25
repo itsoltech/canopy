@@ -272,7 +272,7 @@
   const lifetime = $derived({ threadId: scopeId, controller: new AbortController() });
 
   $effect(() =>
-    directory.bindRetryOptions?.((id) => {
+    directory.bindComposerSelection?.((id) => {
       if (
         id !== thread.id ||
         editing ||
@@ -280,18 +280,15 @@
         !composerAvailable ||
         saved.locked ||
         sending ||
+        savingPermissions ||
+        savingAdvisor ||
         selected.unavailable ||
         sandboxRefusal ||
         (selected.switching && !target)
       )
         return undefined;
 
-      return {
-        model: option?.model ?? "",
-        effort: selected.effort,
-        serviceTier: selected.serviceTier,
-        ...(target && { providerSwitch: target }),
-      };
+      return { override, target };
     }),
   );
 

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ItemStatus, Provider, TurnOutcome, ui } from "@canopy/contracts";
+import { suggestedReplyMessage } from "@canopy/client-state/composer-choices";
+import { ItemStatus, PermissionMode, Provider, TurnOutcome, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore, SteerStore, toUiSteer } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -57,7 +59,7 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
     );
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ worker: { hello: { capabilities: [SERVICE_TIERS_CAPABILITY] } } });
     gw.worker.holdTurns = true;
     projectId = (await gw.api.createProject({ name: "Reply suggestions" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/replies" }))
@@ -104,19 +106,28 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
     expect((await snapshot(source.threadId)).turns).toHaveLength(3);
   });
 
-  test("simultaneous retries with one request id admit and deliver once", async () => {
+  test("simultaneous retries deliver one suggested reply with the composer's turn settings", async () => {
     const source = await completed();
 
-    const request = {
-      threadId: source.threadId,
-      replySuggestionItemId: source.itemId,
-      text: "Create the PR",
-      clientRequestId: crypto.randomUUID(),
-    };
+    const request = suggestedReplyMessage(
+      { ...source, text: "Create the PR", clientRequestId: crypto.randomUUID() },
+      { model: "gpt-5.5", effort: "high", serviceTier: "default", permissionMode: PermissionMode.READ_ONLY },
+    );
 
     const results = await Promise.all([gw.api.sendMessage(request), gw.api.sendMessage(request)]);
-    expect(results[0].turn?.id).toBe(results[1].turn?.id);
-    await eventually(async () => gw.worker.started.has(results[0].turn!.id), Boolean);
+    const turnId = results[0].turn!.id;
+    expect(turnId).toBe(results[1].turn?.id);
+    expect(await eventually(async () => gw.worker.started.has(turnId), Boolean)).toBe(true);
+    expect(gw.worker.turnSettings.get(turnId)).toEqual({ model: "gpt-5.5", effort: "high" });
+    expect(gw.worker.turnServiceTiers.get(turnId)).toBe("default");
+    expect(gw.worker.turnModes.get(turnId)?.turn).toBe(PermissionMode.READ_ONLY);
+    expect((await gw.api.getThread({ threadId: source.threadId })).thread?.lastUserTurnChoices).toMatchObject({
+      turnId,
+      model: "gpt-5.5",
+      effort: "high",
+      serviceTier: "default",
+      permissionMode: PermissionMode.READ_ONLY,
+    });
     expect((await snapshot(source.threadId)).turns).toHaveLength(2);
     expect(gw.worker.inputs.get(source.threadId)).toEqual(["Prepare it", "Create the PR"]);
   });

@@ -152,7 +152,7 @@ function ThreadComposer({
           message={message}
           roles={roles}
           quotes={quotes}
-          send={(delivery, choices) => void state.send(delivery, choices)}
+          send={(delivery) => void state.send(delivery)}
           stop={() => void state.stop()}
           stopDisabled={state.stopDisabled}
           disabled={state.blocked}

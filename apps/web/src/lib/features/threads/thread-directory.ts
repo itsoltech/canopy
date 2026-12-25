@@ -1,8 +1,14 @@
 import { getContext, setContext } from "svelte";
 import type { Item, ui } from "@canopy/contracts";
+import type { ComposerPick } from "@canopy/client-state/composer-choices";
 import { provideThreadFileLinks } from "#lib/features/files/file-links.svelte.ts";
 import type { MessageOptions } from "./api.ts";
 import type { ReplySuggestionsState } from "./reply-suggestions.svelte.ts";
+
+export interface ComposerSelection {
+  override: ComposerPick;
+  target: MessageOptions["providerSwitch"];
+}
 
 /** Lets timeline items name and link other threads of the project (agent bus targets, parents). */
 export interface ThreadDirectory {
@@ -24,8 +30,8 @@ export interface ThreadDirectory {
   isReplySource?(itemId: string): boolean;
   canReply?(itemId: string): boolean;
   /** Read the mounted composer's current destination without submitting its draft. */
-  readonly retryOptions?: MessageOptions | undefined;
-  bindRetryOptions?(read: (threadId: string) => MessageOptions | undefined): () => void;
+  readonly composerSelection?: ComposerSelection | undefined;
+  bindComposerSelection?(read: (threadId: string) => ComposerSelection | undefined): () => void;
   messageSent?(response: ui.SendMessageResponse): void;
   thread(id: string): ui.Thread | undefined;
   /** A pending interaction (approval, question) is about this item. */

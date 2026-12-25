@@ -1,6 +1,5 @@
 import { Text, View } from "react-native";
 import { Provider, ui } from "@canopy/contracts";
-import type { ComposerPick } from "@canopy/client-state/composer-choices";
 import { useThreadVoice } from "../voice/useThreadVoice";
 import type { ThreadCreation } from "../new-thread/thread-creations";
 import { ComposerBox } from "./ComposerBox";
@@ -52,7 +51,7 @@ export function MessageComposer({
   message: MessageDraft;
   roles: RoleScope | undefined;
   quotes: ReturnType<typeof useQuoteDraft>;
-  send: (delivery: ui.MessageDelivery, choices: ComposerPick) => void;
+  send: (delivery: ui.MessageDelivery) => void;
   stop: () => void;
   stopDisabled: boolean;
   disabled: boolean;
@@ -78,7 +77,7 @@ export function MessageComposer({
 
   function sendMessage(delivery: ui.MessageDelivery) {
     voice.beforeSend();
-    send(delivery, state.override);
+    send(delivery);
   }
 
   return (

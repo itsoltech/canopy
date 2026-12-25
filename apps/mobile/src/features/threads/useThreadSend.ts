@@ -4,12 +4,12 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ComposerConnection } from "@canopy/client-state/composer-connection";
-import type { ComposerPick } from "@canopy/client-state/composer-choices";
 import type { MobileComposerState } from "../drafts/store";
 import { useSession } from "../../state/session";
 import { withSentMessage } from "./sent-message";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
 import { useReplySuggestionSend } from "./useReplySuggestionSend";
+import type { useComposerSettings } from "./useComposerSettings";
 import { switchRequest, type ThreadProvider } from "./provider-switch";
 import { sandboxShellUnavailable, startsWithShellCommand } from "./sandbox";
 import type { ThreadComposerBridge } from "./ThreadComposerDock";
@@ -47,7 +47,7 @@ interface ThreadSendOptions {
   bridge: RefObject<ThreadComposerBridge | null>;
   connection: ComposerConnection;
   thread: ui.Thread | undefined;
-  canSteer?: boolean;
+  settings: Pick<ReturnType<typeof useComposerSettings>, "canSteer" | "target" | "override" | "unavailable">;
   setSnapshot: (update: (previous: ui.ThreadSnapshot | undefined) => ui.ThreadSnapshot | undefined) => void;
   onSend: () => void;
   replySourceId?: string;
@@ -55,8 +55,11 @@ interface ThreadSendOptions {
 
 export function useThreadSend(options: ThreadSendOptions) {
   const { client, session, expired } = useSession();
-  const { id, draft, bridge, connection, thread, canSteer = true, setSnapshot } = options;
+  const { id, draft, bridge, connection, thread, settings, setSnapshot } = options;
+  const { canSteer, target, override, unavailable } = settings;
   const sandboxBound = Boolean(thread?.sandboxProfile);
+  const overrides = sandboxBound ? { ...override, permissionMode: undefined } : override;
+  const switchBlocked = target && !thread?.canSwitchProvider;
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
@@ -65,7 +68,9 @@ export function useThreadSend(options: ThreadSendOptions) {
 
   const replies = useReplySuggestionSend({
     ...options,
-    sourceId: options.replySourceId,
+    sourceId: unavailable || switchBlocked ? undefined : options.replySourceId,
+    overrides,
+    target,
     sendingRef: sending,
     lifetime: controller,
     draftLocked: () => Boolean(draft.locked || draft.reconciling),
@@ -83,7 +88,7 @@ export function useThreadSend(options: ThreadSendOptions) {
     return () => request.abort();
   }, [id, session?.deviceId]);
 
-  async function send(delivery: ui.MessageDelivery, choices?: ComposerPick, target?: ThreadProvider) {
+  async function send(delivery: ui.MessageDelivery) {
     const active = bridge.current;
 
     if (!active) return;
@@ -94,7 +99,7 @@ export function useThreadSend(options: ThreadSendOptions) {
     if (
       !client ||
       !connection.composerAvailable ||
-      (target && !thread?.canSwitchProvider && !pendingSend) ||
+      (switchBlocked && !pendingSend) ||
       (!value && !attachmentIds.length && !quotes.quotes.length) ||
       message.files.blocker ||
       draft.preparing ||
@@ -112,7 +117,6 @@ export function useThreadSend(options: ThreadSendOptions) {
     const requestDelivery =
       sandboxBound || !canSteer || target || thread?.pendingProviderSelection ? ui.MessageDelivery.QUEUE : delivery;
 
-    const overrides = sandboxBound ? { ...choices, permissionMode: undefined } : choices;
     sending.current = true;
     replies.invalidate();
     setBusy(true);

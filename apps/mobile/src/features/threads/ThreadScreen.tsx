@@ -140,7 +140,7 @@ function useThreadState(id: string) {
     bridge: composerBridge,
     connection,
     thread,
-    canSteer: settings.canSteer,
+    settings,
     setSnapshot,
     onSend: following.resumeFollowing,
     replySourceId: activeReplySource(snapshot),
@@ -215,8 +215,8 @@ function useThreadState(id: string) {
     ...tray,
     settings,
     turns,
-    send: (delivery: ui.MessageDelivery, choices?: Parameters<typeof send>[1]) => {
-      if (!blocked && !tray.requests.quoting) return send(delivery, choices, settings.target);
+    send: (delivery: ui.MessageDelivery) => {
+      if (!blocked && !tray.requests.quoting) return send(delivery);
     },
     stop,
     stopDisabled: hardBlocked || stopping,
