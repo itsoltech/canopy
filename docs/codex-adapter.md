@@ -1,5 +1,8 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-25, kod źródłowy). Przy wznowieniu, przywróceniu i rozwidleniu sesji worker
+pomija pobieranie kopii historii w odpowiedzi RPC. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Po użyciu pliku sekretu lub loginu projektu
 fork Codexa korzysta z [historii Canopy](#sekrety-projektu). Dostępność zależy od [wydania](release.md).
 
@@ -199,6 +202,11 @@ Gotowe:
   Eksperymentalne `turn/settings/update` Codexa jest osobnym RPC do ustawień
   kolejnych kroków aktywnej tury. Adapter Canopy go nie wywołuje.
 - **Wznowienie:** wątek nieznany bieżącemu procesowi jest wznawiany przez `thread/resume` z `ThreadSpec.provider_thread_id` (źródłem prawdy jest gateway).
+  Worker przekazuje `excludeTurns: true` w `thread/resume` i `thread/fork`, także przy cofaniu i przywracaniu wątku.
+  Parametr pomija wyłącznie zawartość `thread.turns` w odpowiedzi. Codex nadal wczytuje historię sesji,
+  a przy rozwidleniu zachowuje tury do wskazanego `lastTurnId` włącznie. Worker rejestruje sesję na podstawie
+  metadanych i odczytuje kolejne wpisy od końca istniejącego pliku. Czytnik JSON-RPC szuka końca wiersza
+  tylko w nowym fragmencie strumienia i łączy fragmenty raz na wiersz.
 - **Pominięte zakończenie w działającej sesji.** Co 5 sekund worker sprawdza przyrost rolloutu aktywnych tur. Gdy w dwóch kolejnych odczytach widzi pełny wpis `task_complete` albo `turn_aborted` dla tej samej otwartej tury, odczytuje jej wynik i brakujące itemy z historii. Po odczycie pod blokadą powiadomień sprawdza powiązanie sesji, tury i pliku z dziennikiem. Stosuje ochronę sekretów z [odzyskiwania po restarcie](durability.md), zachowuje działające procesy w tle i publikuje zapisany wynik. Spóźnione `turn/completed` nie kończy tury drugi raz. Cisza, stan `idle`, niepełna linia i wynik innej tury nie uprawniają do zakończenia ani powtórzenia polecenia.
 - **Rekoncyliacja z rolloutu:** każda tura zapisuje w dzienniku workera ścieżkę rolloutu i id tury Codexa (`turn_harness`). Gdy worker przegapi koniec tury (restart, awaria app-servera), czyta rollout (`transcript.ts`): `event_msg item_completed` przez ten sam mapper co na żywo, koniec z `task_complete` (z `error`: błąd harnessu, kod z `codex_error_info`) albo `turn_aborted`. Gdy app-server kończy się sam, jego tury są rozliczane od razu (bez zapisanego końca: `failed`, `process_exit`), a następna komenda startuje nowy app-server. Przerwanie bez `turn/interrupt` od platformy jest systemowe (Codex przerywa turę także, gdy zamknie mu się wejście). Szczegóły: [durability.md](durability.md#35-rekoncyliacja-z-transkryptu-harnessu).
 - **Przeniesiony rollout.** Dla kanonicznej nazwy z identyfikatorem sesji z dziennika worker szuka tej samej nazwy
