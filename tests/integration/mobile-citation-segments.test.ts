@@ -4,7 +4,9 @@ import { MentionKind, MentionSchema, ui } from "@canopy/contracts";
 import { citationPlaceholder, citationPreview, citationTokenLabel, inlineLegacyQuotes } from "@canopy/domain";
 import { splitSentinels, withSentinels } from "@canopy/domain/markdown";
 import {
+  changeCitation,
   insertCitation,
+  leadingCitations,
   rangesOf,
   segmentsOf,
   trimValue,
@@ -83,10 +85,44 @@ describe("mobile inline citation message model", () => {
       " end",
     ]);
     expect(segments.find((segment) => segment.mention)?.mention?.name).toBe("file");
+    expect(placed.caret).toBe("  🪴 “First” ".length);
     expect(rangesOf(trimmed).map((range) => trimmed.text.slice(range.start, range.end))).toEqual([
-      citationPlaceholder("First"),
+      "“First”",
       "[file.txt]",
     ]);
+  });
+
+  test("removing one of two matching previews preserves the other source and the reply in a saved draft", () => {
+    const draft = fromBinary(
+      ui.ComposerDraftContentSchema,
+      toBinary(
+        ui.ComposerDraftContentSchema,
+        create(ui.ComposerDraftContentSchema, {
+          text: "[“OK”] [“OK”]   🪴 [file] then [“more”]",
+          quotes: [
+            { text: "OK", sourceItemId: "first", start: 0, end: 6 },
+            { text: "OK", sourceItemId: "second", start: 7, end: 13 },
+            { text: "more", start: 31, end: 39 },
+          ],
+          mentions: [{ kind: MentionKind.ATTACHMENT, name: "file", start: 19, end: 25 }],
+        }),
+      ),
+    );
+
+    const edited = changeCitation(draft, 0)?.value;
+
+    if (!edited) throw new Error("Missing draft after removing the first quote");
+    const { previews, offset } = leadingCitations(edited.text, edited.quotes);
+    expect(previews.map((quote) => quote.sourceItemId)).toEqual(["second"]);
+    expect(segmentsOf(edited, offset).map((part) => part.mention?.name ?? part.quote?.text ?? part.text)).toEqual([
+      "  🪴 ",
+      "file",
+      " then ",
+      "more",
+    ]);
+    const result = changeCitation(edited, 0)?.value;
+    expect(result?.text).toBe("  🪴 [file] then [“more”]");
+    expect(result?.mentions[0]?.start).toBe(5);
   });
 
   test("legacy blocks stay outside inline ranges until the queue editor normalizes them", () => {
@@ -118,6 +154,6 @@ describe("mobile inline citation message model", () => {
     expect(citationTokenLabel(segment.quote)).toEndWith("…");
     expect(citationPreview(segment.quote).text).toBe(quote.text.trim());
     expect(citationPreview(segment.quote).comment).toBe(quote.comment.trim());
-    expect(segment.text).toBe(citationPlaceholder(quote.text));
+    expect(segment.text).toBe("“Long passage Long passage Long p…”");
   });
 });

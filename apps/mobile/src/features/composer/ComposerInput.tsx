@@ -9,7 +9,7 @@ import { useChatInputID } from "./ChatKeyboard";
 import { useKeyboardBlur } from "./useKeyboardBlur";
 import { compactInputHeight, composerGeometry } from "./geometry";
 import { ComposerPending } from "./ComposerPending";
-import { useCitationInput } from "./useCitationInput";
+import type { useCitationInput } from "./useCitationInput";
 
 type Props = Pick<
   ComposerBoxProps,
@@ -24,7 +24,7 @@ type Props = Pick<
   | "label"
   | "badges"
   | "maxInputHeight"
-> & { sendInset?: number };
+> & { sendInset?: number; citations: ReturnType<typeof useCitationInput> };
 
 const expandedPadding = { top: 14, bottom: 12 };
 
@@ -39,12 +39,13 @@ export function ComposerInput({
   placeholder,
   label,
   badges,
+  citations,
   sendInset = 60,
   maxInputHeight = 160,
 }: Props) {
   const c = useColors();
   const { progress, writing, room, onFocus } = useComposerMotion();
-  const { input, edit, editor } = useCitationInput(badges);
+  const { input, edit, offset, onSelect } = citations;
   const nativeID = useChatInputID();
   const customPlaceholder = Boolean(badges || inline);
   useKeyboardBlur(input);
@@ -94,7 +95,7 @@ export function ComposerInput({
           value={badges ? undefined : text}
           onChangeText={(next) => {
             onExpand?.();
-            onChange(next);
+            onChange(citations.withPreviews(next));
           }}
           onFocus={() => {
             onExpand?.();
@@ -104,10 +105,10 @@ export function ComposerInput({
             onFocus(false);
             badges?.onBlur?.();
           }}
-          onSelectionChange={badges ? (event) => badges.onSelect(event.nativeEvent.selection) : undefined}
+          onSelectionChange={onSelect ? (event) => onSelect(event.nativeEvent.selection) : undefined}
           editable={!busy}
           multiline
-          maxLength={32000}
+          maxLength={Math.max(0, 32000 - offset)}
           placeholder={customPlaceholder ? undefined : placeholder}
           placeholderTextColor={c.faint}
           style={[
@@ -127,18 +128,24 @@ export function ComposerInput({
           {badges ? (
             <MessageSpans
               value={{ text, mentions: badges.mentions, quotes: badges.quotes }}
+              from={offset}
               tone={badges.tone}
               onQuote={edit}
             />
           ) : null}
         </TextInput>
         {compact ? (
-          <CompactPreview inline={inline} text={text} label={label} placeholder={placeholder} onExpand={expand} />
-        ) : customPlaceholder && !text ? (
+          <CompactPreview
+            inline={inline}
+            text={citations.compactText()}
+            label={label}
+            placeholder={placeholder}
+            onExpand={expand}
+          />
+        ) : customPlaceholder && text.length === offset ? (
           <ComposerPlaceholder inline={inline} placeholder={placeholder} />
         ) : null}
       </View>
-      {editor}
     </Animated.View>
   );
 }

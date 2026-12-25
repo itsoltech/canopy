@@ -7,6 +7,8 @@ import { Icon } from "../../ui/Icon";
 import type { Mention, ui } from "@canopy/contracts";
 import type { BadgeTone } from "../composer/MessageText";
 import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
+import { CitationPreviews } from "../composer/CitationPreviews";
+import { useCitationInput } from "../composer/useCitationInput";
 import { ComposerInput } from "../composer/ComposerInput";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
@@ -117,7 +119,7 @@ export function ComposerBox({
   shellUnavailable,
   canSend = true,
 }: ComposerBoxProps) {
-  const c = useColors();
+  const citations = useCitationInput(text, badges);
   const empty = !text.trim() && files === 0;
   // A leading "!" runs the text as a shell command on the worker when it is delivered (docs/ui-api.md).
   const shell = shellCommands && startsWithShellCommand(text);
@@ -143,26 +145,15 @@ export function ComposerBox({
   return (
     <View>
       {drafts}
-      <View
-        onTouchStart={onExpand}
-        style={{
-          backgroundColor: c.surface,
-          borderRadius: inline ? 24 : 16,
-          flexDirection: inline ? "row" : "column",
-          alignItems: inline ? "flex-end" : undefined,
-          borderWidth: 1,
-          borderColor: shell ? c.danger : c.line,
-          boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
-        }}
+      <ComposerSurface
+        {...{ inline, compact, top, shell, onExpand, citations }}
+        locked={Boolean(busy || readonly)}
+        short={maxInputHeight !== undefined && maxInputHeight < 120}
       >
-        {top ? (
-          <ComposerFold open={!compact} expandedHeight={0} hideWhileWriting={false}>
-            {top}
-          </ComposerFold>
-        ) : null}
         {inline && attachment ? <View style={{ padding: 6, flexShrink: 0 }}>{attachment}</View> : null}
 
         <ComposerInput
+          citations={citations}
           text={text}
           onChange={onChange}
           maxInputHeight={maxInputHeight}
@@ -204,7 +195,58 @@ export function ComposerBox({
             />
           )}
         </Animated.View>
-      </View>
+      </ComposerSurface>
+    </View>
+  );
+}
+
+function ComposerSurface({
+  inline,
+  compact,
+  top,
+  shell,
+  onExpand,
+  citations,
+  locked,
+  short,
+  children,
+}: Pick<ComposerBoxProps, "inline" | "compact" | "top" | "onExpand"> & {
+  shell: boolean;
+  citations: ReturnType<typeof useCitationInput>;
+  locked: boolean;
+  short: boolean;
+  children: ReactNode;
+}) {
+  const c = useColors();
+
+  return (
+    <View
+      onTouchStart={onExpand}
+      style={{
+        backgroundColor: c.surface,
+        borderRadius: inline ? 24 : 16,
+        borderWidth: 1,
+        borderColor: shell ? c.danger : c.line,
+        boxShadow: c.dark ? undefined : "0px 1px 3px #0000001a",
+      }}
+    >
+      {top ? (
+        <ComposerFold open={!compact} expandedHeight={0} hideWhileWriting={false}>
+          {top}
+        </ComposerFold>
+      ) : null}
+      {citations.previews.length > 0 && (
+        <CitationPreviews
+          quotes={citations.previews}
+          compact={Boolean(compact)}
+          short={short}
+          disabled={locked}
+          edit={citations.edit}
+          remove={citations.remove}
+        />
+      )}
+      <View style={inline ? { flexDirection: "row", alignItems: "flex-end" } : undefined}>{children}</View>
+      {citations.editor}
     </View>
   );
 }
