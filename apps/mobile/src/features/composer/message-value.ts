@@ -16,7 +16,7 @@ export interface MessageValue {
 
 export const emptyValue: MessageValue = { text: "", mentions: [] };
 
-/** A value with a mention inserted, and where the caret goes. */
+/** A value with a token inserted, and where the caret goes. */
 export interface Placed {
   readonly value: MessageValue;
   readonly caret: number;
@@ -39,7 +39,40 @@ export function insertMention(
   selection: { start: number; end: number },
   mention: Pick<Mention, "kind" | "name" | "label"> & Partial<Pick<Mention, "path" | "source" | "isDir" | "issue">>,
 ): Placed {
-  return insertToken(value, selection, mentionPlaceholder(mention), mention);
+  return insertToken(value, selection, mentionPlaceholder(mention), { mention });
+}
+
+export function citationMarker(quote: ui.Quote): string {
+  const label = citationTokenLabel(quote);
+
+  return quote.pullRequest ? `⑂ ${label}` : `“${label}”`;
+}
+
+/** Only the leading run is shown above the input. Preserve interleaved quotes from other clients. */
+export function leadingCitations(text: string, quotes: readonly ui.Quote[] = []) {
+  const previews: ui.Quote[] = [];
+  let offset = 0;
+
+  for (const quote of quotes) {
+    if (!isPlacedQuote(quote)) continue;
+
+    if (quote.start !== offset || quote.end <= offset || quote.end > text.length) break;
+    previews.push(quote);
+    // The marker owns one separator, never the reply's indentation or line breaks.
+    offset = quote.end + (text[quote.end] === " " ? 1 : 0);
+  }
+
+  return { previews, offset };
+}
+
+export function insertCitation(
+  value: MessageValue,
+  selection: { start: number; end: number },
+  quote: ui.Quote,
+): Placed {
+  const leading = selection.start === leadingCitations(value.text, value.quotes).offset;
+
+  return insertToken(value, selection, citationMarker(quote), { quote, leading });
 }
 
 /** Insert a query at the caret, preserving selected text and nearby badges. */
@@ -51,7 +84,7 @@ function insertToken(
   value: MessageValue,
   selection: { start: number; end: number },
   placeholder: string,
-  mention?: Parameters<typeof insertMention>[2],
+  badge?: { mention: Parameters<typeof insertMention>[2] } | { quote: ui.Quote; leading: boolean },
 ): Placed {
   // Never inside another badge: the insertion point moves past it.
   const inside = [...value.mentions, ...(value.quotes ?? []).filter(isPlacedQuote)].find(
@@ -63,15 +96,14 @@ function insertToken(
   const before = value.text.slice(0, start);
   const lead = before && !/\s$/.test(before) ? " " : "";
   const after = value.text.slice(end);
-  const trail = after.startsWith(" ") || (!mention && !after) ? "" : " ";
+  const leading = badge && "quote" in badge && badge.leading;
+  const trail = !leading && (after.startsWith(" ") || (!badge && !after)) ? "" : " ";
   const at = start + lead.length;
   const shift = lead.length + placeholder.length + trail.length - (end - start);
 
   const mentions = value.mentions.flatMap((m) => (m.end <= start ? [m] : m.start >= end ? [moved(m, shift)] : []));
 
-  if (mention) mentions.push(create(MentionSchema, { ...mention, start: at, end: at + placeholder.length }));
-
-  const quotes = value.quotes?.flatMap((q) =>
+  let quotes = value.quotes?.flatMap((q) =>
     q.start === undefined || q.end === undefined || q.end <= start
       ? [q]
       : q.start >= end
@@ -79,9 +111,20 @@ function insertToken(
         : [],
   );
 
+  if (badge) {
+    const range = { start: at, end: at + placeholder.length };
+
+    if ("mention" in badge) mentions.push(create(MentionSchema, { ...badge.mention, ...range }));
+    else {
+      quotes ??= [];
+      quotes.push({ ...badge.quote, ...range });
+      quotes.sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity));
+    }
+  }
+
   return {
     value: { text: before + lead + placeholder + trail + after, mentions: byStart(mentions), quotes },
-    caret: at + placeholder.length + (mention ? trail.length : 0),
+    caret: at + placeholder.length + (badge ? trail.length : 0),
   };
 }
 
@@ -98,9 +141,13 @@ export function editText(value: MessageValue, next: string): Edited {
   let suffix = 0;
 
   while (suffix < shortest - prefix && before[before.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-  let start = prefix;
-  let end = before.length - suffix;
   const inserted = next.slice(prefix, next.length - suffix);
+
+  return editRange(value, prefix, before.length - suffix, inserted);
+}
+
+function editRange(value: MessageValue, start: number, end: number, inserted: string): Edited {
+  const before = value.text;
 
   if (start === end) {
     const host = [...value.mentions, ...(value.quotes ?? []).filter(isPlacedQuote)].find(
@@ -143,6 +190,20 @@ export function editText(value: MessageValue, next: string): Edited {
   };
 }
 
+/** Address the selected quote by range, even when two previews have identical text. */
+export function changeCitation(value: MessageValue, index: number, replacement?: ui.Quote): Placed | undefined {
+  const old = value.quotes?.[index];
+
+  if (!old || !isPlacedQuote(old)) return;
+  const leading = old.start < leadingCitations(value.text, value.quotes).offset;
+  const end = old.end + (leading && value.text[old.end] === " " ? 1 : 0);
+  const removed = editRange(value, old.start, end, "");
+
+  if (!replacement) return removed;
+
+  return insertCitation(removed.value, { start: old.start, end: old.start }, replacement);
+}
+
 /** The value without one mention's placeholder (its file was removed from the tray). */
 export function withoutMention(value: MessageValue, name: string): MessageValue {
   const mention = value.mentions.find((m) => m.name === name);
@@ -182,9 +243,9 @@ export function rangesOf(value: MessageValue) {
 }
 
 /** The text cut at its mentions and citations, for rendering badges in place. */
-export function segmentsOf(value: MessageValue): Segment[] {
+export function segmentsOf(value: MessageValue, from = 0): Segment[] {
   const out: Segment[] = [];
-  let at = 0;
+  let at = from;
 
   for (const m of rangesOf(value)) {
     if (m.start < at || m.end > value.text.length) continue;
@@ -203,31 +264,3 @@ export const isAttachment = (m: Mention) => m.kind === MentionKind.ATTACHMENT;
 
 export const isPlacedQuote = (q: ui.Quote): q is ui.Quote & { start: number; end: number } =>
   q.start !== undefined && q.end !== undefined;
-
-export function insertCitation(
-  value: MessageValue,
-  selection: { start: number; end: number },
-  quote: ui.Quote,
-): Placed {
-  const host = value.quotes?.filter(isPlacedQuote).find((q) => q.start < selection.start && selection.start < q.end);
-  const at = host ? { start: host.end, end: host.end } : selection;
-
-  const placed = insertMention(value, at, {
-    kind: MentionKind.ATTACHMENT,
-    name: "citation",
-    label: quote.pullRequest ? `⑂ ${citationTokenLabel(quote)}` : `“${citationTokenLabel(quote)}”`,
-  });
-
-  const marker = placed.value.mentions.find((m) => m.name === "citation" && m.kind === MentionKind.ATTACHMENT)!;
-
-  return {
-    caret: placed.caret,
-    value: {
-      ...placed.value,
-      mentions: placed.value.mentions.filter((m) => m !== marker),
-      quotes: [...(placed.value.quotes ?? []), { ...quote, start: marker.start, end: marker.end }].sort(
-        (a, b) => (a.start ?? Infinity) - (b.start ?? Infinity),
-      ),
-    },
-  };
-}

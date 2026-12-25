@@ -1,5 +1,5 @@
 import type { ui } from "@canopy/contracts";
-import type { MessageValue } from "./message-value";
+import { leadingCitations, type MessageValue } from "./message-value";
 
 /** Native undo and plain-text paste can restore a marker after its range was removed. */
 export class CitationHistory {
@@ -7,9 +7,14 @@ export class CitationHistory {
   #snapshots = new Map<string, readonly ui.Quote[]>();
 
   remember(value: MessageValue): void {
-    if (value.quotes?.length) this.#snapshots.set(value.text, value.quotes);
+    if (!value.quotes?.length) return;
+    // The native editor can only copy or undo inline markers. Typing a preview's label is plain text.
+    const { offset } = leadingCitations(value.text, value.quotes);
+    const inline = value.quotes.filter((quote) => quote.start !== undefined && quote.start >= offset);
 
-    for (const quote of value.quotes ?? []) {
+    if (inline.length) this.#snapshots.set(value.text, inline);
+
+    for (const quote of inline) {
       if (quote.start !== undefined && quote.end !== undefined)
         this.#quotes.set(value.text.slice(quote.start, quote.end), quote);
     }
@@ -22,7 +27,12 @@ export class CitationHistory {
   restore(value: MessageValue): MessageValue {
     const snapshot = this.#snapshots.get(value.text);
 
-    if (snapshot) return { ...value, quotes: snapshot };
+    if (snapshot) {
+      const { previews } = leadingCitations(value.text, value.quotes);
+
+      return { ...value, quotes: [...previews, ...snapshot] };
+    }
+
     const quotes = [...(value.quotes ?? [])];
 
     for (const [marker, quote] of this.#quotes) {

@@ -33,14 +33,16 @@ export type BadgeTone = "uploading" | "failed" | undefined;
  */
 export function MessageSpans({
   value,
+  from,
   tone,
   onQuote,
 }: {
   value: MessageValue;
+  from?: number;
   tone?: (mention: Mention) => BadgeTone;
   onQuote?: (quote: ui.Quote) => void;
 }) {
-  return segmentsOf(value).map((segment, index) =>
+  return segmentsOf(value, from).map((segment, index) =>
     segment.quote ? (
       onQuote ? (
         <MentionBadge

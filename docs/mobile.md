@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-25, kod źródłowy). Na iOS i Androidzie nad odpowiedzią widać
+do dwóch wierszy każdego cytatu. Dotknięcie podglądu otwiera edytor,
+a przycisk × usuwa cytat bez kasowania odpowiedzi.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Po zwrocie sterowania agent może
 [automatycznie wznowić pracę w przeglądarce](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
 W razie blokady właściciel może [zresetować przeglądarkę](#resetowanie-przeglądarki-wątku) bez archiwizacji wątku. Dostępność zależy od [wydania](release.md).
@@ -1502,8 +1507,8 @@ poprzednie podglądy, resetuje historię edycji i ustawia kursor na końcu. Odna
 klucz wysyłki, zachowując bieżącą rewizję gatewaya; blokuje je wysyłanie i uploady.
 
 Zwinięty kompozytor wątku pokazuje ikony z licznikami załączników i rodzajów
-wzmianek przed pierwszą, skróconą linią szkicu. Cytaty są tokenami w tekście, bez
-osobnego licznika. Dotknięcie podsumowania lub tekstu
+wzmianek przed pierwszą, skróconą linią szkicu. W tym widoku cytaty mają
+krótkie etykiety w tekście, bez osobnego licznika. Dotknięcie podsumowania lub tekstu
 rozwija nakładkę i ustawia fokus w polu. Pełne chipy pozostają zamontowane w zwijanym
 obszarze; rezerwa osi czasu nie zależy od ich liczby ani stanu rozwinięcia.
 
@@ -3561,11 +3566,20 @@ pola. „Edit passage” otwiera natywne pole fragmentu w pozostałym obszarze a
 „Use passage” wraca do podglądu, zachowując komentarz. „Jump to source” i link PR
 są przy podglądzie, a usuwanie cytatu ma osobny przycisk obok zapisu.
 Systemowego menu zaznaczenia tekstu
-nie rozszerzamy modułem natywnym. Zapis wstawia cytat w ostatnim miejscu kursora
-(bez kursora — na końcu), a fokus wraca za token. Cytat używa tego samego tekstowego
-modelu plakietek co wzmianki `@` i `$`: krótki fragment w tekście, pełna treść i źródło
-po dotknięciu, edycja i usuwanie w arkuszu. Usunięcie części znacznika usuwa cały token;
-można wysłać same cytaty bez tekstu. Limity są wspólne z gatewayem: 20 cytatów,
+nie rozszerzamy modułem natywnym.
+
+Nowy cytat trafia nad odpowiedź, za wcześniejsze cytaty. Każdy podgląd pokazuje
+do dwóch wierszy z kolorową kreską po lewej. Lista przewija się do dodanego fragmentu.
+Dotknięcie podglądu otwiera arkusz z pełną treścią, komentarzem i źródłem.
+Przycisk × usuwa tylko wybrany cytat. Kursor zachowuje pozycję w odpowiedzi.
+Można wysłać same cytaty bez tekstu.
+
+W szkicu i wysyłanej wiadomości cytaty zachowują zakresy w tekście.
+Pole edycji pomija początkowe znaczniki z pojedynczą spacją po każdym
+i przelicza pozycję kursora oraz zaznaczenie w jednostkach UTF-16.
+Dotyczy to także szkiców ze starszymi znacznikami w nawiasach.
+Cytaty zapisane w środku wypowiedzi pozostają na swoich miejscach.
+Limity są wspólne z gatewayem: 20 cytatów,
 20 tys. znaków fragmentu i 4 tys. znaków komentarza. Długi wynik udostępnia też cytowanie
 poszczególnych fragmentów listy. Wysłane cytaty pozostają w tekście w swoich miejscach;
 dotknięcie pokazuje pełną treść, komentarz i „Jump to source”:
@@ -3577,9 +3591,9 @@ na tokeny przez `inlineLegacyQuotes`. Krótkie etykiety nie zawierają komentarz
 pełna notatka pozostaje w przewijanym podglądzie, tak jak w karcie webowej.
 W czacie bota odczyt stron rozmowy znajduje pełną wiadomość źródłową, również poza bieżącym oknem.
 Panel PR dodaje `Send to agent` do komentarzy, review, nieudanych checków/jobów
-i wyświetlanych fragmentów logu. Powrót do wątku wstawia cytat przy zapisanym
-kursorze i ustawia fokus za nim. `Cite` w menu elementu otwiera dotychczasowy
-edytor fragmentu; natywne zaznaczanie nie wymaga nowego modułu. Plakietka zawiera
+i wyświetlanych fragmentów logu. Powrót do wątku dodaje cytat nad odpowiedzią
+i przywraca fokus w polu wiadomości. `Cite` w menu elementu otwiera dotychczasowy
+edytor fragmentu. Natywne zaznaczanie nie wymaga nowego modułu. Podgląd w polu zawiera
 znak PR, autora i krótki fragment. Podgląd pokazuje repozytorium/numer, plik/linię,
 czas i URL (`Open on GitHub`). Metadane i kontekst diffu są sprawdzane w cache
 właściciela na gatewayu bez żądania GitHub przy wysyłaniu. Cała zmiana pozostaje JS.
@@ -4740,7 +4754,7 @@ gateway ponownie sprawdza wzmianki, granty i zasady zatwierdzania. Przytrzymanie
 otwiera Reply/Copy. Odpowiedź dodaje cytat do szkicu, z komentarzem i usuwaniem;
 można wysłać same cytaty. Ponowienie zachowuje identyfikator dostarczenia tylko dla
 niezmienionego tekstu, wzmianek, cytatów i obrazów. Podpowiedzi nie zmieniają wysokości edytora.
-Wątki i boty współdzielą tokeny cytatów w edytorze, bez osobnego paska nad polem.
+Wątki i boty współdzielą dwuwierszowe podglądy cytatów nad odpowiedzią.
 Zakresy są wysyłane i zapisywane razem z tekstem. Konwersja Markdown na tekst cytatu jest wspólna
 w `domain/markdown`. Menu Reply/Copy używa `TextActions`, a kopiowanie w menu
 i przeglądarkach korzysta z tego samego `useCopyText`, z potwierdzeniem dostępności

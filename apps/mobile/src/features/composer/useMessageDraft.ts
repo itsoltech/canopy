@@ -18,7 +18,8 @@ import {
   withoutMention,
   type MessageValue,
   insertCitation,
-  isPlacedQuote,
+  changeCitation,
+  leadingCitations,
 } from "./message-value";
 import type { DraftFile } from "../attachments/useAttachmentDraft";
 import { CitationHistory } from "./citation-history";
@@ -67,7 +68,10 @@ export function useMessageDraft(
     (file, appendText) => {
       const value = current.current;
       const text = appendText === undefined ? value.text : `${value.text}${value.text ? "\n\n" : ""}${appendText}\n`;
-      const range = appendText === undefined ? selection.current : { start: text.length, end: text.length };
+      const at = appendText === undefined ? leadingCitations(text, value.quotes).offset : text.length;
+
+      const range =
+        appendText === undefined && selection.current.start >= at ? selection.current : { start: at, end: at };
 
       const placed = insertMention({ ...value, text }, range, {
         kind: MentionKind.ATTACHMENT,
@@ -176,11 +180,12 @@ function buildDraftActions({
       focusAt.current?.(restored.value.text.length);
     },
     addQuote(quote: ui.Quote) {
-      const at = hasSelection.current ? selection.current.start : current.current.text.length;
-      const placed = insertCitation(current.current, { start: at, end: at }, quote);
-      selection.current = { start: placed.caret, end: placed.caret };
+      const value = current.current;
+      const { offset } = leadingCitations(value.text, value.quotes);
+      const placed = insertCitation(value, { start: offset, end: offset }, quote);
+      const caret = hasSelection.current ? Math.max(offset, selection.current.start) : value.text.length;
       apply(placed.value);
-      focusAt.current?.(placed.caret);
+      moveCaret(caret + placed.value.text.length - value.text.length);
     },
     findReference: () => startTrigger("#"),
     startTrigger,
@@ -245,15 +250,6 @@ function buildDraftActions({
   };
 }
 
-function replaceCitation(value: MessageValue, index: number, quote: ui.Quote) {
-  const old = value.quotes?.[index];
-
-  if (!old || !isPlacedQuote(old)) return;
-  const removed = editText(value, value.text.slice(0, old.start) + value.text.slice(old.end)).value;
-
-  return insertCitation(removed, { start: old.start, end: old.start }, quote);
-}
-
 function draftBadges(
   value: MessageValue,
   files: readonly DraftFile[],
@@ -262,6 +258,25 @@ function draftBadges(
   apply: (next: MessageValue) => void,
 ): ComposerBadges {
   const status = attachmentTones(files);
+
+  function updateQuote(index: number, quote?: ui.Quote) {
+    const before = current.current;
+    const placed = changeCitation(before, index, quote);
+
+    if (!placed) return;
+    const previous = leadingCitations(before.text, before.quotes);
+    const old = before.quotes?.[index];
+
+    const caret =
+      old && previous.previews.includes(old)
+        ? Math.max(previous.offset, selection.current.start) + placed.value.text.length - before.text.length
+        : placed.caret;
+
+    selection.current = { start: caret, end: caret };
+    apply(placed.value);
+    setCaret(caret);
+    focusAt.current?.(caret);
+  }
 
   return {
     mentions: value.mentions,
@@ -273,22 +288,8 @@ function draftBadges(
       setCaret(next.start === next.end ? next.start : undefined);
     },
     tone: (m) => (isAttachment(m) ? status.get(m.name) : undefined),
-    editQuote(index, quote) {
-      const placed = replaceCitation(current.current, index, quote);
-
-      if (!placed) return;
-      apply(placed.value);
-      focusAt.current?.(placed.caret);
-    },
-    removeQuote(index) {
-      const old = current.current.quotes?.[index];
-
-      if (!old || !isPlacedQuote(old)) return;
-      apply(
-        editText(current.current, current.current.text.slice(0, old.start) + current.current.text.slice(old.end)).value,
-      );
-      focusAt.current?.(old.start);
-    },
+    editQuote: updateQuote,
+    removeQuote: (index) => updateQuote(index),
   };
 }
 

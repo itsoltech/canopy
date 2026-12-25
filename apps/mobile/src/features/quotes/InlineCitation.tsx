@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { BubbleMentionColor } from "../composer/bubble-color";
+import { citationMarker } from "../composer/message-value";
 import { Text } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { citationTokenLabel } from "@canopy/domain";
@@ -26,7 +27,7 @@ export function InlineCitation({ quote }: { quote: ui.Quote }) {
           backgroundColor: foreground ? `${foreground}1a` : c.softAccent,
         }}
       >
-        {`${quote.pullRequest ? "⑂ " : "“"}${citationTokenLabel(quote)}${quote.pullRequest ? "" : "”"}`}
+        {citationMarker(quote)}
       </Text>
       {comment ? <Text>{` ${comment}`}</Text> : null}
       {open && <CitationViewer quote={quote} onClose={() => setOpen(false)} onSource={() => setSource(true)} />}
