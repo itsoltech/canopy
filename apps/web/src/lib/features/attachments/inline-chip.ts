@@ -23,7 +23,7 @@ import type { DraftFile } from "./draft.svelte.ts";
  * this module import each other, so nothing here reads kinds.ts while the modules load.
  */
 export const attachmentChipClass = () =>
-  `${CHIP_CLASS.replace("max-w-full", "max-w-[min(16rem,calc(100%_-_0.5rem))]")} group/att relative data-[status=failed]:bg-rose-600/8 data-[status=failed]:text-rose-700 dark:data-[status=failed]:bg-rose-400/12 dark:data-[status=failed]:text-rose-300`;
+  `${CHIP_CLASS.replace("max-w-full", "max-w-[min(16rem,calc(100%_-_0.5rem))]")} group/att relative whitespace-nowrap data-[status=failed]:bg-rose-600/8 data-[status=failed]:text-rose-700 dark:data-[status=failed]:bg-rose-400/12 dark:data-[status=failed]:text-rose-300`;
 
 const GLYPH = "size-4 shrink-0 self-center";
 const KIND_ICON = `${GLYPH} group-data-[status=failed]/att:hidden group-data-[status=uploading]/att:hidden`;

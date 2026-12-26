@@ -4260,13 +4260,16 @@ z „Retry”.
 
 #### Załączniki w tekście
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie nazwa załącznika w tekście
+szkicu i wysłanej wiadomości mieści się w jednym wierszu. Przy krótkim rozszerzeniu,
+np. `.png` lub `.xlsx`, Canopy skraca tylko część nazwy przed rozszerzeniem.
+W szkicu i w nazwie dostępnej dla czytników ekranu pozostaje pełna nazwa pliku.
+Na wąskim ekranie kompozytor zostawia też miejsce na kursor.
+
 W kompozytorach web/desktop załączniki, wzmianki i cytaty można
 przeciągnąć w obrębie bieżącego pola. Znacznik wskazuje miejsce wstawienia, a jedno
 cofnięcie przywraca poprzednią pozycję. Przeniesienie zachowuje ten sam załącznik
 i przelicza zakresy wzmianek oraz cytatów w szkicu.
-Na wąskim ekranie kompozytor skraca widoczną nazwę pliku i zostawia miejsce na kursor.
-Przy krótkich rozszerzeniach, np. `.xlsx` lub `.pdf`, skraca tylko część przed rozszerzeniem.
-W szkicu i w nazwie dostępnej dla czytników ekranu pozostaje pełna nazwa pliku.
 
 Podczas przesyłania plików przycisk wysłania, kolejkowania lub zapisu wiadomości
 jest nieaktywny. Postęp widać na plakietce pliku. Podpowiedź przy przycisku
