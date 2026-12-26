@@ -302,7 +302,7 @@ function accessibilitySection(modules: readonly string[]): SettingsSection {
 export const motionSettingsKeywords = "animations speed timing transitions fast standard slow reduced motion";
 
 export const navigationSettingsKeywords =
-  "tips and examples guides tutorials onboarding show hide navigation rail labels icons names expand collapse sidebar views connectors issues pull requests projects skills automations today explore canopy discover tasks repeat repeated history schedules suggestions examples new threads optional tools decisions questions approvals activity calendar";
+  "tips and examples guides tutorials onboarding show hide navigation rail labels toggle button icons only names expand collapse sidebar views connectors issues pull requests projects skills automations today explore canopy discover tasks repeat repeated history schedules suggestions examples new threads optional tools decisions questions approvals activity calendar";
 
 export const threadListSettingsKeywords = `sidebar grouping sorting worktree today daily target plan priorities ${automaticThreadKeywords}`;
 
