@@ -12,7 +12,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useContentInsets } from "../../ui/ScreenFrame";
-import { useKeyboardFrame } from "../../ui/KeyboardWindow";
+import { keyboardLift, useKeyboardFrame } from "../../ui/KeyboardWindow";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 import { useComposerPanels } from "./useComposerPanels";
 import { useComposerMotion } from "./ComposerFold";
@@ -23,6 +23,7 @@ import { useColors } from "../../ui/theme";
 export const ComposerLayoutMotion = createContext<
   | {
       motion: SharedValue<number>;
+      dockSpace: SharedValue<number> | undefined;
       accessoryHeight: SharedValue<number>;
       panelPresence: SharedValue<number>;
       panelsHidden: boolean;
@@ -53,13 +54,21 @@ export function ComposerCoverage({
   accessoryHeight: SharedValue<number>;
 }) {
   const c = useColors();
-  const { stack, size, bounds, onLayout, layoutMotion } = useComposerStackMeasure(value, resizeInset);
+  const { stack, size, bounds, onLayout, layoutMotion, dockSpace } = useComposerStackMeasure(value, resizeInset);
   const { presence: panelPresence, hidden: panelsHidden } = useComposerPanels();
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   const layout = useMemo(
-    () => ({ motion: layoutMotion, accessoryHeight, panelPresence, panelsHidden, suggestionsOpen, setSuggestionsOpen }),
-    [layoutMotion, accessoryHeight, panelPresence, panelsHidden, suggestionsOpen],
+    () => ({
+      motion: layoutMotion,
+      dockSpace,
+      accessoryHeight,
+      panelPresence,
+      panelsHidden,
+      suggestionsOpen,
+      setSuggestionsOpen,
+    }),
+    [layoutMotion, dockSpace, accessoryHeight, panelPresence, panelsHidden, suggestionsOpen],
   );
 
   return (
@@ -76,7 +85,10 @@ export function ComposerCoverage({
           collapsable={false}
           pointerEvents="box-none"
           onLayout={value ? onLayout : undefined}
-          style={[value ? { position: "absolute", bottom: 0, left: 0, right: 0 } : undefined, bounds]}
+          style={[
+            value ? { position: "absolute", bottom: 0, left: 0, right: 0, justifyContent: "flex-end" } : undefined,
+            bounds,
+          ]}
         >
           <ComposerLayoutMotion.Provider value={layout}>{children}</ComposerLayoutMotion.Provider>
         </Animated.View>
@@ -111,7 +123,9 @@ function useComposerStackMeasure(value: SharedValue<number> | undefined, resizeI
     return { height: natural.get() > 0 ? height.get() : value.get() + safe };
   });
 
-  const maxHeight = useDerivedValue(() => Math.max(80, viewport + keyboard.height.get() - insets.top - 96));
+  // The stack already includes the lower safe area. Use the same lift as FloatingComposer.
+  const maxHeight = useDerivedValue(() => Math.max(80, viewport - keyboardLift(keyboard, safe) - insets.top - 96));
+  const dockSpace = useDerivedValue(() => maxHeight.get() - safe);
   const bounds = useAnimatedStyle(() => (value ? { maxHeight: maxHeight.get() } : {}));
 
   useAnimatedReaction(
@@ -195,5 +209,5 @@ function useComposerStackMeasure(value: SharedValue<number> | undefined, resizeI
     }, [enabled, value, active]),
   );
 
-  return { stack, size, bounds, onLayout, layoutMotion };
+  return { stack, size, bounds, onLayout, layoutMotion, dockSpace: value ? dockSpace : undefined };
 }

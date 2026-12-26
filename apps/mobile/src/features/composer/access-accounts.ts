@@ -97,7 +97,8 @@ export function useAccessAccounts(scope: AccessScope, thread?: ui.Thread) {
         .filter((account) => account.granted && account.status === "connected")
         .map((account) => ({
           id: account.accountId,
-          label: account.connectorName + " · " + account.accountLabel,
+          name: account.accountLabel,
+          connector: account.connectorName,
           note: sessionNote(account.sessionState),
         })),
     };
@@ -114,10 +115,8 @@ export function useAccessAccounts(scope: AccessScope, thread?: ui.Thread) {
   return {
     accounts: local.accounts.map((account) => ({
       id: account.id,
-      label:
-        (local.types?.find((t) => t.id === account.connectorType)?.name ?? account.connectorType) +
-        " · " +
-        account.name,
+      name: account.name,
+      connector: local.types?.find((t) => t.id === account.connectorType)?.name ?? account.connectorType,
       note: "",
     })),
   };

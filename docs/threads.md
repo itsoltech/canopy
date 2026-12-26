@@ -253,10 +253,12 @@ Opcja **Today priorities** niezależnie steruje sekcją nad listą wątków.
 
 ## Sprawdzenie dostępu i powrót po błędzie
 
-W **New thread** wybierz miejsce pracy i komputer (**Computer**). Model, uprawnienia
+W webie i Desktopie w **New thread** wybierz miejsce pracy i komputer (**Computer**). Model, uprawnienia
 i **Review access** pozostają widoczne. **Advanced options** grupuje dostępne dla
 modelu ustawienia wysiłku, szybkości i doradcę. **Send to agent** wysyła wiadomość
-do agenta. W [przykładach z własnymi materiałami](onboarding.md#przejście-na-własne-dane)
+do agenta. Na [iOS i Androidzie](mobile.md#szkice-i-kompozytor) dotknij nazwy modelu,
+żeby zmienić model, wysiłek, szybkość lub uprawnienia.
+W [przykładach z własnymi materiałami](onboarding.md#przejście-na-własne-dane)
 uzupełnij najpierw treść lub dołącz pliki.
 
 Pod pierwszą ukończoną odpowiedzią **Copy answer** widać bez najeżdżania kursorem.

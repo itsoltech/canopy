@@ -1,8 +1,7 @@
 import { PickerSheet } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
 import { useProjectDetails } from "../computers/project-details";
-import { ModelPickerSheet } from "../models/ModelPicker";
-import { ModelRefreshButton } from "../models/ModelRefreshButton";
+import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
 import type { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
@@ -16,22 +15,28 @@ export function NewThreadModelPicker({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { worker, sections, selected } = state;
+  const { worker, sections, selected, serviceTier, permissionMode } = state;
 
   return (
-    <ModelPickerSheet
-      title="Model"
+    <ComposerAgentSheet
+      worker={worker}
+      preferFavorites
       visible={visible}
       onClose={onClose}
-      sections={visible ? sections : []}
-      value={selected?.key}
-      searchAction={(key) =>
-        worker && <ModelRefreshButton key={worker.id} worker={worker} section={sections.find((s) => s.key === key)} />
+      sections={sections}
+      choice={selected}
+      onModel={(choice) => state.pickModel(choice.key)}
+      effort={state.effort}
+      canResetEffort={
+        Boolean(state.message.persistent.choices.effort) || state.effort !== (selected?.defaultEffort ?? "")
       }
-      instanceTabs
-      showProfile
-      preferFavorites
-      onSelect={(choice) => state.pickModel(choice.key)}
+      onEffort={state.setEffort}
+      serviceTier={serviceTier}
+      hasConfiguredSpeed={state.hasConfiguredSpeed}
+      onSpeed={state.setServiceTier}
+      permission={permissionMode}
+      provider={selected?.provider}
+      onPermission={state.setPermission}
     />
   );
 }

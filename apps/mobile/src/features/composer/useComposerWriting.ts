@@ -3,7 +3,7 @@ import { withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { motion, smoothOut, useReducedMotion } from "../../ui/motion";
 
-/** The environment gives its space to the input while writing or handing off a delivery. */
+/** Keep the writing transition in sync with focus and delivery. */
 export function useComposerWriting(
   intent: boolean,
   writing: SharedValue<number>,

@@ -123,7 +123,6 @@ export function useNewThread(origin: DraftOrigin) {
   const submission = useNewThreadSubmit(request, message, sendBlocked, project, workspaceDraft, origin.discovery);
 
   return {
-    tipsEnabled: settings.tipsEnabled,
     projects,
     projectAway: (project: ui.Project) => projectAwayReason(project, overview.workers, overview.computers),
     workers: overview.workers,

@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [kompozytor](#szkice-i-kompozytor)
+nowego wątku znów grupuje model, wysiłek, szybkość i uprawnienia w jednym menu.
+**Review access** pokazuje zakres dostępu w osobnych sekcjach. W otwartym
+wątku skróty podczas pisania korzystają z miejsca nazwy komputera i gałęzi.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie domyślnie włączony
 [Playful mode](#playful-mode) podświetla wybrane frazy w szkicu i pokazuje cytaty przy wybranych działaniach.
 Zmiana wymaga nowej kompilacji aplikacji.
@@ -1473,33 +1479,40 @@ wyłącza oba efekty również podczas pisania.
 
 Nowy wątek, ekran przygotowania i otwarty wątek mają wspólną obudowę
 kompozytora. Przygotowanie pokazuje tę samą zwartą wersję co otwarty wątek
-z pustym polem **Message**. Rozwinięty kompozytor otwartego wątku pokazuje w
-dolnym wierszu workera, ewentualną gałąź worktree oraz uprawnienia. Dotknięcie
-nazwy workera otwiera szczegóły wątku. Gdy obowiązuje profil Sandbox, jego
-nazwa ma osobną kapsułę tylko do odczytu. Nazwy wyświetlają się w jednym
-wierszu, a czytnik ekranu odczytuje pełne wartości.
+z pustym polem **Message**. W nowym i otwartym wątku pole zaczyna od jednego
+wiersza (44 dp). Pod nim są pasek narzędzi i wiersz z **Review access**
+(po 48 dp). W spoczynku obok **Review access** widać workera i ewentualną
+gałąź worktree. W otwartym wątku dotknięcie nazwy workera otwiera szczegóły
+wątku. Czytnik ekranu odczytuje pełne nazwy.
 
-W otwartym wątku pasek skrótów pojawia się po ustawieniu fokusu w polu, gdy
-kompozytor jest rozwinięty i można pisać. Sugestie kotwiczą się przy doku i
-przykrywają miejsce paska podczas wyszukiwania. Jego wysokość pozostaje stała
-tylko wtedy, gdy jest przykryty. Otwarcie **How to send**, wysłanie wiadomości
-i rozpoczęcie polecenia powłoki zwijają pasek. Pasek zwija się również po utracie
-fokusu i przy niskiej przestrzeni
-nad klawiaturą. Polecenie powłoki ma skrót wyłącznie w pustym szkicu bez profilu
-Sandbox. Bot zachowuje własne pole, a formularz wątku bocznego udostępnia
-wyszukiwanie odnośników przez menu załączników.
+W otwartym wątku podczas pisania miejsce nazwy workera i gałęzi zajmują
+skróty `@`, `#`, `/` i `$`. Skrót `!` pojawia się tylko w pustym szkicu bez profilu
+Sandbox. Na wąskim ekranie listę można przewinąć w poziomie. Czytnik ekranu
+podaje nazwy działań. Sugestie otwierają się nad kompozytorem. Nazwa workera
+wraca po utracie fokusu, przy poleceniu powłoki i podczas wysyłania.
+Bot zachowuje własne pole, a formularz wątku bocznego udostępnia wyszukiwanie
+odnośników przez menu załączników.
 
 Kompozytor **New thread** jest zakotwiczony u dołu okna. Pole **Describe a task**
-ma pod sobą pasek załączników, modelu i akcji **Send to agent**. Przy włączonych wskazówkach
-ustawienia dodatkowe grupuje **Advanced options**. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
-pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi.
-Tryb uprawnień można zmienić obok nazwy komputera. **Review access** pokazuje
-lokalizację pracy, zakres uprawnień, model i dostęp do kont. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
+ma pod sobą pasek z przyciskiem załączników, pigułką modelu i strzałką wysyłania
+(etykieta dostępności **Send to agent**). W pustym szkicu z obsługą głosu miejsce
+strzałki zajmuje mikrofon. Pigułka pokazuje model, dostępny dla niego poziom
+rozumowania i ikonę uprawnień. Ustawienie **Tips and examples** nie zmienia
+rozmieszczenia tych kontrolek. Kapsuła projektu znajduje się w nagłówku.
+Wiersz poniżej pola mieści przycisk **Workspace and branch** z nazwą workera
+i gałęzi. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
 pojawia się ikona worktree. Długie nazwy gałęzi skracają się od środka, a etykieta
 dostępności zachowuje pełną wartość. W spoczynku nad polem widać aktywną rolę i doradcę.
 Pasek skrótów zajmuje to samo miejsce nad dokiem przed pisaniem i podczas pisania.
 Wiersz środowiska jest dostępny również podczas pisania. Sugestie przykrywają skróty na czas wyboru. Skrót polecenia powłoki
 jest dostępny przy pustym szkicu bez załączników, wzmianek i cytatów.
+
+W nowym i otwartym wątku **Review access** pokazuje w osobnych sekcjach
+uprawnienia, miejsce pracy, model i konta narzędzi. Przy **Full access** lista
+wyjaśnia dostęp do plików, poleceń, sieci i przyznanych narzędzi. Agenci ACP
+zachowują opis właściwy dla danego trybu. Ostrzeżenie o poleceniu powłoki
+pojawia się przed uprawnieniami. Gdy uprawnienia trwającej i następnej tury
+się różnią, panel rozdziela je na **Steer** i **Next turn**.
 
 Ostatni odczyt Git jest współdzielony w sesji dla tego samego workspace'u,
 workera i katalogu. Otwarcie kompozytora lub menu **Workspace and branch**
@@ -1531,14 +1544,12 @@ Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywróce
 na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
 [Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
 
-**Advanced options** pokazuje wybrany model i dostępne opcje roli i doradcy.
+Koło zębate obok modelu otwiera **Advanced options** z wybranym modelem
+i dostępnymi ustawieniami roli i doradcy.
 Po zamknięciu zagnieżdżonego wyboru wraca się do tego samego panelu. Przy aktywnym
 doradcy można zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
 innego modelu lub wysiłku, selektor roli kieruje do odpowiedniego wyboru.
 Przy braku opcji dodatkowych przycisk **Advanced options** znika.
-Po wyłączeniu **Tips and examples** dostępne ustawienia wysiłku, roli,
-szybkości i doradcy można zmieniać bezpośrednio w nowym wątku. Na wąskim
-ekranie część przycisków ma samą ikonę. **Review access** pozostaje obok nich.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych
@@ -1552,9 +1563,8 @@ nazwę wybranego poziomu. **Permissions** i **Speed** otwierają osobne listy na
 menu modelu. Po wybraniu **Full access** aplikacja prosi o potwierdzenie.
 W wątku z przypisanym profilem sandboxa można tylko odczytać nazwę profilu.
 
-Pasek narzędzi rezerwuje szerokość dla największego wariantu przycisku wysyłki.
-W otwartym wątku wiersz środowiska pozostaje zwinięty podczas przejścia z menu
-**How to send** do wysyłki. Ikona na pigułce modelu wskazuje przyspieszony tryb.
+W otwartym wątku pasek narzędzi rezerwuje szerokość dla największego wariantu
+przycisku wysyłki. Ikona na pigułce modelu wskazuje przyspieszony tryb.
 Lista **Speed** pokazuje tryby dostępne dla wybranego modelu i konta na workerze. `Default` dziedziczy ustawienie
 wątku lub dostawcy, a `Standard` jawnie wybiera zwykłą szybkość (`default`).
 Zmiana modelu usuwa nieobsługiwany przyspieszony wybór; zmiana instancji nowego
@@ -3521,9 +3531,8 @@ czytają jedną wartość postępu (`ComposerMotionContext`): `ComposerFold` ani
 przyciętą wysokość i przezroczystość, a pole tekstowe i przycisk wysyłania swoje rozmiary
 i położenie (tokeny `motion.slow` / `motion.medium`, `smoothOut`); ograniczenie ruchu
 przełącza od razu. W wątku natywny `TextInput` wypełnia dostępną przestrzeń.
-Zwinięcie wiersza środowiska zwiększa minimalną i maksymalną wysokość pola
-o wysokość tego wiersza. Pomiędzy tymi granicami rozmiar wynika z układu tekstu,
-łącznie z automatycznym zawijaniem. Kompozytor nie ustawia wysokości na podstawie
+Wysokość pola wynika z układu tekstu, łącznie z automatycznym zawijaniem.
+Kompozytor nie ustawia wysokości na podstawie
 `onContentSizeChange`, więc kolejne otwarcia klawiatury nie dodają ponownie
 tego samego miejsca. Skrócenie szkicu zmniejsza pole również po ponownym ustawieniu fokusu.
 W prywatnym czacie lista oddaje miejsce po usunięciu wierszy już podczas pisania.
@@ -3537,10 +3546,9 @@ wybranego przycisku, a przeciąganie uchwytów zaznaczenia nadal należy do pola
 Poprawka dla React Native 0.88.1 dotyczy wszystkich pól tekstowych
 ([zgłoszenie w React Native](https://github.com/react/react-native/issues/58445)).
 
-Podczas pisania pasek z załącznikami, modelem i wysyłaniem pozostaje widoczny.
-W otwartym wątku dodatkowy wiersz środowiska zwija się na czas pisania.
-Pole przejmuje jego zmierzoną wysokość. Po utracie fokusu albo zamknięciu klawiatury
-wiersz wraca w rozwiniętym kompozytorze. Android po zamknięciu klawiatury zostawia
+Podczas pisania w rozwiniętym kompozytorze widać pasek z załącznikami, modelem
+i wysyłaniem oraz wiersz z **Review access**. W otwartym wątku długi szkic
+przewija się w polu nad przyciskami. Android po zamknięciu klawiatury zostawia
 fokus w polu, więc kompozytor sam go wtedy zdejmuje.
 
 Menu w tym samym oknie pozostawia fokus w polu szkicu. Dopiero dotknięcie
@@ -3769,8 +3777,8 @@ zapisanym oknie historii telefonu.
 **Zasobnik nad kompozytorem** (`features/threads/tray`, web: `ComposerTop`) jest
 kartą o szerokości obudowy kompozytora. Ma promień 16 dp, obramowanie 1 dp z każdej
 strony i pojedyncze separatory między widocznymi wierszami. Od następnego elementu
-dzieli go 8 dp na wspólnym tle. Pod zasobnikiem pojawia się pasek skrótów podczas
-pisania, zakładka **Drafts** gdy są dostępne szkice albo obudowa kompozytora.
+dzieli go 8 dp na wspólnym tle. Pod zasobnikiem pojawia się zakładka **Drafts**,
+gdy są dostępne szkice, albo obudowa kompozytora.
 Kolejność paneli odpowiada web: cel, lista zadań, subagenci, kolejka, ostrzeżenia
 o użyciu i prośby o odpowiedź. Nagłówki mają co najmniej 48 dp wysokości, ikonę
 16 dp, chevron 12 dp i podstawowy poziomy odstęp 12 dp. Zasobnik pojawia się, gdy
