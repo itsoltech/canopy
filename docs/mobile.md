@@ -7,7 +7,7 @@ Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Natywne aplikacje iOS i Android udostępniają
 [Explore Canopy, przykłady i pomoc](#pierwsze-zadanie-i-odkrywanie-funkcji),
-plan dnia, ponowne używanie poleceń i wspólne z webem ustawienie **Tips and examples**. Dostępność w kanałach zależy od [wydania](release.md).
+karty przeglądu dnia w [Today](threads.md#przegląd-dnia), ponowne używanie poleceń i wspólne z webem ustawienie **Tips and examples**. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [filmy w rozmowie](#filmy-agenta)
 mają okładki z początkowych klatek, także w starszych wiadomościach. Okładka
@@ -1030,6 +1030,10 @@ na liście rozmów proponuje przejście do pomocy lub planowania przeglądu wiad
   Dla poczty i Slacka obowiązuje dostęp projektu do konta i tryb **Ask first**.
   **Scheduled tasks** pozwala edytować i wstrzymywać zadania. **Today** łączy
   priorytety dnia, oczekujące decyzje, bieżącą pracę, wyniki i nadchodzące zadania.
+  Każda sekcja ma własną kartę z ikoną. Dłuższe listy aktywności i harmonogramów
+  pokazują pierwsze cztery pozycje i łączną liczbę przy nazwie sekcji.
+  **Show all** rozwija listę, a **Show fewer** ją zwija. Znak projektu oddziela
+  jego nazwę od statusu. Dotknięcie wiersza ze strzałką otwiera rozmowę lub szkic.
 - Pod odpowiedzią **Use again** pozwala przejrzeć pojedyncze polecenie lub dołączyć
   wcześniejsze dostępne polecenia właściciela. Po edycji można zapisać lokalny
   szablon albo otworzyć formularz harmonogramu, bota lub wstrzymanego workflow.

@@ -16,6 +16,7 @@
   import AddPriority from "./AddPriority.svelte";
   import ComingUp from "./ComingUp.svelte";
   import DailyPlan from "./DailyPlan.svelte";
+  import TodayCard from "./TodayCard.svelte";
   import TodayLink from "./TodayLink.svelte";
   import TodayList from "./TodayList.svelte";
   import { todayPlan } from "./plan.svelte.ts";
@@ -27,7 +28,8 @@
   const overview = useOverview();
   const settings = useSettings();
   const gateway = useGatewayCapabilities();
-  const date = new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" });
+  const weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
+  const date = new Intl.DateTimeFormat("en", { month: "long", day: "numeric" });
   const bots = $derived(settings.loaded && settings.moduleEnabled("bots") && gateway?.supportsMethod("ListBots"));
   const index = $derived(gateway && activitySources(overview, settings, gateway));
 
@@ -45,6 +47,8 @@
     return draftTimes(webDrafts.local.list());
   });
 
+  const hasDraft = $derived(drafts.has(""));
+
   const setAside = $derived(
     new Set([...todayPlan.today.filter((entry) => entry.done), ...todayPlan.later].map((entry) => entry.id)),
   );
@@ -55,14 +59,23 @@
 </script>
 
 <div class={["@container min-h-0 flex-1 overflow-y-auto overscroll-contain", className]}>
-  <div class="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-5 pt-5 pb-12 @xl:px-8 @xl:pt-9">
+  <div class="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-4 pt-4 pb-12 @xl:gap-6 @xl:px-8 @xl:pt-8">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-xl/7 font-semibold text-balance @xl:text-2xl/8">
-        <time datetime={localDay(new Date(clock.now))}>{date.format(clock.now)}</time>
+      <h1 class="text-xl font-semibold text-balance @xl:text-2xl @xl:tracking-tight">
+        <time datetime={localDay(new Date(clock.now))}>
+          {weekday.format(clock.now)}<span class="@max-xl:sr-only">{", "}</span><span
+            class="@max-xl:block @max-xl:text-sm @max-xl:font-normal @max-xl:text-muted">{date.format(clock.now)}</span
+          >
+        </time>
       </h1>
-      <ButtonLink href={drafts.has("") ? resumeNewThread : "/threads/new"} size="sm"
-        >{drafts.has("") ? "Continue draft" : "Start a thread"}</ButtonLink
+      <ButtonLink
+        href={hasDraft ? resumeNewThread : "/threads/new"}
+        icon={hasDraft ? "pencil-square" : "plus"}
+        variant="primary"
+        size="sm"
       >
+        {hasDraft ? "Continue draft" : "Start a thread"}
+      </ButtonLink>
     </header>
     {#if !summary}
       <p role="status" class="text-base/6 text-muted sm:text-sm/6">
@@ -79,10 +92,10 @@
       {:else if partial}
         <p role="status" class="text-base/6 text-muted sm:text-sm/6">Only connected computers show activity here.</p>
       {/if}
-      <div class="grid min-w-0 grid-cols-1 items-start gap-7 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:gap-12">
-        <div class="grid min-w-0 grid-cols-1 gap-7">
+      <div class="grid min-w-0 grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @4xl:gap-5">
+        <div class="grid min-w-0 grid-cols-1 gap-4">
           <TodayList
-            title="Needs your attention"
+            section="attention"
             items={summary.attention}
             key={(item) => item.href}
             empty="No pending decisions."
@@ -92,52 +105,44 @@
                 <Button size="sm" variant="text" onclick={shell.openDecisions}>Open decisions</Button>
               {/if}
             {/snippet}
-            {#snippet children(item)}<TodayLink {item} />{/snippet}
+            {#snippet children(item, tone)}<TodayLink {item} {tone} />{/snippet}
           </TodayList>
           <TodayList
-            title="In progress"
+            section="working"
             items={summary.working}
             key={(item) => item.href}
             empty={bots ? "No agents or bots are working." : "No agents are working."}
           >
-            {#snippet children(item)}<TodayLink {item} />{/snippet}
+            {#snippet children(item, tone)}<TodayLink {item} {tone} />{/snippet}
           </TodayList>
           <TodayList
-            title="Completed"
+            section="completed"
             items={summary.completed}
             key={(item) => item.href}
             empty="No replies yet today."
           >
-            {#snippet children(item)}<TodayLink {item} when="time" />{/snippet}
+            {#snippet children(item, tone)}<TodayLink {item} {tone} when="time" />{/snippet}
           </TodayList>
         </div>
-        <div class="grid min-w-0 grid-cols-1 gap-7">
+        <div class="grid min-w-0 grid-cols-1 gap-4">
           {#if todayPlan.scope}
             {#key todayPlan.scope}
-              <section aria-label="Daily plan">
-                <div class="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
-                  <h2 class="text-base/7 font-semibold">
-                    Priorities
-                    {#if todayPlan.today.length}
-                      <span role="status" class="ms-1 text-sm font-normal text-muted tabular-nums"
-                        >{priorityCount(overview)}</span
-                      >
-                    {/if}
-                  </h2>
-                  <AddPriority />
+              <TodayCard section="plan">
+                {#snippet actions()}<AddPriority />{/snippet}
+                <div class="border-t border-zinc-950/8 py-2 dark:border-white/10">
+                  <DailyPlan class="-mx-2" status={todayPlan.today.length ? priorityCount(overview) : ""} />
                 </div>
-                <DailyPlan class="-mx-2 mt-1" />
-              </section>
+              </TodayCard>
             {/key}
           {/if}
           {#if gateway?.supports("/settings/schedules")}<ComingUp />{/if}
           <TodayList
-            title="Continue working"
+            section="unfinished"
             items={summary.unfinished}
             key={(item) => item.href}
             empty="No drafts or interrupted turns."
           >
-            {#snippet children(item)}<TodayLink {item} when="age" />{/snippet}
+            {#snippet children(item, tone)}<TodayLink {item} {tone} when="age" />{/snippet}
           </TodayList>
         </div>
       </div>

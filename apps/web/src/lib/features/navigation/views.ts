@@ -13,7 +13,7 @@ export const viewIds = [
   "automations",
 ] as const;
 
-export const railViewIds = [...viewIds, "today", "explore"] as const;
+export const railViewIds = ["today", ...viewIds, "explore"] as const;
 
 export type ViewId = (typeof railViewIds)[number];
 

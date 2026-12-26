@@ -11,8 +11,9 @@
   let {
     currentThreadId,
     sidebar = false,
+    status,
     class: className,
-  }: { currentThreadId?: string | undefined; sidebar?: boolean; class?: ClassValue } = $props();
+  }: { currentThreadId?: string | undefined; sidebar?: boolean; status?: string; class?: ClassValue } = $props();
 
   const future = $derived(Map.groupBy(todayPlan.later, (entry) => entry.day));
 </script>
@@ -31,7 +32,10 @@
   <div
     class="sidebar-row-padding flex flex-wrap items-center justify-between gap-1 text-sm text-muted sm:text-xs pointer-coarse:min-h-12"
   >
-    <span class="tabular-nums" role="status">Daily target {todayPlan.limit}</span>
+    <span class={["tabular-nums", status && "flex min-w-0 flex-1 flex-wrap items-center gap-x-2"]} role="status">
+      <span>Daily target {todayPlan.limit}</span>
+      {#if status}<span class="font-medium text-violet-700 dark:text-violet-400">{status}</span>{/if}
+    </span>
     <StepperButtons
       label="daily target"
       decreaseDisabled={todayPlan.limit <= 1}

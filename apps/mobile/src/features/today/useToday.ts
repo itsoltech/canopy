@@ -96,9 +96,9 @@ export function useToday(plan: DailyPlan, day: string) {
   const live = !!client && online && loaded && stream.connection === "live" && modulesReady && threadsEnabled;
   const watch = visible && active && live;
   const homes = useMemo(() => todayHomes(computers), [computers]);
-  const names = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+  const byProject = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const byId = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads]);
-  const places = useMemo(() => ({ homes: homes.homes, projects: names, threads: byId }), [homes, names, byId]);
+  const places = useMemo(() => ({ homes: homes.homes, projects: byProject, threads: byId }), [homes, byProject, byId]);
   const connected = useMemo(() => [...homes.available].sort().join(","), [homes]);
   const query = useTodayQueries(watch, connected);
   const clock = useMemo(() => activityClock(day, query.list, query.tasks), [day, query.list, query.tasks]);

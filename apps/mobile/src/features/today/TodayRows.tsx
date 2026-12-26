@@ -3,8 +3,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { localDay } from "@canopy/client-state/today-plan";
 import { formatRelative } from "@canopy/domain/format";
+import type { Tone } from "@canopy/domain/status-look";
+import { threadSourceIcons } from "@canopy/ui/thread-row";
 import { useLayout } from "../../state/layout";
 import { Button } from "../../ui/components";
+import { Icon } from "../../ui/Icon";
+import { ProjectMark } from "../../ui/ProjectMark";
+import { toneColors } from "../../ui/tone";
 import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 import { useTimeLabel } from "../../ui/time";
 import { useDiscovery } from "../explore/actions";
@@ -12,6 +17,7 @@ import { useClock } from "../settings/display";
 import type { Activity, Upcoming } from "./activity";
 
 interface ActivityProps extends Activity {
+  tone: Tone;
   when?: "time" | "age";
   day: string;
   resume?: () => void;
@@ -25,6 +31,8 @@ export const ActivityRow = memo(function ActivityRow({
   label,
   preview,
   place,
+  project,
+  tone,
   when,
   day,
   resume,
@@ -34,6 +42,7 @@ export const ActivityRow = memo(function ActivityRow({
   const c = useColors();
   const type = useTypography();
 
+  const look = toneColors(tone, c);
   const recent = !!at && when === "age";
 
   const age = useTimeLabel(
@@ -61,31 +70,46 @@ export const ActivityRow = memo(function ActivityRow({
       onPress={show}
       style={({ pressed }) => [
         layout.row,
+        layout.activity,
         { borderTopColor: c.line, backgroundColor: pressed ? c.pressed : "transparent" },
       ]}
     >
-      <View style={[styles.row, layout.headline]}>
-        <Text
-          numberOfLines={2}
-          style={[type.body, weightedFont(type.body.fontFamily, "medium"), layout.destination, { color: c.text }]}
-        >
-          {title}
-        </Text>
-        {!!time && <Text style={[type.small, { color: c.muted, maxWidth: "100%" }]}>{time}</Text>}
-      </View>
-      {!!preview && (
-        <Text numberOfLines={2} style={[type.small, { color: c.soft }]}>
-          {preview}
-        </Text>
-      )}
-      <View style={[styles.row, layout.headline]}>
-        <Text style={[type.small, { color: c.muted, maxWidth: "100%" }]}>{label}</Text>
-        {!!place && (
-          <Text numberOfLines={2} style={[type.small, { color: c.muted, flexShrink: 1 }]}>
-            {place}
+      <View style={layout.content}>
+        <View style={[styles.row, layout.headline]}>
+          <Text
+            numberOfLines={2}
+            style={[type.body, weightedFont(type.body.fontFamily, "medium"), layout.destination, { color: c.text }]}
+          >
+            {title}
+          </Text>
+          {!!time && <Text style={[type.small, { color: c.muted, maxWidth: "100%" }]}>{time}</Text>}
+        </View>
+        {!!preview && (
+          <Text numberOfLines={2} style={[type.small, { color: c.soft }]}>
+            {preview}
           </Text>
         )}
+        <View style={[styles.row, layout.metadata]}>
+          <Text
+            style={[type.small, weightedFont(type.small.fontFamily, "medium"), { color: look.text, maxWidth: "100%" }]}
+          >
+            {label}
+          </Text>
+          {!!place && (
+            <View style={[styles.row, layout.place]}>
+              {project ? (
+                <ProjectMark project={project} />
+              ) : kind !== "draft" ? (
+                <Icon name={threadSourceIcons[kind]} size={14} />
+              ) : null}
+              <Text numberOfLines={2} style={[type.small, { color: c.muted, flexShrink: 1 }]}>
+                {place}
+              </Text>
+            </View>
+          )}
+        </View>
       </View>
+      <Icon name="chevron-right" size={14} color={c.icon} />
     </Pressable>
   );
 });
@@ -120,7 +144,10 @@ export const UpcomingRow = memo(function UpcomingRow({
       <Text numberOfLines={2} style={[type.body, weightedFont(type.body.fontFamily, "medium"), { color: c.text }]}>
         {title}
       </Text>
-      <Text style={[type.small, { color: c.muted }]}>{next}</Text>
+      <View style={[styles.row, { gap: 4 }]}>
+        <Icon name="clock" size={14} />
+        <Text style={[type.small, { color: c.muted, flexShrink: 1 }]}>{next}</Text>
+      </View>
       <View style={[styles.row, layout.actions]}>
         {threadId ? (
           <Pressable
@@ -177,6 +204,10 @@ const layout = StyleSheet.create({
     paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  activity: { flexDirection: "row", alignItems: "center", gap: 8 },
+  content: { flex: 1, minWidth: 0, gap: 4 },
+  metadata: { flexWrap: "wrap", columnGap: 12, rowGap: 4 },
+  place: { maxWidth: "100%", gap: 6 },
   actions: { flexWrap: "wrap" },
   headline: { flexWrap: "wrap", alignItems: "baseline", rowGap: 0 },
   destination: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 0 },

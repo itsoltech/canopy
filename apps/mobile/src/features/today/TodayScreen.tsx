@@ -1,12 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { SectionList, StyleSheet, Text, View } from "react-native";
+import {
+  todayListLimit,
+  todaySections,
+  todayToggleLabel,
+  type TodaySection,
+} from "@canopy/client-state/discovery/today-sections";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
 import { Alert, Button, IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { ScreenFrame, useContentInsets, useContentPadding } from "../../ui/ScreenFrame";
-import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
+import { styles, useColors, useTypography } from "../../ui/theme";
 import { DecisionsSheet } from "../decisions/DecisionsSheet";
 import { useDiscovery } from "../explore/actions";
 import { SidebarToggle } from "../navigation/SidebarToggle";
@@ -15,20 +21,18 @@ import { useOpenSettingsSection } from "../settings/navigation";
 import type { Activity, Upcoming } from "./activity";
 import { AddPriority } from "./AddPriority";
 import type { MobilePlan } from "./store";
+import { CardCell, CardHeader } from "./TodayCard";
 import { ActivityRow, UpcomingRow } from "./TodayRows";
 import { PriorityHeader, PriorityRow, usePriorities } from "./TodaySheet";
 import type { Priority } from "./usePlanThreads";
 import { useToday, type Today } from "./useToday";
-
-const limit = 4;
 
 type Row = Priority | Activity | Upcoming;
 
 type Priorities = ReturnType<typeof usePriorities>;
 
 interface Section {
-  key: string;
-  title: string;
+  key: TodaySection;
   data: readonly Row[];
   total: number;
   action?: ReactNode;
@@ -67,22 +71,30 @@ function TodayOptions() {
 function SummaryHeader({ today, day }: { today: Today; day: string }) {
   const c = useColors();
   const { open } = useLayout();
+  const type = useTypography();
 
-  const date = useMemo(
-    () => new Date(`${day}T12:00:00`).toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" }),
-    [day],
-  );
+  const { weekday, calendar } = useMemo(() => {
+    const date = new Date(`${day}T12:00:00`);
+
+    return {
+      weekday: date.toLocaleDateString("en", { weekday: "long" }),
+      calendar: date.toLocaleDateString("en", { month: "long", day: "numeric" }),
+    };
+  }, [day]);
 
   const { activity, disconnected, hasDraft, resume, reconnect, loading, failure, retry, retrying, partial } = today;
 
   return (
     <View style={layout.header}>
       <View style={[styles.row, layout.heading]}>
-        <Text accessibilityRole="header" style={[styles.heading, { color: c.text, maxWidth: "100%" }]}>
-          {date}
-        </Text>
+        <View accessible accessibilityRole="header" style={{ maxWidth: "100%" }}>
+          <Text style={[styles.heading, { color: c.text }]}>{weekday}</Text>
+          <Text style={[type.small, { color: c.muted }]}>{calendar}</Text>
+        </View>
         <Button
           title={hasDraft ? "Continue draft" : "Start a thread"}
+          icon={hasDraft ? "pencil-square" : "plus"}
+          variant="primary"
           size="sm"
           reserveTouchTarget
           multiline
@@ -104,28 +116,6 @@ function SummaryHeader({ today, day }: { today: Today; day: string }) {
       ) : partial ? (
         <Notice>Only connected computers show activity here.</Notice>
       ) : null}
-    </View>
-  );
-}
-
-function SectionHeading({ section }: { section: Section }) {
-  const c = useColors();
-  const type = useTypography();
-  const { title, action, total, detail } = section;
-
-  return (
-    <View style={layout.section}>
-      <View style={[styles.row, layout.heading]}>
-        <Text
-          accessibilityRole="header"
-          style={[type.body, weightedFont(type.body.fontFamily, "semibold"), { color: c.text, maxWidth: "100%" }]}
-        >
-          {title}
-          {total > 0 && <Text style={[type.small, { color: c.muted }]}> {total.toLocaleString()}</Text>}
-        </Text>
-        {action}
-      </View>
-      {detail}
     </View>
   );
 }
@@ -173,44 +163,30 @@ function ScheduleAction({ today }: { today: Today }) {
   );
 }
 
-function todaySections(today: Today, priorities: Priorities, expanded: Set<string>, decisions: () => void) {
+function buildSections(today: Today, priorities: Priorities, expanded: Set<TodaySection>, decisions: () => void) {
   const { activity, upcoming, showBots, loading, failure } = today;
   const sections: Section[] = [];
   const empty = (message: string) => (loading || failure ? "" : message);
 
-  function add(
-    key: string,
-    title: string,
-    rows: readonly Row[],
-    message: string,
-    action?: ReactNode,
-    when?: Section["when"],
-  ) {
-    const data = expanded.has(key) ? rows : rows.slice(0, limit);
+  function add(key: TodaySection, rows: readonly Row[], message: string, action?: ReactNode, when?: Section["when"]) {
+    const data = expanded.has(key) ? rows : rows.slice(0, todayListLimit);
     const detail = !rows.length && message ? <Notice>{message}</Notice> : null;
-    sections.push({ key, title, data, total: rows.length, action, detail, when });
+    sections.push({ key, data, total: rows.length, action, detail, when });
   }
 
   if (activity) {
     add(
       "attention",
-      "Needs your attention",
       activity.attention,
       empty("No pending decisions."),
       <Button title="Open decisions" size="sm" variant="text" multiline reserveTouchTarget onPress={decisions} />,
     );
-    add(
-      "working",
-      "In progress",
-      activity.working,
-      empty(showBots ? "No agents or bots are working." : "No agents are working."),
-    );
-    add("completed", "Completed", activity.completed, empty("No replies yet today."), undefined, "time");
+    add("working", activity.working, empty(showBots ? "No agents or bots are working." : "No agents are working."));
+    add("completed", activity.completed, empty("No replies yet today."), undefined, "time");
   }
 
   sections.push({
     key: "plan",
-    title: "Priorities",
     total: 0,
     data: priorities.ready ? priorities.rows : [],
     action: priorities.ready && activity && <AddPriority priorities={priorities} places={today.places} />,
@@ -224,18 +200,10 @@ function todaySections(today: Today, priorities: Priorities, expanded: Set<strin
         ? "No upcoming tasks."
         : "Loading scheduled tasks…";
 
-    add("upcoming", "Coming up", upcoming, message, <ScheduleAction today={today} />);
+    add("upcoming", upcoming, message, <ScheduleAction today={today} />);
   }
 
-  if (activity)
-    add(
-      "unfinished",
-      "Continue working",
-      activity.unfinished,
-      empty("No drafts or interrupted turns."),
-      undefined,
-      "age",
-    );
+  if (activity) add("unfinished", activity.unfinished, empty("No drafts or interrupted turns."), undefined, "age");
 
   return sections;
 }
@@ -246,31 +214,37 @@ function TodayContent({ store }: { store: MobilePlan }) {
   const { day, plan } = priorities;
   const today = useToday(plan, day);
   const [decisions, setDecisions] = useState(false);
-  const [expanded, setExpanded] = useState(new Set<string>());
+  const [expanded, setExpanded] = useState(new Set<TodaySection>());
   const padding = useContentPadding();
   const insets = useContentInsets();
-  const sections = todaySections(today, priorities, expanded, () => setDecisions(true));
+  const c = useColors();
+  const sections = buildSections(today, priorities, expanded, () => setDecisions(true));
 
-  function more({ key, total, title }: Section) {
-    if (total <= limit) return null;
+  function more({ key, total }: Section) {
+    if (total <= todayListLimit) return null;
     const all = expanded.has(key);
 
     return (
-      <Button
-        title={all ? "Show fewer" : "Show all"}
-        label={all ? `Show fewer, ${title}` : `Show all ${total}, ${title}`}
-        variant="text"
-        size="sm"
-        reserveTouchTarget
-        multiline
-        onPress={() => {
-          const next = new Set(expanded);
+      <CardCell last>
+        <View style={[layout.footer, { borderTopColor: c.line }]}>
+          <Button
+            icon={all ? "arrow-up" : "chevron-down"}
+            title={all ? "Show fewer" : "Show all"}
+            label={todayToggleLabel(key, total, all)}
+            variant="text"
+            size="sm"
+            reserveTouchTarget
+            multiline
+            onPress={() => {
+              const next = new Set(expanded);
 
-          if (all) next.delete(key);
-          else next.add(key);
-          setExpanded(next);
-        }}
-      />
+              if (all) next.delete(key);
+              else next.add(key);
+              setExpanded(next);
+            }}
+          />
+        </View>
+      </CardCell>
     );
   }
 
@@ -289,24 +263,33 @@ function TodayContent({ store }: { store: MobilePlan }) {
         maxToRenderPerBatch={10}
         ListHeaderComponent={<SummaryHeader today={today} day={day} />}
         keyExtractor={(item) => ("entry" in item ? item.entry.id : item.rowId)}
-        renderSectionHeader={({ section }) => <SectionHeading section={section} />}
+        renderSectionHeader={({ section }) => (
+          <CardHeader
+            section={section.key}
+            count={section.total}
+            action={section.action}
+            detail={section.detail}
+            empty={!section.data.length}
+          />
+        )}
         renderSectionFooter={({ section }) => more(section)}
-        renderItem={({ item, index, section }) => {
-          if ("entry" in item)
-            return <PriorityRow row={item} index={index} plan={plan} change={store.change} onOpen={openThread} />;
-
-          if ("threadId" in item)
-            return <UpcomingRow {...item} day={day} canEdit={today.canEdit} canCreate={today.canCreate} />;
-
-          return (
-            <ActivityRow
-              {...item}
-              day={day}
-              when={section.when}
-              resume={item.kind === "draft" ? today.resume : undefined}
-            />
-          );
-        }}
+        renderItem={({ item, index, section }) => (
+          <CardCell last={index === section.data.length - 1 && section.total <= todayListLimit}>
+            {"entry" in item ? (
+              <PriorityRow row={item} index={index} plan={plan} change={store.change} onOpen={openThread} />
+            ) : "threadId" in item ? (
+              <UpcomingRow {...item} day={day} canEdit={today.canEdit} canCreate={today.canCreate} />
+            ) : (
+              <ActivityRow
+                {...item}
+                day={day}
+                tone={todaySections[section.key].tone}
+                when={section.when}
+                resume={item.kind === "draft" ? today.resume : undefined}
+              />
+            )}
+          </CardCell>
+        )}
       />
       {decisions && <DecisionsSheet onClose={() => setDecisions(false)} />}
     </>
@@ -329,6 +312,6 @@ export function TodayScreen() {
 const layout = StyleSheet.create({
   content: { gap: 0 },
   header: { gap: 8 },
-  section: { marginTop: 20, gap: 4 },
+  footer: { alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth },
   heading: { flexWrap: "wrap", justifyContent: "space-between", minHeight: 32, rowGap: 0 },
 });
