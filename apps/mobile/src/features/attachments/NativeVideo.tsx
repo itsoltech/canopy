@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
 import { Button } from "../../ui/Button";
 import { styles, useColors } from "../../ui/theme";
 import { VideoPoster } from "./VideoPoster";
 import { VideoSurface } from "./VideoSurface";
+import { videoFrame } from "./video-frame";
 import { openVideoStream } from "./video-stream";
 
 export function NativeVideo({
@@ -23,13 +24,8 @@ export function NativeVideo({
 }) {
   const { client } = useSession();
   const c = useColors();
-  const { height } = useWindowDimensions();
-
-  const frame = audio
-    ? layout.audio
-    : expanded
-      ? layout.expanded
-      : [layout.frame, { maxHeight: Math.max(164, height - 216) }];
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const [posterRatio, setPosterRatio] = useState<number>();
 
   const [uri, setUri] = useState("");
   const [error, setError] = useState(false);
@@ -60,8 +56,11 @@ export function NativeVideo({
   }, [client, failed, file.id, retry]);
 
   return (
-    <View style={[layout.container, expanded && layout.expanded]}>
-      <View style={frame}>
+    <View style={[layout.container, !audio && layout.fill]}>
+      <View
+        style={audio ? layout.rounded : layout.stage}
+        onLayout={audio ? undefined : ({ nativeEvent: { layout } }) => setBounds(layout)}
+      >
         {uri && !error ? (
           <VideoSurface
             key={uri}
@@ -70,11 +69,16 @@ export function NativeVideo({
             audio={audio}
             autoPlay={autoPlay}
             expanded={expanded}
+            bounds={bounds}
+            posterRatio={posterRatio}
+            onPosterRatio={setPosterRatio}
             onExpandedChange={onExpandedChange}
             onError={failed}
           />
         ) : audio ? null : (
-          <VideoPoster file={file} showPlay={false} />
+          <View style={[layout.rounded, videoFrame(bounds, undefined, posterRatio)]}>
+            <VideoPoster file={file} showPlay={false} onRatio={setPosterRatio} />
+          </View>
         )}
       </View>
       {error ? (
@@ -93,7 +97,7 @@ export function NativeVideo({
 
 const layout = StyleSheet.create({
   container: { gap: 12 },
-  expanded: { flex: 1 },
-  audio: { borderRadius: 8, overflow: "hidden" },
-  frame: { aspectRatio: 16 / 9, minHeight: 164, borderRadius: 8, overflow: "hidden" },
+  fill: { flex: 1 },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  rounded: { borderRadius: 8, overflow: "hidden" },
 });

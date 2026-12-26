@@ -30,6 +30,8 @@
 
   let player = $state<HTMLDivElement>();
   let video = $state<VideoElement>();
+  let videoWidth = $state(0);
+  let videoHeight = $state(0);
   let playButton = $state<HTMLButtonElement>();
   let failed = $state(false);
   let hasBeenVisible = $state(false);
@@ -231,7 +233,12 @@
 
 <svelte:document onfullscreenchange={() => (fullscreen = !!player && document.fullscreenElement === player)} />
 
-<div class="video-player-layout" data-placement={placement}>
+<div
+  class="video-player-layout"
+  data-placement={placement}
+  style:--video-width={videoWidth ? `${videoWidth}px` : undefined}
+  style:--video-ratio={videoWidth && videoHeight ? videoWidth / videoHeight : undefined}
+>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- group delegates shortcuts from its focusable controls -->
   <div
     bind:this={player}
@@ -251,6 +258,8 @@
     <!-- svelte-ignore a11y_media_has_caption -- caption tracks present in the media are exposed as a player control -->
     <video
       bind:this={video}
+      bind:videoWidth
+      bind:videoHeight
       bind:paused
       bind:ended
       bind:currentTime={time}

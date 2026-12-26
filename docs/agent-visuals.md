@@ -1,5 +1,8 @@
 # Obrazy, filmy i interaktywne visuals w odpowiedziach
 
+Status (2026-12-26, kod źródłowy). W webie, Desktopie i [aplikacjach mobilnych](mobile.md#filmy-agenta)
+odtwarzacz dopasowuje się do proporcji filmu i miejsca dostępnego w rozmowie lub podglądzie.
+
 Status (2026-12-12, kod źródłowy). W webie i Desktopie użytkownik może
 [dołączyć oznaczoną klatkę Preview](automation-tools.md#zgłaszanie-błędu-z-preview)
 do własnego szkicu.
@@ -961,6 +964,13 @@ uwzględnieniem niższych limitów właściciela. Podpis jest opcjonalny i ma do
 wliczają się do wspólnego budżetu publikacji w turze (100 plików i 200 MiB).
 Gateway identyfikuje kontener na podstawie bajtów, zachowuje oryginał i odczytuje
 czas trwania, jeśli kontener go udostępnia. Obsługa kodeka zależy od klienta.
+
+Po wczytaniu metadanych web i Desktop dopasowują odtwarzacz do wymiarów
+nagrania. W wątku zajmuje on najwyżej 42 rem szerokości i 36 rem wysokości.
+Na mniejszej powierzchni film skaluje się bez kadrowania do szerokości kolumny
+i wysokości wolnej między nagłówkiem a polem wiadomości. Podgląd w Artifacts,
+podgląd załącznika i karta pliku uwzględniają wymiary własnego obszaru.
+Pełny ekran zachowuje proporcje obrazu i pomija limity podglądu.
 
 W web/desktop pasek odtwarzacza pokazuje czas, postęp i bufor. Umożliwia
 przewijanie wskaźnikiem lub klawiaturą, regulację dźwięku i pełny ekran.

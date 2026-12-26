@@ -1,21 +1,34 @@
-.video-player-layout[data-placement="workspace"] {
+.video-player-layout {
+  --player-max-height: 100cqh;
+  --player-ratio: var(--video-ratio, 16 / 9);
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
-  align-items: center;
-  height: 100%;
   min-width: 0;
-  min-height: 0;
   gap: 0.5rem;
+}
+
+.video-player-layout[data-placement="workspace"] {
+  container-type: size;
+  align-content: center;
+  height: 100%;
   padding: 0.75rem;
 }
 
 .video-player-layout[data-placement="lightbox"] {
-  --player-max-height: calc(var(--window-safe-height) - 11rem);
-  display: grid;
-  width: min(90vw, 64rem);
-  gap: 0.5rem;
+  width: min(90vw, 100%);
   color: white;
+}
+
+.video-player-layout[data-placement="lightbox"] > * {
+  pointer-events: auto;
+}
+
+.video-player-layout[data-placement="chat"] {
+  /* The feed viewport excludes the composer. Leave space for the fades, row padding and download link. */
+  --feed-space: calc(var(--feed-viewport, 100dvh) - var(--feed-start-gap, 0px) - var(--feed-end-gap, 0px) - 2rem);
+  --player-max-height: clamp(5rem, var(--video-space, var(--feed-space)) - 1.5rem, 36rem);
+  width: 100%;
+  justify-items: inherit;
 }
 
 .video-player {
@@ -23,20 +36,18 @@
   --player-ink: #fafafa;
   --player-track: rgb(255 255 255 / 22%);
   position: relative;
-  min-width: 0;
+  width: min(100%, 64rem, var(--video-width, 100%), calc(var(--player-max-height) * var(--player-ratio)));
+  /* Keep the control row and seek bar usable at extreme aspect ratios. */
+  min-width: min(100%, 10rem);
+  min-height: min(5rem, var(--player-max-height));
+  max-height: var(--player-max-height);
+  aspect-ratio: var(--player-ratio);
   overflow: hidden;
   isolation: isolate;
-  container-type: inline-size;
+  container-type: size;
   border-radius: 0.5rem;
   background: #09090b;
   color: var(--player-ink);
-}
-
-.video-player-layout[data-placement="workspace"] > .video-player {
-  display: grid;
-  width: min(100%, 64rem);
-  max-height: 100%;
-  grid-template-rows: minmax(0, 1fr);
 }
 
 .video-player-layout[data-placement="chat"] > .video-player {
@@ -46,24 +57,16 @@
 .video-player video {
   display: block;
   width: 100%;
-  min-height: 0;
-  max-height: var(--player-max-height, 100%);
-  aspect-ratio: 16 / 9;
+  height: 100%;
   object-fit: contain;
 }
 
 .video-player-layout > .video-player:fullscreen {
-  display: grid;
-  place-items: center;
   width: 100%;
-  height: 100%;
-  border-radius: 0;
-}
-
-.video-player:fullscreen video {
   height: 100%;
   max-height: none;
   aspect-ratio: auto;
+  border-radius: 0;
 }
 
 .video-player[data-idle="true"]:not(:has(:focus-visible)) {
@@ -225,6 +228,8 @@
 
 .video-player-time {
   margin-inline-start: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--type-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -243,6 +248,7 @@
 }
 
 .video-player-volume {
+  flex-shrink: 0;
   width: min(4.5rem, 14cqi);
   margin-inline: 0.75rem 0.375rem;
   opacity: 0;
@@ -339,12 +345,6 @@
   translate: none;
 }
 
-@media (width >= 40rem) {
-  .video-player-layout[data-placement="lightbox"] {
-    --player-max-height: calc(var(--window-safe-height) - 8rem);
-  }
-}
-
 @media (pointer: coarse) {
   .video-player-volume {
     display: none;
@@ -367,6 +367,41 @@
 @container (width < 17rem) {
   .video-player-volume {
     display: none;
+  }
+}
+
+@container (height < 11rem) {
+  .video-player-surface {
+    padding-bottom: 4.5rem;
+  }
+}
+
+@container (height < 8rem) {
+  .video-player-badge-large {
+    display: none;
+  }
+}
+
+@container (width < 15rem) {
+  .video-player-time {
+    display: none;
+  }
+
+  .video-player-bar {
+    padding-inline: 0.5rem;
+  }
+
+  .video-player-row {
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .video-player-sound {
+    display: contents;
+  }
+
+  .video-player-row button {
+    flex-shrink: 1;
   }
 }
 
