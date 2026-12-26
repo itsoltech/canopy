@@ -7,6 +7,7 @@ import { computerName } from "@canopy/domain/computer-presence";
 import { useOverviewThreadStore } from "../../state/overview-threads";
 import { Button, Notice, Sheet } from "../../ui/components";
 import { PickerRow } from "../../ui/Picker";
+import { ProjectMark } from "../../ui/ProjectMark";
 import { SearchField } from "../../ui/SearchField";
 import { SheetDragContext } from "../../ui/SheetDragArea";
 import { toast } from "../../ui/toast-store";
@@ -45,7 +46,7 @@ function ThreadChoices({ priorities: { store, plan }, places }: Props) {
       .map((thread) => ({
         id: thread.id,
         label: thread.title || "Untitled thread",
-        project: places.projects.get(thread.projectId) || "No project",
+        project: places.projects.get(thread.projectId),
         machine: thread.nodeId && computerName(places.homes.get(thread.nodeId)),
         at: activityOf(thread),
       }));
@@ -55,7 +56,7 @@ function ThreadChoices({ priorities: { store, plan }, places }: Props) {
     () =>
       search
         ? choices.filter(({ label, project, machine }) =>
-            [label, project, machine].join(" ").toLowerCase().includes(search),
+            [label, project?.name || "No project", machine].join(" ").toLowerCase().includes(search),
           )
         : choices,
     [choices, search],
@@ -88,7 +89,13 @@ function ThreadChoices({ priorities: { store, plan }, places }: Props) {
             option={{
               value: item.id,
               label: item.label,
-              description: [item.project, item.machine, item.at && clock.messageTime(timestampDate(item.at))]
+              leading: item.project && <ProjectMark project={item.project} />,
+              icon: "chat-bubble-left-right",
+              description: [
+                item.project?.name || "No project",
+                item.machine,
+                item.at && clock.messageTime(timestampDate(item.at)),
+              ]
                 .filter(Boolean)
                 .join(" · "),
             }}
@@ -109,6 +116,7 @@ export function AddPriority(props: Props) {
     <>
       <Button
         title="Add priority"
+        icon="plus"
         size="sm"
         variant="text"
         multiline

@@ -1,11 +1,19 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
   import type { ClassValue } from "svelte/elements";
+  import {
+    todayListLimit,
+    todaySections,
+    todayToggleLabel,
+    type TodaySection,
+  } from "@canopy/client-state/discovery/today-sections";
   import Button from "#lib/shared/ui/Button.svelte";
   import { reorder } from "#lib/shared/ui/motion.ts";
+  import type { Tone } from "#lib/shared/ui/tone.ts";
+  import TodayCard from "./TodayCard.svelte";
 
   let {
-    title,
+    section,
     items,
     key,
     empty,
@@ -13,47 +21,45 @@
     children,
     class: className,
   }: {
-    title: string;
+    section: TodaySection;
     items: readonly T[];
     key: (item: T) => string;
     empty: string;
     actions?: Snippet;
-    children: Snippet<[T]>;
+    children: Snippet<[T, Tone]>;
     class?: ClassValue;
   } = $props();
 
   const id = $props.id();
-  const limit = 4;
   let expanded = $state(false);
-  const visible = $derived(expanded ? items : items.slice(0, limit));
+  const visible = $derived(expanded ? items : items.slice(0, todayListLimit));
 </script>
 
-<section aria-labelledby={id} class={["min-w-0", className]}>
-  <div class="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
-    <h2 {id} class="text-base/7 font-semibold">
-      {title}
-      {#if items.length}
-        <span class="ms-1 text-sm font-normal text-muted tabular-nums">{items.length.toLocaleString()}</span>
-      {/if}
-    </h2>
-    {@render actions?.()}
-  </div>
+<TodayCard {section} count={items.length} {actions} class={className}>
   {#if items.length}
-    <ul role="list" id="{id}-list" class="mt-1 divide-y divide-zinc-950/5 dark:divide-white/8">
+    <ul role="list" {id}>
       {#each visible as item (key(item))}
-        <li animate:reorder>{@render children(item)}</li>
+        <li class="border-t border-zinc-950/8 dark:border-white/10" animate:reorder>
+          {@render children(item, todaySections[section].tone)}
+        </li>
       {/each}
     </ul>
-    {#if items.length > limit}
-      <Button
-        variant="text"
-        size="sm"
-        aria-expanded={expanded}
-        aria-controls="{id}-list"
-        onclick={() => (expanded = !expanded)}>{expanded ? "Show fewer" : "Show all"}</Button
+    {#if items.length > todayListLimit}
+      <div
+        class="flex min-h-10 items-center justify-center border-t border-zinc-950/8 dark:border-white/10 pointer-coarse:min-h-12"
       >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={expanded ? "arrow-up" : "chevron-down"}
+          aria-label={todayToggleLabel(section, items.length, expanded)}
+          aria-expanded={expanded}
+          aria-controls={id}
+          onclick={() => (expanded = !expanded)}>{expanded ? "Show fewer" : "Show all"}</Button
+        >
+      </div>
     {/if}
   {:else}
-    <p class="mt-1 text-base/6 text-pretty text-muted sm:text-sm/6">{empty}</p>
+    <p class="pb-3 text-base/6 text-pretty text-muted sm:text-sm/5">{empty}</p>
   {/if}
-</section>
+</TodayCard>

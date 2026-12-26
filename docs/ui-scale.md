@@ -1,5 +1,10 @@
 # Skala typografii i gęstości UI
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie lista **Add priority**
+w [Today](threads.md#przegląd-dnia) rezerwuje dwie linie na tytuł wątku i szczegóły.
+Wiersz ma 60 px w wąskim widoku i 44 px od `sm` przy domyślnej skali.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie [pasek zakładek wątku](workspace.md#jeden-rząd-nagłówka-i-przepełnienie)
 i nagłówek zadokowanego panelu mają wspólną wysokość zależną od gęstości.
 Dostępność w kanałach zależy od [wydania](release.md).

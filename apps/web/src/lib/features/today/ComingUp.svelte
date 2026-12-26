@@ -15,6 +15,7 @@
   import { queries, sharedRead } from "#lib/shared/queries.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
+  import Icon from "#lib/shared/ui/Icon.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import TodayList from "./TodayList.svelte";
 
@@ -76,12 +77,13 @@
 {#snippet timing(task: ui.Schedule)}
   {@const at = task.nextRunAt}
   {@const today = at && localDay(timestampDate(at)) === localDay(new Date(clock.now))}
-  <time class="shrink-0 tabular-nums" datetime={isoDateTime(at)}>
+  <time class="inline-flex items-center gap-1 tabular-nums" datetime={isoDateTime(at)}>
+    <Icon name="clock" size="sm" />
     {today ? `Today, ${formatTime(at)}` : formatDateTime(at)}
   </time>
 {/snippet}
 
-<TodayList title="Coming up" items={upcoming} key={(task) => task.id} {empty} class={className}>
+<TodayList section="upcoming" items={upcoming} key={(task) => task.id} {empty} class={className}>
   {#snippet actions()}
     {#if snapshot.error}
       <Button size="sm" variant="text" loading={snapshot.loading} onclick={() => queries.invalidate(schedules.key)}
@@ -97,10 +99,10 @@
     {@const title = scheduleHeading(task)}
     {@const thread = overview.threads.get(task.threadId)}
     {@const project = overview.project(task.projectId)?.name}
-    <div class="flex min-w-0 items-center gap-2 py-2">
+    <div class="flex min-w-0 items-center gap-2 py-3">
       <div class="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
         <TruncatedText text={title} class="text-base/5 font-medium sm:text-sm/5" />
-        <div class="flex flex-wrap items-baseline gap-x-2 text-sm/5 text-muted sm:text-xs/5">
+        <div class="flex flex-wrap items-center gap-x-2 text-sm/5 text-muted sm:text-xs/5">
           {@render timing(task)}
           {#if task.threadId}
             <a

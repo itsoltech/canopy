@@ -31,7 +31,7 @@ export function todayHomes(computers: readonly ui.LinkedComputer[]) {
 
 type Places = {
   homes: ReadonlyMap<string, ui.LinkedComputer>;
-  projects: ReadonlyMap<string, string>;
+  projects: ReadonlyMap<string, ui.Project>;
   threads: ReadonlyMap<string, ui.Thread>;
 };
 
@@ -73,8 +73,9 @@ function describeActivity(item: TodayItem, places: Places) {
   const node = thread?.nodeId || bot?.nodeId;
   const machine = node && places.homes.get(node);
   const title = bot ? bot.configuration?.name || "Bot" : thread?.title || "New thread";
-  const project = thread && (places.projects.get(thread.projectId) || (isSide(thread) ? "Side thread" : "Thread"));
-  const place = [project || (bot && "Bot"), machine && computerName(machine)].filter(Boolean).join(" · ");
+  const project = thread && places.projects.get(thread.projectId);
+  const location = thread ? project?.name || (isSide(thread) ? "Side thread" : "Thread") : bot && "Bot";
+  const place = [location, machine && computerName(machine)].filter(Boolean).join(" · ");
 
   return {
     rowId: key,
@@ -82,10 +83,11 @@ function describeActivity(item: TodayItem, places: Places) {
     id: thread?.id ?? bot?.id ?? "",
     title,
     place,
+    project,
     label,
     at,
     preview,
-  };
+  } as const;
 }
 
 export function todayActivity(
@@ -140,7 +142,7 @@ export function comingUp(schedules: readonly ui.Schedule[], places: Places, now:
       if (at < now || (home && !places.homes.has(home))) return [];
       const threadId = task.target === "new_thread" ? "" : task.threadId;
       const thread = places.threads.get(threadId);
-      const project = places.projects.get(task.projectId || task.newThread?.projectId || "");
+      const project = places.projects.get(task.projectId || task.newThread?.projectId || "")?.name;
 
       const destination = threadId ? thread?.title || "" : project ? `New thread in ${project}` : "New thread";
 

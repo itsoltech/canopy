@@ -3,7 +3,7 @@
 Status (2026-12-26, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie
 [Use again](#ponowne-użycie-polecenia) pozwala połączyć instrukcje z kilku tur.
 Opcja **Tips and examples** na koncie steruje [podpowiedziami po odpowiedzi](#kolejny-krok-po-odpowiedzi).
-Kompozytor pokazuje dostęp agenta i grupuje dodatkowe opcje modelu. W [Today](#przegląd-dnia) można wrócić do szkicu w wybranym projekcie, sprawdzić wyniki i zaplanować dzień.
+Kompozytor pokazuje dostęp agenta i grupuje dodatkowe opcje modelu. W [Today](#przegląd-dnia) karty z ikonami grupują aktywność i plan dnia. Można tam też wrócić do szkicu w wybranym projekcie.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-23, kod źródłowy). [Fork od tury](#fork-od-tury-fork-from-here) działa również po użyciu
@@ -223,9 +223,18 @@ W webie i Desktopie **Today** (`/today`) lub **Go to Today** w palecie
 otwiera przegląd pracy z wątków i botów. Widok wymaga włączonych Threads.
 Pozostawia dotychczasową stronę startową. Datę wyznacza zegar urządzenia.
 
+Każda sekcja ma własną kartę z ikoną i nazwą. W szerokim oknie aktywność
+i plan dnia są obok siebie, a w wąskim karty układają się w jednej kolumnie.
+Listy aktywności i harmonogramów pokazują pierwsze cztery pozycje oraz
+łączną liczbę przy nazwie sekcji. **Show all** rozwija listę, a **Show fewer** ją zwija.
+W wierszach aktywności obok statusu widać znak i nazwę projektu, a strzałka
+wskazuje przejście do rozmowy lub szkicu.
+
 - **Needs your attention** prowadzi do pytań i decyzji.
 - **In progress** pokazuje bieżącą pracę, a **Completed** dzisiejsze odpowiedzi.
 - **Priorities** udostępnia ten sam lokalny plan co lista wątków.
+  Przy **Daily target** widać liczbę otwartych priorytetów lub informację o przekroczeniu celu.
+  Na liście **Add priority** pod tytułem wątku widać nazwę projektu i datę ostatniej aktywności.
 - **Coming up** pokazuje aktywne harmonogramy i pozwala przejść do istniejącego wątku lub edycji zadania. Przy zadaniu tworzącym nowy wątek docelowa rozmowa jeszcze nie istnieje.
 - **Continue working** otwiera szkice i przerwane rozmowy.
 

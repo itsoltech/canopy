@@ -5,12 +5,13 @@
   import Icon from "./Icon.svelte";
   import { listboxOptionClasses } from "./listbox.ts";
 
-  /** Single-line, ungrouped picker rows. Only the viewport and a small overscan enter the DOM. */
+  /** Fixed-height, ungrouped picker rows. Only the viewport and a small overscan enter the DOM. */
   let {
     items,
     key,
     text,
     value,
+    twoLine = false,
     query = $bindable(""),
     label,
     placeholder,
@@ -23,6 +24,7 @@
     key: (item: T) => string;
     text: (item: T) => string;
     value: string | undefined;
+    twoLine?: boolean;
     query?: string;
     label: string;
     placeholder?: string | undefined;
@@ -115,7 +117,10 @@
 
 <div
   class={[
-    "relative flex min-h-0 flex-1 flex-col [--picker-row-height:2.5rem] sm:[--picker-row-height:1.75rem] pointer-coarse:[--picker-row-height:2.75rem]",
+    "relative flex min-h-0 flex-1 flex-col",
+    twoLine
+      ? "[--picker-row-height:3.75rem] sm:[--picker-row-height:2.75rem]"
+      : "[--picker-row-height:2.5rem] sm:[--picker-row-height:1.75rem] pointer-coarse:[--picker-row-height:2.75rem]",
     className,
   ]}
 >
