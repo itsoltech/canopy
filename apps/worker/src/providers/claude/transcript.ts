@@ -52,7 +52,7 @@ export async function readClaudeTurn(
   const entries = await readJsonl(path, offset);
   const consumed = new ClaudeTranscriptUsage();
   const items = new Map<string, HarnessRecord["items"][number]>();
-  const tools = new Map<string, NonNullable<HarnessRecord["items"][number]["content"]>>();
+  const tools = new Map<string, { name: string; content: ReturnType<typeof toolContent> }>();
   const blocks = new Map<string, number>();
   let last: { stopReason: string | null; uuid: string; apiError?: { code: string; text: string } } | undefined;
   let interrupted = false;
@@ -114,8 +114,9 @@ export async function readClaudeTurn(
           });
         } else if (block["type"] === "tool_use") {
           const id = String(block["id"]);
-          const started = toolContent(String(block["name"]), block["input"]);
-          tools.set(id, started);
+          const name = String(block["name"]);
+          const started = toolContent(name, block["input"]);
+          tools.set(id, { name, content: started });
           items.set(id, { itemId: id, status: ItemStatus.IN_PROGRESS, content: started });
         }
       }
@@ -142,7 +143,9 @@ export async function readClaudeTurn(
       if (!started) continue;
       items.set(id, {
         itemId: id,
-        ...completeToolResult(started, resultText(block["content"]), block["is_error"] === true),
+        ...completeToolResult(started.content, resultText(block["content"]), block["is_error"] === true, {
+          name: started.name,
+        }),
       });
 
       // The model has not answered the result yet.

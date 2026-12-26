@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import { clone, create, toJson } from "@bufbuild/protobuf";
 import { type computerLink as link, ui } from "@canopy/contracts";
 import { qualifyId, splitId } from "@canopy/domain/computers";
@@ -140,11 +141,11 @@ export async function receiveBotPermission(
           AND NOT EXISTS (SELECT 1 FROM computer_agent_calls other WHERE other.owner_user_id=c.owner_user_id
             AND other.direction='incoming' AND other.call_id=c.call_id AND other.target_id=t.id
             AND other.target_turn_id=u.id AND other.peer_node_id<>p.node_id)))
-        AND q.id=$4 AND t.id=$5 AND q.kind='permission' AND q.status='pending'
+        AND q.id=$4 AND t.id=$5 AND q.kind='permission' AND q.tool_name<>$7 AND q.status='pending'
         AND q.question_call_id IS NULL AND (q.request->'questions') IS NULL AND t.archived_at IS NULL
         AND (q.expires_at IS NULL OR q.expires_at>${d.now}) AND t.memory_audience=''
         AND t.rewind_pending_id IS NULL AND u.rewind_id IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL ${decide ? d.lock : ""}`,
-      [host.owner, node, call.actorId, request, thread, botRef],
+      [host.owner, node, call.actorId, request, thread, botRef, SSH_SHELL],
     );
 
     if (!decide) return Boolean(eligible);

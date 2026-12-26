@@ -4,6 +4,10 @@ Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [filmy w rozmowie](#fi
 mają okładki z początkowych klatek, także w starszych wiadomościach. Zmiana
 wymaga nowej kompilacji aplikacji. Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-26, kod źródłowy). Na iOS i Androidzie zgoda na polecenie
+w [stałej powłoce wątku](execution.md#stała-powłoka-wątku) lub przez SSH dotyczy tylko tego wywołania.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie
 [proponowane odpowiedzi](ui-api.md#proponowane-odpowiedzi) zachowują wybrany model,
 wysiłek, szybkość i tryb uprawnień następnej tury. Dostępność zależy od [wydania](release.md).
@@ -3762,6 +3766,17 @@ ważność i kontrakt odpowiedzi. Oś czasu pokazuje odpowiedzi, pominięcia i o
 Ten sam arkusz obsługuje zgody: Allow, Deny oraz Allow for this session przez
 `AnswerInteraction.allow_for_session`, egzekwowane przez gateway i harness.
 Pokazuje pełną komendę, katalog albo proponowaną zmianę z dostępnego itemu.
+Dla `thread_shell` i `ssh_shell` w wątku i kolejce decyzji można wybrać tylko
+**Allow once** lub **Deny**. Karta pokazuje polecenie oraz katalog roboczy,
+jeśli worker go podał. Ostrzega, że wcześniejsze polecenia mogą wpłynąć na wykonanie kolejnego.
+Przy `ssh_shell` nagłówek karty i wpis w historii wskazują SSH. Karta pokazuje
+konto i serwer oraz informuje, że polecenie wykracza poza lokalny sandbox.
+Przy otwarciu widoczny jest port i sposób uwierzytelnienia, a przy poleceniu
+także nazwa maszyny zgłoszona przez serwer. Każda zgoda dotyczy jednej
+czynności i wygasa najpóźniej po dwóch minutach. Właściciel odpowiada
+w aplikacji połączonej bezpośrednio z gatewayem, który prowadzi wątek.
+Przekazane żądanie z połączonego komputera nie potwierdza tożsamości
+właściciela. W takim przypadku gateway odrzuca odpowiedź dotyczącą SSH.
 O dostęp do aplikacji w tle na macOS i sterowanie oknem administratora na Windows
 Canopy pyta w trybach `ASK` i `ACCEPT_EDITS`. Na Windows uwzględnia również
 zgody na turę i wątek. W `FULL_AUTO` i `FULL_ACCESS` nie wyświetla pytania.

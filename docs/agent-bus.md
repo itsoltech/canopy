@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-26, kod źródłowy). Prośby o zgodę na [operację SSH](execution.md#stała-sesja-ssh)
+trafiają wyłącznie do właściciela, także w wątku bocznym.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). W webie i Desktopie podpis odpowiedzi subagenta
 pokazuje nazwę modelu z listy wyboru i poziom rozumowania zapisany dla danej tury.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -952,6 +956,11 @@ Gdy dostawca w wątku bocznym prosi o zgodę albo zadaje pytanie ([execution.md]
 | `parent` | wątków tworzonych przez agenta (`spawn_thread`) | agent wątku głównego przez `answer_interaction`; użytkownik może odpowiedzieć zamiast niego |
 | `human` | wątków tworzonych przez użytkownika | użytkownik w UI |
 
+- Dla `PERMISSION` o nazwie `ssh_shell` gateway zawsze ustawia `human`.
+  Właściciel odpowiada w wątku lub w kolejce **Decisions** w aplikacji
+  połączonej z domowym gatewayem wątku. Decyzja dotyczy jednej operacji.
+  Zmiana trybu uprawnień tury nie zatwierdza otwartej prośby.
+  Po ponownym połączeniu workera gateway nie odtwarza zgody na SSH.
 - Przy `parent` gateway powiadamia rodzica: kończy jego `wait_threads` albo zaczyna w nim turę `trigger = interaction` (z `hops` tury, która zapytała, + 1).
 - Odtworzenie odpowiedzi dostawcy wymaga zgodnego identyfikatora wątku i przypisania
   uwierzytelnionego workera, także po kolizji przy równoległym zapisie.

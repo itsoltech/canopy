@@ -328,6 +328,8 @@ message Welcome {
   bool retry_memory_pressure = 11;
   // Only for agent_preview_stream_v1. Changes on every Connect. Empty means legacy inline previews.
   string preview_stream_id = 12;
+  // Only an authenticated owner can approve a single ssh_shell operation.
+  bool ssh_owner_approval_v1 = 13;
 }
 
 message ThreadLifecycle {

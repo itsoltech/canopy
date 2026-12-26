@@ -1,3 +1,5 @@
+import { SSH_SHELL } from "../providers/ssh-shell-tool.ts";
+import { THREAD_SHELL } from "../providers/thread-shell-tool.ts";
 import { ASK_ADVISOR } from "../providers/advisor-tool.ts";
 import { isAbsolute } from "node:path";
 import { create } from "@bufbuild/protobuf";
@@ -87,6 +89,7 @@ export class HostEvents {
     const { markdownImages: images, secrets } = this.ctx.state;
     const { body, threadId, turnId } = event;
     this.ctx.advisors.observe(event);
+    this.ctx.shells.observe(event);
 
     // Image uploads may delay publication of turn_finished, but the harness turn has already ended.
     if (body.case === "turnStarted") secrets.beginProjectTurn(threadId, turnId);
@@ -207,9 +210,10 @@ export class HostEvents {
     call: AgentToolCall,
     signal?: AbortSignal,
     admitted?: (finish: () => void, live?: () => boolean) => void,
+    shellCurrent?: () => boolean,
   ): Promise<AgentToolResult> {
     const link = this.ctx.state.link;
-    const result = await this.#requestTool(call, signal);
+    const result = await this.#requestTool(call, signal, shellCurrent);
     const automation = liveAutomationTool(call);
 
     if (!result.isError && automation) {
@@ -238,6 +242,7 @@ export class HostEvents {
       if (Option.isSome(target) && isAbsolute(target.value.cwd)) {
         // Owner views follow the committed binding immediately. The active harness keeps its own cwd.
         this.ctx.state.nextWorkspaces.set(call.threadId, target.value.cwd);
+        await this.ctx.shells.closeThread(call.threadId);
         void this.ctx.state.heads.track(call.threadId, target.value.cwd);
         await this.ctx.ops.rebindFileWatch(call.threadId, target.value.cwd);
       }
@@ -265,7 +270,7 @@ export class HostEvents {
     }
   }
 
-  #requestTool(call: AgentToolCall, signal?: AbortSignal): Promise<AgentToolResult> {
+  #requestTool(call: AgentToolCall, signal?: AbortSignal, shellCurrent?: () => boolean): Promise<AgentToolResult> {
     if (this.ctx.state.closedThreads.has(call.threadId) || this.ctx.state.unloadingThreads.has(call.threadId))
       return Promise.resolve(
         create(AgentToolResultSchema, { callId: call.callId, isError: true, content: "Thread closed" }),
@@ -308,6 +313,9 @@ export class HostEvents {
           content: "Canopy tools cannot receive a project secret or its private file path. Use it in a local command.",
         }),
       );
+
+    if ((call.toolName === THREAD_SHELL || call.toolName === SSH_SHELL) && !call.connectorAccountId && !call.botId)
+      return this.ctx.shells.call(call, signal, shellCurrent);
 
     if ((mediaPublication || automation) && !link)
       return Promise.resolve(
@@ -398,6 +406,7 @@ export class HostEvents {
     this.ctx.state.link = undefined;
     this.ctx.state.delivery = undefined;
     this.ctx.state.secrets.fenceProjectTurns();
+    void this.ctx.shells.close();
 
     for (const { call } of this.ctx.state.toolCalls.values())
       if (isMediaPublication(call) || liveAutomationTool(call)) this.toolResult(disconnectedToolResult(call));

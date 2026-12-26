@@ -12,6 +12,8 @@ export interface WindowsJob {
   assign(pid: number): void;
   /** End every process in the job, including ones whose parent has already exited. */
   terminate(): void;
+  /** Number of active processes in the job, including the shell itself. */
+  activeProcesses(): number | undefined;
   /** The most committed bytes the job's processes have held together, or undefined when unreadable. */
   peakMemoryBytes(): number | undefined;
   /** Release the job. Windows ends whatever still runs in it, as it does when this process dies. */
@@ -97,6 +99,15 @@ export function createWindowsJob(memoryBytes: number): WindowsJob {
     },
     terminate() {
       if (open) symbols.TerminateJobObject(job, 1);
+    },
+    activeProcesses() {
+      // JobObjectBasicAccountingInformation (1), ActiveProcesses follows TotalProcesses at byte 36.
+      const accounting = Buffer.alloc(48);
+
+      if (!open || !symbols.QueryInformationJobObject(job, 1, ptr(accounting), accounting.length, null))
+        return undefined;
+
+      return accounting.readUInt32LE(40);
     },
     peakMemoryBytes() {
       const usage = Buffer.alloc(limitSize);

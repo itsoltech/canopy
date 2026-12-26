@@ -4,83 +4,49 @@ import type { ConnectorTool } from "@canopy/contracts";
 import { connectorSessionCatalog } from "@canopy/domain/connector-session";
 import { PLUGIN_PROPOSAL_TOOL } from "@canopy/domain/plugin-proposal";
 import { threadMemoryTools } from "../memory-tools.ts";
+import { SSH_SHELL } from "../ssh-shell-tool.ts";
+import { THREAD_SHELL } from "../thread-shell-tool.ts";
+import type { ClaudeToolFlags } from "./bus.ts";
 import { BUS_SERVER } from "./mapping.ts";
 
 type ConnectorQuery = Pick<Query, "setMcpServers" | "mcpServerStatus">;
+
+function toolNames(tools: readonly ConnectorTool[], flags: ClaudeToolFlags) {
+  return [
+    ...threadMemoryTools(flags.enableMemory).map((t) => t.name),
+    ...(flags.enableThreadShell ? [THREAD_SHELL] : []),
+    ...(flags.enableSshShell ? [SSH_SHELL] : []),
+    ...(flags.enableAdvisor ? [ASK_ADVISOR] : []),
+    ...(flags.enablePluginProposal ? [PLUGIN_PROPOSAL_TOOL] : []),
+    ...tools.map((t) => t.name),
+    ...(flags.enableWorktreeSwitch ? ["switch_worktree"] : []),
+    ...(flags.hasDelegatingBot ? ["message_delegating_bot"] : []),
+  ];
+}
+
+const catalogKey = (tools: readonly ConnectorTool[], revision: string, flags: ClaudeToolFlags) =>
+  JSON.stringify([connectorSessionCatalog(tools), revision, flags]);
 
 /** SDK replacement preserves the query; native CLI attachment completes asynchronously. */
 export function claudeConnectorRefresh(
   query: ConnectorQuery,
   initial: readonly ConnectorTool[],
-  servers: (tools: readonly ConnectorTool[]) => Record<string, McpServerConfig>,
-  initialRevision = "",
-  initialDelegatingBot = false,
-  initialMemory = false,
-  initialSwitch = false,
-  initialAdvisor = false,
-  initialPluginProposal = false,
+  servers: (tools: readonly ConnectorTool[], flags: ClaudeToolFlags) => Record<string, McpServerConfig>,
+  initialRevision: string,
+  initialFlags: ClaudeToolFlags,
 ) {
-  let catalog: string | undefined = JSON.stringify([
-    connectorSessionCatalog(initial),
-    initialRevision,
-    initialDelegatingBot,
-    initialMemory,
-    initialSwitch,
-    initialAdvisor,
-    initialPluginProposal,
-  ]);
+  let catalog: string | undefined = catalogKey(initial, initialRevision, initialFlags);
+  let previous = toolNames(initial, initialFlags);
 
-  const toolNames = (
-    tools: readonly ConnectorTool[],
-    delegatingBot: boolean,
-    memory: boolean,
-    worktreeSwitch: boolean,
-    advisor: boolean,
-    pluginProposal: boolean,
-  ) => [
-    ...threadMemoryTools(memory).map((t) => t.name),
-    ...(advisor ? [ASK_ADVISOR] : []),
-    ...(pluginProposal ? [PLUGIN_PROPOSAL_TOOL] : []),
-    ...tools.map((t) => t.name),
-    ...(worktreeSwitch ? ["switch_worktree"] : []),
-    ...(delegatingBot ? ["message_delegating_bot"] : []),
-  ];
-
-  let previous = toolNames(
-    initial,
-    initialDelegatingBot,
-    initialMemory,
-    initialSwitch,
-    initialAdvisor,
-    initialPluginProposal,
-  );
-
-  return async (
-    tools: readonly ConnectorTool[],
-    revision = initialRevision,
-    delegatingBot = initialDelegatingBot,
-    memory = initialMemory,
-    worktreeSwitch = initialSwitch,
-    advisor = initialAdvisor,
-    pluginProposal = initialPluginProposal,
-  ) => {
-    const next = JSON.stringify([
-      connectorSessionCatalog(tools),
-      revision,
-      delegatingBot,
-      memory,
-      worktreeSwitch,
-      advisor,
-      pluginProposal,
-    ]);
-
-    const names = toolNames(tools, delegatingBot, memory, worktreeSwitch, advisor, pluginProposal);
+  return async (tools: readonly ConnectorTool[], revision: string, flags: ClaudeToolFlags) => {
+    const next = catalogKey(tools, revision, flags);
+    const names = toolNames(tools, flags);
     const changed = catalog !== next;
     catalog = undefined;
 
     for (const retry of [false, true]) {
       try {
-        if ((changed || retry) && !(await replaceCanopyServer(query, servers(tools)))) continue;
+        if ((changed || retry) && !(await replaceCanopyServer(query, servers(tools, flags)))) continue;
 
         const readiness = await waitForConnectorTools(query, names, previous);
 

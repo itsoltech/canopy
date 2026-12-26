@@ -3,6 +3,7 @@ import { probeBrowserTools } from "./browser-isolation.ts";
 import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { hasCodexSessionHistory } from "./session-state.ts";
 import { codexAdvisorScope, localReadScope } from "./advisor-permissions.ts";
+import { shellScope } from "./shell-access.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { ForkSpec, ThreadSpec, RewindThread } from "@canopy/contracts";
 import { Effect, Semaphore } from "effect";
@@ -119,6 +120,7 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       else delete entry.voicePolicy;
       entry.voicePolicyOverridden = false;
       entry.builtinReadScope = localReadScope(spec.cwd, resumed);
+      entry.shellScope = shellScope(ctx, spec, resumed);
       delete entry.advisorReadTurn;
 
       if (protectedSession) ctx.projectSecrets?.bind(spec.threadId, entry.codexId, ctx.journal);

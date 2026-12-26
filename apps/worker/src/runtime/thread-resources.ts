@@ -131,6 +131,7 @@ export class ThreadResources {
 
     const local = Promise.allSettled([
       ...shells.map((run) => run.pending),
+      this.ctx.shells.releaseThread(threadId),
       this.ctx.ops.closeThreadResources(threadId),
       this.ctx.ops.stopThreadPreviews?.(threadId),
     ]);

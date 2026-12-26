@@ -1,0 +1,35 @@
+// The worker runs this in Bun runtime mode. EOF before a complete gate launches nothing.
+import { spawn } from "node:child_process";
+
+const fail = () => process.exit(1);
+let header = Buffer.alloc(0);
+
+function readGate(chunk) {
+  const at = chunk.indexOf(10);
+  if (at < 0) {
+    header = Buffer.concat([header, chunk]);
+    return;
+  }
+
+  process.stdin.pause();
+  process.stdin.off("data", readGate);
+  process.stdin.off("end", fail);
+  try {
+    const { command, cwd, env } = JSON.parse(Buffer.concat([header, chunk.subarray(0, at)]).toString());
+    const child = spawn(command[0], command.slice(1), {
+      cwd, env, windowsHide: true, stdio: ["pipe", "inherit", "inherit"],
+    });
+    child.once("error", fail);
+    child.once("exit", (code) => process.exit(code ?? 1));
+    child.stdin.on("error", fail);
+    // The first remote command may have arrived in the same read as the gate.
+    if (chunk.length > at + 1) child.stdin.write(chunk.subarray(at + 1));
+    process.stdin.pipe(child.stdin);
+  } catch {
+    fail();
+  }
+}
+
+process.stdin.on("error", fail);
+process.stdin.once("end", fail);
+process.stdin.on("data", readGate);

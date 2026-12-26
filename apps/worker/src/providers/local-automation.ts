@@ -31,6 +31,7 @@ export interface AutomationMcpOptions {
     call: AgentToolCall,
     signal?: AbortSignal,
     admitted?: (finish: () => void, live?: () => boolean) => void,
+    shellCurrent?: () => boolean,
   ): Promise<AgentToolResult>;
 }
 

@@ -1,5 +1,12 @@
 # Sekrety projektów i wątków
 
+Status (2026-12-26, kod źródłowy). Przed utworzeniem prywatnego pliku
+worker blokuje [stałe powłoki wątku](execution.md#stała-powłoka-wątku)
+i czeka do dwóch sekund na ich zamknięcie. Gdy nie może go potwierdzić,
+nie zapisuje pliku. Blokada obejmuje również ponawianie nieudanego
+usunięcia pliku po wygaśnięciu lub cofnięciu dostępu. Login przechowywany
+tylko w pamięci nie tworzy pliku. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Po zwrocie sterowania worker może
 [odtworzyć filtry po restarcie](#wpisanie-przez-właściciela-w-preview)
 na tej samej stronie. Dostępność zależy od [wydania](release.md).

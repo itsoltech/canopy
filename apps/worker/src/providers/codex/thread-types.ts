@@ -20,6 +20,7 @@ import { CodexEventMapper } from "./mapping.ts";
 import { RolloutTail } from "./rollout.ts";
 import type { codexConnectorMcp } from "./connector-mcp.ts";
 import type { AutomationMcpOptions } from "../local-automation.ts";
+import type { ThreadShellSpec } from "../thread-shell-tool.ts";
 import type { SandboxEvidence } from "./sandbox-profile.ts";
 import type { codexProjectSecretProtection } from "./project-secret-protection.ts";
 import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
@@ -99,6 +100,7 @@ export interface Entry {
   audioInput?: boolean;
   originalImage?: boolean;
   builtinReadScope: boolean;
+  shellScope: ReturnType<typeof import("./shell-access.ts").shellScope>;
   advisorPolicy: (() => boolean) | undefined;
   advisorReadTurn?: import("./advisor-permissions.ts").AdvisorReadTurn;
   /** A prepared session accepts provider events only after the gateway commits this binding. */
@@ -148,7 +150,7 @@ export interface CodexThreadContext {
   journal: Journal["Service"];
   byPlatform: Map<string, Entry>;
   byCodex: Map<string, Entry>;
-  mcpSpecs: Map<string, ThreadSpec>;
+  mcpSpecs: Map<string, ThreadShellSpec>;
   connectorMcp?: ReturnType<typeof codexConnectorMcp>;
   projectSecrets?: NonNullable<ReturnType<typeof codexProjectSecretProtection>>;
   failure: string | undefined;

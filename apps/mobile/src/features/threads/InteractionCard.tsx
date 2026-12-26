@@ -4,6 +4,7 @@ import {
   desktopInputOptions,
   desktopInputScopeLabel,
   desktopPermission,
+  permissionActions,
 } from "@canopy/client-state/permission-request";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { parseObject, str } from "@canopy/domain/json";
@@ -27,12 +28,13 @@ export function InteractionCard({
   const answer = useInteractionAnswer(interaction, singleRequest);
   const permission = interaction.kind === InteractionKind.PERMISSION;
   const desktop = desktopPermission(interaction);
+  const approval = permissionActions(interaction.toolName, desktop);
 
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header" style={[styles.label, { color: c.text }]}>
         {permission
-          ? (desktop?.title ?? `Allow ${humanizeToolName(interaction.toolName)}?`)
+          ? (approval.title ?? `Allow ${humanizeToolName(interaction.toolName)}?`)
           : "The agent needs some details"}
       </Text>
       <RequestCountdown expiresAt={interaction.expiresAt} pending={!answer.ended && interaction.status === "pending"} />
@@ -45,7 +47,7 @@ export function InteractionCard({
             <PermissionDetails interaction={interaction} related={related} />
           )}
           <Button
-            title={desktop?.allowLabel ?? "Allow"}
+            title={approval.allowLabel}
             variant="primary"
             disabled={answer.disabled || desktop?.complete === false}
             busy={answer.busy}
@@ -70,7 +72,7 @@ export function InteractionCard({
               ))}
             </>
           )}
-          {!singleRequest && !desktop && (
+          {!singleRequest && approval.showSessionOption && (
             <Button
               title="Allow for this session"
               disabled={answer.disabled}

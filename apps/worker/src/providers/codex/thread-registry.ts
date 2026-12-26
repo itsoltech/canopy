@@ -1,5 +1,6 @@
 import { confirmsVoicePermissions, voicePolicy } from "./permissions.ts";
 import { localReadScope } from "./advisor-permissions.ts";
+import { shellScope } from "./shell-access.ts";
 import type { v2 } from "@canopy/codex-protocol";
 import type { Mention, ThreadSpec } from "@canopy/contracts";
 import { Semaphore } from "effect";
@@ -64,6 +65,7 @@ export function registerThread(
       voicePolicy: voicePolicy(spec),
     }),
     builtinReadScope: localReadScope(spec.cwd, response),
+    shellScope: shellScope(ctx, spec, response),
     // A native goal can start a turn after loading the session, before any platform turn/start.
     ...ctx.mediaForModel?.(response.model || spec.model),
     serviceTier: spec.serviceTier || "default",

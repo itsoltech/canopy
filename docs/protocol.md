@@ -1,5 +1,11 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-26, kod źródłowy). Worker obsługuje [stałą powłokę wątku](execution.md#stała-powłoka-wątku)
+i [sesję SSH](execution.md#stała-sesja-ssh) przez lokalny MCP i istniejące pytania o zgodę.
+Gateway potwierdza obsługę zgód SSH właściciela polem `Welcome.ssh_owner_approval_v1` (13).
+Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Worker z `agent_browser_resume_v1` obsługuje
 [automatyczne wznowienie po zwrocie przeglądarki](#interaktywny-podgląd-wątku).
 `agent_browser_reset_v1` pozwala właścicielowi zamknąć zablokowaną sesję. Dostępność zależy od [wydania](release.md).
@@ -1662,6 +1668,36 @@ pusta lista zwraca zero katalogów.
 **Model i wysiłek tury.** `StartTurn.model` / `effort` to wartości rozstrzygnięte przez gateway (nadpisanie z wiadomości, inaczej domyślne wątku). Codex dostaje je w `turn/start`, zawsze jawnie: bez wyboru domyślny model katalogu i jego `default_effort` (wyżej), bo nadpisanie w Codexie obowiązuje także kolejne tury. Claude dostaje `model` i `effort` w `query()` (`low | medium | high | xhigh | max`; inna wartość = błąd startu tury); bez wyboru skonfigurowany domyślny wysiłek dla tego modelu, jeśli jest.
 
 **Tryb uprawnień tury.** `StartTurn.permission_mode` to tryb rozstrzygnięty przez gateway, zawsze ustawiony: nadpisanie z wiadomości (`SendMessage.permission_mode`), inaczej domyślny wątku (`ThreadSpec.permission_mode`, zmieniany przez `UpdateThread`). Tura zapisuje go w `turns.permission_mode` (w kolejce: nadpisanie albo pusty). `UNSPECIFIED` (starszy gateway) = tryb wątku. Steer dołącza do tury w toku z jej trybem; nadpisanie steera obowiązuje, gdy wiadomość wraca do kolejki. `UpdateThread` i wybór kolejnej wiadomości nadal dotyczą następnych tur; osobne `UpdateTurnPermissions` zmienia bieżącą turę Claude.
+
+**Stała powłoka wątku.** Worker wystawia `thread_shell` w prywatnym katalogu
+MCP wątku według [trybu tury i dostępności sandboxa](execution.md#stała-powłoka-wątku).
+Wywołanie nie przyjmuje identyfikatora wątku, trybu uprawnień ani ścieżki
+programu powłoki od modelu. Żądanie zgody to `InteractionRequest` typu
+`PERMISSION` z `tool_name = thread_shell`, identyfikatorami wątku, tury i itemu
+oraz `command`, opcjonalnym `cwd` i `reason` w `request_json`.
+Gateway stosuje zwykłe zasady kierowania pytań do właściciela lub rodzica.
+Odpowiedź dotyczy tylko tej komendy, nawet gdy starszy klient ustawi
+`allow_for_session`. Zmiana trybu w trakcie tury unieważnia oczekującą zgodę
+i zamyka proces. Historia dostaje `commandExecution` z treścią polecenia.
+W obu narzędziach `expires_at` ogranicza czas na zgodę do 120 sekund lub
+wcześniejszego terminu wywołania. Worker ponownie sprawdza dostęp tuż
+przed wykonaniem. Odrzuca też powtórny `call_id` w obrębie tury.
+
+**Sesja SSH.** Worker osobno wystawia [`ssh_shell`](execution.md#stała-sesja-ssh).
+W trybach wymagających zgody wysyła `PERMISSION` z `tool_name = ssh_shell`
+przed otwarciem połączenia i przed każdym zdalnym poleceniem.
+Przy otwarciu `command` wskazuje cel SSH i port. Przy wykonaniu `command`
+zawiera polecenie, `reason` wskazuje konto, cel i zgłoszoną nazwę maszyny,
+a `cwd` ostatni potwierdzony katalog na serwerze.
+W `ASK` i `ACCEPT_EDITS` worker wymaga `Welcome.ssh_owner_approval_v1`.
+Gateway wymaga uwierzytelnionego właściciela i ponownie sprawdza ważność
+tury. Odrzuca odpowiedzi rodzica i botów, wywołania przez łącze komputerów
+oraz `allow_for_session`. Nie zatwierdza takich próśb automatycznie po zmianie
+trybu i nie odtwarza zgody po ponownym połączeniu. W `FULL_ACCESS` worker
+nie wysyła pytania. `status` i `close` nie wykonują poleceń zdalnych.
+Identyfikator sesji w wyniku narzędzia służy wykryciu pomyłki. Worker sprawdza
+uprawnienia aktywnej tury niezależnie od identyfikatora. Proces OpenSSH i klucze
+pozostają na workerze. Historia dostaje `commandExecution` z oznaczeniem SSH.
 
 **Profile Sandbox.** Status (2026-11-22): zapis powiązania i sprawdzanie
 gotowości w gatewayu zaimplementowane. Dostępność w kanałach wynika z

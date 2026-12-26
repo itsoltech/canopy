@@ -1,5 +1,9 @@
 # Boty
 
+Status (2026-12-26, kod źródłowy). Zgody na [operacje SSH](execution.md#stała-sesja-ssh)
+z wątków zleconych przez bota rozstrzyga wyłącznie właściciel w wątku
+lub w kolejce **Decisions**. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-22, kod źródłowy). W webie i Desktopie czat bota używa tych
 samych tabel Markdown i [ikon witryn](ui-api.md#ikony-witryn-w-wiadomościach)
 co wątki. Dostępność w kanałach zależy od [wydania](release.md).
@@ -2778,7 +2782,10 @@ obserwowanie go lub dodanie wiadomości do trwającej tury nie daje tego uprawni
 Wyłącznie właściciel może rozstrzygnąć oczekującą prośbę o dostęp w tle na Macu
 lub sterowanie aplikacją z uprawnieniami administratora na Windows.
 Gateway pomija te prośby przy budzeniu bota i odrzuca jego `answer_interaction`.
-Zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
+Ta sama zasada obowiązuje dla próśb o zgodę na `ssh_shell`, także przez połączone komputery.
+Gateway pomija je również w kartach czatu bota i przy dopasowaniu wyzwalaczy
+`thread.needs_input`. Stałe reguły bota nie obejmują tych operacji.
+Dla pozostałych próśb zgoda na całą sesję, zamknięcie prośby bez odpowiedzi, odpowiedzi na pytania i decyzje w turach innych autorów
 wymagają zatwierdzenia przez właściciela.
 Dodanie lub zmiana workspace’u zawsze pyta, także przy zmianie samej etykiety;
 reguła projektu nie może posłużyć do przekierowania pracy do innego katalogu.

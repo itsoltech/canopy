@@ -1,5 +1,12 @@
 # Konfiguracja workerów
 
+Status (2026-12-26, kod źródłowy). [Stała powłoka wątku](execution.md#stała-powłoka-wątku)
+w trybach z sandboxem wymaga lokalnego Codex CLI na Linuksie lub macOS.
+[Stała sesja SSH](execution.md#stała-sesja-ssh) wymaga systemowego OpenSSH,
+znanego klucza hosta i logowania kluczem publicznym. Worker pomija pliki
+konfiguracji SSH i wyłącza przekazywanie agenta, portów i X11.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). [Fizyczne sterowanie w Agent Desktop](automation-tools.md#grant-workera-i-uprawnienia-tury)
 wymaga osobnej zgody na każdym workerze.
 Dostępność w kanałach zależy od [wydania](release.md).

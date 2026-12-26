@@ -4,7 +4,10 @@ import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, type AgentToolCall, type ThreadSpec } from "@canopy/contracts";
 import { browserOnlyTools, browserBusCall, isAgentBusTool } from "@canopy/domain";
 import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
+import { callCodexShell, shellTurnId } from "./shell-access.ts";
 import { threadMemoryTools } from "../memory-tools.ts";
+import { SSH_SHELL } from "../ssh-shell-tool.ts";
+import { THREAD_SHELL, type ThreadShellSpec } from "../thread-shell-tool.ts";
 import { Effect } from "effect";
 import { mediaSpecs } from "../../media/index.ts";
 import { platformMcp, type PlatformMcp } from "../mcp-bus.ts";
@@ -41,11 +44,13 @@ const sessionTools = (spec?: ThreadSpec) =>
         ]
       : [];
 
-const catalogKey = (spec: ThreadSpec) =>
+const catalogKey = (spec: ThreadShellSpec) =>
   JSON.stringify([
     connectorSessionCatalog(spec.connectorTools),
     sessionTools(spec),
     spec.enableMemory,
+    Boolean(spec.enableThreadShell),
+    Boolean(spec.enableSshShell),
     advisorEnabled(spec),
     automationMcpKey(spec),
   ]);
@@ -66,6 +71,9 @@ async function callSessionTool(ctx: CodexThreadContext, call: AgentToolCall, sig
       content: "Only a browser handoff or a text report is available.",
     });
 
+  if (!call.connectorAccountId && (call.toolName === THREAD_SHELL || call.toolName === SSH_SHELL))
+    return callCodexShell(ctx, call, signal);
+
   if (!call.connectorAccountId && isAgentBusTool(call.toolName)) {
     const entry = ctx.byPlatform.get(call.threadId);
     const native = entry?.platformToCodex.get(call.turnId);
@@ -78,7 +86,33 @@ async function callSessionTool(ctx: CodexThreadContext, call: AgentToolCall, sig
   return ctx.options.callTool(call, signal);
 }
 
-/** A private transport per thread; external credentials and authorization remain in the gateway. */
+/** Codex uses one timeout for all tools on an MCP server. */
+function platformTimeout(spec: ThreadShellSpec) {
+  if (advisorEnabled(spec)) return { tool_timeout_sec: ADVISOR_TOOL_TIMEOUT_MS / 1000 };
+
+  if (
+    spec.enableThreadShell ||
+    spec.enableSshShell ||
+    spec.enableWorktreeSwitch ||
+    (spec.enableAgentBus && spec.depth === 0)
+  )
+    return { tool_timeout_sec: 360 };
+
+  return {};
+}
+
+function platformConfig(server: PlatformMcp["server"], spec: ThreadShellSpec) {
+  return {
+    url: server.url,
+    http_headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
+    // Canopy authorizes each operation in the worker or gateway.
+    default_tools_approval_mode: "approve",
+    required: true,
+    ...platformTimeout(spec),
+  };
+}
+
+/** A private transport per thread. External connector credentials remain in the gateway. */
 export function codexConnectorMcp(ctx: CodexThreadContext) {
   const bridges = new Map<string, PlatformMcp>();
   const automation = new Map<string, { key: string; bridge: ReturnType<typeof automationMcp> }>();
@@ -99,7 +133,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
     void pending.catch(() => {});
   };
 
-  const config = (spec: ThreadSpec) => {
+  const config = (spec: ThreadShellSpec) => {
     ctx.mcpSpecs.set(spec.threadId, spec);
     let bridge = bridges.get(spec.threadId);
 
@@ -123,13 +157,23 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
         get enableMemory() {
           return ctx.mcpSpecs.get(spec.threadId)?.enableMemory ?? false;
         },
+        get enableThreadShell() {
+          return Boolean(ctx.mcpSpecs.get(spec.threadId)?.enableThreadShell);
+        },
+        get enableSshShell() {
+          return Boolean(ctx.mcpSpecs.get(spec.threadId)?.enableSshShell);
+        },
         get agentBus() {
           return sessionTools(ctx.mcpSpecs.get(spec.threadId));
         },
         get connectorTools() {
           return ctx.mcpSpecs.get(spec.threadId)?.connectorTools ?? [];
         },
-        turnId: () => latestActiveTurn(ctx.byPlatform.get(spec.threadId)),
+        turnId: (name) => {
+          const entry = ctx.byPlatform.get(spec.threadId);
+
+          return name === THREAD_SHELL || name === SSH_SHELL ? shellTurnId(entry) : latestActiveTurn(entry);
+        },
         callTool: (call, signal) => callSessionTool(ctx, call, signal),
         record: (init) =>
           Effect.runPromise(
@@ -143,7 +187,6 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
       bridges.set(spec.threadId, bridge);
     }
 
-    const server = bridge.server;
     const key = automationMcpKey(spec);
     let local = automation.get(spec.threadId);
 
@@ -158,17 +201,7 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
 
     return {
       mcp_servers: {
-        canopy_connectors: {
-          url: server.url,
-          http_headers: Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
-          // The gateway authorizes connector and delegation calls.
-          default_tools_approval_mode: "approve",
-          required: true,
-          // Codex sets the timeout for the whole MCP server.
-          ...(advisorEnabled(spec)
-            ? { tool_timeout_sec: ADVISOR_TOOL_TIMEOUT_MS / 1000 }
-            : (spec.enableWorktreeSwitch || (spec.enableAgentBus && spec.depth === 0)) && { tool_timeout_sec: 360 }),
-        },
+        canopy_connectors: platformConfig(bridge.server, spec),
         ...Object.fromEntries(
           (local.bridge?.servers ?? []).map((server) => [
             server.name,
@@ -216,9 +249,9 @@ export function codexConnectorMcp(ctx: CodexThreadContext) {
 export const refreshCodexConnectors = (
   ctx: CodexThreadContext,
   reconfigure: ReturnType<typeof threadSessions>["reconfigure"],
-  spec: ThreadSpec,
+  spec: ThreadShellSpec,
   entry: Entry,
-  previous: ThreadSpec | undefined,
+  previous: ThreadShellSpec | undefined,
 ) =>
   Effect.gen(function* () {
     if (previous && catalogKey(previous) !== catalogKey(spec)) entry = yield* reconfigure(spec, entry);
@@ -257,6 +290,8 @@ export const refreshCodexConnectors = (
       ...spec.connectorTools.map((t) => t.name),
       ...sessionTools(spec),
       ...(advisorEnabled(spec) ? [ASK_ADVISOR] : []),
+      ...(spec.enableThreadShell ? [THREAD_SHELL] : []),
+      ...(spec.enableSshShell ? [SSH_SHELL] : []),
       ...threadMemoryTools(spec.enableMemory).map((t) => t.name),
     ].sort();
 

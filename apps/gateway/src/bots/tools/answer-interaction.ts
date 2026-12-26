@@ -1,3 +1,4 @@
+import { isSshPermission } from "../../store/ssh-permission.ts";
 import { ownerDesktopPermission } from "../../store/desktop-consent.ts";
 import { checkThreadChoice } from "../thread-answer.ts";
 import { isUuid } from "../../store/uuid.ts";
@@ -28,7 +29,7 @@ function browserControl(i: ui.Interaction) {
 }
 
 export function interactionViews(interactions: readonly ui.Interaction[]) {
-  return interactions.flatMap((i) => (browserControl(i) ? [] : [interactionView(i)]));
+  return interactions.flatMap((i) => (browserControl(i) || isSshPermission(i) ? [] : [interactionView(i)]));
 }
 
 /** Pending interactions with their request parsed, and for questions the exact answer shape. */
@@ -134,6 +135,9 @@ async function pendingInteraction(c: ToolContext) {
   if (browserControl(interaction))
     throw new Invalid("Only the owner can return browser control or dismiss this request.");
 
+  if (isSshPermission(interaction))
+    throw new Invalid("Only the owner can decide this SSH request. Wait for their decision in Canopy.");
+
   if (ownerDesktopPermission(interaction.toolName))
     throw new Invalid("Only the owner can decide this Desktop request. Wait for their decision in Canopy.");
 
@@ -143,7 +147,7 @@ async function pendingInteraction(c: ToolContext) {
 export const answerInteraction: PlatformTool = {
   ...define(
     "answer_interaction",
-    'Threads: answer a pending question or permission request from read_thread (its request_id). Questions: answers has one entry per question id — {id, kind:"choice", labels:[exact option labels]}, {id, kind:"text", text} or {id, kind:"skipped"}; or cancelled=true to dismiss. Permissions: set allow=true to allow once or allow=false to deny once, with an optional message. You can decide directly when you started the requesting turn, except for background or administrator access to Desktop. Let the owner use the existing card for those requests. Session-wide permission (allow_for_session=true), dismissal and other answers require owner approval.',
+    'Threads: answer a pending question or permission request from read_thread (its request_id). Questions: answers has one entry per question id — {id, kind:"choice", labels:[exact option labels]}, {id, kind:"text", text} or {id, kind:"skipped"}; or cancelled=true to dismiss. Permissions: set allow=true to allow once or allow=false to deny once, with an optional message. You can decide directly when you started the requesting turn, except for ssh_shell and background or administrator access to Desktop. Let the owner decide those requests in Canopy. Session-wide permission (allow_for_session=true), dismissal and other answers require owner approval.',
     object(
       {
         thread_id: str,

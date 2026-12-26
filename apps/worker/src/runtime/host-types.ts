@@ -155,6 +155,8 @@ export interface WorkerHostOptions {
   readonly cloneTimeouts?: { stallTimeoutMs?: number; overallTimeoutMs?: number };
   /** Tests can shorten the production two-minute shell deadline. */
   readonly shellTimeoutMs?: number;
+  /** Local enrollment credentials. Sandbox permissions must cover non-default paths, too. */
+  readonly configPath?: string;
   /** Integration fixtures may shorten the grace period for background jobs during an update. */
   readonly updateBackgroundGraceMs?: number;
   readonly runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;

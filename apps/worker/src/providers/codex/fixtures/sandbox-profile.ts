@@ -1,12 +1,38 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { Schema } from "effect";
 import type { JsonObject } from "@canopy/domain";
+import { HttpMcp } from "../../../../../../tests/integration/fixtures/instance-mcp.ts";
 import { decodeJsonObject, jsonObject, jsonString } from "../../json.ts";
 
 const root = process.env["FIXTURE_ROOT"] ?? "";
 const send = (value: JsonObject) => process.stdout.write(`${JSON.stringify(value)}\n`);
 let openedThread = false;
+let bridge: typeof HttpMcp.Type | undefined;
+
+// Keep reading RPCs while the worker checks the effective policy for the MCP call.
+async function requestShell(server: typeof HttpMcp.Type, id: JsonObject[string], turnId: string) {
+  const params = { name: "thread_shell", arguments: { command: "pwd" } };
+
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers: { ...server.http_headers, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params }),
+  });
+
+  const reply = Schema.decodeUnknownSync(
+    Schema.Struct({
+      result: Schema.Struct({
+        isError: Schema.Boolean,
+        content: Schema.Array(Schema.Struct({ text: Schema.String })),
+      }),
+    }),
+  )(await response.json());
+
+  appendFileSync(join(root, "trace.jsonl"), JSON.stringify({ shell: reply.result.content[0]?.text }) + "\n");
+  send({ id, result: { turnId } });
+}
 
 for await (const line of createInterface({ input: process.stdin })) {
   const request = decodeJsonObject(JSON.parse(line));
@@ -36,7 +62,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === "initialize") result = { userAgent: `fixture/${scenario["version"] ?? "0.171.0"} (Linux)` };
   else if (method === "config/read")
     result = {
-      config: {},
+      config: scenario["config"] ?? {},
       layers: [
         ...(openedThread && scenario["inactiveProjectAfterStart"]
           ? [{ name: { type: "project" }, version: "1", disabledReason: "Untrusted project" }]
@@ -61,6 +87,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (method === "configRequirements/read") result = { requirements: scenario["requirements"] ?? null };
   else if (method === "thread/start" || method === "thread/resume" || method === "thread/fork") {
     openedThread = true;
+
+    if (scenario["shell"])
+      bridge = Schema.decodeUnknownSync(Schema.Struct({ mcp_servers: Schema.Struct({ canopy_connectors: HttpMcp }) }))(
+        params["config"],
+      ).mcp_servers.canopy_connectors;
 
     if (method === "thread/resume" && scenario["emptyRollout"] === true) {
       send({ id, error: { code: -32600, message: "no rollout found for thread" } });
@@ -102,7 +133,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       nextCursor: null,
     };
   else if (method === "model/list") result = { data: [], nextCursor: null };
-  else if (method === "turn/start") result = { turn: { id: crypto.randomUUID() } };
+  else if (method === "turn/start") {
+    const turn = { id: crypto.randomUUID(), status: "inProgress", items: [], error: null };
+    result = { turn };
+
+    if (scenario["shell"]) {
+      const threadId = jsonString(params["threadId"]);
+
+      if (scenario["wake"]) send({ method: "turn/started", params: { threadId, turn: { ...turn, id: "native" } } });
+      send({ method: "turn/started", params: { threadId, turn } });
+    }
+  } else if (method === "turn/steer" && bridge) {
+    void requestShell(bridge, id, jsonString(params["expectedTurnId"]));
+    continue;
+  }
 
   send({ id, result });
 }

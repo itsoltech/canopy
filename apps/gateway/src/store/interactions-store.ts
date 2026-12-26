@@ -19,6 +19,14 @@ import { interactionKind, toInteraction } from "./ui-mappers.ts";
 import { desktopConsent, ownerDesktopPermission, type DesktopConsentContext } from "./desktop-consent.ts";
 import { validateDesktopAnswer } from "./desktop-answer.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
+import {
+  SSH_SHELL,
+  SshPermissionConflict,
+  isSshPermission,
+  sshPermissionExpired,
+  storedSshPermission,
+  validateSshAnswer,
+} from "./ssh-permission.ts";
 
 export type InteractionBotAnswerer = { id: string; callId?: string } | { linkedBotId: string };
 
@@ -26,7 +34,7 @@ export type InteractionAnswerer =
   | {
       userId: string;
       bot?: InteractionBotAnswerer;
-      ownerDecision?: boolean;
+      ownerDecision?: "authenticated" | "forwarded";
       ownerCardId?: string;
       turnPermission?: boolean;
       browserReturn?: boolean;
@@ -67,7 +75,7 @@ export interface InteractionStore {
   interactionEvent(requestId: string): Fx<{ seq: bigint; event: ThreadEvent } | undefined>;
 }
 
-/** Reconnects replay the stored decision, including an expiry acknowledgement. */
+/** Reconnects replay stored answers, except for SSH where only the cancellation acknowledgement is safe. */
 function interactionAnswer(
   sql: SqlClient.SqlClient,
   requestId: string,
@@ -90,7 +98,7 @@ function interactionAnswer(
 
       if (!row) return undefined;
 
-      if (row.stopped || row.status === "expired")
+      if (row.stopped || row.status === "expired" || storedSshPermission(row))
         return {
           threadId: row.thread_id,
           cancelledByGateway: true,
@@ -120,9 +128,11 @@ function interactionExpiry(
         Effect.gen(function* () {
           yield* sql`SELECT id FROM threads WHERE id = ${threadId} ${rowLock(sql)}`;
 
+          // A get_answers cancellation must not dismiss an SSH prompt. The worker cancels via recordInteraction.
           const rows =
             yield* sql<InteractionRow>`UPDATE interaction_requests SET status = 'expired', answered_at = ${databaseNow(sql)}
         WHERE id = ${requestId} AND thread_id = ${threadId} AND status = 'pending'
+          AND NOT (kind='permission' AND tool_name=${SSH_SHELL})
           AND (question_call_id IS NULL OR question_wait) RETURNING *`.pipe(interactionRows(sql));
 
           if (!rows[0]) return undefined;
@@ -158,7 +168,9 @@ function recordInteraction(
   connectorFingerprint?: string,
   desktop?: DesktopConsentContext,
 ) {
-  const ownerOnly = ownerDesktopPermission(request.toolName);
+  const ssh = isSshPermission(request);
+  const desktopOnly = ownerDesktopPermission(request.toolName);
+  const ownerOnly = ssh || desktopOnly;
 
   return sql.withTransaction(
     Effect.gen(function* () {
@@ -176,10 +188,18 @@ function recordInteraction(
         return yield* Effect.fail(new Invalid("Browser handoffs require the ask_user agent tool."));
 
       if (known) {
+        // A live SSH operation never resumes on a later link. Retire a repeated pending ID,
+        // but never return a previous decision to a different tool or a new operation.
+        if (
+          ssh !== storedSshPermission(known) ||
+          (ssh && (known.thread_id !== thread.id || known.status !== "pending"))
+        )
+          return yield* Effect.fail(new SshPermissionConflict());
+
         if (isBrowserHandoff(known)) return yield* Effect.fail(new Invalid("Browser handoff ID already used"));
 
         // Never reuse a durable desktop decision on another link.
-        if (ownerOnly) return yield* Effect.fail(new Invalid("Desktop permission ID already used"));
+        if (desktopOnly) return yield* Effect.fail(new Invalid("Desktop permission ID already used"));
 
         if (known.thread_id !== thread.id)
           return yield* Effect.fail(new Invalid("interaction belongs to another thread"));
@@ -199,7 +219,7 @@ function recordInteraction(
         } else if (known.connector_fingerprint !== (connectorFingerprint ?? null))
           return yield* Effect.fail(new Invalid("Connector approval does not match this action"));
 
-        if (request.cancelled && known.status === "pending") {
+        if ((request.cancelled || ssh) && known.status === "pending") {
           const expired = yield* sql<InteractionRow>`UPDATE interaction_requests
             SET status = 'expired', answered_at = ${databaseNow(sql)} WHERE id = ${request.requestId} RETURNING *`.pipe(
             interactionRows(sql),
@@ -234,6 +254,7 @@ function recordInteraction(
             ON CONFLICT (id) DO UPDATE SET request = interaction_requests.request
             WHERE interaction_requests.thread_id = EXCLUDED.thread_id
               AND NOT ${ownerOnly}
+              AND NOT (interaction_requests.kind='permission' AND interaction_requests.tool_name=${SSH_SHELL})
               AND interaction_requests.connector_fingerprint IS NOT DISTINCT FROM EXCLUDED.connector_fingerprint
             RETURNING *`.pipe(interactionRows(sql));
 
@@ -245,7 +266,7 @@ function recordInteraction(
 
       const rewinding = yield* sql`SELECT id FROM threads WHERE id=${row.thread_id} AND rewind_pending_id IS NOT NULL`;
 
-      if (request.cancelled || ended.length || rewinding.length) {
+      if (request.cancelled || ended.length || rewinding.length || (ssh && (yield* sshPermissionExpired(sql, row)))) {
         yield* sql`UPDATE interaction_requests SET status = 'expired', answered_at = ${databaseNow(sql)} WHERE id = ${row.id}`;
         row.status = "expired";
       }
@@ -299,12 +320,17 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
 
             const answer = yield* browserHandoffAnswer(current, by, incoming);
             yield* validateDesktopAnswer(sql, current, by, answer);
+            const ssh = storedSshPermission(current);
+
+            if (ssh) yield* validateSshAnswer(current, by, answer);
 
             const ended = yield* sql`SELECT id FROM turns WHERE id = ${current.turn_id}
             AND status IN ('completed', 'interrupted', 'failed', 'cancelled')`;
 
             if (
-              (ended.length || (current.expires_at && new Date(current.expires_at).getTime() <= Date.now())) &&
+              (ended.length ||
+                (current.expires_at && new Date(current.expires_at).getTime() <= Date.now()) ||
+                (ssh && (yield* sshPermissionExpired(sql, current)))) &&
               (!current.question_call_id || current.question_wait)
             ) {
               const rows =

@@ -1,43 +1,50 @@
-import { scopedMedia } from "../mcp-media.ts";
+import type { ClaudeShellGuard } from "./shell-access.ts";
+import { scopedMedia, type ThreadMediaOptions } from "../mcp-media.ts";
 import { advisorEnabled, advisorToolAllowed } from "../advisor-tool.ts";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 import { claudeConnectorRefresh } from "./connector-mcp.ts";
-import type { ConnectorTool, ThreadSpec } from "@canopy/contracts";
-import { automationMcp, automationMcpKey } from "../local-automation.ts";
-import { CLAUDE_VIEW_IMAGE_TOOL, claudeBusServer, claudeBusToolNames } from "./bus.ts";
+import type { ConnectorTool } from "@canopy/contracts";
+import type { ThreadShellSpec } from "../thread-shell-tool.ts";
+import { automationMcp, automationMcpKey, type AutomationMcpOptions } from "../local-automation.ts";
+import { CLAUDE_VIEW_IMAGE_TOOL, claudeBusServer, claudeBusToolNames, type ClaudeToolFlags } from "./bus.ts";
 import { BUS_SERVER } from "./mapping.ts";
 import { callKey } from "./session-io.ts";
-import type { ClaudeThreadsOptions } from "./thread-types.ts";
+
+function toolFlags(spec: ThreadShellSpec, allowShell: boolean): ClaudeToolFlags {
+  return {
+    enableMemory: spec.enableMemory,
+    enableThreadShell: allowShell && Boolean(spec.enableThreadShell),
+    enableSshShell: allowShell && Boolean(spec.enableSshShell),
+    enableAdvisor: advisorEnabled(spec) && advisorToolAllowed(spec),
+    enableWorktreeSwitch: spec.enableAgentBus && spec.enableWorktreeSwitch,
+    enablePluginProposal: spec.enableAgentBus && spec.enablePluginProposal,
+    hasDelegatingBot: spec.enableAgentBus && spec.hasDelegatingBot,
+  };
+}
 
 /** Keeps the thread's local automation bridge aligned with each gateway-authorized turn snapshot. */
 export function claudeSessionMcp(
-  options: ClaudeThreadsOptions,
-  spec: ThreadSpec,
+  options: AutomationMcpOptions & ThreadMediaOptions,
+  spec: ThreadShellSpec,
   turnId: () => string,
   calls: Map<string, string[]>,
+  shell?: ClaudeShellGuard,
 ) {
-  let enableMemory = spec.enableMemory;
-  let enableAdvisor = advisorEnabled(spec) && advisorToolAllowed(spec);
-  let enableWorktreeSwitch = spec.enableAgentBus && spec.enableWorktreeSwitch;
-  let enablePluginProposal = spec.enableAgentBus && spec.enablePluginProposal;
+  const allowed = () => shell?.allowed ?? true;
+  const initial = toolFlags(spec, allowed());
   let automationKey = automationMcpKey(spec);
-  let hasDelegatingBot = spec.enableAgentBus && spec.hasDelegatingBot;
   let automation = automationMcp(options, spec, turnId);
 
-  const servers = (tools: readonly ConnectorTool[]) => ({
+  const servers = (tools: readonly ConnectorTool[], flags = initial) => ({
     [BUS_SERVER]: claudeBusServer({
       threadId: spec.threadId,
       depth: spec.depth,
-      hasDelegatingBot,
-      enableWorktreeSwitch,
-      enablePluginProposal,
-      enableMemory,
-      enableAdvisor,
+      ...flags,
       agentBus: spec.enableAgentBus,
       connectorTools: tools,
       turnId,
       toolUseId: (tool, args) => calls.get(callKey(tool, args))?.shift(),
-      callTool: options.callTool,
+      callTool: (call, signal) => options.callTool(call, signal, undefined, shell?.admit(call)),
       ...scopedMedia(options, spec.threadId, spec.cwd),
     }),
     ...Object.fromEntries(
@@ -58,32 +65,22 @@ export function claudeSessionMcp(
     servers,
     allowedTools: [
       ...(spec.enableAgentBus
-        ? claudeBusToolNames(spec.depth, hasDelegatingBot, enableWorktreeSwitch, enablePluginProposal)
+        ? claudeBusToolNames(
+            spec.depth,
+            initial.hasDelegatingBot,
+            initial.enableWorktreeSwitch,
+            initial.enablePluginProposal,
+          )
         : []),
       ...(options.viewImage ? [CLAUDE_VIEW_IMAGE_TOOL] : []),
       `mcp__${BUS_SERVER}__*`,
       ...["agent_browser", "agent_desktop", "agent_remote_desktop", "agent_device"].map((name) => `mcp__${name}__*`),
     ],
     refreshFor(query: Query) {
-      const refresh = claudeConnectorRefresh(
-        query,
-        spec.connectorTools,
-        servers,
-        automationKey,
-        hasDelegatingBot,
-        enableMemory,
-        enableWorktreeSwitch,
-        enableAdvisor,
-        enablePluginProposal,
-      );
+      const refresh = claudeConnectorRefresh(query, spec.connectorTools, servers, automationKey, initial);
 
-      return async (current: ThreadSpec) => {
-        enableMemory = current.enableMemory;
-        enableAdvisor = advisorEnabled(current) && advisorToolAllowed(current);
-        enableWorktreeSwitch = current.enableAgentBus && current.enableWorktreeSwitch;
-        enablePluginProposal = current.enableAgentBus && current.enablePluginProposal;
+      return async (current: ThreadShellSpec) => {
         const next = automationMcpKey(current);
-        hasDelegatingBot = current.enableAgentBus && current.hasDelegatingBot;
 
         if (automationKey !== next) {
           await automation?.close();
@@ -91,15 +88,7 @@ export function claudeSessionMcp(
           automationKey = next;
         }
 
-        await refresh(
-          current.connectorTools,
-          automationKey,
-          hasDelegatingBot,
-          enableMemory,
-          enableWorktreeSwitch,
-          enableAdvisor,
-          enablePluginProposal,
-        );
+        await refresh(current.connectorTools, automationKey, toolFlags(current, allowed()));
       };
     },
     close: async () => {

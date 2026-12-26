@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "./ssh-permission.ts";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { botThreadConnection } from "./module-access.ts";
@@ -19,7 +20,8 @@ export const botCards = (owner: string) =>
   JOIN bots b ON b.id = a.bot_id WHERE b.owner_user_id = ${owner} AND a.status = 'pending' GROUP BY a.bot_id
   UNION ALL SELECT CAST(s.bot_id AS text), 't' || count(*) || '/' || max(q.created_at) FROM bot_started_threads s
   JOIN interaction_requests q ON q.thread_id = s.thread_id JOIN bots b ON b.id = s.bot_id
-  WHERE b.owner_user_id = ${owner} AND ${botThreadConnection(sql, owner)} AND q.kind = 'permission' AND q.status = 'pending' GROUP BY s.bot_id`,
+  WHERE b.owner_user_id = ${owner} AND ${botThreadConnection(sql, owner)}
+    AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL} AND q.status = 'pending' GROUP BY s.bot_id`,
   ).pipe(queryFamily("overview.feeds"), queryRpc);
 
 export const CONNECTOR_REVISION = `SELECT md5(coalesce((SELECT string_agg(concat_ws(':', a.id, a.revision, a.status, a.updated_at, a.error), ',' ORDER BY a.id)

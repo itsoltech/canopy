@@ -51,9 +51,10 @@ export class ThreadCommands {
   }
 
   async #createThread(kind: Extract<Command["kind"], { case: "createThread" }>): Promise<CommandOutput> {
-    const spec = kind.value.thread;
+    const thread = kind.value.thread;
 
-    if (!spec) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+    if (!thread) throw new CommandError("INVALID_COMMAND", "thread spec missing", true);
+    const spec = this.ctx.shells.catalog(thread);
     requireBrowserBinding(this.ctx, spec);
 
     if (spec.browserOnly && kind.value.fork) throw browserUnavailable();
@@ -145,6 +146,17 @@ export class ThreadCommands {
     if (previousCwd && previousCwd !== spec.cwd) await this.ctx.ops.rebindFileWatch(spec.threadId, spec.cwd);
   }
 
+  #canSubmit(threadId: string, turnId: string, current: () => boolean) {
+    return () =>
+      current() &&
+      !this.ctx.state.closedThreads.has(threadId) &&
+      !this.ctx.state.unloadingThreads.has(threadId) &&
+      !this.ctx.state.rewindingThreads.has(threadId) &&
+      !this.ctx.state.closing &&
+      !this.ctx.state.shuttingDown &&
+      !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(threadId, turnId)));
+  }
+
   async #startTurn(
     kind: Extract<Command["kind"], { case: "startTurn" }>,
     commandId: string,
@@ -220,14 +232,7 @@ export class ThreadCommands {
     // UNSPECIFIED (an older gateway): the thread's mode.
     const connectors = await connectorTurn(this.ctx, spec, turnId);
 
-    const canSubmit = () =>
-      current() &&
-      !this.ctx.state.closedThreads.has(spec.threadId) &&
-      !this.ctx.state.unloadingThreads.has(spec.threadId) &&
-      !this.ctx.state.rewindingThreads.has(spec.threadId) &&
-      !this.ctx.state.closing &&
-      !this.ctx.state.shuttingDown &&
-      !this.ctx.state.options.runtime.runSync(Journal.use((j) => j.wasInterrupted(spec.threadId, turnId)));
+    const canSubmit = this.#canSubmit(spec.threadId, turnId, current);
 
     const advisorNote = spec.browserOnly
       ? ""
@@ -258,6 +263,7 @@ export class ThreadCommands {
       return {};
 
     if (!canSubmit()) return {};
+    const turnSpec = this.ctx.shells.prepare(spec, turnId, mode, canSubmit, reportOnly);
     const acp = acpHarness(spec.provider);
     workerDiagnostics.turns.queue(
       spec.threadId,
@@ -268,13 +274,13 @@ export class ThreadCommands {
     try {
       if (acp)
         await this.ctx.ops.runAcp(instanceKey(acp, spec.providerProfileId), (threads) =>
-          threads.startTurn(spec, turnId, input, settings),
+          threads.startTurn(turnSpec, turnId, input, settings),
         );
       else if (spec.provider === Provider.CLAUDE)
         await this.ctx.ops.runClaude((threads, nativeTools) => {
           if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
 
-          return threads.startTurn(spec, turnId, input, settings);
+          return threads.startTurn(turnSpec, turnId, input, settings);
         }, spec.providerProfileId || "native");
       else
         await this.ctx.ops.runCodex(
@@ -282,12 +288,13 @@ export class ThreadCommands {
           (threads, nativeTools) => {
             if (reportOnly) requireAdvisorReadOnly(spec, nativeTools);
 
-            return threads.startTurn(spec, turnId, input, settings);
+            return threads.startTurn(turnSpec, turnId, input, settings);
           },
           threadGroup(this.ctx, spec),
         );
     } catch (error) {
       this.ctx.advisors.cancel(spec.threadId, turnId);
+      await this.ctx.shells.closeThread(spec.threadId, turnId);
 
       if (!(error instanceof CommandError && error.code === "ADVISOR_READ_ONLY_UNAVAILABLE")) await connectors.failed();
       throw error;
@@ -413,6 +420,8 @@ export class ThreadCommands {
   async interruptTurn(kind: Extract<Command["kind"], { case: "interruptTurn" }>): Promise<CommandOutput> {
     const { threadId, turnId } = kind.value;
     this.ctx.state.secrets.fenceProjectTurn(threadId, turnId);
+    // This synchronously revokes access and starts cleanup. Filesystem cleanup must not delay Stop.
+    void this.ctx.shells.closeThread(threadId, turnId);
 
     const shellRuns = [...this.ctx.state.shellRuns.values()].filter(
       (r) => r.threadId === threadId && r.turnId === turnId,

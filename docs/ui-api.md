@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie zgoda na polecenie
+w [stałej powłoce wątku](execution.md#stała-powłoka-wątku) lub przez SSH dotyczy tylko tego wywołania.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Web, Desktop i mobile wysyłają
 [proponowane odpowiedzi](#proponowane-odpowiedzi) z ustawieniami następnej tury widocznymi w kompozytorze.
 Dostępność zależy od [wydania](release.md).
@@ -4888,10 +4892,21 @@ Uprawnienia i stan wykonania sprawdza zawsze gateway; cache służy tylko do wy�
 Nagłówek, akcje i kompozytor odpowiedzi pozostają widoczne. Przycisk pod treścią wskazuje,
 że niżej są dalsze opcje lub szczegóły, i przewija ten obszar. Przy pojedynczym pytaniu
 nie ma Back ani Skip all. **Skip question** pomija odpowiedź, a **Dismiss request**
-anuluje prośbę blokującą. Zgoda utrzymuje Allow, Deny i Allow for this session
+anuluje prośbę blokującą. Zwykła karta zgody pokazuje Allow, Deny i Allow for this session
 pod szczegółami, a kompozytor na czas oczekiwania pokazuje przycisk Steer instead
 otwierający zwarte pole wiadomości. Szkice, payloady odpowiedzi i semantyka grantów
 sesyjnych pozostają bez zmian.
+Dla `thread_shell` i `ssh_shell` w wątku i kolejce decyzji można wybrać tylko
+**Allow once** lub **Deny**. Karta pokazuje polecenie oraz katalog roboczy,
+jeśli worker go podał. Ostrzega, że wcześniejsze polecenia mogą wpłynąć na wykonanie kolejnego.
+Przy `ssh_shell` nagłówek karty i wpis w historii wskazują SSH. Karta pokazuje
+konto i serwer oraz informuje, że polecenie wykracza poza lokalny sandbox.
+Przy otwarciu widoczny jest port i sposób uwierzytelnienia, a przy poleceniu
+także nazwa maszyny zgłoszona przez serwer. Każda zgoda dotyczy jednej
+czynności i wygasa najpóźniej po dwóch minutach. Właściciel odpowiada
+w aplikacji połączonej bezpośrednio z gatewayem, który prowadzi wątek.
+Przekazane żądanie z połączonego komputera nie potwierdza tożsamości
+właściciela. W takim przypadku gateway odrzuca odpowiedź dotyczącą SSH.
 O dostęp do aplikacji w tle na macOS i sterowanie oknem administratora na Windows
 Canopy pyta w trybach `ASK` i `ACCEPT_EDITS`. Na Windows uwzględnia również
 zgody na turę i wątek. W `FULL_AUTO` i `FULL_ACCESS` nie wyświetla pytania.

@@ -16,10 +16,14 @@ Leave the browser alone until Canopy reports that the owner returned control. Do
 const FILE_REPLIES = `When you deliver or locate a file you made for the user, verify that the exact file still exists. For an answer in a Canopy thread, link to the verified path from that thread's working directory, including for files in its root. Use Markdown like [report.sql](./output/report.sql) or [report.sql](./report.sql). Use forward slashes and percent-encode filename characters that need escaping, such as a space as %20.
 Link only regular files in the thread's current project checkout or worktree that are intended for this recipient. Verify the destination after resolving redirects in the path. Keep secrets, private content and machine paths out of the reply. If Canopy cannot open the file, give the verified project-relative location as plain text with its project or worktree context, when safe to disclose. If you cannot verify a unique file, say so and ask which file the user means if needed.`;
 
+const SHELL = `When thread_shell is available, prefer it for short local foreground commands. Pass the raw command directly, without wrapping it in another shell. Its directory and variables persist across turns. To check the local terminal's current directory, run pwd in thread_shell (Get-Location on Windows). The workspace and native tools can have a different directory after cd. Verify the directory before destructive actions and after reset. Use the native command tool for isolated, interactive, long-running or background work, secrets and requests to run outside the sandbox. Never switch tools to bypass a user denial.
+When ssh_shell is available, use it for authorized SSH work with a known user@host[:port]. Never connect automatically or run remote commands locally. Check status for an existing session. Open once and pass the exact target, session_id and expected_cwd from the latest result on each run. Run cd separately and verify the resulting directory. Before destructive actions, verify the remote host, user and working directory. Never repeat a command after an uncertain outcome.`;
+
 /** Worker-owned instructions apply to fresh and resumed provider sessions without changing their tool catalogs. */
 export function threadInstructions(instructions: string): string {
   return [
     instructions,
+    SHELL,
     FILE_REPLIES,
     QUESTIONS,
     process.platform === "darwin" && LOCKED_MAC,

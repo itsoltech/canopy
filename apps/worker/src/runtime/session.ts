@@ -11,18 +11,42 @@ import { workerDiagnostics } from "../diagnostics/worker.ts";
 import { create } from "@bufbuild/protobuf";
 import { WorkerState, ThreadSecretReceiptSchema, ui, type ThreadSecretDelivery } from "@canopy/contracts";
 import type { HostState } from "./host-state.ts";
+import type { HostContext } from "./host-context.ts";
+import { withDeadline } from "../providers/deadline.ts";
 import type { LogPullSource } from "@canopy/logs";
 import { workerTracing } from "../diagnostics/tracing.ts";
 
+function rejectedDelivery(delivery: ThreadSecretDelivery) {
+  return create(ThreadSecretReceiptSchema, {
+    requestId: delivery.requestId,
+    threadId: delivery.threadId,
+    turnId: delivery.turnId,
+    revision: delivery.revision,
+    rejected: Boolean(delivery.turnId),
+  });
+}
+
+export async function deliverThreadSecret(ctx: HostContext, link: GatewayLink, delivery: ThreadSecretDelivery) {
+  const { state } = ctx;
+
+  if (state.link !== link || delivery.remove || delivery.memoryOnly)
+    return applyLinkSecretDelivery(state, link, delivery);
+
+  return state.secrets.beforePrivateWrite(delivery.threadId, async () => {
+    const stopped = await withDeadline(
+      ctx.shells.closeThread(delivery.threadId).then(() => true),
+      2_000,
+      () => false,
+    ).catch(() => false);
+
+    if (!stopped || state.shuttingDown || state.closing) return rejectedDelivery(delivery);
+
+    return applyLinkSecretDelivery(state, link, delivery);
+  });
+}
+
 export function applyLinkSecretDelivery(state: HostState, link: GatewayLink, delivery: ThreadSecretDelivery) {
-  if (state.link !== link)
-    return create(ThreadSecretReceiptSchema, {
-      requestId: delivery.requestId,
-      threadId: delivery.threadId,
-      turnId: delivery.turnId,
-      revision: delivery.revision,
-      rejected: Boolean(delivery.turnId),
-    });
+  if (state.link !== link) return rejectedDelivery(delivery);
 
   return state.secrets.apply(
     delivery,
@@ -97,7 +121,10 @@ export async function serveLink(
           host.environment.apply(message.payload.value);
           break;
         case "threadSecretDelivery":
-          link.send({ case: "threadSecretReceipt", value: host.applySecretDelivery(link, message.payload.value) });
+          link.send({
+            case: "threadSecretReceipt",
+            value: await host.applySecretDelivery(link, message.payload.value),
+          });
           break;
         case "config": {
           const report = await host.applyConfig(message.payload.value);

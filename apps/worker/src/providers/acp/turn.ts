@@ -108,8 +108,11 @@ export async function runAcpTurn(
 
     if (signal.aborted || settings?.canSubmit?.() === false) throw new TurnAdmissionCancelled();
 
+    entry.prompting = true;
+
     for await (const event of entry.client.prompt(entry.session.sessionId, prompt)) {
       if (event.type === "complete") {
+        entry.prompting = false;
         completion = event;
 
         for (const init of await mapper.complete(event)) await record(init);
@@ -152,6 +155,8 @@ export async function runAcpTurn(
     errorCode = classifyFailure(reason);
     await entry.dispose();
   } finally {
+    entry.prompting = false;
+
     if (signal.aborted) {
       outcome = TurnOutcome.INTERRUPTED;
       reason = "interrupted by the user";

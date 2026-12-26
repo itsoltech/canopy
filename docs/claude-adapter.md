@@ -1,5 +1,9 @@
 # Adapter Claude (Agent SDK)
 
+Status (2026-12-26, kod źródłowy). Adapter sprawdza uprawnienia
+[stałych powłok wątku](execution.md#stała-powłoka-wątku) w sesji Claude.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Przy [edycji po Stop](threads.md#edycja-od-wiadomości-edit-from-here--kontrakt)
 worker może ustalić granicę rozmowy z UUID wejścia w historii SDK albo z UUID
 zapisanego przed rozpoczęciem tury. Dostępność zależy od [wydania](release.md).
@@ -133,6 +137,15 @@ Pełne wiadomości nigdy nie giną: bez mapowania trafiają do dziennika jako `r
 - Przejście na `FULL_ACCESS` rozstrzyga oczekujące zgody `PERMISSION` tej tury; pytania i formularze pozostają do odpowiedzi. Inne zmiany nie zatwierdzają wcześniej przechwyconych natywnych operacji: komenda oczekująca na zgodę mogła powstać jeszcze bez sandboxa. Przyznana automatyzacja przez bridge ponownie sprawdza tryb, więc jej zgody zwalnia także `FULL_AUTO` ([automation-tools.md](automation-tools.md#grant-workera-i-uprawnienia-tury)). Nowy tryb dotyczy kolejnych operacji, nie cofa skutków komend już uruchomionych.
 - `AskUserQuestion` zawsze trafia do platformy jako pytanie (`QUESTION`), odpowiedź wraca jako `answers`.
 - Różnica względem Codexa: w `READ_ONLY` Codex może uruchamiać komendy w sandboxie tylko do odczytu, Claude nie uruchamia shella.
+
+Dla `thread_shell` i `ssh_shell` worker sprawdza ustawienia projektu i lokalne
+przez SDK. Ograniczenia narzędzi, hooki, reguły odmowy lub wymagające zgody
+i rozpoznana polityka administratora mogą wyłączyć te narzędzia. Natywne
+narzędzia Claude zachowują własne reguły. Hook `PreToolUse` wiąże wywołanie
+z główną sesją SDK, bieżącą turą i trybem. Wykryta zmiana plików ustawień
+unieważnia dostęp. Zmiana trybu anuluje oczekujące zgody powłok. Narzędzia,
+których brakowało w katalogu na początku tury, mogą pojawić się dopiero
+przy następnej turze.
 
 ## Maskowanie sekretów w wynikach narzędzi
 

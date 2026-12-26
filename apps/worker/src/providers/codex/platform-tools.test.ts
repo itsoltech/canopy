@@ -1,17 +1,117 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { AgentToolResultSchema, ConnectorToolSchema, PermissionMode } from "@canopy/contracts";
+import {
+  AgentToolResultSchema,
+  ConnectorToolSchema,
+  InteractionResponseSchema,
+  PermissionMode,
+  Provider,
+  ThreadSpecSchema,
+  TurnOutcome,
+  UserInputSchema,
+  type ThreadEvent,
+} from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
-import { Deferred, Effect, Stream } from "effect";
+import { Deferred, Effect, Layer, Stream } from "effect";
 import { codexToolModel } from "../../bots/fixtures/codex-model.ts";
+import { Journal } from "../../journal/index.ts";
 import { platformMcp } from "../mcp-bus.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexAppServer } from "./app-server.ts";
 import { codexAgentBusTools } from "./dynamic-tools.ts";
 import { codexAppServerLaunch, codexThreadProvider } from "./launch.ts";
 import { codexPermissions, codexTurnPermissions } from "./permissions.ts";
+import { CodexThreads } from "./threads.ts";
 
 const temp = tempDirs();
+
+test.skipIf(!Bun.which("codex"))(
+  "Codex permits shells in a private home and rechecks native rules while SSH approval is pending",
+  async () => {
+    const root = temp("canopy-codex-shell-");
+    const home = join(root, "codex-home");
+    const cwd = join(root, "work");
+    mkdirSync(home, { mode: 0o700 });
+    mkdirSync(cwd);
+    const local = { name: "thread_shell", arguments: JSON.stringify({ command: "pwd" }) };
+    const remote = { name: "ssh_shell", arguments: JSON.stringify({ action: "open", target: "test@example.org" }) };
+    const model = codexToolModel([local, remote, local], "mcp__canopy_connectors");
+
+    const profile = resolveProfiles([
+      { kind: "cliproxyapi", id: "fixture", baseUrl: model.url, apiKey: "fixture", providers: ["codex"] },
+    ]).find((p) => p.config.id === "fixture")!.resolved!;
+
+    const done = Promise.withResolvers<ThreadEvent>();
+    const calls: [string, boolean | undefined][] = [];
+
+    const layer = CodexThreads.layer({
+      launch: codexAppServerLaunch(
+        [profile],
+        { PATH: process.env["PATH"], HOME: root, OPENAI_BASE_URL: new URL("v1", model.url).href },
+        "codex",
+        undefined,
+        home,
+        {},
+        ["-c", "features.code_mode=false", "-c", "features.plugins=false"],
+      ),
+      clientVersion: "test",
+      profile: () => profile,
+      publish: (event) => {
+        if (event.body.case === "turnFinished") done.resolve(event);
+      },
+      interact: async () => create(InteractionResponseSchema),
+      callTool: async (call, _signal, _admitted, current) => {
+        calls.push([call.toolName, current?.()]);
+
+        if (call.toolName === "ssh_shell") {
+          mkdirSync(join(home, "rules"));
+          writeFileSync(join(home, "rules", "default.rules"), 'prefix_rule(pattern=["ssh"], decision="forbidden")');
+          calls.push(["after approval", current?.()]);
+        }
+
+        return create(AgentToolResultSchema, { content: "fixture shell reply" });
+      },
+    }).pipe(Layer.provide(Journal.layer(join(root, "journal.db"))));
+
+    try {
+      const event = await Effect.runPromise(
+        Effect.gen(function* () {
+          const threads = yield* CodexThreads;
+
+          const spec = {
+            ...create(ThreadSpecSchema, {
+              threadId: crypto.randomUUID(),
+              provider: Provider.CODEX,
+              cwd,
+              model: "gpt-6.1-sol",
+              permissionMode: PermissionMode.ASK,
+            }),
+            enableThreadShell: true,
+            enableSshShell: true,
+          };
+
+          spec.providerThreadId = yield* threads.create(spec);
+          yield* threads.startTurn(spec, crypto.randomUUID(), create(UserInputSchema, { text: "Check shell tools" }));
+
+          return yield* Effect.promise(() => done.promise);
+        }).pipe(Effect.provide(layer), Effect.timeout("15 seconds")),
+      );
+
+      expect(event.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
+      expect(calls).toEqual([
+        ["thread_shell", true],
+        ["ssh_shell", true],
+        ["after approval", false],
+      ]);
+      expect(model.requests.at(-1)?.includes("could not verify the Codex shell policy")).toBe(true);
+    } finally {
+      await model.stop();
+    }
+  },
+  20_000,
+);
 
 test.skipIf(!Bun.which("codex"))(
   "full-auto Codex threads dispatch Canopy dynamic tools without native approval",

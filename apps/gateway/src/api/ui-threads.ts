@@ -1,9 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { Code, ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { type GatewayCore } from "../core/core.ts";
 import { guard } from "./ui-errors.ts";
-import { actorUserId } from "./actor.ts";
+import { actorUserId, ownerActor } from "./actor.ts";
 import type { UiHandlers } from "./ui-service.ts";
 import { watchLocalThread } from "../core/local-thread-watch.ts";
 import { coreState } from "../core/core-context.ts";
@@ -32,6 +32,15 @@ const sendSwitch = (core: GatewayCore, request: ui.SwitchThreadProviderRequest, 
   guard(async () =>
     create(ui.SendMessageResponseSchema, await switchThreadProvider(core, request, protocol !== "canopy.link")),
   );
+
+const answerInteraction = (core: GatewayCore, request: ui.AnswerInteractionRequest, context: HandlerContext) =>
+  guard(async () => {
+    const userId = actorUserId(core, context);
+    const ownerDecision = ownerActor(core, context) ? "authenticated" : "forwarded";
+    const interaction = await coreAnswer(core, { userId, ownerDecision }, request);
+
+    return create(ui.AnswerInteractionResponseSchema, { interaction });
+  });
 
 export function threadsHandlers(
   core: GatewayCore,
@@ -94,12 +103,7 @@ export function threadsHandlers(
         return create(ui.InterruptThreadResponseSchema, {});
       }),
 
-    answerInteraction: (request, context) =>
-      guard(async () =>
-        create(ui.AnswerInteractionResponseSchema, {
-          interaction: await coreAnswer(core, { userId: actorUserId(core, context), ownerDecision: true }, request),
-        }),
-      ),
+    answerInteraction: (request, context) => answerInteraction(core, request, context),
 
     // Never log, echo or attach the request/cause to errors from the secret boundary.
     answerThreadSecret: async (request) => {

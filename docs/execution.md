@@ -1,5 +1,11 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-26, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
+i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
+poleceniami i turami wątku. Przed każdym poleceniem SSH worker sprawdza cel,
+identyfikator sesji i oczekiwany katalog na serwerze.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Przy aktualizacji Desktopu zadania w tle kończą się z powodem `worker_update`. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Odpowiedzi na pytania wątków mogą zawierać [cytaty i pliki](ui-api.md#pytania-nad-kompozytorem).
@@ -100,6 +106,147 @@ Worker zna tylko pochodzenie tury (`TurnStarted.origin`: `COMMAND`, `PROVIDER`, 
 - Gateway ponownie sprawdza brak działającej tury pod blokadą przy przyjęciu czoła kolejki. Jeżeli harness mimo to odmówi startu z powodu już działającej tury, gateway atomowo zastępuje odrzuconą komendę nową i ponawia ją co sekundę. Zachowuje tę samą turę, pozycję, wejście, źródło i pierwotny termin komendy; nie tworzy błędu tury. Dotyczy wszystkich `StartTurn`, w tym celów, harmonogramów, szyny agentów i kontynuacji zadań w tle.
 - Oczekujący start korzysta ze stanu `ThreadLifecycle`: worker sprawdza zamknięcie wątku po oczekiwaniu i ponownie przed wejściem do harnessu. Przerwanie wysłanego już startu zostawia trwałą blokadę tej tury, także po ponownym otwarciu wątku i restarcie workera.
 - Wejście użytkownika w trakcie tury domyślnie czeka jako następna tura. **Wstrzyknięcie do tury w toku** to świadoma akcja (`SteerTurn`): Claude dokleja wiadomość do strumienia wejścia, Codex `turn/steer`.
+
+### Stała powłoka wątku
+
+Agent może przekazać krótkie polecenie bezpośrednio w polu `command` narzędzia
+`thread_shell`. Worker uruchamia powłokę przy pierwszym wywołaniu, w katalogu
+roboczym wątku. Na Unixie wybiera zgodną powłokę użytkownika (np. Bash lub zsh,
+awaryjnie `/bin/sh`), a na Windows PowerShell. Sesja jest nieinteraktywna.
+Worker pomija profile użytkownika. Przekazuje wybrane zmienne systemowe,
+ustawienia języka i ścieżki narzędzi. Odrzuca względne katalogi w `PATH`
+i wpisy prowadzące do workspace’u.
+Po `cd src` i `export MODE=test` kolejne polecenia w tej sesji widzą nowy katalog
+i zmienną. Inny wątek, także wątek boczny w tym samym katalogu, ma osobny proces.
+Natywne narzędzia agenta i polecenia właściciela z kompozytora zachowują własne środowiska.
+Po `cd` ich katalog może być inny niż w stałej sesji. Aby sprawdzić bieżący katalog
+lokalnego terminala, agent powinien wywołać `pwd` (na Windows `Get-Location`) w `thread_shell`.
+
+Worker wiąże dostęp z aktywną turą przyjętą przez `StartTurn`. O uprawnieniach
+decyduje tryb tej tury wraz z potwierdzonymi zmianami w trakcie pracy.
+
+| Tryb | Codex | Claude, Grok, Antigravity i konfigurowalny ACP w obsługiwanych trybach |
+|---|---|---|
+| Full access | Bez sandboxa i pytań o zgodę | Bez sandboxa i pytań o zgodę |
+| Full auto | Zapis w sandboxie projektu bez pytań | Zapis w sandboxie projektu bez pytań |
+| Accept edits | Zapis w sandboxie projektu bez pytań | Osobna zgoda na każde polecenie w sandboxie projektu |
+| Ask | Sandbox tylko do odczytu | Osobna zgoda na każde polecenie w sandboxie projektu |
+| Read only | Sandbox tylko do odczytu | Brak narzędzia, zgodnie z ograniczeniem powłoki przez agenta |
+
+W trybach z sandboxem worker wymaga na Linuksie lub macOS skonfigurowanego
+i włączonego Codex CLI z obsługą `codex sandbox` i nazwanych profili.
+To lokalny mechanizm izolacji również dla pozostałych agentów. Worker tworzy
+prywatny `CODEX_HOME` i profil dziedziczący po `:read-only` lub `:workspace`
+z wyłączoną siecią. Profil odmawia dostępu do pliku konfiguracji workera,
+jego magazynu sekretów i dziennika SQLite, domyślnych katalogów sesji
+agentów Canopy oraz `~/.ssh`. Sandbox pozwala czytać również pliki spoza
+projektu. Inne położenia kluczy i konfiguracji mogą być dostępne.
+Przy prawie zapisu sesja ma własny zapisywalny `TMPDIR` zamiast prawa zapisu
+w całym `/tmp`. Zmiana katalogu przez `cd` nie przesuwa granicy zapisu.
+Awaria sandboxa kończy próbę. Worker nigdy nie powtarza jej poza sandboxem.
+Na natywnym Windows stała powłoka jest dostępna w Full access.
+W Full access polecenia mają prawa konta systemowego workera, w tym dostęp
+do jego plików i sieci. Używaj tego trybu tylko na zaufanym workerze
+i z zaufanym kodem.
+
+Przy wymaganej zgodzie gateway dostaje `PERMISSION` dla jednego wywołania.
+Karta pokazuje polecenie i znany katalog. Wcześniejsze polecenia mogą np. zdefiniować
+funkcję o nazwie programu. Worker traktuje katalog zgłoszony przez powłokę wyłącznie
+jako informację pomocniczą. Zgoda wygasa najpóźniej po dwóch minutach.
+Po odpowiedzi worker sprawdza ponownie turę, sesję i uprawnienia.
+Przed poleceniem na Unixie powłoka porównuje katalog fizyczny z ostatnim
+wynikiem, a na Windows PowerShell sprawdza bieżącą ścieżkę i jej istnienie.
+Na Windows podmiana katalogu pod tą samą ścieżką może pozostać niewykryta.
+Agent ACP może dodatkowo poprosić o własną zgodę na wywołanie MCP.
+Operacje wymagające szerszych uprawnień, wejścia interaktywnego, sekretów
+lub pracy w tle pozostają przy narzędziach natywnych. Odmowa użytkownika
+obowiązuje także przy wyborze innego narzędzia.
+
+Wątki z własnym profilem Sandbox, ograniczeniem narzędzi roli lub trybem
+tylko przeglądarki oraz tury ograniczone do podsumowania recenzji nie dostają
+stałej powłoki. Worker zamyka sesje przed zapisem prywatnego pliku
+sekretu dla wątku i blokuje kolejne wywołania do czasu usunięcia pliku.
+Adapter może odmówić wykonania także z powodu reguł dostawcy. Codex wymaga
+jednoznacznego przypisania do aktywnej tury, lokalnego środowiska oraz
+potwierdzenia konfiguracji uprawnień i hooków. Claude sprawdza pochodzenie
+wywołania i [ustawienia sesji](claude-adapter.md#uprawnienia).
+Adapter ACP blokuje wywołania w zgłoszonym trybie Plan.
+
+W jednej sesji może trwać jedno polecenie. Drugie równoczesne wywołanie
+dostaje informację o zajętości. Limit `timeout_ms` wynosi domyślnie 30 s,
+maksymalnie 120 s, licząc od rozpoczęcia wykonania. Wynik w historii zawiera
+polecenie, kod zakończenia, jeśli jest znany, i połączone wyjście do 64 KiB
+z zachowaniem początku i końca. Na Unixie powłoka czeka na własne zadania
+uruchomione przez `&`. Do zatrzymania procesów worker używa grupy procesów
+i dostępnego mechanizmu śledzenia potomków lub Windows Job Object.
+Na Windows worker przekazuje polecenia PowerShell i dane do uruchomienia
+klienta SSH dopiero po przypisaniu procesu do Job Object.
+Na Unixie bez wydzielonej cgroup proces, który odłączył się od grupy
+i rodzica przed wykryciem, może przeżyć zamknięcie powłoki.
+
+Opcja `reset: true` rozpoczyna nową sesję przed wykonaniem polecenia.
+Proces wygasa po 15 minutach bezczynności. Sesję kończy też przekroczenie
+limitu, przerwanie lub błąd tury, zmiana uprawnień, dostawcy albo workspace’u,
+cofnięcie historii, zwolnienie wątku, utrata połączenia z gatewayem lub
+wyłączenie workera. Po `exit`, `exec` lub awarii wynik może pozostać nieznany.
+Worker nie odtwarza procesu ani nie ponawia polecenia.
+Dopóki wątek jest załadowany, po utracie procesu trzeba jawnie użyć
+`reset: true`, najlepiej z poleceniem sprawdzającym katalog. Po zwolnieniu
+wątku lub restarcie workera pierwsze polecenie znów startuje w katalogu wątku.
+W ramach tej samej tury worker odrzuca powtórzone identyfikatory wywołań.
+
+### Stała sesja SSH
+
+Agent może otworzyć jedno połączenie SSH na wątek. Osobna, nieinteraktywna
+powłoka na serwerze zachowuje m.in. `cd` i `export`. Lokalna powłoka wątku
+i sesja SSH wykonują polecenia pojedynczo. Historia oznacza polecenia zdalne
+przez `SSH` i pokazuje ich cel i katalog.
+
+| Akcja `ssh_shell` | Parametry i wynik |
+|---|---|
+| `open` | `target` ma postać `user@host`, `user@host:2222` lub `user@[IPv6]:2222`. Domyślny port to 22. Worker sprawdza konto i zwraca cel, losowy `session_id`, nazwę użytkownika, nazwę maszyny oraz fizyczną ścieżkę `expected_cwd`. |
+| `status` | Bez parametrów. Zwraca ostatnie potwierdzone dane sesji bez wysyłania polecenia na serwer. |
+| `run` | Agent podaje `command` oraz dokładne `target`, `session_id` i `expected_cwd` z ostatniego wyniku. Odpowiedź zawiera kod zakończenia, zaktualizowane dane sesji i wyjście polecenia. Opcjonalny `timeout_ms` ma te same limity co w `thread_shell`. |
+| `close` | Wymaga `session_id`. Przed zmianą serwera lub rozpoczęciem pracy w czystej powłoce agent zamyka poprzednią sesję i ponownie wywołuje `open`. |
+
+Worker wymaga systemowego OpenSSH i znanego klucza hosta w `known_hosts`.
+Uwierzytelnia się domyślnym kluczem konta systemowego workera lub za pomocą
+lokalnego `ssh-agent`. Nie przyjmuje haseł, ścieżek do kluczy ani opcji SSH od
+modelu. Pomija pliki konfiguracyjne SSH, w tym aliasy, polecenia lokalne
+i reguły proxy. Wyłącza przekazywanie portów, agenta SSH i X11.
+Serwer musi obsługiwać `/bin/sh -s`, `id -un`, `uname -n`, `/bin/pwd -P` i `test -ef`.
+
+W **Ask** i **Accept edits** otwarcie połączenia i każde polecenie wymagają
+oddzielnej zgody właściciela na pracę poza lokalnym sandboxem. Decyzję można
+podjąć w aplikacji połączonej bezpośrednio z gatewayem, który prowadzi wątek.
+Wątek nadrzędny, bot ani inny gateway nie mogą jej podjąć. Starszy gateway
+bez `Welcome.ssh_owner_approval_v1` wyklucza SSH w obu tych trybach.
+Konfigurowalny klient ACP
+może dodatkowo poprosić o własną zgodę. W **Full access** Canopy nie pyta.
+**Read only** i **Full auto** nie pozwalają na taką eskalację, więc agent
+nie dostaje `ssh_shell`. Dostępność SSH jest niezależna od lokalnego Codex CLI.
+Obowiązują wyłączenia dla profili Sandbox, ograniczonych ról, sesji
+przeglądarki, podsumowań recenzji i prywatnych plików sekretów.
+
+Gdy agent poda błędny cel, identyfikator lub katalog, worker nie wysyła
+polecenia. Po uzyskaniu zgody zdalna powłoka sprawdza fizyczną ścieżkę
+i porównuje bieżący katalog z obiektem pod oczekiwaną ścieżką. Jeśli np.
+ktoś zmienił nazwę katalogu, pomija polecenie i zwraca aktualną ścieżkę.
+Gdy ścieżka fizyczna się zgadza, powłoka uzgadnia z nią również `$PWD`.
+Agent powinien wykonać `cd` osobno i potwierdzić nowy katalog przed zmianami.
+Worker odrzuca proste ciągi poleceń z dalszą pracą po `cd` oraz typowe
+próby masowego usuwania, np. `rm -rf .`, `rm -rf *` i `rm -rf "$PWD"/*`.
+Te kontrole chronią przed pomyłkami. Nie analizują dowolnego skryptu ani
+zmian katalogu wewnątrz polecenia. Stan powłoki, w tym funkcje zdefiniowane
+wcześniej, może zmienić działanie polecenia. Korzystaj z zaufanego serwera
+i konta o możliwie wąskich uprawnieniach. Zdalny serwer ma kontrolę nad
+zwracaną nazwą maszyny, katalogiem i wynikami poleceń.
+
+Sesja wygasa po 15 minutach bezczynności. Zamykają ją też zdarzenia kończące
+lokalną powłokę wątku oraz utrata połączenia SSH. Po przerwaniu lub przekroczeniu
+limitu zdalny proces może nadal działać. Worker nigdy nie łączy się ponownie
+ani nie powtarza polecenia samodzielnie. Przed kolejną próbą trzeba sprawdzić
+skutki poprzedniego wywołania.
 
 ### Pauza po odrzuceniu prośby
 

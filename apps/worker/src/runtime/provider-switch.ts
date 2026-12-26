@@ -161,7 +161,7 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
     if (ctx.state.nextWorkspaces.has(id) && ctx.state.nextWorkspaces.get(id) !== target.cwd)
       throw new CommandError("WORKTREE_CHANGED", "The workspace changed before provider preparation.", true);
     // Release every writer, including a cached instance that is no longer in the latest configuration.
-    const releases = await Promise.allSettled(ctx.ops.unloadProviders(id));
+    const releases = await Promise.allSettled([ctx.shells.closeThread(id), ...ctx.ops.unloadProviders(id)]);
     const failed = releases.find((result) => result.status === "rejected");
 
     if (failed) throw failed.reason;
@@ -177,7 +177,9 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
     guard();
     // A native return may refer to an earlier target session. Each adapter verifies ownership and protection.
     const candidate = request.allowNative ? reusableProviderThreadId : "";
-    const result = await prepareSession(ctx, { ...target, providerThreadId: "" }, candidate, source);
+    // Match createThread's catalog. An ACP agent without restore support must reuse this session on its first turn.
+    const spec = ctx.shells.catalog({ ...target, providerThreadId: "" });
+    const result = await prepareSession(ctx, spec, candidate, source);
     guard();
     await journal((j) =>
       j.rememberPreparedProvider(

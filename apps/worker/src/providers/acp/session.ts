@@ -1,8 +1,9 @@
 import { advisorEnabled } from "../advisor-tool.ts";
-import { AcpClient } from "@canopy/acp";
-import { PermissionMode, type ThreadSpec } from "@canopy/contracts";
+import { SessionClient } from "./session-client.ts";
+import { PermissionMode } from "@canopy/contracts";
 import { automationMcp, automationMcpKey } from "../local-automation.ts";
 import type { TurnSettings } from "../turn-input.ts";
+import type { ThreadShellSpec } from "../thread-shell-tool.ts";
 import type { ResolvedProfile } from "../profiles.ts";
 import type { McpToolsListed } from "../../agent-tools-mcp/index.ts";
 import { closeAcpResources } from "./cleanup.ts";
@@ -10,7 +11,7 @@ import { acpThreadBus } from "./bus.ts";
 import { acpMcpServers } from "./mcp-servers.ts";
 import type { AcpProvider, AcpThreadSession, AcpThreadOptions, AcpSettings } from "./thread-types.ts";
 
-export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
+export function sessionSettings(spec: ThreadShellSpec, settings?: TurnSettings) {
   const chosen = {
     model: settings?.model || spec.model,
     effort: settings?.effort || "",
@@ -24,6 +25,8 @@ export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
     spec.enableWorktreeSwitch,
     spec.depth,
     spec.enableMemory,
+    Boolean(spec.enableThreadShell),
+    Boolean(spec.enableSshShell),
     advisorEnabled(spec),
     spec.connectorTools,
     spec.hasDelegatingBot,
@@ -37,7 +40,7 @@ export function sessionSettings(spec: ThreadSpec, settings?: TurnSettings) {
 export async function openAcpSession(
   provider: AcpProvider,
   options: AcpThreadOptions,
-  spec: ThreadSpec,
+  spec: ThreadShellSpec,
   profile: ResolvedProfile,
   settings: { chosen: AcpSettings; key: string },
   sessionId: string,
@@ -48,7 +51,7 @@ export async function openAcpSession(
   let entry: AcpThreadSession | undefined;
   let automation: ReturnType<typeof automationMcp>;
   let bus: ReturnType<typeof acpThreadBus>;
-  let client: AcpClient | undefined;
+  let client: SessionClient | undefined;
   let disposed: Promise<void> | undefined;
   const mcpTools = new Map<string, Set<string>>();
 
@@ -70,7 +73,7 @@ export async function openAcpSession(
 
   try {
     automation = automationMcp(options, spec, () => entry?.turnId ?? "", toolsListed);
-    client = new AcpClient({
+    client = new SessionClient({
       ...launch.options,
       onToolCall: (sessionId, tool) => {
         if (!entry?.turnId || entry.session.sessionId !== sessionId) return;
@@ -104,7 +107,7 @@ export async function openAcpSession(
     bus = acpThreadBus(
       options,
       spec,
-      () => entry,
+      () => (disposed ? undefined : entry),
       toolsListed,
       info.agentCapabilities?.promptCapabilities?.audio === true,
     );
@@ -123,17 +126,24 @@ export async function openAcpSession(
       provider,
     );
 
+    const watchShell = provider.kind === "acp" && (spec.enableThreadShell || spec.enableSshShell);
+
+    if (watchShell) client.watchShellMode(sessionId);
+
     const session = sessionId
       ? await client.restoreSession(sessionId, spec.cwd, servers)
       : await client.newSession(spec.cwd, servers);
 
     await launch.configure(client, session);
+
+    if (watchShell) client.bindShellMode(session);
     entry = {
       client,
       session,
       dispose,
       mapper: launch.mapper,
       turnId: "",
+      prompting: false,
       turn: undefined,
       mode: chosen.permissionMode,
       settings: key,

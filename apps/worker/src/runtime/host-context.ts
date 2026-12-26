@@ -1,3 +1,4 @@
+import { ThreadShells } from "./thread-shells.ts";
 import { Advisors } from "./advisors.ts";
 import { HostState } from "./host-state.ts";
 import type { ConfigAppliedInit } from "./host-types.ts";
@@ -88,6 +89,7 @@ export class HostContext {
   readonly ops: HostOperations;
   readonly remoteDevices: RemoteDeviceExecutor;
   readonly advisors: Advisors;
+  readonly shells = new ThreadShells(this);
   constructor(
     readonly state: HostState,
     hooks: HostHooks,

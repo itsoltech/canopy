@@ -19,11 +19,14 @@ import {
   VIEW_IMAGE_TOOL,
 } from "@canopy/domain";
 import { mediaSpecs } from "../media/index.ts";
+import { commandStatus } from "@canopy/domain/items";
 import { mediaToolResult, type McpMediaOptions, type McpAttachmentResult } from "./mcp-media.ts";
 import type { McpToolsListed } from "../agent-tools-mcp/index.ts";
 import type { McpServer } from "@canopy/acp";
 import { advisorTool, ASK_ADVISOR } from "./advisor-tool.ts";
 import { threadMemoryTools } from "./memory-tools.ts";
+import { SSH_SHELL, sshShellLabel, sshShellTool } from "./ssh-shell-tool.ts";
+import { THREAD_SHELL, threadShellTool } from "./thread-shell-tool.ts";
 import { toolCallId } from "./tool-call-id.ts";
 import { Schema } from "effect";
 import type { JsonValue } from "@canopy/domain";
@@ -58,6 +61,8 @@ export interface PlatformMcpOptions extends McpMediaOptions {
   agentBus?: false | readonly AgentBusToolName[];
   restrictedTools?: readonly ToolJsonSpec[];
   enableMemory?: boolean;
+  enableThreadShell?: boolean;
+  enableSshShell?: boolean;
   enableAdvisor?: boolean;
   toolsListed?: McpToolsListed;
   connectorTools?: readonly ConnectorTool[];
@@ -65,7 +70,7 @@ export interface PlatformMcpOptions extends McpMediaOptions {
   mediaAudio?: boolean;
   mediaTools?(): readonly ToolJsonSpec[];
   toolUseId?(tool: string, args: JsonValue): string | undefined;
-  turnId(): string;
+  turnId(toolName: string): string;
   callTool(call: AgentToolCall, signal?: AbortSignal): Promise<AgentToolResult>;
   attachmentContent?(
     attachments: readonly InputAttachment[],
@@ -86,6 +91,8 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
     options.restrictedTools ?? [
       ...(options.agentBus === false ? [] : agentBusToolSpecs(options.agentBus ?? agentBusToolsFor(options.depth))),
       ...threadMemoryTools(options.enableMemory),
+      ...(options.enableThreadShell ? [threadShellTool] : []),
+      ...(options.enableSshShell ? [sshShellTool] : []),
       ...(options.enableAdvisor ? [advisorTool] : []),
       ...(options.connectorTools ?? []).map((t) => ({
         name: t.name,
@@ -140,7 +147,8 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
       if (rpc.method !== "tools/call" || !tools().some((t) => t.name === rpc.params?.name))
         return Response.json({ jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "Unknown tool" } });
 
-      if (!options.turnId()) return reply({ content: [{ type: "text", text: "No active turn" }], isError: true });
+      if (!options.turnId(rpc.params!.name!))
+        return reply({ content: [{ type: "text", text: "No active turn" }], isError: true });
 
       const abort = new AbortController();
       pending.set(rpc.id, abort);
@@ -167,6 +175,21 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
   };
 }
 
+/** A command can exit nonzero even though the shell ran it successfully. */
+function shellItem(tool: string, input: JsonValue | undefined, status: ItemStatus, output: string) {
+  const command = tool === SSH_SHELL ? sshShellLabel(input) : jsonString(jsonObject(input)?.["command"]);
+  const exit = /^Exit code (-?\d+)\r?\n/.exec(output);
+  const exitCode = exit ? Number(exit[1]) : undefined;
+
+  return {
+    status: commandStatus(status, exitCode),
+    content: {
+      case: "commandExecution" as const,
+      value: { command, output, ...(exitCode !== undefined && { exitCode }) },
+    },
+  };
+}
+
 async function callTool(
   options: PlatformMcpOptions,
   rpc: typeof McpRequest.Type,
@@ -174,49 +197,55 @@ async function callTool(
   signal: AbortSignal,
 ): Promise<Response> {
   const itemId = options.toolUseId?.(rpc.params!.name!, rpc.params?.arguments ?? {}) ?? crypto.randomUUID();
-  const turnId = options.turnId();
   const toolName = rpc.params!.name!;
+  const turnId = options.turnId(toolName);
   const argumentsJson = JSON.stringify(rpc.params?.arguments ?? {});
   const connector = options.connectorTools?.find((t) => t.name === rpc.params!.name);
 
-  const record = (status: ItemStatus, resultJson = "", isError = false) =>
-    !connector && rpc.params?.name === ASK_ADVISOR
-      ? undefined
-      : options.record?.({
-          turnId,
-          body: {
-            case: status === ItemStatus.IN_PROGRESS ? "itemStarted" : "itemCompleted",
-            value: {
-              item: {
-                itemId,
-                status,
-                content: connector
-                  ? {
-                      case: "toolCall",
-                      value: {
-                        name: connector.remoteName,
-                        server: connector.accountName,
-                        inputJson: argumentsJson,
-                        output: resultJson,
-                        isError,
-                        connectorAccountId: connector.accountId,
-                        connectorType: connector.connectorType,
-                        connectorAccountName: connector.accountName,
-                      },
-                    }
-                  : {
-                      case: "agentBusCall",
-                      value: {
-                        toolName,
-                        argumentsJson: toolName === PLUGIN_PROPOSAL_TOOL ? "{}" : argumentsJson,
-                        resultJson,
-                        isError,
-                      },
-                    },
-              },
-            },
+  const toolItem = (status: ItemStatus, output: string) => {
+    if (!connector && (toolName === THREAD_SHELL || toolName === SSH_SHELL))
+      return shellItem(toolName, rpc.params?.arguments, status, output);
+
+    const isError = status === ItemStatus.FAILED;
+
+    const content = connector
+      ? {
+          case: "toolCall" as const,
+          value: {
+            name: connector.remoteName,
+            server: connector.accountName,
+            inputJson: argumentsJson,
+            output,
+            isError,
+            connectorAccountId: connector.accountId,
+            connectorType: connector.connectorType,
+            connectorAccountName: connector.accountName,
           },
-        });
+        }
+      : {
+          case: "agentBusCall" as const,
+          value: {
+            toolName,
+            argumentsJson: toolName === PLUGIN_PROPOSAL_TOOL ? "{}" : argumentsJson,
+            resultJson: output,
+            isError,
+          },
+        };
+
+    return { status, content };
+  };
+
+  const record = (status: ItemStatus, output = "") => {
+    if (!connector && toolName === ASK_ADVISOR) return;
+
+    return options.record?.({
+      turnId,
+      body: {
+        case: status === ItemStatus.IN_PROGRESS ? "itemStarted" : "itemCompleted",
+        value: { item: { itemId, ...toolItem(status, output) } },
+      },
+    });
+  };
 
   try {
     if (rpc.params?.name === VIEW_IMAGE_TOOL && options.viewImage) {
@@ -286,7 +315,7 @@ async function callTool(
         : undefined;
 
     const isError = result.isError || (files?.isError ?? false);
-    await record(isError ? ItemStatus.FAILED : ItemStatus.COMPLETED, result.content, isError);
+    await record(isError ? ItemStatus.FAILED : ItemStatus.COMPLETED, result.content);
 
     const images = connector
       ? connectorImages(result.resultJson, threadSecretOutputGuard(options.threadId).redact)
@@ -298,7 +327,7 @@ async function callTool(
       isError,
     });
   } catch {
-    await record(ItemStatus.FAILED, "Platform tool failed", true);
+    await record(ItemStatus.FAILED, "Platform tool failed");
 
     return reply({ content: [{ type: "text", text: "Platform tool failed" }], isError: true });
   }

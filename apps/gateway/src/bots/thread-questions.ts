@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import { DESKTOP_BACKGROUND_PERMISSION, REMOTE_DESKTOP_PERMISSION } from "../store/desktop-consent.ts";
 import { DESKTOP_ELEVATION_PERMISSION } from "../store/desktop-elevation.ts";
 import { browserQuestion } from "./browser-handoff-receipt.ts";
@@ -26,7 +27,7 @@ export function threadQuestionCandidates(sql: SqlClient.SqlClient) {
   ${join} threads th ON th.id = w.target_thread_id AND th.owner_user_id = b.owner_user_id
   WHERE NOT w.delivered AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
     AND q.status = 'pending' AND NOT coalesce((${browserQuestion(sql)}),false) AND (q.kind IN ('question', 'elicitation') OR (
-      q.kind = 'permission' AND q.tool_name NOT IN (${DESKTOP_BACKGROUND_PERMISSION}, ${DESKTOP_ELEVATION_PERMISSION}, ${REMOTE_DESKTOP_PERMISSION})
+      q.kind = 'permission' AND q.tool_name NOT IN (${DESKTOP_BACKGROUND_PERMISSION}, ${DESKTOP_ELEVATION_PERMISSION}, ${REMOTE_DESKTOP_PERMISSION}, ${SSH_SHELL})
       AND (q.expires_at IS NULL OR q.expires_at>${databaseNow(sql)})
       AND th.archived_at IS NULL AND th.deleted_at IS NULL AND th.moved_to IS NULL
       AND EXISTS (SELECT 1 FROM turns u WHERE u.id=q.turn_id AND u.thread_id=th.id
