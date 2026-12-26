@@ -12,6 +12,8 @@ import type { MessageDraft } from "../composer/useMessageDraft";
 import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import { Skeleton } from "../../ui/Skeleton";
 import { ComposerDockSurface, ComposerEnvironment, ComposerWorkerButton } from "../composer/ComposerDockSurface";
+import { useComposerMotion } from "../composer/ComposerFold";
+import { canStartShellInDraft, ComposerQuickTriggers } from "../composer/ComposerQuickTriggers";
 import { useWorkerPresence } from "../computers/presence";
 import { composerGeometry } from "../composer/geometry";
 import type { useQuoteDraft } from "../quotes/useQuoteDraft";
@@ -96,8 +98,7 @@ export function MessageComposer({
           <ComposerDockSurface>
             {voice.bar}
             <ComposerBox
-              stableSend
-              singleLine
+              threadDock="existing"
               label="Message"
               placeholder="Message"
               prompt={prompt}
@@ -134,18 +135,23 @@ export function MessageComposer({
               contextUsage={showContext ? <ThreadContextUsage usage={thread?.contextUsage} /> : undefined}
               controls={<ComposerControls state={state} thread={thread} iconOnly={showContext} />}
             />
-            {thread && (
-              <ReviewAccess
-                compact={compact}
-                steering={!state.queueOnly && !sandbox && thread.status === "running" ? runningTurn : undefined}
-                thread={thread}
-                worker={worker}
-                permission={state.permissionMode}
-                model={state.current}
-                shell={startsWithShellCommand(message.value.text)}
+            <ComposerEnvironment compact={compact}>
+              <ThreadEnvironment
+                {...{ worker, thread, message, onDetails }}
+                roles={Boolean(roles)}
+                disabled={locked || rolesOff || Boolean(message.files.blocker)}
               />
-            )}
-            <ThreadEnvironment {...{ compact, worker, thread, message, onDetails }} />
+              {thread && (
+                <ReviewAccess
+                  steering={!state.queueOnly && !sandbox && thread.status === "running" ? runningTurn : undefined}
+                  thread={thread}
+                  worker={worker}
+                  permission={state.permissionMode}
+                  model={state.current}
+                  shell={startsWithShellCommand(message.value.text)}
+                />
+              )}
+            </ComposerEnvironment>
           </ComposerDockSurface>
         </View>
       </PasteTarget>
@@ -178,18 +184,21 @@ function UnavailableModel({ state }: { state: ReturnType<typeof useComposerSetti
 }
 
 function ThreadEnvironment({
-  compact,
   worker,
   thread,
   message,
+  roles,
+  disabled,
   onDetails,
 }: {
-  compact: boolean;
   worker?: ui.Worker;
   thread?: ui.Thread;
   message: MessageDraft;
+  roles: boolean;
+  disabled: boolean;
   onDetails: () => void;
 }) {
+  const { focused, holding } = useComposerMotion();
   const presence = useWorkerPresence()(worker);
   const worktree = thread?.worktree;
   const branch = worktree?.branch;
@@ -198,23 +207,32 @@ function ThreadEnvironment({
     .filter(Boolean)
     .join(", ");
 
+  if (focused && !holding && !disabled && !message.persistent?.moved && !startsWithShellCommand(message.value.text)) {
+    return (
+      <ComposerQuickTriggers
+        compact
+        message={message}
+        roles={roles}
+        canShell={!thread?.sandboxProfile && canStartShellInDraft(message)}
+      />
+    );
+  }
+
   return (
-    <ComposerEnvironment compact={compact}>
-      <DraftMoveNotice draft={message.persistent}>
-        {thread ? (
-          <ComposerWorkerButton
-            name={worker?.name ?? "Thread details"}
-            status={worker && !presence.online ? presence.status : undefined}
-            branch={branch}
-            worktree={Boolean(worktree)}
-            label={label}
-            onPress={onDetails}
-          />
-        ) : (
-          <Skeleton style={{ flex: 1, maxWidth: 100, height: composerGeometry.secondary }} />
-        )}
-      </DraftMoveNotice>
-    </ComposerEnvironment>
+    <DraftMoveNotice draft={message.persistent}>
+      {thread ? (
+        <ComposerWorkerButton
+          name={worker?.name ?? "Thread details"}
+          status={worker && !presence.online ? presence.status : undefined}
+          branch={branch}
+          worktree={Boolean(worktree)}
+          label={label}
+          onPress={onDetails}
+        />
+      ) : (
+        <Skeleton style={{ flex: 1, maxWidth: 100, height: composerGeometry.secondary }} />
+      )}
+    </DraftMoveNotice>
   );
 }
 

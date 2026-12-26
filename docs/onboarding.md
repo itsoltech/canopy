@@ -6,7 +6,7 @@ Status (2026-12-26, kod źródłowy). We wspólnym interfejsie web i desktop dzi
 
 **Settings → Appearance → Navigation → Account → Tips and examples** działa na koncie właściciela w webie, Desktopie i sparowanych aplikacjach mobilnych. Na nowej instalacji wskazówki są włączone. Aktualizacja istniejącej instalacji lub import bez zapisanego wyboru pozostawia je wyłączone. Starszy gateway bez [obsługi ustawienia](protocol.md#wskazówki-i-przykłady-w-api-ui) wymaga aktualizacji, żeby włączyć wskazówki.
 
-Przy podpowiedzi otwórz **Tip options → Turn off all tips** i potwierdź zmianę. Znikają powitanie, skróty do Explore, przykłady w pustych widokach, propozycje przy plikach i linkach, podpowiedzi bota i sugestie po odpowiedzi. Paleta pomija pojedyncze przykłady. Zamyka się aktywny przewodnik, a kompozytor nowego wątku udostępnia zaawansowane opcje bez rozwijania menu. Otwarty formularz i treść szkicu pozostają na miejscu.
+Przy podpowiedzi otwórz **Tip options → Turn off all tips** i potwierdź zmianę. Znikają powitanie, skróty do Explore, przykłady w pustych widokach, propozycje przy plikach i linkach, podpowiedzi bota i sugestie po odpowiedzi. Paleta pomija pojedyncze przykłady. Zamyka się aktywny przewodnik. W webie i Desktopie kompozytor nowego wątku udostępnia zaawansowane opcje bez rozwijania menu. Na [iOS i Androidzie](mobile.md#szkice-i-kompozytor) układ przycisków pozostaje taki sam. Otwarty formularz i treść szkicu pozostają na miejscu.
 
 **Explore Canopy** nadal można wyszukać w palecie poleceń lub otworzyć z **Tools** na telefonie. Działają też **Today**, **Copy answer**, **Use again**, szablony i harmonogramy. Pozostają wymagania konfiguracji, informacja o przekazywaniu treści do usługi modelu, sprawdzanie dostępu i ochrona istniejącego szkicu.
 

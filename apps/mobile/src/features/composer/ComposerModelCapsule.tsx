@@ -74,8 +74,8 @@ export function ComposerModelCapsule({
             minHeight: 36,
             width: iconOnly ? 36 : loading ? 128 : undefined,
             justifyContent: iconOnly ? "center" : undefined,
-            paddingHorizontal: iconOnly ? 0 : 8,
-            gap: 5,
+            paddingHorizontal: iconOnly ? 0 : 6,
+            gap: 4,
             borderRadius: 999,
             borderWidth: 1,
             borderColor: c.ring,
@@ -89,12 +89,19 @@ export function ComposerModelCapsule({
           <Icon name="cpu-chip" size={14} color={c.muted} />
         )}
         {!iconOnly && (
-          <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
-            {title}
+          <View style={[styles.row, { flexShrink: 1, gap: 4 }]}>
+            <Text numberOfLines={1} style={[styles.meta, { fontFamily: font.medium, color: c.text, flexShrink: 1 }]}>
+              {title}
+            </Text>
             {effort !== undefined && (
-              <Text style={{ color: c.muted }}> {compactEffortName(effortDisplay(effort))}</Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.overlayMeta, { fontFamily: font.medium, color: c.muted, maxWidth: "50%" }]}
+              >
+                {compactEffortName(effortDisplay(effort))}
+              </Text>
             )}
-          </Text>
+          </View>
         )}
         {permission !== undefined && (!iconOnly || sandbox || look.tone) && (
           <View

@@ -28,7 +28,7 @@ import { ChatKeyboard } from "../composer/ChatKeyboard";
 import type { ComposerMotion } from "../composer/ComposerFold";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { useComposerWriting } from "../composer/useComposerWriting";
-import { composerGeometry, composerShortcutHeight, threadComposerHeight } from "../composer/geometry";
+import { composerShortcutHeight, threadComposerHeight } from "../composer/geometry";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
@@ -61,13 +61,12 @@ function dismissKeyboard() {
 function useNewThreadMotion(leaving: boolean) {
   const reduced = useReducedMotion();
   const [focused, setFocused] = useState(false);
-  const initialHeight = threadComposerHeight + composerShortcutHeight + composerGeometry.environment + 4;
+  const initialHeight = threadComposerHeight + composerShortcutHeight;
   const [height, setHeight] = useState(initialHeight);
   const [accessoryHeight, setAccessoryHeight] = useState(0);
   const measured = useRef(initialHeight);
   const progress = useSharedValue(1);
   const writing = useSharedValue(0);
-  const room = useSharedValue(0);
   const shifting = useSharedValue(false);
 
   const settle = useCallback(() => {
@@ -80,8 +79,8 @@ function useNewThreadMotion(leaving: boolean) {
   }, [leaving, progress]);
 
   const composerMotion: ComposerMotion = useMemo(
-    () => ({ progress, writing, room, focused, onFocus: setFocused, holding: leaving }),
-    [progress, writing, room, focused, leaving],
+    () => ({ progress, writing, focused, onFocus: setFocused, holding: leaving }),
+    [progress, writing, focused, leaving],
   );
 
   async function fold() {
@@ -178,10 +177,7 @@ function NewThreadComposer({ origin: initial }: { origin: DraftOrigin }) {
               />
               {!locked && <NewThreadTasks state={state} empty={empty} />}
               {origin.discovery && !state.blocker && !locked && (
-                <DiscoveryHint
-                  stage={2}
-                  text="Review the draft and permissions. Tap Send to agent when you’re ready."
-                />
+                <DiscoveryHint stage={2} text="Review the draft and permissions. Send the message when you’re ready." />
               )}
               {!state.initialLoading && (
                 <NewThreadHero
@@ -201,13 +197,7 @@ function NewThreadComposer({ origin: initial }: { origin: DraftOrigin }) {
             onAccessoryLayout={composer.measureAccessory}
             onExpand={idle}
             shortcuts={
-              <ComposerKeyboardTriggers
-                message={message}
-                roles={Boolean(state.role.scope)}
-                shell
-                idle
-                disabled={locked}
-              />
+              <ComposerKeyboardTriggers message={message} roles={Boolean(state.role.scope)} disabled={locked} />
             }
             overlay={
               <MentionSuggestions

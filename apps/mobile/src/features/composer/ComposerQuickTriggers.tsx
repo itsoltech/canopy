@@ -1,12 +1,7 @@
 import { useContext } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { font, styles, useColors, useTypography } from "../../ui/theme";
-import Animated, {
-  useAnimatedReaction,
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useTween, motion } from "../../ui/motion";
 import { composerShortcutHeight } from "./geometry";
 import { startsWithShellCommand } from "../threads/sandbox";
@@ -23,27 +18,21 @@ export function canStartShellInDraft(message: MessageDraft) {
 }
 
 const gutter = 12;
-const shortcutGap = 4;
 
 /** The focused lane keeps its height when suggestions cover it. */
 export function ComposerKeyboardTriggers({
   message,
   roles,
-  shell,
   disabled,
-  idle = false,
 }: {
   message: MessageDraft;
   roles: boolean;
-  shell: boolean;
   disabled: boolean;
-  idle?: boolean;
 }) {
   const { focused, constrained, progress, holding } = useComposerMotion();
-  const { motion: layoutMotion, suggestionsOpen } = useContext(ComposerLayoutMotion) ?? {};
+  const { suggestionsOpen } = useContext(ComposerLayoutMotion) ?? {};
 
-  const active =
-    (idle || focused) && !constrained && !disabled && !holding && !startsWithShellCommand(message.value.text);
+  const active = !constrained && !disabled && !holding && !startsWithShellCommand(message.value.text);
 
   const covered = active && focused && Boolean(message.trigger && suggestionsOpen);
   const shown = active && !covered;
@@ -51,20 +40,11 @@ export function ComposerKeyboardTriggers({
   const expansion = useTween(active ? 1 : 0, { duration: motion.quick });
   const uncovered = useTween(covered ? 0 : 1, { duration: motion.quick });
 
-  const extent = useDerivedValue(() => Math.min(progress.get(), expansion.get()));
-  const laneHeight = useDerivedValue(() => (height.get() + shortcutGap) * extent.get());
+  const lane = useAnimatedStyle(() => {
+    const extent = Math.min(progress.get(), expansion.get());
 
-  const lane = useAnimatedStyle(() => ({
-    height: laneHeight.get(),
-    opacity: extent.get() * uncovered.get(),
-  }));
-
-  useAnimatedReaction(
-    () => laneHeight.get(),
-    (next, previous) => {
-      if (layoutMotion && next !== previous) layoutMotion.set(layoutMotion.get() + 1);
-    },
-  );
+    return { height: height.get() * extent, opacity: extent * uncovered.get() };
+  });
 
   return (
     <Animated.View
@@ -75,9 +55,9 @@ export function ComposerKeyboardTriggers({
     >
       <View
         onLayout={(event) => height.set(event.nativeEvent.layout.height)}
-        style={{ position: "absolute", bottom: shortcutGap, left: 0, right: 0 }}
+        style={{ position: "absolute", bottom: 0, left: 0, right: 0 }}
       >
-        <ComposerQuickTriggers message={message} roles={roles} canShell={shell && canStartShellInDraft(message)} />
+        <ComposerQuickTriggers message={message} roles={roles} canShell={canStartShellInDraft(message)} />
       </View>
     </Animated.View>
   );
@@ -109,14 +89,16 @@ function buildTriggers(message: TriggerActions, roles: boolean, canShell: boolea
   ];
 }
 
-function ComposerQuickTriggers({
+export function ComposerQuickTriggers({
   message,
   roles,
   canShell,
+  compact = false,
 }: {
   message: TriggerActions;
   roles: boolean;
   canShell: boolean;
+  compact?: boolean;
 }) {
   const c = useColors();
   const type = useTypography();
@@ -127,7 +109,8 @@ function ComposerQuickTriggers({
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
-      contentContainerStyle={{ gap: 6, paddingHorizontal: gutter }}
+      style={compact ? { flex: 1 } : undefined}
+      contentContainerStyle={compact ? undefined : { gap: 6, paddingHorizontal: gutter }}
     >
       {triggers.map((item) => (
         <Pressable
@@ -136,27 +119,37 @@ function ComposerQuickTriggers({
           accessibilityLabel={item.label}
           accessibilityHint={item.hint}
           onPress={item.onPress}
-          style={{ minHeight: composerShortcutHeight, justifyContent: "center" }}
+          style={{
+            minHeight: composerShortcutHeight,
+            minWidth: compact ? composerShortcutHeight : undefined,
+            justifyContent: "center",
+          }}
         >
-          {({ pressed }) => (
-            <View
-              style={[
-                styles.row,
-                {
-                  minHeight: 32,
-                  paddingHorizontal: 10,
-                  gap: 5,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: c.ring,
-                  backgroundColor: pressed ? c.inset : c.surface,
-                },
-              ]}
-            >
-              <Text style={[type.mono, { color: c.accent }]}>{item.symbol}</Text>
-              <Text style={[styles.meta, { fontFamily: font.medium, color: c.soft }]}>{item.label}</Text>
-            </View>
-          )}
+          {({ pressed }) =>
+            compact ? (
+              <Text style={[type.body, { color: pressed ? c.accent : c.soft, textAlign: "center" }]}>
+                {item.symbol}
+              </Text>
+            ) : (
+              <View
+                style={[
+                  styles.row,
+                  {
+                    minHeight: 32,
+                    paddingHorizontal: 10,
+                    gap: 5,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: c.ring,
+                    backgroundColor: pressed ? c.inset : c.surface,
+                  },
+                ]}
+              >
+                <Text style={[type.mono, { color: c.accent }]}>{item.symbol}</Text>
+                <Text style={[styles.meta, { fontFamily: font.medium, color: c.soft }]}>{item.label}</Text>
+              </View>
+            )
+          }
         </Pressable>
       ))}
     </ScrollView>

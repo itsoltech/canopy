@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { inputTypography, TextInput } from "../../ui/TextInput";
@@ -8,7 +9,8 @@ import { MessageSpans } from "./MessageText";
 import { useComposerMotion } from "./ComposerFold";
 import { useChatInputID } from "./ChatKeyboard";
 import { useKeyboardBlur } from "./useKeyboardBlur";
-import { compactInputHeight, composerGeometry } from "./geometry";
+import { compactInputHeight, composerGeometry, threadComposerHeight } from "./geometry";
+import { ComposerLayoutMotion } from "./ComposerCoverage";
 import { ComposerPending } from "./ComposerPending";
 import type { useCitationInput } from "./useCitationInput";
 
@@ -19,6 +21,7 @@ type Props = Pick<
   | "prompt"
   | "busy"
   | "inline"
+  | "threadDock"
   | "compact"
   | "pending"
   | "onExpand"
@@ -30,12 +33,45 @@ type Props = Pick<
 
 const expandedPadding = { top: 14, bottom: 12 };
 
+function useInputFrame(
+  inline: boolean | undefined,
+  sendInset: number,
+  maxInputHeight: number | undefined,
+  threadDock: Props["threadDock"],
+) {
+  const { progress } = useComposerMotion();
+  const { dockSpace } = useContext(ComposerLayoutMotion) ?? {};
+
+  return useAnimatedStyle(() => {
+    const t = progress.get();
+
+    // A bot's inline field grows at its native line breaks and scrolls inside this cap.
+    if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
+
+    // Let long drafts scroll inside the space above the toolbar and the access button.
+    const spare = threadDock && dockSpace ? dockSpace.get() - threadComposerHeight : Infinity;
+    const limit = maxInputHeight ?? Math.min(160, compactInputHeight + Math.max(0, spare));
+    const max = interpolate(t, [0, 1], [compactInputHeight, limit]);
+    const extraPadding = threadDock ? 0 : t;
+    const min = interpolate(extraPadding, [0, 1], [compactInputHeight, composerGeometry.input]);
+
+    return {
+      minHeight: min,
+      maxHeight: max,
+      paddingRight: interpolate(t, [0, 1], [sendInset, 16]),
+      paddingTop: interpolate(extraPadding, [0, 1], [10, expandedPadding.top]),
+      paddingBottom: interpolate(extraPadding, [0, 1], [10, expandedPadding.bottom]),
+    };
+  });
+}
+
 export function ComposerInput({
   text,
   onChange,
   prompt,
   busy,
   inline,
+  threadDock,
   compact,
   pending = [],
   onExpand,
@@ -44,10 +80,10 @@ export function ComposerInput({
   badges,
   citations,
   sendInset = 60,
-  maxInputHeight = 160,
+  maxInputHeight,
 }: Props) {
   const c = useColors();
-  const { progress, writing, room, onFocus } = useComposerMotion();
+  const { onFocus } = useComposerMotion();
   const { input, edit, offset, onSelect } = citations;
   const nativeID = useChatInputID();
   const accent = usePromptDecoration(prompt, text, compact);
@@ -60,25 +96,7 @@ export function ComposerInput({
     input.current?.focus();
   };
 
-  // Only the overlay resizes. Writing keeps the room given to the input by the folding controls.
-  const fold = useAnimatedStyle(() => {
-    const t = progress.get();
-
-    // A bot's inline field grows at its native line breaks and scrolls inside this cap.
-    if (inline) return { minHeight: 48, maxHeight: interpolate(t, [0, 1], [48, 160]) };
-
-    const writingRoom = room.get() * writing.get() * t;
-    const max = interpolate(t, [0, 1], [compactInputHeight, maxInputHeight]);
-    const min = interpolate(t, [0, 1], [compactInputHeight, composerGeometry.input]);
-
-    return {
-      minHeight: min + writingRoom,
-      maxHeight: max + writingRoom,
-      paddingRight: interpolate(t, [0, 1], [sendInset, 16]),
-      paddingTop: interpolate(t, [0, 1], [10, expandedPadding.top]),
-      paddingBottom: interpolate(t, [0, 1], [10, expandedPadding.bottom]),
-    };
-  });
+  const fold = useInputFrame(inline, sendInset, maxInputHeight, threadDock);
 
   return (
     <Animated.View

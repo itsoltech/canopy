@@ -25,24 +25,12 @@ export function ComposerDockSurface({ children }: { children: ReactNode }) {
   );
 }
 
-export function ComposerEnvironment({
-  compact = false,
-  keepWhileWriting = false,
-  children,
-}: {
-  compact?: boolean;
-  keepWhileWriting?: boolean;
-  children: ReactNode;
-}) {
-  const { focused, holding } = useComposerMotion();
+export function ComposerEnvironment({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const { holding } = useComposerMotion();
 
   return (
-    <ComposerFold
-      open={!compact && (keepWhileWriting || !focused) && !holding}
-      hideWhileWriting={!keepWhileWriting}
-      expandedHeight={composerGeometry.environment}
-    >
-      <View style={[styles.row, { minHeight: composerGeometry.environment, paddingHorizontal: 4, gap: 6 }]}>
+    <ComposerFold open={!compact && !holding} expandedHeight={composerGeometry.environment}>
+      <View style={[styles.row, { minHeight: composerGeometry.environment, paddingStart: 4, paddingEnd: 10, gap: 6 }]}>
         {children}
       </View>
     </ComposerFold>

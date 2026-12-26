@@ -13,14 +13,7 @@ import { ComposerInput } from "../composer/ComposerInput";
 import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
-import {
-  AGENT_SEND_WIDTH,
-  QUEUE_SEND_WIDTH,
-  SEND_BUTTON_WIDTH,
-  SendButtons,
-  sendPadding,
-  SPLIT_SEND_WIDTH,
-} from "./SendButtons";
+import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, sendPadding, SPLIT_SEND_WIDTH } from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";
 
 export interface ComposerBadges {
@@ -35,7 +28,6 @@ export interface ComposerBadges {
 }
 
 export interface ComposerBoxProps {
-  newThread?: boolean;
   text: string;
   /** Draft editors return the caret they already computed for a single character insertion. */
   onChange: (text: string) => void | number;
@@ -68,10 +60,8 @@ export interface ComposerBoxProps {
   emptyAction?: ReactNode;
   beforeSend?: ReactNode;
   onExpand?: () => void;
-  /** Keep the toolbar on one non-wrapping row when secondary options live in a sheet. */
-  singleLine?: boolean;
-  /** Keep a split-send slot across all delivery states. */
-  stableSend?: boolean;
+  /** One line of text to start, with a non-wrapping toolbar above the environment row. */
+  threadDock?: "new" | "existing";
   placeholder?: string;
   /** Above the text (attachment chips). */
   top?: ReactNode;
@@ -96,7 +86,6 @@ const toolbarSend = {
 const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd, gap: 0 };
 
 export function ComposerBox({
-  newThread = false,
   text,
   onChange,
   prompt,
@@ -121,8 +110,7 @@ export function ComposerBox({
   beforeSend,
   emptyAction,
   onExpand,
-  singleLine = false,
-  stableSend = false,
+  threadDock,
   placeholder,
   top,
   files = 0,
@@ -142,26 +130,23 @@ export function ComposerBox({
   const alternate = running && !empty ? onAlternate : undefined;
 
   const queue = running && !stop && primary === "queue";
-  const sendToAgent = newThread && !running && !shell && !answerAction;
+  const sendToAgent = threadDock === "new" && !running && !shell && !answerAction;
 
+  // Keep room for the split button across every delivery state in a thread.
   const sendWidth =
-    stableSend || alternate
-      ? SPLIT_SEND_WIDTH
-      : queue
-        ? QUEUE_SEND_WIDTH
-        : sendToAgent
-          ? AGENT_SEND_WIDTH
-          : SEND_BUTTON_WIDTH;
+    threadDock === "existing" || alternate ? SPLIT_SEND_WIDTH : queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH;
 
   const unavailable = stop
     ? (stopDisabled ?? (disabled || busy || false))
     : Boolean(disabled || busy || (empty && !answerAction) || !canSend || shellIssue);
 
   const { progress } = useComposerMotion();
+  const toolbarHeight = threadDock ? composerGeometry.threadToolbar : composerGeometry.toolbar;
+  const toolbarInset = (toolbarHeight - SEND_BUTTON_WIDTH) / 2;
 
   // The send buttons follow the toolbar's fold; writing keeps both in place (UI thread).
   const sendPosition = useAnimatedStyle(() => ({
-    bottom: interpolate(progress.get(), [0, 1], [4, 10]) - sendPadding.paddingVertical,
+    bottom: interpolate(progress.get(), [0, 1], [4, toolbarInset]) - sendPadding.paddingVertical,
   }));
 
   return (
@@ -182,6 +167,7 @@ export function ComposerBox({
           maxInputHeight={maxInputHeight}
           busy={busy || readonly}
           inline={inline}
+          threadDock={threadDock}
           compact={compact}
           pending={pending}
           onExpand={onExpand}
@@ -191,9 +177,9 @@ export function ComposerBox({
           sendInset={Math.max(60, sendWidth + 14)}
         />
         {!inline && (
-          <ComposerFold open={!compact} expandedHeight={composerGeometry.toolbar} hideWhileWriting={false}>
+          <ComposerFold open={!compact} expandedHeight={toolbarHeight}>
             <ComposerControls
-              {...{ shell, shellUnavailable, files, attachment, contextUsage, singleLine, stableSend }}
+              {...{ shell, shellUnavailable, files, attachment, contextUsage, threadDock, toolbarInset }}
               sendWidth={sendWidth}
             >
               {controls}
@@ -254,7 +240,7 @@ function ComposerSurface({
       }}
     >
       {top ? (
-        <ComposerFold open={!compact} expandedHeight={0} hideWhileWriting={false}>
+        <ComposerFold open={!compact} expandedHeight={0}>
           {top}
         </ComposerFold>
       ) : null}
@@ -280,8 +266,8 @@ function ComposerControls({
   files,
   attachment,
   contextUsage,
-  singleLine,
-  stableSend,
+  threadDock,
+  toolbarInset,
   sendWidth,
   children,
 }: {
@@ -290,8 +276,8 @@ function ComposerControls({
   files: number;
   attachment: ReactNode;
   contextUsage: ReactNode;
-  singleLine: boolean;
-  stableSend: boolean;
+  threadDock: ComposerBoxProps["threadDock"];
+  toolbarInset: number;
   sendWidth: number;
   children: ReactNode;
 }) {
@@ -317,15 +303,16 @@ function ComposerControls({
       style={[
         styles.row,
         {
-          minHeight: composerGeometry.toolbar,
-          padding: 10,
+          paddingStart: toolbarInset,
+          paddingEnd: 10,
+          paddingVertical: toolbarInset,
           gap: 4,
           rowGap: 0,
-          flexWrap: singleLine || stableSend ? "nowrap" : "wrap",
+          flexWrap: threadDock ? "nowrap" : "wrap",
         },
       ]}
     >
-      {stableSend ? (
+      {threadDock === "existing" ? (
         <View
           style={[
             styles.row,
@@ -333,7 +320,6 @@ function ComposerControls({
               flex: 1,
               minWidth: 0,
               minHeight: SEND_BUTTON_WIDTH,
-              flexWrap: singleLine ? "nowrap" : "wrap",
               gap: 4,
               rowGap: 0,
             },

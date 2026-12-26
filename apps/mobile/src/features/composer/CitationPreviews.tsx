@@ -26,7 +26,7 @@ export function CitationPreviews({
   const previous = useRef(0);
 
   return (
-    <ComposerFold open={!compact} expandedHeight={0} hideWhileWriting={false}>
+    <ComposerFold open={!compact} expandedHeight={0}>
       <ScrollView
         ref={scroll}
         onContentSizeChange={() => {

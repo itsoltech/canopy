@@ -32,8 +32,6 @@ export function NewThreadHero({
 
   const fade = useAnimatedStyle(() => ({ opacity: 1 - writing.get() }));
 
-  if (!state.tipsEnabled) return null;
-
   return (
     <Animated.View
       pointerEvents={hidden ? "none" : "auto"}

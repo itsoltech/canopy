@@ -6,8 +6,7 @@ import { ui } from "@canopy/contracts";
 import { SkeletonScope } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
 import { Button } from "../../ui/Button";
-import { hasRoleMentions, useThreadRoleScope, type RoleScope } from "../agent-roles/roles";
-import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
+import { useThreadRoleScope, type RoleScope } from "../agent-roles/roles";
 import { useComposerMotion } from "../composer/ComposerFold";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
@@ -77,25 +76,6 @@ export function ThreadComposerDock({
       onExpand={composer.expand}
       onLatest={state.following.atBottom ? undefined : composer.showLatest}
       overlay={!quoting && <ThreadComposerOverlay state={state} message={message} roles={roles} />}
-      shortcuts={
-        !quoting &&
-        !state.archived &&
-        !state.worktreeRemoved &&
-        state.thread?.import?.mode !== "history" && (
-          <ComposerKeyboardTriggers
-            message={message}
-            roles={Boolean(roles)}
-            shell={!state.thread?.sandboxProfile}
-            disabled={
-              composer.compact ||
-              state.blocked ||
-              state.draftLocked ||
-              Boolean(message.files.blocker) ||
-              (!roles && hasRoleMentions(message.value.mentions))
-            }
-          />
-        )
-      }
       accessory={accessory}
       tray={tray}
     >
