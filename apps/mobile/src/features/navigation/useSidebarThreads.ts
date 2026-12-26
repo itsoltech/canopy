@@ -19,7 +19,7 @@ export function useSidebarThreads(query: string) {
   const { client } = useSession();
 
   const {
-    view: { threadSortMode: sortMode },
+    view: { threadSortMode: sortMode, includeAutoresearch },
   } = useDevicePreferences();
 
   const params = useGlobalSearchParams<{ id?: string }>();
@@ -52,8 +52,8 @@ export function useSidebarThreads(query: string) {
   );
 
   const filtered = useMemo(
-    () => sidebarThreads(threads, settings, query, projectName, sortMode),
-    [threads, settings, query, projectName, sortMode],
+    () => sidebarThreads(threads, { ...settings, includeAutoresearch }, query, projectName, sortMode),
+    [threads, settings, query, projectName, sortMode, includeAutoresearch],
   );
 
   const listed = id ? threads.find((t) => t.id === id) : undefined;

@@ -83,6 +83,7 @@ function Navigation() {
           <Stack.Screen name="(main)" options={{ animation: "none" }} />
           <Stack.Protected guard={threadsEnabled}>
             <Stack.Screen name="automations" options={{ animation: reduced ? "none" : "default" }} />
+            <Stack.Screen name="autoresearch" options={{ animation: reduced ? "none" : "default" }} />
             <Stack.Screen name="workflow" options={{ animation: reduced ? "none" : "default" }} />
           </Stack.Protected>
           <Stack.Screen name="usage" options={{ animation: reduced ? "none" : "default" }} />

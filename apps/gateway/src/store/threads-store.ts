@@ -96,6 +96,7 @@ const archivedThreads = (sql: SqlClient.SqlClient, ownerUserId: string, request:
         : sql`strpos(lower(${sql.literal(column)}),${page.query})>0`;
 
     const where = sql`WHERE t.owner_user_id=${ownerUserId} AND t.deleted_at IS NULL AND t.archived_at IS NOT NULL
+      ${request.includeAutoresearch || !isSqlite(sql) ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM autoresearch_threads a WHERE a.owner_user_id=t.owner_user_id AND a.thread_id=t.id)`}
       ${page.projects.length ? sql`AND t.project_id IN (${uuidSet(sql, page.projects)})` : sql``}
       ${page.workers.length ? sql`AND t.worker_id IN (${uuidSet(sql, page.workers)})` : sql``}
       AND EXISTS(SELECT 1 FROM projects p WHERE p.id=t.project_id AND p.archived_at IS NULL

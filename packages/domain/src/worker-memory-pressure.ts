@@ -12,6 +12,7 @@ export function startsWorkerWork(kind: Command["kind"]): boolean {
     case "runBotTurn":
     case "rewindThread":
     case "generateText":
+    case "evaluateResearch":
       return true;
     case "steerTurn":
       return kind.value.input?.shellCommand !== undefined;

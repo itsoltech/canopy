@@ -24,6 +24,7 @@ import { ThreadFilesWatcher } from "../files/thread-watch.ts";
 import { agentToolsCommand } from "./agent-tools-commands.ts";
 import { deviceArtifactCommand } from "../device-artifacts/index.ts";
 import { dockerPoolCommand } from "./docker-pool.ts";
+import { ResearchEvaluations } from "../autoresearch/index.ts";
 import { updateTurnPermissions } from "./permission-commands.ts";
 import { SkillInstallers } from "./skill-installers.ts";
 import { runProjectAgentRoles } from "../project-agent-roles/catalog.ts";
@@ -35,6 +36,7 @@ export class CommandHandlers {
   readonly #highlights = new ThreadHighlights();
   readonly #filesWatcher = new ThreadFilesWatcher();
   readonly #skillInstallers: SkillInstallers;
+  readonly #research = new ResearchEvaluations();
   readonly #registryRequests = new Map<string, AbortController>();
   #registryClosed = false;
   constructor(readonly ctx: HostContext) {
@@ -54,7 +56,12 @@ export class CommandHandlers {
     this.#filesWatcher.close();
     this.#highlights.close();
 
-    return Promise.all([this.#directories.close(), this.#diffs.close(), this.#skillInstallers.closeAll(permanent)]);
+    return Promise.all([
+      this.#directories.close(),
+      this.#diffs.close(),
+      this.#skillInstallers.closeAll(permanent),
+      this.#research.close(permanent),
+    ]);
   }
 
   async closeThreadResources(threadId: string): Promise<void> {
@@ -175,6 +182,8 @@ export class CommandHandlers {
     this.#checkFileThread(kind);
 
     if (kind.case === "dockerPool") return dockerPoolCommand(this.ctx.state, link, kind.value);
+
+    if (kind.case === "evaluateResearch") return this.#research.execute(this.ctx, link, kind.value);
 
     if (kind.case === "remoteDevice") return { remoteDevice: await this.ctx.remoteDevices.execute(kind.value, link) };
 

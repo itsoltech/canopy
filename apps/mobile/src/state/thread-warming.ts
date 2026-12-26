@@ -8,6 +8,7 @@ import { sidebarThreads } from "@canopy/client-state/sidebar-threads";
 import { expandProjectIds, projectChoices } from "@canopy/domain/projects";
 import { useSession } from "./session";
 import { useAppearance } from "./appearance";
+import { useDevicePreferences } from "../features/settings/device-preferences";
 import { useOverviewEvents, useOverviewHeadSelection } from "./overview-bus";
 import { useOverviewThreadStore } from "./overview-threads";
 import { useLowPowerMode } from "./low-power";
@@ -90,6 +91,7 @@ export function ThreadWarmingController({
 }) {
   const { threadCache, active, online } = useSession();
   const { sidebar, threadsEnabled } = useAppearance();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const { select, legacy } = useOverviewHeadSelection();
   const lowPower = useLowPowerMode();
   const pathname = usePathname();
@@ -100,18 +102,18 @@ export function ThreadWarmingController({
   const ids = useMemo(() => {
     if (!browsing) return [];
     const choices = projectChoices(projects.filter((project) => !project.archivedAt));
-    const settings = { ...sidebar, projectIds: expandProjectIds(sidebar.projectIds, choices) };
+    const settings = { ...sidebar, projectIds: expandProjectIds(sidebar.projectIds, choices), includeAutoresearch };
     const projectNames = new Map(projects.map((project) => [project.id, project.name]));
 
-    const visible = sidebarThreads(threads, settings, query, (id) => projectNames.get(id) ?? "").roots;
+    const filtered = sidebarThreads(threads, settings, query, (id) => projectNames.get(id) ?? "");
 
     return threadWarmSet(
-      threads,
+      [...filtered.byId.values()],
       sidebar.pinnedThreadIds,
-      visible.map((thread) => thread.id),
+      filtered.roots.map((thread) => thread.id),
       listLimits,
     );
-  }, [threads, projects, sidebar, query, browsing]);
+  }, [threads, projects, sidebar, query, browsing, includeAutoresearch]);
 
   const open = threadsEnabled && pathname.startsWith("/thread/") ? decodeURIComponent(pathname.slice(8)) : "";
   const priority = ids.join(",");

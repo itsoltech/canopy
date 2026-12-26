@@ -1,5 +1,21 @@
 # Workery na żądanie
 
+Status (2026-12-26, kod źródłowy). Z widoku [Autoresearch](autoresearch.md#worker-dane-i-wyniki)
+właściciel może zamówić maszynę do **Web sources** lub **Experiment** w projekcie.
+Okno przydziału przyjmuje wyłącznie wersję projektu zapisaną w Git. Po przygotowaniu
+workera właściciel wybiera model, sprawdza plan i rozpoczyna badanie.
+W [eksperymencie rozproszonym](autoresearch.md#maszyny-z-puli) można zamiast tego
+zamówić do siedmiu dodatkowych maszyn z jednej puli. Odbywa się to po zatwierdzeniu
+startu przez właściciela, gdy pierwsza partia jest gotowa do pomiaru. Gateway wiąże
+żądania z badaniem, sprawdza wersję puli i Git HEAD stałego źródła. Stosuje przydziały
+właściciela i limit szacowanego kosztu maszyn. Osobno wskazane wejścia mogą pochodzić
+spoza commitu. Gateway odbiera wybrane pliki wynikowe na głównego workera. Po zakończeniu
+lub zatrzymaniu badania kieruje jego własne przydziały do [odzyskiwania](worker-pool-recovery.md)
+lub wstrzymania zgodnie z polityką puli. Ręcznie wskazane maszyny pozostają pod
+kontrolą ich dotychczasowych przydziałów.
+**Scenario file** korzysta z istniejącego workera z zainstalowanym programem.
+Dostępność zależy od [wydania](release.md).
+
 **Stan na 2026-12-14.** Kreator podpowiada adres gatewaya i pozwala zapisać wyłączoną pulę przed skonfigurowaniem połączenia workera. Dla wszystkich ośmiu środowisk z kreatora Canopy dobiera trasę i korzysta z jednej [konfiguracji Tailscale właściciela](#tailscale-dla-pul). Nowe pule Boat w kreatorze domyślnie przygotowują prywatny wzorzec do klonowania. W kodzie źródłowym Canopy z SQLite właściciel może skonfigurować pulę w kreatorze na komputerze lub telefonie, wybrać [hosta Dockera](worker-pool-drivers.md#docker), a przy przydziale workera wybrać migawkę workspace’u lub klon z serwera Git przez SSH. Lista pul pokazuje zajęte miejsca, rezerwę, hosta i szacowane koszty. W ustawieniach można skonfigurować SSH projektu przed pierwszym przydziałem. Boty i agenci mogą [uruchamiać zadania w puli](#delegowanie-pracy) na zasadach wybranych przez właściciela. Dostępność w nightly, beta i stable sprawdź w [wydaniach](release.md).
 
 Pula określa, gdzie Canopy może uruchomić workera, ile środowisk może działać naraz i co zrobić z wynikami po pracy. Worker do pracy dostaje czyste środowisko, własną tożsamość i katalog jednego projektu. Można w nim prowadzić kilka wątków. Po zakończeniu przydziału maszyna nie wraca do rezerwy.

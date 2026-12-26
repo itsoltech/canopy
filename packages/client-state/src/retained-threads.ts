@@ -108,11 +108,11 @@ export class RetainedThreads<T extends RetainedThread> {
     return true;
   }
 
-  /** A reset or removed thread; a shown one keeps its state (its screen reloads it). */
-  forget(id: string): void {
+  /** A reset keeps the active reader. Deletion also detaches it so a later leave cannot save it again. */
+  forget(id: string, includingShown = false): void {
     const entry = this.#entries.get(id);
 
-    if (!entry || entry.shown) return;
+    if (!entry || (entry.shown && !includingShown)) return;
     entry.cancel();
     this.#entries.delete(id);
   }

@@ -49,6 +49,7 @@ interface Checkpoint {
 export class PersistentThreadCache {
   #encoder = new ThreadSnapshotEncoder();
   #checkpoints = new Map<string, Checkpoint>();
+  #deleted = new Set<string>();
   #memory = new ThreadCache({ count: 16, bytes: 24 * 1024 * 1024 });
   #writing: Promise<void> = Promise.resolve();
   #closed = false;
@@ -70,12 +71,12 @@ export class PersistentThreadCache {
   async loadPeer(id: string, signal: AbortSignal, idle: () => Promise<void>) {
     const snapshot = this.warming.peek(id);
 
-    if (this.#closed || signal.aborted || this.#checkpoints.has(id)) return null;
+    if (this.#unavailable(id) || signal.aborted || this.#checkpoints.has(id)) return null;
 
     if (snapshot) return (this.#memory.encodedSize(snapshot) ?? Infinity) <= peerBytes ? snapshot : null;
     const entry = (await this.storage.list()).find((file) => file.id === id);
 
-    if (signal.aborted || this.#closed || this.warming.peek(id)) return null;
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
 
     if (!entry) return undefined;
 
@@ -83,10 +84,10 @@ export class PersistentThreadCache {
     const bytes = await this.storage.read(entry.name);
     await idle();
 
-    if (signal.aborted || this.#closed || this.warming.peek(id)) return null;
-    const loaded = await decodeThreadSnapshot(bytes, () => signal.aborted || this.#closed);
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
+    const loaded = await decodeThreadSnapshot(bytes, () => signal.aborted || this.#unavailable(id));
 
-    if (signal.aborted || this.#closed || this.warming.peek(id)) return null;
+    if (signal.aborted || this.#unavailable(id) || this.warming.peek(id)) return null;
 
     if (!loaded?.thread || loaded.thread.id !== id || loaded.thread.deletedAt) return null;
     this.#memory.set(loaded, bytes.byteLength);
@@ -107,7 +108,8 @@ export class PersistentThreadCache {
     while (true) {
       await idle();
 
-      if (this.#closed || signal.aborted || this.#checkpoints.has(id) || this.warming.peek(id) !== before) return;
+      if (this.#unavailable(id) || signal.aborted || this.#checkpoints.has(id) || this.warming.peek(id) !== before)
+        return;
       const step = job.next();
 
       if (!step.done) continue;
@@ -138,6 +140,10 @@ export class PersistentThreadCache {
     return this.#memory.usage;
   }
 
+  #unavailable(id: string) {
+    return this.#closed || this.#deleted.has(id);
+  }
+
   peek(id: string) {
     return this.#closed ? undefined : (this.views.peek(id)?.snapshot ?? this.#peek(id));
   }
@@ -147,7 +153,7 @@ export class PersistentThreadCache {
   }
 
   open(id: string) {
-    if (this.#closed) return new MobileThreadView(undefined);
+    if (this.#unavailable(id)) return new MobileThreadView(undefined);
 
     return this.views.open(id, () => new MobileThreadView(this.#peek(id)));
   }
@@ -160,7 +166,7 @@ export class PersistentThreadCache {
     this.#saving = undefined;
 
     return this.#serial(async () => {
-      if (this.#closed) return undefined;
+      if (this.#unavailable(id)) return undefined;
       const cached = this.#peek(id);
 
       if (cached) return cached;
@@ -171,16 +177,16 @@ export class PersistentThreadCache {
 
       try {
         const bytes = await this.storage.read(entry.name);
-        const snapshot = await decodeThreadSnapshot(bytes, () => this.#closed);
+        const snapshot = await decodeThreadSnapshot(bytes, () => this.#unavailable(id));
 
-        if (!snapshot || this.#closed) return undefined;
+        if (!snapshot || this.#unavailable(id)) return undefined;
 
         if (snapshot.thread?.id !== id || snapshot.thread.deletedAt) throw new Error("Invalid cached thread");
 
         this.#memory.set(snapshot, bytes.byteLength);
         await this.storage.touch(entry.name, id);
 
-        return snapshot;
+        return this.#unavailable(id) ? undefined : snapshot;
       } catch {
         await this.storage.remove(entry.name);
 
@@ -191,7 +197,7 @@ export class PersistentThreadCache {
 
   /** Let a slow checkpoint finish. Only the newest subsequent revision needs another pass. */
   checkpoint(snapshot: ui.ThreadSnapshot): Promise<void> {
-    if (this.#closed || !snapshot.thread) return Promise.resolve();
+    if (!snapshot.thread || this.#unavailable(snapshot.thread.id)) return Promise.resolve();
     const { id } = snapshot.thread;
     const active = this.#checkpoints.get(id);
 
@@ -245,7 +251,7 @@ export class PersistentThreadCache {
   }
 
   #write(snapshot: ui.ThreadSnapshot, encoded?: Uint8Array, signal?: AbortSignal): Promise<void> {
-    if (this.#closed || !snapshot.thread) return Promise.resolve();
+    if (!snapshot.thread || this.#unavailable(snapshot.thread.id)) return Promise.resolve();
     const saved = this.#saving;
 
     // Reducers replace snapshots; periodic saves of the same revision share encoding and disk work.
@@ -288,6 +294,7 @@ export class PersistentThreadCache {
 
   close(): Promise<void> {
     this.#closed = true;
+    this.#deleted.clear();
     this.#checkpoints.clear();
     this.#encoder = new ThreadSnapshotEncoder();
     this.views.clear();
@@ -297,9 +304,24 @@ export class PersistentThreadCache {
     return this.#serial(() => this.storage.clear());
   }
 
+  /** Late checkpoints, including saves from a still-mounted reader, cannot restore a deleted transcript. */
+  reconcile(thread: ui.Thread) {
+    if (this.#closed) return;
+
+    if (!thread.deletedAt) {
+      this.#deleted.delete(thread.id);
+
+      return;
+    }
+
+    this.#deleted.add(thread.id);
+
+    return this.remove(thread.id);
+  }
+
   remove(id: string): Promise<void> {
     this.#checkpoints.delete(id);
-    this.views.forget(id);
+    this.views.forget(id, this.#deleted.has(id));
     this.#memory.delete(id);
     this.#saving = undefined;
 

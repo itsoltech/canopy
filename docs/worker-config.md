@@ -1,5 +1,34 @@
 # Konfiguracja workerów
 
+Status (2026-12-26, kod źródłowy). [Pomiary Autoresearch](autoresearch.md#umowa-z-workerem)
+wymagają Git i interpretera na hoście lub w wybranym obrazie Linux.
+Przy wyłączonym `full_access` worker pomija `autoresearch_v1`, `autoresearch_v2`,
+`autoresearch_files_v1` i `autoresearch_cleanup_v1`. Odrzuca polecenia pomiaru, transferu i sprzątania. Skrypt bez kontenera działa z uprawnieniami
+konta systemowego workera. [Zmiany kodu](autoresearch.md#zmiany-kodu) wymagają
+lokalnego Dockera i gotowego obrazu. Tryb **Ask first** dotyczy wątków agenta.
+
+Przy [wybranych wejściach i wyjściach](autoresearch.md#dane-i-artefakty) worker
+przechowuje wersje plików w `autoresearch-files-v1/<UUID projektu>` pod swoim
+katalogiem danych. Zarezerwuj miejsce na pliki, niedokończone transfery i osobne
+kopie do pomiarów. [Usunięcie badania](autoresearch.md#usuwanie-badania) zleca
+sprzątanie nieużywanych kopii. Magazyn nie stosuje limitu wieku. Zadbaj o kopie zapasowe
+stałego głównego workera. Sama baza gatewaya nie wystarcza do odtworzenia danych.
+Przy Dockerze zapisuj zadeklarowane wyjścia bezpośrednio do przygotowanych plików.
+
+Opcjonalna zmienna środowiskowa procesu workera `CANOPY_RESEARCH_RUNNER`
+wskazuje bezwzględną ścieżkę do zaufanego programu obsługującego
+[scenariusze v2](autoresearch.md#scenariusz-v2). W Windows wymagany jest plik
+`.exe`. Zainstaluj program poza projektem i zrestartuj workera. Zmienna jest
+potrzebna wyłącznie dla **Scenario file**. Program otrzymuje katalog domowy
+i ograniczone środowisko procesu. Może korzystać z lokalnego logowania i sieci.
+Konfiguracje zadań i pełne wyniki pozostają w podkatalogu `autoresearch`
+katalogu danych workera. Uwzględnij go przy planowaniu miejsca i kopii zapasowych.
+Gdy usuniesz badanie, worker sprawdzi powiązanie katalogu z zadaniem,
+workspace’em i skrótem konfiguracji. Odmówi usunięcia, jeżeli proces może
+nadal działać lub nie można potwierdzić tożsamości katalogu.
+Zachowa mały plik potwierdzenia, który blokuje spóźnione uruchomienie.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). [Stała powłoka wątku](execution.md#stała-powłoka-wątku)
 w trybach z sandboxem wymaga lokalnego Codex CLI na Linuksie lub macOS.
 [Stała sesja SSH](execution.md#stała-sesja-ssh) wymaga systemowego OpenSSH,

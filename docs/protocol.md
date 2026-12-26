@@ -8,6 +8,51 @@ Gateway dodaje wskazówkę do `input.text` w `StartTurn` lub `SteerTurn` za tre�
 wiadomości, zachowując pozycje wzmianek. Wersja `WORKER_LINK_PROTOCOL` pozostaje
 bez zmian. Dostępność zależy od [wydania](release.md).
 
+Status (2026-12-26, kod źródłowy). [Autoresearch](autoresearch.md) dodaje metodę UI
+`Autoresearch`, polecenie `evaluate_research` (243) i wynik `research_evaluation` (246).
+[Synchronizacja rund i przypięć](ui-api.md#autoresearch) odbywa się między
+klientem a gatewayem. Utworzenie wątku planowania w projekcie wymaga od workera
+`worktrees` i `thread_worktree_switch_v1`. Przy **No project** planista działa
+bez obu tych funkcji. Pomiary wymagają `full_access`. Worker obsługuje zwykły
+pomiar przez `autoresearch_v1`. Walidacja, zmiany kodu, argumenty, etapy, powtórzenia
+i scenariusze wymagają `autoresearch_v2`. Gateway nie wysyła flagi `preflight`
+starszemu workerowi, który mógłby ją zignorować i uruchomić skrypt.
+Nowe pola `ResearchEvaluation` obejmują zakres ścieżek, treść plików,
+obraz kontenera, argumenty, nazwę etapu, część budżetu i numer powtórzenia.
+Polecenie działa na bieżącym połączeniu, poza dziennikiem i trwałą kolejką poleceń.
+Gateway zapisuje fakt wysłania przed natywną próbą i nie powtarza jej po utracie
+odpowiedzi. Kolejne wywołania w próbie mają wspólny identyfikator eksperymentu.
+
+W [eksperymencie rozproszonym](autoresearch.md#badanie-rozproszone) każdy worker
+musi obsługiwać `autoresearch_v2`, a przy wybranych plikach także
+`autoresearch_files_v1`. Pole `assets_json` wskazuje wersje wejść i ścieżki
+wyjść w żądaniu oraz listę zapisanych plików w odpowiedzi. Osobne wywołania
+`evaluate_research` przenoszą w `transfer_json` operację i jej parametry
+(`publish`, `probe`, `read`, `write`, `restore`). Pole binarne `transfer_chunk`
+przenosi do 512 KiB. Worker docelowy zgłasza pozycję zapisu i przed udostępnieniem
+pliku sprawdza jego SHA-256. Gateway zapisuje fazę każdej próby. Po rozłączeniu
+może wznowić kopiowanie przed pomiarem lub po zapisaniu odpowiedzi.
+
+[Usunięcie badania](autoresearch.md#usuwanie-badania) zleca workerowi sprzątanie
+przez `evaluate_research`. Gateway wymaga `full_access` i `autoresearch_cleanup_v1`.
+W `transfer_json` operacja `remove` wskazuje projekt, skrót i rozmiar prywatnej
+wersji. Operacja `removeScenario` używa skrótu konfiguracji, rozmiaru zero,
+pierwotnego workspace’u i identyfikatora zadania w `experiment_id`. Odpowiedź
+potwierdza skrót, rozmiar i `offset=-1`. Brak potwierdzenia pozostawia operację
+w kolejce gatewaya. Przed kolejną próbą gateway ponownie sprawdza powiązania
+ocalałych badań z plikami. Transfer, walidacja, start i odtwarzanie wersji
+nie nakładają się z ich usuwaniem.
+
+W [scenariuszu v2](autoresearch.md#scenariusz-v2) `scenario_json` w żądaniu
+przenosi akcję, ścieżkę, skrót pliku, ostatni zaimportowany indeks i ewentualną
+hipotezę. Odpowiedź w `ResearchMeasurement` przenosi status i porcję prób.
+Gateway generuje osobny UUID zadania, zapisuje zamiar startu przed wysłaniem
+i używa tego samego identyfikatora przy ponowieniu. Worker rezerwuje katalog
+zadania przed startem i odrzuca spóźniony start po zatrzymaniu. Gateway zapisuje
+porcję i rewizję atomowo, kończy import po ostatniej stronie.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). API UI udostępnia ustawienie konta
 [Tips and examples](#wskazówki-i-przykłady-w-api-ui) w polu `GeneralSettings.tips_and_examples` (4).
 Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).

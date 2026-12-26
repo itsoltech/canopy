@@ -17,6 +17,7 @@ export const GET: RequestHandler = async ({ request, url }) =>
             pageToken: url.searchParams.get("pageToken") ?? "",
             pageSize: 20,
             countOnly: url.searchParams.get("countOnly") === "true",
+            includeAutoresearch: url.searchParams.get("includeAutoresearch") === "true",
           },
           { signal: request.signal },
         ),

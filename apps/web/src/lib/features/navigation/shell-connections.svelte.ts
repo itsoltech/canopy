@@ -14,6 +14,7 @@ import { devicePreferences } from "#lib/features/settings/device-preferences.sve
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
 import { todayPlan } from "#lib/features/today/plan.svelte.ts";
 import { clearRepeatHistory } from "#lib/features/threads/repeat-history.ts";
+import { threadCache } from "#lib/features/threads/thread-cache.ts";
 import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
 import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
 import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
@@ -152,7 +153,10 @@ export function followOverview({ overview, settings, models, capabilities, botsE
     overview.subscribe((update) => {
       invalidation.apply(update);
 
-      if (update.change.case === "thread" && update.change.value.deletedAt) todayPlan.forget(update.change.value.id);
+      if (update.change.case === "thread" && update.change.value.deletedAt) {
+        threadCache.forget(update.change.value.id);
+        todayPlan.forget(update.change.value.id);
+      }
 
       if (update.change.case === "workerRecordsChanged") forgetWorkspaceRefs();
     }),

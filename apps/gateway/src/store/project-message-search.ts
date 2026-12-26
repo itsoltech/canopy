@@ -20,7 +20,9 @@ function page(owner: string, request: ui.SearchProjectMessagesRequest) {
   if (!isUuid(project) || !phrase || Array.from(phrase).length > 256 || phrase.includes("\0")) return;
 
   const scope = createHash("sha256")
-    .update(JSON.stringify([owner, project, phrase, request.includeArchived]))
+    .update(
+      JSON.stringify([owner, project, phrase, request.includeArchived, ...(request.includeAutoresearch ? [true] : [])]),
+    )
     .digest("hex");
 
   let cursor: typeof Cursor.Type | undefined;
@@ -47,6 +49,7 @@ function page(owner: string, request: ui.SearchProjectMessagesRequest) {
     project,
     phrase,
     archived: request.includeArchived,
+    research: request.includeAutoresearch,
     cursor,
     scope,
     limit: Math.min(request.limit || 20, 50),
@@ -73,6 +76,7 @@ export interface MessageRow {
 function destinations(sql: SqlClient.SqlClient, p: MessagePage) {
   return sql`SELECT id,title,archived_at IS NOT NULL AS archived FROM threads
     WHERE owner_user_id=${p.owner} AND project_id=${p.project} AND deleted_at IS NULL
+      ${p.research ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM autoresearch_threads a WHERE a.owner_user_id=${p.owner} AND a.thread_id=threads.id)`}
       AND moved_to IS NULL ${p.archived ? sql`` : sql`AND archived_at IS NULL`}`;
 }
 
@@ -120,6 +124,7 @@ function localMatches(sql: SqlClient.SqlClient, p: MessagePage) {
         JOIN turns ft ON ft.id=t.fork_after_turn_id AND ft.thread_id=t.fork_source_thread_id
         JOIN threads parent ON parent.id=ft.thread_id
         WHERE parent.owner_user_id=${p.owner} AND parent.project_id=${p.project} AND ft.last_seq IS NOT NULL
+          ${p.research ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM autoresearch_threads a WHERE a.owner_user_id=${p.owner} AND a.thread_id=parent.id)`}
     ), sources AS MATERIALIZED (SELECT DISTINCT src FROM chain),
     messages AS NOT MATERIALIZED (${messages(sql, p)}),
     hits AS MATERIALIZED (

@@ -1,3 +1,4 @@
+import { activeResearchThread } from "./autoresearch-preserve.ts";
 import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { archiveRoots, LOCAL_START_SOURCE } from "./thread-starts.ts";
 import { lockedOwnerModule } from "./module-access.ts";
@@ -11,7 +12,7 @@ import { stopThreadResources, type Dispatch } from "./thread-cleanup.ts";
 
 export type ArchiveScope = "tree" | "with-started";
 
-export type ArchiveReason = "user" | "merge" | "inactivity";
+export type ArchiveReason = "user" | "merge" | "inactivity" | "agent";
 
 interface Owned {
   id: string;
@@ -74,6 +75,18 @@ export const authorizeArchiveSelection =
   (_, ids) =>
     ids.some((id) => !approved.has(id)) ? Effect.fail(new Invalid(ARCHIVE_SIDE_THREADS)) : Effect.void;
 
+function requireInactiveResearch(sql: SqlClient.SqlClient, owner: string, ids: string[]) {
+  return Effect.gen(function* () {
+    if (!isSqlite(sql)) return;
+
+    const active = yield* sql`SELECT 1 FROM threads t WHERE t.owner_user_id=${owner}
+      AND t.id IN (${uuidSet(sql, ids)}) AND ${activeResearchThread(sql)} LIMIT 1`;
+
+    if (active.length)
+      return yield* Effect.fail(new Invalid("Stop the research run before closing its agent threads."));
+  });
+}
+
 function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch: Dispatch) {
   return (
     ownerInput: string,
@@ -124,6 +137,7 @@ function threadArchiving(sql: SqlClient.SqlClient, hooks: StoreHookSet, dispatch
         if (authorize) yield* authorize(sql, ids);
 
         if (!archived) yield* requireReopenableWorktrees(sql, ids);
+        else yield* requireInactiveResearch(sql, userId, ids);
 
         if (reason === "merge" && !(yield* mergeArchiveIdle(sql, ids))) return { ids: [], commands: [] };
 
@@ -184,6 +198,7 @@ export function threadLifecycle(sql: SqlClient.SqlClient, hooks: StoreHookSet, d
         AND owner_user_id = ${userId} AND deleted_at IS NULL ORDER BY id ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
 
           const ids = rows.map((r) => r.id);
+          yield* requireInactiveResearch(sql, userId, ids);
           const commands = yield* stopThreadResources(sql, dispatch, ids);
           // Late deleted-thread events are acknowledged without projection, so finish its turns here.
           yield* sql`UPDATE turns SET status='interrupted', interrupt_source='system',

@@ -1,4 +1,6 @@
 import type { ui } from "@canopy/contracts";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { webSettingsSections } from "#lib/features/settings/sections.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
@@ -235,7 +237,10 @@ function threadModuleCommands(context: AppCommandContext): Command[] {
       defaultWorkspaceId: settings.threadDefaults.workspaceId,
     });
 
-  const threads = [...overview.threads.values()].sort(byActivity);
+  const threads = [...overview.threads.values()]
+    .filter((thread) => visibleInThreadList(thread, devicePreferences.view.includeAutoresearch))
+    .sort(byActivity);
+
   let suggested = 0;
 
   const recent = threads.map((thread) => {
@@ -284,7 +289,7 @@ export function appCommands(context: AppCommandContext): CommandSource {
     return [
       ...appActions(context),
       ...exploreCommands(context.currentProjectId(), settings.tipsEnabled),
-      ...viewCommands(settings),
+      ...viewCommands(settings, capabilities),
       ...destinationCommands(capabilities),
       ...(settings.moduleEnabled("threads") ? threadModuleCommands(context) : []),
       ...sections,

@@ -1,0 +1,244 @@
+<script lang="ts">
+  import { goto } from "$app/navigation";
+  import { onDestroy, tick } from "svelte";
+  import type { ClassValue } from "svelte/elements";
+  import { reviewedSelection } from "@canopy/ui/autoresearch-plans";
+  import { previewSettings } from "./planning.ts";
+  import { permissionLabel } from "#lib/features/threads/labels.ts";
+  import Alert from "#lib/shared/ui/Alert.svelte";
+  import Button from "#lib/shared/ui/Button.svelte";
+  import Checkbox from "#lib/shared/ui/Checkbox.svelte";
+  import { rise } from "#lib/shared/ui/motion.ts";
+  import { missingRun, rejection, runHref, type ResearchApi } from "./api.ts";
+  import AgentRoles from "./AgentRoles.svelte";
+  import FleetReview from "./FleetReview.svelte";
+  import type { RunSetup } from "./setup.svelte.ts";
+  import Values from "./Values.svelte";
+
+  let {
+    api,
+    setup,
+    busy = $bindable(),
+    focusIssue,
+    class: className,
+  }: {
+    api: ResearchApi;
+    setup: RunSetup;
+    busy: boolean;
+    focusIssue: () => void;
+    class?: ClassValue;
+  } = $props();
+
+  type Preview = Awaited<ReturnType<ResearchApi["plans"]["validate"]>>;
+
+  type Draft = RunSetup["draft"];
+
+  let trusted = $state.raw<{ draft: Draft; destinations: string }>();
+  let validated = $state.raw<{ draft: Draft; result: Preview }>();
+  let issue = $state.raw<{ draft: Draft; message: string }>();
+  let previewPane = $state<HTMLElement>();
+  let starting = $state(false);
+  let attempt: { id: string; settings: string } | undefined;
+  const controller = new AbortController();
+  const draft = $derived(setup.draft);
+
+  // An overview refresh can replace a workspace or change a pool without editing the form.
+  const destinations = $derived(
+    setup.distributed
+      ? JSON.stringify([
+          setup.pool?.revision,
+          ...[setup.place, ...setup.extras].map((place) => [place?.worker.id, place?.workspace.rootPath]),
+        ])
+      : "",
+  );
+
+  const consent = $derived({ draft, destinations });
+  const approved = $derived(setup.mode === "sources" || (trusted === consent && !setup.accessIssue));
+  const preview = $derived(approved && validated?.draft === draft ? validated.result : undefined);
+
+  const available = $derived(
+    setup.ready &&
+      !setup.cacheIssue &&
+      !setup.sourceIssue &&
+      !setup.accessIssue &&
+      !setup.fleetIssue &&
+      (!setup.distributed || !setup.fleet.poolId || !!setup.pool),
+  );
+
+  onDestroy(() => controller.abort());
+
+  function failure(cause: Error) {
+    if (!missingRun(cause) || !(setup.branch || setup.cacheFromRunId || setup.fleet.reuse.length))
+      return rejection(cause);
+    validated = undefined;
+    api.refreshHistory();
+
+    return "An earlier run is unavailable. Check the baseline, starting cache and saved inputs.";
+  }
+
+  async function validate() {
+    if (busy || !approved) return;
+    issue = undefined;
+    validated = undefined;
+    const snapshot = draft;
+    const config = setup.submit();
+
+    if (!config || !available) {
+      focusIssue();
+
+      return;
+    }
+
+    busy = true;
+
+    try {
+      const result = await api.plans.validate(config, controller.signal);
+
+      if (snapshot !== setup.draft || controller.signal.aborted) return;
+
+      if (!reviewedSelection(config, result.config)) {
+        issue = { draft: snapshot, message: "The gateway did not validate all settings. Update Canopy and try again." };
+
+        return;
+      }
+
+      validated = { draft: snapshot, result };
+      await tick();
+      previewPane?.scrollIntoView({ block: "start" });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      issue = {
+        draft: snapshot,
+        message:
+          (cause instanceof Error && failure(cause)) ||
+          "Could not validate this setup. Check the connection and try again.",
+      };
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function start() {
+    if (busy || !preview || !available) return;
+    const snapshot = draft;
+    const { config } = preview;
+    issue = undefined;
+    busy = true;
+    starting = true;
+
+    try {
+      // A missed reply must not start a second run, even after a second validation.
+      const settings = JSON.stringify(config);
+
+      if (attempt?.settings !== settings) attempt = { id: crypto.randomUUID(), settings };
+      await api.change("start", attempt.id, config);
+
+      if (!controller.signal.aborted) await goto(runHref(attempt.id));
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      issue = {
+        draft: snapshot,
+        message:
+          (cause instanceof Error && failure(cause)) ||
+          "Could not confirm the start. Check recent runs or retry with the same settings.",
+      };
+    } finally {
+      starting = false;
+      busy = false;
+    }
+  }
+</script>
+
+<section class={["grid min-w-0 grid-cols-1 gap-3 border-t border-divider pt-4", className]}>
+  {#if setup.mode !== "sources"}
+    {#if setup.scenario}
+      <Alert tone="warning" title="Validation runs the worker’s configured command">
+        The runner has local file and network access. The scenario file controls model costs and limits. Check the
+        command and file before continuing.
+      </Alert>
+    {:else}
+      <Alert tone="warning" title="Experiments need Full access">
+        {#if draft.config?.containerImage}
+          The worker runs the evaluator in an offline Docker container. Check the image, script and allowed file
+          changes.
+        {:else}
+          The evaluator runs as the worker’s system user with local file and network access. Check the script and its
+          dependencies.
+        {/if}
+        {#if setup.distributed && (setup.fleet.dataPaths.trim() || setup.fleet.reuse.length)}
+          <p>
+            Validation saves inputs on the primary worker. Starting shares them with the selected workers. Check each
+            file for secrets.
+          </p>
+        {/if}
+      </Alert>
+    {/if}
+    <Checkbox
+      name="trust"
+      disabled={!available || !draft.config}
+      label={setup.scenario
+        ? "I trust this scenario and the worker’s command"
+        : draft.config?.mutablePaths?.length
+          ? "I trust the evaluator and selected workers and allow the listed code changes"
+          : setup.distributed
+            ? "I trust the evaluator and selected workers"
+            : "I trust this evaluator and its environment"}
+      bind:checked={
+        () => approved,
+        (enabled) => {
+          trusted = enabled ? consent : undefined;
+          validated = undefined;
+        }
+      }
+    />
+  {/if}
+  {#if draft.issue}<Alert tone="error">{draft.issue}</Alert>{/if}
+  {#if setup.sourceIssue}<Alert tone="error">{setup.sourceIssue}</Alert>{/if}
+  {#if setup.fleetIssue}<Alert tone="error">{setup.fleetIssue}</Alert>{/if}
+  {#if setup.submitted && (!available || Object.values(setup.errors).some(Boolean))}
+    <Alert tone="error">The setup is incomplete. Check the highlighted fields.</Alert>
+  {:else if setup.mode !== "sources" && (!setup.place || !setup.selected)}
+    <p class="text-sm/5 text-muted">Choose a project, worker and model to validate this setup.</p>
+  {/if}
+  {#if issue?.draft === draft && !setup.sourceIssue && !setup.cacheIssue}<Alert tone="error">{issue.message}</Alert
+    >{/if}
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <Button
+      icon="check-circle"
+      variant={preview ? "secondary" : "primary"}
+      disabled={!approved || !!draft.issue || !!setup.sourceIssue}
+      loading={busy && !starting}
+      onclick={validate}>Validate setup</Button
+    >
+    <p class="text-sm/5 text-muted">
+      {#if !setup.scenario}Agent threads use “{permissionLabel("ASK")}”.{/if}
+      {#if !preview}Validation does not start a run.{/if}
+    </p>
+  </div>
+  {#if preview}
+    {@const config = preview.config}
+    <section bind:this={previewPane} class="grid min-w-0 grid-cols-1 gap-3 border-t border-divider pt-4" in:rise>
+      <h2 class="font-medium" aria-live="polite">Review before starting</h2>
+      <p class="whitespace-pre-wrap select-text">{config.question}</p>
+      <Values
+        items={[
+          { name: "Project", value: setup.project?.name ?? "" },
+          { name: "Worker", value: setup.worker?.name ?? "" },
+          { name: "Workspace", value: setup.place?.workspace.rootPath ?? "" },
+          ...previewSettings(config, preview.revision),
+        ].filter((item) => item.value)}
+        class="text-sm/5"
+      />
+      {#if preview.summary}<p class="whitespace-pre-wrap select-text">{preview.summary}</p>{/if}
+      {#if config.assignments?.length}
+        <AgentRoles {config} class="@lg:grid-cols-2" />
+      {/if}
+      {#if config.fleet}<FleetReview {setup} fleet={config.fleet} />{/if}
+      <div class="flex justify-end">
+        <Button variant="primary" icon="play" disabled={!available} loading={starting} onclick={start}>
+          {setup.scenario ? "Start scenario" : setup.measured ? "Start experiment" : "Start research"}
+        </Button>
+      </div>
+    </section>
+  {/if}
+</section>

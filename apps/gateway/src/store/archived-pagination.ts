@@ -12,11 +12,13 @@ const decodeCursor = Schema.decodeUnknownSync(Schema.fromJsonString(Cursor));
 
 export const archivedWorkerIds = (ids: string[]) => [...new Set(ids.map((id) => id.toLowerCase()))].sort();
 
-export function archivedScope(userId: string, projects: string[], query: string, workers: string[]) {
+export function archivedScope(userId: string, projects: string[], query: string, workers: string[], research = false) {
   // Preserve the scope of cursors issued before the worker filter existed.
   const filters = workers.length ? [userId, projects, query, workers] : [userId, projects, query];
 
-  return createHash("sha256").update(JSON.stringify(filters)).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify(research ? [...filters, { research }] : filters))
+    .digest("hex");
 }
 
 /** Cursors retain PostgreSQL microseconds; JS Date would lose ties at page boundaries. */
@@ -28,7 +30,7 @@ export function archivedPage(userId: string, request: ui.ListArchivedThreadsRequ
 
   if (workers.some((id) => !uuid.test(id))) throw new Error("invalid archived worker filter");
   const query = request.query.trim().toLowerCase();
-  const scope = archivedScope(userId, projects, query, workers);
+  const scope = archivedScope(userId, projects, query, workers, request.includeAutoresearch);
 
   let cursor: Cursor | undefined;
 

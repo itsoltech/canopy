@@ -22,6 +22,7 @@
     collapsedArchivedThread,
     isArchivedSidebarThread,
     sidebarChildren,
+    visibleInThreadList,
   } from "@canopy/client-state/sidebar-threads";
 
   let {
@@ -34,7 +35,8 @@
   const overview = useOverview();
   const settings = useSettings();
   const projectIds = $derived(expandProjectIds(settings.sidebar.projectIds, overview.projectChoices));
-  const filter = $derived({ projectIds, workerIds: [...workerIds], query });
+  const includeAutoresearch = $derived(devicePreferences.view.includeAutoresearch);
+  const filter = $derived({ projectIds, workerIds: [...workerIds], query, includeAutoresearch });
   const id = $props.id();
   const expanded = $derived(devicePreferences.view.archivedThreadsExpanded);
 
@@ -47,6 +49,7 @@
       query,
       (id) => overview.project(id)?.name ?? "",
       workerIds,
+      includeAutoresearch,
     ),
   );
 
@@ -73,6 +76,7 @@
         q: request.query,
         pageToken: request.pageToken,
         countOnly: String(request.countOnly),
+        includeAutoresearch: String(request.includeAutoresearch),
       });
 
       for (const id of request.projectIds) params.append("projectId", id);
@@ -98,7 +102,12 @@
   const retainRoots = retain<ui.Thread[]>(sameItems);
 
   const roots = $derived(
-    retainRoots(pageState.threads.map((thread) => overview.liveThread(thread)).filter(isArchivedSidebarThread)),
+    retainRoots(
+      pageState.threads
+        .map((thread) => overview.liveThread(thread))
+        .filter(isArchivedSidebarThread)
+        .filter((thread) => visibleInThreadList(thread, includeAutoresearch)),
+    ),
   );
 
   let revision = $state(0);
@@ -244,7 +253,9 @@
               >
                 {#each roots as thread, index (thread.id)}
                   {@const { sides } = sidebarChildren(
-                    pageState.sideThreads.filter((side) => side.parentThreadId === thread.id),
+                    pageState.sideThreads.filter(
+                      (side) => side.parentThreadId === thread.id && visibleInThreadList(side, includeAutoresearch),
+                    ),
                   )}
                   <li
                     class="min-w-0"

@@ -1,5 +1,10 @@
 # Powiadomienia
 
+Aktualizacja (2026-12-26, kod źródłowy). [Autoresearch](#autoresearch) wysyła
+jeden alert o zakończeniu badania. Pytania i zgody nadal trafiają do właściciela,
+również przez push. Otwieranie badania z powiadomienia wymaga aktualizacji gatewaya
+i klienta. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-21, kod źródłowy). Gateway wysyła [push na telefon](#push-na-ios-i-androidzie)
 tylko dla tur, w których właściciel wysłał wiadomość do wątku lub bota. Zmiana
 wymaga aktualizacji gatewaya. Dostępność zależy od [wydania](release.md).
@@ -72,7 +77,7 @@ tylko wątki główne i wątki boczne użytkownika. Powiadomienia z opisem mają
 osobny nagłówek zdarzenia, nazwę i akcję pod treścią. Opis dotyczy kodu; dostępność
 nightly/beta/stable określają [wydania](release.md).
 
-Web i desktop pokazują alerty systemowe o wątkach, botach i limitach Claude i Codexa,
+Web i desktop pokazują alerty systemowe o wątkach, badaniach, botach i limitach Claude i Codexa,
 gdy otwarte jest okno Canopy. Na telefonie push działa także poza otwartą aplikacją.
 Kod: `apps/web/src/lib/features/notifications`, `apps/desktop/src/notifications.ts`,
 `apps/gateway/src/store/thread-notice.ts`, `packages/domain/src/notice-preview.ts`.
@@ -86,6 +91,7 @@ Kod: `apps/web/src/lib/features/notifications`, `apps/desktop/src/notifications.
 | Wątek | tura zatrzymana przez system | jw. | `Stopped · ‹projekt›` + podgląd | `Thread stopped` |
 | Wątek | zgoda | jw. | `Needs your approval · ‹projekt›` + powód, opis albo komenda | `Thread needs your approval` |
 | Wątek | pytanie lub formularz | jw. | `Needs your answer · ‹projekt›` + pierwsze pytanie | `Thread needs your answer` |
+| Autoresearch | koniec badania | `Research completed`, `Research failed` lub `Research stopped` | podgląd pytania badawczego | taki sam jak tytuł |
 | Bot | wiadomość do użytkownika | nazwa bota | podgląd wiadomości | `New bot message` |
 | Bot | karta zgody | nazwa bota | `Needs your approval` (+ `· From routine “‹rutyna›”`) + akcja z karty | `Bot needs your approval` |
 | Bot | pytanie `ask_user` | nazwa bota | `Needs your answer` (+ rutyna) + pytanie | `Bot needs your answer` |
@@ -101,6 +107,23 @@ nie powiadamiają. Tury zatrzymanej przez użytkownika (`Thread.interrupted_by_u
 Kliknięcie otwiera `/threads/<id>` albo `/bots/<id>`. Wątek otwiera się na końcu osi
 czasu z odpowiedzią, a oczekujące zgody i pytania są zadokowane nad kompozytorem.
 Rozmowa bota otwiera się przy pierwszej nieprzeczytanej wiadomości, a karty są na końcu.
+
+### Autoresearch
+
+Wątki wykonujące badanie (`Thread.autoresearch_id`) nie zgłaszają wyniku, błędu
+ani zatrzymania poszczególnych tur. Gateway pomija podgląd wyniku, a desktop
+i iOS pomijają go w liczniku. Prośby o zgodę i pytania do właściciela nadal
+powiadamiają, zwiększają licznik i prowadzą do odpowiedniego wątku. Ręczne
+planowanie (`planner`) zachowuje zwykłe powiadomienia wątku.
+
+Po zapisie końcowego stanu badania gateway wysyła na żywo
+`OverviewUpdate.autoresearch_finished`. Web, desktop i aplikacja mobilna
+rozpoznają zdarzenie po identyfikatorze badania. Ponowne połączenie ani odczyt
+historii nie odtwarzają alertów. Pauza nie kończy badania. Powiadomienie o
+zakończeniu otwiera konkretny wynik w `/autoresearch?run=<id>` (`Open run`).
+Jeśli użytkownik już ogląda to badanie, aplikacja pomija baner i toast.
+W webie i na desktopie obowiązują ustawienia **Thread notifications**,
+**In-app notifications** oraz zwykłe zasady fokusu i dźwięku.
 
 ## Podglądy i prywatność
 
@@ -184,7 +207,7 @@ Koniec tury pokazuje zielone kółko z haczykiem, błąd — czerwony wykrzyknik
 a pozostałe zdarzenia — niebieską ikonę informacji. Nagłówek zawsze nazywa zdarzenie.
 Jasny i ciemny motyw mają własne tło, obrys i kolory ikon.
 
-Toast ma opcjonalną akcję (`Undo`, `Open thread`, `Open chat`) i przycisk
+Toast ma opcjonalną akcję (`Undo`, `Open thread`, `Open run`, `Open chat`) i przycisk
 `Dismiss notification`. Nowy zastępuje poprzedni w tym samym miejscu, bez
 przesuwania zawartości strony. Potwierdzenie znika po 2 s, z akcją po 6 s;
 wybranie akcji albo zamknięcia rozpoczyna wcześniejsze znikanie.
@@ -225,7 +248,7 @@ Każde zdarzenie ma klucz wspólny dla kart, okien i komputerów, z identyfikato
 kwalifikatora komputera (`~node`). Dla wątku klucz `thread:<id>:<zdarzenie>:<rewizja>`
 zawiera numer sekwencji wyniku albo identyfikator prośby. Gdy brakuje tych danych,
 klient używa `<last_seq>:<pending>`. Bot używa `bot:<id>:message:<seq>` dla wiadomości
-i `bot:<id>:<approval|answer>:<id karty>` dla karty.
+i `bot:<id>:<approval|answer>:<id karty>` dla karty. Badanie ma klucz `autoresearch:<id>`.
 Alert Claude używa klucza `claude:<okno>:<poprzedni reset>`, wspólnego dla
 odczytów bezpośrednich i z proxy. Równoczesny reset tego samego typu okna daje
 jeden alert. Toast i alert systemowy rezerwują klucze osobno, żeby karta w tle
@@ -273,7 +296,7 @@ z odczytem lub odpowiedzią telefon usuwa go, a launcher aktualizuje oznaczenie.
 Renderer wywołuje `canopyDesktop.showNotification({ key, title, body, path, sound })`
 (IPC `canopy:notification`) wyłącznie z autoryzowanej ramki aplikacji. Main sprawdza
 schemat: klucz, tytuł do 200 i treść do 600 znaków. Przyjmuje tylko ścieżkę
-`/threads/<id>`, `/bots/<id>` lub `/settings/providers`. Pokazuje natywny `Notification` z nazwą aplikacji
+`/threads/<id>`, `/bots/<id>`, `/autoresearch?run=<uuid>` lub `/settings/providers`. Pokazuje natywny `Notification` z nazwą aplikacji
 (`app.setName`), na Linuksie z ikoną aplikacji, a na macOS z ikoną paczki. Kliknięcie
 przywraca i fokusuje okno nadawcy, potem wysyła ścieżkę (`canopy:notification-click`),
 a renderer nawiguje. Uprawnienie `notifications` w `window-permissions.ts` zostaje
@@ -312,21 +335,34 @@ tylko gdy…” bot trzyma w instrukcjach
 
 **Settings → Notifications → System notifications** jest ustawieniem
 sparowanego telefonu, domyślnie wyłączonym. Włączenie prosi o zgodę systemu.
-Powiadomienie pokazuje tytuł wątku lub nazwę bota i krótką, oczyszczoną treść.
+Powiadomienie pokazuje tytuł wątku, wynik badania lub nazwę bota i krótką, oczyszczoną treść.
 System decyduje o widoczności podglądu na ekranie blokady. Podczas pracy w Canopy
-pozostają alerty w aplikacji. Dotknięcie powiadomienia otwiera rozmowę przez
+pozostają alerty w aplikacji. Dotknięcie powiadomienia otwiera rozmowę lub badanie przez
 sparowany gateway, jeśli telefon ma do niego trasę.
 
 Gateway sprawdza każdą turę osobno. Wiadomość właściciela rozpoczynająca turę
 lub dostarczona w trakcie jej trwania pozwala wysyłać push od tego momentu.
 Jeśli wiadomość trafiła do kolejki na następną turę, dotyczy tylko tej następnej.
-Sama wcześniejsza rozmowa z wątkiem lub botem nie wystarcza.
+Sama wcześniejsza rozmowa z wątkiem lub botem nie wystarcza. Przy ręcznym
+planowaniu w Autoresearch gateway wiąże wiadomość właściciela z konkretną
+turą przez identyfikator żądania w zapisanym planie.
 
 Zasada obejmuje wyniki, błędy, zatrzymania, wiadomości botów, pytania i prośby
 o zgodę. Bez wiadomości właściciela w danej turze telefon nie dostaje alertu
 o pracy zleconej przez inny wątek lub bota, raporcie subagenta, przypomnieniu
 ani wyniku rutyny. W czacie nadal widać te zdarzenia. Licznik nieprzeczytanych
 i alerty w aplikacji zachowują własne zasady.
+
+Wyjątkiem są wątki wykonujące badanie. Telefon dostaje pytania i prośby
+skierowane do właściciela nawet w turze rozpoczętej automatycznie.
+Wyniki tur pozostają wyciszone również po wiadomości właściciela.
+Przejście całego badania ze stanu `running` lub `paused` do `completed`,
+`failed` albo `stopped` zapisuje w tej samej transakcji jedno zdarzenie
+`autoresearch` na aktywną rejestrację telefonu właściciela z włączonym modułem
+Threads. Gateway sprawdza właściciela, moduł i dostępność wyniku ponownie
+przy wysyłce i otwarciu. Usunięcie badania unieważnia odnośnik, blokuje wysyłkę
+z kolejki i uruchamia wycofanie dostarczonych alertów. Samo otwarcie badania
+nie zmienia licznika. Starsza aplikacja może odebrać podgląd bez obsługi odnośnika.
 
 Po powrocie do aplikacji i przy zmianach wątków na pierwszym planie telefon
 porównuje identyfikatory dostarczonych powiadomień ze stanem odczytu na gatewayu.
@@ -395,7 +431,8 @@ z weryfikacją certyfikatu i osobnego poświadczenia instalacji.
 Relay przekazuje zaszyfrowany podgląd do Expo Push Service, który dostarcza go
 przez APNs albo FCM. Usługi pośredniczące obsługują dane dostawy, np. token urządzenia,
 rozmiar i czas wysyłki. Tytuł i treść są dostępne gatewayowi oraz sparowanemu
-telefonowi. Identyfikator rozmowy pozostaje na gatewayu.
+telefonowi. Identyfikator rozmowy lub badania pozostaje na gatewayu do chwili
+otwarcia powiadomienia przez sparowany telefon.
 
 Odszyfrowanie wykonuje rozszerzenie iOS albo natywna usługa Androida. Jeśli
 odszyfrowanie jest niemożliwe, odebrany alert pokazuje „You have a new update.”.
@@ -420,7 +457,8 @@ Aplikacja odnawia 30-dniową ważność rejestracji, gdy użytkownik do niej wra
 - `tests/integration/bots.test.ts`: `pending_approval` w `ListBots`, pusta lista innego
   właściciela, brak karty po odpowiedzi.
 - `apps/gateway/src/push/sqlite-outbox.test.ts` sprawdza źródło wiadomości w turze,
-  dostarczenie wiadomości w trakcie pracy i kolejkę sprzed aktualizacji.
+  dostarczenie wiadomości w trakcie pracy, kolejkę sprzed aktualizacji, zgody
+  i pytania w badaniu, liczniki, osobny alert o wyniku i jego wycofanie po usunięciu.
 - `tests/integration/mobile-push.test.ts`: trwałe zdarzenie wątku, zaszyfrowany podgląd
   i licznik iOS przez HTTPS, weryfikacja powiązania podglądu z identyfikatorem,
   izolacja urządzeń, czyszczenie alertów botów oraz aktywacja relaya z testowym

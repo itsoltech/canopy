@@ -139,3 +139,34 @@ export async function downloadFile(local: File, mimeType: string) {
 
   return false;
 }
+
+export async function exportMarkdown(name: string, parts: AsyncIterable<string>, signal: AbortSignal) {
+  const directory = newDirectory();
+
+  try {
+    const local = new File(directory, safeName(name));
+    local.create();
+    const handle = local.open(FileMode.WriteOnly);
+    const encoder = new TextEncoder();
+    let written = 0;
+
+    try {
+      for await (const part of parts) {
+        signal.throwIfAborted();
+        const bytes = encoder.encode(part);
+        await handle.writeBytes(bytes);
+        written += bytes.length;
+      }
+    } finally {
+      handle.close();
+    }
+
+    signal.throwIfAborted();
+
+    if (local.size !== written) throw new StorageFull();
+
+    return await downloadFile(local, "text/markdown");
+  } finally {
+    release(directory);
+  }
+}

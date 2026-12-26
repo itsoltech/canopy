@@ -154,22 +154,25 @@
     if (target && !page.shallow && !capabilities.incompatible) untrack(() => void goto(target, { replace: true }));
   });
 
-  const warmIds = $derived(
-    threadWarmSet(
+  const warmIds = $derived.by(() => {
+    const filtered = sidebarThreads(
       [...overview.threads.values()],
+      {
+        ...settings.sidebar,
+        projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
+        workerIds: capabilities.archiveWorkerFilter ? devicePreferences.view.workerIds : [],
+        includeAutoresearch: devicePreferences.view.includeAutoresearch,
+      },
+      overview.warmQuery,
+      (id) => overview.project(id)?.name ?? "",
+    );
+
+    return threadWarmSet(
+      [...filtered.byId.values()],
       settings.sidebar.pinnedThreadIds,
-      sidebarThreads(
-        [...overview.threads.values()],
-        {
-          ...settings.sidebar,
-          projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
-          workerIds: capabilities.archiveWorkerFilter ? devicePreferences.view.workerIds : [],
-        },
-        overview.warmQuery,
-        (id) => overview.project(id)?.name ?? "",
-      ).roots.map((thread) => thread.id),
-    ),
-  );
+      filtered.roots.map((thread) => thread.id),
+    );
+  });
 
   const activeId = $derived(threadsEnabled ? (page.params.threadId ?? "") : "");
 
@@ -218,7 +221,7 @@
 
   onMount(() => keybindings.connect());
 
-  onMount(() => watchNotifications(overview, settings, () => page.url.pathname));
+  onMount(() => watchNotifications(overview, settings, () => page.url));
 
   onMount(() => watchActivityNotch(overview, settings, capabilities));
 

@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ClassValue } from "svelte/elements";
   import { activityOf, byActivity } from "@canopy/domain/thread-activity";
+  import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { formatDateTime } from "#lib/shared/format.ts";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -21,7 +23,12 @@
     const projects = new Map(overview.projects.map((project) => [project.id, project]));
 
     return [...overview.threads.values()]
-      .filter((thread) => !planned.has(thread.id) && priorityAvailable(overview, thread))
+      .filter(
+        (thread) =>
+          !planned.has(thread.id) &&
+          visibleInThreadList(thread, devicePreferences.view.includeAutoresearch) &&
+          priorityAvailable(overview, thread),
+      )
       .sort(byActivity)
       .map((thread) => ({
         id: thread.id,

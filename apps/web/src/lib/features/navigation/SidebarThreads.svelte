@@ -48,7 +48,7 @@
 
   const current = $derived(
     (currentThreadId ? overview.threads.get(currentThreadId) : undefined) ??
-      (fetchedCurrent?.id === currentThreadId ? fetchedCurrent : undefined),
+      (fetchedCurrent && fetchedCurrent.id === currentThreadId ? overview.liveThread(fetchedCurrent) : undefined),
   );
 
   // Only a missing row needs its own read. Other overview events replace the Map, but not this ID.
@@ -105,6 +105,7 @@
     ...settings.sidebar,
     projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
     workerIds,
+    includeAutoresearch: devicePreferences.view.includeAutoresearch,
   });
 
   const hasFilters = $derived(settings.sidebar.projectIds.length > 0 || filterSettings.workerIds.length > 0);
@@ -124,6 +125,16 @@
       devicePreferences.view.threadSortMode,
     ),
   );
+
+  // A bulk action must never act on research rows that disappeared when the filter or a pending decision changed.
+  $effect(() => {
+    if (
+      !filterSettings.includeAutoresearch &&
+      selection.size &&
+      selection.threads().some((t) => t.autoresearchRole && !filtered.byId.has(t.id))
+    )
+      selection.clear();
+  });
 
   const workingOpen = $derived(devicePreferences.view.workingThreadsExpanded);
   const workingFirst = $derived(devicePreferences.view.workingSectionPosition === "top");

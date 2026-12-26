@@ -1,6 +1,6 @@
 import type { ui } from "@canopy/contracts";
 import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
-import { isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
+import { isArchivedSidebarThread, visibleInThreadList } from "@canopy/client-state/sidebar-threads";
 
 /** Keep known rows in place; insert new archives in gateway keyset order without sorting the list. */
 export function mergeArchivedThread(
@@ -12,13 +12,15 @@ export function mergeArchivedThread(
   const index = state.threads.findIndex((row) => row.id === thread.id);
   const query = filter.query.trim().toLowerCase();
   const project = projects.find((project) => project.id === thread.projectId)?.name ?? "";
+  const visible = visibleInThreadList(thread, filter.includeAutoresearch);
 
   const matches =
+    visible &&
     isArchivedSidebarThread(thread) &&
     (!filter.projectIds.length || filter.projectIds.includes(thread.projectId)) &&
     (!query || `${thread.title} ${project}`.toLowerCase().includes(query));
 
-  const child = thread.parentThreadId && state.threads.some((row) => row.id === thread.parentThreadId);
+  const child = visible && thread.parentThreadId && state.threads.some((row) => row.id === thread.parentThreadId);
 
   if (
     index < 0 &&
@@ -37,7 +39,7 @@ export function mergeArchivedThread(
   const roots = new Set(rows.map((row) => row.id));
   const sides = state.sideThreads.filter((row) => row.id !== thread.id && roots.has(row.parentThreadId));
 
-  if (thread.parentThreadId && !thread.deletedAt && roots.has(thread.parentThreadId)) sides.push(thread);
+  if (child && !thread.deletedAt) sides.push(thread);
 
   return {
     ...state,

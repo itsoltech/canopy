@@ -25,7 +25,12 @@ async function scheduledCandidate(
   // A durable command must be reconciled even if the policy no longer matches.
   if (row.removal_command) return true;
 
-  if (row.busy || row.archive_grace_period || !connection.hello.capabilities.includes("worktree_lifecycle"))
+  if (
+    row.research_managed ||
+    row.busy ||
+    row.archive_grace_period ||
+    !connection.hello.capabilities.includes("worktree_lifecycle")
+  )
     return false;
 
   const scope = `${row.project_id}:${row.worker_id}`;
@@ -117,7 +122,7 @@ export async function cleanupWorktrees(
       const pending = pendingRemoval(row);
 
       if (!request.dryRun && pending && host.connection(row.worker_id)?.isOpen) {
-        const branchDeleted = await deliverRemoval(host, row, pending);
+        const branchDeleted = await deliverRemoval(host, row, pending, "retry");
         entries.push(
           create(ui.WorktreeEntrySchema, {
             worktree: { id: row.id, branch: row.branch, path: row.path },

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
+import { useOverviewEvents } from "../../state/overview-bus";
 import { useSettingsResource } from "../settings/resource";
+import { useDevicePreferences } from "../settings/device-preferences";
 
 export function useProjectSearchSupport(enabled = true) {
   const capabilities = useSettingsResource(
@@ -24,16 +26,30 @@ interface Page {
 
 const firstPage: Page = { matches: [], token: "" };
 
-/** A page belongs to one pairing, project, phrase and archive choice. Never reuse a cursor across them. */
+/** A page belongs to one pairing, project, phrase and set of filters. Never reuse a cursor across them. */
 export function useProjectMessages(projectId: string, value: string, includeArchived: boolean) {
   const { client } = useSession();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const query = value.trim().normalize();
   const tooLong = query.length > 256 && Array.from(query).length > 256;
   const api = client?.domains.threads;
+  const [deletions, setDeletions] = useState(0);
+
+  useOverviewEvents(({ change }) => {
+    if (
+      change.case === "thread" &&
+      change.value.deletedAt &&
+      (!change.value.projectId || change.value.projectId === projectId)
+    )
+      setDeletions((count) => count + 1);
+  });
 
   const scope = useMemo(
-    () => (api && projectId && query && !tooLong ? { api, projectId, query, includeArchived } : undefined),
-    [api, projectId, query, includeArchived, tooLong],
+    () =>
+      api && projectId && query && !tooLong
+        ? { api, projectId, query, includeArchived, includeAutoresearch, deletions }
+        : undefined,
+    [api, projectId, query, includeArchived, includeAutoresearch, deletions, tooLong],
   );
 
   const [request, setRequest] = useState({ scope, page: firstPage });
@@ -46,7 +62,7 @@ export function useProjectMessages(projectId: string, value: string, includeArch
 
   useEffect(() => {
     if (!request.scope) return;
-    const { api, projectId, query, includeArchived } = request.scope;
+    const { api, projectId, query, includeArchived, includeAutoresearch } = request.scope;
     const { page } = request;
     const controller = new AbortController();
     const { signal } = controller;
@@ -54,7 +70,7 @@ export function useProjectMessages(projectId: string, value: string, includeArch
     async function read() {
       try {
         const result = await api.searchProjectMessages(
-          { projectId, query, includeArchived, pageToken: page.token },
+          { projectId, query, includeArchived, includeAutoresearch, pageToken: page.token },
           { signal, timeoutMs: 15_000 },
         );
 

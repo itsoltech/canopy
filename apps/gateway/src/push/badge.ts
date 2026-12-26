@@ -1,6 +1,6 @@
 import { botStartedTurn } from "../store/bot-started-turn.ts";
 import { databaseNow } from "../store/storage-sql.ts";
-import { mutedThread } from "./sql.ts";
+import { executionThread, mutedThread } from "./sql.ts";
 import { maxNotificationBadge } from "@canopy/domain/notification-badge";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -27,11 +27,12 @@ export const readMobilePushBadge = (owner: string) =>
                 AND NOT EXISTS (SELECT 1 FROM turns u WHERE u.id = i.turn_id AND ${sql.literal(botStartedTurn())})
                 AND (i.expires_at IS NULL OR i.expires_at > ${databaseNow(sql)})
                 AND (i.question_wait IS DISTINCT FROM false OR t.status NOT IN ('running', 'creating')))
-            OR (SELECT (u.status <> 'interrupted' OR u.interrupt_source IS DISTINCT FROM 'user')
+            OR (NOT ${executionThread(sql, sql`t.id`, sql`t.owner_user_id`)}
+              AND (SELECT (u.status <> 'interrupted' OR u.interrupt_source IS DISTINCT FROM 'user')
                   AND NOT ${sql.literal(botStartedTurn())}
                 FROM turns u WHERE u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
                   AND u.last_seq > coalesce(r.seen_seq, 0)
-                ORDER BY u.last_seq DESC LIMIT 1)
+                ORDER BY u.last_seq DESC LIMIT 1))
           )
           AND NOT ${mutedThread(sql, sql`t.id`, sql`t.owner_user_id`)}
         LIMIT ${maxNotificationBadge}

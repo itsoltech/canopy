@@ -2,6 +2,7 @@
 
 Status (2026-12-26, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie
 [Use again](#ponowne-użycie-polecenia) pozwala połączyć instrukcje z kilku tur.
+[Lista wątków i wyszukiwanie](#filtr-menu-i-archiwum) domyślnie pomijają wątki Autoresearch.
 Opcja **Tips and examples** na koncie steruje [podpowiedziami po odpowiedzi](#kolejny-krok-po-odpowiedzi).
 Kompozytor pokazuje dostęp agenta i grupuje dodatkowe opcje modelu. W [Today](#przegląd-dnia) karty z ikonami grupują aktywność i plan dnia. Można tam też wrócić do szkicu w wybranym projekcie.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -859,8 +860,10 @@ też wybrać **Thread actions → Search thread → Project**. **This thread** z
 dotychczasowe wyszukiwanie w bieżącym wątku.
 
 Wybierz jeden projekt na bieżącym gatewayu. Wyszukiwanie obejmuje wątki główne
-i boczne. **Include archived threads** dołącza archiwum, a **Load more** pobiera
-kolejną stronę. Każda pasująca wypowiedź pojawia się raz, z tytułem wątku,
+i boczne. **Include archived threads** dołącza archiwum na czas wyszukiwania.
+**Include research threads** zmienia też filtr paska bocznego na tym urządzeniu.
+Aby znaleźć wiadomości z archiwalnych wątków badania, zaznacz obie opcje.
+**Load more** pobiera kolejną stronę. Każda pasująca wypowiedź pojawia się raz, z tytułem wątku,
 autorem (**You** albo **Agent**), datą i fragmentem wokół pierwszego trafienia.
 Fraza jest dosłowna, bez rozróżniania wielkości liter. Polskie znaki zachowują
 znaczenie, więc „ŁÓDŹ” pasuje do „Łódź”, a „Lodz” nie pasuje.
@@ -905,10 +908,17 @@ wyróżnienie bez odświeżania. Otwarty wątek zachowuje zwykłe zaznaczenie; b
 wyróżnienie oczekującej interakcji ma pierwszeństwo. Wątki niedostępnego komputera
 zachowują przygaszony wygląd. Znacznik `Draft` w głównym wierszu pojawia się na prawym końcu linii tytułu.
 
-Przycisk obok „Search threads” otwiera wyszukiwanie projektów i wybór wielu projektów.
-Filtr oraz przypięcia są wspólne dla urządzeń, zapisane w gateway.
-Wyszukiwanie tytułów wątków głównych i bocznych oraz nazw projektów działa wewnątrz filtra.
-Aktywny filtr ma licznik i szybkie czyszczenie; pusty wynik ma „Clear filters”.
+**Filter threads** obok **Search threads** pozwala wybrać projekt, a w webie i Desktopie
+także kilka projektów i workerów. Filtry są lokalne dla urządzenia i gatewaya.
+Przypięcia synchronizują się między urządzeniami. Wyszukiwanie tytułów wątków
+głównych i bocznych oraz nazw projektów uwzględnia wybrane filtry.
+
+Wątki planowania i wykonania badań Autoresearch są domyślnie ukryte, także wśród
+przypiętych, uśpionych i archiwalnych wątków oraz w palecie poleceń.
+Zaznacz **Include research threads**, aby uwzględnić je bez zmiany wyboru projektów
+ani workerów. Gdy wątek wymaga odpowiedzi lub zgody użytkownika, pojawia się
+na liście na czas oczekiwania. Bezpośredni link do wątku działa niezależnie od
+filtra. W otwartym wątku można nadal wyszukiwać wiadomości przez **This thread**.
 
 W web/desktop ikona „New thread” przy nagłówku projektu otwiera kompozytor
 z wybranym projektem i jego zwykłymi ustawieniami początkowymi. Kiedy ikona się pojawia,
@@ -932,8 +942,8 @@ Utrata połączenia z gatewayem lub workerem blokuje wysłanie do czasu powrotu
 połączenia. Formularz zachowuje wybrany projekt i worker.
 
 Pod aktywnymi wątkami znajduje się zwijana sekcja „Archived · N” z chevronem. Licznik obejmuje
-główne wiersze pasujące do filtra projektów i wyszukiwania. Stan rozwinięcia zapisuje się w gateway
-(`sidebar.archived_expanded`), także między urządzeniami. Zwinięta sekcja pobiera sam licznik, a
+główne wiersze pasujące do filtrów i wyszukiwania. Urządzenie zapamiętuje stan rozwinięcia.
+Zwinięta sekcja pobiera sam licznik, a
 pierwszą stronę (20 wierszy) pobiera z wyprzedzeniem: gdy pasek jest bezczynny (ponownie po zmianie
 licznika) oraz po najechaniu lub fokusie na nagłówku. Ta strona zostaje w pamięci podręcznej; zmiana
 wątku lub projektu ze strumienia i ponowne połączenie oznaczają ją jako nieaktualną. Rozwinięcie

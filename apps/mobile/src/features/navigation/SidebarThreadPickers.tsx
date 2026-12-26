@@ -1,6 +1,10 @@
 import { threadSortModes } from "@canopy/domain/thread-order";
+import { View } from "react-native";
+import { IconButton } from "../../ui/components";
 import { PickerSheet } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
+import { useColors } from "../../ui/theme";
+import { ResearchThreadFilter } from "./ResearchThreadFilter";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useProjectDetails } from "../computers/project-details";
 import type { useSidebarThreads } from "./useSidebarThreads";
@@ -35,6 +39,42 @@ export function SidebarSort({ anchor, visible, onClose }: PickerVisibility) {
   );
 }
 
+export function SidebarFilterButton({
+  anchor,
+  project,
+  size,
+  onPress,
+}: {
+  anchor: PickerAnchor;
+  project: string | undefined;
+  size: "md" | "sm";
+  onPress: () => void;
+}) {
+  const c = useColors("sidebar-header");
+  const { includeAutoresearch } = useDevicePreferences().view;
+  const active = project !== undefined || includeAutoresearch;
+
+  const label = [
+    "Filter threads",
+    project !== undefined && (project ? `${project} selected` : "project filter active"),
+    includeAutoresearch && "research threads included",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <IconButton
+      ref={anchor}
+      icon="funnel"
+      label={label}
+      size={size}
+      variant={active ? "secondary" : "ghost"}
+      color={active ? c.accent : undefined}
+      onPress={onPress}
+    />
+  );
+}
+
 export function SidebarProjectFilter({
   anchor,
   choices,
@@ -48,17 +88,23 @@ export function SidebarProjectFilter({
     projectId: string;
   }) {
   const details = useProjectDetails();
+  const c = useColors();
   const projects = choices.filter((project) => !project.archivedAt);
 
   return (
     <PickerSheet
       anchor={anchor}
-      title="Filter by project"
+      title="Filter threads"
       visible={visible}
       onClose={onClose}
       value={projectId}
       onSelect={setProjectId}
       search={projects.length > 6 ? "Search projects" : undefined}
+      footer={
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, borderTopWidth: 1, borderTopColor: c.rule }}>
+          <ResearchThreadFilter />
+        </View>
+      }
       sections={[
         {
           options: [{ value: "", label: "All projects", icon: "folder-open" }],

@@ -4,6 +4,7 @@
 
 Stan kodu źródłowego na 2026-12-26. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
+- **[Autoresearch](autoresearch.md) (2026-12-26).** Web, Desktop i aplikacje na iOS i Androida obsługują rozmowę o planie, edycję, walidację i osobne uruchomienie. Gateway prowadzi badania w wątkach Canopy i zapisuje szablony, próby, cache oraz limity. Oddzielny wątek recenzuje hipotezy oparte na źródłach. Gateway może dobrać drugiego agenta, rozdzielić [pomiary](autoresearch.md#badanie-rozproszone) na maksymalnie osiem workerów i zamówić maszyny z puli. Workery mierzą propozycje na ustalonym commicie. Zmiany kodu wymagają kontenera. Gateway przekazuje porcje danych między workerami i przechowuje metadane wersji. Pliki pozostają na workerach. Gotowe scenariusze v2 może prowadzić program zainstalowany na workerze. Klienci pobierają zmiany i grupują gałęzie dużych badań. Lista wątków ma osobny filtr badań. Gateway archiwizuje wątki wykonawcze i [usuwa badania](autoresearch.md#usuwanie-badania) na żądanie właściciela. Trwałe kolejki sprzątania działają także po restarcie.
 - **[Workery na żądanie](worker-pools.md) (2026-12-14).** W [Boat](worker-pool-drivers.md#boat) gateway może przygotować i zatrzymać prywatną maszynę wzorcową, a następnie tworzyć kopie przez `fork`. Gateway zarządza kolejką, kosztami i cyklem życia środowisk. Przy zleceniach botów i agentów sprawdza uprawnienia puli, dozwolone gałęzie i budżet zadania. Pule zapisane przez właściciela w kreatorze na komputerze lub [sparowanym telefonie](mobile.md#zarządzanie-pulami-na-telefonie) korzystają z SQLite i zaszyfrowanych poświadczeń. Dla [Dockera](worker-pool-drivers.md#docker) gateway obsługuje własny kontekst CLI, przekazuje operacje stałemu workerowi albo korzysta z SSH lub obustronnego TLS. Nowe przydziały zachowują identyfikator silnika w postaci skrótu. Dostępny jest też katalog szablonów operatora. Stały worker przygotowuje migawkę workspace’u lub gateway pobiera wybraną gałąź przez SSH z użyciem osobnego klucza projektu. Po pracy gateway może przenieść wątki i zmiany na pierwotnego workera.
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-12-20).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna. Na wszystkich platformach wątek ma interaktywny Preview Browser/Desktop/Device. Automatyczny mini podgląd wznawia się po powrocie do wątku lub prywatnej rozmowy z botem. [Obraz w wątkach i zleceniach botów](protocol.md#interaktywny-podgląd-wątku) ma własny strumień do klienta. Worker, połączone gatewaye, BFF i aplikacje mobilne wydzielają na podgląd osobne sesje sieciowe.
@@ -173,7 +174,7 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 ### Nawigacja web/desktop
 
 Status (2026-12-26, kod źródłowy). W **Settings → Appearance → Navigation**
-użytkownik wybiera widoczność Decisions, Activity i skrótów do ośmiu widoków w szynie
+użytkownik wybiera widoczność Decisions, Activity i skrótów do dziewięciu widoków w szynie
 i szufladzie. Osobno wybiera widoczność nazw w szynie, przycisku do ich przełączania
 i przykładowych zadań pod kompozytorem. Widoczność priorytetów nad listą wątków ustawia w **Settings → Threads → Thread list → Sidebar → Today priorities**.
 [Ustawienia widoczności](ui-api.md#widoczność-narzędzi-i-widoków)
@@ -181,13 +182,13 @@ i przykładowych zadań pod kompozytorem. Widoczność priorytetów nad listą w
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza szynę i domyślną
 szerokość sidebara w układzie kolumnowym. [Skala interfejsu](ui-scale.md)
 
-W webie i Desktopie szyna nawigacji obsługuje dziesięć widoków. Przy samych ikonach od `lg`
+W webie i Desktopie szyna nawigacji obsługuje jedenaście widoków. Przy samych ikonach od `lg`
 ma 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki z numerami to
 **Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
-**Projects**, **Skills** i **Automations** (Mod+1…8). **Today** i **Explore Canopy** pozostają bez numeru.
+**Projects**, **Skills**, **Automations** i **Autoresearch** (Mod+1…9). **Today** i **Explore Canopy** pozostają bez numeru.
 **Show labels** rozszerza szynę proporcjonalnie do rozmiaru interfejsu. **Hide labels** przywraca ikony.
 Tryb automatyczny pokazuje nazwy przy `offerOnboarding`, gęstości Standard i szerokości od 80 rem. Od `lg` Mod+B i
-`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills, Automations, Today i Explore Canopy
+`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills, Automations, Autoresearch, Today i Explore Canopy
 nie mają sidebara, więc w tych widokach nie ma przełącznika, a Mod+B od `lg`
 nic nie robi. Poniżej `lg` Mod+B otwiera szufladę nawigacji w każdym widoku. Dolna część
 szyny ma skróty Provider usage, Workers, Updates, Usage i Settings, opcjonalne Decisions i Activity
@@ -204,6 +205,13 @@ widokami szyny, a Settings ich nie zawiera. Stare adresy `/settings/projects…`
 `/settings/agent-environment` prowadzą do nowych stron z zachowaniem zapytania
 i kotwicy. Na iOS i Androidzie Projects, Connectors, GitHub i Agent environment
 zostają w katalogu Settings.
+
+Widok [Autoresearch](autoresearch.md) (`/autoresearch`, Mod+9) udostępnia badania
+i raporty na gatewayu z metodą `Autoresearch`. Wymaga włączonego modułu Threads.
+Na [telefonie](mobile.md#autoresearch) widok otwiera się z menu **Tools**. Aplikacja
+łączy się bezpośrednio ze sparowanym gatewayem przez Connect. Wszystkie klienty
+korzystają ze wspólnych funkcji synchronizacji, indeksowania hipotez, grupowania
+gałęzi, porównywania prób i eksportu Markdown w `@canopy/ui`.
 
 Widok **Automations** (`/automations`, Mod+8) łączy edytor przepływów z listą
 zaplanowanych zadań dostępną także w **Settings → Scheduled tasks**

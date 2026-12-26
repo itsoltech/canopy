@@ -607,6 +607,8 @@ message Command {
     ProjectAgentRolesOperation project_agent_roles = 241;
     // Transient only. Never persist in the outbox or worker journal.
     DockerPoolOperation docker_pool = 242;
+    // Transient only, autoresearch_v1. Never replay a measurement after losing the link.
+    ResearchEvaluation evaluate_research = 243;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -1074,6 +1076,7 @@ message CommandResult {
   canopy.ui.v1.GetProjectAgentRolesResponse project_agent_roles = 243;
   ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
   DockerPoolResult docker_pool = 245;
+  ResearchMeasurement research_evaluation = 246;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -2922,4 +2925,51 @@ message BotLoginContinuation {
   string grant_id = 1;
   // Revalidate earlier receipts without exposing operation data in the restricted turn.
   repeated string operation_fingerprints = 2;
+}
+
+// A trusted evaluator in the committed project, with a data-only proposal.
+message ResearchFile {
+  string path = 1;
+  string content = 2;
+}
+
+message ResearchEvaluation {
+  string workspace = 1;
+  string revision = 2;
+  string evaluator = 3;
+  string candidate_json = 4;
+  string experiment_id = 5;
+  uint32 timeout_seconds = 6;
+  bytes cache = 7;
+  bool share_cache = 8;
+  uint32 seed = 9;
+  // All extensions require autoresearch_v2. Preflight never starts an evaluator.
+  bool preflight = 10;
+  repeated string mutable_paths = 11;
+  repeated string protected_paths = 12;
+  repeated ResearchFile files = 13;
+  string container_image = 14;
+  repeated string evaluator_args = 15;
+  string stage = 16;
+  double budget_ratio = 17;
+  uint32 repetition = 18;
+  // Commands for an explicitly configured scenario runner on a trusted worker.
+  string scenario_json = 19;
+  // Only for autoresearch_files_v1. Standalone file commands never invoke the evaluator.
+  string transfer_json = 20;
+  bytes transfer_chunk = 21;
+  // Pinned inputs and requested outputs for an evaluation.
+  string assets_json = 22;
+}
+
+message ResearchMeasurement {
+  string revision = 1;
+  string metrics_json = 2;
+  string evidence = 3;
+  bytes cache = 4;
+  uint32 duration_ms = 5;
+  string scenario_json = 6;
+  string transfer_json = 7;
+  bytes transfer_chunk = 8;
+  string assets_json = 9;
 }

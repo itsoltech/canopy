@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { ArchivedThreadsPager, type ArchivedPageState } from "@canopy/client-state/archived-threads";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
 import type { ui } from "@canopy/contracts";
 import { isEntityId, splitId } from "@canopy/domain/computers";
 import { byActivity } from "@canopy/domain/thread-activity";
@@ -10,6 +11,7 @@ import { useSession } from "../../../state/session";
 import { Button, Notice, Segmented, Sheet } from "../../../ui/components";
 import { PickerRow, SelectField } from "../../../ui/Picker";
 import { SearchField } from "../../../ui/SearchField";
+import { useDevicePreferences } from "../../settings/device-preferences";
 
 interface Props {
   archived: boolean;
@@ -111,7 +113,7 @@ export function ThreadField({ archived, value, onChange }: Props) {
   );
 }
 
-function useArchive(enabled: boolean, query: string) {
+function useArchive(enabled: boolean, query: string, includeAutoresearch: boolean) {
   const { client, active, online, epoch } = useSession();
   const { workers, loaded } = useOverview();
 
@@ -127,7 +129,11 @@ function useArchive(enabled: boolean, query: string) {
   const api = enabled && loaded && active && online ? client?.api : undefined;
   const [attempt, setAttempt] = useState(0);
   const search = query.trim();
-  const source = useMemo(() => ({ api, workerKey, search, epoch }), [api, workerKey, search, epoch]);
+
+  const source = useMemo(
+    () => ({ api, workerKey, search, epoch, includeAutoresearch }),
+    [api, workerKey, search, epoch, includeAutoresearch],
+  );
 
   const [result, setResult] = useState<{
     source: typeof source;
@@ -136,7 +142,7 @@ function useArchive(enabled: boolean, query: string) {
   }>();
 
   useEffect(() => {
-    const { api, workerKey, search } = source;
+    const { api, workerKey, search, includeAutoresearch } = source;
 
     if (!api) return;
 
@@ -145,7 +151,13 @@ function useArchive(enabled: boolean, query: string) {
       (page) => setResult({ source, page, pager }),
     );
 
-    const filter = { query: search, projectIds: [], workerIds: workerKey ? workerKey.split(",") : [] };
+    const filter = {
+      query: search,
+      projectIds: [],
+      workerIds: workerKey ? workerKey.split(",") : [],
+      includeAutoresearch,
+    };
+
     const timer = setTimeout(() => void pager.refresh(filter, true), search ? 250 : 0);
 
     return () => {
@@ -174,10 +186,16 @@ function ThreadList({
   const threads = useOverviewThreads();
   const detail = useThreadDetails();
   const inArchive = scope === "archived";
-  const { page, retry, more, offline } = useArchive(inArchive, query);
+  const { includeAutoresearch } = useDevicePreferences().view;
+  const { page, retry, more, offline } = useArchive(inArchive, query, includeAutoresearch);
 
   const items = useMemo(() => {
-    if (!inArchive) return threads.filter((thread) => local(thread) && thread.status !== "archived").sort(byActivity);
+    if (!inArchive)
+      return threads
+        .filter(
+          (thread) => local(thread) && thread.status !== "archived" && visibleInThreadList(thread, includeAutoresearch),
+        )
+        .sort(byActivity);
 
     if (!page) return [];
     const live = new Map(threads.map((thread) => [thread.id, thread]));
@@ -185,9 +203,14 @@ function ThreadList({
     return [...page.threads, ...page.sideThreads].flatMap((row) => {
       const current = live.get(row.id) ?? row;
 
-      return local(current) && current.status === "archived" && current.archivedBy !== "cascade" ? [current] : [];
+      return local(current) &&
+        current.status === "archived" &&
+        current.archivedBy !== "cascade" &&
+        visibleInThreadList(current, includeAutoresearch)
+        ? [current]
+        : [];
     });
-  }, [inArchive, threads, page]);
+  }, [inArchive, threads, page, includeAutoresearch]);
 
   const search = query.toLowerCase().trim();
 

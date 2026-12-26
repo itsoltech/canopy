@@ -44,6 +44,7 @@ export interface CommandOutput {
   readonly botFile?: MessageInitShape<typeof CommandResultSchema>["botFile"];
   readonly workspaceCopy?: MessageInitShape<typeof CommandResultSchema>["workspaceCopy"];
   readonly dockerPool?: CommandResultInit["dockerPool"];
+  readonly researchEvaluation?: CommandResultInit["researchEvaluation"];
   readonly projectAgentRoles?: CommandResultInit["projectAgentRoles"];
   readonly projectAgentRoleDocuments?: CommandResultInit["projectAgentRoleDocuments"];
   readonly threadTransfer?: MessageInitShape<typeof CommandResultSchema>["threadTransfer"];
@@ -94,6 +95,7 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.dataJson !== undefined && { dataJson: output.dataJson }),
     ...(output.workspaceCopy && { workspaceCopy: output.workspaceCopy }),
     ...(output.dockerPool && { dockerPool: output.dockerPool }),
+    ...(output.researchEvaluation && { researchEvaluation: output.researchEvaluation }),
     ...(output.projectAgentRoles && { projectAgentRoles: output.projectAgentRoles }),
     ...(output.projectAgentRoleDocuments && { projectAgentRoleDocuments: output.projectAgentRoleDocuments }),
     ...(output.threadTransfer && { threadTransfer: output.threadTransfer }),

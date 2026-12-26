@@ -9,7 +9,17 @@ import { ProjectSearchSheet } from "../threads/ProjectSearchSheet";
 import { useDiscovery } from "../explore/actions";
 import { IssuesSheet, PullRequestsSheet } from "../trackers/TrackerSheets";
 
-type Tool = "automations" | "today" | "decisions" | "messages" | "issues" | "pulls" | "explore" | "ask" | "setup";
+type Tool =
+  | "autoresearch"
+  | "automations"
+  | "today"
+  | "decisions"
+  | "messages"
+  | "issues"
+  | "pulls"
+  | "explore"
+  | "ask"
+  | "setup";
 
 export function SidebarTools({ query }: { query: string }) {
   const { modules } = useAppearance();
@@ -35,6 +45,7 @@ export function SidebarTools({ query }: { query: string }) {
   if (threads) {
     sections.push({
       options: [
+        { value: "autoresearch", label: "Open Autoresearch", icon: "flask" },
         { value: "automations", label: "Open automations", icon: "bolt" },
         { value: "today", label: "Open today’s plan", icon: "calendar-days" },
         { value: "messages", label: "Search project messages", icon: "magnifying-glass", wrapLabel: true },
@@ -63,6 +74,7 @@ export function SidebarTools({ query }: { query: string }) {
         onClose={() => setVisible(false)}
         onDismiss={() => {
           if (pending.current === "automations") router.navigate("/automations");
+          else if (pending.current === "autoresearch") router.push("/autoresearch");
           else if (pending.current === "today") actions.today();
           else if (pending.current === "explore") actions.explore();
           else if (pending.current === "ask") actions.ask(query);

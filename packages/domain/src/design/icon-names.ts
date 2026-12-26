@@ -70,6 +70,7 @@ export type IconName =
   | "archive-box"
   | "code-bracket"
   | "magnifying-glass"
+  | "flask"
   | "bolt"
   | "bolt-double"
   | "minus"

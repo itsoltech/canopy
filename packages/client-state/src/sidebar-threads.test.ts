@@ -11,6 +11,7 @@ import {
   isArchivedSidebarThread,
   sidebarChildren,
   sidebarThreads,
+  sidebarWorkingCount,
 } from "./sidebar-threads.ts";
 
 const thread = (id: string, patch: MessageInitShape<typeof ui.ThreadSchema> = {}) =>
@@ -102,6 +103,53 @@ describe("shared sidebar trees", () => {
 
     expect(ids(filtered.roots)).toEqual([parent.id]);
     expect(sidebarChildren(filtered.sides.get(parent.id) ?? []).subagentsNeedingInput).toEqual([child]);
+  });
+
+  test("research stays out of pins, working counts, snoozed and archived search until explicitly included", () => {
+    const active = thread("experiment", { autoresearchRole: "researcher", status: "running" });
+    const planned = thread("experiment plan", { autoresearchRole: "planner", snoozed: true });
+    const old = thread("experiment review", { autoresearchRole: "reviewer", status: "archived" });
+    const unrelated = thread("ordinary", { title: "Autoresearch", status: "running" });
+    const elsewhere = thread("experiment elsewhere", { autoresearchRole: "implementer", projectId: "other" });
+    const rows = [active, planned, old, unrelated, elsewhere];
+    const index = new Map(rows.map((t) => [t.id, t]));
+    const filter = settings({ projectIds: ["project"], pinnedThreadIds: [active.id] });
+    const listed = sidebarThreads(rows, filter, "", projectName);
+    expect(listed.roots).toEqual([unrelated]);
+    expect(listed.snoozed).toEqual([]);
+    expect(sidebarWorkingCount(rows, (id) => index.get(id), false)).toBe(1);
+    expect(sidebarThreads(rows, filter, "experiment", projectName).roots).toEqual([]);
+    expect(collapsedArchivedThread(old, false, index, [], "", projectName)).toBeUndefined();
+    const all = sidebarThreads(rows, { ...filter, includeAutoresearch: true }, "experiment", projectName);
+    expect(all.roots).toEqual([active]);
+    expect(all.snoozed).toEqual([planned]);
+    expect(sidebarWorkingCount(rows, (id) => index.get(id), true)).toBe(2);
+    expect(collapsedArchivedThread(old, false, index, [], "", projectName, [], true)).toBe(old);
+  });
+
+  test("a hidden research tree surfaces while the owner owes an answer, including a subagent request", () => {
+    const parent = thread("parent", { autoresearchRole: "implementer", status: "running" });
+    const question = thread("agent", { parentThreadId: parent.id, spawnedByAgent: true, status: "waiting_input" });
+    const waiting = thread("approval", { autoresearchRole: "reviewer", pendingInteractions: 1 });
+    const optional = thread("optional", { autoresearchRole: "planner", hasPendingRequests: true });
+    const prefs = settings({ workingSection: true });
+    const visible = sidebarThreads([parent, question, waiting, optional], prefs, "", projectName);
+    expect(new Set(ids(visible.roots))).toEqual(new Set(["parent", "approval", "optional"]));
+    expect(sidebarChildren(visible.sides.get(parent.id) ?? []).subagentsNeedingInput).toEqual([question]);
+
+    const resolved = sidebarThreads(
+      [
+        parent,
+        { ...question, interactionRoute: "parent" },
+        { ...waiting, pendingInteractions: 0 },
+        { ...optional, hasPendingRequests: false },
+      ],
+      prefs,
+      "",
+      projectName,
+    );
+
+    expect(resolved.roots).toEqual([]);
   });
 
   test("pins are flat roots once, and an archived parent suppresses its side roots during cascade", () => {

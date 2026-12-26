@@ -1,4 +1,5 @@
 import type { ThreadRow } from "../store/index.ts";
+import { renameResearchTree } from "../store/autoresearch-worktrees.ts";
 import type { WorktreeRow } from "../store/worktrees.ts";
 import { branchPrompt, semanticBranch, unclearBranch } from "./branch-names.ts";
 import { storeRun, type WorktreeHost } from "./ports.ts";
@@ -135,7 +136,12 @@ async function rename(host: WorktreeHost, worktree: WorktreeRow, name: string, p
     return;
   }
 
-  const threads = await storeRun(host, (s) => s.renameWorktree(worktree.id, worktree.branch, renamed));
+  const threads = await host.actions.transaction(async () => {
+    const ids = await storeRun(host, (s) => s.renameWorktree(worktree.id, worktree.branch, renamed));
+    await host.actions.run(renameResearchTree(worktree, renamed));
+
+    return ids;
+  });
 
   for (const id of threads) await host.broadcastThread(id);
 }

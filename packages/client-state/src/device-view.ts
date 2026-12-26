@@ -26,6 +26,7 @@ const savedView = Schema.Struct({
   automaticThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   snoozedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
+  includeAutoresearch: Schema.optionalKey(Schema.Boolean),
   archivedBotsExpanded: Schema.optionalKey(Schema.Boolean),
   showExplore: Schema.optionalKey(Schema.Boolean),
   showTodayView: Schema.optionalKey(Schema.Boolean),
@@ -78,6 +79,7 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   workingSectionPosition: "top" | "bottom";
   snoozedThreadsExpanded: boolean;
   archivedThreadsExpanded: boolean;
+  includeAutoresearch: boolean;
   archivedBotsExpanded: boolean;
   showExplore: boolean;
   showTodayView: boolean;
@@ -121,6 +123,7 @@ export const deviceViewDefaults: DeviceViewValues = {
   workingSectionPosition: "bottom",
   snoozedThreadsExpanded: false,
   archivedThreadsExpanded: false,
+  includeAutoresearch: false,
   archivedBotsExpanded: false,
   sidebarCollapsed: false,
   onboardingWorkerId: "",

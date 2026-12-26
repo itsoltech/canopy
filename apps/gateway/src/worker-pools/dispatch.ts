@@ -7,6 +7,7 @@ import { activeActor, exceeds, grantActive, maximumRun, permitsActor, taskChange
 import type { Delegation } from "./task.ts";
 import type { PoolTemplate } from "./driver.ts";
 import { verifiedCheckout } from "./project-git.ts";
+import { nextQueued } from "./research.ts";
 import { PoolStore, templateHash, type Lease } from "./store.ts";
 
 export function inScope(t: PoolTemplate, project: string) {
@@ -170,7 +171,7 @@ export function dispatch(store: PoolStore, t: PoolTemplate, hostOnline = true, i
     // A managed pool may have been replaced between catalog lookup and this transaction.
     if (t.generation && !p.revision) return;
     const running = leases.filter(active);
-    const queued = leases.find((row) => row.state === "queued");
+    const queued = await nextQueued(store, leases);
     const warm = running.filter((row) => row.state === "warm");
     const blankCount = running.filter((row) => !row.request_id && !row.trial_request_id).length;
     // A suspended disk cannot be assigned to an empty standby machine. Leave a slot for its wake-up.
@@ -186,7 +187,7 @@ export function dispatch(store: PoolStore, t: PoolTemplate, hostOnline = true, i
       });
 
     if (queued && !(await grantActive(store, t, p, queued)))
-      return store.move(queued, "failed", { error: taskChanged().message });
+      return store.move(queued, "failed", { error: taskChanged(queued).message });
 
     if (warm.length && (running.length > p.maxRunning || !p.enabled || (!queued && blankCount > standby) || !available))
       return store.move(warm[0]!, "deleting");

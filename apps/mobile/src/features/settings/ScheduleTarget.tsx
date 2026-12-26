@@ -9,6 +9,8 @@ import { SettingChoice } from "./SettingsGroup";
 import { SettingsModel } from "./SettingsModels";
 import { SchedulePermissions } from "./SchedulePermissions";
 import { scheduleThreadAvailable } from "./schedule-form";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+import { useDevicePreferences } from "./device-preferences";
 import { availablePermission, permissionLabel } from "../threads/permissions";
 import { useWorkerOptions } from "../computers/worker-options";
 import { ChoiceField } from "../automations/fields/ChoiceField";
@@ -76,6 +78,7 @@ export function ScheduleTarget({
 
 function ExistingThread({ fixed, value, onChange }: { fixed: boolean; value: string; onChange: (id: string) => void }) {
   const threads = useOverviewThreads();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const { computers, projects } = useOverview();
   const thread = threads.find((entry) => entry.id === value);
 
@@ -83,23 +86,25 @@ function ExistingThread({ fixed, value, onChange }: { fixed: boolean; value: str
     if (fixed) return [];
     const names = new Map(projects.map((project) => [project.id, project.name]));
 
-    return threads.filter(scheduleThreadAvailable).map((t) => {
-      const reason = t.nodeId
-        ? awayReason(
-            computers.find((computer) => computer.nodeId === t.nodeId),
-            formatPresenceTime,
-          )
-        : undefined;
+    return threads
+      .filter((t) => scheduleThreadAvailable(t) && (t.id === value || visibleInThreadList(t, includeAutoresearch)))
+      .map((t) => {
+        const reason = t.nodeId
+          ? awayReason(
+              computers.find((computer) => computer.nodeId === t.nodeId),
+              formatPresenceTime,
+            )
+          : undefined;
 
-      return {
-        value: t.id,
-        label: t.title || "Untitled thread",
-        wrapLabel: true,
-        disabled: Boolean(reason),
-        description: reason || names.get(t.projectId),
-      };
-    });
-  }, [threads, computers, projects, fixed]);
+        return {
+          value: t.id,
+          label: t.title || "Untitled thread",
+          wrapLabel: true,
+          disabled: Boolean(reason),
+          description: reason || names.get(t.projectId),
+        };
+      });
+  }, [threads, computers, projects, fixed, includeAutoresearch, value]);
 
   const permissions =
     thread &&

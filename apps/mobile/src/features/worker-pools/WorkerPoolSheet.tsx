@@ -16,6 +16,7 @@ import { finished, isPoolProject, usePoolAccess, useWorkerPools, type PoolCatalo
 interface Target {
   project?: ui.Project;
   preferred?: string;
+  committedOnly?: boolean;
   onUse?: (workspace: ui.Workspace) => void;
 }
 
@@ -44,7 +45,7 @@ export function WorkerPoolSheet({ visible, onClose, ...target }: Target & { visi
   );
 }
 
-function PoolPanel({ project, preferred, onUse }: Target) {
+function PoolPanel({ project, preferred, committedOnly, onUse }: Target) {
   const catalog = useWorkerPools(project, true, true);
   const { snapshot, leases, live, canRequest } = catalog;
   const [requesting, setRequesting] = useState<boolean>();
@@ -76,6 +77,7 @@ function PoolPanel({ project, preferred, onUse }: Target) {
           project={project}
           catalog={catalog}
           preferred={preferred}
+          committedOnly={committedOnly}
           onRequested={(lease) => {
             setRequesting(false);
             setSelected(lease.id);

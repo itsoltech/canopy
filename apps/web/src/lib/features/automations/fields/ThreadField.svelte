@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArchivedThreadsPager, type ArchivedPageState } from "@canopy/client-state/archived-threads";
+  import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
   import { ui } from "@canopy/contracts";
   import type { Action } from "@canopy/domain/automations";
   import { isEntityId, splitId } from "@canopy/domain/computers";
@@ -7,6 +8,7 @@
   import { byActivity } from "@canopy/domain/thread-activity";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { sharedRead } from "#lib/shared/queries.svelte.ts";
   import { decode } from "#lib/shared/wire.ts";
@@ -35,6 +37,7 @@
   let query = $state("");
   let scope: string = $derived(kind === "restore" ? "archived" : "active");
   const archived = $derived(scope === "archived");
+  const includeAutoresearch = $derived(devicePreferences.view.includeAutoresearch);
 
   function local(thread: ui.Thread | undefined): thread is ui.Thread {
     return (
@@ -76,6 +79,8 @@
     async (request, signal) => {
       const params = new URLSearchParams({ q: request.query, pageToken: request.pageToken });
 
+      if (request.includeAutoresearch) params.set("includeAutoresearch", "true");
+
       for (const id of request.workerIds ?? []) params.append("workerId", id);
       const before = overview.threads;
 
@@ -99,7 +104,7 @@
   $effect(() => {
     if (!open || !archived) return;
     page = undefined;
-    const filter = { query, projectIds: [], workerIds };
+    const filter = { query, projectIds: [], workerIds, includeAutoresearch };
     const revision = `${overview.resyncs}:${retry}:${++requestId}`;
     const timer = setTimeout(() => void pager.refresh(filter, true, revision), query.trim() ? 200 : 0);
 
@@ -112,7 +117,9 @@
   const items = $derived.by(() => {
     if (!archived)
       return [...overview.threads.values()]
-        .filter((thread) => local(thread) && thread.status !== "archived")
+        .filter(
+          (thread) => local(thread) && thread.status !== "archived" && visibleInThreadList(thread, includeAutoresearch),
+        )
         .sort(byActivity);
 
     if (!page) return [];
@@ -120,7 +127,12 @@
     return [...page.threads, ...page.sideThreads].flatMap((row) => {
       const thread = overview.liveThread(row);
 
-      return local(thread) && thread.status === "archived" && thread.archivedBy !== "cascade" ? [thread] : [];
+      return local(thread) &&
+        thread.status === "archived" &&
+        thread.archivedBy !== "cascade" &&
+        visibleInThreadList(thread, includeAutoresearch)
+        ? [thread]
+        : [];
     });
   });
 </script>

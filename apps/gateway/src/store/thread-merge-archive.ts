@@ -1,3 +1,4 @@
+import { activeResearchThread } from "./autoresearch-preserve.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { isSqlite, uuidSet } from "./storage-sql.ts";
@@ -7,7 +8,7 @@ export const mergeArchiveScope = (sql: SqlClient.SqlClient, owner: string) => sq
   LEFT JOIN project_settings ps ON ps.project_id=t.project_id
   LEFT JOIN user_settings us ON us.user_id=t.owner_user_id
   WHERE t.owner_user_id=${owner} AND t.deleted_at IS NULL AND t.archived_at IS NULL
-    AND t.moved_to IS NULL AND t.purged_at IS NULL
+    AND t.moved_to IS NULL AND t.purged_at IS NULL AND NOT ${activeResearchThread(sql)}
     AND coalesce(t.auto_archive_on_merge, ${
       isSqlite(sql)
         ? sql`json_extract(ps.settings, '$.threadDefaults.autoArchiveOnMerge'), json_extract(us.settings, '$.threadDefaults.autoArchiveOnMerge')`

@@ -1,6 +1,8 @@
 import { botList } from "#lib/features/bots/bot-list.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
-import { needsYou, workingTreeCount } from "#lib/features/threads/activity.ts";
+import { needsYou } from "#lib/features/threads/activity.ts";
+import { sidebarWorkingCount } from "@canopy/client-state/sidebar-threads";
+import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import type { ViewId } from "./views.ts";
 
@@ -23,7 +25,7 @@ function threadsStatus(overview: OverviewState): ViewStatus | undefined {
   if (attention) return { tone: "attention", description: `${plural(attention, "thread needs", "threads need")} you` };
 
   // Turns running right now, one per thread tree; snoozed trees stay quiet here as in the list.
-  const working = workingTreeCount(threads, lookup, (thread) => isThreadSnoozed(thread, lookup));
+  const working = sidebarWorkingCount(threads, lookup, devicePreferences.view.includeAutoresearch);
 
   return working ? { tone: "working", description: `${plural(working, "thread", "threads")} working` } : undefined;
 }

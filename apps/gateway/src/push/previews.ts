@@ -1,6 +1,7 @@
 import { databaseNow } from "../store/storage-sql.ts";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { noticePreview, safeFailureDetail } from "@canopy/domain";
+import { researchNotice } from "@canopy/domain/thread-notification";
 import { Effect, Schema } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { interactionNoticeText } from "../store/thread-notice.ts";
@@ -47,7 +48,7 @@ const interactionPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =
       SELECT t.title, i.kind, i.tool_name AS tool, CAST(i.request AS TEXT) AS request
       FROM ${job} JOIN threads t ON t.id = o.destination_id
       JOIN interaction_requests i ON i.id = o.event_id AND i.thread_id = t.id
-      WHERE i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > ${databaseNow(sql)})`;
+      WHERE i.routed_to = 'human' AND i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > ${databaseNow(sql)})`;
 
     if (row)
       return preview(
@@ -88,7 +89,17 @@ const botApprovalPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =
     return undefined;
   });
 
+const researchPreview = (sql: SqlClient.SqlClient, job: Statement.Fragment) =>
+  Effect.gen(function* () {
+    const [row] = yield* sql<{ status: string; question: string }>`
+      SELECT r.status, coalesce(r.state_json->>'$.run.config.question', '') AS question
+      FROM ${job} JOIN autoresearch_runs r ON r.owner_user_id = o.owner_user_id AND r.id = o.destination_id`;
+
+    return row && researchNotice(row.status, row.question);
+  });
+
 const readSource = {
+  autoresearch: researchPreview,
   turn: turnPreview,
   interaction: interactionPreview,
   message: botMessagePreview,

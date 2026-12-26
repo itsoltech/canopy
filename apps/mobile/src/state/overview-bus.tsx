@@ -25,7 +25,7 @@ type Listener = (update: ui.OverviewUpdate) => void;
  * so the gateway opens only one remote overview subscription per linked computer for this phone.
  */
 function useOverviewBusState() {
-  const { client, session, queries, modelCatalog, drafts, today } = useSession();
+  const { client, session, queries, modelCatalog, drafts, today, threadCache } = useSession();
   const listeners = useRef(new Set<Listener>());
   const snapshots = useRef(0);
   const [bootstrap] = useState(() => new OverviewBootstrap());
@@ -61,6 +61,8 @@ function useOverviewBusState() {
       if (change.case === "threadHeads") heads.current = change.value.heads;
 
       if (change.case === "gatewayDeparture") client?.departure.receive(change.value);
+
+      if (change.case === "thread") void threadCache?.reconcile(change.value)?.catch(() => {});
 
       if (change.case === "thread" && change.value.deletedAt) {
         drafts?.removeThread(change.value.id);

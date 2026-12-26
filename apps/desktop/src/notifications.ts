@@ -10,7 +10,11 @@ const Notice = Schema.Struct({
   key: Schema.String.check(Schema.isPattern(/^[a-z]+:[a-zA-Z0-9~:-]{1,200}$/)),
   title: Schema.String.check(Schema.isMaxLength(200)),
   body: Schema.String.check(Schema.isMaxLength(600)),
-  path: Schema.String.check(Schema.isPattern(/^\/(?:(?:threads|bots)\/[a-zA-Z0-9~-]{1,100}|settings\/providers)$/)),
+  path: Schema.String.check(
+    Schema.isPattern(
+      /^\/(?:(?:threads|bots)\/[a-zA-Z0-9~-]{1,100}|settings\/providers|autoresearch\?run=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/,
+    ),
+  ),
   sound: Schema.Boolean,
 });
 

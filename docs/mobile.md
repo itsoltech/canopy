@@ -1,5 +1,13 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
+i Androidzie obsługuje rozmowę o planie, walidację, szablony, scenariusze v2,
+tysiące rund, warunki zakończenia, mapę z grupami,
+przypięcia i porównania hipotez oraz eksport wyników partiami. Obsługuje
+automatyczny dobór agentów, podgląd ich pracy na żywo, workery z puli, mapę maszyn i wersje plików.
+Wątki badań mają osobny filtr. W szczegółach badania można usunąć zakończony przebieg.
+Wymaga gatewaya z metodą `Autoresearch`. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [kompozytor](#szkice-i-kompozytor)
 nowego wątku znów grupuje model, wysiłek, szybkość i uprawnienia w jednym menu.
 **Review access** pokazuje zakres dostępu w osobnych sekcjach. W otwartym
@@ -1056,6 +1064,84 @@ na liście rozmów proponuje przejście do pomocy lub planowania przeglądu wiad
   komputerze zarządza się na tym komputerze.
 - W **What’s new** odnośniki do obsługiwanych funkcji otwierają właściwy ekran
   lub przykład.
+
+## Autoresearch
+
+W menu **Tools** na liście rozmów wybierz **Open Autoresearch**. Pozycja wymaga
+włączonego modułu Threads. Historia ze sparowanego gatewaya ma po 50 badań na stronie.
+Wyszukiwanie pytań, metryk i nazw workerów obejmuje widoczną stronę.
+
+**Filter threads → Include research threads** pokazuje rozmowy planisty i agentów
+na liście oraz w archiwum. Pytania i prośby o zgodę są widoczne również
+przy wyłączonym filtrze. [Powiadomienie](notifications.md#autoresearch)
+o zakończeniu otwiera wynik. Po zakończeniu, błędzie lub zatrzymaniu możesz użyć
+**Delete run**. [Usunięcie badania](autoresearch.md#usuwanie-badania) wymaga
+potwierdzenia. Dotyczy wszystkich urządzeń połączonych z tym gatewayem.
+
+W szczegółach badania wybierz **Show agent activity**. [Podgląd pracy agenta](autoresearch.md#praca-agenta-na-żywo)
+pokazuje bieżącą rolę, model, numer rundy, odpowiedzi i wykonywane czynności.
+**Follow active** przełącza wątek wraz ze zmianą roli. Możesz też wybrać rolę
+ręcznie. Panel obserwuje tylko wybrany wątek i nie oznacza go jako przeczytanego.
+**Open thread** zamyka panel i otwiera pełną rozmowę. Opcja podglądu dotyczy
+metod **Web sources** i **Experiment**.
+
+**New run** otwiera formularz. Wybierz **Web sources** do sprawdzania hipotez
+w źródłach, **Experiment** do pomiarów albo **Scenario file** do uruchomienia
+[scenariusza v2](autoresearch.md#scenariusz-v2) na istniejącym workerze.
+Wskaż projekt, workera, agenta i model. Do analizy źródeł możesz wybrać **No project**.
+W projekcie Git do obu metod natywnych możesz użyć **Request worker**, a po
+przygotowaniu maszyny wybrać **Use worker**. Kopia pomija lokalne zmiany poza commitem.
+
+**Plan with an agent** otwiera rozmowę w osobnym wątku. Możesz odpowiedzieć agentowi,
+zastosować propozycję przez **Apply proposal** albo od razu wpisać ustawienia
+pod rozmową. **Templates** przechowuje konfiguracje na gatewayu.
+**Clone run** kopiuje ustawienia, a **Branch from trial** tworzy eksperyment
+od wybranej zakończonej próby. Każdy nowy przebieg wymaga **Validate setup**
+i osobnego startu z ekranu **Review setup**.
+
+W badaniach Canopy ustaw [warunki zakończenia](autoresearch.md#kiedy-badanie-się-kończy).
+**Run without a round limit** wyłącza limit rund. W eksperymencie wybierz
+skrypt, metrykę, kierunek, opcjonalne progi i cache. Możesz określić role,
+strategię, etapy, powtórzenia, serię parametrów i zakres plików.
+Pomiar wymaga **Full access**. Zmiany kodu wymagają obrazu Dockera.
+
+Opcja **Choose the implementer automatically** w eksperymencie lub **Choose the
+reviewer automatically** w badaniu źródeł powierza Canopy wybór drugiego agenta.
+W **Experiment** włącz **Set up workers and files**. Możesz dodać workery projektu,
+wybrać pulę z osobnym limitem kosztów, liczbę równoległych prób i ścieżki plików.
+W **Review setup** sprawdź przydziały i wersje danych przed startem.
+
+W zakładce **Workers** dotknij rundy na karcie workera, aby przejść do pomiaru.
+**Use as inputs** otwiera nową konfigurację z zapisanymi plikami. **Restore inputs**
+i **Restore outputs** odtwarzają pliki w nowym katalogu na głównym workerze.
+Telefon pobiera tylko opis wersji i postęp przesyłania.
+[Zasady przydziału i transferów](autoresearch.md#badanie-rozproszone)
+
+[Zasady wykonania i cache](autoresearch.md#worker-dane-i-wyniki)
+
+Na ekranie badania sprawdzisz postęp i otworzysz wątki badacza, implementera
+lub recenzenta. **Queue a hypothesis** dodaje pomysł. Szczegóły obejmują
+próbki pomiarów i zapisane pliki, a przy dodatkowych celach **Overview**
+pokazuje też **Pareto frontier**.
+**Pause run** pozwala dokończyć bieżący krok. **Resume run** wznawia pracę.
+Po potwierdzeniu **Stop run** nie można już wznowić badania. Zamknięcie aplikacji
+pozostawia badanie pod kontrolą gatewaya.
+
+- **Overview** pokazuje najlepszy pomiar i punkt odniesienia albo rozkład ocen źródeł.
+  Widać tu również czas, koszt modeli, obiecujące gałęzie i ostatnie wyniki.
+  Dotknij zakresu na wykresie, aby go przybliżyć.
+- **Branch map** pokazuje do ośmiu grup lub do dwunastu pojedynczych prób.
+  Rozwijaj grupy i wracaj o poziom przez **Collapse**. **Show best path** prowadzi
+  do najlepszego wyniku. Na szczegółowej mapie można przesuwać karty w polu widzenia,
+  zmieniać skalę dwoma palcami lub przyciskami i dopasować widok.
+- **Hypotheses** pokazuje po dziesięć pozycji. Wpisz fragment hipotezy lub `#42`,
+  użyj filtrów, sortowania albo przypnij próbę. Dotknij wyniku, żeby zobaczyć
+  przewidywanie, warunek obalenia, analizę i źródła lub różnice parametrów i pomiarów.
+  **Isolate branch** otwiera tę gałąź. **Compare rounds** przyjmuje numer innej
+  rundy, w tym 0 dla domyślnych ustawień eksperymentu.
+- **Report** pokazuje końcowe wnioski. **Export report** w nagłówku udostępnia
+  także wyniki cząstkowe jako Markdown. Android wyświetla wybór miejsca zapisu,
+  a iOS otwiera systemowy arkusz udostępniania.
 
 ## Automations
 

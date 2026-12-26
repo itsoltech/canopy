@@ -17,6 +17,8 @@ import { useAppearance } from "../../state/appearance";
 import { useSession } from "../../state/session";
 import { useOverview } from "../../state/overview";
 import { useOverviewThreads } from "../../state/overview-threads";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+import { useDevicePreferences } from "./device-preferences";
 import { splitId } from "@canopy/domain/computers";
 import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
 
@@ -44,6 +46,7 @@ export function ScheduleSettings() {
 
 function useScheduleThreads(threadId?: string) {
   const threads = useOverviewThreads();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const { computers, loaded } = useOverview();
   const byId = useMemo(() => new Map(threads.map((thread) => [thread.id, thread])), [threads]);
 
@@ -61,7 +64,8 @@ function useScheduleThreads(threadId?: string) {
       : undefined;
   }
 
-  const empty = loaded && !threads.some(scheduleThreadAvailable);
+  const empty =
+    loaded && !threads.some((t) => scheduleThreadAvailable(t) && visibleInThreadList(t, includeAutoresearch));
 
   return { reason, empty, thread: threadId ? byId.get(threadId) : undefined };
 }
