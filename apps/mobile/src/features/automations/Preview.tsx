@@ -1,6 +1,7 @@
 import type { PreviewPath } from "./graph/geometry";
 import { previewInputs, sample, threadTargets } from "@canopy/domain/automation-choices";
-import { describe, icons, names } from "@canopy/domain/automation-editor";
+import { icons, names } from "@canopy/domain/automation-editor";
+import { stepSummary } from "@canopy/client-state/discovery/workflow-schedule";
 import {
   eventFields,
   expandTemplate,
@@ -26,8 +27,11 @@ import { useColors, useTypography, weightedFont } from "../../ui/theme";
 import { SettingsGroupHeader } from "../settings/SettingsGroup";
 import { ImportSheet, SampleSheet } from "./PreviewSources";
 import { ScenarioSheet, pathLabels } from "./ScenarioSheet";
+import { WorkflowHint } from "./WorkflowHint";
 
 interface Props {
+  name: string;
+  enabled: boolean;
   automationId?: string;
   flow: FlowGraph;
   trigger: Trigger;
@@ -67,7 +71,7 @@ function useInputs(flow: FlowGraph, trigger: Trigger) {
   return { values, setValues, scenario, dirty, title, status, expanded, expand, reset, load };
 }
 
-export function Preview({ visible, formStyle, flow, trigger, onPath, automationId }: Props) {
+export function Preview({ visible, formStyle, flow, trigger, onPath, automationId, name, enabled }: Props) {
   // Keep the inputs across tabs. Changing the trigger or project remounts this component.
   const inputs = useInputs(flow, trigger);
 
@@ -75,6 +79,7 @@ export function Preview({ visible, formStyle, flow, trigger, onPath, automationI
 
   return (
     <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={formStyle}>
+      <WorkflowHint flow={flow} name={name} enabled={enabled} preview />
       <Inputs flow={flow} trigger={trigger} automationId={automationId} inputs={inputs} />
       <Results flow={flow} trigger={trigger} event={inputs.values} onPath={onPath} />
     </ScrollView>
@@ -234,7 +239,7 @@ function PreviewStep({
       : undefined;
 
   const detail =
-    step.kind === "rename" ? title : "prompt" in step ? expandTemplate(step.prompt, event) : describe(step);
+    step.kind === "rename" ? title : "prompt" in step ? expandTemplate(step.prompt, event) : stepSummary(step);
 
   const invalidMessage = "prompt" in step && (!detail.trim() || detail.trim().length > 32_000);
 

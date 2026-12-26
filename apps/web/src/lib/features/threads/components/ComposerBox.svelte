@@ -114,6 +114,7 @@
     quoteKey,
     allowEmpty = false,
     sendLabel = "Send",
+    newThread = false,
     answer = false,
     progressHref,
     secret = false,
@@ -163,6 +164,8 @@
     quoteKey?: string;
     allowEmpty?: boolean;
     sendLabel?: string;
+    /** A new thread keeps the send action in the toolbar so its full label can wrap with the model controls. */
+    newThread?: boolean;
     answer?: boolean;
     progressHref?: string | undefined;
     secret?: boolean;
@@ -467,7 +470,7 @@
           {onpaste}
           {acceptChip}
           singleLine={compact}
-          containerClass="min-w-0 flex-1"
+          containerClass="min-w-0 flex-1 @max-[32rem]/composer:[&_.t-composer-hint]:text-sm/5"
           suggestionsClass="order-first min-w-0 basis-full"
           class={["text-base/6 sm:text-sm/6", shellMode && "font-mono", disabled && "cursor-not-allowed"]}
         />
@@ -486,7 +489,10 @@
         </p>
       {/if}
       <div
-        class="flex min-h-13 flex-wrap items-center gap-2 p-2.5 pr-[calc(var(--composer-send-width)+--spacing(5))] pl-3 @max-[24rem]/composer:gap-1"
+        class={[
+          "flex min-h-13 flex-wrap items-center gap-2 p-2.5 pl-3 @max-[24rem]/composer:gap-1",
+          !newThread && "pr-[calc(var(--composer-send-width)+--spacing(5))]",
+        ]}
       >
         {#if onfiles || sources || ongoal || (answer && draft)}
           <ComposerPlusMenu
@@ -507,33 +513,41 @@
         {/if}
         {@render context?.()}
         {@render controls?.()}
+        {#if newThread}{@render send()}{/if}
       </div>
     </ComposerFold>
-    <div class="t-composer-send absolute right-2.5 bottom-2.5 flex items-center gap-1" {@attach followSendWidth}>
-      {#if deliveryNotice}<HintIcon label="Message delivery information" text={deliveryNotice} />{/if}
-      <ComposerActions
-        {sendLabel}
-        {sendBlocker}
-        {deliveryBlocker}
-        {sending}
-        {stopping}
-        {stopDisabled}
-        {progressHref}
-        onstop={stopMode ? onstop : undefined}
-        oncontinue={hasContent || shellMode ? undefined : oncontinue}
-        save={Boolean(oncancel)}
-        queue={queueNext && hasContent}
-        split={steerMode && onqueue
-          ? {
-              primary,
-              onsteer: primary === "queue" ? (onalternate ?? submit) : submit,
-              onqueue: primary === "queue" ? submit : onqueue,
-            }
-          : undefined}
-        {primaryShortcut}
-        {alternateShortcut}
-      />
-    </div>
+    {#if !newThread}{@render send()}{/if}
+    {#snippet send()}
+      <div
+        class={["t-composer-send flex items-center gap-1", newThread ? "ml-auto" : "absolute right-2.5 bottom-2.5"]}
+        {@attach followSendWidth}
+      >
+        {#if deliveryNotice}<HintIcon label="Message delivery information" text={deliveryNotice} />{/if}
+        <ComposerActions
+          {sendLabel}
+          sendToAgent={newThread && !shellMode}
+          {sendBlocker}
+          {deliveryBlocker}
+          {sending}
+          {stopping}
+          {stopDisabled}
+          {progressHref}
+          onstop={stopMode ? onstop : undefined}
+          oncontinue={hasContent || shellMode ? undefined : oncontinue}
+          save={Boolean(oncancel)}
+          queue={queueNext && hasContent}
+          split={steerMode && onqueue
+            ? {
+                primary,
+                onsteer: primary === "queue" ? (onalternate ?? submit) : submit,
+                onqueue: primary === "queue" ? submit : onqueue,
+              }
+            : undefined}
+          {primaryShortcut}
+          {alternateShortcut}
+        />
+      </div>
+    {/snippet}
   </div>
   {#each draft?.attached.filter((file) => file.contextScope) ?? [] as file (file.key)}
     <p role="status" class="px-1 pt-2 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">

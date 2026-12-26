@@ -2,10 +2,15 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { formatRelative } from "@canopy/domain/format";
+import { findTask } from "@canopy/client-state/discovery/catalog";
+import { safeFailureDetail } from "@canopy/domain/failures";
 import { Button, EmptyState, Sheet } from "../../ui/components";
 import { styles, useColors } from "../../ui/theme";
 import { useTimeLabel } from "../../ui/time";
 import { useOpenSettingsSection } from "../settings/navigation";
+import { useAppearance } from "../../state/appearance";
+import { useDiscovery } from "../explore/actions";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { defaults, type Page, type Tracker } from "./tracker-data";
 import type { Feed } from "./useTracker";
 
@@ -67,7 +72,9 @@ export function listStatus(pages: Page[], updated: number) {
 
         if (action === "reconnect_connector" && account?.kind === "native") action = "connect_github";
 
-        const detail = d?.detail || status.detail || "Some results are missing. Check access and retry.";
+        const detail = safeFailureDetail(
+          d?.detail || status.detail || "Some results are missing. Check access and retry.",
+        );
 
         const remoteAction = home.id && !["retry", "remove_filter", "narrow_scope"].includes(action);
         add(
@@ -91,37 +98,93 @@ interface Props {
   status: Status;
   close: () => void;
   show: () => void;
+  review: boolean;
 }
 
-export function TrackerEmpty({ feed, status, kind, close }: Props & { kind: Tracker }) {
+export function hasFilters(feed: Feed) {
+  return Object.entries(feed.filters ?? defaults).some(([field, value]) =>
+    field === "state" ? value !== "open" : !!value,
+  );
+}
+
+function workflowExample(kind: Tracker, pages: Page[]) {
+  if (kind === "Pull requests") return findTask("investigate-checks");
+  const sources = pages.flatMap((page) => page.sources);
+
+  if (sources.some(({ account }) => account?.provider === "github")) return findTask("triage-issues");
+
+  if (sources.some(({ account }) => account?.provider === "atlassian")) return findTask("plan-jira");
+}
+
+export function TrackerEmpty({ feed, status, kind, close, review }: Props & { kind: Tracker }) {
   const settings = useOpenSettingsSection();
+  const discovery = useDiscovery();
+  const { threadsEnabled, tipsEnabled } = useAppearance();
 
   if (status.count)
-    return <EmptyState title={kind + " may be missing"} description="Check the list status for details." />;
+    return (
+      <EmptyState
+        title={kind + " may be missing"}
+        description="Choose Check status to review access and connection problems."
+      />
+    );
 
   if (status.syncing) return <EmptyState title={`Loading ${kind.toLowerCase()}…`} />;
 
-  if (
-    feed.query ||
-    Object.entries(feed.filters ?? defaults).some(([field, value]) => (field === "state" ? value !== "open" : !!value))
-  )
+  if (feed.query || hasFilters(feed))
     return (
-      <EmptyState title={`No matching ${kind.toLowerCase()}`} description="Try another search or clear the filters." />
+      <EmptyState
+        title={`No matching ${kind.toLowerCase()}`}
+        description={feed.query ? "Try another search." : "Try another state or project."}
+        action={hasFilters(feed) && <Button title="Clear filters" onPress={() => feed.apply(defaults)} />}
+      />
     );
 
-  if (feed.pages.some((p) => p.sources.length)) return <EmptyState title={`No open ${kind.toLowerCase()}`} />;
+  if (feed.pages.some((p) => p.sources.length)) {
+    const title = `No open ${kind.toLowerCase()}`;
+
+    if (!tipsEnabled) return <EmptyState title={title} />;
+    const example = workflowExample(kind, feed.pages);
+
+    return (
+      <EmptyState
+        title={title}
+        description={example?.message ?? "Turn a sample bug report into a test plan."}
+        action={
+          <Button
+            title={example ? "Preview workflow" : "View example"}
+            onPress={() => {
+              close();
+              discovery.explore(example?.id ?? "bug-report");
+            }}
+          />
+        }
+      />
+    );
+  }
+
   const issues = kind === "Issues";
+  const openProjects = !issues && threadsEnabled;
 
   return (
     <EmptyState
       title={issues ? "Connect an issue tracker" : "No project repositories"}
-      description={issues ? "Connect GitHub, Linear or Jira in Settings." : "Add a project with a GitHub repository."}
+      description={
+        issues
+          ? "Connect GitHub, Linear or Jira to see issues assigned to you."
+          : openProjects
+            ? "Add a project with a GitHub repository to see changes waiting for review."
+            : "Turn on Threads in General, then add a project with a GitHub repository."
+      }
       action={
         <Button
-          title={issues ? "Open Connectors" : "Open Projects"}
+          title={issues ? "Open Connectors" : openProjects ? "Open Projects" : "Open General"}
           onPress={() => {
             close();
-            settings(issues ? "connectors" : "projects");
+            settings(
+              issues ? "connectors" : openProjects ? "projects" : "general",
+              review ? { fromTask: "review-pr" } : undefined,
+            );
           }}
         />
       }
@@ -134,15 +197,18 @@ function ProblemRow({
   feed,
   close,
   back,
+  review,
 }: {
   problem: Problem;
   feed: Feed;
   close: () => void;
   back: () => void;
+  review: boolean;
 }) {
   const c = useColors();
   const settings = useOpenSettingsSection();
   const { detail, labels, action, retry } = problem;
+  const { threadsEnabled } = useAppearance();
 
   const wait = useTimeLabel((now) => (now < retry ? `Retry in ${Math.ceil((retry - now) / 1000)} s` : ""), !!retry);
 
@@ -187,10 +253,21 @@ function ProblemRow({
       ) : action && action !== "update_computer" ? (
         <Button
           size="sm"
-          title={projects ? "Open Projects" : connectors ? "Open Connectors" : "Open GitHub settings"}
+          title={
+            projects
+              ? threadsEnabled
+                ? "Open Projects"
+                : "Review Threads in General"
+              : connectors
+                ? "Open Connectors"
+                : "Open GitHub settings"
+          }
           onPress={() => {
             close();
-            settings(projects ? "projects" : connectors ? "connectors" : "github");
+            settings(
+              projects ? (threadsEnabled ? "projects" : "general") : connectors ? "connectors" : "github",
+              review ? { fromTask: "review-pr" } : undefined,
+            );
           }}
         />
       ) : null}
@@ -205,6 +282,7 @@ export function TrackerStatus({
   close,
   visible,
   back,
+  review,
 }: Props & { visible: boolean; back: () => void }) {
   const c = useColors();
   const age = useTimeLabel((now) => formatRelative(timestampFromMs(status.oldest), now), !!status.oldest);
@@ -225,6 +303,12 @@ export function TrackerStatus({
       )}
       {visible && (
         <Sheet title="List status" visible onClose={back}>
+          {review && !!status.count && (
+            <DiscoveryHint
+              stage={2}
+              text="Check the affected repositories. Return to Pull requests after restoring access."
+            />
+          )}
           {!status.count && <Text style={[styles.body, { color: c.text }]}>The list is up to date.</Text>}
           {status.groups.map((problem) => (
             <ProblemRow
@@ -233,6 +317,7 @@ export function TrackerStatus({
               close={close}
               back={back}
               feed={feed}
+              review={review}
             />
           ))}
         </Sheet>

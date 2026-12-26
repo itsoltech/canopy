@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { ClassValue } from "svelte/elements";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
@@ -10,15 +9,21 @@
   import { useThreadDirectory } from "../thread-directory.ts";
   import { skillRequest } from "../thread-skill.ts";
 
-  let { answerId, class: className }: { answerId: string; class?: ClassValue } = $props();
+  let { available }: { available: boolean } = $props();
 
   const directory = useThreadDirectory();
-  const available = $derived(directory.canReply?.(answerId) && !directory.replySuggestions?.sending);
   let open = $state(false);
   let focus = $state("");
   let sending = $state(false);
   let failed = $state(false);
   const requestId = crypto.randomUUID();
+
+  export function show(suggestFormat = false) {
+    if (!available || sending) return;
+
+    if (suggestFormat && !focus && !failed) focus = "the format and steps in the last reply";
+    open = true;
+  }
 
   async function send() {
     if (!available || sending) return;
@@ -50,13 +55,9 @@
   }
 </script>
 
-{#if available || open}
-  <Button size="sm" variant="ghost" icon="sparkles" class={className} onclick={() => (open = true)}>Draft skill</Button>
-{/if}
-
 <Dialog
   bind:open
-  title="Draft a skill from this thread"
+  title="Draft a skill"
   dismissible={!sending}
   description="Ask this agent to turn your work into reusable instructions. Choose Review skill under the reply to edit it before saving."
 >

@@ -28,6 +28,7 @@ import { usePickerAnchor } from "../../ui/PickerPopover";
 import { SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
 import { useOpenSettingsSection } from "../settings/navigation";
 import { AddProjectSheet } from "../settings/AddProject";
+import { DiscoveryLinks } from "../explore/DiscoveryLinks";
 
 function useSidebarState() {
   const { session, ready } = useSession();
@@ -165,8 +166,20 @@ function SidebarControls({
   const search = useRef<TextInputInstance>(null);
   const [addingProject, setAddingProject] = useState(false);
 
-  const { section, setSection, queries, setQueries, setThreadPicker, projectId, choices, bots, botSummaries, stream } =
-    state;
+  const {
+    section,
+    setSection,
+    queries,
+    setQueries,
+    setThreadPicker,
+    projectId,
+    choices,
+    bots,
+    botSummaries,
+    stream,
+    sortAnchor,
+    filterAnchor,
+  } = state;
 
   const filtered = section === "threads" ? choices.find((p) => p.id === projectId) : undefined;
 
@@ -220,14 +233,14 @@ function SidebarControls({
         ) : (
           <>
             <IconButton
-              ref={state.sortAnchor}
+              ref={sortAnchor}
               icon="sort-descending"
               label="Sort threads"
               size={actionSize}
               onPress={() => setThreadPicker("sort")}
             />
             <IconButton
-              ref={state.filterAnchor}
+              ref={filterAnchor}
               icon="funnel"
               label={filterLabel}
               size={actionSize}
@@ -250,6 +263,7 @@ function SidebarControls({
           </>
         )}
       </View>
+      <DiscoveryLinks query={queries[section].trim()} projectId={filtered?.id} />
     </>
   );
 }
@@ -379,11 +393,9 @@ export function AppSidebar() {
     projectId,
   } = state;
 
-  const pickersOpened = useRef({ sort: false, filter: false });
+  const [pickersOpened, setPickersOpened] = useState({ sort: false, filter: false });
 
-  if (threadPicker === "sort") pickersOpened.current.sort = true;
-
-  if (threadPicker === "filter") pickersOpened.current.filter = true;
+  if (threadPicker && !pickersOpened[threadPicker]) setPickersOpened({ ...pickersOpened, [threadPicker]: true });
 
   if (!ready) return <ListSkeleton />;
 
@@ -402,10 +414,10 @@ export function AppSidebar() {
       <SidebarContent state={state} />
       {state.section === "threads" && (
         <>
-          {pickersOpened.current.sort && (
+          {pickersOpened.sort && (
             <SidebarSort anchor={sortAnchor} visible={threadPicker === "sort"} onClose={() => setThreadPicker(null)} />
           )}
-          {pickersOpened.current.filter && (
+          {pickersOpened.filter && (
             <SidebarProjectFilter
               anchor={filterAnchor}
               choices={choices}

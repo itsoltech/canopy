@@ -28,7 +28,7 @@ import { ChatKeyboard } from "../composer/ChatKeyboard";
 import type { ComposerMotion } from "../composer/ComposerFold";
 import { FloatingComposer } from "../composer/FloatingComposer";
 import { useComposerWriting } from "../composer/useComposerWriting";
-import { composerShortcutHeight, threadComposerHeight } from "../composer/geometry";
+import { composerGeometry, composerShortcutHeight, threadComposerHeight } from "../composer/geometry";
 import { MentionSuggestions } from "../composer/MentionSuggestions";
 import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
@@ -41,6 +41,12 @@ import { NewThreadDock, type NewThreadMenu } from "./NewThreadDock";
 import { ComposerKeyboardTriggers } from "../composer/ComposerQuickTriggers";
 import { NewThreadHero } from "./NewThreadHero";
 import { NewThreadSheets } from "./NewThreadSheets";
+import { DraftActionsLane, NewThreadTasks } from "./NewThreadTasks";
+import { hasDraftMessage } from "./useResumeDraft";
+import { DiscoveryDraftGate } from "./DiscoveryDraftGate";
+import { useDraftRoute, type DraftOrigin } from "./useDraftRoute";
+import { useGuide } from "../explore/actions";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
@@ -55,7 +61,7 @@ function dismissKeyboard() {
 function useNewThreadMotion(leaving: boolean) {
   const reduced = useReducedMotion();
   const [focused, setFocused] = useState(false);
-  const initialHeight = threadComposerHeight + composerShortcutHeight + 4;
+  const initialHeight = threadComposerHeight + composerShortcutHeight + composerGeometry.environment + 4;
   const [height, setHeight] = useState(initialHeight);
   const [accessoryHeight, setAccessoryHeight] = useState(0);
   const measured = useRef(initialHeight);
@@ -112,7 +118,18 @@ function useNewThreadMotion(leaving: boolean) {
 /** Empty thread frame: project capsule in the header, quick triggers above a thumb-zone composer dock. */
 export function NewThreadScreen() {
   const { session } = useSession();
-  const state = useNewThread();
+  const route = useDraftRoute();
+
+  if (!session) return <Redirect href="/pair" />;
+
+  if (route.pending) return <DiscoveryDraftGate input={route.pending} finish={route.finish} />;
+
+  return <NewThreadComposer key={route.key} origin={route.origin} />;
+}
+
+function NewThreadComposer({ origin: initial }: { origin: DraftOrigin }) {
+  const [origin] = useState(initial);
+  const state = useNewThread(origin);
   const insets = useContentStyleInsets();
   const composer = useNewThreadMotion(state.busy);
   const [picker, setPicker] = useState<NewThreadMenu>();
@@ -120,9 +137,8 @@ export function NewThreadScreen() {
 
   const locked = state.initialLoading || state.busy || Boolean(message.persistent?.pendingCreate);
   const advisorDisabled = state.busy || !message.persistent || Boolean(message.persistent.pendingCreate);
+  const empty = !hasDraftMessage(message.persistent);
   const isShell = startsWithShellCommand(message.value.text);
-
-  if (!session) return <Redirect href="/pair" />;
 
   return (
     <ChatScreenFrame
@@ -160,6 +176,13 @@ export function NewThreadScreen() {
                 style={{ flex: 1, minHeight: 24 }}
                 onPress={dismissKeyboard}
               />
+              {!locked && <NewThreadTasks state={state} empty={empty} />}
+              {origin.discovery && !state.blocker && !locked && (
+                <DiscoveryHint
+                  stage={2}
+                  text="Review the draft and permissions. Tap Send to agent when you’re ready."
+                />
+              )}
               {!state.initialLoading && (
                 <NewThreadHero
                   state={state}
@@ -194,7 +217,12 @@ export function NewThreadScreen() {
                 onPick={(option) => message.pickMention(option.mention)}
               />
             }
-            accessory={<NewThreadNotices state={state} />}
+            accessory={
+              <>
+                {!locked && !empty && !isShell && !message.trigger && <DraftActionsLane state={state} />}
+                <NewThreadNotices state={state} />
+              </>
+            }
           >
             <SkeletonScope loading={state.initialLoading}>
               <NewThreadDock
@@ -268,6 +296,7 @@ function NewThreadHeader({
 function NewThreadNotices({ state }: { state: State }) {
   const { blocker, error, message } = state;
   const feedback = state.workspaceDraft.branchSwitch.feedback;
+  const guide = useGuide();
 
   return (
     <>
@@ -277,7 +306,13 @@ function NewThreadNotices({ state }: { state: State }) {
           {feedback.detail ? <FailureDetails detail={feedback.detail} /> : null}
         </View>
       )}
-      {!state.initialLoading && blocker && blocker !== message.files.blocker ? <Notice>{blocker}</Notice> : null}
+      {!state.initialLoading && blocker && blocker !== message.files.blocker ? (
+        guide.active ? (
+          <DiscoveryHint stage={2} text={blocker} />
+        ) : (
+          <Notice>{blocker}</Notice>
+        )
+      ) : null}
       {!state.sendBlocked && state.role.problem ? <Notice>{state.role.problem}</Notice> : null}
       {error ? <Notice error>{error}</Notice> : null}
       {message.persistent ? (

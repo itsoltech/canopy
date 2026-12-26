@@ -101,7 +101,11 @@
       <div class="flex items-start justify-between gap-3">
         <div class="grid min-w-0 gap-1">
           <h2 class="text-lg font-semibold text-balance wrap-anywhere">{title}</h2>
-          <p class={steps.length === 1 ? "sr-only" : "text-base text-muted tabular-nums sm:text-sm"} aria-live="polite">
+          <p
+            data-guide={steps.length > 1 ? "library-steps" : undefined}
+            class={steps.length === 1 ? "sr-only" : "text-base text-muted tabular-nums sm:text-sm"}
+            aria-live="polite"
+          >
             Step {step + 1} of {steps.length}<span class="sr-only"> · {steps[step]}</span>
           </p>
         </div>
@@ -120,7 +124,12 @@
     </header>
     <div bind:this={body} tabindex="-1" class="min-w-0 scroll-mt-40 p-5 outline-none sm:p-6">
       {#key step}
-        <fieldset disabled={busy} class="grid min-w-0 gap-5" in:pageIn={{ from: direction }}>
+        <fieldset
+          data-guide={step > 0 ? "library-review" : undefined}
+          disabled={busy}
+          class="grid min-w-0 gap-5"
+          in:pageIn={{ from: direction }}
+        >
           <legend class="sr-only">{steps[step]}</legend>
           {@render children(step)}
         </fieldset>

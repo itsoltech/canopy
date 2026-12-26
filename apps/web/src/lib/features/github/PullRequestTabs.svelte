@@ -27,6 +27,7 @@
   {#each options as option, i (option)}<button
       type="button"
       role="tab"
+      data-guide={option === "summary" && value !== option ? "pr-summary" : undefined}
       id={`${prefix}-${option}-tab`}
       aria-controls={`${prefix}-${option}-panel`}
       aria-selected={value === option}

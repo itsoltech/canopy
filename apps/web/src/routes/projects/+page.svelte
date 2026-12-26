@@ -6,7 +6,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { useAddProject } from "#lib/features/projects/add/add-project.svelte.ts";
   import { listedProjects } from "#lib/features/projects/project-list.ts";
-  import ProjectList, { emptyProjectsDescription } from "#lib/features/projects/ProjectList.svelte";
+  import ProjectList from "#lib/features/projects/ProjectList.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
@@ -30,17 +30,17 @@
 {/snippet}
 
 <ModulePage title="Projects">
-  {#if wide.current}
+  {#if wide.current && anyProject}
     <EmptyState
       icon="folder"
-      title={anyProject ? "No project open" : "No projects yet"}
-      description={anyProject
-        ? "Choose a project in the sidebar to manage its workspaces and settings."
-        : emptyProjectsDescription}
+      title="No project open"
+      description="Choose a project in the sidebar to manage its workspaces and settings."
       action={addProject ? add : undefined}
     />
   {:else}
-    <SearchField label="Search projects" placeholder="Search projects" bind:value={sidebarQueries.projects} />
+    {#if anyProject}
+      <SearchField label="Search projects" placeholder="Search projects" bind:value={sidebarQueries.projects} />
+    {/if}
     <SettingsGroup title="Projects" actions={addProject ? add : undefined}>
       <ProjectList variant="page" query={sidebarQueries.projects} />
     </SettingsGroup>

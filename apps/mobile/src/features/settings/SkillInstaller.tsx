@@ -7,6 +7,7 @@ import { PickerSheet, SelectField, type PickerOption } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { SkillInstallerConsole } from "./SkillInstallerConsole";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { SkillInstallerSession, type SkillInstallerState } from "./skill-installer-session";
 
 type InstallerView = { session: SkillInstallerSession; name: string; state: SkillInstallerState };
@@ -80,6 +81,14 @@ export function SkillInstaller({
 
   return (
     <View style={layout.stack}>
+      <DiscoveryHint
+        stage={2}
+        text={
+          available.length
+            ? "Check the installer command and computer. You can also import a folder or ZIP."
+            : "Choose Import from folder or ZIP to review the files without running a command."
+        }
+      />
       <Field
         label="Installer command"
         placeholder="Paste the publisher’s command"

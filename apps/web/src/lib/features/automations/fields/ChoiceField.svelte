@@ -6,6 +6,7 @@
 
   let {
     label,
+    "data-guide": guide,
     value,
     options,
     placeholder,
@@ -13,6 +14,7 @@
     class: className,
   }: {
     label: string;
+    "data-guide"?: string | undefined;
     value: T;
     options: readonly (SelectOption & { value: T })[];
     placeholder?: string;
@@ -29,6 +31,7 @@
 
 <Field {label} class={["min-w-0", className]}>
   <Select
+    data-guide={guide}
     aria-label={label}
     {value}
     {options}

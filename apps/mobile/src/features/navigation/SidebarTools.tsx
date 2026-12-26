@@ -6,13 +6,14 @@ import { PickerSheet, type PickerSection } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
 import { DecisionsSheet } from "../decisions/DecisionsSheet";
 import { ProjectSearchSheet } from "../threads/ProjectSearchSheet";
-import { TodaySheet } from "../today/TodaySheet";
+import { useDiscovery } from "../explore/actions";
 import { IssuesSheet, PullRequestsSheet } from "../trackers/TrackerSheets";
 
-type Tool = "automations" | "today" | "decisions" | "messages" | "issues" | "pulls";
+type Tool = "automations" | "today" | "decisions" | "messages" | "issues" | "pulls" | "explore" | "ask" | "setup";
 
 export function SidebarTools({ query }: { query: string }) {
   const { modules } = useAppearance();
+  const actions = useDiscovery();
   const threads = modules.includes("threads");
   const anchor = usePickerAnchor();
   const pending = useRef<Tool | undefined>(undefined);
@@ -21,6 +22,13 @@ export function SidebarTools({ query }: { query: string }) {
   const close = () => setTool(undefined);
 
   const sections: PickerSection<Tool>[] = [
+    {
+      options: [
+        { value: "explore", label: "Explore Canopy", icon: "light-bulb" },
+        { value: "ask", label: "Ask about Canopy", icon: "question-mark-circle" },
+        { value: "setup", label: "Set up Canopy", icon: "cog-6-tooth" },
+      ],
+    },
     { options: [{ value: "decisions", label: "Open decisions", icon: "hand-raised" }] },
   ];
 
@@ -55,12 +63,15 @@ export function SidebarTools({ query }: { query: string }) {
         onClose={() => setVisible(false)}
         onDismiss={() => {
           if (pending.current === "automations") router.navigate("/automations");
+          else if (pending.current === "today") actions.today();
+          else if (pending.current === "explore") actions.explore();
+          else if (pending.current === "ask") actions.ask(query);
+          else if (pending.current === "setup") router.push("/setup");
           else setTool(pending.current);
           pending.current = undefined;
         }}
       />
       {tool === "decisions" && <DecisionsSheet onClose={close} />}
-      {threads && tool === "today" && <TodaySheet onClose={close} />}
       {threads && tool === "messages" && <ProjectSearchSheet initialQuery={query} onClose={close} />}
       {tool === "issues" && <IssuesSheet onClose={close} />}
       {tool === "pulls" && <PullRequestsSheet onClose={close} />}

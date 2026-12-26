@@ -2,7 +2,7 @@
   import { ItemStatus, type AdvisorConfig, type ui } from "@canopy/contracts";
   import { advisorReviewOutcome } from "@canopy/ui/advisor";
   import AdvisorPicker from "#lib/features/models/AdvisorPicker.svelte";
-  import { advisorName, sameAdvisor } from "#lib/features/models/advisor.ts";
+  import { advisorName, advisorOptionOf, advisorOptions, sameAdvisor } from "#lib/features/models/advisor.ts";
   import { modelOptions } from "#lib/features/models/catalog.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
@@ -11,6 +11,7 @@
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { updateThread } from "../api.ts";
   import type { TimelineEntry } from "../thread-types.ts";
+  import { useTurnFollowUps } from "../turn-follow-ups.svelte.ts";
 
   let {
     thread,
@@ -51,6 +52,19 @@
   );
 
   const value = $derived(pending ?? (awaitingStream ? awaitingStream.advisor : thread.advisor));
+  const followUps = useTurnFollowUps();
+
+  $effect(() =>
+    followUps?.connectAdvisor(() => {
+      if (disabled || saving) return;
+      const eligible = advisorOptions(options);
+
+      if (!eligible.length) return;
+      const selected = advisorOptionOf(value, eligible, worker);
+
+      return selected && eligible.some((model) => model.key === selected.key) ? "ready" : () => (open = true);
+    }),
+  );
 
   $effect(() => {
     if (confirmed && !awaitingStream) confirmed = undefined;

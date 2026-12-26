@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
+import type { ScheduleHistory } from "../settings/SchedulePattern";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { actions, describe, icons, names, type Port } from "@canopy/domain/automation-editor";
+import { actions, icons, names, type Port } from "@canopy/domain/automation-editor";
 import { isTrigger, type FlowGraph, type Trigger } from "@canopy/domain/automations";
 import { Button, IconButton, Notice, Sheet } from "../../ui/components";
 import { confirm } from "../../ui/Confirm";
@@ -10,7 +11,8 @@ import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsGroup";
 import { StepFields } from "./fields/StepFields";
-import { connect, insert, type orderedSteps, remove, targets, type WorkflowNode } from "./workflow-graph";
+import { StepHint } from "./WorkflowHint";
+import { connect, insert, type orderedSteps, remove, stepExcerpt, targets, type WorkflowNode } from "./workflow-graph";
 
 export type Controls = {
   ordered: ReturnType<typeof orderedSteps>;
@@ -18,6 +20,7 @@ export type Controls = {
   trigger: Trigger;
   change: (flow: FlowGraph) => void;
   edit: (id: string) => void;
+  schedule: ScheduleHistory;
 };
 
 function Output({ controls, source, port }: { controls: Controls; source: WorkflowNode; port: Port }) {
@@ -47,7 +50,7 @@ function Output({ controls, source, port }: { controls: Controls; source: Workfl
         ...choices.map(({ node, label }) => ({
           value: "link:" + node.id,
           label,
-          description: describe(node.step).slice(0, 120),
+          description: stepExcerpt(node.step),
           disabled: node.id === to,
         })),
         { value: "link:", label: "End here", disabled: !to },
@@ -130,7 +133,7 @@ export function Steps({ controls }: { controls: Controls }) {
         <View key={node.id}>
           <SettingsRow
             title={label}
-            description={describe(node.step).slice(0, 120)}
+            description={stepExcerpt(node.step)}
             leading={<Icon name={icons[node.step.kind]} />}
             onPress={() => edit(node.id)}
           />
@@ -181,9 +184,10 @@ export function StepSheet({ controls, id, problem }: { controls: Controls; id: s
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, gap: 12, width: "100%", maxWidth: 600, alignSelf: "center" }}
       >
-        {problem ? <Notice error>{problem}</Notice> : null}
+        {problem ? <Notice error>{problem}</Notice> : <StepHint step={node.step} />}
         <StepFields
           step={node.step}
+          schedule={controls.schedule}
           trigger={trigger}
           onChange={(step) => change({ ...flow, nodes: flow.nodes.map((n) => (n.id === id ? { ...node, step } : n)) })}
         />

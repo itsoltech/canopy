@@ -20,6 +20,16 @@ export class ViewMemory {
     const search = new URLSearchParams(url.search);
 
     for (const name of oneTimeParams) search.delete(name);
+
+    if (url.pathname === views.automations.home) {
+      search.delete("template");
+      search.delete("new", "task");
+    }
+
+    if (view === "connectors") search.delete("fromTask");
+
+    if (url.pathname === views.connectors.home) search.delete("messaging", "1");
+
     const query = search.toString();
     this.current = view;
     this.#last[view] = query ? `${url.pathname}?${query}` : url.pathname;

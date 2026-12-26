@@ -137,7 +137,9 @@
           <Button variant="primary" onclick={close}>Reload notes</Button>
         {:else if mode === "preview"}
           <Button variant="danger" onclick={() => show("delete")}>Delete note</Button>
-          <Button id={`${id}-preview`} variant="primary" onclick={() => show("edit")}>Edit note</Button>
+          <Button data-guide="memory-edit" id={`${id}-preview`} variant="primary" onclick={() => show("edit")}
+            >Edit note</Button
+          >
         {:else}
           <Button id={`${id}-delete`} disabled={busy} onclick={() => show("preview")}>Cancel</Button>
           {#if mode === "edit"}

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { listSchedules } from "./api.ts";
   import ScheduleDialog from "./ScheduleDialog.svelte";
   import ScheduleRow from "./ScheduleRow.svelte";
@@ -18,10 +19,12 @@
   let {
     schedules: initial,
     secondary = false,
+    creating = $bindable(false),
     class: className,
-  }: { schedules: JsonValue; secondary?: boolean; class?: ClassValue } = $props();
+  }: { schedules: JsonValue; secondary?: boolean; creating?: boolean; class?: ClassValue } = $props();
 
   const overview = useOverview();
+  const settings = useSettings();
 
   let schedules = $state.raw(untrack(() => decode(ui.ListSchedulesResponseSchema, initial).schedules));
   const upsert = (schedule: ui.Schedule) => (schedules = upsertSchedule(schedules, schedule));
@@ -55,8 +58,8 @@
   const finished = $derived(sortSchedules(schedules.filter(isFinished)));
   const shown = $derived(view === "upcoming" ? upcoming : finished);
 
-  let creating = $state(false);
   const threads = $derived([...overview.threads.values()].sort((a, b) => a.title.localeCompare(b.title)));
+  const taskDescription = "Send one message to an agent, once or on repeat.";
 </script>
 
 <div class={["grid min-w-0 grid-cols-1 gap-4", className]}>
@@ -65,9 +68,11 @@
     <Button variant={secondary ? "secondary" : "primary"} size="sm" icon="plus" onclick={() => (creating = true)}
       >New task</Button
     >
-    <p class="col-span-2 text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-      Messages sent once or on repeat.
-    </p>
+    {#if settings.tipsEnabled && upcoming.length}
+      <p class="col-span-2 text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
+        {taskDescription}
+      </p>
+    {/if}
   </div>
 
   <SegmentedChoice
@@ -91,9 +96,11 @@
     <EmptyState
       icon="clock"
       title={view === "upcoming" ? "Nothing scheduled" : "No finished tasks"}
-      description={view === "upcoming"
-        ? "Create a task to send a message later."
-        : "Completed and cancelled tasks appear here."}
+      description={settings.tipsEnabled
+        ? view === "upcoming"
+          ? taskDescription
+          : "Completed and cancelled tasks appear here."
+        : undefined}
     />
   {/if}
 </div>

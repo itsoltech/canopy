@@ -178,7 +178,6 @@ function useAppearanceState() {
   const sidebar = useMemo(
     () =>
       deviceSidebarSettings(userSidebar, {
-        ...view,
         projectIds,
         groupByProject,
         projectOrder,
@@ -206,6 +205,7 @@ function useAppearanceState() {
       user,
       modules,
       modulesReady,
+      tipsEnabled: user?.general?.tipsAndExamples === true,
       threadsEnabled: modules.includes("threads"),
       botsEnabled: modules.includes("bots"),
       sidebar,

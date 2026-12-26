@@ -28,6 +28,7 @@ interface Result {
 
 function useResults(read: Read | undefined, active: boolean) {
   const [result, setResult] = useState<Result>();
+  const [accounts, setAccounts] = useState<Page["sources"]>([]);
   const current = useRef<Result | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -56,6 +57,8 @@ function useResults(read: Read | undefined, active: boolean) {
         current.current = { read, pages, updated };
         setResult(current.current);
 
+        if (pages.length) setAccounts((previous) => accountOptions(read.filters, pages, previous));
+
         if (action === "more") return;
         const delay = nextRead(pages, attempt, updated);
         timer.current = setTimeout(() => start("load", delay < 120_000 ? attempt + 1 : 0), delay);
@@ -79,7 +82,18 @@ function useResults(read: Read | undefined, active: boolean) {
     };
   }, [active, run, read]);
 
-  return { result: result?.read === read ? result : undefined, run };
+  return { result: result?.read === read ? result : undefined, accounts, run };
+}
+
+// Keep all account choices when a filter narrows the returned sources.
+function accountOptions(filters: Filters, pages: Page[], previous: Page["sources"]) {
+  if (previous.length && (filters.sourceId || filters.projectId || filters.provider)) return previous;
+
+  return pages.flatMap((page) =>
+    page.sources
+      .filter((s) => s.account)
+      .map((s) => ({ ...s, label: page.home.id ? s.label + " · " + page.home.label : s.label })),
+  );
 }
 
 export function useTracker(kind: Tracker, device: string, paused: boolean) {
@@ -135,21 +149,8 @@ export function useTracker(kind: Tracker, device: string, paused: boolean) {
     [client, filters, query, kind, homes, supported],
   );
 
-  const { result, run } = useResults(read, active && online && !paused);
+  const { result, accounts, run } = useResults(read, active && online && !paused);
   const pages = useMemo(() => result?.pages ?? [], [result?.pages]);
-  const [accounts, setAccounts] = useState<Page["sources"]>([]);
-  useEffect(() => {
-    if (!pages.length) return;
-
-    const sources = pages.flatMap((page) =>
-      page.sources
-        .filter((s) => s.account)
-        .map((s) => ({ ...s, label: page.home.id ? s.label + " · " + page.home.label : s.label })),
-    );
-
-    if (!filters?.sourceId && !filters?.projectId && !filters?.provider) setAccounts(sources);
-    else setAccounts((previous) => (previous.length ? previous : sources));
-  }, [pages, filters]);
 
   function apply(next: Filters) {
     setFilters(next);
@@ -157,7 +158,7 @@ export function useTracker(kind: Tracker, device: string, paused: boolean) {
   }
 
   const problem = !online
-    ? "Connect to load the list."
+    ? "Reconnect to your gateway. Canopy will load the list when you’re back online."
     : supported === false
       ? "Update Canopy on the paired computer."
       : !methods && capabilities.error
@@ -174,6 +175,7 @@ export function useTracker(kind: Tracker, device: string, paused: boolean) {
     query,
     version,
     problem,
+    canRetry: online && supported !== false,
     loading: !result || !!result.action,
     updated: result?.updated ?? 0,
     refresh: () => {

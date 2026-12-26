@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
+import { safeFailureDetail } from "@canopy/domain/failures";
 import * as Linking from "expo-linking";
 import { Button, Field, Notice, Sheet } from "../../ui/components";
 import { SettingsDisclosure } from "./SettingsDisclosure";
@@ -74,10 +75,14 @@ export function MessengerTokenEditor({
           onChangeText={setToken}
           placeholder={copy.placeholder}
           secureTextEntry
+          spellCheck={false}
+          autoComplete="off"
           autoCapitalize="none"
           autoCorrect={false}
         />
-        {!!(error || resource.inlineError) && <Notice error>{error || resource.inlineError}</Notice>}
+        {!!(error || resource.inlineError) && (
+          <Notice error>{error || safeFailureDetail(resource.inlineError, [token.trim()])}</Notice>
+        )}
         <Button
           title={account ? "Save changes" : title}
           variant="primary"

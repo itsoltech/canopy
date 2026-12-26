@@ -82,6 +82,7 @@
       {#if current === 0}
         <Field label="Library name"
           ><Input
+            data-guide="skill-name"
             name="skill-name"
             bind:value={skill.name}
             required

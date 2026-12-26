@@ -249,7 +249,11 @@ describe("settings expansion persistence, checks and owner boundaries", () => {
     const initial = (await gw.api.getSettings({})).user!;
 
     const before = (
-      await gw.api.updateUserSettings({ expectedVersion: initial.version, cliUpdates: { intervalMinutes: 60 } })
+      await gw.api.updateUserSettings({
+        expectedVersion: initial.version,
+        general: { ...initial.general, tipsAndExamples: true },
+        cliUpdates: { intervalMinutes: 60 },
+      })
     ).settings!;
 
     const otherVersion = (await other.settings()).user?.version;
@@ -265,6 +269,7 @@ describe("settings expansion persistence, checks and owner boundaries", () => {
     }
 
     expect(snapshot.settings?.user?.version).toBe(before.version);
+    expect(snapshot.settings?.user?.general?.tipsAndExamples).toBe(true);
     expect(snapshot.settings?.attachmentLimits).toBeDefined();
     const otherAbort = new AbortController();
     const otherStream = other.watchOverview(otherAbort.signal, true);
@@ -273,12 +278,16 @@ describe("settings expansion persistence, checks and owner boundaries", () => {
     await otherStream.return(undefined);
     expect(otherSnapshot?.change.case).toBe("mobileSnapshot");
 
-    if (otherSnapshot?.change.case === "mobileSnapshot")
+    if (otherSnapshot?.change.case === "mobileSnapshot") {
       expect(otherSnapshot.change.value.settings?.user?.version).toBe(otherVersion!);
+      expect(otherSnapshot.change.value.settings?.user?.general?.tipsAndExamples).toBe(false);
+    }
+
     expect(otherVersion).not.toBe(before.version);
 
     const saved = await gw.api.updateUserSettings({
       expectedVersion: before.version,
+      general: { ...before.general, tipsAndExamples: false },
       cliUpdates: { intervalMinutes: 1440 },
     });
 
@@ -291,6 +300,7 @@ describe("settings expansion persistence, checks and owner boundaries", () => {
     }
 
     expect(event.version).toBe(saved.settings!.version);
+    expect(event.general?.tipsAndExamples).toBe(false);
     abort.abort();
   });
 

@@ -49,28 +49,61 @@
   } = $props();
 
   const failure = $derived(failurePresentation(message, code, proxy, classification));
+
+  const explanation = $derived.by(() => {
+    // Keep the shared classification and provider-specific guidance. Here we also know which actions are available.
+    switch (failure.kind) {
+      case "cli_missing":
+        return "The worker couldn’t start the agent. Check the installation and the program path in provider settings.";
+      case "usage_limit":
+        return proxy
+          ? "The proxy reported the limit. Check its accounts or wait for the limit to reset."
+          : "Check your plan or wait for the limit to reset before retrying.";
+      case "network":
+        return "Canopy couldn’t reach the provider. Check the connection and any completed work before retrying.";
+      case "process_exit":
+        return "The agent stopped early. Check what it already did before retrying.";
+      case "stream_cut_off":
+        return "The reply stopped partway through. Ask for the missing part or choose another model.";
+      case "tool_approval":
+        return "The agent blocked the tool before you could approve it. Update the worker before retrying.";
+      case "internal":
+        return "Canopy couldn’t confirm how far the agent got. Check for completed work before repeating the request.";
+      case "policy_rejection":
+        return "The provider flagged this request under its usage policy. Review the request before sending a new message.";
+      default:
+        return failure.explanation;
+    }
+  });
 </script>
 
-<div class="grid min-w-0 gap-2 text-base/6 sm:text-sm/6">
+<div class="grid min-w-0 gap-2 text-base/6 wrap-anywhere sm:text-sm/6">
   <p class="font-medium text-rose-700 dark:text-rose-400">
     {failure.kind === "usage_limit" ? (!proxy && usageFailureHeading(code)) || "Usage limit reached" : heading}
   </p>
   {#if !historical}
-    <p class="text-pretty text-zinc-600 dark:text-zinc-400">{failure.explanation}</p>
-    {#if failure.kind === "auth_required" && !proxy && authHint}
-      <p class="text-zinc-600 dark:text-zinc-400">{authHint}</p>
-    {/if}
+    <p class="text-pretty text-zinc-600 dark:text-zinc-400">
+      {explanation}
+      {#if failure.kind === "auth_required" && !proxy && authHint}{authHint}{/if}
+    </p>
     <div class="flex flex-wrap items-center gap-2 empty:hidden">
       {#if failure.kind === "usage_limit"}{@render continuation?.()}{/if}
       {#if failure.model && onchangemodel}<Button size="sm" onclick={onchangemodel}>Change model</Button>{/if}
       {#if failure.kind === "auth_required" && !proxy && onsignin}
         <Button size="sm" variant="ghost" loading={signingIn} onclick={onsignin}>{signInLabel}</Button>
-      {:else if failure.settings}
+      {:else if failure.settings && !(proxy && (failure.kind === "auth_required" || failure.kind === "usage_limit"))}
         <ButtonLink size="sm" variant="ghost" href={providerHref}
           >{failure.kind === "auth_required" && !proxy ? signInLabel : "Open provider settings"}</ButtonLink
         >
       {/if}
-      {#if failure.proxy}<ButtonLink size="sm" variant="ghost" href="/settings/proxies">Check proxy</ButtonLink>{/if}
+      {#if failure.proxy || (proxy && failure.kind === "usage_limit")}<ButtonLink
+          size="sm"
+          variant="ghost"
+          href="/settings/proxies">Check proxy</ButtonLink
+        >{/if}
+      {#if failure.kind === "tool_approval"}
+        <ButtonLink size="sm" variant="ghost" href="/settings/app-updates#topic-status">Check for updates</ButtonLink>
+      {/if}
       {#if onretry && failure.kind !== "policy_rejection"}<Button
           size="sm"
           loading={retrying}
@@ -80,8 +113,10 @@
       {#if onchangeworker}<Button size="sm" variant="ghost" onclick={onchangeworker}>Change worker</Button>{/if}
     </div>
   {/if}
-  <Disclosure class="min-w-0 text-zinc-500 dark:text-zinc-400">
-    {#snippet summary()}Show details{/snippet}
-    <FailureDetails {message} {code} {source} class="py-2" />
-  </Disclosure>
+  {#if message || code || source}
+    <Disclosure class="min-w-0 text-zinc-500 dark:text-zinc-400">
+      {#snippet summary()}Show details{/snippet}
+      <FailureDetails {message} {code} {source} class="py-2" />
+    </Disclosure>
+  {/if}
 </div>

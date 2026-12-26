@@ -5,6 +5,7 @@
   import { previewSchedule } from "./api.ts";
 
   let { cron, timezone, class: className }: { cron: string; timezone: string; class?: ClassValue } = $props();
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let preview = $state<ui.PreviewScheduleResponse>();
   let error = $state<string>();
   let loading = $state(false);
@@ -46,7 +47,7 @@
 >
   {#if error}<p>{error}</p>
   {:else if preview}
-    <p class="font-medium">Next runs</p>
+    <p class="font-medium wrap-anywhere">{timezone !== localZone ? `Next runs in ${localZone}` : "Next runs"}</p>
     <ul role="list" class="grid gap-0.5 tabular-nums">
       {#each preview.nextRuns as run (run.seconds)}<li>{formatDateTime(run)}</li>{/each}
     </ul>

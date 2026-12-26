@@ -113,6 +113,7 @@
   >
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
+      data-guide={provider === "slack" && !users.trim() ? "route-authors" : undefined}
       bind:value={users}
       placeholder={text.userPlaceholder}
       disabled={busy}
@@ -122,6 +123,7 @@
   <Field label="Channel IDs" optional={!mentions && !observe && directMessages} description={text.channelDescription}>
     <Input
       onkeydown={(event) => saveOnEnter(event, save)}
+      data-guide={provider === "slack" && (mentions || observe) && !channels.trim() ? "route-channels" : undefined}
       bind:value={channels}
       placeholder={text.channelPlaceholder}
       disabled={busy}
@@ -135,6 +137,9 @@
   <Field label="Messenger account"
     ><Select
       class="min-w-0"
+      data-guide={provider !== "slack" && accounts.some((account) => providerOf(account) === "slack")
+        ? "route-account"
+        : undefined}
       bind:value={accountId}
       onchange={changeAccount}
       {options}
@@ -189,6 +194,8 @@
   {#if error}<Alert tone="error">{error}</Alert>{/if}
   <div class="flex flex-wrap justify-end gap-2">
     <Button disabled={busy} onclick={oncancel}>Cancel</Button>
-    <Button variant="primary" loading={busy} onclick={save}>Save route</Button>
+    <Button data-guide={provider === "slack" ? "route-save" : undefined} variant="primary" loading={busy} onclick={save}
+      >Save route</Button
+    >
   </div>
 </div>

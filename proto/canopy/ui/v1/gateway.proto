@@ -2455,11 +2455,13 @@ message CliUpdateSettings {
   optional uint32 interval_minutes = 1; // brak = 360; 0 = nigdy; 60, 360, 1440, 10080
 }
 
-// Preferencje interfejsu właściciela, wspólne dla webu i desktopu.
+// Preferencje interfejsu właściciela, wspólne dla webu, desktopu i aplikacji mobilnej.
 message GeneralSettings {
   bool confirm_unpin = 1;
   bool confirm_archive = 2;
   optional bool confirm_delete = 3; // brak = true
+  // Brak w żądaniu zachowuje wartość. Gateway obsługujący pole zawsze zwraca true albo false.
+  optional bool tips_and_examples = 4;
 }
 
 enum ProjectOrder {

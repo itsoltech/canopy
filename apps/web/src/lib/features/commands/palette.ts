@@ -1,4 +1,6 @@
 import { matchCommand } from "./fuzzy.ts";
+import { asksForMessageCheck, checkRequestHref } from "#lib/features/explore/message-check.ts";
+import { asksAboutCapabilities, intentWords, matchIntent } from "#lib/features/explore/intent.ts";
 import { childrenOf, commandGroups, groupLabels, type Command, type CommandGroup } from "./registry.ts";
 
 /**
@@ -30,7 +32,7 @@ export interface PaletteLimits {
 
 export const defaultLimits: PaletteLimits = {
   suggested: { threads: 8 },
-  search: { threads: 30, projects: 10 },
+  search: { examples: 4, threads: 30, projects: 10 },
 };
 
 const byRank = (commands: readonly Command[]) =>
@@ -40,7 +42,7 @@ const byRank = (commands: readonly Command[]) =>
 
 /**
  * Sections for `query` over `commands` (the available ones of a level). At the top level the groups
- * keep their order (Actions, Recent threads, Projects, Settings); inside a submenu (`nested`) it is one
+ * keep their order (Actions, Explore Canopy, Recent threads, Projects, Settings); inside a submenu (`nested`) it is one
  * list. Searching ranks by score inside each group and also finds the entries of `searchChildren`
  * submenus whose own title matches, labelled with their parent.
  */
@@ -68,15 +70,35 @@ export function paletteView(
       if (parent.searchChildren) for (const command of childrenOf(parent)) candidates.push({ command, parent });
   }
 
+  const words = intentWords(q);
+  const asking = asksAboutCapabilities(q);
+  const messages = asksForMessageCheck(q);
+
   const scored = candidates
     .flatMap((candidate, index) => {
-      const match = matchCommand(q, {
-        title: candidate.command.title,
-        keywords: [candidate.parent?.title, candidate.command.keywords].filter(Boolean).join(" "),
-      });
+      const { command } = candidate;
+
+      if (command.group === "examples" && (!words.length || q.length < 2)) return [];
+
+      const match =
+        (asking && command.id === "explore:help") || (messages && command.id === "explore:message-check")
+          ? { score: 1, indices: [] }
+          : command.group === "examples"
+            ? matchIntent(words, command.title, command.keywords ?? "")
+            : matchCommand(q, {
+                title: candidate.command.title,
+                keywords: [candidate.parent?.title, candidate.command.keywords].filter(Boolean).join(" "),
+              });
 
       // A submenu's entry needs its own name in the query ("ocean", "theme ocean"), not just the parent's.
       if (!match || (candidate.parent && match.indices.length === 0)) return [];
+
+      if (messages && command.id === "explore:message-check") {
+        const project = new URLSearchParams(command.href?.split("?")[1]).get("project");
+        const href = checkRequestHref(q, project ?? undefined);
+
+        return [{ ...candidate, command: { ...command, href }, match, index }];
+      }
 
       return [{ ...candidate, match, index }];
     })

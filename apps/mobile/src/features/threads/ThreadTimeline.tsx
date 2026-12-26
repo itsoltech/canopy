@@ -231,7 +231,7 @@ const TimelineCell = memo(
 
 const EMPTY_ENTRIES: readonly ui.TimelineItem[] = [];
 
-function releasePreparation(creation: ThreadState["creation"]) {
+export function releasePreparation(creation: ThreadState["creation"]) {
   if (creation) creation.preparationAnchor = undefined;
 }
 

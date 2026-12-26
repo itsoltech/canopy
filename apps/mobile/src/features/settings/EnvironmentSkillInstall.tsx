@@ -6,6 +6,7 @@ import { ui } from "@canopy/contracts";
 import { Button, Notice } from "../../ui/components";
 import { EnvironmentAssignment } from "./EnvironmentAssignment";
 import { ResourceState, useSettingsResource } from "./resource";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function EnvironmentSkillInstall({
   ids,
@@ -58,6 +59,12 @@ export function EnvironmentSkillInstall({
 
   return (
     <ResourceState resource={resource}>
+      {!stale && (
+        <DiscoveryHint
+          stage={3}
+          text="Review the assignments before choosing Install. All computers includes computers you add later."
+        />
+      )}
       <Notice>
         Assign these skills to all computers, specific computers or tags. Existing computer overrides stay in place.
       </Notice>

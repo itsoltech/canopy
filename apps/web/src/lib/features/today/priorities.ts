@@ -20,6 +20,12 @@ export function remaining(overview: OverviewState): number {
     .length;
 }
 
+export function priorityCount(overview: OverviewState): string {
+  const count = remaining(overview);
+
+  return count > todayPlan.limit ? `${count - todayPlan.limit} over target` : `${count} open`;
+}
+
 export function addPriority(overview: OverviewState, id: string): void {
   if (!priorityAvailable(overview, overview.threads.get(id))) return;
   todayPlan.add(id);

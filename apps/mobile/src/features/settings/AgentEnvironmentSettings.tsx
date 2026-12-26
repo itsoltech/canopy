@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import type { SkillArtifact, ui } from "@canopy/contracts";
 import { libraryWorkers } from "@canopy/domain/environment-library";
@@ -17,6 +18,7 @@ import { SettingsSkeletonRows } from "./SettingsSkeleton";
 import { EnvironmentSkills } from "./EnvironmentSkills";
 import { EnvironmentInstructions } from "./EnvironmentInstructions";
 import { SharedConfiguration } from "./SharedConfiguration";
+import { BackToTask } from "./ConnectorTask";
 
 type Editor = {
   kind: "instruction" | "source" | "skill" | "installer";
@@ -40,7 +42,8 @@ const useSelectedWorker = createSettingsViewState("");
 
 export function AgentEnvironmentSettings({ position, notices }: { position: string; notices: ReactNode }) {
   const insets = useContentInsets();
-  const [panel, setPanel] = usePanel(position);
+  const { topic } = useLocalSearchParams<{ topic?: string }>();
+  const [panel, setPanel] = usePanel(position, panels.find((entry) => entry.id === topic)?.id);
 
   return (
     <View style={{ flex: 1, minWidth: 0, paddingTop: insets.top }}>
@@ -57,6 +60,7 @@ export function AgentEnvironmentSettings({ position, notices }: { position: stri
           contentContainerStyle={{ maxWidth: 1024, gap: 12 }}
         >
           {notices}
+          <BackToTask />
           <EnvironmentPanel panel={panel} />
         </SettingsScroll>
       </ContentInsets.Provider>

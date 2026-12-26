@@ -4,7 +4,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { CHIP_ICON_CLASS, attachmentIcon } from "#lib/features/mentions/kinds.ts";
   import MentionChip from "#lib/features/mentions/MentionChip.svelte";
-  import { attachmentChipClass } from "./inline-chip.ts";
+  import { attachmentChipClass, attachmentNameParts } from "./inline-chip.ts";
   import AudioPlayer from "./AudioPlayer.svelte";
   import AttachmentPreview from "./AttachmentPreview.svelte";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
@@ -31,9 +31,9 @@
 </script>
 
 {#snippet body()}
-  <Icon name={attachmentIcon(previewKind ?? mention.source)} class={CHIP_ICON_CLASS} /><span class="truncate"
-    >{name}</span
-  >
+  {@const parts = attachmentNameParts(name)}
+  <Icon name={attachmentIcon(previewKind ?? mention.source)} class={CHIP_ICON_CLASS} />
+  <span class="inline-flex min-w-0 items-baseline"><span class="truncate">{parts.stem}</span>{parts.extension}</span>
   {#if file?.durationMs}<span class="shrink-0 tabular-nums">{formatVideoDuration(file.durationMs)}</span>{/if}
 {/snippet}
 

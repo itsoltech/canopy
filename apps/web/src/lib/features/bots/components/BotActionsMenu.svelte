@@ -53,12 +53,18 @@
 
 <IconButton
   icon="information-circle"
+  data-guide={readOnly ? "bot-readonly" : "bot-details"}
   label="Bot details"
   aria-expanded={detailsExpanded}
   onclick={(event) => ondetails(event.currentTarget)}
 />
 <DropdownMenu label="Bot actions" placement="bottom-end" class="w-max max-w-[calc(100vw-1rem)]">
-  {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Bot actions" {...props} />{/snippet}
+  {#snippet trigger(props)}<IconButton
+      data-guide={hasMessages ? "bot-started" : undefined}
+      icon="ellipsis-horizontal"
+      label="Bot actions"
+      {...props}
+    />{/snippet}
   {#if !bot.archived && hasMessages}
     <MenuItem icon="light-bulb" disabled={learnDisabled} onselect={onlearn}>
       {learnFromConversation.label}

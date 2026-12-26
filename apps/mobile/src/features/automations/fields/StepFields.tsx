@@ -1,4 +1,5 @@
 import { PermissionMode } from "@canopy/contracts";
+import type { ScheduleHistory } from "../../settings/SchedulePattern";
 import { fields, fieldsFor, operators, threadTargets } from "@canopy/domain/automation-choices";
 import { isTrigger, type Condition, type Step, type Trigger } from "@canopy/domain/automations";
 import { Alert, Field, Notice } from "../../../ui/components";
@@ -10,13 +11,14 @@ import { ThreadField } from "./ThreadField";
 import { TriggerFields } from "./TriggerFields";
 
 interface Props {
+  schedule: ScheduleHistory;
   step: Step;
   trigger: Trigger;
   onChange: (step: Step) => void;
 }
 
-export function StepFields({ step, trigger, onChange }: Props) {
-  if (isTrigger(step)) return <TriggerFields step={step} onChange={onChange} />;
+export function StepFields({ step, trigger, onChange, schedule }: Props) {
+  if (isTrigger(step)) return <TriggerFields step={step} onChange={onChange} history={schedule} />;
 
   if (step.kind === "condition") return <ConditionFields step={step} trigger={trigger} onChange={onChange} />;
 
@@ -74,7 +76,7 @@ export function StepFields({ step, trigger, onChange }: Props) {
   );
 }
 
-function ConditionFields({ step, trigger, onChange }: Props & { step: Condition }) {
+function ConditionFields({ step, trigger, onChange }: Omit<Props, "schedule"> & { step: Condition }) {
   const options = fieldsFor(trigger);
 
   const unavailable = fields.find(

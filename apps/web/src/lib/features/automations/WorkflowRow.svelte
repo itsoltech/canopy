@@ -11,7 +11,8 @@
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import MenuItem from "#lib/shared/ui/MenuItem.svelte";
   import WorkflowSwitch from "./WorkflowSwitch.svelte";
-  import { describe, icons } from "@canopy/domain/automation-editor";
+  import { icons } from "@canopy/domain/automation-editor";
+  import { stepSummary } from "./schedule.ts";
 
   let {
     item,
@@ -37,7 +38,7 @@
 
   const overview = useOverview();
   const project = $derived("projectId" in startStep ? overview.project(startStep.projectId)?.name : "");
-  const summary = $derived([describe(startStep), project].filter(Boolean).join(" · "));
+  const summary = $derived([stepSummary(startStep), project].filter(Boolean).join(" · "));
   const latest = $derived(item.runs[0]);
 
   function runTime(iso: string, at: number) {
@@ -58,7 +59,13 @@
       <span class="line-clamp-2 text-sm font-medium wrap-anywhere sm:block sm:truncate" title={item.name}
         >{item.name}</span
       >
-      <span class="truncate text-sm text-muted" title={summary}>{summary}</span>
+      <span
+        class={[
+          "text-sm text-muted",
+          startStep.kind === "cron" ? "line-clamp-3 wrap-anywhere tabular-nums" : "truncate",
+        ]}
+        title={summary}>{summary}</span
+      >
       {#if item.enabled && item.status}<span class="text-sm wrap-anywhere text-muted">{item.status}</span>{/if}
       {#if latest}
         <span

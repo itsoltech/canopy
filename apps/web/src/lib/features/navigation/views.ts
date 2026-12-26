@@ -1,7 +1,7 @@
 import type { ModuleId } from "@canopy/domain";
 import type { IconName } from "#lib/shared/ui/icons.ts";
 
-/** Navigation rail views in shortcut order. */
+/** Numbered views in shortcut order. */
 export const viewIds = [
   "threads",
   "bots",
@@ -13,7 +13,9 @@ export const viewIds = [
   "automations",
 ] as const;
 
-export type ViewId = (typeof viewIds)[number];
+export const railViewIds = [...viewIds, "today", "explore"] as const;
+
+export type ViewId = (typeof railViewIds)[number];
 
 export interface ViewDefinition {
   readonly id: ViewId;
@@ -23,7 +25,7 @@ export interface ViewDefinition {
   readonly home: string;
   /** The account module that turns this view on and off; views without one are always on. */
   readonly module?: ModuleId;
-  /** Keybinding id of its `Mod+N` shortcut. */
+  /** Command id for the view's keyboard shortcut, if assigned. */
   readonly binding: string;
 }
 
@@ -45,6 +47,8 @@ export const views: Readonly<Record<ViewId, ViewDefinition>> = {
   projects: define("projects", "Projects", "folder", "/projects"),
   skills: define("skills", "Skills", "sparkles", "/skills"),
   automations: define("automations", "Automations", "bolt", "/automations", "threads"),
+  today: define("today", "Today", "calendar-days", "/today", "threads"),
+  explore: define("explore", "Explore Canopy", "light-bulb", "/explore"),
 };
 
 /** Hiding a link leaves the view reachable from commands, shortcuts and direct links. */
@@ -64,7 +68,7 @@ const devPages = new Map<string, ViewId>([
   ["/dev/bots", "bots"],
 ]);
 
-const isViewId = (value: string): value is ViewId => viewIds.some((id) => id === value);
+const isViewId = (value: string): value is ViewId => railViewIds.some((id) => id === value);
 
 /** The view a route belongs to, matched on whole path segments; Settings, plugins and setup have none. */
 export function viewOf(pathname: string): ViewId | undefined {

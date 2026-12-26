@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect } from "react";
-import { Redirect, router, useIsFocused, usePathname } from "expo-router";
+import { Redirect, router, useIsFocused, useLocalSearchParams, usePathname } from "expo-router";
 import { useSession } from "../../state/session";
 import { ChatScreenFrame } from "../navigation/ChatScreenFrame";
 import { ScreenScroll } from "../../ui/ScreenScroll";
@@ -12,6 +12,7 @@ import { useThreadCreation } from "./useThreadCreation";
 
 export function ThreadStartingScreen({ id }: { id: string }) {
   const { session, threadCreations } = useSession();
+  const { discovery } = useLocalSearchParams<{ discovery?: string }>();
   const focused = useIsFocused();
   const pathname = usePathname();
   const job = useThreadCreation(id);
@@ -25,9 +26,12 @@ export function ThreadStartingScreen({ id }: { id: string }) {
   useEffect(() => {
     if (session && focused && pathname === `/thread-starting/${id}` && threadId) {
       openVoiceThread(job);
-      router.replace({ pathname: "/thread/[id]", params: { id: threadId, preparation: "1" } });
+      router.replace({
+        pathname: "/thread/[id]",
+        params: { id: threadId, preparation: "1", ...(discovery && { discovery }) },
+      });
     }
-  }, [session, focused, pathname, id, threadId, job]);
+  }, [session, focused, pathname, id, threadId, job, discovery]);
 
   if (!session) return <Redirect href="/pair" />;
 

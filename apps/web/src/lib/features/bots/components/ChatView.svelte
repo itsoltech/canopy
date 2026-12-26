@@ -12,6 +12,7 @@
   import type { MascotState } from "../behaviour.ts";
   import type { ApprovalAnswer, ApprovalPolicy } from "./ApprovalCard.svelte";
   import BotComposer from "./BotComposer.svelte";
+  import BotStarterPrompts from "./BotStarterPrompts.svelte";
   import ChatTimeline from "./ChatTimeline.svelte";
   import ConversationHeader from "./ConversationHeader.svelte";
   import WatchBar from "./WatchBar.svelte";
@@ -335,7 +336,11 @@
         onreply={conversation.kind === "watch" || conversation.archived ? undefined : reply}
       >
         {#snippet placeholder()}
-          {#if loading}<ConversationSkeleton />{/if}
+          {#if loading}
+            <ConversationSkeleton />
+          {:else if direct && !conversation.archived && !composerUnavailable && !running && !sending && composerDraft}
+            <BotStarterPrompts draft={composerDraft} oninsert={focusComposer} />
+          {/if}
         {/snippet}
         {#snippet footer()}
           <div bind:this={composerRegion} bind:clientHeight={composerHeight}>

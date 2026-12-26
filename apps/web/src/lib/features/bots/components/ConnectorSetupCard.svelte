@@ -11,10 +11,12 @@
   import { splitId } from "@canopy/domain/computers";
   import type { ClassValue } from "svelte/elements";
   import { testConnector } from "#lib/features/connectors/api.ts";
+  import { connectionMessage, retryTest } from "#lib/features/connectors/connection-recovery.ts";
   import { useConnectorAccounts } from "#lib/features/connectors/accounts.svelte.ts";
   import ConnectorIcon from "#lib/features/connectors/ConnectorIcon.svelte";
   import ConnectAccountDialog from "#lib/features/connectors/ConnectAccountDialog.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
   import ChatCard from "./ChatCard.svelte";
 
@@ -104,18 +106,24 @@
         </h3>
         <p dir="ltr" class="wrap-anywhere text-muted select-text">{account.url}</p>
         {#if !testing.has(accountId) && account.status === "error" && action}
-          <p role="status" class="text-rose-700 dark:text-rose-400">Connection failed</p>
+          <p role="status" class="text-pretty wrap-anywhere text-rose-700 dark:text-rose-400">
+            {account.error
+              ? connectionMessage(account.error)
+              : "The connection test failed. Check this account in Connectors."}
+          </p>
         {/if}
       </div>
       {#if testing.has(accountId)}
         <p role="status" class="flex items-center gap-1.5 text-sm">
           <StatusDot tone="amber" active />Testing connection…
         </p>
+      {:else if account.status === "error" && account.error && retryTest(account.error)}
+        <Button size="sm" onclick={() => void check(account)}>Retry test</Button>
       {:else if action}
         <Button size="sm" onclick={() => (open = true)}>{action}</Button>
       {:else if account.revision === unverified}
         <div class="flex flex-wrap items-center gap-2">
-          <p role="status" class="text-sm">Could not verify the connection.</p>
+          <p role="status" class="text-sm">Canopy saved the account but couldn’t verify the connection.</p>
           <Button size="sm" onclick={() => void check(account)}>Retry test</Button>
         </div>
       {:else if account.status === "connected"}
@@ -125,7 +133,9 @@
       {/if}
     </div>
   {:else}
-    <p {id} class="text-muted">This account is unavailable to the bot. Check access in Connectors.</p>
+    <p {id} class="text-muted">
+      This bot can’t use the account. <TextLink href="/connectors">Check access in Connectors</TextLink>
+    </p>
   {/if}
 </ChatCard>
 

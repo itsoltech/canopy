@@ -13,6 +13,7 @@ import { appearanceState } from "#lib/features/settings/appearance-state.svelte.
 import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
 import type { SettingsState } from "#lib/features/settings/settings-state.svelte.ts";
 import { todayPlan } from "#lib/features/today/plan.svelte.ts";
+import { clearRepeatHistory } from "#lib/features/threads/repeat-history.ts";
 import { updateCenter } from "#lib/features/workers/updates.svelte.ts";
 import { connectWorkspace } from "#lib/features/workspace/workspace.svelte.ts";
 import { forgetWorkspaceRefs } from "#lib/features/worktrees/refs-cache.ts";
@@ -46,6 +47,13 @@ export function connectPluginInstallations(overview: OverviewState, capabilities
 
 /** Device view, workspace, drafts and appearance follow the client preferences scope of this gateway. */
 export function connectClientPreferences(capabilities: GatewayCapabilities, settings: SettingsState): void {
+  $effect(() => {
+    // On a gateway switch the new connection can arrive before its preferences.
+    const scope = devicePreferences.viewScope;
+
+    if (scope && !devicePreferences.view.repeatSuggestions) untrack(() => clearRepeatHistory(scope));
+  });
+
   $effect(() => {
     const scope = capabilities.clientPreferencesScope;
 
@@ -82,7 +90,13 @@ export function connectClientPreferences(capabilities: GatewayCapabilities, sett
     void capabilities.clientPreferencesScope;
 
     if (settings.loaded && devicePreferences.viewLoaded)
-      untrack(() => devicePreferences.initializeView(legacyDeviceView(settings.user)));
+      untrack(() => {
+        const initial = legacyDeviceView(settings.user);
+
+        // A saved choice on this device wins, including an explicit expansion of Thread details.
+        if (capabilities.offerOnboarding || settings.user.version === 0n) initial.threadPanelCollapsed = true;
+        devicePreferences.initializeView(initial);
+      });
   });
 
   $effect(() => {

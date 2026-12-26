@@ -9,6 +9,9 @@ import { font, styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { ContinueWith } from "../threads/ContinueWith";
 import { FailureNotice, type PolicyReview } from "./FailureNotice";
+import { Button } from "../../ui/components";
+import { useAnswerActions, type AnswerProps } from "../threads/AnswerActions";
+import { useCopyText } from "../viewers/useCopyText";
 import { CopyAction } from "../viewers/copy-action";
 import { ForkAction } from "./ForkAction";
 import { QuoteAction } from "../quotes/QuoteAction";
@@ -98,7 +101,9 @@ export function TurnEnd({
 }
 
 /** The ended turn's answer, fork point and elapsed time (web: TurnDetails). */
-export function TurnDetails({ turn, answer }: { turn: ui.Turn; answer: string }) {
+export function TurnDetails(props: AnswerProps) {
+  const { turn, answer } = props;
+  const actions = useAnswerActions(props);
   const c = useColors();
   const start = turn.startedAt ? Number(turn.startedAt.seconds) * 1000 + turn.startedAt.nanos / 1e6 : undefined;
   const end = turn.completedAt ? Number(turn.completedAt.seconds) * 1000 + turn.completedAt.nanos / 1e6 : undefined;
@@ -107,16 +112,45 @@ export function TurnDetails({ turn, answer }: { turn: ui.Turn; answer: string })
   const duration = took !== undefined && took >= 0 ? formatDuration(took) : "";
 
   return (
-    <View accessibilityLabel="Turn details" style={[styles.row, { minHeight: 48, marginLeft: -16 }]}>
-      {answer.trim() ? <CopyAction text={answer} label="Copy answer" style={answerAction} /> : null}
-      {answer.trim() ? <QuoteAction text={answer} kind="agent_message" style={answerAction} /> : null}
-      <ForkAction turn={turn} style={answerAction} />
-      <Text
-        accessibilityLabel={duration ? `Time the turn ran: ${duration}` : undefined}
-        style={[styles.meta, { minHeight: styles.meta.lineHeight, color: c.muted, fontVariant: ["tabular-nums"] }]}
+    <>
+      <View
+        accessibilityLabel="Turn details"
+        style={[styles.row, { minHeight: 48, marginLeft: actions.first ? -8 : -16, flexWrap: "wrap" }]}
       >
-        {duration}
-      </Text>
-    </View>
+        {answer.trim() ? (
+          actions.first ? (
+            <CopyAnswer text={answer} />
+          ) : (
+            <CopyAction text={answer} label="Copy answer" style={answerAction} />
+          )
+        ) : null}
+        {answer.trim() ? <QuoteAction text={answer} kind="agent_message" style={answerAction} /> : null}
+        <ForkAction turn={turn} style={answerAction} />
+        {actions.button}
+        <Text
+          accessibilityLabel={duration ? `Time the turn ran: ${duration}` : undefined}
+          style={[styles.meta, { minHeight: styles.meta.lineHeight, color: c.muted, fontVariant: ["tabular-nums"] }]}
+        >
+          {duration}
+        </Text>
+      </View>
+      {actions.next}
+    </>
+  );
+}
+
+function CopyAnswer({ text }: { text: string }) {
+  const { copied, copy } = useCopyText(text);
+
+  return (
+    <Button
+      title={copied ? "Copied" : "Copy answer"}
+      size="sm"
+      reserveTouchTarget
+      variant="ghost"
+      icon={copied ? "check" : "clipboard-document"}
+      onPress={() => void copy()}
+      style={{ minWidth: 132 }}
+    />
   );
 }

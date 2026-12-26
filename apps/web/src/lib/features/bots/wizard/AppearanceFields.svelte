@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import type { ClassValue } from "svelte/elements";
+  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
-  import { mascotColors } from "../mascot.ts";
+  import { mascotColors, normalizeColor } from "../mascot.ts";
   import { nameError, type MascotGeneration } from "./draft.ts";
   import ChoiceGrid from "./ChoiceGrid.svelte";
   import CustomColorPicker from "#lib/shared/ui/CustomColorPicker.svelte";
@@ -23,6 +25,7 @@
     disabled = false,
     generation,
     generating = $bindable(false),
+    children,
     class: className,
   }: {
     name?: string;
@@ -35,20 +38,26 @@
     disabled?: boolean;
     generation?: MascotGeneration | undefined;
     generating?: boolean;
+    children?: Snippet;
     class?: ClassValue;
   } = $props();
 
   const finePointer = new MediaQuery("(pointer: fine)");
   let touched = $state(false);
+  let expanded = $state(false);
   let customOpen = $state(false);
   let selection = $state(0);
   const colors = [...mascotColors, { label: "Custom color", value: "custom" }];
   const selectedColor = $derived(customOpen || !mascotColors.some((c) => c.value === color) ? "custom" : color);
+
+  $effect(() => {
+    if (creating && !expanded && !normalizeColor(color)) expanded = true;
+  });
 </script>
 
 <div class={["grid min-w-0 gap-4", className]}>
-  <div class={["grid min-w-0 items-center gap-3", !creating && "grid-cols-[4rem_minmax(0,1fr)]"]}>
-    <MascotPreview {shape} {color} {name} {selection} compact={!creating} />
+  <div class="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-3">
+    <MascotPreview {shape} {color} {name} {selection} compact />
     <Field
       label="Name your bot"
       error={touched || submitted ? nameError(name, existingNames, originalName) : undefined}
@@ -56,6 +65,9 @@
       <Input
         bind:value={name}
         name="bot-name"
+        data-guide={creating && (!name.trim() || (submitted && nameError(name, existingNames, originalName)))
+          ? "bot-name"
+          : undefined}
         maxlength={80}
         placeholder="e.g. Orbit"
         autocomplete="off"
@@ -65,6 +77,18 @@
       />
     </Field>
   </div>
+  {@render children?.()}
+  {#if creating}
+    <Disclosure bind:open={expanded} align="center" summaryClass="min-h-11">
+      {#snippet summary()}<span class="text-base/6 font-medium sm:text-sm/6">Edit appearance</span>{/snippet}
+      <div class="grid min-w-0 gap-4 pt-3">{@render options()}</div>
+    </Disclosure>
+  {:else}
+    {@render options()}
+  {/if}
+</div>
+
+{#snippet options()}
   <MascotShapeFields
     {shape}
     {color}
@@ -105,7 +129,7 @@
     </ChoiceGrid>
     {#if selectedColor === "custom"}<CustomColorPicker bind:value={color} {disabled} />{/if}
   </div>
-</div>
+{/snippet}
 
 <style>
   .custom-swatch {

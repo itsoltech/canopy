@@ -12,6 +12,7 @@
 
   let {
     sendLabel,
+    sendToAgent,
     sendBlocker,
     deliveryBlocker,
     sending,
@@ -28,6 +29,7 @@
     class: className,
   }: {
     sendLabel: string;
+    sendToAgent: boolean;
     sendBlocker: string | undefined;
     deliveryBlocker: string | undefined;
     sending: boolean;
@@ -67,6 +69,15 @@
       } as const;
 
     if (oncontinue) return { label: "Continue", name: "Continue", icon: "arrow-up", onclick: oncontinue } as const;
+
+    if (sendToAgent)
+      return {
+        label: "Send to agent",
+        name: "Send to agent",
+        hint: "Send to agent",
+        icon: "arrow-up",
+        guide: "draft-send",
+      } as const;
 
     return { name: sendLabel, hint: sendLabel, icon: sendLabel === "Submit" ? "check" : "arrow-up" } as const;
   });
@@ -122,6 +133,7 @@
           split && "disabled:opacity-60",
         ]}
         data-labeled={Boolean(action.label)}
+        data-guide={action.guide}
         aria-label={action.name}
         {@attach action.hint ? tooltip(action.hint, { hotkey: stop ? undefined : primaryShortcut }) : undefined}
         {disabled}

@@ -12,7 +12,7 @@ import { useBotMessage } from "./useBotMessage";
 
 export interface BotComposerBridge {
   readonly reply: (message: ChatMessageView) => void;
-  readonly appendLearnPrompt: (prompt: string) => void;
+  readonly appendPrompt: (prompt: string) => void;
   readonly maxFileBytes: number;
   readonly addIntake: ReturnType<typeof useBotMessage>["draft"]["files"]["addIntake"];
 }
@@ -68,7 +68,7 @@ export function BotComposerDock({
   useLayoutEffect(() => {
     bridgeRef.current = {
       reply: message.reply,
-      appendLearnPrompt(prompt: string) {
+      appendPrompt(prompt: string) {
         if (!draft.value.text.endsWith(prompt)) draft.appendText(prompt);
       },
       maxFileBytes: draft.files.maxFileBytes,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { navigationViewDefaults } from "@canopy/client-state/device-view";
   import { motionSettingsKeywords, navigationSettingsKeywords } from "@canopy/ui/settings";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import {
@@ -56,7 +57,7 @@
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-2">
-  <p class="text-sm/5 text-muted">Appearance preferences stay on this device.</p>
+  <p class="text-sm/5 text-muted">Reset only affects this device.</p>
   <Button
     size="sm"
     icon="arrow-path"
@@ -64,6 +65,7 @@
       settings.updateAppearance({ ...deviceAppearanceDefaults, ...themeCustomizationDefaults });
       editing = undefined;
       devicePreferences.reset(appearanceDeviceKeys);
+      devicePreferences.setView(navigationViewDefaults);
       setAnimatedMascots(true);
     }}>Reset appearance</Button
   >

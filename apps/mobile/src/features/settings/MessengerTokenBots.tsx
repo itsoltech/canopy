@@ -85,8 +85,10 @@ function MessengerTokenBotActions({
 
   return (
     <>
-      {account.enabled && account.status === "needs_reconnect" && (
-        <Notice>To reconnect, edit the account and paste the bot token again.</Notice>
+      {["needs_reconnect", "disconnected", "error"].includes(account.status) && (
+        <Notice>
+          Check your bot in {tokenMessengers[provider].app}. Choose Edit account to update its token and reconnect.
+        </Notice>
       )}
       {resource.error && <Notice error>{resource.error}</Notice>}
       <SettingsActions>

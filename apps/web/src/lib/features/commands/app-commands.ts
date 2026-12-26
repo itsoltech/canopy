@@ -20,6 +20,7 @@ import { destinationCommands, viewCommands } from "./view-commands.ts";
 import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import type { AddProjectState } from "#lib/features/projects/add/add-project.svelte.ts";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
+import { exploreCommands } from "#lib/features/explore/commands.ts";
 
 /** New thread in the current project (Mod+N and Mod+Shift+N belong to the browser: new window, private window). */
 export const NEW_THREAD_HOTKEY = "Mod+Shift+O";
@@ -252,6 +253,15 @@ function threadModuleCommands(context: AppCommandContext): Command[] {
   return [
     ...currentThreadCommands(context, overview.threads.get(currentThreadId ?? "")),
     ...threadCreationCommands(context, project),
+    {
+      id: "view:today",
+      title: "Go to Today",
+      group: "actions",
+      icon: "calendar-days",
+      keywords: "daily plan running completed attention upcoming scheduled tasks pending decisions priorities dzisiaj",
+      href: "/today",
+      suggested: false,
+    },
     ...recent,
     ...projectCommands(overview, threads),
   ];
@@ -273,6 +283,7 @@ export function appCommands(context: AppCommandContext): CommandSource {
 
     return [
       ...appActions(context),
+      ...exploreCommands(context.currentProjectId(), settings.tipsEnabled),
       ...viewCommands(settings),
       ...destinationCommands(capabilities),
       ...(settings.moduleEnabled("threads") ? threadModuleCommands(context) : []),

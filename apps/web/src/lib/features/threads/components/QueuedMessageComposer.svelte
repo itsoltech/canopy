@@ -21,6 +21,7 @@
   import type { QueuedComposerEdit } from "../queued-composer-edit.ts";
   import { profileIdValue } from "../providers.ts";
   import { sandboxShellUnavailable } from "../sandbox-profiles.ts";
+  import ComposerAccess from "./ComposerAccess.svelte";
   import ComposerBox from "./ComposerBox.svelte";
   import ComposerContextRow from "./ComposerContextRow.svelte";
   import PermissionPicker from "./PermissionPicker.svelte";
@@ -199,7 +200,7 @@
       {#if offer.current}
         <ModelControls
           adaptive
-          unified
+          unified={settings.tipsEnabled}
           permissions={panelPermissions}
           permissionMode={permissionKey(permissionMode || thread.permissionMode)}
           options={offer.options}
@@ -216,12 +217,28 @@
       {/if}
     {/snippet}
     {#snippet meta()}
-      <ComposerContextRow permissionControl={offer.current ? undefined : fallbackPermissions}>
+      <ComposerContextRow
+        permissionControl={!offer.current ? fallbackPermissions : settings.tipsEnabled ? undefined : panelPermissions}
+        reviewControl={offer.current && thread.runtime === "worker" ? review : undefined}
+      >
         {#snippet computerControl()}<WorkerHoverCard {worker} {note} class="max-w-full" />{/snippet}
       </ComposerContextRow>
     {/snippet}
   </ComposerBox>
 </form>
+
+{#snippet review()}
+  {#if offer.current}
+    <ComposerAccess
+      {worker}
+      model={offer.current}
+      target={{ thread }}
+      mode={permissionKey(permissionMode || thread.permissionMode)}
+      profile={thread.sandboxProfile?.profile}
+      shell={text.startsWith("!")}
+    />
+  {/if}
+{/snippet}
 
 {#snippet permissionControl(compact: boolean)}
   <PermissionPicker

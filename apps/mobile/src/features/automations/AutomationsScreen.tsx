@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import { starters } from "@canopy/domain/automation-editor";
+import { useAppearance } from "../../state/appearance";
 import { Button, IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { Icon } from "../../ui/Icon";
 import { Accordion } from "../../ui/Accordion";
@@ -9,13 +10,16 @@ import { ScreenFrame } from "../../ui/ScreenFrame";
 import { ScreenScroll } from "../../ui/ScreenScroll";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { SettingsDensity } from "../../ui/density";
+import { useDiscoveryInput } from "../explore/actions";
 import { SettingsGroup, SettingsGroupHeader, SettingsRow } from "../settings/SettingsGroup";
 import { ScheduleSettings } from "../settings/ScheduleSettings";
 import { useWorkflows } from "./resource";
 import { WorkflowRow } from "./WorkflowRow";
+import { WorkflowScreen } from "./WorkflowScreen";
 
-function Templates({ empty }: { empty: boolean }) {
-  const [open, setOpen] = useState(empty);
+function Templates({ autoOpen }: { autoOpen: boolean }) {
+  const [manualOpen, setManualOpen] = useState<boolean>();
+  const open = manualOpen ?? autoOpen;
 
   return (
     <View>
@@ -24,7 +28,7 @@ function Templates({ empty }: { empty: boolean }) {
         variant="ghost"
         style={{ alignSelf: "flex-start" }}
         icon={open ? "chevron-down" : "chevron-right"}
-        onPress={() => setOpen(!open)}
+        onPress={() => setManualOpen(!open)}
       />
       <Accordion open={open}>
         <SettingsGroup>
@@ -44,6 +48,15 @@ function Templates({ empty }: { empty: boolean }) {
 }
 
 export function AutomationsScreen() {
+  const input = useDiscoveryInput("workflow");
+
+  // Keep the private message and guide on this route, out of navigation params.
+  return input ? <WorkflowScreen input={input} /> : <AutomationList />;
+}
+
+function AutomationList() {
+  const { discovery } = useLocalSearchParams<{ discovery?: string }>();
+  const { tipsEnabled } = useAppearance();
   const { items, error, loading, refresh, action } = useWorkflows();
 
   return (
@@ -67,8 +80,14 @@ export function AutomationsScreen() {
       <SettingsDensity.Provider value={true}>
         <ScreenScroll contentContainerStyle={{ maxWidth: 820, gap: 28 }}>
           <View style={{ gap: 12 }}>
+            {!!discovery && <Notice error>This draft expired. Go back and open it again.</Notice>}
             <SettingsGroupHeader
               title="Workflows"
+              description={
+                tipsEnabled && items && !items.length
+                  ? "Run several steps on a schedule or after an event, like a failed check."
+                  : undefined
+              }
               actions={
                 <Button
                   title="New workflow"
@@ -95,7 +114,7 @@ export function AutomationsScreen() {
                 ))}
               </SettingsGroup>
             )}
-            {items && <Templates empty={!items.length} key={items.length ? "filled" : "empty"} />}
+            {items && <Templates autoOpen={tipsEnabled && !items.length} key={items.length ? "filled" : "empty"} />}
           </View>
           <ScheduleSettings />
         </ScreenScroll>

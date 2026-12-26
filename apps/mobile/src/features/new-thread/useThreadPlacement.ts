@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocalSearchParams } from "expo-router";
+import type { DraftOrigin } from "./useDraftRoute";
 import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import type { ProjectChoice } from "@canopy/domain/projects";
 import type { useAppearance } from "../../state/appearance";
@@ -26,7 +26,9 @@ export function useThreadPlacement({
   online,
   initialLoading,
   hasInput,
+  origin,
 }: {
+  origin: DraftOrigin;
   overview: ReturnType<typeof useOverview>;
   threads: ui.Thread[];
   settings: ReturnType<typeof useAppearance>;
@@ -36,7 +38,7 @@ export function useThreadPlacement({
   hasInput: boolean;
 }) {
   const { lastThreadProjectId, rememberThreadProject } = useSession();
-  const params = useLocalSearchParams<{ project?: string; workspace?: string }>();
+  const [manual, setManual] = useState(false);
   const [picks, setPicks] = useState<Picks>({});
   const pending = persistent?.pendingCreate;
   const userDefaults = settings.user?.threadDefaults;
@@ -49,14 +51,14 @@ export function useThreadPlacement({
   const lateProject =
     lateWorkspace ?? projects.find((p) => waiting?.projectId && p.projectIds.includes(waiting.projectId));
 
-  const projectId = pending?.projectId ?? lateProject?.id ?? picks.projectId ?? params.project;
+  const projectId = pending?.projectId ?? lateProject?.id ?? picks.projectId ?? origin.projectId;
 
   const project = projectId
     ? projects.find((p) => p.projectIds.includes(projectId))
-    : initialLoading
+    : initialLoading || origin.chooseProject
       ? undefined
-      : params.workspace
-        ? projectWithWorkspace(projects, params.workspace)
+      : origin.workspaceId
+        ? projectWithWorkspace(projects, origin.workspaceId)
         : defaultProject(projects, threads, configuredWorkspaceId ?? "", lastThreadProjectId);
 
   const defaults = effectiveThreadDefaults(userDefaults, project ? settings.projectDefaults(project.id) : undefined);
@@ -67,10 +69,17 @@ export function useThreadPlacement({
   const workspaceId =
     pending?.workspaceId ??
     (lateWorkspace ? waiting?.workspaceId : pinnedWorkspaceId) ??
-    (picks.projectId ? undefined : params.workspace);
+    (picks.projectId ? undefined : origin.workspaceId);
 
   const workspace = workspaceId
-    ? project?.workspaces.find((w) => w.id === workspaceId)
+    ? project?.workspaces.find(
+        (w) =>
+          w.id === workspaceId &&
+          (pending ||
+            manual ||
+            !origin.saved ||
+            (w.workerId === origin.saved.workerId && w.projectId === origin.saved.projectId)),
+      )
     : project && !pending && !initialLoading
       ? defaultWorkspace(project, threads, defaults.workspaceId, online)
       : undefined;
@@ -80,7 +89,7 @@ export function useThreadPlacement({
 
   if (!initialLoading && !pending && resolvedProjectId) {
     if (!picks.projectId) {
-      const isDefault = !hasInput && !params.project && !params.workspace;
+      const isDefault = !hasInput && !origin.projectId && !origin.workspaceId;
       setPicks({
         projectId: resolvedProjectId,
         workspaceId: resolvedWorkspaceId,
@@ -99,14 +108,21 @@ export function useThreadPlacement({
     project,
     workspace,
     defaults,
-    holdPlacement: () => setPicks((current) => (current.waiting ? { ...current, waiting: undefined } : current)),
+    manual,
+    holdPlacement: () => {
+      setManual(true);
+      setPicks((current) => (current.waiting ? { ...current, waiting: undefined } : current));
+    },
     pickProject(projectId: string) {
       if (persistent?.locked) return;
+      setManual(true);
       setPicks({ projectId, workspaceId: project?.projectIds.includes(projectId) ? workspace?.id : undefined });
       rememberThreadProject(projectId);
     },
     pickWorkspace(workspaceId: string) {
-      if (!persistent?.locked) setPicks({ projectId: resolvedProjectId, workspaceId });
+      if (persistent?.locked) return;
+      setManual(true);
+      setPicks({ projectId: resolvedProjectId, workspaceId });
     },
   };
 }

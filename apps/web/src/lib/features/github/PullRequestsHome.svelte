@@ -9,7 +9,7 @@
   } from "./pull-request-feed.svelte.ts";
 
   /**
-   * The wide Pull requests page while no pull request is chosen: the sidebar lists them, so the page says the one
+   * The Pull requests page while no pull request is chosen. The page says the one
    * thing that applies: it is loading, it failed, GitHub or a project is missing, repositories need the owner,
    * nothing matches, nothing is open, or a pull request can be chosen.
    */
@@ -21,16 +21,16 @@
     loading: "Loading pull requests…",
     error: { title: "Couldn't load pull requests", description: "Check the connection, then retry." },
     connect: {
-      title: "Connect GitHub to see pull requests",
-      description: "Canopy lists the pull requests of your projects' GitHub repositories.",
+      title: "GitHub access needed",
+      description: "Choose a GitHub account to see which changes need your review.",
       href: "/connectors/github",
       label: "Connect GitHub",
     },
     noSources: {
-      title: "No projects with pull requests",
-      description: "A project lists pull requests when a workspace's Git origin is a GitHub repository.",
+      title: "No projects with GitHub repositories",
+      description: "Add a project from a GitHub repository to see which changes need your review.",
       href: "/projects",
-      label: "Open projects",
+      label: "Open Projects",
     },
     blocked: {
       title: "Pull requests may be missing",
@@ -42,7 +42,9 @@
     },
     empty: {
       title: "No open pull requests",
-      description: "Open pull requests from your projects' repositories show here.",
+      description: "A workflow can start a thread to investigate the next failed GitHub check.",
+      href: "/explore?task=investigate-checks",
+      label: "Preview workflow",
     },
     choose: {
       title: "Choose a pull request",

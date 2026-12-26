@@ -242,7 +242,7 @@ function WorkspaceTargetRows({ state, onPools }: { state: State; onPools: () => 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          worker ? `Choose worker, ${worker.name}, ${workerOnline ? "online" : "offline"}` : "Choose a worker"
+          worker ? `Choose computer, ${worker.name}, ${workerOnline ? "online" : "offline"}` : "Choose a computer"
         }
         accessibilityState={{ disabled: busy }}
         disabled={busy}
@@ -260,7 +260,7 @@ function WorkspaceTargetRows({ state, onPools }: { state: State; onPools: () => 
       >
         <Icon name="computer-desktop" color={workerOnline ? c.muted : c.warning} />
         <Text numberOfLines={1} style={[type.chrome, { flex: 1, color: c.text }]}>
-          {worker?.name ?? "Choose a worker"}
+          {worker?.name ?? "Choose a computer"}
         </Text>
         <Text style={[type.meta, { color: workerOnline ? c.muted : c.warning }]}>
           {worker ? (workerOnline ? "Online" : "Offline") : ""}

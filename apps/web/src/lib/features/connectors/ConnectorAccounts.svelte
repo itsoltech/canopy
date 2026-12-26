@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { matchesTaskConnector, taskConnectorGranted } from "#lib/features/onboarding/task-access.ts";
   import SettingsTopics from "#lib/features/settings/SettingsTopics.svelte";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { botList } from "#lib/features/bots/bot-list.svelte.ts";
@@ -17,7 +20,9 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import InsetList from "#lib/shared/ui/InsetList.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
   import { completeConnectorOAuth, listConnectors } from "#lib/features/connectors/api.ts";
+  import { connectorHref, connectorTask } from "./connector-task.ts";
   import ConfigNotices from "#lib/features/computers/ConfigNotices.svelte";
   import ConnectionError from "#lib/features/connectors/ConnectionError.svelte";
 
@@ -38,6 +43,9 @@
 
   const route = useSettingsRoute();
   let catalog = $state(untrack(() => listing));
+  const slack = $derived(catalog.types.find((entry) => entry.id === "slack"));
+  const fromTask = $derived(connectorTask(route.url.searchParams));
+  const messagingRequested = $derived(route.url.searchParams.get("messaging") === "1");
 
   let accounts = $state<connectors.ConnectorAccount[]>(untrack(() => listing.accounts));
 
@@ -68,6 +76,11 @@
   let notice = $state<string | null>(null);
   const type = $derived(catalog.types.find((t) => t.id === selected));
 
+  function connect(id: string) {
+    selected = id;
+    connecting = true;
+  }
+
   $effect(() => {
     const next = listing;
     catalog = next;
@@ -77,12 +90,12 @@
   $effect(() => {
     const advanced = route.url.searchParams.get("add");
 
-    if ((advanced === "github" || advanced === "custom") && catalog.types.some((entry) => entry.id === advanced)) {
+    if (
+      (advanced === "github" || advanced === "custom" || advanced === "slack") &&
+      catalog.types.some((entry) => entry.id === advanced)
+    ) {
       void route.consumeQuery("add").then((consumed) => {
-        if (consumed) {
-          selected = advanced;
-          connecting = true;
-        }
+        if (consumed) connect(advanced);
       });
     }
   });
@@ -189,7 +202,28 @@
     return () => clearInterval(timer);
   });
 
+  // Only resume after a local save grants the missing access. A background refresh must never navigate.
+  function resumeTask(account: connectors.ConnectorAccount) {
+    if (!mounted || page.shallow || page.url.pathname !== "/connectors" || !fromTask) return;
+
+    const type = fromTask.connector;
+
+    if (!type || !matchesTaskConnector(type, account.connectorType)) return;
+    const projectId = fromTask.query.get("project");
+
+    const target = overview.ownProjects.find((project) =>
+      projectId ? project.id === projectId : project.kind === "scratch",
+    );
+
+    if (!target || !taskConnectorGranted(account, target)) return;
+
+    if (accounts.some((old) => matchesTaskConnector(type, old.connectorType) && taskConnectorGranted(old, target)))
+      return;
+    void goto(fromTask.href, { replace: true });
+  }
+
   function update(account: connectors.ConnectorAccount, alreadyConnected?: boolean) {
+    resumeTask(account);
     notice = null;
 
     if (alreadyConnected !== undefined) notice = alreadyConnected ? "already-connected" : "connected";
@@ -222,7 +256,7 @@
     >{/if}
   <SettingsTopics
     label="Connector settings"
-    defaultTopic={notice === "slack-bot-authorized" ? "messaging" : undefined}
+    defaultTopic={messagingRequested || notice === "slack-bot-authorized" ? "messaging" : undefined}
     topics={[
       { id: "accounts", label: "Tool accounts", content: toolAccounts },
       { id: "messaging", label: "Messaging", content: messaging, hidden: !settings.moduleEnabled("bots") },
@@ -245,29 +279,65 @@
   {#each refreshing as computer (computer.nodeId)}
     <Alert>{computer.unavailableReason}</Alert>
   {/each}
-  <section aria-label="Connect an app" class="grid gap-4">
+  <section aria-label="Connect an app" class="@container grid min-w-0 gap-4">
     <h2 class="text-lg font-semibold text-balance">Add an account</h2>
     <div class="flex flex-wrap gap-2">
       {#each catalog.types as entry (entry.id)}
         {#if entry.id === "github"}
-          <ButtonLink size="sm" href="/connectors/github#topic-connect" class="max-w-full">
+          <ButtonLink size="sm" href={connectorHref("/connectors/github#topic-connect")} class="max-w-full">
             <ConnectorIcon type={entry.id} class="shrink-0" /><span class="min-w-0 truncate">{entry.name}</span>
           </ButtonLink>
-        {:else if entry.id !== "github_repository"}<Button
+        {:else if entry.id !== "github_repository" && entry.id !== "slack"}<Button
             size="sm"
-            onclick={() => {
-              selected = entry.id;
-              connecting = true;
-            }}
+            data-guide={entry.id === "google" || entry.id === "microsoft" ? "account-mail" : undefined}
+            onclick={() => connect(entry.id)}
             class="max-w-full"
             ><ConnectorIcon type={entry.id} class="shrink-0" /><span class="min-w-0 truncate">{entry.name}</span
             ></Button
           >{/if}
       {/each}
     </div>
+    {#if slack}
+      <dl
+        class={[
+          "grid gap-x-6 gap-y-3 text-base/6 text-pretty text-muted sm:text-sm/6",
+          settings.moduleEnabled("bots") && "@xl:grid-cols-2",
+        ]}
+      >
+        <div class="grid min-w-0 content-start gap-1">
+          <dt>
+            <Button
+              size="sm"
+              class="max-w-full"
+              data-guide="account-slack"
+              aria-describedby="slack-user-access"
+              onclick={() => connect("slack")}
+            >
+              <ConnectorIcon type="slack" /><span class="min-w-0 truncate">{slack.name}</span>
+            </Button>
+          </dt>
+          <dd id="slack-user-access">
+            {#if settings.tipsEnabled}Ask for channel summaries.{/if}
+            Agents with access can read and send messages as you.
+          </dd>
+        </div>
+        {#if settings.moduleEnabled("bots")}
+          <div class="grid min-w-0 content-start gap-1">
+            <dt>
+              <ButtonLink size="sm" aria-describedby="slack-bot-access" href={connectorHref("/connectors?messaging=1")}>
+                <ConnectorIcon type="slack" />Slack Bot
+              </ButtonLink>
+            </dt>
+            <dd id="slack-bot-access">Your bot replies in Slack under its own name.</dd>
+          </div>
+        {/if}
+      </dl>
+    {/if}
   </section>
   <section aria-label="Tool accounts" class="grid gap-4">
-    <h2 class="text-lg font-semibold text-balance">Tool accounts</h2>
+    <h2 class="text-lg font-semibold text-balance">
+      {visibleAccounts.length ? "Tool accounts" : "No tool accounts yet"}
+    </h2>
     {#if visibleAccounts.length}<InsetList label="Tool accounts">
         {#each visibleAccounts as account (account.id)}
           {@const entry = catalog.types.find((t) => t.id === account.connectorType)}
@@ -284,15 +354,23 @@
               />
             </li>{/if}
         {/each}
-      </InsetList>{:else}<p class="py-4 text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-        No accounts connected yet.
-      </p>{/if}
+      </InsetList>
+    {:else if settings.tipsEnabled && slack && !fromTask}
+      <p class="text-base/6 text-pretty text-muted sm:text-sm/6">
+        Find yesterday’s decisions and open questions in a Slack channel.
+        <TextLink href="/explore?task=slack-summary">View example</TextLink>
+      </p>
+    {:else if settings.tipsEnabled || fromTask}
+      <p class="text-base/6 text-pretty text-muted sm:text-sm/6">
+        After you connect an account, choose who can use it in Edit access.
+      </p>
+    {/if}
   </section>
 {/snippet}
 
 {#snippet messaging()}
   <MessengerConnections
-    canAddSlack={catalog.types.some((entry) => entry.id === "slack")}
+    canAddSlack={Boolean(slack)}
     slackUsers={accounts.filter((account) => account.connectorType === "slack")}
     {oauthCompletion}
   />

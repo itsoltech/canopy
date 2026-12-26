@@ -33,6 +33,7 @@
   let { turn, result, answer }: { turn: ui.Turn; result: TurnResult | undefined; answer: string } = $props();
   const directory = useThreadDirectory();
   const replySource = $derived(turn.status === "completed" ? directory.replySource?.(turn.id) : undefined);
+  const reply = $derived(replySource ? splitReplySuggestions(replySource.text) : undefined);
   const overview = useOverview();
   const thread = $derived(directory.thread(directory.currentId));
   const worker = $derived(thread ? overview.worker(thread.workerId) : undefined);
@@ -285,8 +286,9 @@
   <TurnDetails
     {turn}
     {result}
-    answer={replySource ? splitReplySuggestions(replySource.text).text : answer}
+    answer={reply?.text ?? answer}
     answerId={replySource?.itemId}
+    hasReplies={Boolean(reply?.replies.length)}
   />
   {#if replySource}<ReplySuggestions source={replySource} class="pt-1" />{/if}
 </div>

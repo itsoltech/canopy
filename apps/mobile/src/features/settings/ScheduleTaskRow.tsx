@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { PermissionMode, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { describeCron, scheduleHeading, scheduleRunLabel } from "@canopy/client-state/schedule-display";
+import { scheduleHeading, scheduleRunLabel } from "@canopy/client-state/schedule-display";
 import { dayKey } from "@canopy/domain/format";
 import { useOverview } from "../../state/overview";
 import { useOverviewThread, useOverviewThreads } from "../../state/overview-threads";
@@ -15,6 +15,7 @@ import { PickerPopover, usePickerAnchor } from "../../ui/PickerPopover";
 import { useColors, useTypography } from "../../ui/theme";
 import { Accordion } from "../../ui/Accordion";
 import { scheduledSandboxLabel } from "./schedule-sandbox";
+import { scheduleWhen } from "./schedule-form";
 
 const statuses = new Map([
   ["completed", "Done"],
@@ -47,13 +48,7 @@ export function ScheduleTaskRow({
   const thread = useOverviewThread(s.threadId);
   const worker = workers.find((w) => w.id === (thread?.workerId || s.recentRuns[0]?.workerId));
 
-  const timezone =
-    s.timezone && s.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? ` (${s.timezone})` : "";
-
-  const when =
-    s.kind === "recurring"
-      ? `${describeCron(s.cron)}${timezone}`
-      : `Once, ${s.runAt ? timestampDate(s.runAt).toLocaleString() : ""}`;
+  const when = s.kind === "recurring" ? scheduleWhen(s) : `Once, ${scheduleWhen(s)}`;
 
   const runs = `${s.runs} ${s.runs === 1 ? "run" : "runs"}`;
 
@@ -61,7 +56,7 @@ export function ScheduleTaskRow({
     <View style={{ gap: 2, minWidth: 0, opacity: reason ? 0.55 : 1 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Text numberOfLines={1} style={[type.chrome, { flex: 1, color: c.text }]}>
-          {heading}
+          {heading.replace(/\s+/gu, " ")}
         </Text>
         <Badge>{statuses.get(s.status) ?? s.status}</Badge>
         <IconButton
@@ -78,11 +73,11 @@ export function ScheduleTaskRow({
       </View>
       {heading !== s.prompt && (
         <Text numberOfLines={1} style={[type.meta, { color: c.muted }]}>
-          {s.prompt}
+          {s.prompt.replace(/\s+/gu, " ")}
         </Text>
       )}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Text numberOfLines={1} style={[type.meta, { flex: 1, color: c.muted }]}>
+        <Text numberOfLines={2} style={[type.meta, { flex: 1, color: c.muted }]}>
           {when}
         </Text>
         <Pressable

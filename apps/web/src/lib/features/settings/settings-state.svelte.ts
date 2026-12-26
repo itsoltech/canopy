@@ -117,6 +117,10 @@ export class SettingsState {
     return this.user.general ?? create(ui.GeneralSettingsSchema);
   }
 
+  get tipsEnabled(): boolean {
+    return this.loaded && this.user.general?.tipsAndExamples === true;
+  }
+
   updateGeneral(change: Partial<Omit<ui.GeneralSettings, "$typeName">>): Promise<void> {
     return this.#writeUser("general", (current) => ({ ...current, ...change }));
   }

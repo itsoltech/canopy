@@ -60,8 +60,8 @@
   </header>
 
   <SettingsGroup
-    title="Choose a worker"
-    description="Choose the computer that runs your agent and can reach your files."
+    title="Choose a computer"
+    description="A worker runs your agent on this computer and gives it access to the files you choose."
   >
     <div class="grid gap-3 p-4 sm:justify-items-start">
       {#if !connected}
@@ -69,7 +69,7 @@
       {:else if workers.length}
         <div class="w-full min-w-0 sm:max-w-80">
           <Select
-            aria-label="Choose a worker"
+            aria-label="Choose a computer"
             value={worker?.id}
             options={workers.map((item) => ({
               value: item.id,
@@ -122,10 +122,10 @@
       {#if ready && workspace}
         <ButtonLink href={setupThreadHref(workspace)} variant="primary">Start a thread</ButtonLink>
       {/if}
-      <ButtonLink href="/setup/sample" variant="secondary">Try sample task</ButtonLink>
     {:else}
       <ButtonLink href="/bots" variant={ready ? "primary" : "secondary"}>Open bots</ButtonLink>
     {/if}
+    <ButtonLink href="/explore">Explore Canopy</ButtonLink>
     <ButtonLink href="/setup/privacy" variant="ghost">Learn about privacy</ButtonLink>
   </div>
 </SetupFrame>

@@ -4,9 +4,17 @@
   import TrackedList from "#lib/features/tracked/TrackedList.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import ConnectorIcon from "./ConnectorIcon.svelte";
-  import { ISSUE_FILTERS, issueFeed, issueFiltered, issueRowKey, type IssuePane } from "./issue-feed.svelte.ts";
+  import {
+    ISSUE_FILTERS,
+    issueFeed,
+    issueFiltered,
+    issueNoAccounts,
+    issueRowKey,
+    type IssuePane,
+  } from "./issue-feed.svelte.ts";
   import { issueGroupKey } from "./issue-groups.ts";
   import IssueListRow from "./IssueListRow.svelte";
+  import IssuesHome from "./IssuesHome.svelte";
   import type { IssueRow } from "./issues-api.ts";
 
   /**
@@ -15,10 +23,12 @@
    * could not be read shows in the status bar; only an empty list that needs the owner shows the fix here.
    */
   let {
+    variant = "sidebar",
     pane,
     currentKey,
     loading = false,
   }: {
+    variant?: "sidebar" | "page";
     pane: IssuePane;
     currentKey?: string | undefined;
     /** The caller does not know yet whether the gateway lists issues. */
@@ -27,6 +37,7 @@
 
   const feed = issueFeed;
   const filtered = $derived(issueFiltered(feed.filters) || !!feed.filters.query.trim());
+  const reading = $derived(feed.sources.some((entry) => sourceReading(entry.status)));
   const blocked = $derived(pane.groups.some((group) => group.severity === "action" && !group.quiet));
 
   const groupKey = (row: IssueRow) => issueGroupKey(row.homeId, row.source);
@@ -38,8 +49,7 @@
     if (!feed.sources.length && feed.homes.every((home) => home.state === "ready"))
       return "No connected account lists issues yet.";
 
-    if (feed.sources.some((entry) => sourceReading(entry.status)))
-      return "Canopy is still reading some accounts. The list updates when they finish.";
+    if (reading) return "Canopy is still reading some accounts. The list updates when they finish.";
 
     return pane.groups.some((entry) => !entry.quiet)
       ? "No open issues in the accounts Canopy could read."
@@ -70,7 +80,9 @@
   {/snippet}
   {#snippet row(value)}<IssueListRow row={value} current={issueRowKey(value) === currentKey} />{/snippet}
   {#snippet empty()}
-    {#if blocked && !filtered}
+    {#if variant === "page" && !feed.nextCursor && (issueNoAccounts() || (!filtered && !reading && !pane.groups.length))}
+      <IssuesHome />
+    {:else if blocked && !filtered}
       <ListBlocked
         items="issues"
         groups={pane.groups}

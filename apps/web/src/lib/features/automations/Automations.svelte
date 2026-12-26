@@ -1,11 +1,17 @@
 <script lang="ts">
   import type { ui } from "@canopy/contracts";
   import type { JsonValue } from "@canopy/domain";
+  import { draft, starters, type Draft } from "@canopy/domain/automation-editor";
   import { decodeGraph, isTrigger } from "@canopy/domain/automations";
   import { SvelteFlowProvider } from "@xyflow/svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { onMount } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import ScheduledTasks from "#lib/features/schedules/ScheduledTasks.svelte";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { takeTurnMessage } from "#lib/features/threads/turn-editor-seed.ts";
   import { HttpError } from "#lib/shared/http.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -17,11 +23,20 @@
   import Editor from "./Editor.svelte";
   import WorkflowRow from "./WorkflowRow.svelte";
   import Templates from "./Templates.svelte";
-  import { draft, type Draft } from "@canopy/domain/automation-editor";
 
   let { schedules, class: className }: { schedules: JsonValue; class?: ClassValue } = $props();
+  const gateway = useGatewayCapabilities();
+  const settings = useSettings();
   let items = $state.raw<ui.Automation[]>([]);
-  let editing = $state.raw<{ initial: Draft; item?: ui.Automation; runs?: boolean }>();
+
+  let editing = $state.raw<{
+    initial: Draft;
+    item?: ui.Automation;
+    runs?: boolean;
+    message?: ReturnType<typeof takeTurnMessage>;
+  }>();
+
+  let creating = $state(false);
   let confirm = $state.raw<{ item: ui.Automation; action: "Delete" | "Run" }>();
   let busy = $state("");
   let problem = $state("");
@@ -30,6 +45,32 @@
   let loaded = $state(false);
   let generation = 0;
   let now = $state(Date.now());
+
+  $effect.pre(() => {
+    if (editing?.message && editing.message.scope !== gateway?.clientPreferencesScope) editing = undefined;
+  });
+
+  // Consume each editor link once so returning to Automations shows the list.
+  $effect(() => {
+    const url = new URL(page.url.href);
+    const template = url.searchParams.get("template");
+    const task = url.searchParams.get("new") === "task";
+
+    if ((template === null && !task) || page.shallow || busy) return;
+    const starter = template === "blank" ? template : starters.find(({ id }) => id === template)?.id;
+
+    if (starter || task) {
+      confirm = undefined;
+      const message = starter === "blank" ? takeTurnMessage("automation", gateway?.clientPreferencesScope) : undefined;
+      editing = starter ? { initial: draft(starter), message } : undefined;
+      creating = !starter;
+    }
+
+    url.searchParams.delete("template");
+
+    if (task) url.searchParams.delete("new");
+    void goto(url, { replace: true, reset: false, state: page.state });
+  });
 
   async function refresh() {
     if (busy) return;
@@ -103,25 +144,28 @@
 </script>
 
 {#if editing}
-  <SvelteFlowProvider>
-    <Editor
-      initial={editing.initial}
-      item={editing.item}
-      history={items.find((i) => i.id === editing?.item?.id)}
-      showRuns={!!editing.runs}
-      {refresh}
-      {refreshing}
-      {loadProblem}
-      close={() => (editing = undefined)}
-      saved={upsert}
-    />
-  </SvelteFlowProvider>
+  {#key editing.initial}
+    <SvelteFlowProvider>
+      <Editor
+        initial={editing.initial}
+        initialMessage={editing.message}
+        item={editing.item}
+        history={items.find((i) => i.id === editing?.item?.id)}
+        showRuns={!!editing.runs}
+        {refresh}
+        {refreshing}
+        {loadProblem}
+        close={() => (editing = undefined)}
+        saved={upsert}
+      />
+    </SvelteFlowProvider>
+  {/key}
 {:else}
   <div class={["min-h-0 flex-1 overflow-y-auto overscroll-contain", className]}>
     <div class="mx-auto grid max-w-5xl grid-cols-1 gap-10 px-4 py-6 sm:px-8 sm:py-9">
       <section class="grid min-w-0 grid-cols-1 gap-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
-          <h1 class="text-base/7 font-semibold">Workflows</h1>
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
+          <h1 data-guide="automations-list" class="text-base/7 font-semibold">Workflows</h1>
           <div class="flex items-center gap-2">
             <IconButton
               icon="arrow-path"
@@ -138,6 +182,19 @@
               onclick={() => (editing = { initial: draft("blank") })}>New workflow</Button
             >
           </div>
+          {#if loaded && !items.length && !loadProblem}
+            <p class="w-full text-base/6 text-pretty text-muted sm:text-sm/6">
+              {#if settings.tipsEnabled}
+                Run several steps on a schedule or after an event, like a failed check.
+              {/if}
+              <a
+                class="rounded text-brand-700 underline focus-ring hover:no-underline dark:text-brand-400"
+                data-sveltekit-replacestate
+                data-sveltekit-reset="false"
+                href="/automations?new=task">Schedule a task</a
+              >{settings.tipsEnabled ? " to send one message." : ""}
+            </p>
+          {/if}
         </div>
         {#if problem || loadProblem}<Alert tone="error">{problem || loadProblem}</Alert>{/if}
         {#if !loaded}<p class="text-sm text-muted">Loading workflows…</p>
@@ -162,10 +219,14 @@
           </SettingsGroup>
         {/if}
         {#if loaded && !loadProblem}
-          <Templates empty={!items.length} disabled={!!busy} onstart={(id) => (editing = { initial: draft(id) })} />
+          <Templates
+            autoOpen={settings.tipsEnabled && !items.length}
+            disabled={!!busy}
+            onstart={(id) => (editing = { initial: draft(id) })}
+          />
         {/if}
       </section>
-      <ScheduledTasks {schedules} secondary />
+      <ScheduledTasks {schedules} secondary bind:creating />
     </div>
   </div>
 {/if}

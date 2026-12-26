@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import * as Linking from "expo-linking";
 import { formatRelative } from "@canopy/domain/format";
@@ -18,6 +18,7 @@ import { PullRequestStatus } from "../github/PullRequestStatus";
 import { accountName, type Home } from "./tracker-data";
 import { Heading, IssueThreads, ReviewActions } from "./TrackerThreads";
 import { checkLabel, issueStatus } from "./TrackerList";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 interface Detail {
   home: Home;
@@ -38,7 +39,10 @@ function BrowserButton({ url, githubOnly = false }: { url: string; githubOnly?: 
         size="sm"
         title={githubOnly ? "Open on GitHub" : "Open in browser"}
         icon="arrow-top-right-on-square"
-        onPress={() => void Linking.openURL(href).catch(() => setFailed(true))}
+        onPress={() => {
+          setFailed(false);
+          void Linking.openURL(href).catch(() => setFailed(true));
+        }}
       />
       {failed && <Notice error>Couldn’t open the link. Copy the address into your browser.</Notice>}
       {failed && (
@@ -123,6 +127,10 @@ function ReadOnlyPull({ id, url }: { id: string; url: string }) {
 
   return (
     <>
+      <DiscoveryHint
+        stage={3}
+        text="Review the status and checks. Turn on Threads if you want to review the code in Canopy."
+      />
       <Text style={[styles.heading, { color: c.strong }]}>{pr.summary?.title}</Text>
       <PullRequestStatus state={pr.summary?.state ?? ""} />
       <Text style={[styles.meta, { color: c.muted }]}>
@@ -151,28 +159,41 @@ function ReadOnlyPull({ id, url }: { id: string; url: string }) {
 export function PullDetail({ item, home, close, back }: Detail & { item: github.ProjectPullRequestRow }) {
   const { client } = useSession();
   const { threadsEnabled } = useAppearance();
-  const [destination, setDestination] = useState<github.ResolveProjectPullRequestResponse["destination"]>();
   const [attempt, setAttempt] = useState(0);
   const { repositoryName, number, sourceId, repositoryKey } = item;
   const homeId = home.id;
+
+  const request = useMemo(
+    () => ({
+      client,
+      attempt,
+      input: { homeId, repositoryName, number, sourceId, repositoryKey },
+    }),
+    [attempt, client, homeId, repositoryName, number, sourceId, repositoryKey],
+  );
+
+  const [resolved, setResolved] = useState<{
+    request: typeof request;
+    destination: github.ResolveProjectPullRequestResponse["destination"];
+  }>();
+
+  const destination = resolved?.request === request ? resolved.destination : undefined;
+
   useEffect(() => {
-    if (!client) return;
+    if (!request.client) return;
     const controller = new AbortController();
     const { signal } = controller;
-    setDestination(undefined);
-    void client.domains.github
-      .resolveProjectPullRequest({ homeId, repositoryName, number, sourceId, repositoryKey }, { signal })
-      .then(
-        (result) => {
-          if (!signal.aborted) setDestination(result.destination);
-        },
-        () => {
-          if (!signal.aborted) setDestination({ case: undefined });
-        },
-      );
+    void request.client.domains.github.resolveProjectPullRequest(request.input, { signal }).then(
+      (result) => {
+        if (!signal.aborted) setResolved({ request, destination: result.destination });
+      },
+      () => {
+        if (!signal.aborted) setResolved({ request, destination: { case: undefined } });
+      },
+    );
 
     return () => controller.abort();
-  }, [attempt, client, homeId, repositoryName, number, sourceId, repositoryKey]);
+  }, [request]);
   const id = destination?.case === "pullRequestId" ? destination.value : "";
 
   return (
@@ -184,13 +205,24 @@ export function PullDetail({ item, home, close, back }: Detail & { item: github.
           <PullRequestScreen
             id={id}
             embedded
-            renderThreadActions={(snapshot) => <ReviewActions snapshot={snapshot} row={item} close={close} />}
+            renderThreadActions={(snapshot) => (
+              <>
+                <DiscoveryHint
+                  stage={3}
+                  text="Check the results in Summary. Choose Code to review the changed files."
+                />
+                <ReviewActions snapshot={snapshot} row={item} close={close} />
+              </>
+            )}
           />
         ) : (
           <ReadOnlyPull id={id} url={item.url} />
         )
       ) : destination.case === "externalUrl" ? (
         <>
+          {destination.value.startsWith("https://github.com/") && (
+            <DiscoveryHint stage={3} text="Choose Open on GitHub to review changes in your browser." />
+          )}
           <Heading>{item.title}</Heading>
           <PullRequestStatus state={item.state} />
           <BrowserButton url={destination.value} githubOnly />

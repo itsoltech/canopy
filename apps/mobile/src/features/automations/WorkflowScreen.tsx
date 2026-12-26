@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { View } from "react-native";
-import { draft, starters, type Draft } from "@canopy/domain/automation-editor";
-import { graphIssue, isTrigger, type FlowGraph } from "@canopy/domain/automations";
+import type { Draft } from "@canopy/domain/automation-editor";
+import { useScheduleHistory } from "../settings/SchedulePattern";
+import { isTrigger, type FlowGraph } from "@canopy/domain/automations";
 import type { ui } from "@canopy/contracts";
 import { Button, Notice, ScreenHeader, Segmented } from "../../ui/components";
 import { SettingsDensity } from "../../ui/density";
@@ -12,11 +13,11 @@ import { ListSkeleton } from "../../ui/Skeleton";
 import { confirm } from "../../ui/Confirm";
 import { useSession } from "../../state/session";
 import { useWorkflows, type Workflow } from "./resource";
-import { orderedSteps } from "./workflow-graph";
+import { orderedSteps, workflowDraft, workflowIssue, type WorkflowInput } from "./workflow-graph";
 import { StepSheet } from "./Steps";
 import { EditorContent, type Tab } from "./EditorContent";
 
-type Start = Draft & { existing?: ui.Automation; runs?: boolean };
+type Start = Draft & { existing?: ui.Automation; runs?: boolean; openStep?: string };
 
 function fromItem(row: Workflow, mode?: string): Start | undefined {
   if (!row.flow) return;
@@ -27,26 +28,35 @@ function fromItem(row: Workflow, mode?: string): Start | undefined {
     : { flow, name: item.name, existing: item, runs: mode === "runs" };
 }
 
-export function WorkflowScreen() {
+export function WorkflowScreen({ input }: { input?: WorkflowInput } = {}) {
   const { session } = useSession();
-  const params = useLocalSearchParams<{ id?: string; mode?: string; template?: string }>();
+
+  const { id, mode, template, discovery } = useLocalSearchParams<{
+    id?: string;
+    mode?: string;
+    template?: string;
+    discovery?: string;
+  }>();
 
   return (
     <SettingsDensity.Provider value={true}>
-      <OpenWorkflow key={JSON.stringify([session?.deviceId, params.id, params.mode, params.template])} {...params} />
+      <OpenWorkflow
+        key={JSON.stringify([session?.deviceId, session?.fingerprint, id, mode, template, discovery])}
+        id={input ? undefined : id}
+        mode={mode}
+        input={input ?? { template }}
+      />
     </SettingsDensity.Provider>
   );
 }
 
-function OpenWorkflow({ id, mode, template }: { id?: string; mode?: string; template?: string }) {
+function OpenWorkflow({ id, mode, input }: { id?: string; mode?: string; input: WorkflowInput }) {
   const resource = useWorkflows();
   const { items, error, refresh } = resource;
   const row = items?.find(({ item }) => item.id === id);
 
   // A refresh may update the run history, never the draft's original revision.
-  const [start, setStart] = useState<Start | undefined>(() =>
-    id ? undefined : draft(starters.find((option) => option.id === template)?.id ?? "blank"),
-  );
+  const [start, setStart] = useState<Start | undefined>(() => (id ? undefined : workflowDraft(input)));
 
   if (!start && row?.flow) setStart(fromItem(row, mode));
 
@@ -80,8 +90,8 @@ function useDraft({ start, resource, current }: EditorProps) {
   const [name, setName] = useState(start.name);
   const [enabled, setEnabled] = useState(existing?.enabled ?? false);
   const [flow, setFlow] = useState(start.flow);
-  const [selected, setSelected] = useState("");
-  const [sheet, setSheet] = useState("");
+  const [selected, setSelected] = useState(start.openStep ?? "");
+  const [sheet, setSheet] = useState(start.openStep ?? "");
   const [checked, setChecked] = useState(false);
   const [failure, setFailure] = useState(false);
   const [leaving, setLeaving] = useState<"saved" | "discarded">();
@@ -102,7 +112,7 @@ function useDraft({ start, resource, current }: EditorProps) {
   });
 
   const trigger = flow.nodes.map((node) => node.step).find(isTrigger);
-  const issue = checked ? graphIssue(flow) : undefined;
+  const issue = checked ? workflowIssue(flow) : undefined;
   const nameError = checked && !name.trim();
 
   const alerts = nameError
@@ -129,7 +139,7 @@ function useDraft({ start, resource, current }: EditorProps) {
       return;
     }
 
-    const problem = graphIssue(flow);
+    const problem = workflowIssue(flow);
 
     if (problem) {
       if (problem.id) edit(problem.id);
@@ -217,9 +227,10 @@ function Editor(props: EditorProps) {
   } = useDraft(props);
 
   const ordered = useMemo(() => orderedSteps(flow), [flow]);
+  const schedule = useScheduleHistory();
 
   if (!trigger) return null;
-  const controls = { flow, trigger, change, edit, ordered };
+  const controls = { flow, trigger, change, edit, ordered, schedule };
 
   return (
     <ScreenFrame

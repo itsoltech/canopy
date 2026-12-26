@@ -29,6 +29,7 @@
 
   let {
     initial,
+    initialMessage,
     item,
     history,
     showRuns,
@@ -40,6 +41,7 @@
     class: className,
   }: {
     initial: Draft;
+    initialMessage?: { threadId: string; prompt: string } | undefined;
     item: ui.Automation | undefined;
     history: ui.Automation | undefined;
     showRuns: boolean;
@@ -52,6 +54,14 @@
   } = $props();
 
   const canvas = new Canvas(untrack(() => initial.flow));
+
+  // Use the ordinary insertion path so the message opens in the inspector, ready for review.
+  untrack(() => {
+    if (!initialMessage) return;
+    canvas.add("next", "message");
+    canvas.change({ kind: "message", threadId: initialMessage.threadId, prompt: initialMessage.prompt });
+  });
+
   const preview = $derived(new PreviewState(canvas.trigger));
   const controls = useSvelteFlow();
   const fitOptions = { maxZoom: 1.1, padding: { x: 20, top: 22, bottom: 78 }, minZoom: 0.1 };
@@ -237,9 +247,10 @@
       <Input
         bare
         aria-label="Workflow name"
+        title={name || undefined}
         aria-invalid={nameError || undefined}
         aria-describedby={nameError ? bannerId : undefined}
-        placeholder="Name this workflow"
+        placeholder="Name"
         maxlength={100}
         bind:value={name}
         disabled={saving}
@@ -253,7 +264,19 @@
       disabled={saving}
       onchange={(value) => (enabled = value)}
     />
-    <Button size="sm" variant="primary" loading={saving} onclick={save}>Save</Button>
+    <Button
+      data-guide={banner || issue
+        ? "workflow-error"
+        : panel === "preview"
+          ? enabled
+            ? "workflow-active"
+            : "workflow-save"
+          : undefined}
+      size="sm"
+      variant="primary"
+      loading={saving}
+      onclick={save}>Save</Button
+    >
   </div>
   {#if banner}<Alert banner tone="error"><span id={bannerId}>{banner}</span></Alert>{/if}
   <div
@@ -307,7 +330,10 @@
     <aside
       class="flex min-h-0 min-w-0 flex-col border-t border-zinc-950/10 md:border-t-0 md:border-l dark:border-white/10"
     >
-      <div class="flex items-center gap-2 border-b border-zinc-950/5 px-4 py-3 dark:border-white/10">
+      <div
+        data-guide={panel === "step" ? "workflow-tabs" : undefined}
+        class="flex items-center gap-2 border-b border-zinc-950/5 px-4 py-3 dark:border-white/10"
+      >
         <SegmentedChoice
           label="Automation details"
           options={tabs}

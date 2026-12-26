@@ -2,13 +2,18 @@ import type { ui } from "@canopy/contracts";
 import { supportsSessionFork } from "@canopy/domain/harnesses";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
+import { getContext, setContext } from "svelte";
 import { isFinishedGoal, takesGoals } from "#lib/features/goals/goals.ts";
+import type { ThreadSchedulePreset } from "#lib/features/schedules/schedules.ts";
 import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
 import { forkFrom, lastForkPoint } from "./fork.svelte.ts";
 import { canGenerateTitle } from "./title-actions.ts";
 import { requestThreadInterrupt, type ThreadCommandContext } from "./thread-commands.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
 import type { ThreadTree } from "./thread-tree.ts";
+
+const key = Symbol("thread-page-actions");
+export const useThreadPageActions = () => getContext<ThreadPageActions | undefined>(key);
 
 /** The thread page as its actions read it, live. */
 export interface ThreadPageActionsHost {
@@ -33,7 +38,7 @@ export class ThreadPageActions {
   readonly #host: ThreadPageActionsHost;
 
   worktreeDialog = $state(false);
-  scheduling = $state(false);
+  scheduling = $state<{ threadId: string; preset: ThreadSchedulePreset | undefined }>();
   modelOpen = $state(false);
   permissionsOpen = $state(false);
   goalOpen = $state(false);
@@ -41,6 +46,20 @@ export class ThreadPageActions {
 
   constructor(host: ThreadPageActionsHost) {
     this.#host = host;
+    setContext(key, this);
+  }
+
+  /** Repeating the original message would miss an owner's later corrections during this turn. */
+  canReuseMessage(turnId: string) {
+    const view = this.#host.view();
+
+    return (
+      view.thread?.id === this.#host.threadId() &&
+      view.connection === "live" &&
+      !view.pending.length &&
+      !view.secrets.some((request) => request.status === "pending") &&
+      !view.steers.some((steer) => steer.turnId === turnId && steer.status === "delivered")
+    );
   }
 
   readonly canBranch = $derived.by(() => {
@@ -98,10 +117,12 @@ export class ThreadPageActions {
     this.worktreeDialog = true;
   };
 
-  openSchedule = () => {
+  openSchedule = () => this.prepareSchedule();
+
+  prepareSchedule(preset?: ThreadSchedulePreset) {
     this.#closeNarrowPanel();
-    this.scheduling = true;
-  };
+    this.scheduling = { threadId: this.#host.threadId(), preset };
+  }
 
   setGoalLater = () => {
     this.#closeNarrowPanel();

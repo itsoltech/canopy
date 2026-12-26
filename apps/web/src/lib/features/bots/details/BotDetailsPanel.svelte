@@ -189,6 +189,7 @@
     <div class="flex shrink-0 items-center gap-1">
       <IconButton
         icon="pencil-square"
+        data-guide={bot.nodeId ? "bot-away" : "bot-edit"}
         label="Edit bot"
         disabled={Boolean(home.reason)}
         onclick={() => openBotSettings(bot.id)}

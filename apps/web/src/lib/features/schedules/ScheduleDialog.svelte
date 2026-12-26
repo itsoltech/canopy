@@ -12,10 +12,13 @@
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
+  import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
   import Textarea from "#lib/shared/ui/Textarea.svelte";
   import { createSchedule, updateSchedule } from "./api.ts";
-  import { describeCron } from "./schedules.ts";
+  import { frequencies, presetCron, readPreset, type Frequency } from "./presets.ts";
+  import type { SchedulePlan } from "./schedule-plan.ts";
+  import { describeCron, weekdays, type ThreadSchedulePreset } from "./schedules.ts";
   import { duplicateSchedulePermission, duplicateScheduleTimes } from "@canopy/client-state/schedule-display";
   import NewThreadScheduleFields from "./NewThreadScheduleFields.svelte";
   import SchedulePreview from "./SchedulePreview.svelte";
@@ -36,6 +39,8 @@
     threads = [],
     schedule: editing,
     template,
+    preset,
+    plan,
     oncreated,
     class: className,
   }: {
@@ -44,6 +49,8 @@
     threads?: readonly ui.Thread[];
     schedule?: ui.Schedule | undefined;
     template?: ui.Schedule | undefined;
+    preset?: ThreadSchedulePreset | undefined;
+    plan?: SchedulePlan | undefined;
     oncreated?: ((schedule: ui.Schedule) => void) | undefined;
     class?: ClassValue;
   } = $props();
@@ -75,7 +82,13 @@
     return [...new Set([ownZone, timezone, ...timeZones])];
   });
 
-  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const repeatReason = $derived.by(() => {
+    if (preset?.observedWeekday === undefined) return;
+
+    return preset.frequency === "weekly"
+      ? `You ran similar tasks every ${weekdays[preset.observedWeekday]} for 3 weeks.`
+      : "You ran similar tasks 3 days in a row.";
+  });
 
   let threadId = $state("");
   let target = $state<"thread" | "new_thread">("thread");
@@ -86,10 +99,11 @@
   let prompt = $state("");
   let kind = $state<"once" | "recurring">("once");
   let runAt = $state("");
-  let frequency = $state<"hourly" | "daily" | "weekdays" | "weekly" | "custom">("daily");
+  let frequency = $state<Frequency>("daily");
   let time = $state("09:00");
   let minute = $state(0);
   let weekday = $state("1");
+  let originalCron = $state("");
   let customCron = $state("");
   let timezone = $state(ownZone);
   let ends = $state<"never" | "until" | "count">("never");
@@ -108,6 +122,7 @@
     if (!open) return;
     untrack(() => {
       const from = editing ?? template;
+      const repeat = !from && fixedThreadId ? preset : undefined;
       const copied = template && !editing ? duplicateScheduleTimes(template, new Date()) : undefined;
       const selectable = (id: string) => groups.some((g) => g.threads.some((t) => t.id === id));
       expectedVersion = editing?.version ?? 0;
@@ -117,37 +132,48 @@
         (template && selectable(template.threadId) ? template.threadId : "") ||
         groups[0]?.threads[0]?.id ||
         "";
-      target = from
-        ? from.target === "new_thread"
-          ? "new_thread"
-          : "thread"
-        : fixedThreadId || groups.length
-          ? "thread"
-          : "new_thread";
-      const spec = from?.newThread;
+      target = plan
+        ? "new_thread"
+        : from
+          ? from.target === "new_thread"
+            ? "new_thread"
+            : "thread"
+          : fixedThreadId || groups.length
+            ? "thread"
+            : "new_thread";
+      const spec = plan?.newThread ?? from?.newThread;
       newThread = spec
         ? create(ui.NewThreadScheduleSchema, {
             ...spec,
-            permissionMode: editing ? spec.permissionMode : duplicateSchedulePermission(spec.permissionMode),
+            permissionMode: editing || plan ? spec.permissionMode : duplicateSchedulePermission(spec.permissionMode),
           })
         : undefined;
       concurrency = from?.concurrency || "skip_if_running";
-      name = from?.configuredName ?? "";
+      name = from?.configuredName ?? plan?.name ?? "";
       missedPolicy = from?.missedPolicy === "skip" ? "skip" : "run_once";
-      prompt = from?.prompt ?? "";
-      kind = from?.kind === "recurring" ? "recurring" : "once";
+      prompt = from?.prompt ?? repeat?.prompt ?? plan?.prompt ?? "";
+      kind = plan || repeat || from?.kind === "recurring" ? "recurring" : "once";
       runAt = local(copied?.runAt ?? (editing?.runAt ? timestampDate(editing.runAt) : nextHour()));
-      frequency = from?.kind === "recurring" ? "custom" : "daily";
-      customCron = from?.cron ?? "";
+      originalCron = from?.kind === "recurring" ? from.cron : "";
+      const previous = readPreset(originalCron);
+      frequency =
+        plan?.timing.frequency ??
+        repeat?.frequency ??
+        previous?.frequency ??
+        (from?.kind === "recurring" ? "custom" : "daily");
+      customCron = originalCron;
       timezone = from?.timezone || ownZone;
-      time = "09:00";
-      minute = 0;
-      weekday = "1";
-      ends = from?.until ? "until" : from?.maxRuns ? "count" : "never";
+      time = plan?.timing.time ?? repeat?.time ?? previous?.time ?? "09:00";
+      minute = Number(time.slice(3));
+      weekday =
+        plan?.timing.weekday ??
+        repeat?.weekday ??
+        (repeat?.frequency === "weekly" ? String(repeat.observedWeekday ?? 1) : (previous?.weekday ?? "1"));
+      ends = from?.until ? "until" : plan || repeat || from?.maxRuns ? "count" : "never";
       until = local(
         copied?.until ?? (editing?.until ? timestampDate(editing.until) : new Date(Date.now() + 7 * 86_400_000)),
       );
-      maxRuns = from?.maxRuns || 5;
+      maxRuns = repeat?.frequency === "weekly" ? 4 : from?.maxRuns || 5;
       error = undefined;
       sandboxError = undefined;
       formOpening++;
@@ -155,20 +181,11 @@
   });
 
   const cron = $derived.by(() => {
-    const [hours = "9", minutes = "0"] = time.split(":").map((part) => String(Number(part)));
+    if (frequency === "custom") return customCron.trim().replace(/\s+/g, " ");
 
-    switch (frequency) {
-      case "hourly":
-        return `${Math.min(59, Math.max(0, Math.trunc(minute) || 0))} * * * *`;
-      case "daily":
-        return `${minutes} ${hours} * * *`;
-      case "weekdays":
-        return `${minutes} ${hours} * * 1-5`;
-      case "weekly":
-        return `${minutes} ${hours} * * ${weekday}`;
-      default:
-        return customCron.trim().replace(/\s+/g, " ");
-    }
+    const at = frequency === "hourly" ? `00:${String(minute).padStart(2, "0")}` : time;
+
+    return presetCron({ frequency, time: at, weekday }, originalCron);
   });
 
   function request(): ui.CreateScheduleRequest | string {
@@ -207,7 +224,10 @@
       });
     }
 
-    if (cron.split(" ").length !== 5) return "A cron has five fields: minute, hour, day of month, month, day of week.";
+    if (frequency === "custom" && cron.split(/\s+/).length !== 5)
+      return "Enter the minute, hour, day of the month, month and day of the week.";
+
+    if (!cron) return frequency === "hourly" ? "Enter a minute from 0 to 59." : "Choose a time.";
 
     const end =
       ends === "until"
@@ -234,6 +254,8 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+
+    if (busy) return;
     const built = request();
 
     if (!isMessage(built, ui.CreateScheduleRequestSchema)) {
@@ -246,6 +268,13 @@
     error = undefined;
 
     try {
+      if (plan) {
+        const selected = plan;
+        error = await selected.check();
+
+        if (error || !open || selected !== plan) return;
+      }
+
       const schedule = editing
         ? await updateSchedule(
             create(ui.UpdateScheduleRequestSchema, { scheduleId: editing.id, expectedVersion, configuration: built }),
@@ -260,85 +289,98 @@
       busy = false;
     }
   }
-
-  const segment =
-    "flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-base/6 font-medium text-zinc-600 has-checked:bg-white has-checked:text-zinc-950 has-checked:shadow-xs has-checked:ring-1 has-checked:ring-zinc-950/10 has-focus-visible:outline-2 has-focus-visible:outline-brand-500 pointer-coarse:min-h-12 sm:py-1 sm:text-sm/6 dark:text-zinc-400 dark:has-checked:bg-white/10 dark:has-checked:text-white dark:has-checked:shadow-none dark:has-checked:ring-white/10";
 </script>
 
 <Dialog
   bind:open
   title={editing ? "Edit scheduled task" : template ? "Duplicate scheduled task" : "Schedule a task"}
-  description={editing
-    ? "Changes apply to work that has not started. Editing keeps this task’s status and run history."
-    : template
-      ? "Creates a new task with these settings. The original task and its run history stay as they are."
-      : "Send a message at a set time, in an existing thread or a fresh thread for each run."}
+  description={plan
+    ? plan.description
+    : editing
+      ? "Changes apply to work that has not started. Editing keeps this task’s status and run history."
+      : template
+        ? "Creates a new task with these settings. The original task and its run history stay as they are."
+        : preset && target === "thread" && kind === "recurring"
+          ? "Results appear in this thread. Pause the task in Thread details → Scheduled tasks."
+          : "Send a message at a set time, in an existing thread or a fresh thread for each run."}
   size="lg"
-  class={className}
+  stickyHeader
+  class={["scroll-pt-24", className]}
 >
-  <form class="grid gap-5" onsubmit={submit} novalidate>
-    <Field label="Run the task">
-      <Select
-        name="target"
-        bind:value={target}
-        options={[
-          { value: "thread", label: "In this thread" },
-          { value: "new_thread", label: "Start a new thread each run" },
-        ]}
-      />
-    </Field>
-    {#if target === "new_thread"}
-      {#key formOpening}
-        <NewThreadScheduleFields
-          bind:value={newThread}
-          bind:sandboxError
-          savedSandboxProfile={editing?.newThread?.sandboxProfile?.profile}
-          templateSandboxProfile={template?.newThread?.sandboxProfile?.profile}
-          homeId={editing?.id}
+  <form class="grid grid-cols-1 gap-5" onsubmit={submit} novalidate>
+    {#if !plan}
+      <Field label="Run the task">
+        <Select
+          name="target"
+          data-guide={target === "new_thread"
+            ? !newThread?.projectId || !newThread.provider || sandboxError
+              ? "schedule-setup"
+              : undefined
+            : !threadId
+              ? "schedule-thread"
+              : undefined}
+          data-autofocus={editing || template ? true : undefined}
+          bind:value={target}
+          options={[
+            { value: "thread", label: fixedThreadId ? "In this thread" : "In an existing thread" },
+            { value: "new_thread", label: "Start a new thread each run" },
+          ]}
         />
-      {/key}
-    {:else}
-      <div class="grid min-w-0 gap-2">
-        {#if editing?.target === "thread"}
-          <p class="text-base/6 wrap-anywhere text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
-            In {targetThread?.title || "the original thread"}. To use another existing thread, create a separate task.
-          </p>
-        {:else if !fixedThreadId}
-          <Field label="Thread" class="min-w-0">
-            <Select
-              name="threadId"
-              bind:value={threadId}
-              options={groups.length
-                ? groups.flatMap((group) =>
-                    group.threads.map((thread) => ({
-                      value: thread.id,
-                      label: thread.title,
-                      disabled: Boolean(thread.nodeId && awayReason(overview.computer(thread.nodeId))),
-                      description: thread.nodeId ? awayReason(overview.computer(thread.nodeId)) : undefined,
-                      group: `${group.project.name} · ${group.project.nodeId ? computerName(overview.computer(group.project.nodeId)) : "This computer"}`,
-                    })),
-                  )
-                : [{ value: "", label: "No threads yet" }]}
-            />
-          </Field>
-        {/if}
-        {#if targetThread}
-          <p class="text-base/6 wrap-anywhere text-zinc-500 sm:text-sm/5 dark:text-zinc-400">
-            Uses thread permissions · {targetThread.permissionMode === PermissionMode.FULL_AUTO
-              ? `Sandbox - ${targetThread.sandboxProfile?.profile?.name ?? defaultSandboxProfile.label}`
-              : permissionLabel(targetThread.permissionMode)}
-          </p>
-        {/if}
-      </div>
+      </Field>
+      {#if target === "new_thread"}
+        {#key formOpening}
+          <NewThreadScheduleFields
+            bind:value={newThread}
+            bind:sandboxError
+            savedSandboxProfile={editing?.newThread?.sandboxProfile?.profile}
+            templateSandboxProfile={template?.newThread?.sandboxProfile?.profile}
+            homeId={editing?.id}
+          />
+        {/key}
+      {:else}
+        <div class="grid min-w-0 gap-2">
+          {#if editing?.target === "thread"}
+            <p class="text-base/6 wrap-anywhere text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
+              In {targetThread?.title || "the original thread"}. To use another existing thread, create a separate task.
+            </p>
+          {:else if !fixedThreadId}
+            <Field label="Thread" class="min-w-0">
+              <Select
+                name="threadId"
+                bind:value={threadId}
+                options={groups.length
+                  ? groups.flatMap((group) =>
+                      group.threads.map((thread) => ({
+                        value: thread.id,
+                        label: thread.title,
+                        disabled: Boolean(thread.nodeId && awayReason(overview.computer(thread.nodeId))),
+                        description: thread.nodeId ? awayReason(overview.computer(thread.nodeId)) : undefined,
+                        group: `${group.project.name} · ${group.project.nodeId ? computerName(overview.computer(group.project.nodeId)) : "This computer"}`,
+                      })),
+                    )
+                  : [{ value: "", label: "No threads yet" }]}
+              />
+            </Field>
+          {/if}
+          {#if targetThread}
+            <p class="text-base/6 wrap-anywhere text-zinc-500 sm:text-sm/5 dark:text-zinc-400">
+              Uses thread permissions · {targetThread.permissionMode === PermissionMode.FULL_AUTO
+                ? `Sandbox - ${targetThread.sandboxProfile?.profile?.name ?? defaultSandboxProfile.label}`
+                : permissionLabel(targetThread.permissionMode)}
+            </p>
+          {/if}
+        </div>
+      {/if}
     {/if}
-
-    <Field label="Message to the agent">
+    <Field label="Message to the agent" description={repeatReason}>
       <Textarea
         name="prompt"
-        rows={3}
+        data-guide={!prompt.trim() ? "schedule-message" : undefined}
+        rows={plan ? 6 : 3}
+        autocomplete="off"
         bind:value={prompt}
         placeholder="Check the build and report anything that broke."
-        data-autofocus
+        data-autofocus={editing || template ? undefined : true}
         required
       />
     </Field>
@@ -346,42 +388,33 @@
       <Input name="scheduleName" bind:value={name} maxlength={120} placeholder="Use the message as its name" />
     </Field>
 
-    <fieldset class="grid gap-3">
+    <fieldset class="grid min-w-0 grid-cols-1 gap-3" data-guide={kind === "once" ? "schedule-once" : "schedule-repeat"}>
       <legend class="sr-only">When</legend>
-      <div class="flex gap-0.5 rounded-lg bg-zinc-950/5 p-0.5 dark:bg-white/5">
-        <label class={segment}
-          ><input type="radio" name="kind" value="once" class="sr-only" bind:group={kind} />Once</label
-        >
-        <label class={segment}
-          ><input type="radio" name="kind" value="recurring" class="sr-only" bind:group={kind} />Repeat</label
-        >
-      </div>
+      <SegmentedChoice
+        label="When"
+        bind:value={kind}
+        options={[
+          { value: "once", label: "Once" },
+          { value: "recurring", label: "Repeat" },
+        ]}
+        class="w-full [&>button]:flex-1 pointer-coarse:[&>button]:min-h-12"
+      />
 
       {#if kind === "once"}
         <Field label="Run at" description="In your time zone ({ownZone}).">
           <Input type="datetime-local" name="runAt" bind:value={runAt} min={local(new Date())} required />
         </Field>
       {:else}
-        <div class="grid gap-4 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="How often">
-            <Select
-              name="frequency"
-              bind:value={frequency}
-              options={[
-                { value: "hourly", label: "Every hour" },
-                { value: "daily", label: "Every day" },
-                { value: "weekdays", label: "Weekdays" },
-                { value: "weekly", label: "Every week" },
-                { value: "custom", label: "Custom (cron)" },
-              ]}
-            />
+            <Select name="frequency" bind:value={frequency} options={frequencies} />
           </Field>
           {#if frequency === "hourly"}
             <Field label="At minute">
               <Input type="number" name="minute" min="0" max="59" bind:value={minute} />
             </Field>
           {:else if frequency === "custom"}
-            <Field label="Cron">
+            <Field label="Cron expression" description="Leave at least 5 minutes between runs.">
               <Input
                 name="cron"
                 bind:value={customCron}
@@ -392,12 +425,12 @@
               />
             </Field>
           {:else}
-            <Field label="At">
+            <Field label="Time">
               <Input type="time" name="time" bind:value={time} required />
             </Field>
           {/if}
           {#if frequency === "weekly"}
-            <Field label="On">
+            <Field label="Day of the week">
               <Select
                 name="weekday"
                 bind:value={weekday}
@@ -435,10 +468,10 @@
           {/if}
         </div>
         {#if cron}
-          <p class="text-sm/5 text-zinc-500 dark:text-zinc-400">
-            {describeCron(cron)}{describeCron(cron) === cron ? "" : ` · ${cron}`} in {timezone}. Runs at least 5 minutes
-            apart.
-          </p>
+          {@const summary = describeCron(cron)}
+          {#if summary !== cron}
+            <p class="text-sm/5 wrap-anywhere text-zinc-500 dark:text-zinc-400">{summary} in {timezone}.</p>
+          {/if}
           <SchedulePreview {cron} {timezone} />
         {/if}
       {/if}
@@ -475,6 +508,7 @@
       <Button onclick={() => (open = false)}>Cancel</Button>
       <Button
         type="submit"
+        data-guide={error ? "schedule-error" : "schedule-save"}
         variant="primary"
         icon={editing ? "check" : template ? "document-duplicate" : "clock"}
         disabled={target === "new_thread" && Boolean(sandboxError)}

@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Natywne aplikacje iOS i Android udostępniają
+[Explore Canopy, przykłady i pomoc](#pierwsze-zadanie-i-odkrywanie-funkcji),
+plan dnia, ponowne używanie poleceń i wspólne z webem ustawienie **Tips and examples**. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [filmy w rozmowie](#filmy-agenta)
 mają okładki z początkowych klatek, także w starszych wiadomościach. Zmiana
 wymaga nowej kompilacji aplikacji. Dostępność zależy od [wydania](release.md).
@@ -969,6 +973,71 @@ szkic ustawienia, a **Save** zapisuje całość do gatewaya. Retencja obejmuje
 istniejące archiwum i trwale usuwa historię, z odroczeniem dla zachowanych forków;
 nie usuwa plików workspace. Szczegóły: [database-retention.md](database-retention.md).
 
+## Pierwsze zadanie i odkrywanie funkcji
+
+Przed parowaniem telefonu można zobaczyć fikcyjne wyniki trzech zadań.
+Podgląd nie wymaga konta pocztowego, plików ani połączenia z gatewayem.
+
+Po sparowaniu **Settings → Appearance → Navigation → Account → Tips and examples**
+steruje [wskazówkami na koncie](onboarding.md#wskazówki-i-przykłady).
+Po wyłączeniu znika też podpowiedź w wyszukiwarce rozmów. **Today** ma własny
+przełącznik. Menu **Tools** nadal otwiera bibliotekę i pomoc. Ponowne włączenie
+przywraca wybory zapisane dla danego parowania.
+
+Na nowej instalacji po sparowaniu powitanie wymaga włączonych wskazówek.
+Pojawia się, gdy gateway zwraca
+`offerOnboarding`, moduł Threads jest włączony, a właściciel nie ma projektu,
+historii wątków ani rozpoczętego szkicu. **Skip introduction** pomija je
+na tym urządzeniu. **Set up Canopy** prowadzi do ustawień komputera, agenta,
+projektu, importu i kont narzędzi.
+
+Przy włączonych wskazówkach **Explore Canopy** i **Today** mają podpisane skróty pod wyszukiwarką na liście
+rozmów. Ich widoczność oraz podpowiedzi można zmienić w **Settings → Appearance →
+Navigation**. Ukryte widoki nadal otwiera menu **Tools**. Z tego menu można
+też otworzyć **Ask about Canopy** lub wrócić do konfiguracji. Wpisanie pytania
+na liście rozmów proponuje przejście do pomocy lub planowania przeglądu wiadomości.
+
+- Katalog, dopasowanie próśb po polsku i angielsku, słownik i interpretację
+  terminów współdzielą klienci przez `@canopy/client-state/discovery`.
+  [Opis przykładów](onboarding.md) obejmuje 14 szkiców i 13 przejść do funkcji.
+  Na telefonie **Ready to use** sprawdza widoczne modele, komputer, wymagane
+  narzędzia i dostęp do kont dla projektu. **For you** łączy dostępne zadania,
+  ulubione i ostatnie przykłady. W preferencjach zapisują się identyfikatory
+  przykładów. Telefon ma własne ustawienia dla każdego parowania.
+  Klawisz wyszukiwania otwiera plan przeglądu wiadomości lub pierwszy pasujący
+  przykład. Gdy filtr ukrywa wszystkie wyniki, klawisz odsłania dopasowania
+  w całym katalogu. Przy braku wyników pytanie trafia do **Ask about Canopy**.
+- Przy włączonych wskazówkach **Show me how** pokazuje podpowiedź przy kolejnym kroku na ekranie lub w arkuszu.
+  Można zamknąć ją bez porzucania formularza. Trasy Expo Router przenoszą losowy
+  identyfikator. Dane wpisane w pytaniu, planie lub poleceniu pozostają w pamięci
+  bieżącego parowania do wyjścia z powiązanych ekranów. Otwarty szkic korzysta
+  już ze zwykłego zapisu i synchronizacji szkiców. Zamknięcie procesu kończy przewodnik.
+- Przy przejściu do pracy na własnych materiałach sześć przykładów usuwa dane
+  demonstracyjne i czeka na treść lub odpowiedni załącznik. **Open draft** prowadzi do
+  edytora. **Keep draft** zachowuje dotychczasową pracę, **Replace draft** wymaga
+  jawnego wyboru. **Review access** pokazuje zakres pracy agenta. Wysłanie wymaga
+  osobnego działania użytkownika. Wznowienie korzysta z zapamiętanego projektu
+  i workspace’u szkicu.
+- **Plan a message check** zachowuje prośbę i proponuje źródło, jeśli można
+  je rozpoznać. Przed zapisem użytkownik sprawdza projekt, model i harmonogram.
+  Dla poczty i Slacka obowiązuje dostęp projektu do konta i tryb **Ask first**.
+  **Scheduled tasks** pozwala edytować i wstrzymywać zadania. **Today** łączy
+  priorytety dnia, oczekujące decyzje, bieżącą pracę, wyniki i nadchodzące zadania.
+- Pod odpowiedzią **Use again** pozwala przejrzeć pojedyncze polecenie lub dołączyć
+  wcześniejsze dostępne polecenia właściciela. Po edycji można zapisać lokalny
+  szablon albo otworzyć formularz harmonogramu, bota lub wstrzymanego workflow.
+  **Save as skill** ma osobną ścieżkę opracowania instrukcji z rozmowy.
+  Sugestie powtarzanych zadań są domyślnie wyłączone. Włączenie zapisuje lokalnie
+  wzorce zamiast treści poleceń. Wyłączenie usuwa historię wzorców.
+  Usunięcie parowania czyści zapisane dla niego szablony, wzorce i ukryte sugestie.
+- Kreator bota oferuje sześć ról i edycję instrukcji. Po utworzeniu bota
+  przykłady pierwszej wiadomości wypełniają szkic. W **Bot settings → Messengers**
+  można ustawić nadawców, kanały i odpowiedzi dla kont Slack Bot, Telegram Bot
+  i Discord Bot. Zmiany wymagają **Save route**. Trasami botów na połączonym
+  komputerze zarządza się na tym komputerze.
+- W **What’s new** odnośniki do obsługiwanych funkcji otwierają właściwy ekran
+  lub przykład.
+
 ## Automations
 
 W menu **Tools** na liście rozmów wybierz **Open automations**. Ekran pokazuje
@@ -1387,10 +1456,11 @@ Sandbox. Bot zachowuje własne pole, a formularz wątku bocznego udostępnia
 wyszukiwanie odnośników przez menu załączników.
 
 Kompozytor **New thread** jest zakotwiczony u dołu okna. Pole **Describe a task**
-ma pod sobą jednorzędowy pasek załączników, modelu, dostępnego wysiłku,
-**Agent options** i wysyłki. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
+ma pod sobą pasek załączników, modelu i akcji **Send to agent**. Przy włączonych wskazówkach
+ustawienia dodatkowe grupuje **Advanced options**. Kapsuła projektu znajduje się w nagłówku. Wiersz poniżej
 pola mieści przycisk **Workspace and branch** z nazwą workera i gałęzi.
-Uprawnienia można zmienić w menu modelu. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
+Tryb uprawnień można zmienić obok nazwy komputera. **Review access** pokazuje
+lokalizację pracy, zakres uprawnień, model i dostęp do kont. Gdy wątek korzysta z nowego lub istniejącego worktree, przy gałęzi
 pojawia się ikona worktree. Długie nazwy gałęzi skracają się od środka, a etykieta
 dostępności zachowuje pełną wartość. W spoczynku nad polem widać aktywną rolę i doradcę.
 Pasek skrótów zajmuje to samo miejsce nad dokiem przed pisaniem i podczas pisania.
@@ -1427,11 +1497,14 @@ Przy lokalnych zmianach aplikacja prosi o zgodę na ich odłożenie i przywróce
 na docelowej gałęzi. Wysyłka czeka na zakończenie przełączania.
 [Przełączanie gałęzi i wymagania](worktrees.md#kompozytor-nowego-wątku)
 
-**Agent options** pokazuje wybrany model i dostępne opcje roli i doradcy.
+**Advanced options** pokazuje wybrany model i dostępne opcje roli i doradcy.
 Po zamknięciu zagnieżdżonego wyboru wraca się do tego samego panelu. Przy aktywnym
 doradcy można zmienić jego wysiłek i automatyczny przegląd. Gdy rola wymaga
 innego modelu lub wysiłku, selektor roli kieruje do odpowiedniego wyboru.
-Przy braku opcji dodatkowych przycisk **Agent options** znika.
+Przy braku opcji dodatkowych przycisk **Advanced options** znika.
+Po wyłączeniu **Tips and examples** dostępne ustawienia wysiłku, roli,
+szybkości i doradcy można zmieniać bezpośrednio w nowym wątku. Na wąskim
+ekranie część przycisków ma samą ikonę. **Review access** pozostaje obok nich.
 
 Po jawnym zapisaniu domyślnego trybu uprawnień w istniejącym wątku kolejna wiadomość
 bez własnego wyboru w szkicu dziedziczy tryb w chwili startu tury. Historia wcześniejszych

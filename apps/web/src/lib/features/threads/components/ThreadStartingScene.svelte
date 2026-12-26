@@ -4,6 +4,7 @@
   import type { ThreadCreation } from "../thread-creation.svelte.ts";
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import FailureDetails from "#lib/features/failures/FailureDetails.svelte";
   import { useShell } from "#lib/features/navigation/shell.ts";
   import { SummaryLayout } from "../summary/summary-layout.svelte.ts";
   import { formatTime } from "#lib/shared/format.ts";
@@ -82,6 +83,29 @@
       ]),
     ].filter(Boolean),
   );
+
+  // A lost response can mark any step as failed, even while the gateway continues the same request.
+  const unconfirmed = $derived(Boolean(snapshot?.error && !snapshot.preparationRejected && !job.retryable));
+
+  const nextStep = $derived.by(() => {
+    if (job.unavailable) return "Canopy lost track of this request. Check Threads before sending again.";
+
+    if (unconfirmed) return "Check Threads before sending the same message again.";
+
+    if (!snapshot?.error)
+      return "Canopy is checking whether the thread started. Wait for confirmation before sending again.";
+
+    switch (snapshot.steps.find((step) => step.status === "failed")?.step) {
+      case "check_workspace":
+        return "Check that the computer is online and Canopy can open the project directory.";
+      case "fetch_remote":
+        return "Check the branch name and repository access on the selected computer.";
+      case "create_worktree":
+        return "Check the branch name and whether Canopy can write to the project directory.";
+      default:
+        return "Review the message and attachments before trying again.";
+    }
+  });
 </script>
 
 <div class="relative flex h-full min-h-0 min-w-0 flex-col bg-surface">
@@ -148,23 +172,26 @@
                 >
               {/if}
               {#if snapshot && !job.unavailable}<div class="mt-3">
-                  <ThreadPreparation steps={snapshot.steps} done={snapshot.done} failed={Boolean(snapshot.error)} />
+                  <ThreadPreparation
+                    steps={snapshot.steps}
+                    done={snapshot.done}
+                    failed={Boolean(snapshot.error)}
+                    {unconfirmed}
+                  />
                 </div>{/if}
               {#if snapshot?.error || job.notice}
                 <div
                   class="mt-3 grid justify-items-start gap-2 text-sm/5 text-zinc-600 sm:text-xs/5 dark:text-zinc-400"
                 >
-                  <p role="status">
-                    {snapshot?.error && job.hasDraft ? "Your draft is saved." : snapshot?.error || job.notice}
-                  </p>
+                  <p role="status" class="text-pretty">{nextStep}</p>
                   {#if snapshot?.error}<Disclosure
                       >{#snippet summary()}Show details{/snippet}
-                      <div class="mt-1 grid gap-1 break-words whitespace-pre-wrap">
-                        {#each failureDetails as detail (detail)}<p>{detail}</p>{/each}
-                      </div>
-                      <div class="flex justify-end">
-                        <CopyButton text={failureDetails.join("\n\n")} label="Copy details" />
-                      </div></Disclosure
+                      <FailureDetails
+                        message={failureDetails.join("\n\n")}
+                        code=""
+                        source=""
+                        class="mt-1"
+                      /></Disclosure
                     >{/if}
                   <div class="flex flex-wrap gap-2">
                     {#if job.hasDraft}<ButtonLink href={home} size="sm">Return to draft</ButtonLink>{/if}

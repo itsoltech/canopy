@@ -18,6 +18,7 @@ import { MemoryNoteSheet } from "./MemoryNoteSheet";
 import { SettingsActions, SettingsGroup, SettingsGroupHeader } from "./SettingsGroup";
 import { SettingsSkeletonRows } from "./SettingsSkeleton";
 import { SettingsTopics } from "./SettingsTopics";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function MemorySettings() {
   const notes = useMemoryNotes();
@@ -27,7 +28,7 @@ export function MemorySettings() {
   const picker = useRef<{ selectTopic(id: string): void }>(null);
 
   useLayoutEffect(() => {
-    if (topic === "habits") picker.current?.selectTopic("habits");
+    if (topic === "habits" || topic === "notes") picker.current?.selectTopic(topic);
   }, [topic]);
 
   return (
@@ -50,7 +51,7 @@ export function MemorySettings() {
 function MemoryNotes({ notes }: { notes: ReturnType<typeof useMemoryNotes> }) {
   const [selected, setSelected] = useState<ui.MemoryNote>();
   const [wide, setWide] = useState(false);
-  const { data, page, options, filters, filtered } = notes;
+  const { data, page, filters, filtered } = notes;
   const reveal = useRevealSettingsView();
   const results = useRef<ComponentRef<typeof View>>(null);
   const requestedPage = useRef<typeof filters | undefined>(undefined);
@@ -83,6 +84,16 @@ function MemoryNotes({ notes }: { notes: ReturnType<typeof useMemoryNotes> }) {
         <Notice>Update Canopy on your gateway to manage memory notes.</Notice>
       ) : (
         <>
+          {!selected && !page.error && data && data.notes.length > 0 && (
+            <DiscoveryHint
+              stage={2}
+              text={
+                filtered
+                  ? "Open a matching note to see where agents can use it."
+                  : "Choose a scope to narrow the list, or open a note to review it."
+              }
+            />
+          )}
           <MemoryNoteFilters notes={notes} />
           {page.error ? (
             <View style={{ gap: 8 }}>
@@ -123,19 +134,7 @@ function MemoryNotes({ notes }: { notes: ReturnType<typeof useMemoryNotes> }) {
               ))}
             </View>
           )}
-          {data && !data.notes.length && notes.number === 1 && (
-            <EmptyState
-              title={filtered ? (options ? "No matching notes" : "No notes in this scope") : "No memory notes yet"}
-              description={
-                filtered
-                  ? options
-                    ? "Try a different search or clear the filters."
-                    : undefined
-                  : "Ask an agent or bot to remember a decision."
-              }
-              action={filtered && !options ? <Button title="Show all notes" onPress={notes.clear} /> : undefined}
-            />
-          )}
+          {data && !data.notes.length && notes.number === 1 && !page.error && <MemoryEmpty notes={notes} />}
           {data && (notes.number > 1 || !!data.nextCursor) && (
             <SettingsActions>
               <PageNumber number={notes.number} />
@@ -250,4 +249,34 @@ function matchingPreview(note: ui.MemoryNote, query: string) {
   const alias = note.aliases.find((value) => value.toLowerCase().includes(term));
 
   return alias ? `Alias · ${alias}` : body;
+}
+
+function MemoryEmpty({ notes }: { notes: ReturnType<typeof useMemoryNotes> }) {
+  const { filtered, options } = notes;
+
+  return (
+    <>
+      <DiscoveryHint
+        stage={2}
+        text={
+          filtered
+            ? options
+              ? "Choose Clear filters to check all scopes."
+              : "Choose Show all notes to check other scopes."
+            : "Ask an agent or bot to remember a preference. Return here to check where it applies."
+        }
+      />
+      <EmptyState
+        title={filtered ? (options ? "No matching notes" : "No notes in this scope") : "No memory notes yet"}
+        description={
+          filtered
+            ? options
+              ? "Try a different search or clear the filters."
+              : undefined
+            : "Try asking “Remember that I prefer short summaries in English.”"
+        }
+        action={filtered && !options ? <Button title="Show all notes" onPress={notes.clear} /> : undefined}
+      />
+    </>
+  );
 }

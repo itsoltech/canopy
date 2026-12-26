@@ -26,6 +26,7 @@ export const deviceChoices = {
   showProjects: ["on", "off"],
   showSkills: ["on", "off"],
   showAutomations: ["on", "off"],
+  navigationLabels: ["auto", "icons", "labels"],
   activityNotch: ["off", "on"],
   showFinishedSubagents: ["off", "on"],
   subagentsExpanded: ["off", "on"],
@@ -78,6 +79,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   showProjects: "on",
   showSkills: "on",
   showAutomations: "on",
+  navigationLabels: "auto",
   activityNotch: "off",
   showFinishedSubagents: "off",
   subagentsExpanded: "off",
@@ -117,7 +119,8 @@ const viewKey = prefix + "view";
 export class DevicePreferences {
   values = $state<Record<DeviceKey, string>>({ ...deviceDefaults });
   view = $state<DeviceViewValues>({ ...deviceViewDefaults });
-  viewLoaded = $state(false);
+  viewScope = $state("");
+  readonly viewLoaded = $derived(Boolean(this.viewScope));
   #viewKey = "";
   #view = this.#createView();
 
@@ -146,7 +149,7 @@ export class DevicePreferences {
       this.#view.load(null);
     }
 
-    this.viewLoaded = true;
+    this.viewScope = scope;
 
     const read = (event: StorageEvent) => {
       if (event.key !== this.#viewKey && event.key !== null) return;
@@ -162,7 +165,7 @@ export class DevicePreferences {
 
     return () => {
       window.removeEventListener("storage", read);
-      this.viewLoaded = false;
+      this.viewScope = "";
     };
   }
 
@@ -249,6 +252,7 @@ export const appearanceDeviceKeys = [
   "showProjects",
   "showSkills",
   "showAutomations",
+  "navigationLabels",
   "animations",
   "animationSpeed",
   "reduceMotion",

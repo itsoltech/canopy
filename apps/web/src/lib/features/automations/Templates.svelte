@@ -6,19 +6,19 @@
   import { starters, type Starter } from "@canopy/domain/automation-editor";
 
   let {
-    empty,
+    autoOpen,
     disabled,
     onstart,
     class: className,
   }: {
-    empty: boolean;
+    autoOpen: boolean;
     disabled: boolean;
     onstart: (id: Starter) => void;
     class?: ClassValue;
   } = $props();
 </script>
 
-<Disclosure open={empty} summaryClass="px-1 text-sm font-medium text-muted" class={className}>
+<Disclosure open={autoOpen} summaryClass="px-1 text-sm font-medium text-muted" class={className}>
   {#snippet summary()}Start from a template{/snippet}
   <div class="pt-3">
     <SettingsCard class="grid grid-cols-1 md:grid-cols-2">

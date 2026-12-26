@@ -137,7 +137,7 @@
   {/if}
 {/snippet}
 
-<div class={["grid min-w-0 gap-1.5", className]}>
+<div class={["grid min-w-0 grid-cols-1 gap-1.5", className]}>
   <label for={id} class="text-base/6 font-medium sm:text-sm/6">Thread</label>
   <SearchPicker
     bind:open

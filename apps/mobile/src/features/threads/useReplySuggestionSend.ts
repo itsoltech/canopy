@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import * as Crypto from "expo-crypto";
+import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { ui } from "@canopy/contracts";
 import { suggestedReplyMessage, type ComposerPick } from "@canopy/client-state/composer-choices";
+import { skillRequest } from "@canopy/client-state/discovery/thread-skill";
+import { PermissionMode, ui } from "@canopy/contracts";
 import type { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { useSession } from "../../state/session";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
@@ -14,6 +16,9 @@ export interface ReplySendOptions {
   thread: ui.Thread | undefined;
   overrides: ComposerPick;
   target?: ThreadProvider;
+  /** Latest eligible answer before checking the composer's pending provider selection. */
+  replySourceId?: string;
+  /** Source for replies that use the current composer selection. */
   sourceId?: string;
   connection: ComposerConnection;
   sendingRef: RefObject<boolean>;
@@ -29,7 +34,7 @@ export interface ReplySendOptions {
 /** Timeline actions own their immutable requests and leave the composer draft alone. */
 export function useReplySuggestionSend(options: ReplySendOptions) {
   const { client, session, expired } = useSession();
-  const { sourceId, connection, sendingRef, lifetime, setBusy, setWaiting, setError, setSnapshot } = options;
+  const { replySourceId, connection, sendingRef, lifetime, setBusy, setWaiting, setError, setSnapshot } = options;
   const scope = `${session?.deviceId}:${options.id}`;
   const pending = useRef<ui.SendMessageRequest | ui.SwitchThreadProviderRequest | undefined>(undefined);
   const [unconfirmed, setUnconfirmed] = useState({ scope, value: false });
@@ -41,8 +46,8 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
   }, [scope]);
 
   function invalidate() {
-    if (!sourceId) return;
-    invalidIds.current.add(sourceId);
+    if (!replySourceId) return;
+    invalidIds.current.add(replySourceId);
     setInvalid({ scope, ids: new Set(invalidIds.current) });
   }
 
@@ -98,32 +103,82 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
     }
   }
 
-  function send(itemId: string, text: string) {
-    if (itemId !== sourceId || invalidIds.current.has(itemId) || pending.current || sendingRef.current) return;
+  function submit(itemId: string, text: string, skill: boolean) {
+    const source = skill ? replySourceId : options.sourceId;
+
+    if (itemId !== source || invalidIds.current.has(itemId) || pending.current || sendingRef.current) return;
 
     const { thread, target, overrides } = options;
 
     if (!client || !connection.live || options.draftLocked() || !thread || thread.id !== options.id) return;
-
-    const message = suggestedReplyMessage(
-      { threadId: thread.id, itemId, text, clientRequestId: Crypto.randomUUID() },
-      overrides,
-    );
+    const request = { threadId: thread.id, text, clientRequestId: Crypto.randomUUID() };
 
     invalidate();
+
+    // Skill drafts are separate read-only messages, independent of the next composer turn.
+    if (skill) {
+      void deliver(
+        create(ui.SendMessageRequestSchema, {
+          ...request,
+          permissionMode: PermissionMode.READ_ONLY,
+          delivery: ui.MessageDelivery.QUEUE,
+        }),
+      );
+
+      return;
+    }
+
+    const message = suggestedReplyMessage({ ...request, itemId }, overrides);
     void deliver(target ? switchRequest(thread, target, message) : message);
   }
 
+  const answerId =
+    replySourceId && !(invalid.scope === scope && invalid.ids.has(replySourceId)) ? replySourceId : undefined;
+
   return {
-    send,
+    send: (itemId: string, text: string) => submit(itemId, text, false),
+    draftSkill: (itemId: string, focus: string) =>
+      submit(itemId, focus ? `${skillRequest}\n\nFocus on ${focus}` : skillRequest, true),
     invalidate,
     continueTurn: (request: ui.SwitchThreadProviderRequest) => {
       if (!pending.current && !sendingRef.current) void deliver(request);
     },
-    activeId: sourceId && !(invalid.scope === scope && invalid.ids.has(sourceId)) ? sourceId : undefined,
+    answerId,
+    activeId: options.sourceId === answerId ? answerId : undefined,
     unconfirmed: unconfirmed.scope === scope && unconfirmed.value,
     retry: () => {
       if (pending.current) void deliver(pending.current);
     },
   };
+}
+
+export function useReplyContext(
+  replies: ReturnType<typeof useReplySuggestionSend>,
+  replyDisabled: boolean,
+  retryDisabled: boolean,
+) {
+  const current = useRef(replies);
+  useLayoutEffect(() => {
+    current.current = replies;
+  }, [replies]);
+
+  return useMemo(
+    () => ({
+      answerId: replyDisabled ? undefined : replies.answerId,
+      activeId: replyDisabled ? undefined : replies.activeId,
+      send: (itemId: string, text: string) => {
+        if (!replyDisabled) current.current.send(itemId, text);
+      },
+      draftSkill: (itemId: string, focus: string) => {
+        if (!replyDisabled) current.current.draftSkill(itemId, focus);
+      },
+      continueTurn: replyDisabled
+        ? undefined
+        : (request: ui.SwitchThreadProviderRequest) => current.current.continueTurn(request),
+      unconfirmed: replies.unconfirmed,
+      retry: () => current.current.retry(),
+      retryDisabled,
+    }),
+    [replyDisabled, replies.answerId, replies.activeId, replies.unconfirmed, retryDisabled],
+  );
 }

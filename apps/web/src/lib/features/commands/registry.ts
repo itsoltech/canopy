@@ -8,12 +8,13 @@ import { bindCommand, flattenCommands, commandDefinitions } from "./command-bind
 import type { BindingDefinition } from "./binding-catalogue.ts";
 
 /** Groups of the palette, in the order they are listed. */
-export const commandGroups = ["actions", "threads", "projects", "settings"] as const;
+export const commandGroups = ["actions", "examples", "threads", "projects", "settings"] as const;
 
 export type CommandGroup = (typeof commandGroups)[number];
 
 export const groupLabels: Record<CommandGroup, string> = {
   actions: "Actions",
+  examples: "Explore Canopy",
   threads: "Recent threads",
   projects: "Projects",
   settings: "Settings",

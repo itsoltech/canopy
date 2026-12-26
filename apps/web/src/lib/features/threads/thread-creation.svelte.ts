@@ -377,7 +377,11 @@ class ThreadCreations {
     return job;
   }
 
-  async start(draft: WebComposerDraft, form: FormData, onsending?: (requestId: string) => void) {
+  async start(
+    draft: WebComposerDraft,
+    form: FormData,
+    { follow, onsending }: { follow: boolean; onsending: (requestId: string) => void },
+  ) {
     this.#scoped();
     // Editing a pending draft rotates its key before hidden form fields update.
     let requestId = new URLSearchParams(draft.pendingForm).get("clientRequestId") || draft.requestId;
@@ -393,6 +397,9 @@ class ThreadCreations {
     form.set("clientRequestId", requestId);
     const job = existing ?? this.#remember(new ThreadCreation(requestId, draft, form));
     const submit = !existing || existing.retryable;
+
+    // Set only the initial position. Scrolling during preparation still controls the handoff.
+    if (!existing && !draft.pendingForm && follow) job.scroll = { mode: "following" };
 
     if (submit && !draft.pendingForm && form.get("startMode") === "voice") newThreadVoice.request(job);
 

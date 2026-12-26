@@ -12,7 +12,6 @@
     chosenIssue,
     issueFeed,
     issueMemory,
-    issueNoAccounts,
     IssuePane,
     issueRowKey,
     missingIssue,
@@ -22,7 +21,6 @@
   import ModulePage from "#lib/features/navigation/ModulePage.svelte";
   import TopBar from "#lib/features/navigation/TopBar.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-  import ConnectPrompt from "#lib/features/tracked/ConnectPrompt.svelte";
   import ListStatusBar from "#lib/features/tracked/ListStatusBar.svelte";
   import TrackedPane from "#lib/features/tracked/TrackedPane.svelte";
   import TrackedToolbar from "#lib/features/tracked/TrackedToolbar.svelte";
@@ -168,17 +166,7 @@
       <div class="p-4" role="status" aria-label="Loading"><Skeleton class="h-40 w-full rounded-xl" /></div>
     {:else}
       <TrackedPane variant="page" label="Issues" {toolbar} {status}>
-        {#if listed && issueNoAccounts()}
-          <ConnectPrompt
-            icon="circle-dot"
-            title="Connect an account to see issues"
-            description="Canopy lists issues from your Linear, Jira and GitHub accounts."
-            href="/connectors"
-            label="Open Connectors"
-          />
-        {:else}
-          <IssueResults {pane} loading={listed === undefined} />
-        {/if}
+        <IssueResults variant="page" {pane} loading={listed === undefined} />
       </TrackedPane>
     {/if}
   </div>

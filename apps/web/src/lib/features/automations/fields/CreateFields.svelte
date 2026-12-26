@@ -126,6 +126,7 @@
 
 <div class={["grid min-w-0 grid-cols-1 gap-3", className]}>
   <ChoiceField
+    data-guide={!project ? "workflow-create" : undefined}
     label="Project"
     options={projects.map((p) => ({ value: p.id, label: p.name, tooltip: p.name }))}
     placeholder={projects.length ? "Choose a project" : "No local projects"}
@@ -166,7 +167,10 @@
       bind:checked={() => step.worktree, (worktree) => onchange({ ...step, worktree })}
     />
   {/if}
-  <div class="grid min-w-0 gap-1.5">
+  <div
+    data-guide={!projects.length ? "workflow-no-project" : project && !options.length ? "workflow-no-model" : undefined}
+    class="grid min-w-0 gap-1.5"
+  >
     <label for={modelId} class="text-base/6 font-medium sm:text-sm/6">Agent and model</label>
     <ModelPicker
       options={listed}
@@ -180,6 +184,7 @@
       {#snippet trigger(props)}
         <PickerTrigger
           {...props}
+          data-guide={!current || !available ? "workflow-model" : undefined}
           id={modelId}
           text={modelLabel}
           title={modelLabel}

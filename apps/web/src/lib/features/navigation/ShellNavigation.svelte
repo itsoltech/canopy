@@ -53,7 +53,7 @@
 
 {#if wide}
   <div class="flex shrink-0 max-lg:hidden">
-    <NavRail view={shell.view} routeView={shell.routeView} {onOpenUsage} />
+    <NavRail view={shell.view} routeView={shell.routeView} labelled={sidebar.railExpanded} {onOpenUsage} />
   </div>
   {#if shell.hasSidebar}
     <SidebarColumn {sidebar}>

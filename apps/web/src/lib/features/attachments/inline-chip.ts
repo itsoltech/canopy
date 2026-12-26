@@ -19,11 +19,11 @@ import type { DraftFile } from "./draft.svelte.ts";
  */
 
 /**
- * The chip's look plus the states; long names truncate (the whole name is in the tooltip). A function: kinds.ts and
+ * Leave space for the caret and inline margins even in narrow composers. A function: kinds.ts and
  * this module import each other, so nothing here reads kinds.ts while the modules load.
  */
 export const attachmentChipClass = () =>
-  `${CHIP_CLASS.replace("max-w-full", "max-w-64")} group/att relative data-[status=failed]:bg-rose-600/8 data-[status=failed]:text-rose-700 dark:data-[status=failed]:bg-rose-400/12 dark:data-[status=failed]:text-rose-300`;
+  `${CHIP_CLASS.replace("max-w-full", "max-w-[min(16rem,calc(100%_-_0.5rem))]")} group/att relative data-[status=failed]:bg-rose-600/8 data-[status=failed]:text-rose-700 dark:data-[status=failed]:bg-rose-400/12 dark:data-[status=failed]:text-rose-300`;
 
 const GLYPH = "size-4 shrink-0 self-center";
 const KIND_ICON = `${GLYPH} group-data-[status=failed]/att:hidden group-data-[status=uploading]/att:hidden`;
@@ -34,11 +34,22 @@ const SPINNER = `<span aria-hidden="true" class="${GLYPH} hidden group-data-[sta
 const BAR =
   "pointer-events-none absolute inset-x-1 bottom-0 hidden h-px origin-left scale-x-(--progress,0) rounded-full bg-current group-data-[status=uploading]/att:block motion-safe:transition-[scale] motion-safe:duration-(--duration-fast)";
 
+/** Truncate the stem first so similarly named sheets and documents remain distinguishable. */
+export function attachmentNameParts(name: string) {
+  const suffix = /\.[a-z\d]{1,8}$/i.exec(name);
+
+  return suffix && suffix.index > 0
+    ? { stem: name.slice(0, suffix.index), extension: suffix[0] }
+    : { stem: name, extension: "" };
+}
+
 export function attachmentChipHtml(mention: MentionData): string {
   const name = mention.label || mention.name;
   const data = escape(JSON.stringify({ ...mention, kind: mention.kind }));
+  const { stem, extension } = attachmentNameParts(name);
+  const label = `<span class="inline-flex min-w-0 items-baseline"><span class="truncate">${escape(stem)}</span>${escape(extension)}</span>`;
 
-  return `<span contenteditable="false" draggable="true" role="button" tabindex="0" aria-label="Open ${escape(name)}" data-element="mention" data-mention="${data}" data-attachment="${escape(mention.name)}" class="${attachmentChipClass()} focus-ring">${iconSvg(kindLook(mention).icon, KIND_ICON)}${SPINNER}${iconSvg("exclamation-circle", FAILED_ICON)}<span class="truncate">${escape(name)}</span><span aria-hidden="true" class="${BAR}"></span></span>`;
+  return `<span contenteditable="false" draggable="true" role="button" tabindex="0" aria-label="Open ${escape(name)}" data-element="mention" data-mention="${data}" data-attachment="${escape(mention.name)}" class="${attachmentChipClass()} focus-ring">${iconSvg(kindLook(mention).icon, KIND_ICON)}${SPINNER}${iconSvg("exclamation-circle", FAILED_ICON)}${label}<span aria-hidden="true" class="${BAR}"></span></span>`;
 }
 
 /** What a badge says on hover: the name and size, the upload's progress, or why it failed. */

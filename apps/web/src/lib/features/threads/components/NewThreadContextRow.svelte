@@ -14,6 +14,7 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import HintIcon from "#lib/shared/ui/HintIcon.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
+  import ComposerAccess from "./ComposerAccess.svelte";
   import ComposerContextRow from "./ComposerContextRow.svelte";
   import NewThreadPermissionPicker from "./NewThreadPermissionPicker.svelte";
 
@@ -36,7 +37,7 @@
     workspace: ui.Workspace | undefined;
     worker: ui.Worker | undefined;
     place: WorkspaceDraft;
-    permissions?: NewThreadPermissions | undefined;
+    permissions: NewThreadPermissions;
     workerNote: string | undefined;
     workspaceNote: string | undefined;
     /** The permissions are locked (sending, or the draft is being moved). */
@@ -50,6 +51,7 @@
   } = $props();
 
   const overview = useOverview();
+  const canReview = $derived(Boolean(workspace && permissions.selected));
 
   const observedBranch = $derived.by(() => {
     if (!workspace || project?.kind === "scratch" || place.hasWorktreeTarget || place.gitRefs?.currentBranch) return "";
@@ -64,8 +66,11 @@
 <ComposerContextRow
   hasWorkspace={Boolean(observedBranch || place.gitRefs || (worker?.worktrees && project.kind !== "scratch"))}
   stackPlacement
-  permissionControl={permissions ? fallbackPermissions : undefined}
+  reviewControl={canReview ? review : undefined}
 >
+  {#snippet permissionControl()}
+    <NewThreadPermissionPicker {permissions} {disabled} compact />
+  {/snippet}
   {#snippet projectControl()}
     <ProjectPicker
       projects={overview.projectChoices}
@@ -149,6 +154,15 @@
   {/snippet}
 </ComposerContextRow>
 
-{#snippet fallbackPermissions()}
-  {#if permissions}<NewThreadPermissionPicker {permissions} {disabled} />{/if}
+{#snippet review()}
+  {#if workspace && permissions.selected}
+    <ComposerAccess
+      {worker}
+      model={permissions.selected}
+      mode={permissions.mode}
+      target={{ project, workspace, place }}
+      profile={permissions.sandboxProfile}
+      shell={permissions.shellCommand}
+    />
+  {/if}
 {/snippet}

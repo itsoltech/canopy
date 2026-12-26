@@ -1,7 +1,8 @@
 import { PickerSheet } from "../../ui/Picker";
 import { ProjectMark } from "../../ui/ProjectMark";
 import { useProjectDetails } from "../computers/project-details";
-import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
+import { ModelPickerSheet } from "../models/ModelPicker";
+import { ModelRefreshButton } from "../models/ModelRefreshButton";
 import type { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
@@ -15,28 +16,22 @@ export function NewThreadModelPicker({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { worker, sections, selected, serviceTier, permissionMode } = state;
+  const { worker, sections, selected } = state;
 
   return (
-    <ComposerAgentSheet
-      worker={worker}
-      preferFavorites
+    <ModelPickerSheet
+      title="Model"
       visible={visible}
       onClose={onClose}
-      sections={sections}
-      choice={selected}
-      onModel={(choice) => state.pickModel(choice.key)}
-      effort={state.effort}
-      canResetEffort={
-        Boolean(state.message.persistent?.choices.effort) || state.effort !== (selected?.defaultEffort ?? "")
+      sections={visible ? sections : []}
+      value={selected?.key}
+      searchAction={(key) =>
+        worker && <ModelRefreshButton key={worker.id} worker={worker} section={sections.find((s) => s.key === key)} />
       }
-      onEffort={state.setEffort}
-      serviceTier={serviceTier}
-      hasConfiguredSpeed={state.hasConfiguredSpeed}
-      onSpeed={state.setServiceTier}
-      permission={permissionMode}
-      provider={selected?.provider}
-      onPermission={state.setPermission}
+      instanceTabs
+      showProfile
+      preferFavorites
+      onSelect={(choice) => state.pickModel(choice.key)}
     />
   );
 }
@@ -53,7 +48,7 @@ export function ProjectPicker({ state, visible, onClose }: { state: State; visib
           value: choice.id,
           label: choice.name,
           leading: <ProjectMark project={choice} />,
-          badge: away ? "Offline" : choice.workspaces.length ? undefined : "Not on a worker",
+          badge: away ? "Offline" : choice.workspaces.length ? undefined : "No workspace",
           description: [away, details.detail(choice)].filter(Boolean).join(" · "),
           keywords: choice.aliases.join(" "),
           disabled: Boolean(away),

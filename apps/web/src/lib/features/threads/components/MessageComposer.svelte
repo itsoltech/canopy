@@ -72,6 +72,7 @@
     oncancel,
     saved = $bindable(),
     permissions,
+    reviewAccess,
     savingPermissions,
     permissionMode,
     permissionDisplayMode,
@@ -96,6 +97,7 @@
     voice: { button: Snippet<[boolean]>; bar: Snippet; session: VoiceSession | undefined };
     saved: WebComposerDraft;
     permissions: Snippet<[boolean]>;
+    reviewAccess: Snippet<[ModelOption, boolean]>;
     savingPermissions: boolean;
     permissionMode: PermissionMode;
     permissionDisplayMode: PermissionDisplayMode;
@@ -613,7 +615,7 @@
         {#if option || offer.options.length}
           <ModelControls
             adaptive
-            unified
+            unified={settings.tipsEnabled}
             permissions={panelPermissions}
             permissionMode={permissionDisplayMode}
             disabled={disabled || saved.locked}
@@ -642,7 +644,14 @@
         <ContextIndicator mode={devicePreferences.values.contextDisplay} usage={thread.contextUsage} />
       {/snippet}
       {#snippet meta()}
-        <ComposerContextRow permissionControl={option || offer.options.length ? undefined : fallbackPermissions}>
+        <ComposerContextRow
+          permissionControl={!option && !offer.options.length
+            ? fallbackPermissions
+            : settings.tipsEnabled
+              ? undefined
+              : panelPermissions}
+          reviewControl={option && thread.runtime === "worker" ? review : undefined}
+        >
           {#snippet computerControl()}
             <DraftMoveNotice draft={saved}>
               <!-- Delivery feedback shares the location slot so it never adds a blank row below the composer. -->
@@ -674,6 +683,10 @@
   />
 {/if}
 <AccountConfigNotices section="composer" />
+
+{#snippet review()}
+  {#if option}{@render reviewAccess(option, !queueOnly)}{/if}
+{/snippet}
 
 {#snippet panelPermissions()}
   <fieldset disabled={disabled || sending} class="contents">{@render permissions(true)}</fieldset>

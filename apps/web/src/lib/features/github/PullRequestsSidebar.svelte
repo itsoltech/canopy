@@ -99,6 +99,7 @@
     </p>
   {:else}
     <PullRequestResults
+      {variant}
       currentId={page.params.id}
       {groups}
       {handlers}

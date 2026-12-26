@@ -1,5 +1,11 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie
+[Use again](#ponowne-użycie-polecenia) pozwala połączyć instrukcje z kilku tur.
+Opcja **Tips and examples** na koncie steruje [podpowiedziami po odpowiedzi](#kolejny-krok-po-odpowiedzi).
+Kompozytor pokazuje dostęp agenta i grupuje dodatkowe opcje modelu. W [Today](#przegląd-dnia) można wrócić do szkicu w wybranym projekcie, sprawdzić wyniki i zaplanować dzień.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). [Fork od tury](#fork-od-tury-fork-from-here) działa również po użyciu
 sekretu projektu w wątku Codexa. Dostępność zależy od [wydania](release.md).
 
@@ -211,6 +217,142 @@ zwarty panel bez modala; nie pojawia się, gdy nie ma szkiców. Szkice innych w�
 pozostają widoczne przez znaczniki w sidebarze. Szczegóły i zabezpieczenia:
 [ui-api.md](ui-api.md#szkice-kompozytora-i-przekazywanie-między-urządzeniami).
 
+## Przegląd dnia
+
+W webie i Desktopie **Today** (`/today`) lub **Go to Today** w palecie
+otwiera przegląd pracy z wątków i botów. Widok wymaga włączonych Threads.
+Pozostawia dotychczasową stronę startową. Datę wyznacza zegar urządzenia.
+
+- **Needs your attention** prowadzi do pytań i decyzji.
+- **In progress** pokazuje bieżącą pracę, a **Completed** dzisiejsze odpowiedzi.
+- **Priorities** udostępnia ten sam lokalny plan co lista wątków.
+- **Coming up** pokazuje aktywne harmonogramy i pozwala przejść do istniejącego wątku lub edycji zadania. Przy zadaniu tworzącym nowy wątek docelowa rozmowa jeszcze nie istnieje.
+- **Continue working** otwiera szkice i przerwane rozmowy.
+
+Gdy w **New thread** jest wiadomość lub załącznik, **Continue draft** i pozycja szkicu
+w **Continue working** prowadzą do tego samego kompozytora. Przy wznowieniu
+(`/threads/new?resume=1`) klient sprawdza identyfikatory szkicu i wiadomości oraz zakres gatewaya.
+Odczytuje zapisane na tym urządzeniu identyfikatory projektu i workspace’u.
+Dla wybranego istniejącego worktree może też odtworzyć jego identyfikator.
+Po zmianie projektu, workera lub kont aplikacja sprawdza bieżący dostęp.
+Brak pasującego miejsca wymaga ponownego wyboru projektu lub workspace’u.
+Rozpoczęta wysyłka zachowuje własny cel. Zwykłe wejście w **New thread**
+nadal korzysta z ustawień domyślnych.
+
+**Hide from sidebar** ukrywa skrót. Można go przywrócić w **Settings → Appearance → Navigation**.
+Opcja **Today priorities** niezależnie steruje sekcją nad listą wątków.
+
+## Sprawdzenie dostępu i powrót po błędzie
+
+W **New thread** wybierz miejsce pracy i komputer (**Computer**). Model, uprawnienia
+i **Review access** pozostają widoczne. **Advanced options** grupuje dostępne dla
+modelu ustawienia wysiłku, szybkości i doradcę. **Send to agent** wysyła wiadomość
+do agenta. W [przykładach z własnymi materiałami](onboarding.md#przejście-na-własne-dane)
+uzupełnij najpierw treść lub dołącz pliki.
+
+Pod pierwszą ukończoną odpowiedzią **Copy answer** widać bez najeżdżania kursorem.
+W czasie wprowadzenia i u właściciela bez zapisanych ustawień **Thread details**
+jest początkowo zwinięte. Wcześniejszy wybór użytkownika na tym urządzeniu
+ma pierwszeństwo.
+
+**Review access** przed wysłaniem pokazuje projekt, komputer, miejsce pracy, model
+i uprawnienia. Przy nowym katalogu wyjaśnia, kiedy zostanie utworzony. Rozróżnia
+ustawienia kolejnej tury i sterowanie trwającą pracą, polecenia powłoki oraz
+ograniczenia profilu piaskownicy. Dostawca modelu może otrzymać wiadomość,
+historię, załączniki, odczytane pliki i wyniki narzędzi także w trybie **Read only**.
+
+Lista kont uwzględnia granty projektu albo stan otwartego wątku. Przy braku
+wiarygodnych danych klient wyjaśnia ograniczenie lub pozwala ponowić odczyt.
+Dostęp do repozytorium GitHub sprawdza się osobno. Panel ma charakter informacyjny.
+Gateway nadal sprawdza uprawnienia przy wykonaniu operacji.
+
+Przy problemach z przygotowaniem wątku, przesyłaniem załącznika lub odpowiedzią
+agenta klient proponuje następną dostępną czynność. Zależnie od przyczyny można
+np. zmienić model, wybrać komputer, zalogować się lub ponowić próbę.
+Po przerwaniu połączenia sprawdź najpierw, co agent zdążył wykonać.
+
+## Ponowne użycie polecenia
+
+Pod ukończoną odpowiedzią **Use again** zbiera akcje dostępne dla danej tury.
+Do innych formularzy trafia tekst polecenia właściciela. Klient pomija m.in.
+polecenia powłoki, wiadomości z załącznikami, cytatami, wzmiankami lub wykrytymi
+poświadczeniami. Akcja tworzenia skilla uwzględnia kontekst całego wątku.
+
+Jeżeli ostatnia wiadomość to np. „Skróć i dodaj tabelę”, **Include earlier messages**
+pozwala włączyć wcześniejsze polecenia do szablonu, harmonogramu, instrukcji bota
+lub kroku automatyzacji. Użytkownik widzi połączony tekst i może go poprawić.
+Klient bierze pod uwagę dostępne w otwartym wątku zakończone tury właściciela
+do wybranej odpowiedzi włącznie. Pomija treść odpowiedzi agenta, nowsze tury
+i wiadomości niespełniające warunków. Wybór samych instrukcji nie uruchamia pracy.
+Gdy potrzebny jest opis procedury wynikającej także z odpowiedzi, służy do tego
+**Save as skill**.
+
+| Akcja | Co można sprawdzić przed zatwierdzeniem |
+|---|---|
+| **Save as template** | Nazwa i treść. Usuń dane prywatne. Szablon zapisuje się jawnie w pamięci lokalnej klienta dla danego gatewaya. W **Explore Canopy → Saved templates** można go skopiować, otworzyć jako szkic lub usunąć. |
+| **Save as skill** | [Zakres procedury](ui-api.md#skill-z-wątku) dla ostatniej odpowiedzi. Dopiero **Ask agent** wysyła prośbę o przygotowanie skilla. |
+| **Schedule** | Wiadomość i harmonogram kolejnych uruchomień w tym wątku. Klient proponuje termin z ostatniego akapitu z rozpoznaną częstotliwością. Dla raportu za ostatnie siedem dni proponuje tydzień także po dołączeniu krótkich poprawek. |
+| **Create a bot** | [Stałe instrukcje bota](bots-wizard.md#bot-na-podstawie-polecenia-z-wątku). |
+| **Create automation** | Wstrzymany szkic przepływu dla bieżącego wątku. Wybierz wyzwalacz i sprawdź kroki przed zapisem. |
+
+## Kolejny krok po odpowiedzi
+
+W **Settings → Appearance** opcja **Tips and examples** steruje automatycznymi
+podpowiedziami na wszystkich urządzeniach połączonych z tym samym kontem.
+W nowych instalacjach jest domyślnie włączona. W istniejących pozostaje
+domyślnie wyłączona. Po jej wyłączeniu nadal działają **Copy answer**,
+**Use again**, **Review skill** i odpowiedzi zaproponowane przez agenta.
+Otwarte szkice pozostają dostępne.
+
+W bezczynnym wątku na połączonym workerze Canopy może zaproponować jedną
+czynność pod ostatnią ukończoną odpowiedzią. Klient rozpoznaje wybrane polskie
+i angielskie sformułowania w poleceniu właściciela. Nie wysyła rozmowy do
+dodatkowego modelu. Pierwszeństwo mają gotowe odpowiedzi zaproponowane
+przez agenta. Podpowiedź nie pojawia się też przy oczekującej decyzji,
+po zmianie polecenia w trakcie tury ani przy braku potrzebnej funkcji.
+
+| Polecenie lub wynik | Co otwiera podpowiedź |
+|---|---|
+| Niezmieniony przykład z fikcyjnymi danymi | Powrót do [wariantu z własnymi materiałami](onboarding.md#przejście-na-własne-dane). |
+| Pojedyncza faktura w załączniku | **Check unpaid invoices** otwiera przykład sprawdzania faktur w wybranym projekcie. |
+| Raport za ostatni tydzień | **Repeat weekly** otwiera harmonogram na 4 poniedziałki o 9:00. |
+| Podsumowanie wiadomości na Slacku z dostępem do Slack User w bieżącym projekcie lub **No project** | **Repeat daily** otwiera harmonogram na 5 dni o 9:00. |
+| Szablon, procedura lub e-mail po spotkaniu | **Reuse this format** otwiera [formularz skilla](ui-api.md#skill-z-wątku) z propozycją zakresu. Po ukryciu podpowiedzi można nadal wybrać **Use again → Save as skill**. |
+| Recenzja kodu | **Choose an advisor** otwiera wybór modelu [doradcy](#doradca-wątku). Z wybranym doradcą **Ask the advisor** przygotowuje prośbę o drugą opinię. |
+| Poprawka strony sprawdzonej w przeglądarce wątku | **Preview changes** otwiera [Preview](workspace.md#panel-filespreview) tej przeglądarki. |
+| Analiza nieudanych kontroli CI | **Investigate future failures** otwiera w Automations szablon **Investigate failed checks** do konfiguracji. |
+| Własna preferencja, np. „I prefer short replies.” | **Draft memory note** przygotowuje prośbę o zapisanie preferencji w [pamięci projektu](agent-memory.md#użycie-przez-agenta). Wymaga projektu i uprawnień do zapisu. |
+
+**Settings → Appearance → Navigation → Suggestions for repeated tasks** to
+osobne ustawienie urządzenia, domyślnie wyłączone. Wyłączenie **Tips and examples**
+wstrzymuje rozpoznawanie i zapis wzorców bez zmiany tego ustawienia.
+Gdy obie opcje są włączone, klient uwzględnia wybrane krótkie polecenia
+z ukończonych tur w otwieranych wątkach lokalnego projektu. Trzy różne wątki
+z podobnym poleceniem w trzy kolejne dni lub ten sam dzień tygodnia przez trzy
+tygodnie mogą wywołać propozycję harmonogramu. Klient sprawdza, czy w projekcie
+nie ma już podobnego zadania, także wstrzymanego. Jeśli nie uda się pobrać listy,
+pomija propozycję wynikającą z historii.
+
+Na urządzeniu pozostają dzień oraz skróty tematu i identyfikatora wątku zależne
+od projektu i gatewaya. Historia ma do 64 pozycji. Przy rozpoznawaniu wzorców
+klient usuwa wpisy sprzed 28 dni i starsze. Wyłączenie **Suggestions for repeated tasks**
+czyści całą historię wzorców na urządzeniu dla tego gatewaya. Funkcja
+nie pobiera archiwum i nie zapisuje treści poleceń w tej historii.
+
+W harmonogramie sprawdź wiadomość, godzinę, strefę czasową i liczbę uruchomień.
+Początkowo formularz zawiera wysłane polecenie i strefę urządzenia. Można
+zmienić również nazwę kanału w treści. Tylko wiadomości bez załączników,
+cytatów i wzmianek nadają się do takiego powtórzenia. Dopiero **Schedule**
+zapisuje zadanie. Domyślnie wyniki pojawiają się w tym samym wątku.
+W **Thread details → Scheduled tasks** można wstrzymać zadanie.
+
+Prośby o drugą opinię i zapis preferencji trafiają do pustego pola wiadomości.
+Właściciel może je zmienić przed wysłaniem.
+
+W menu **Tip options** wybierz **Hide this suggestion**, aby ukryć ten rodzaj
+podpowiedzi także w innych wątkach na tym urządzeniu dla bieżącego gatewaya.
+**Turn off all tips** po potwierdzeniu wyłącza **Tips and examples** na koncie.
+
 ## Doradca wątku
 
 **Advisor** określa model, do którego agent prowadzący wątek może skierować
@@ -355,7 +497,7 @@ do wspólnego `CreateThread`; zgody i lineage nadal egzekwuje gateway.
 
 ## Sugestia nowego wątku
 
-Status (2026-11-29). Web i desktop pokazują jedną sugestię z GitHuba lub Lineara nad pustym
+Status (2026-12-26, kod źródłowy). Web i desktop pokazują jedną sugestię z GitHuba lub Lineara nad pustym
 kompozytorem nowego wątku w lokalnym projekcie. Funkcja jest domyślnie wyłączona.
 Dostępność w kanałach opisuje [release.md](release.md).
 
@@ -370,7 +512,10 @@ Nagłówek pokazuje tytuł zgłoszenia i źródło. **Use suggestion**
 wstawia edytowalną wiadomość z referencją `#`. Dopiero wysłanie wiadomości tworzy wątek.
 Przy istniejącym szkicu i przy braku wyniku ekran pokazuje zwykły nagłówek. Tekst zmienia się
 z krótkim rozmyciem i zanikiem w obszarze o stałej wysokości. Przy ograniczonym ruchu
-zmiana następuje od razu.
+zmiana następuje od razu. Gdy projekt korzysta z sugestii, nagłówek zachowuje miejsce
+również podczas pobierania zgłoszenia i wpisywania tekstu. Bez sugestii w niskim,
+wąskim oknie zwykły nagłówek jest dostępny tylko dla czytników ekranu. Nad polem
+wiadomości nadal widać informację o prywatności przed pierwszym wysłaniem.
 [Zakres odczytu](connectors.md#źródła-sugestii-nowego-wątku).
 
 ## Nowy wątek z pull requestu
@@ -661,11 +806,11 @@ Zasady kolejności, dat i dziennego celu są wspólne dla wszystkich klientów.
 Telefon zapisuje identyfikatory i stan planu w prywatnym pliku dla danego
 parowania. Usunięcie parowania usuwa ten plik.
 
-Status (2026-12-13, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
+Status (2026-12-25, kod źródłowy). W webie i Desktopie sekcja **Today** nad listą
 wątków łączy osobiste priorytety ze wszystkich projektów. Filtry projektu i workera
 nie zawężają planu. Wpisanie frazy w wyszukiwarce wątków czasowo chowa sekcję.
 
-**Today** jest domyślnie wyłączone. Włącz je w **Settings → Threads → Thread list → Sidebar**,
+Przełącznik **Today priorities** jest domyślnie wyłączony. Włącz go w **Settings → Threads → Thread list → Sidebar**,
 aby zobaczyć sekcję i akcje w menu wątku. Po ponownym włączeniu widać
 zapisany plan na bieżący dzień i cel dzienny.
 

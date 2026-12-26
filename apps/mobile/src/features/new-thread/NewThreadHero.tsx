@@ -32,6 +32,8 @@ export function NewThreadHero({
 
   const fade = useAnimatedStyle(() => ({ opacity: 1 - writing.get() }));
 
+  if (!state.tipsEnabled) return null;
+
   return (
     <Animated.View
       pointerEvents={hidden ? "none" : "auto"}
@@ -88,7 +90,7 @@ function SummaryTag({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint="Opens agent options."
+      accessibilityHint="Opens advanced options."
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={{ top: 8, bottom: 8 }}

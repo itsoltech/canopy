@@ -15,7 +15,11 @@ export function SlackBotAuthorization({
   user: connectors.ConnectorAccount;
   onChanged: () => Promise<void>;
 }) {
-  const resource = useSettingsAction({ reload: onChanged, error: "" });
+  const resource = useSettingsAction(
+    { reload: onChanged, error: "" },
+    "Canopy couldn’t open Slack authorization. Check the Slack app settings and your browser, then try again.",
+  );
+
   const [binding] = useState(() => Crypto.randomUUID());
   const [waiting, setWaiting] = useState(false);
 

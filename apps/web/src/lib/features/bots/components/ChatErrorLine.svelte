@@ -2,6 +2,7 @@
   import type { ClassValue } from "svelte/elements";
   import { Provider, ProviderProfileKind } from "@canopy/contracts";
   import { botFailureNotice } from "@canopy/client-state/failure-presentation";
+  import { harnessName } from "@canopy/domain/harnesses";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import FailureNotice from "#lib/features/failures/FailureNotice.svelte";
   import { botList } from "../bot-list.svelte.ts";
@@ -51,8 +52,8 @@
     code={error.code}
     source={error.source}
     {proxy}
-    signInLabel="Sign in on that worker"
-    authHint={`Sign in to ${config ? Provider[config.provider] : "the provider"} on ${worker?.name ?? "the bot's worker"} using this instance's CLI home, then retry.`}
+    signInLabel="Open provider settings"
+    authHint={`Sign in to ${config ? harnessName(config.provider) : "the provider"} on ${worker?.name ? `“${worker.name}”` : "the bot’s worker"} before retrying.`}
     {providerHref}
     {retrying}
     onretry={notice.showActions && error.retryable ? onretry : undefined}

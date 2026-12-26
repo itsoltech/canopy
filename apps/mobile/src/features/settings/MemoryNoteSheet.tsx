@@ -12,6 +12,7 @@ import { confirmAction, type SettingsApi } from "./resource";
 import { MemoryNoteFields, mergeNoteDraft, noteChanged, type NoteDraft } from "./MemoryNoteFields";
 import { SettingsValue } from "./SettingsValue";
 import { MEMORY_HABITS, usesNote } from "./memory-habits";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 async function findSavedNote(api: SettingsApi, note: ui.MemoryNote, signal: AbortSignal) {
   let cursor = "";
@@ -131,6 +132,16 @@ export function MemoryNoteSheet(props: SheetProps) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ maxWidth: 600 }}
       >
+        {!gone && !conflict && !error && (
+          <DiscoveryHint
+            stage={3}
+            text={
+              editing
+                ? "Keep passwords and private keys out of memory. Review your edits before choosing Save changes."
+                : "Check the scope and contents. Choose Edit note if your preference has changed."
+            }
+          />
+        )}
         {(!editing || reviewed) && <NotePreview note={saved} latest={editing && reviewed} />}
         {editing && <MemoryNoteFields draft={draft} disabled={Boolean(busy)} onChange={setDraft} />}
         {gone ? (

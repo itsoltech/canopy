@@ -1,10 +1,12 @@
+import type { DraftPlacement } from "./DraftPlacement";
 import type { ReviewLinks } from "../trackers/review-links";
 import type { ui } from "@canopy/contracts";
-import { ComposerLocalStore, composerTargetKey } from "@canopy/domain/composer-drafts";
+import { ComposerLocalStore, composerTargetKey, newThreadDraftTarget } from "@canopy/domain/composer-drafts";
 import { Code, ConnectError, type Client } from "@connectrpc/connect";
 import { MobileRemoteDrafts } from "./remote";
 import { MobileComposerState } from "./store";
 
+const sharedDraftKey = composerTargetKey(newThreadDraftTarget);
 const WATCH_RETRY_INITIAL_MS = 2_000;
 const WATCH_RETRY_MAX_MS = 30_000;
 
@@ -73,6 +75,7 @@ export class MobileDrafts {
     }
   }
   async close() {
+    await this.placement.close();
     await this.reviewLinks.close();
     await this.local.dispose();
     this.#live.clear();
@@ -95,6 +98,7 @@ export class MobileDrafts {
     readonly deviceId: string,
     readonly deviceName: string,
     readonly reviewLinks: ReviewLinks,
+    readonly placement: DraftPlacement,
   ) {}
   flush() {
     return this.local.checkpoint();
@@ -106,8 +110,11 @@ export class MobileDrafts {
     if (!current) {
       if (this.#live.size >= 100) {
         const idle = [...this.#live].find(
-          ([, value]) =>
-            !value.pendingSend && !value.pendingCreate && !value.files.current.some((f) => !f.attachment && !f.error),
+          ([cachedKey, value]) =>
+            cachedKey !== sharedDraftKey &&
+            !value.pendingSend &&
+            !value.pendingCreate &&
+            !value.files.current.some((f) => !f.attachment && !f.error),
         );
 
         if (idle) this.#live.delete(idle[0]);
