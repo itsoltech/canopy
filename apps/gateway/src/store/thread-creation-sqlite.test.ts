@@ -65,8 +65,14 @@ test("project and workspace UUIDs round-trip canonically and preserve owner and 
       const input = "fBbC88d8-6EE4-4a46-8246-44763eaE026D";
       const canonical = input.toLowerCase();
       expect((yield* store.createProject(owner.toUpperCase(), "Mixed case", input)).id).toBe(canonical);
+      // SQLite can report either the owner/id index or the primary key for the same owner.
       const duplicate = yield* Effect.flip(store.createProject(owner, "Duplicate", canonical));
-      expect(duplicate).toHaveProperty("reason.cause.code", "SQLITE_CONSTRAINT_PRIMARYKEY");
+      expect(duplicate).toHaveProperty(
+        "reason.cause.message",
+        expect.stringMatching(/^UNIQUE constraint failed: (?:projects\.owner_user_id, )?projects\.id$/),
+      );
+      const crossOwner = yield* Effect.flip(store.createProject(other, "Other project", canonical));
+      expect(crossOwner).toHaveProperty("reason.cause.code", "SQLITE_CONSTRAINT_PRIMARYKEY");
       expect(yield* store.setProjectColor(owner.toUpperCase(), input, "#123")).toBe(canonical);
       expect(yield* store.setProjectImage(owner, input, "")).toBe(canonical);
       expect((yield* Effect.flip(store.setProjectColor(other, input, "#456"))).message).toContain("project not found");
