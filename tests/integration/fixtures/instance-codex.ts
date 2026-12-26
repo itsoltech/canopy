@@ -3,8 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { isAgentBusTool, type JsonObject } from "@canopy/domain";
-import { isMemoryTool } from "@canopy/domain/memory-tools";
+import type { JsonObject } from "@canopy/domain";
 import { recordInput, recordProbe, releaseProbe, type InputRecord } from "./instance-probe.ts";
 import { codexBotReply } from "./bot-reply.ts";
 import { botFailure, botTool, codexBotConfig } from "./bot-probe.ts";
@@ -61,8 +60,6 @@ const botServers = new Map<string, ReturnType<typeof codexBotConfig>>();
 const instructions = new Map<string, string>();
 const catalogs = new Map<string, string[]>();
 
-// The standalone fixture must not load the worker's native media dependencies.
-const mediaTools = new Set(["media_info", "listen_audio", "view_video"]);
 const workspaces = new Map<string, { cwd: string; server: typeof HttpMcp.Type | undefined }>();
 const interrupted = new Set<string>();
 const send = (message: JsonObject) => process.stdout.write(JSON.stringify(message) + "\n");
@@ -457,9 +454,9 @@ for await (const line of createInterface({ input: process.stdin })) {
 
     const names = catalogs.get(params.threadId) ?? [];
 
-    // The external connector is missing, but the platform's built-in tools still attach.
+    // Omit only the fake connector's tools so the platform catalog stays intact.
     const attached = attachFailed
-      ? names.filter((name) => isMemoryTool(name) || isAgentBusTool(name) || mediaTools.has(name))
+      ? names.filter((name) => !name.endsWith("__read_marker") && !name.endsWith("__write_marker"))
       : names;
 
     send({
