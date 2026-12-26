@@ -39,6 +39,7 @@
   const overview = useOverview();
   const settings = useSettings();
   const viewsId = $props.id();
+  const showLabelToggle = $derived(!drawer && devicePreferences.values.showNavigationLabelToggle === "on");
 
   const visibleViews = $derived(
     railViewIds.filter((id) => {
@@ -95,7 +96,7 @@
       labelled ? "px-(--rail-padding)" : "items-center",
     ]}
   >
-    {#if !drawer}
+    {#if showLabelToggle}
       <NavRailItem
         icon={labelled ? "chevron-left" : "chevron-right"}
         title={labelled ? "Hide labels" : "Show labels"}
@@ -111,7 +112,7 @@
       aria-label="Views"
       class={[
         "flex shrink-0 flex-col gap-(--rail-gap) pb-(--rail-padding)",
-        !drawer && "pt-(--rail-padding) pointer-coarse:pt-3",
+        showLabelToggle && "pt-(--rail-padding) pointer-coarse:pt-3",
         !labelled && "items-center pointer-coarse:gap-3",
       ]}
     >

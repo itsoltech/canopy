@@ -92,6 +92,12 @@
       { value: "labels", label: "Icons and names" },
     ]}
   />
+  <DeviceChoiceRow
+    preference="showNavigationLabelToggle"
+    title="Label toggle"
+    description="Show a button above the views to turn labels on or off."
+    {options}
+  />
   {#each optionalRailViews as { view, preference } (view.id)}
     <DeviceChoiceRow {preference} title={view.label} {options} />
   {/each}
