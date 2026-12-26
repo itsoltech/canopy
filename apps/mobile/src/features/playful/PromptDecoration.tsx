@@ -1,12 +1,14 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PixelRatio, StyleSheet, Text, View } from "react-native";
 import { useIsFocused } from "expo-router";
-import { idleDelay, promptEffect, type PromptEffect, type ThreadQuote } from "@canopy/client-state/playful";
+import { idleDelay, shortcutEffects, type PromptEffect, type ThreadQuote } from "@canopy/client-state/playful";
 import { useReducedMotion } from "../../ui/motion";
 import { font, styles, useColors } from "../../ui/theme";
 import type { MessageDraft } from "../composer/useMessageDraft";
+import type { MessageValue } from "../composer/message-value";
 import { startsWithShellCommand } from "../threads/sandbox";
 import { useBriefLine, usePlayful, useThreadAside } from "./mode";
+import { usePromptHints } from "./usePromptHints";
 import { PlayfulQuote } from "./PlayfulQuote";
 import { PromptBurst } from "./PromptBurst";
 
@@ -19,7 +21,14 @@ export function newPrompt({ persistent, value, files }: MessageDraft, error: str
   return "new";
 }
 
-export function usePromptDecoration(prompt: PlayfulPrompt | undefined, text: string, compact = false) {
+export function usePromptDecoration(
+  prompt: PlayfulPrompt | undefined,
+  value: MessageValue,
+  compact: boolean | undefined,
+  offset: number,
+  onSelect?: (selection: { start: number; end: number }) => void,
+) {
+  const { text } = value;
   const mode = usePlayful();
   const reduced = useReducedMotion();
   const visible = useIsFocused();
@@ -28,7 +37,9 @@ export function usePromptDecoration(prompt: PlayfulPrompt | undefined, text: str
   const active = mode.enabled && visible && prompt;
   const thread = active && active !== "new" ? active : undefined;
   const shell = active && startsWithShellCommand(text);
-  const animate = active && !compact && !shell && !reduced;
+  const highlight = active && !compact && !shell;
+  const hints = usePromptHints(highlight ? value : undefined, { offset, onSelect });
+  const animate = highlight && !reduced;
   const notice = useThreadAside(!shell ? thread?.threadId : undefined);
   const idleSince = thread?.idleSince;
   // Keep the standard, shorter placeholder when the system's large text wouldn't fit.
@@ -43,15 +54,27 @@ export function usePromptDecoration(prompt: PlayfulPrompt | undefined, text: str
 
   if (!animate && effect) setEffect(undefined);
 
+  // Wait for the edited ranges, so even a typing burst respects code, quoted text and mention boundaries.
+  const edit = useRef<{ text: string; caret: number }>(undefined);
+  useEffect(() => {
+    const pending = edit.current;
+    edit.current = undefined;
+
+    if (!pending || pending.text !== text || !animate || effect) return;
+    const shortcut = hints.shortcuts.find(({ end }) => end === pending.caret);
+
+    if (!shortcut) return;
+    const kind = shortcutEffects[shortcut.kind];
+
+    if (mode.effect(kind, reduced)) setEffect(kind);
+  }, [text, animate, effect, hints.shortcuts, mode, reduced]);
+
   return {
     // Called only for a native edit, never for draft hydration, a rewind or a change of selection.
     typed(next: string, caret: number) {
-      if (!animate || effect) return;
-      const kind = promptEffect(next.slice(Math.max(0, caret - 48), caret), next.slice(caret, caret + 2));
-
-      if (kind && mode.effect(kind, reduced)) setEffect(kind);
+      if (animate && !effect) edit.current = { text: next, caret };
     },
-    glow: Boolean(animate),
+    hints,
     example: example ? line : undefined,
     notice: idle && line ? { kind: "idle" as const, text: line } : notice,
     decoration: !compact && (effect || notice) && (

@@ -1,8 +1,9 @@
 # API dla UI i architektura frontendu
 
 Status (2026-12-26, kod źródłowy). Web, Desktop i aplikacja mobilna domyślnie
-włączają [Playful mode](#playful-mode). Tryb podświetla wybrane frazy w szkicu
-i pokazuje krótkie cytaty przy wybranych działaniach.
+włączają [Playful mode](#playful-mode). Pięć skrótów z kompozytora dodaje do
+wiadomości dla agenta wskazówki o delegowaniu, analizie lub weryfikacji pracy.
+Najechanie na frazę lub dotknięcie jej pokazuje treść wskazówki przed wysłaniem.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Web i Desktop udostępniają [Explore Canopy](onboarding.md) z wyszukiwaniem po polsku i angielsku, przewodnikami i [ustawieniem wskazówek](onboarding.md#wskazówki-i-przykłady),
@@ -5684,22 +5685,63 @@ Wyszukiwarka i Restore device defaults dzielą jeden pasek.
 ## Playful mode
 
 **Settings → Appearance → Interface → Playful mode** jest domyślnie włączony.
-Wyłączenie jednym kliknięciem lub dotknięciem ukrywa cytaty, poświatę i animacje
-na tym urządzeniu. **Reset appearance** przywraca włączony tryb.
-Treść szkicu, polecenia, uprawnienia i wybór modelu pozostają bez zmian.
+Wyłączenie jednym kliknięciem lub dotknięciem wyłącza wskazówki dla agenta,
+cytaty, poświatę i animacje na tym urządzeniu. **Reset appearance** przywraca
+włączony tryb.
 
-- Pierwsze trzy rozpoznane frazy w zwykłym tekście szkicu mają stałą kolorową
-  poświatę. Zmiana frazy usuwa podświetlenie.
+### Wskazówki dla agenta
+
+Kompozytor wysyła oryginalną treść oraz stan przełącznika z chwili wysyłki.
+Gateway rozpoznaje pięć poleceń w tekście użytkownika. Przy przekazaniu
+wiadomości do workera dodaje jeden akapit z prefiksem `[canopy]`.
+
+| Fraza | Wskazówka |
+| --- | --- |
+| `orchestrate` | Kieruj pracą. Rozdziel jasno określone zadania między dostępnych subagentów, nadzoruj postęp i zależności, usuwaj przeszkody, oceń wyniki, połącz je i sprawdź całość. |
+| `ultrathink` | Przed decyzją sprawdź założenia, ograniczenia i zależności. Porównaj możliwe rozwiązania i ich koszty, poszukaj kontrprzykładów i przyczyn niepowodzenia. |
+| `swarm it` | Podziel niezależne części zadania między subagentów lub workerów i wykonaj je równolegle, jeśli ma to sens. |
+| `zerg it` | Rozpocznij równolegle każdą niezależną część tak szybko, jak to możliwe. Użyj maksymalnej sensownej liczby subagentów lub workerów w granicach zasobów i uprawnień. Zachowaj kolejność zależnych kroków. |
+| `megacook` | Przeanalizuj zadanie dogłębnie, sprawdź przypadki brzegowe i wynik, dopracuj szczegóły bez skrótów. |
+
+Wielkość liter i liczba spacji między słowami nie mają znaczenia. Gateway
+pomija kod Markdown, cytaty, wzmianki, rozpoznane linie logów, proste przypisania
+i bezpośrednie zaprzeczenia, np. `do not orchestrate`. Skróty działają razem.
+Powtórzenie frazy lub użycie kilku wariantów `ultrathink` nie powiela wskazówki.
+`zerg it` zastępuje `swarm it`. Obie frazy pokazują wtedy wskazówkę dla `zerg it`.
+Losowanie, przerwy i ograniczenie ruchu nie wpływają na wskazówki.
+
+Kompozytor i gateway korzystają z tych samych reguł i tekstów w
+`@canopy/domain/playful-prompts`. Przed wysłaniem można najechać na podkreśloną
+frazę, dotknąć jej lub w Web i Desktop ustawić w niej kursor strzałkami.
+**Agent instruction** pokazuje dokładną angielską wskazówkę dla tej frazy.
+Nagłówek powtarza wybrany skrót i ikonę z jego animacji. Ramka i nazwa mają
+kolory frazy, a tekst instrukcji zachowuje kolor tekstu w bieżącym motywie.
+Podgląd znika przy pisaniu. Dopisek z prefiksem nie pojawia się w kompozytorze
+ani w wiadomości użytkownika.
+
+Zasada obejmuje pierwszą wiadomość nowego lub bocznego wątku, kolejne wiadomości,
+zmianę dostawcy, kolejkę i dopisanie do trwającej tury. Ponowienie używa
+zapisanej decyzji. Zapis edycji w kolejce ustala wskazówki od nowa na podstawie
+poprawionego tekstu i ustawienia na urządzeniu, z którego pochodzi edycja.
+Przy wyłączonym trybie gateway przekazuje tekst bez dopisku. Szkic, bąbelek
+i treść do skopiowania pozostają bez zmian w obu trybach. Wskazówki nie zmieniają
+modelu, uprawnień ani limitów i same nie uruchamiają subagentów.
+
+### Efekty i cytaty
+
+- Podświetlenie obejmuje pierwsze trzy trafienia oraz pierwsze wystąpienie
+  każdego pozostałego skrótu. Zmiana frazy usuwa podświetlenie.
   Web i Desktop używają CSS Custom Highlight API bez modyfikowania tekstu
   edytora. W przeglądarkach bez tego API tekst zachowuje zwykły kolor.
-- `swarm it` wywołuje rój kursorów, `megacook` płomienie, a `zerg it` bieg
+- `swarm it` i `orchestrate` wywołują rój kursorów, `megacook` płomienie, a `zerg it` bieg
   pikselowych stworków. Przy `ultrathink`, `ultra think`, `ultra-think`, `think hard`,
   `think harder`, `think even harder`, `think really hard`, `think very hard`
   i `think deeply` fala kropek zapala żarówkę. Efekt nie zmienia ustawień modelu.
 - Animacja trwa około sekundy. Pomiędzy animacjami muszą minąć 3 sekundy,
   a dla tego samego efektu 2 minuty. Wszystkie warianty z żarówką dzielą
   jedną przerwę. Poświata pozostaje także w czasie przerwy.
-  Ograniczenie ruchu w systemie lub w Canopy wyłącza animacje i poświatę.
+  Ograniczenie ruchu w systemie lub w Canopy wyłącza animacje i poświatę,
+  zachowując statyczne podkreślenie i podgląd.
 - Przy pustym polu może zmienić się podpowiedź. Po 30 minutach bezczynności
   **Back to work** ustawia fokus w polu. Podczas pracy po 45 sekundach może
   zmienić się ogólny podpis **Thinking…**. Konkretne działania agenta zachowują

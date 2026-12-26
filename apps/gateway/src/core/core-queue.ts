@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { placedAttachmentIds, relocateMentions, relocateQuotes } from "@canopy/domain";
 import { coreCheckQuoteSources } from "./quotes.ts";
 import { checkedQuotes } from "../store/quotes.ts";
+import { withPlayfulHint } from "../store/playful-prompt.ts";
 import {
   QueueConflict,
   QueueStore,
@@ -215,7 +216,7 @@ export const coreQueueMethods: CoreQueueMethods = {
       q.edit({
         turnId: request.turnId,
         ownerUserId,
-        input,
+        input: withPlayfulHint(input, text, request.playfulMode),
         expectedRevision: request.expectedRevision,
         ...(choices && { choices }),
       }),

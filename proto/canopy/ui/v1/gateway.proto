@@ -1718,6 +1718,8 @@ message CreateThreadRequest {
   bool fork = 11;
   // Pierwsza wiadomość (opcjonalnie).
   string initial_message = 12;
+  // Playful mode on the composing device, for this message only.
+  bool playful_mode = 931;
   // Idempotencja ponowień z UI.
   string client_request_id = 13;
   // Domyślny wysiłek rozumowania wątku (pusty = domyślny modelu).
@@ -1776,6 +1778,8 @@ message SendMessageRequest {
   uint64 draft_revision = 921;
   string thread_id = 1;
   string text = 2;
+  // Playful mode on the composing device, for this message only.
+  bool playful_mode = 931;
   string client_request_id = 3;
   // Nadpisanie modelu i wysiłku tylko dla tej tury (puste = domyślne wątku). Steer ich nie używa
   // (tura już trwa); obowiązują, gdy wiadomość trafi do kolejki.
@@ -3484,6 +3488,8 @@ message ReorderQueuedTurnsResponse {
 message EditQueuedTurnRequest {
   string turn_id = 1;
   string text = 2;
+  // Re-evaluate the edited message with the editing device's setting.
+  bool playful_mode = 931;
   // Turn.revision, od której klient zaczął (inna = FailedPrecondition: ktoś zmienił ją wcześniej).
   uint32 expected_revision = 3;
   // Wzmianki w nowym tekście (jak SendMessage.mentions); puste = bez wzmianek.

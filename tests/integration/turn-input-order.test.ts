@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, NoticeLevel, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
+import { PlayfulMode, playfulPreference } from "@canopy/client-state/playful";
 import sharp from "sharp";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
 import { turnBody } from "../../apps/mobile/src/features/timeline/turn-plan.ts";
 import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, watchUntil } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { followThread } from "./support/thread-watch.ts";
 
 function feed(builder: FeedBuilder, snapshot: ui.ThreadSnapshot, open: boolean) {
@@ -190,3 +192,112 @@ test.skipIf(!dockerAvailable).each([false, true])(
   },
   60000,
 );
+
+const orchestrate =
+  "Lead the work. Delegate clearly scoped tasks to available subagents. Track progress and dependencies, resolve blockers, review each result, and integrate and verify the final work yourself.";
+
+const ultrathink =
+  "Before choosing a solution, examine assumptions, constraints, and dependencies. Compare viable approaches and their trade-offs. Look for counterexamples and failure modes that could change your decision.";
+
+const swarm =
+  "When it makes sense, split independent parts of this task among subagents or workers and run them in parallel.";
+
+const zerg =
+  "Start every independent subtask in parallel as soon as possible. Use as many subagents or workers as make sense within available resources and permissions. Keep dependent steps in order.";
+
+const megacook =
+  "Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.";
+
+test("Playful mode changes only worker input, including a steer and a provider echo without a client ID", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  const { api, worker, workerId } = gateway;
+  const abort = new AbortController();
+  let preference: string = playfulPreference.defaultValue;
+  const mode = new PlayfulMode(() => preference);
+
+  try {
+    worker.holdTurns = true;
+    const projectId = (await api.createProject({ name: "Prompt delivery" })).project!.id;
+    const workspaceId = (await api.createWorkspace({ projectId, workerId, rootPath: "/repo/test" })).workspace!.id;
+    const initialMessage = "Debug this race 🍃 SwArM\t it. Swarm it!";
+
+    const threadId = (
+      await api.createThread({
+        projectId,
+        workspaceId,
+        provider: Provider.CODEX,
+        initialMessage,
+        playfulMode: mode.enabled,
+        clientRequestId: crypto.randomUUID(),
+      })
+    ).thread!.id;
+
+    const live = await followThread(api.watchThread({ threadId }, { signal: abort.signal }), abort);
+    await live.until((view) => view.turns[0]?.status === "running");
+    const turnId = live.state.turns[0]!.id;
+    const first = worker.started.get(turnId)!.text;
+    expect(first).toBe(initialMessage + "\n\n[canopy] " + swarm);
+    worker.emit(threadId, turnId, {
+      case: "itemCompleted",
+      value: {
+        item: {
+          itemId: "owner-input",
+          status: ItemStatus.COMPLETED,
+          content: { case: "userMessage", value: { text: first } },
+        },
+      },
+    });
+
+    const text = "Megacook, swarm it, ZERG IT! zerg it, megacook. Orchestrate, ORCHESTRATE. Think harder. Ultra-think!";
+
+    const request = {
+      threadId,
+      text,
+      delivery: ui.MessageDelivery.STEER,
+      clientRequestId: crypto.randomUUID(),
+      playfulMode: mode.enabled,
+    };
+
+    const { steer } = await api.sendMessage(request);
+    expect(steer).toMatchObject({ text, inputText: text });
+    const steered = await eventually(async () => worker.steered.get(steer!.id), Boolean);
+    expect(steered).toBe(text + "\n\n[canopy] " + [orchestrate, ultrathink, zerg, megacook].join(" "));
+    preference = "off";
+    expect((await api.sendMessage(request)).steer?.id).toBe(steer!.id);
+
+    const messages = (view: ui.ThreadSnapshot) =>
+      view.items.flatMap(({ item }) => (item?.content.case === "userMessage" ? [item.content.value.text] : []));
+
+    await live.until((view) => messages(view).length === 2);
+    expect(messages(live.state)).toEqual([initialMessage, text]);
+    expect(live.state.turns[0]).toMatchObject({
+      messageText: initialMessage,
+      inputText: initialMessage,
+      platformNote: "",
+    });
+    await live.close();
+
+    const off = "  swarm it\r\nzerg it, megacook. Orchestrate. ultrathink  ";
+
+    const queued = await api.sendMessage({
+      threadId,
+      text: off,
+      playfulMode: mode.enabled,
+      clientRequestId: crypto.randomUUID(),
+    });
+
+    expect(queued.turn).toMatchObject({ messageText: off, inputText: off });
+    worker.finish(threadId, turnId);
+    const received = await eventually(async () => worker.started.get(queued.turn!.id), Boolean);
+    expect(received?.text).toBe(off);
+
+    const [update] = await watchUntil(api, threadId, (updates) => updates.length > 0);
+
+    if (update?.change.case !== "snapshot") throw new Error("Missing thread snapshot");
+    expect(messages(update.change.value)).toEqual([initialMessage, text]);
+    worker.finish(threadId, queued.turn!.id);
+  } finally {
+    abort.abort();
+    await gateway.close();
+  }
+}, 30_000);

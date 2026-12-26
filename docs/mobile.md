@@ -7,7 +7,9 @@ wątku skróty podczas pisania korzystają z miejsca nazwy komputera i gałęzi.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie domyślnie włączony
-[Playful mode](#playful-mode) podświetla wybrane frazy w szkicu i pokazuje cytaty przy wybranych działaniach.
+[Playful mode](#playful-mode) pozwala poprosić agenta o delegowanie zadań,
+pracę równoległą lub dokładniejszą analizę. Dotknięcie frazy w kompozytorze
+pokazuje wskazówkę przed wysłaniem.
 Zmiana wymaga nowej kompilacji aplikacji.
 Dostępność zależy od [wydania](release.md).
 
@@ -1461,6 +1463,17 @@ więc po wyłączeniu trybu nie pojawiają się one przy następnym starcie.
 [wspólne reguły losowania i przerw](ui-api.md#playful-mode). Czasy przerw
 pozostają w pamięci bieżącej sesji, bez zapisu na dysk przy pisaniu.
 
+Przy wysyłce kompozytor przekazuje stan przełącznika razem z tekstem.
+Do czasu odczytu ustawień pomija wskazówki. `swarm it` i `zerg it` proszą
+o pracę równoległą, `orchestrate` o delegowanie i nadzór, `ultrathink` o ocenę
+założeń i alternatyw, a `megacook` o dokładną analizę i weryfikację.
+Dotknięcie podkreślonej frazy otwiera **Agent instruction**. Nagłówek zawiera
+nazwę skrótu i jego ikonę. Przy dużym tekście można przewijać samą instrukcję
+bez przesuwania nagłówka i przycisku zamykania. Podgląd korzysta
+z [tych samych reguł i tekstów co gateway](ui-api.md#wskazówki-dla-agenta).
+Nie zmienia treści pola ani bąbelka. Ponowienie wysyła zapisane żądanie z tym
+samym ustawieniem. Ograniczenie ruchu zachowuje podkreślenie i podgląd.
+
 Po zmianie modelu, rozwidleniu wątku, cofnięciu zmian lub wysłaniu polecenia
 `!git commit` kompozytor może pokazać krótki cytat z ikoną czynności.
 Przy wzroście liczby pracujących subagentów cytat towarzyszy licznikowi
@@ -1468,8 +1481,8 @@ w nagłówku panelu. Dotknięcie **Tokens** w widoku kosztów może wywołać
 cytat obok sumy tokenów. **Back to work** rozwija puste pole i ustawia
 w nim fokus. Przy skali tekstu powyżej 125% pole zachowuje zwykłą podpowiedź.
 
-W rozwiniętym polu aplikacja koloruje pierwsze trzy rozpoznane frazy w tekście
-szkicu. Przy `ultrathink`, `think harder` i ich [wariantach](ui-api.md#playful-mode)
+W rozwiniętym polu aplikacja wyróżnia pierwsze trzy trafienia i pierwsze
+wystąpienie każdego pozostałego skrótu. Przy `ultrathink`, `think harder` i ich [wariantach](ui-api.md#playful-mode)
 fala kropek zapala żarówkę. Wszystkie elementy animacji poruszają się przez
 około sekundę na jednym zegarze wątku interfejsu.
 Potem pozostaje tylko nieruchoma poświata. Systemowe ograniczenie ruchu

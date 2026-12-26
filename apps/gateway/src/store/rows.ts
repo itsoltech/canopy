@@ -210,13 +210,15 @@ export interface TurnRow extends SenderColumns {
   /** Derived from the worker outbox, including the gap before turn_started. */
   dispatched?: boolean;
   /**
-   * text = what the model got; note + message = the same split for the UI (platform-queued turns, a message with
+   * text = composed input before dispatch; note + message = the same split for the UI (platform-queued turns, a message with
    * attachments or quotes: the note lists them); attachments = the files of the message, with their paths on the
    * worker; quotes = the passages of the thread it quotes (shown to the model in the note).
    */
   input: {
     /** Direct owner text admitted by the UI API. Automation can also create turns with trigger='user'. */
     humanAuthored?: boolean;
+    /** Fixed per-message guidance appended only to the worker command. */
+    playfulHint?: string;
     /** Direct UI submission without owner-authored prose, e.g. a suggested reply or a file. */
     ownerSubmitted?: boolean;
     /** Owner message admitted after this specific policy rejection. */

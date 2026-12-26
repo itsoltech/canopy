@@ -196,7 +196,7 @@ function applyBranchNote(threadId: string, turn: TurnRow, command: Command, note
   }
 
   return takeBranchNote(threadId, turn.id, {
-    text: input.text,
+    text: turn.input.playfulHint ? prefix + (turn.input.text ?? "") : input.text,
     note: joinNotes(note, turn.input.note ?? ""),
     branchNote: note,
     message: turn.input.message ?? turn.input.text ?? "",

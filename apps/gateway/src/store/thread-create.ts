@@ -24,6 +24,7 @@ import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
 import { recordCreatedThread } from "./owner-activity.ts";
+import { withPlayfulHint } from "./playful-prompt.ts";
 
 const creationAccess = (
   sql: SqlClient.SqlClient,
@@ -465,8 +466,8 @@ function createInitialTurn(
   request: ui.CreateThreadRequest,
   humanAuthored?: boolean,
 ) {
-  const { initialMessage: text, clientRequestId } = request;
-  const input = humanAuthored ? { text, message: text, humanAuthored } : { text };
+  const { initialMessage: text, clientRequestId, playfulMode } = request;
+  const input = humanAuthored ? withPlayfulHint({ text, message: text, humanAuthored }, text, playfulMode) : { text };
 
   return sql`INSERT INTO turns (id, thread_id, ordinal, trigger, author_user_id, client_request_id, input)
     VALUES (${Bun.randomUUIDv7()}, ${id}, 1, 'user', ${ownerUserId},

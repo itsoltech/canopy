@@ -2,6 +2,7 @@ import type { Mention, PermissionMode, ui } from "@canopy/contracts";
 
 export interface QueuedComposerEdit {
   text: string;
+  playfulMode: boolean;
   mentions: Mention[];
   quotes: ui.Quote[];
   attachmentIds: string[];

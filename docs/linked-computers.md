@@ -1,5 +1,10 @@
 # Połączone komputery
 
+Status (2026-12-26, kod źródłowy). Przy wysyłaniu wiadomości do wątku na
+połączonym komputerze obowiązuje [Playful mode](ui-api.md#wskazówki-dla-agenta)
+urządzenia z kompozytorem. Domowy gateway wątku dodaje wskazówkę przy wysyłce
+do workera. Starszy gateway pomija nieznane pole. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Decyzja o [operacji SSH](execution.md#stała-sesja-ssh)
 wymaga uwierzytelnienia właściciela na domowym gatewayu wątku.
 Dostępność w kanałach zależy od [wydania](release.md).

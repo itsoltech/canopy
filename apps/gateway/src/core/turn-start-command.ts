@@ -7,13 +7,14 @@ import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import { storedShellResult } from "../store/shell-input.ts";
 import { permissionModeOf, type TurnRow } from "../store/index.ts";
 import { mentionsFromJson } from "../store/mentions.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import type { queuedTurnSettings } from "./turn-start-settings.ts";
 
 function queuedTurnInput(turn: TurnRow, userId: string) {
   if (turn.trigger === "advisor_review") return { text: advisorFollowupPrompt(turn.input.advisorReportOnly) };
 
   return {
-    text: turn.input.text ?? "",
+    text: workerPrompt(turn.input),
     shellCommand: turn.input.shellCommand,
     shellInputId: turn.input.shellInputId ?? "",
     shellResult: storedShellResult(turn.input.shellResult),

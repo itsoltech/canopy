@@ -11,6 +11,7 @@
   import ModelControls from "#lib/features/models/ModelControls.svelte";
   import { useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import WorkerHoverCard from "#lib/features/overview/WorkerHoverCard.svelte";
+  import { playful } from "#lib/features/playful/mode.ts";
   import { toWire, useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { registerUnsentWork } from "#lib/features/workers/unsent-work.ts";
@@ -154,6 +155,7 @@
     try {
       error = await onsave(original, {
         text: outgoing.text,
+        playfulMode: playful.enabled,
         mentions: files.wire(outgoing.mentions),
         quotes: (outgoing.quotes ?? []).map((q) => create(ui.QuoteSchema, toWire(q))),
         attachmentIds: files.ids,

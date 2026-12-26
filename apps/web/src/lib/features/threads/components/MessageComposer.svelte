@@ -370,7 +370,7 @@
       return;
     }
 
-    const sentOverride = { ...override };
+    const sentOverride = { ...override, playfulMode: !continuation && playful.enabled };
     const sentTarget = target;
     const session = voice.session?.state === "idle" ? undefined : voice.session;
     const threadId = thread.id;

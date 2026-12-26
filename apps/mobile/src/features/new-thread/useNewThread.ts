@@ -18,6 +18,7 @@ import { modelSections, useModelCatalog } from "../models/catalog";
 import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import { newThreadDraftTarget } from "@canopy/domain/composer-drafts";
 import { usePersistentMessage } from "../drafts/usePersistentMessage";
+import { usePlayful } from "../playful/mode";
 import { useWorkerPresence } from "../computers/presence";
 import { useWorkspaceDraft } from "./useWorkspaceDraft";
 import { useThreadPlacement } from "./useThreadPlacement";
@@ -300,6 +301,7 @@ function useNewThreadSubmit(
   discovery: string | undefined,
 ) {
   const { threadCreations, rememberThreadProject } = useSession();
+  const mode = usePlayful();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const leaving = useRef(false);
@@ -341,6 +343,7 @@ function useNewThreadSubmit(
       createMessage(ui.CreateThreadRequestSchema, {
         ...request,
         initialMessage: outgoing.text,
+        playfulMode: !voice && mode.enabled,
         initialAttachmentIds: outgoing.attachmentIds,
         initialMentions: outgoing.mentions,
         initialQuotes: outgoing.quotes,

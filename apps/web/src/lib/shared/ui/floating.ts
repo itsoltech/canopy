@@ -114,7 +114,11 @@ function aligned(align: Align, start: number, end: number, center: number): numb
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, Math.max(min, max)));
 
 /** Position `floating` once (it must be rendered, e.g. an open popover). */
-export function positionNow(anchor: Element, floating: HTMLElement, options?: PositionOptions): Position {
+export function positionNow(
+  anchor: Pick<Element, "getBoundingClientRect">,
+  floating: HTMLElement,
+  options?: PositionOptions,
+): Position {
   if (options?.measureNaturalHeight) floating.style.removeProperty("--float-available-height");
 
   const box = anchor.getBoundingClientRect();

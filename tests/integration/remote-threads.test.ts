@@ -192,13 +192,18 @@ describe.skipIf(!dockerAvailable)("remote threads across two linked gateways", (
 
       const steer = await a.api.sendMessage({
         threadId: thread,
-        text: "also this",
+        text: "also this, swarm it",
+        playfulMode: true,
         clientRequestId: id(),
         delivery: ui.MessageDelivery.STEER,
       });
 
-      expect(steer.steer).toBeDefined();
-      await eventually(async () => [...b.worker.steered.values()].includes("also this"));
+      expect(steer.steer?.text).toBe("also this, swarm it");
+      await eventually(async () =>
+        [...b.worker.steered.values()].includes(
+          "also this, swarm it\n\n[canopy] When it makes sense, split independent parts of this task among subagents or workers and run them in parallel.",
+        ),
+      );
       const queued = (await a.api.sendMessage({ threadId: thread, text: "later", clientRequestId: id() })).turn!;
       expect(queued.status).toBe("queued");
 

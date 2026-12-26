@@ -1,3 +1,4 @@
+import { playful } from "#lib/features/playful/mode.ts";
 import type { WebComposerDraft } from "./state.svelte.ts";
 
 /** A hung form fetch must eventually expose the pending draft's recovery actions. */
@@ -34,6 +35,7 @@ export async function prepareDraftForm(draft: WebComposerDraft, form: FormData) 
     return;
   }
 
+  if (form.get("startMode") !== "voice") form.set("playfulMode", String(playful.enabled));
   const published = await draft.publishForSend();
 
   if (published) {

@@ -1,13 +1,14 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 
+import { promptShortcuts, type PromptShortcut } from "@canopy/domain/playful-prompts";
+
 const minute = 60_000;
-const playfulDescription = "Show occasional jokes and short typing effects";
 
 export const playfulPreference = {
   title: "Playful mode",
-  description: `${playfulDescription} on this device.`,
-  shortDescription: `${playfulDescription}.`,
+  description:
+    "Enable jokes and typing effects. Highlighted phrases like “swarm it” and “ultrathink” add instructions for the agent.",
   choices: ["on", "off"],
   defaultValue: "on",
 } as const;
@@ -80,73 +81,58 @@ export function lineOnChange(previous: LineContext, next: LineContext): Line | u
 
 export type PromptEffect = "swarm" | "heat" | "zerg" | "idea";
 
-const phrases =
-  /(?:^|[^\p{L}\p{M}\p{N}_])(swarm[ \t]+it|megacook|zerg[ \t]+it|ultra(?:[ \t]+|-)?think|think[ \t]+(?:hard(?:er)?|even[ \t]+harder|(?:really|very)[ \t]+hard|deeply))(?![\p{L}\p{M}\p{N}_])/giu;
-
-function effectOf(phrase: string): PromptEffect {
-  switch (phrase[0]?.toLowerCase()) {
-    case "s":
-      return "swarm";
-    case "z":
-      return "zerg";
-    case "t":
-    case "u":
-      return "idea";
-    default:
-      return "heat";
-  }
-}
+export const shortcutEffects = {
+  orchestrate: "swarm",
+  swarm: "swarm",
+  zerg: "zerg",
+  megacook: "heat",
+  ultrathink: "idea",
+} as const;
 
 /** Only an insertion completing a whole phrase at the caret can start a burst. */
 export function promptEffect(before: string, after: string): PromptEffect | undefined {
-  if (/^[\p{L}\p{M}\p{N}_]/u.test(after)) return;
+  const match = promptShortcuts(before + after).find(({ end }) => end === before.length);
 
-  for (const match of before.matchAll(phrases)) {
-    if (match.index + match[0].length === before.length && match[1]) return effectOf(match[1]);
-  }
-
-  return undefined;
+  return match && shortcutEffects[match.kind];
 }
 
-const gradients = {
+export const promptGradients = {
   swarm: ["cyan", "sky", "blue", "violet"],
   heat: ["amber", "orange", "rose"],
   zerg: ["violet", "fuchsia", "pink"],
   idea: ["cyan", "teal", "emerald", "lime"],
 } as const;
 
-/** Per draft, across all plain-text segments. Keep the work bounded even for a pasted transcript. */
-export function promptHighlights() {
-  let remaining = 3;
+/** Bound repeated matches in a large paste, but keep every distinct instruction discoverable. */
+export function previewShortcuts(shortcuts: readonly PromptShortcut[]) {
+  const seen = new Set<PromptShortcut["kind"]>();
 
-  return function* highlights(text: string) {
-    if (!remaining || text.length < 7) return;
+  return shortcuts.filter(({ kind }, index) => {
+    if (index >= 3 && seen.has(kind)) return false;
+    seen.add(kind);
 
-    for (const match of text.matchAll(phrases)) {
-      const phrase = match[1];
+    return true;
+  });
+}
 
-      if (!phrase) continue;
-      const tones = gradients[effectOf(phrase)];
-      const start = match.index + match[0].length - phrase.length;
-      const letters = phrase.replace(/[ \t]+/g, "").length;
-      let at = start;
-      let letter = 0;
+/** Ranges in the original draft, including the spaces between words. */
+export function* promptTints({ start, end, kind }: PromptShortcut, text: string) {
+  const tones = promptGradients[shortcutEffects[kind]];
+  const letters = text.slice(start, end).replace(/[ \t]+/g, "").length;
+  let at = start;
+  let letter = 0;
 
-      for (const [i, tint] of tones.entries()) {
-        const from = at;
-        const end = Math.round(((i + 1) * letters) / tones.length);
+  for (const [i, tint] of tones.entries()) {
+    const from = at;
+    const target = Math.round(((i + 1) * letters) / tones.length);
 
-        while (letter < end) {
-          if (text[at] !== " " && text[at] !== "\t") letter++;
-          at++;
-        }
-
-        yield { from, to: at, tint };
-      }
-
-      if (--remaining === 0) return;
+    while (at < end && letter < target) {
+      if (text[at] !== " " && text[at] !== "\t") letter++;
+      at++;
     }
-  };
+
+    yield { from, to: at, tint };
+  }
 }
 
 type StorageAccess = () => {

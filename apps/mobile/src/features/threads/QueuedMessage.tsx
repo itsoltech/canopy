@@ -10,6 +10,8 @@ import { SheetDragArea } from "../../ui/SheetDragArea";
 import { styles, useColors } from "../../ui/theme";
 import { MessageSpans } from "../composer/MessageText";
 import { editText, isAttachment, trimValue, type MessageValue } from "../composer/message-value";
+import { usePlayful } from "../playful/mode";
+import { usePromptHints } from "../playful/usePromptHints";
 import { useUpdateBlocker } from "../updates/useUpdateBlocker";
 import { inlineLegacyQuotes } from "@canopy/domain";
 import { sandboxShellUnavailable, startsWithShellCommand } from "./sandbox";
@@ -39,6 +41,7 @@ export function QueueEditor({
 function EditorBody({ turn, sandboxBound, onClose }: { turn: ui.Turn; sandboxBound: boolean; onClose: () => void }) {
   const c = useColors();
   const { client } = useSession();
+  const mode = usePlayful();
 
   const initial: MessageValue = {
     ...inlineLegacyQuotes({ text: turn.messageText, quotes: turn.quotes }),
@@ -49,6 +52,7 @@ function EditorBody({ turn, sandboxBound, onClose }: { turn: ui.Turn; sandboxBou
   useUpdateBlocker(() => value.text !== initial.text || value.mentions.length !== initial.mentions.length);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const hints = usePromptHints(mode.enabled && !saving ? value : undefined, { inset: styles.input.paddingHorizontal });
 
   const leaving = initial.mentions.flatMap((m) =>
     isAttachment(m) && !value.mentions.some((x) => x.kind === m.kind && x.name === m.name) ? [m.label || "a file"] : [],
@@ -69,6 +73,7 @@ function EditorBody({ turn, sandboxBound, onClose }: { turn: ui.Turn; sandboxBou
       await client.api.editQueuedTurn({
         turnId: turn.id,
         text: trimmed.text,
+        playfulMode: mode.enabled,
         expectedRevision: turn.revision,
         mentions: [...trimmed.mentions],
         mentionsComplete: true,
@@ -90,19 +95,33 @@ function EditorBody({ turn, sandboxBound, onClose }: { turn: ui.Turn; sandboxBou
           Edit queued message
         </Text>
       </SheetDragArea>
-      <TextInput
-        accessibilityLabel="Edit queued message"
-        autoFocus
-        multiline
-        maxLength={32000}
-        onChangeText={(next) => setValue((v) => editText(v, next).value)}
-        style={[
-          styles.input,
-          { maxHeight: 200, color: c.text, borderColor: c.line, backgroundColor: c.surface, textAlignVertical: "top" },
-        ]}
-      >
-        <MessageSpans value={value} />
-      </TextInput>
+      <View>
+        <TextInput
+          {...hints.events}
+          accessibilityLabel="Edit queued message"
+          autoFocus
+          multiline
+          maxLength={32000}
+          onBlur={hints.close}
+          onChangeText={(next) => {
+            hints.close();
+            setValue((v) => editText(v, next).value);
+          }}
+          style={[
+            styles.input,
+            {
+              maxHeight: 200,
+              color: c.text,
+              borderColor: c.line,
+              backgroundColor: c.surface,
+              textAlignVertical: "top",
+            },
+          ]}
+        >
+          <MessageSpans value={value} renderText={hints.renderText} />
+        </TextInput>
+        {hints.panel}
+      </View>
       {shellBlocked || error ? (
         <Text accessibilityRole="alert" style={[styles.overlayMeta, { color: c.danger }]}>
           {shellBlocked ? sandboxShellUnavailable : error}

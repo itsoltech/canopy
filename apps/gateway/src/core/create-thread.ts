@@ -34,6 +34,7 @@ import {
   singleCreation,
 } from "./worktree-preparation.ts";
 import { ownerMessageInput } from "./owner-message-input.ts";
+import { withPlayfulHint } from "../store/playful-prompt.ts";
 
 interface CreationOptions {
   remoteParent: RemoteParent | undefined;
@@ -139,27 +140,32 @@ async function startPreparedThread(
 
     if (options.initialTurn) await options.initialTurn(row);
     else if (message?.goal === undefined && (message || (pending && request.initialMessage.trim()))) {
-      const input =
+      const { initialMessage, playfulMode } = request;
+
+      const composed =
         message &&
         (message.shell ??
           coreComposeInput(
             core,
             harnessOf(request.provider)!,
-            request.initialMessage,
+            initialMessage,
             message.mentions,
-            message.files?.input(row.id, request.initialMessage, message.mentions),
+            message.files?.input(row.id, initialMessage, message.mentions),
             message.quotes,
           ));
+
+      const input =
+        options.ownerInput && !options.automated
+          ? withPlayfulHint(ownerMessageInput(composed, initialMessage), initialMessage, playfulMode)
+          : composed;
 
       const turn = await coreRun(core, (s) =>
         s.enqueueTurn({
           threadId: row.id,
-          text: request.initialMessage,
+          text: initialMessage,
           userId,
           clientRequestId: request.clientRequestId,
-          ...(options.ownerInput && !options.automated
-            ? { input: ownerMessageInput(input, request.initialMessage) }
-            : input && { input }),
+          ...(input && { input }),
         }),
       );
 

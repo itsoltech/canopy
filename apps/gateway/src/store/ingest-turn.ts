@@ -7,6 +7,41 @@ import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import { ensureTurn } from "./ingest-events.ts";
 import { ingestEventFence } from "./module-ingest.ts";
+import { hintPrefix } from "./playful-prompt.ts";
+
+/** Some providers echo the full worker prompt. Strip only the suffix recorded for this particular input. */
+function cleanPromptEcho(sql: SqlClient.SqlClient, event: ThreadEvent) {
+  const { threadId, turnId, body } = event;
+
+  if (body.case !== "itemStarted" && body.case !== "itemCompleted") return;
+  const item = body.value.item;
+
+  if (item?.content.case !== "userMessage" || item.parentItemId) return;
+  const { text, clientId } = item.content.value;
+
+  if (!text.includes(hintPrefix)) return;
+
+  const source =
+    clientId && clientId !== turnId
+      ? sql`turn_steers WHERE thread_id=${threadId} AND turn_id=${turnId} AND (id || '')=${clientId}`
+      : sql`turns WHERE thread_id=${threadId} AND id=${turnId}`;
+
+  return sql<{ hint: string | null }>`SELECT input->>'playfulHint' AS hint FROM ${source}`.pipe(
+    Effect.map(([row]) => {
+      if (!row?.hint || !text.endsWith(hintPrefix + row.hint)) return event;
+      const clean = structuredClone(event);
+
+      const content =
+        clean.body.case === "itemStarted" || clean.body.case === "itemCompleted"
+          ? clean.body.value.item?.content
+          : undefined;
+
+      if (content?.case === "userMessage") content.value.text = text.slice(0, -hintPrefix.length - row.hint.length);
+
+      return clean;
+    }),
+  );
+}
 
 function agentWork(body: ThreadEvent["body"]) {
   if (body.case !== "itemStarted" && body.case !== "itemCompleted") return false;
@@ -97,6 +132,8 @@ export function resolveTurn(
         ? yield* recoverTurnStart(sql, recovery.owner, recovery.workerId, event)
         : undefined;
 
-    return { event, start };
+    const echo = cleanPromptEcho(sql, event);
+
+    return { event: echo ? yield* echo : event, start };
   });
 }

@@ -30,6 +30,7 @@ import { threadDiagnostic } from "./thread-diagnostics.ts";
 import { hasProjectRoleMention, requireProjectAgentRoles } from "./thread-project-agent-roles.ts";
 import { checkRequestDigest, type AdmissionState, type MessageResponse } from "./message-receipt.ts";
 import { ownerMessageInput } from "./owner-message-input.ts";
+import { withPlayfulHint } from "../store/playful-prompt.ts";
 import { checkReplySuggestion } from "./reply-suggestions.ts";
 
 /** A validated message, admitted later under the thread lock. `thread` is the row it was validated against. */
@@ -172,7 +173,7 @@ export async function prepareMessage(
 
   return {
     thread,
-    input,
+    input: withPlayfulHint(input, request.text, request.playfulMode && !linked && !request.replySuggestionItemId),
     permissionMode,
     checkedState,
     ...(pending && { pendingSwitchId: pending.id }),
