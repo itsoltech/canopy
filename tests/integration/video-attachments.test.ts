@@ -6,7 +6,11 @@ import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
 import { qualifyId } from "@canopy/domain/computers";
 import sharp from "sharp";
 import { attachmentResponse } from "../../apps/web/src/lib/server/attachment-response.ts";
-import { readVideoRequest, type VideoWrite } from "../../apps/mobile/src/features/attachments/video-read.ts";
+import {
+  PosterPages,
+  readVideoRequest,
+  type VideoWrite,
+} from "../../apps/mobile/src/features/attachments/video-read.ts";
 import { configComputer, pairConfig } from "./support/config-sync.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { mp4, webm } from "./support/video-fixtures.ts";
@@ -298,6 +302,63 @@ test.skipIf(!dockerAvailable)(
       );
       expect(chunks).toHaveLength(3);
       expect(Math.max(...chunks.map((chunk) => chunk.length))).toBeLessThanOrEqual(256 * 1024);
+    } finally {
+      await gw.close();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!dockerAvailable)(
+  "poster seeks share a bounded transfer and leave the original available for playback",
+  async () => {
+    const gw = await startTestGateway();
+
+    try {
+      const data = Buffer.concat([mp4, Buffer.alloc(3 * 1024 ** 2, 42), Buffer.from("tail")]);
+      const file = (await gw.api.uploadAttachment({ name: "seek.mp4", data })).attachment!;
+      const pages = new PosterPages();
+      const signal = new AbortController().signal;
+      let transferred = 0;
+
+      const api = {
+        getAttachment: async (...args: Parameters<typeof gw.api.getAttachment>) => {
+          const response = await gw.api.getAttachment(...args);
+          transferred += response.data.length;
+
+          return response;
+        },
+      };
+
+      async function read(range: string, poster?: PosterPages) {
+        const chunks: Uint8Array[] = [];
+
+        await readVideoRequest(
+          api,
+          file.id,
+          { serverId: "test", requestId: "frame", method: "GET", range },
+          async (_status, _headers, bytes) => {
+            chunks.push(bytes);
+          },
+          signal,
+          poster,
+        );
+
+        return Buffer.concat(chunks);
+      }
+
+      expect(await read("bytes=0-1", pages)).toEqual(mp4.subarray(0, 2));
+      const initial = transferred;
+      expect(await read("bytes=8-31", pages)).toEqual(mp4.subarray(8, 32));
+      expect(transferred).toBe(initial);
+      const prefix = await read("bytes=0-", pages);
+      expect(prefix.length).toBeGreaterThan(mp4.length);
+      expect(prefix.length).toBeLessThan(data.length);
+      // The decoder can discover a trailing index after its speculative read hit the limit.
+      expect(await read("bytes=-4", pages)).toEqual(Buffer.from("tail"));
+      expect(transferred).toBeLessThanOrEqual(2 * 1024 ** 2);
+      expect(await read("bytes=0-15", pages)).toEqual(mp4.subarray(0, 16));
+      expect(await read("bytes=2500000-2500015")).toEqual(Buffer.alloc(16, 42));
     } finally {
       await gw.close();
     }
