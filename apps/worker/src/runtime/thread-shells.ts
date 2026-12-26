@@ -274,7 +274,7 @@ export class ThreadShells {
       const execution = AbortSignal.any([cancelled, deadline]);
 
       try {
-        const response = await shell.process.run(command, execution, cwd);
+        const response = await shell.process.run(command, execution, cwd, current);
 
         if (execution.aborted || !current() || !validShellDirectory(response.cwd)) throw new Error("Shell interrupted");
         shell.cwd = response.cwd;

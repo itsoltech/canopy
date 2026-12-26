@@ -12,8 +12,8 @@ export interface WindowsJob {
   assign(pid: number): void;
   /** End every process in the job, including ones whose parent has already exited. */
   terminate(): void;
-  /** Number of active processes in the job, including the shell itself. */
-  activeProcesses(): number | undefined;
+  /** Before the first command, pin the shell and its optional system console host. */
+  watchShell(pid: number): () => boolean;
   /** The most committed bytes the job's processes have held together, or undefined when unreadable. */
   peakMemoryBytes(): number | undefined;
   /** Release the job. Windows ends whatever still runs in it, as it does when this process dies. */
@@ -36,6 +36,9 @@ const KILL_ON_JOB_CLOSE = 0x2000;
 
 const PROCESS_TERMINATE = 0x0001;
 const PROCESS_SET_QUOTA = 0x0100;
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+const SYNCHRONIZE = 0x00100000;
+const WAIT_TIMEOUT = 258;
 
 function openKernel() {
   return dlopen("kernel32.dll", {
@@ -45,12 +48,61 @@ function openKernel() {
     AssignProcessToJobObject: { args: ["u64", "u64"], returns: "i32" },
     TerminateJobObject: { args: ["u64", "u32"], returns: "i32" },
     OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" },
+    IsProcessInJob: { args: ["u64", "u64", "ptr"], returns: "i32" },
+    QueryFullProcessImageNameW: { args: ["u64", "u32", "ptr", "ptr"], returns: "i32" },
+    GetSystemDirectoryW: { args: ["ptr", "u32"], returns: "u32" },
+    WaitForSingleObject: { args: ["u64", "u32"], returns: "u32" },
     CloseHandle: { args: ["u64"], returns: "i32" },
     GetLastError: { args: [], returns: "u32" },
   });
 }
 
 let kernel: ReturnType<typeof openKernel> | undefined;
+
+type Kernel = ReturnType<typeof openKernel>["symbols"];
+
+function systemConsoleHost(symbols: Kernel, handle: bigint) {
+  const capacity = 512;
+  const buffer = Buffer.alloc(capacity * 2);
+  const length = symbols.GetSystemDirectoryW(ptr(buffer), capacity);
+
+  if (!length || length >= capacity) return false;
+  const host = buffer.toString("utf16le", 0, length * 2) + "\\conhost.exe";
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(capacity);
+
+  return (
+    !!symbols.QueryFullProcessImageNameW(handle, 0, ptr(buffer), ptr(size)) &&
+    buffer.toString("utf16le", 0, size.readUInt32LE() * 2).toLowerCase() === host.toLowerCase()
+  );
+}
+
+function pinShell(symbols: Kernel, job: bigint, shell: number, handles: bigint[]) {
+  // JobObjectBasicProcessIdList (3) has two DWORD counts followed by pointer-sized PIDs.
+  const list = Buffer.alloc(8 + 2 * 8);
+
+  if (!symbols.QueryInformationJobObject(job, 3, ptr(list), list.length, null)) return false;
+  const count = list.readUInt32LE(0);
+
+  if (!count || count > 2 || list.readUInt32LE(4) !== count) return false;
+  let found = false;
+
+  for (let index = 0; index < count; index++) {
+    const pid = Number(list.readBigUInt64LE(8 + index * 8));
+    const handle = symbols.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+
+    if (!handle) return false;
+    handles.push(handle);
+    const member = new Int32Array(1);
+
+    if (!symbols.IsProcessInJob(handle, job, ptr(member)) || !member[0]) return false;
+
+    if (pid === shell) found = true;
+    else if (!systemConsoleHost(symbols, handle)) return false;
+  }
+
+  return found;
+}
 
 /**
  * An unnamed job that only this process holds: the handle is not inheritable, so the job closes when
@@ -82,6 +134,7 @@ export function createWindowsJob(memoryBytes: number): WindowsJob {
   }
 
   let open = true;
+  const pinned: bigint[] = [];
 
   return {
     assign(pid) {
@@ -100,14 +153,19 @@ export function createWindowsJob(memoryBytes: number): WindowsJob {
     terminate() {
       if (open) symbols.TerminateJobObject(job, 1);
     },
-    activeProcesses() {
-      // JobObjectBasicAccountingInformation (1), ActiveProcesses follows TotalProcesses at byte 36.
+    watchShell(pid) {
+      if (!open || pinned.length || !pinShell(symbols, job, pid, pinned))
+        throw new WindowsJobError("Verify shell processes", 0);
+
+      // Check the count first, then the original handles. A new process cannot substitute for a host that exited.
+      // JobObjectBasicAccountingInformation (1) stores ActiveProcesses at byte 40.
       const accounting = Buffer.alloc(48);
 
-      if (!open || !symbols.QueryInformationJobObject(job, 1, ptr(accounting), accounting.length, null))
-        return undefined;
-
-      return accounting.readUInt32LE(40);
+      return () =>
+        open &&
+        !!symbols.QueryInformationJobObject(job, 1, ptr(accounting), accounting.length, null) &&
+        accounting.readUInt32LE(40) === pinned.length &&
+        pinned.every((handle) => symbols.WaitForSingleObject(handle, 0) === WAIT_TIMEOUT);
     },
     peakMemoryBytes() {
       const usage = Buffer.alloc(limitSize);
@@ -119,6 +177,8 @@ export function createWindowsJob(memoryBytes: number): WindowsJob {
     close() {
       if (!open) return;
       open = false;
+
+      for (const handle of pinned) symbols.CloseHandle(handle);
       symbols.CloseHandle(job);
     },
   };

@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createWindowsJob } from "@canopy/process-governor";
 import { tempDirs } from "@canopy/testing";
 import { runShellInput, SHELL_STOPPED_REASON } from "./shell-process.ts";
 import { shellProcessIdentity } from "./shell-process-identity.ts";
+import { threadShellEnvironment } from "./thread-shell-environment.ts";
+import { startShellProcess } from "./thread-shell-process.ts";
+import { powerShell } from "./thread-shell-protocol.ts";
 import { startWindowsShell, startWindowsTransport, type WindowsShell } from "./windows-shell-job.ts";
 import launcher from "./windows-shell-launcher.js.txt" with { type: "text" };
 
@@ -16,6 +19,26 @@ const makeDir = tempDirs();
 const bun = process.execPath;
 const MiB = 1024 * 1024;
 const ALLOCATION = 256 * MiB;
+
+// CI can inherit a console outside the job. Allocate one after assignment so the job
+// contains a real console host, just as it can when the worker starts without a console.
+const allocateConsole = `
+Add-Type -Name ConsoleFixture -Namespace Canopy -MemberDefinition '
+  [DllImport("kernel32.dll")] public static extern bool FreeConsole();
+  [DllImport("kernel32.dll")] public static extern bool AllocConsole();
+  [DllImport("kernel32.dll")] public static extern bool QueryInformationJobObject(
+    IntPtr job, int type, [Out] byte[] data, int length, IntPtr returned);'
+function Get-FixtureProcessCount {
+  $stats = [byte[]]::new(48)
+  if (![Canopy.ConsoleFixture]::QueryInformationJobObject([IntPtr]::Zero, 1, $stats, 48, [IntPtr]::Zero)) { exit 1 }
+  [BitConverter]::ToUInt32($stats, 40)
+}
+if ((Get-FixtureProcessCount) -eq 1) {
+  [void][Canopy.ConsoleFixture]::FreeConsole()
+  if (![Canopy.ConsoleFixture]::AllocConsole()) { exit 1 }
+}
+$startupCount = Get-FixtureProcessCount
+`;
 
 // Starts a process that keeps the command's stdout open and outlives its parent, then records both PIDs.
 const leaveDescendant = `
@@ -108,6 +131,63 @@ async function allocateInJob(script: string, memoryBytes: number) {
     job.close();
   }
 }
+
+windows(
+  "PowerShell keeps its console across commands but still closes a job with a surviving child",
+  async () => {
+    const cwd = realpathSync(makeDir("canopy-windows-shell-"));
+    const protocol = powerShell();
+
+    const shell = join(
+      process.env["SystemRoot"] || "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    );
+
+    protocol.init += protocol.input("console", allocateConsole, cwd);
+
+    const session = startShellProcess({
+      shell,
+      protocol,
+      command: [shell, ...protocol.args],
+      env: threadShellEnvironment(cwd),
+      cwd,
+      separateStderr: true,
+    });
+
+    const signal = AbortSignal.timeout(20_000);
+
+    try {
+      const first = await session.run("$saved = (Get-Location).Path; Write-Output $startupCount", signal, cwd);
+      expect(first.exitCode).toBe(0);
+      expect(first.output.trim()).toBe("2");
+      const next = await session.run("Write-Output $saved", signal, cwd);
+      expect(next.exitCode).toBe(0);
+      expect(next.output.trim()).toBe(cwd);
+
+      const leaveChild = `
+        $child = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile -Command Start-Sleep 60'
+        Set-Content -Path child.pid -Value $child.Id
+      `;
+
+      const failure = await session.run(leaveChild, signal, cwd).then(
+        () => undefined,
+        (error: Error) => error,
+      );
+
+      expect(signal.aborted).toBe(false);
+      expect(failure?.message).toContain("The shell session ended");
+      const pid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
+      expect(pid).toBeGreaterThan(0);
+      expect(await until(() => !alive(pid))).toBe(true);
+    } finally {
+      await session.close();
+    }
+  },
+  30_000,
+);
 
 windows(
   "cmd.exe reads the owner command as typed, in its directory, with the device environment and no input",

@@ -2,7 +2,8 @@
 
 Status (2026-12-26, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
 i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
-poleceniami i turami wątku. Przed każdym poleceniem SSH worker sprawdza cel,
+poleceniami i turami wątku. Na Windows lokalna sesja PowerShell działa także
+z osobnym procesem konsoli systemowej. Przed każdym poleceniem SSH worker sprawdza cel,
 identyfikator sesji i oczekiwany katalog na serwerze.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -181,6 +182,11 @@ uruchomione przez `&`. Do zatrzymania procesów worker używa grupy procesów
 i dostępnego mechanizmu śledzenia potomków lub Windows Job Object.
 Na Windows worker przekazuje polecenia PowerShell i dane do uruchomienia
 klienta SSH dopiero po przypisaniu procesu do Job Object.
+Przed pierwszym poleceniem lokalnym worker czeka na gotowość PowerShella
+i zapamiętuje uchwyty powłoki oraz jej konsoli, jeśli Windows uruchomił
+systemowy `conhost.exe` w tej samej grupie. Po każdym poleceniu worker sprawdza,
+czy w grupie działają tylko te same procesy. Jeśli polecenie zostawiło proces
+w tle lub worker nie może potwierdzić składu grupy, zamyka całą sesję.
 Na Unixie bez wydzielonej cgroup proces, który odłączył się od grupy
 i rodzica przed wykryciem, może przeżyć zamknięcie powłoki.
 

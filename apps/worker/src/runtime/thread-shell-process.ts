@@ -29,7 +29,7 @@ interface CommandResult {
 export interface ThreadShellProcess {
   readonly shell: string;
   readonly closed: Promise<void>;
-  run(command: string, signal: AbortSignal, expectedCwd?: string): Promise<CommandResult>;
+  run(command: string, signal: AbortSignal, expectedCwd?: string, current?: () => boolean): Promise<CommandResult>;
   close(): Promise<void>;
 }
 
@@ -128,43 +128,34 @@ async function stopPosix(pid: number, scope?: BackgroundProcessScopeSource) {
   if (!stopped) throw new Error("Could not stop the shell process group.");
 }
 
-export function startShellProcess({
-  shell,
-  protocol,
-  command,
-  env,
-  cwd,
-  separateStderr,
-  transport,
-}: ShellLaunch): ThreadShellProcess {
-  let scope: BackgroundProcessScopeSource | undefined;
-  let child: ChildProcessWithoutNullStreams;
-
+function spawnShellChild(
+  { command, env, cwd, transport }: ShellLaunch,
+  onScope: (scope: BackgroundProcessScopeSource) => void,
+): ChildProcessWithoutNullStreams {
   try {
-    child =
-      windows && transport
-        ? governNodeSpawn("harness", startWindowsTransport)
-        : governNodeSpawn("harness", () =>
-            startWorkload(
-              command,
-              (argv) =>
-                spawn(argv[0]!, argv.slice(1), {
-                  cwd,
-                  env,
-                  detached: !windows,
-                  windowsHide: true,
-                }),
-              "tree",
-              (capture) => (scope = capture),
-            ),
-          );
+    if (windows && transport) return governNodeSpawn("harness", startWindowsTransport);
+
+    return governNodeSpawn("harness", () =>
+      startWorkload(
+        command,
+        (argv) => spawn(argv[0]!, argv.slice(1), { cwd, env, detached: !windows, windowsHide: true }),
+        "tree",
+        onScope,
+      ),
+    );
   } catch {
     throw new Error("The shell could not start.");
   }
+}
 
+export function startShellProcess(launch: ShellLaunch): ThreadShellProcess {
+  const { shell, protocol, command, env, cwd, separateStderr, transport } = launch;
+  let scope: BackgroundProcessScopeSource | undefined;
+  const child = spawnShellChild(launch, (capture) => (scope = capture));
   const closed = Promise.withResolvers<void>();
   const exited = Promise.withResolvers<void>();
   let job: WindowsJob | undefined;
+  let shellIdle: (() => boolean) | undefined;
   let closing = false;
   let pending: ReturnType<typeof capture> | undefined;
 
@@ -224,11 +215,24 @@ export function startShellProcess({
     throw new Error("The shell could not start.");
   }
 
+  const send = (command: string, cwd?: string) => {
+    const request = capture(stop, separateStderr);
+    pending = request;
+
+    try {
+      child.stdin.write(protocol.input(request.id, command, cwd));
+    } catch {
+      stop();
+    }
+
+    return request.result;
+  };
+
   return {
     shell,
     closed: closed.promise,
     close,
-    async run(command, signal, expectedCwd) {
+    async run(command, signal, expectedCwd, current) {
       if (signal.aborted) await close();
 
       if (closing) throw new Error(ended);
@@ -236,21 +240,25 @@ export function startShellProcess({
       if (pending) throw new Error("The shell is busy.");
 
       if (command.includes("\0")) throw new Error("Shell commands cannot contain a NUL character.");
-      const request = capture(stop, separateStderr);
-      pending = request;
       signal.addEventListener("abort", stop, { once: true });
 
       try {
-        child.stdin.write(protocol.input(request.id, command, expectedCwd));
-      } catch {
-        stop();
-      }
+        if (job && !transport && !shellIdle) {
+          // A worker without a console can acquire conhost during PowerShell startup.
+          // Wait for both pipes before taking the snapshot, with no user command in flight.
+          const ready = await send("[void]0", expectedCwd);
 
-      try {
-        const result = await request.result;
+          if (ready.contextMismatch) return ready;
+
+          if (closing || signal.aborted || ready.exitCode !== 0 || !child.pid || current?.() === false)
+            throw new Error(ended);
+          shellIdle = job.watchShell(child.pid);
+        }
+
+        const result = await send(command, expectedCwd);
 
         // Start-Process can leave work running without creating a PowerShell job.
-        if (job && !transport && job.activeProcesses() !== 1) {
+        if (shellIdle && !shellIdle()) {
           await close();
           throw new Error(ended);
         }
