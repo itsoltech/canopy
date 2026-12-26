@@ -21,7 +21,7 @@ export function VideoAttachment({ file }: { file: ui.Attachment }) {
         style={{ width: 240, maxWidth: "100%", gap: 4 }}
       >
         <View style={{ height: 135, borderRadius: 8, overflow: "hidden" }}>
-          <VideoPoster file={file} visible={visible} />
+          <VideoPoster file={file} visible={visible && !open} />
         </View>
         <Text numberOfLines={1} style={[styles.caption, { color: c.text }]}>
           {file.name}

@@ -129,7 +129,7 @@ function AttachmentChip({ file, onRemove }: { file: DraftFile; onRemove: (key: s
   );
 }
 
-/** No video decoder is installed: use a play tile and the picker's duration without adding native code. */
+/** Draft tiles use the picker or upload thumbnail without streaming the video back to the phone. */
 function MediaTile({ file, uploading }: { file: DraftFile; uploading: boolean }) {
   const c = useColors();
   const [unreadable, setUnreadable] = useState(false);

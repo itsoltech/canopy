@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [filmy w rozmowie](#filmy-agenta)
+mają okładki z początkowych klatek, także w starszych wiadomościach. Zmiana
+wymaga nowej kompilacji aplikacji. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie
 [proponowane odpowiedzi](ui-api.md#proponowane-odpowiedzi) zachowują wybrany model,
 wysiłek, szybkość i tryb uprawnień następnej tury. Dostępność zależy od [wydania](release.md).
@@ -4486,12 +4490,11 @@ zgody nie blokuje wyboru. Kompozytor nie ma akcji robienia zdjęcia kamerą.
 
 Oba kompozytory utrzymują poziomo przewijany pasek wszystkich plików do wysłania lub usunięcia,
 także po zakończeniu uploadu. Obrazy mają lokalne miniatury 56 × 56 dp, filmy kafelek z ikoną
-odtwarzania i czasem, jeśli picker go poda. Zainstalowany picker nie zwraca plakatu filmu;
-nie dodajemy natywnego generatora miniatur. Rodzaj `video` w szkicu opisuje wybór
+odtwarzania i czasem, jeśli picker go poda. Kompozytor nie pobiera przesłanego filmu
+w celu utworzenia okładki. Rodzaj `video` w szkicu opisuje wybór
 pickera; upload nadal przesyła nazwę i bajty, a gateway niezależnie rozpoznaje
-kontener i zapisuje `kind = video`. Wysłane filmy mają plakat rastrowy z gatewaya,
-ikonę i znany czas. Plakat używa istniejącego przypiętego transportu i cache obrazów;
-pełny film nie trafia do cache obrazów. Film dekoduje natywny `expo-video`, a Canopy
+kontener i zapisuje `kind = video`. Wysłane filmy mają [okładkę](#filmy-agenta),
+ikonę i znany czas. Film dekoduje natywny `expo-video`, a Canopy
 rysuje nakładkę odtwarzania. Start wymaga Play video, dźwięk jest początkowo wyciszony,
 a głośność reguluje się przyciskami urządzenia. Dotknięcie lub przeciągnięcie suwaka
 zmienia pozycję. Podczas odtwarzania nakładka znika po 2,5 sekundy bez interakcji
@@ -4534,9 +4537,9 @@ i odtwarzanie strumieniowe.
 
 Natywny player nie dostaje tokenu urządzenia ani adresu gatewaya: lokalny moduł
 `canopy-media-stream` wiąże efemeryczny listener wyłącznie z `127.0.0.1` i losową
-ścieżką dostępu, ważną przez czas otwarcia odtwarzacza, do 15 minut bezczynności.
+ścieżką dostępu na czas generowania okładki lub otwarcia odtwarzacza, do 15 minut bezczynności.
 Każdy GET/HEAD i seek przechodzi przez istniejący przypięty transport `getAttachment`,
-z zachowaniem owner scope i routingu linked computers. Odczyty mają po 256 KiB,
+z zachowaniem owner scope i routingu linked computers. Odczyty odtwarzacza mają po 256 KiB,
 backpressure i anulowanie przy zamknięciu; maksymalnie cztery połączenia.
 Bridge nie loguje URL ani danych uwierzytelnienia. Android dopuszcza HTTP wyłącznie
 dla loopback; istniejący jawny `CANOPY_DEV_HTTP` nadal dotyczy buildów deweloperskich.
@@ -4838,9 +4841,22 @@ linkiem do pliku, a zdalny obraz linkiem zewnętrznym bez automatycznego pobiera
 
 Item `published_video` pojawia się pod odpowiedzią po zakończeniu tury, także
 przy zwiniętej aktywności. Podgląd z opcjonalnym podpisem otwiera ten sam odtwarzacz
-co załączony film użytkownika. Bajty filmu są pobierane przez Connect
-po otwarciu odtwarzacza, który udostępnia zapis na Androidzie i udostępnianie
-na iOS.
+co załączony film użytkownika. W odtwarzaczu można zapisać film na Androidzie
+lub udostępnić go na iOS.
+
+Telefon wybiera na okładkę klatkę około 300 ms od początku nagrania.
+Dla krótkich filmów i nagrań o wysokiej przepływności wybiera wcześniejszą klatkę.
+Gotowy obraz JPEG o dłuższym boku do 640 px trafia do prywatnej pamięci podręcznej
+obrazów danego sparowania, pod kluczem odrębnym od miniatury z gatewaya.
+Okładka pozostaje w otwartym odtwarzaczu do uruchomienia filmu lub przewinięcia.
+
+Telefon przygotowuje po jednej widocznej okładce. Przez przypięty transport Connect
+odczytuje na żądanie dekodera do 2 MiB na próbę, w blokach po 128 KiB.
+Dwanaście pierwszych i cztery ostatnie bloki pozwalają odczytać także indeks MP4
+na końcu pliku. Powtórne odczyty korzystają z tych samych bloków w pamięci.
+Zniknięcie kafelka z ekranu, otwarcie filmu lub upływ 8 sekund kończy pobieranie.
+Gdy brakuje danych lub urządzenie nie obsługuje kodeka, nadal można dotknąć
+przycisku odtwarzania. Limit okładki nie ogranicza odtwarzania ani eksportu.
 
 ## Źródła sprawdzone dla tego wdrożenia
 

@@ -30,9 +30,10 @@ export function VideoSurface({
 }) {
   const video = useVideoPlayback(uri, (file.durationMs ?? 0) / 1000, onError, audio, autoPlay);
   const controls = useVideoControls(!audio && video.isPlaying);
-  const [firstFrame, setFirstFrame] = useState(false);
+  const [showPoster, setShowPoster] = useState(!autoPlay);
 
   function togglePlayback() {
+    setShowPoster(false);
     video.togglePlayback();
     controls.wake();
   }
@@ -67,6 +68,7 @@ export function VideoSurface({
       onScrubbingChange={controls.setScrubbing}
       onTogglePlayback={togglePlayback}
       onSeek={(next) => {
+        setShowPoster(false);
         video.seek(next);
         controls.wake();
       }}
@@ -94,10 +96,9 @@ export function VideoSurface({
         allowsPictureInPicture={false}
         surfaceType="textureView"
         contentFit="contain"
-        onFirstFrameRender={() => setFirstFrame(true)}
         style={StyleSheet.absoluteFill}
       />
-      {!firstFrame && file.hasThumbnail ? (
+      {showPoster ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <VideoPoster file={file} showPlay={false} />
         </View>
