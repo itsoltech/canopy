@@ -10,6 +10,7 @@ import { ResourceState, useSettingsResource } from "./resource";
 import { EnvironmentDestinations } from "./EnvironmentAssignment";
 import { SkillFileReview } from "./SkillFileReview";
 import { EnvironmentWizard } from "./EnvironmentWizard";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function SkillEditor({
   skill,
@@ -126,7 +127,13 @@ export function SkillEditor({
           ) : step === 1 ? (
             <SkillFileReview files={files} zip={zip} draft={draft} before={skill?.artifact} preview={versionPreview} />
           ) : (
-            <EnvironmentDestinations value={draft} workers={snapshot.workers} onChange={setDraft} />
+            <>
+              <DiscoveryHint
+                stage={3}
+                text="Check the agents and computers. Save and sync sends this skill to the selected computers."
+              />
+              <EnvironmentDestinations value={draft} workers={snapshot.workers} onChange={setDraft} />
+            </>
           )
         }
       </EnvironmentWizard>

@@ -10,7 +10,7 @@
     retrying = false,
     icon = "signal-slash",
     title = "Can't reach the gateway",
-    description = "Canopy retries automatically.",
+    description = "Canopy retries automatically. Check your connection and make sure the computer running the gateway is awake.",
     actions,
   }: {
     retry: () => void;

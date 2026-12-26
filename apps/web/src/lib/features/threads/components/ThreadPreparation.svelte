@@ -9,7 +9,8 @@
     steps,
     done = false,
     failed = false,
-  }: { steps: readonly PreparationStep[]; done?: boolean; failed?: boolean } = $props();
+    unconfirmed = false,
+  }: { steps: readonly PreparationStep[]; done?: boolean; failed?: boolean; unconfirmed?: boolean } = $props();
 
   const statuses = {
     pending: "Pending",
@@ -66,7 +67,13 @@
     </Disclosure>
   {:else}
     <p class="py-1 font-medium text-zinc-700 dark:text-zinc-300">
-      {failed ? "Could not start thread" : done ? "Thread prepared" : "Preparing thread…"}
+      {unconfirmed
+        ? "Thread start unconfirmed"
+        : failed
+          ? "Could not start thread"
+          : done
+            ? "Thread prepared"
+            : "Preparing thread…"}
     </p>
     {@render stepList()}
   {/if}

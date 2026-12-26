@@ -199,7 +199,7 @@
           {#if option}
             <ModelControls
               adaptive
-              unified
+              unified={settings.tipsEnabled}
               permissionMode={mode}
               options={offer.options}
               bind:option={
@@ -223,23 +223,27 @@
           {/if}
         {/snippet}
         {#snippet meta()}
-          {#if canFork}
-            <label class="flex min-w-0 items-center gap-2">
-              <Switch
-                name="continueHistory"
-                label="Continue from the main thread's history"
-                description="The side thread starts from the main thread's last completed turn."
-                bind:checked={fork}
-              />
-              <span>Use main thread history</span>
-            </label>
-          {/if}
-          {#if !closed && worker && !worker.online}<HintIcon
-              warning
-              label="Computer offline"
-              text="This computer is offline. The side thread starts when it reconnects."
-            />{/if}
-          {#if !option}{@render permissionControl(false)}{/if}
+          <div class="flex flex-wrap items-center gap-2">
+            {#if canFork}
+              <label class="flex min-w-0 items-center gap-2">
+                <Switch
+                  name="continueHistory"
+                  label="Continue from the main thread's history"
+                  description="The side thread starts from the main thread's last completed turn."
+                  bind:checked={fork}
+                />
+                <span>Use main thread history</span>
+              </label>
+            {/if}
+            {#if !closed && worker && !worker.online}<HintIcon
+                warning
+                label="Computer offline"
+                text="This computer is offline. The side thread starts when it reconnects."
+              />{/if}
+            {#if !settings.tipsEnabled || !option}
+              <div class="ml-auto flex max-w-full min-w-0">{@render permissionControl(Boolean(option))}</div>
+            {/if}
+          </div>
         {/snippet}
       </ComposerBox>
       <PendingDraft draft={saved} />

@@ -1,5 +1,9 @@
 # Aktualizacje Canopy
 
+Status (2026-12-25, kod źródłowy). W webie i Desktopie [What's new](#whats-new-po-aktualizacji)
+prowadzi z wpisów o nowych funkcjach do odpowiedniego widoku lub przykładu
+w Explore Canopy. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). Zadania w tle nie blokują już [zdalnie zleconej aktualizacji Desktopu](#zdalna-aktualizacja-aplikacji-desktopowej).
 Worker zatrzymuje je przy restarcie aplikacji. Dostępność zależy od [wydania](release.md).
 
@@ -860,11 +864,22 @@ Pod nim filtry All, New, Improved i Fixed z licznikami zawężają listę;
 filtr wraca do All po zamknięciu panelu. Lista ma sekcje rodzaju zmian ze znakiem
 (plus, strzałka w górę, ptaszek) i licznikiem. W sekcji wpisy są zgrupowane
 po scope w kolejności pierwszego wystąpienia; wpisy bez scope trafiają do „Other”.
-Każdy wpis to jeden wiersz z numerem PR-a, a cały wiersz otwiera PR.
+Jeżeli wpis ma numer PR-a, kliknięcie opisu lub numeru otwiera PR.
 Na wąskim kontenerze nazwa obszaru stoi nad wierszami.
 „Recent releases” to oś czasu: wydanie ma datę, podsumowanie liczby zmian
 i oznaczenia Installed oraz Previous. Odcinek osi z ostatniej aktualizacji jest
 wyróżniony, a zainstalowane wydanie jest rozwinięte.
+
+W obu widokach wpisy **New** mogą mieć osobny odnośnik **Try it** do funkcji
+albo **Try example** do przykładu w [Explore Canopy](onboarding.md).
+Na przykład wpis o edytorze przepływów prowadzi do przykładu codziennego
+przeglądu zmian. Otwarcie przykładu nie uruchamia przepływu.
+Cele określa klient w `apps/web/src/lib/features/updates/feature-links.ts`
+według numeru PR-a, a dla rozpoznanych obszarów także według dokładnej nazwy
+obszaru. Opis ani adres z notatek nie wyznaczają celu wewnątrz aplikacji.
+Wpis bez znanego celu, poprawka lub zmiana wydajności zachowuje samą notatkę
+i ewentualny link do PR-a. Bezpośredni odnośnik do widoku znika, gdy właściciel
+wyłączył jego moduł albo gateway nie obsługuje tego widoku.
 
 ### Strukturalne notatki wydań
 

@@ -11,6 +11,7 @@ import { useComposerMotion } from "../composer/ComposerFold";
 export const SPLIT_SEND_WIDTH = 108;
 export const SEND_BUTTON_WIDTH = 36;
 export const QUEUE_SEND_WIDTH = 88;
+export const AGENT_SEND_WIDTH = 112;
 
 // Use the 4 dp gap beside the controls and 8 dp of the outer padding for a 48 dp target.
 export const sendPadding = { paddingStart: 4, paddingEnd: 8, paddingVertical: 6 };
@@ -31,6 +32,7 @@ const menuHitSlop = sendInsets(1, sendPadding.paddingEnd); // Include the divide
  * or queue for the next one (holding it does the other), and the chevron offers both with what each does.
  */
 export function SendButtons({
+  sendToAgent = false,
   hitSlop,
   alternate,
   primary,
@@ -42,6 +44,7 @@ export function SendButtons({
   busy,
   unavailable,
 }: {
+  sendToAgent?: boolean;
   hitSlop?: number | undefined;
   alternate?: () => void;
   primary: "steer" | "queue";
@@ -74,7 +77,9 @@ export function SendButtons({
       }}
     />
   ) : (
-    <SendAction {...{ hitSlop, primary, answerAction, onSend, stop, running, disabled, busy, unavailable }} />
+    <SendAction
+      {...{ sendToAgent, hitSlop, primary, answerAction, onSend, stop, running, disabled, busy, unavailable }}
+    />
   );
 
   return (
@@ -102,6 +107,7 @@ export function SendButtons({
 }
 
 function SendAction({
+  sendToAgent,
   hitSlop,
   primary,
   answerAction,
@@ -112,6 +118,7 @@ function SendAction({
   busy,
   unavailable,
 }: {
+  sendToAgent: boolean;
   hitSlop: number | undefined;
   primary: "steer" | "queue";
   answerAction?: "continue" | "submit";
@@ -126,7 +133,15 @@ function SendAction({
 
   const queue = running && !stop && primary === "queue";
   const ink = unavailable ? c.faint : stop ? c.background : c.onAccent;
-  const label = answerAction === "continue" ? "Continue" : answerAction ? "Submit answer" : "Send message";
+
+  const label =
+    answerAction === "continue"
+      ? "Continue"
+      : answerAction
+        ? "Submit answer"
+        : sendToAgent
+          ? "Send to agent"
+          : "Send message";
 
   return (
     <Pressable
@@ -137,19 +152,27 @@ function SendAction({
       disabled={unavailable}
       onPress={onSend}
       style={({ pressed }) => ({
-        width: queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH,
+        width: queue ? QUEUE_SEND_WIDTH : sendToAgent ? AGENT_SEND_WIDTH : SEND_BUTTON_WIDTH,
         height: 36,
         borderRadius: 18,
         alignItems: "center",
         justifyContent: "center",
         flexDirection: "row",
-        paddingHorizontal: queue ? 12 : undefined,
+        paddingHorizontal: queue ? 12 : sendToAgent ? 8 : undefined,
         gap: 6,
         backgroundColor: disabled || unavailable ? c.line : stop ? c.text : pressed ? c.actionPressed : c.action,
       })}
     >
       {busy && !stop ? (
         <ActivityIndicator size="small" color={c.muted} />
+      ) : sendToAgent ? (
+        <Text
+          adjustsFontSizeToFit
+          numberOfLines={1}
+          style={[styles.meta, { fontFamily: font.medium, color: ink, flexShrink: 1 }]}
+        >
+          {label}
+        </Text>
       ) : (
         <Icon
           name={stop ? "stop" : queue ? "queue-list" : answerAction === "continue" ? "chevron-right" : "arrow-up"}

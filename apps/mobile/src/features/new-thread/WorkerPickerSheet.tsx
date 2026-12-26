@@ -55,7 +55,7 @@ export function WorkerPickerSheet({
       value: workspace?.id ?? option.value,
       descriptionMinHeight: Math.ceil(2 * styles.overlayMeta.lineHeight * fontScale),
       description: !workspace
-        ? "No scratch directory. Configure this worker."
+        ? "Set up a folder for threads without a project."
         : lease?.state === "stopped"
           ? "Resume in worker pools."
           : option.description,
@@ -80,10 +80,10 @@ export function WorkerPickerSheet({
 
   return (
     <PickerSheet
-      title="Worker"
+      title="Computer"
       visible={visible}
       onClose={onClose}
-      search={rows.length > 6 ? "Search workers" : undefined}
+      search={rows.length > 6 ? "Search computers" : undefined}
       value={value}
       onSelect={(id) => {
         const lease = catalog.leases.find((row) => row.workspaceId === id);
@@ -96,8 +96,8 @@ export function WorkerPickerSheet({
           : !project
             ? "Choose a project first."
             : project.kind === "scratch"
-              ? "Connect a worker first."
-              : "Add this project to a worker in Settings → Projects."
+              ? "Connect a computer first."
+              : "Add this project to a computer in Settings → Projects."
       }
       sections={[{ options: rows }]}
     />

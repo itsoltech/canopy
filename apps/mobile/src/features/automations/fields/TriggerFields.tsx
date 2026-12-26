@@ -1,5 +1,6 @@
 import { events, pullEvents, threadEvents, trackers, triggers } from "@canopy/domain/automation-choices";
 import type { Trigger } from "@canopy/domain/automations";
+import type { ScheduleHistory } from "../../settings/SchedulePattern";
 import { useOverview } from "../../../state/overview";
 import { Alert, Notice } from "../../../ui/components";
 import { ChoiceField, ProjectField } from "./ChoiceField";
@@ -20,21 +21,34 @@ function initialTrigger(kind: Trigger["kind"]): Trigger {
   }
 }
 
-export function TriggerFields({ step, onChange }: { step: Trigger; onChange: (next: Trigger) => void }) {
+export function TriggerFields({
+  step,
+  onChange,
+  history,
+}: {
+  step: Trigger;
+  onChange: (next: Trigger) => void;
+  history: ScheduleHistory;
+}) {
   return (
     <>
       <ChoiceField
         label="Trigger"
         value={step.kind}
         options={triggers}
-        onChange={(kind) => onChange(initialTrigger(kind))}
+        onChange={(kind) => {
+          if (kind === step.kind) return;
+
+          if (step.kind === "cron") history.remember({ previous: step });
+          onChange(kind === "cron" && history.previous ? history.previous : initialTrigger(kind));
+        }}
       />
       {"event" in step ? (
         <EventFields step={step} onChange={onChange} />
       ) : step.kind === "cron" ? (
-        <ScheduleFields step={step} onChange={onChange} />
+        <ScheduleFields step={step} onChange={onChange} history={history} />
       ) : (
-        <Notice>This automation runs only when you start it.</Notice>
+        <Notice>This workflow runs only when you start it.</Notice>
       )}
     </>
   );

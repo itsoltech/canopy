@@ -1,5 +1,9 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-26, kod źródłowy). API UI udostępnia ustawienie konta
+[Tips and examples](#wskazówki-i-przykłady-w-api-ui) w polu `GeneralSettings.tips_and_examples` (4).
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Worker obsługuje [stałą powłokę wątku](execution.md#stała-powłoka-wątku)
 i [sesję SSH](execution.md#stała-sesja-ssh) przez lokalny MCP i istniejące pytania o zgodę.
 Gateway potwierdza obsługę zgód SSH właściciela polem `Welcome.ssh_owner_approval_v1` (13).
@@ -2438,6 +2442,27 @@ Wymuszone znaczniki patcha i `diff.suppressBlankEmpty=false` utrzymują prawidł
 numery linii niezależnie od lokalnych ustawień wyświetlania Git. Przekroczenie limitu daje `TOO_LARGE`
 z `complete=false`, bez niejawnie przyciętej listy lub częściowego patcha.
 Pozostałe jawne wyniki to `NOT_REPOSITORY`, `SNAPSHOT_EXPIRED`, `BUSY` i `CHANGED`.
+
+## Wskazówki i przykłady w API UI
+
+Opcjonalne pole [`GeneralSettings.tips_and_examples`](../proto/canopy/ui/v1/gateway.proto)
+steruje automatycznymi wskazówkami i przykładami na koncie właściciela.
+`GetSettings`, `UpdateUserSettings` i `OverviewUpdate.user_settings` zwracają w sekcji
+`general` jawną wartość `true` albo `false`. Brak pola w odpowiedzi oznacza starszy
+gateway. Klient włącza wskazówki tylko przy `true`. Pominięcie pola przy zapisie
+sekcji `general` zachowuje dotychczasowy wybór.
+
+Przy pierwszym uruchomieniu nowej instalacji gateway zapisuje w `user_settings`
+lokalną wartość domyślną `tipsAndExamplesDefault = true` w tej samej transakcji
+co `gateway_onboarding.first_version`. Restart, aktualizacja i import z PostgreSQL
+nie włączają wskazówek. Bez zapisanej wartości wskazówki są wyłączone.
+Niezależnie od tego `ClientCapabilities.offer_onboarding` określa, czy wersja
+gatewaya pozwala na [automatyczne powitanie](onboarding.md#1-pierwszy-wątek).
+
+Zmiana ustawienia przez właściciela zapisuje `general.tipsAndExamples` i ma
+pierwszeństwo przed wartością domyślną. [Połączone komputery](linked-computers.md#konkretny-protokół-wspólna-konfiguracja)
+synchronizują ten wybór przez `config_sync`, gdy obie strony udostępniają konfigurację. Samo połączenie z nową
+instalacją lub edycja potwierdzeń pozostawia dotychczasowe wartości domyślne.
 
 ## Automatyzacje w API UI
 

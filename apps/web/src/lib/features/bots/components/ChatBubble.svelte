@@ -377,7 +377,8 @@
           ? "flex items-center gap-1 px-3 text-sm/5 text-rose-600 sm:text-xs/5 dark:text-rose-400"
           : "px-3 text-sm/5 text-muted sm:text-xs/4"}
       >
-        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Not sent{:else}Sending…{/if}
+        {#if message.delivery === "failed"}<Icon name="exclamation-circle" tone="inherit" class="size-3.5" />Delivery
+          unconfirmed{:else}Sending…{/if}
       </p>
     {/if}
   {/snippet}

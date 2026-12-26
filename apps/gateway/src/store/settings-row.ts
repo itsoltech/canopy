@@ -1,4 +1,4 @@
-import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import { create, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { AgentToolSessionDefaultsSchema, type AgentToolSessionDefaults, ui } from "@canopy/contracts";
 import { moduleSettings, type StoredModuleState } from "./module-transitions.ts";
@@ -27,6 +27,8 @@ export interface Stored extends StoredModuleState {
   textGeneration?: JsonValue;
   sidebar?: JsonValue;
   general?: JsonValue;
+  /** Local to the original owner of a fresh installation. Only explicit choices sync in general. */
+  tipsAndExamplesDefault?: boolean;
   cliUpdates?: JsonValue;
   appUpdates?: JsonValue;
   threadRetention?: JsonValue;
@@ -55,6 +57,30 @@ const composer = (stored: Stored) =>
   stored.composer
     ? fromJson(ui.ComposerSettingsSchema, stored.composer, { ignoreUnknownFields: true })
     : create(ui.ComposerSettingsSchema, {});
+
+const savedGeneral = (stored: Stored) =>
+  fromJson(ui.GeneralSettingsSchema, stored.general ?? {}, { ignoreUnknownFields: true });
+
+function generalSettings(stored: Stored) {
+  const general = savedGeneral(stored);
+  general.tipsAndExamples ??= stored.tipsAndExamplesDefault === true;
+
+  return general;
+}
+
+/** Older clients omit tips. Newer clients can echo the initial default when editing a confirmation. */
+export function storeGeneral(stored: Stored, replacement: ui.GeneralSettings, synced = false) {
+  const next = { ...replacement };
+
+  if (!synced) {
+    const previous = savedGeneral(stored).tipsAndExamples;
+
+    if (previous !== undefined) next.tipsAndExamples ??= previous;
+    else if (next.tipsAndExamples === (stored.tipsAndExamplesDefault === true)) delete next.tipsAndExamples;
+  }
+
+  return toJson(ui.GeneralSettingsSchema, next);
+}
 
 /** The same protobuf also carries the effective worker grant. Never inherit it from an account. */
 export function accountToolDefaults(defaults: AgentToolSessionDefaults): AgentToolSessionDefaults {
@@ -96,9 +122,7 @@ export const toUser = (row: SettingsRow | undefined) => {
       ? fromJson(ui.CliUpdateSettingsSchema, stored.cliUpdates, { ignoreUnknownFields: true })
       : create(ui.CliUpdateSettingsSchema),
     appUpdates: fromJson(ui.AppUpdateSettingsSchema, stored.appUpdates ?? {}, { ignoreUnknownFields: true }),
-    general: stored.general
-      ? fromJson(ui.GeneralSettingsSchema, stored.general, { ignoreUnknownFields: true })
-      : create(ui.GeneralSettingsSchema),
+    general: generalSettings(stored),
     sidebar: stored.sidebar
       ? fromJson(ui.SidebarSettingsSchema, stored.sidebar, { ignoreUnknownFields: true })
       : create(ui.SidebarSettingsSchema),

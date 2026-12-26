@@ -2,7 +2,7 @@
   import { connectors, type ConnectorTool } from "@canopy/contracts";
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import { requestJson } from "#lib/shared/http.ts";
+  import { HttpError, requestJson } from "#lib/shared/http.ts";
   import type { JsonObject } from "#lib/shared/json.ts";
   import { decode } from "#lib/shared/wire.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -28,6 +28,7 @@
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
   import { testConnector } from "./api.ts";
   import ConnectionError from "./ConnectionError.svelte";
+  import { accountProblem, retryTest, type AccountAction } from "./connection-recovery.ts";
 
   let {
     account,
@@ -119,7 +120,7 @@
     return {};
   }
 
-  async function run(action: string) {
+  async function run(action: Exclude<AccountAction, "save" | "authorize">) {
     if (busy) return;
     busy = action;
     error = "";
@@ -152,7 +153,7 @@
         renaming = false;
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Could not update this account.";
+      error = accountProblem(action, cause instanceof HttpError ? cause : undefined);
 
       if (action === "test") tools = undefined;
     } finally {
@@ -203,10 +204,21 @@
       >
       <MenuItem onselect={() => (accessOpen = !accessOpen)}>Edit access</MenuItem>
       <MenuSeparator />
-      <MenuItem disabled={!!busy || account.status === "disconnected"} onselect={() => (disconnecting = true)}
-        >Disconnect</MenuItem
+      <MenuItem
+        disabled={!!busy || account.status === "disconnected"}
+        onselect={() => {
+          error = "";
+          disconnecting = true;
+        }}>Disconnect</MenuItem
       >
-      <MenuItem danger disabled={!!busy} onselect={() => (deleting = true)}>Delete…</MenuItem>
+      <MenuItem
+        danger
+        disabled={!!busy}
+        onselect={() => {
+          error = "";
+          deleting = true;
+        }}>Delete…</MenuItem
+      >
     </DropdownMenu>
   </div>
   {#if accessOpen}
@@ -274,9 +286,33 @@
       <p role="status" class="px-3 pb-3 text-base/5 sm:text-sm/5">Connection verified. No tools available.</p>
     {/if}
   {/if}
-  {#if account.status === "error" && account.error}<ConnectionError error={account.error} class="mx-3 mb-3" />{/if}
-  {#if error && !renaming}<Alert tone="error" class="mx-3 mb-3">{error}</Alert>{/if}
+  {#if account.status === "error" && account.error}
+    <ConnectionError error={account.error} class="mx-3 mb-3">
+      {#snippet actions()}
+        <div class="flex flex-wrap gap-2">
+          {#if account.error && retryTest(account.error)}
+            <Button size="sm" loading={busy === "test"} disabled={!!busy} onclick={() => void run("test")}
+              >Test again</Button
+            >
+          {:else}
+            {@render reconnect()}
+          {/if}
+        </div>
+      {/snippet}
+    </ConnectionError>
+  {:else if account.status === "needs_reconnect"}
+    <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 text-base/6 sm:text-sm/6">
+      <p class="text-muted">Agents can’t use this account until you reconnect it.</p>
+      {@render reconnect()}
+    </div>
+  {/if}
+  {#if error && !renaming && !disconnecting && !deleting}<Alert tone="error" class="mx-3 mb-3">{error}</Alert>{/if}
 </section>
+{#snippet reconnect()}
+  <Button data-guide={`account-${type.id}-reconnect`} size="sm" disabled={!!busy} onclick={() => (reconnecting = true)}
+    >Reconnect</Button
+  >
+{/snippet}
 <Dialog bind:open={renaming} title="Rename account" dismissible={!busy}>
   <form
     class="grid gap-4"
@@ -313,6 +349,7 @@
     : "Computers sharing configuration lose access to this account. You can reconnect it later."}
   dismissible={!busy}
 >
+  {#if error}<Alert tone="error" class="mb-3">{error}</Alert>{/if}
   <DialogActions
     ><Button disabled={!!busy} onclick={() => (disconnecting = false)}>Keep connected</Button><Button
       loading={busy === "disconnect"}
@@ -328,6 +365,7 @@
     : "This removes the account from computers sharing configuration. Threads and bots lose access. A linked computer can restore it for 90 days."}
   dismissible={!busy}
 >
+  {#if error}<Alert tone="error" class="mb-3">{error}</Alert>{/if}
   <DialogActions
     ><Button disabled={!!busy} onclick={() => (deleting = false)}>Keep account</Button><Button
       variant="danger"

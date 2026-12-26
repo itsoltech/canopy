@@ -157,6 +157,11 @@
   >
     {#each model.quick as quick (quick.id)}
       <FilterChip
+        data-guide={quick.id === "review_requested"
+          ? quickPressed(filters, quick)
+            ? "pr-filtered"
+            : "pr-filter"
+          : undefined}
         label={quick.label}
         hint={quick.hint}
         pressed={quickPressed(filters, quick)}

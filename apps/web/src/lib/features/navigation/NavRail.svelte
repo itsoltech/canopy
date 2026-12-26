@@ -11,12 +11,11 @@
   import NavRailTools from "./NavRailTools.svelte";
   import { viewMemory } from "./view-memory.svelte.ts";
   import { viewStatus } from "./view-status.ts";
-  import { optionalRailViews, viewIds, views, type ViewId } from "./views.ts";
+  import { optionalRailViews, railViewIds, views, type ViewId } from "./views.ts";
 
   /**
-   * The navigation rail: on windowed macOS a window title strip on top clears the traffic lights; elsewhere the visible
-   * views start directly with compact top padding, followed by the tools at the bottom. Below any top strip the views
-   * and tools scroll together, so in a short window the tools never cover a view.
+   * The desktop rail can expand to show names. Below the macOS title strip the toggle, views and tools scroll
+   * together, so in a short window the tools never cover a view.
    * `routeView`: the view of the current route; `view`: the one highlighted (the remembered view on routes without
    * one). In the drawer it stands beside the sidebar and `onchoose` lets the shell keep the drawer open; for a view
    * without a sidebar it fills the drawer alone, `labelled`, its views as rows with their names.
@@ -39,9 +38,13 @@
 
   const overview = useOverview();
   const settings = useSettings();
+  const viewsId = $props.id();
 
   const visibleViews = $derived(
-    viewIds.filter((id) => {
+    railViewIds.filter((id) => {
+      if (id === "explore") return settings.tipsEnabled && devicePreferences.view.showExplore;
+
+      if (id === "today") return devicePreferences.view.showTodayView && settings.moduleEnabled("threads");
       const choice = optionalRailViews.find(({ view }) => view.id === id);
 
       return !choice || devicePreferences.values[choice.preference] === "on";
@@ -59,9 +62,12 @@
     return !module || !settings.loaded || settings.moduleEnabled(module);
   };
 
-  /** A turned-off module leads to the setting that turns it on; choosing the active view again goes to its home. */
-  const hrefOf = (id: ViewId) =>
-    !enabled(id) ? "/settings/general" : id === routeView ? views[id].home : viewMemory.href(id);
+  /** Explore always opens the library, even after visiting a specific task. */
+  function hrefOf(id: ViewId) {
+    if (!enabled(id)) return "/settings/general";
+
+    return id === routeView || id === "explore" ? views[id].home : viewMemory.href(id);
+  }
 
   /** A click the router follows here; one with a modifier or another button opens elsewhere and leaves the drawer be. */
   const followed = (event: MouseEvent) =>
@@ -76,8 +82,8 @@
 <div
   class={[
     "nav-rail density-chrome flex h-full shrink-0 flex-col",
-    !drawer && "border-r border-divider bg-panel",
-    labelled ? "w-full" : "w-(--rail-width)",
+    !drawer && "border-r border-divider bg-panel [--rail-row-height:var(--control-chrome)]",
+    drawer && labelled ? "w-full" : "w-(--rail-width)",
   ]}
   data-drawer={drawer || undefined}
   style:--rail-channel-gradient={channelGradient ?? "none"}
@@ -86,22 +92,36 @@
   <div
     class={[
       "nav-rail-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-(--rail-padding)",
-      labelled ? "px-2" : "items-center",
+      labelled ? "px-(--rail-padding)" : "items-center",
     ]}
   >
+    {#if !drawer}
+      <NavRailItem
+        icon={labelled ? "chevron-left" : "chevron-right"}
+        title={labelled ? "Hide labels" : "Show labels"}
+        {labelled}
+        aria-expanded={labelled}
+        aria-controls={viewsId}
+        tooltipOptions={{ placement: "right", region: true }}
+        onclick={() => devicePreferences.set("navigationLabels", labelled ? "icons" : "labels")}
+      />
+    {/if}
     <nav
+      id={viewsId}
       aria-label="Views"
       class={[
         "flex shrink-0 flex-col gap-(--rail-gap) pb-(--rail-padding)",
+        !drawer && "pt-(--rail-padding) pointer-coarse:pt-3",
         !labelled && "items-center pointer-coarse:gap-3",
       ]}
     >
       {#each visibleViews as id (id)}
         <NavRailItem
-          definition={views[id]}
+          title={views[id].label}
+          icon={views[id].icon}
           href={hrefOf(id)}
           current={id === view ? (routeView ? "page" : "true") : undefined}
-          hotkey={keybindings.get(views[id].binding)[0]}
+          tooltipOptions={{ placement: "right", hotkey: keybindings.get(views[id].binding)[0] }}
           disabled={!enabled(id)}
           {labelled}
           status={viewStatus(overview, id, enabled(id))}
@@ -115,10 +135,15 @@
     <div
       class={[
         "relative mt-auto flex shrink-0 gap-(--rail-gap) self-stretch border-t border-divider py-(--rail-padding) pointer-coarse:gap-3",
-        labelled ? "flex-wrap" : "mx-(--rail-padding) flex-col items-center",
+        !labelled && "mx-(--rail-padding) items-center",
+        drawer && labelled ? "flex-wrap" : "flex-col",
       ]}
     >
-      <NavRailTools placement={labelled ? "top-start" : "right-end"} {onOpenUsage} />
+      <NavRailTools
+        labelled={labelled && !drawer}
+        placement={drawer && labelled ? "top-start" : "right-end"}
+        {onOpenUsage}
+      />
     </div>
   </div>
 </div>

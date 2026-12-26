@@ -9,6 +9,7 @@ import { styles, useColors } from "../../ui/theme";
 import { ConnectorList, useConnectors } from "../connectors/Connectors";
 import { ItemComputerMove } from "../settings/ItemComputerMove";
 import { BotFormSection } from "./BotFormSection";
+import { BotMessengers } from "./BotMessengers";
 import { useDeleteBot } from "./useDeleteBot";
 
 export function BotSettingsExtras({
@@ -53,6 +54,9 @@ export function BotSettingsExtras({
     <>
       <BotFormSection title="Connections" disabled={managing}>
         <BotConnections botId={bot.id} onClose={onClose} disabled={disabled || managing} />
+      </BotFormSection>
+      <BotFormSection title="Messengers" disabled={managing}>
+        <BotMessengers bot={bot} onClose={onClose} disabled={disabled || managing} />
       </BotFormSection>
       <BotFormSection title="Manage bot" disabled={managing}>
         <View style={{ gap: 12 }}>

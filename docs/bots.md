@@ -4,6 +4,11 @@ Status (2026-12-26, kod źródłowy). Zgody na [operacje SSH](execution.md#stał
 z wątków zleconych przez bota rozstrzyga wyłącznie właściciel w wątku
 lub w kolejce **Decisions**. Dostępność w kanałach zależy od [wydania](release.md).
 
+Status (2026-12-25, kod źródłowy). **Create bot** w webie i Desktopie otwiera
+[wybór roli bota](bots-wizard.md#wybór-roli). Kreator proponuje instrukcje,
+konta i pierwsze zadania. Właściciel decyduje o dostępie i wysyłce.
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-22, kod źródłowy). W webie i Desktopie czat bota używa tych
 samych tabel Markdown i [ikon witryn](ui-api.md#ikony-witryn-w-wiadomościach)
 co wątki. Dostępność w kanałach zależy od [wydania](release.md).
@@ -3677,21 +3682,24 @@ zapamiętany stan pracy botów z niedostępnego domu lub domu w trakcie odświe�
 - **Dostępność**: `role=log` rozmowy (polite), `role=status` dla stanu bota, karty jako
   regiony nazwane pytaniem/akcją, litery opcji jako skróty, cele dotykowe 48 px
   (`TouchTarget`) na urządzeniach dotykowych.
-- **Tworzenie**: „Create bot” po prawej stronie wyszukiwarki sidebara otwiera `CreateBotWizard`;
-  `oncreate` zapisuje `CreateBot` i otwiera rozmowę. Adapter `botCreationInstances`
+- **Tworzenie**. **Create bot** otwiera `CreateBotWizard` z sześcioma rolami,
+  w tym **Custom assistant** do ręcznej konfiguracji. `oncreate` zapisuje
+  instrukcje właściciela przez `CreateBot` i otwiera rozmowę. Przykładowe zadanie
+  wypełnia pusty szkic i czeka na wysłanie. Adapter `botCreationInstances`
   (`features/bots/live.ts`) wybiera dostępność według
   katalogu harnessu (klucz `CLAUDE:id` / `CODEX:id` / `GROK:id`). Native i proxy
-  są dostępne; wykonanie wymaga workera. Formularz zaczyna się od maskotki i nazwy. Wybrany
-  model i worker są dostępne do zmiany przed utworzeniem bota. Otwarcie kreatora pobiera
-  definicje i katalogi ponownie; podczas pobierania pokazuje stan ładowania. Zmiany instancji,
+  są dostępne. Wykonanie wymaga workera. Przed zapisem można zmienić nazwę,
+  wygląd, model i workera. Otwarcie kreatora pobiera
+  definicje ponownie i pokazuje stan ładowania. Zmiany instancji,
   modeli i wersji konfiguracji odświeżają dane bez przechodzenia do Threads.
-  API komponentów: [bots-wizard.md](bots-wizard.md).
-- **Sidebar**: przypięte boty jako duże awatary z gwiazdką i nazwą, potem rozmowy (awatar,
-  nazwa, czas, podgląd przez `MarkdownSnippet`). Jedna wspólna lista (`bot-list.svelte.ts`,
-  odświeżanie co 5 s i po `bots-changed`) dla sidebara i czatu. Pusty stan ma akcję
-  „Create your first bot” (`/bots?create=1` otwiera ten sam wizard co akcja na stronie,
-  po czym zwykła nawigacja zastępuje URL). Shallow `replaceState` nie usuwało parametru
-  z reaktywnego `page.url` i tworzyło cykl efektu.
+  [API komponentów](bots-wizard.md#api)
+- **Sidebar**. Najpierw widać przypięte boty jako duże awatary z gwiazdką i nazwą,
+  potem rozmowy z awatarem, nazwą, czasem i podglądem przez `MarkdownSnippet`.
+  Sidebar i czat korzystają ze wspólnej listy (`bot-list.svelte.ts`).
+  Pusty stan ma akcję
+  **Create bot** (`/bots?create=1`). Strona Bots wyjaśnia, kiedy wybrać wątek,
+  a kiedy wrócić do stałej rozmowy z botem. Link z parametrem `create` pomija
+  przywracanie ostatniej rozmowy. Zamknięcie kreatora usuwa parametr z adresu.
   Tło zaznaczenia wskazuje tylko otwartą rozmowę i pozostaje widoczne na hoverze;
   praca bota nie dodaje tła. Fokus klawiatury ma osobny obrys.
 - **Ustawienia** (`settings/BotSettingsHost`, jeden host w głównym layoucie): **Edit bot** w profilu

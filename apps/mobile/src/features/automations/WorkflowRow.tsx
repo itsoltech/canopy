@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { runStatus } from "@canopy/domain/automation-runs";
-import { describe } from "@canopy/domain/automation-editor";
+import { stepSummary } from "@canopy/client-state/discovery/workflow-schedule";
 import { useOverview } from "../../state/overview";
 import { IconButton } from "../../ui/components";
 import { confirm } from "../../ui/Confirm";
@@ -21,7 +21,7 @@ export function WorkflowRow({ row, action }: { row: Workflow; action: ReturnType
   const project = trigger && "projectId" in trigger ? projects.find((p) => p.id === trigger.projectId)?.name : "";
 
   const summary = trigger
-    ? [describe(trigger), project].filter(Boolean).join(" · ")
+    ? [stepSummary(trigger), project].filter(Boolean).join(" · ")
     : "Update the app to edit this workflow.";
 
   const latest = item.runs[0];
@@ -80,7 +80,10 @@ export function WorkflowRow({ row, action }: { row: Workflow; action: ReturnType
           >
             {name}
           </Text>
-          <Text numberOfLines={trigger ? 2 : undefined} style={[type.meta, { color: c.muted }]}>
+          <Text
+            numberOfLines={trigger?.kind === "cron" ? 3 : trigger ? 2 : undefined}
+            style={[type.meta, { color: c.muted }]}
+          >
             {summary}
           </Text>
         </Pressable>

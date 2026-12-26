@@ -125,6 +125,8 @@ export function materializeSettings(stored: SettingsJson, values: SettingsJson, 
   const next = structuredClone(stored);
   const supported = settingsValues({}, self);
   supported["general.confirmDelete"] = null;
+  // No shared leaf until the owner makes a choice, even when this installation starts with tips on.
+  supported["general.tipsAndExamples"] = null;
   supported["cliUpdates.intervalMinutes"] = null;
 
   for (const [field, value] of Object.entries(values)) {

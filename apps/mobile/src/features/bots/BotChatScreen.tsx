@@ -394,7 +394,7 @@ function ConversationDetails({
       onLearn={
         live && chat.online && draftLoaded && !busy
           ? () => {
-              state.composerBridge.current?.appendLearnPrompt(learnFromConversation.prompt);
+              state.composerBridge.current?.appendPrompt(learnFromConversation.prompt);
               setDetails(false);
               composer.expand();
             }

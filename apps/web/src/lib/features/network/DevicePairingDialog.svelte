@@ -45,7 +45,10 @@
       ? "Copy this invitation into Desktop settings → Connect to a Canopy gateway. It grants full access to your gateway’s UI."
       : "Open Canopy on your phone and scan this QR code. Use a network both devices can reach."}
 >
-  <div class="grid min-w-0 justify-items-center gap-5">
+  <div
+    data-guide={desktop || usable ? undefined : paired ? "phone-paired" : "phone-expired"}
+    class="grid min-w-0 justify-items-center gap-5"
+  >
     {#if paired && desktop}<Alert title="Desktop app invitation accepted">
         Open Device access to check when the app last connected to this gateway.
       </Alert>
@@ -55,6 +58,7 @@
       >
     {:else}
       {#if !desktop}<img
+          data-guide="phone-code"
           src={qr}
           alt="One-time Canopy pairing QR code"
           width="260"

@@ -32,7 +32,7 @@
   const shown = $derived(counted.slice(0, SHOWN));
 </script>
 
-<div class={["grid min-w-0 gap-2 py-2", className]}>
+<div data-guide="list-blocked" class={["grid min-w-0 gap-2 py-2", className]}>
   <p class="text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">Canopy couldn't list any {items}.</p>
   <ul role="list" class="grid min-w-0 gap-2">
     {#each shown as group (group.key)}

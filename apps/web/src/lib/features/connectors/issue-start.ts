@@ -46,9 +46,11 @@ function blocked(match: { sourceId: string; projectId: string }, worker: Worker,
 
   if (!lookup.hasProject(projectId)) return "This project isn't available. Refresh the list to update it.";
 
-  if (!worker) return "The worker of this workspace isn't available.";
+  if (!worker) return "This worker is unavailable. Choose another workspace.";
 
-  return worker.online ? undefined : `${worker.name || "Its worker"} is offline.`;
+  return worker.online
+    ? undefined
+    : `${worker.name ? `“${worker.name}”` : "This worker"} is offline. Start it or choose another workspace.`;
 }
 
 /** The workspaces of an issue, once each, by project then workspace name. */

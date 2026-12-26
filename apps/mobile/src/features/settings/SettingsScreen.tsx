@@ -8,6 +8,7 @@ import { useAppearance } from "../../state/appearance";
 import { Button, Notice } from "../../ui/components";
 import { ListSkeleton, SkeletonScope } from "../../ui/Skeleton";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { BackToTask } from "./ConnectorTask";
 import { ThreadSettings } from "./ThreadSettings";
 import { TextGenerationSettings } from "./TextGenerationSettings";
 import { ProjectSettings } from "./ProjectSettings";
@@ -106,6 +107,7 @@ export default function SettingsScreen() {
         contentContainerStyle={{ maxWidth: 1024, gap: 20 }}
       >
         {notices}
+        <BackToTask />
         <SkeletonScope
           loading={!settings.user && !settings.error && ["general", "threads", "text-generation"].includes(section)}
         >

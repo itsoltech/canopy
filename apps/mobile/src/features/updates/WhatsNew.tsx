@@ -10,6 +10,8 @@ import { CANOPY_VERSION } from "../../version";
 import { SettingsDisclosure } from "../settings/SettingsDisclosure";
 import { WhatsNewEntries } from "./WhatsNewEntries";
 import { useWhatsNew } from "./whats-new";
+import { useFeatureLinks } from "./feature-links";
+import { IssuesSheet } from "../trackers/TrackerSheets";
 
 export function WhatsNewNotice() {
   const notes = useWhatsNew();
@@ -90,66 +92,72 @@ export function WhatsNewSheet() {
   const notes = useWhatsNew();
   const c = useColors();
   const [linkError, setLinkError] = useState("");
+  const [issues, setIssues] = useState(false);
 
   return (
-    <Sheet
-      title="What's new"
-      visible={notes.open}
-      onClose={notes.close}
-      footer={
-        <>
-          {linkError && <Text style={[styles.meta, { color: c.muted }]}>{linkError}</Text>}
-          <Button
-            title="View all releases on GitHub"
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              void Linking.openURL("https://github.com/itsoltech/canopy/releases").catch(() =>
-                setLinkError("Could not open GitHub. Retry the link."),
-              );
-            }}
-          />
-        </>
-      }
-    >
-      <Text style={[styles.meta, { color: c.muted }]}>
-        {notes.recent || !notes.previous ? `Canopy ${CANOPY_VERSION}` : `From ${notes.previous} to ${CANOPY_VERSION}`}
-      </Text>
-      {notes.previous && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Button
-            title="Since update"
-            size="sm"
-            variant={notes.recent ? "ghost" : "secondary"}
-            onPress={() => notes.setRecent(false)}
-          />
-          <Button
-            title="Recent releases"
-            size="sm"
-            variant={notes.recent ? "secondary" : "ghost"}
-            onPress={() => notes.setRecent(true)}
-          />
-        </View>
-      )}
-      {notes.pending ? (
-        <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.muted }]}>
-          Loading release notes…
+    <>
+      <Sheet
+        title="What's new"
+        visible={notes.open}
+        onClose={notes.close}
+        footer={
+          <>
+            {linkError && <Text style={[styles.meta, { color: c.muted }]}>{linkError}</Text>}
+            <Button
+              title="View all releases on GitHub"
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setLinkError("");
+                void Linking.openURL("https://github.com/itsoltech/canopy/releases").catch(() =>
+                  setLinkError("Could not open GitHub. Retry the link."),
+                );
+              }}
+            />
+          </>
+        }
+      >
+        <Text style={[styles.meta, { color: c.muted }]}>
+          {notes.recent || !notes.previous ? `Canopy ${CANOPY_VERSION}` : `From ${notes.previous} to ${CANOPY_VERSION}`}
         </Text>
-      ) : notes.error ? (
-        <View style={{ gap: 8 }}>
-          <Text style={[styles.meta, { color: c.muted }]}>{notes.error}</Text>
-          <Button title="Retry" size="sm" onPress={() => void notes.load()} />
-        </View>
-      ) : (
-        <WhatsNewContent />
-      )}
-    </Sheet>
+        {notes.previous && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <Button
+              title="Since update"
+              size="sm"
+              variant={notes.recent ? "ghost" : "secondary"}
+              onPress={() => notes.setRecent(false)}
+            />
+            <Button
+              title="Recent releases"
+              size="sm"
+              variant={notes.recent ? "secondary" : "ghost"}
+              onPress={() => notes.setRecent(true)}
+            />
+          </View>
+        )}
+        {notes.pending ? (
+          <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.muted }]}>
+            Loading release notes…
+          </Text>
+        ) : notes.error ? (
+          <View style={{ gap: 8 }}>
+            <Text style={[styles.meta, { color: c.muted }]}>{notes.error}</Text>
+            <Button title="Retry" size="sm" onPress={() => void notes.load()} />
+          </View>
+        ) : (
+          <WhatsNewContent openIssues={() => setIssues(true)} />
+        )}
+      </Sheet>
+      {issues && <IssuesSheet onClose={() => setIssues(false)} />}
+    </>
   );
 }
 
-function WhatsNewContent() {
+function WhatsNewContent({ openIssues }: { openIssues: () => void }) {
   const notes = useWhatsNew();
   const c = useColors();
+  const link = useFeatureLinks(notes.close, openIssues);
 
   if (!notes.index) return null;
 
@@ -175,10 +183,10 @@ function WhatsNewContent() {
               title={`${release.version} · ${new Date(release.date).toLocaleDateString(undefined, { dateStyle: "medium" })}`}
               initiallyOpen={i === 0}
             >
-              <WhatsNewEntries entries={uniqueEntries([release])} />
+              <WhatsNewEntries entries={uniqueEntries([release])} link={link} />
             </SettingsDisclosure>
           ))
-        : notes.range && <WhatsNewEntries entries={notes.range.entries} />}
+        : notes.range && <WhatsNewEntries entries={notes.range.entries} link={link} />}
     </>
   );
 }

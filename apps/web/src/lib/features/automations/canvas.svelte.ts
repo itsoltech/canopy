@@ -2,6 +2,7 @@ import { createContext } from "svelte";
 import { isTrigger, type FlowGraph, type Step } from "@canopy/domain/automations";
 import type { Connection, Edge } from "@xyflow/svelte";
 import { canLink, canvasEdge, canvasNode, graph, type CanvasNode } from "./graph.ts";
+import type { ScheduleDraft } from "./schedule.ts";
 import { names, newStep, type Kind, type Port } from "@canopy/domain/automation-editor";
 
 export const [getEditor, provideEditor] = createContext<{
@@ -18,6 +19,9 @@ export class Canvas {
   current = $derived(this.nodes.find((n) => n.id === this.selected));
   flow = $derived(graph(this.nodes, this.edges));
   trigger = $derived(this.nodes.map((n) => n.data.step).find(isTrigger)!);
+
+  // There is one trigger per workflow. Keep its previous choices across inspector remounts, outside the saved graph.
+  readonly schedule: ScheduleDraft = {};
 
   // Use the connection order in both selectors, including after inserting a step.
   options = $derived.by(() => {

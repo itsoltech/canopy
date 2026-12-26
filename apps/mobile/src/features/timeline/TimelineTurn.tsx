@@ -197,7 +197,14 @@ export function TimelineTurn({
         {results.map((row) => (
           <BodyRowView key={row.key} row={row} steers={steers} ended={ended} />
         ))}
-        {ended && <TurnFooter {...{ turn, context, historical, answerText }} itemId={replies.answerItemId} />}
+        {ended && (
+          <TurnFooter
+            {...{ turn, context, historical, answerText }}
+            itemId={replies.answerItemId}
+            answerId={replies.itemId}
+            hasReplies={replies.replies.length > 0}
+          />
+        )}
         {replies.itemId && replies.replies.length > 0 && (
           <ReplySuggestions
             itemId={replies.itemId}
@@ -323,12 +330,16 @@ function TurnFooter({
   context,
   historical,
   answerText,
+  answerId,
+  hasReplies,
   itemId,
 }: {
   turn: ui.Turn;
   context: TurnContext;
   historical: boolean;
   answerText: string;
+  answerId: string | undefined;
+  hasReplies: boolean;
   itemId: string;
 }) {
   return (
@@ -343,7 +354,13 @@ function TurnFooter({
         historical={historical}
       />
       <QuoteItem.Provider value={itemId}>
-        <TurnDetails turn={turn} answer={answerText} />
+        <TurnDetails
+          turn={turn}
+          answer={answerText}
+          answerId={answerId}
+          hasReplies={hasReplies}
+          historical={historical}
+        />
       </QuoteItem.Provider>
     </View>
   );

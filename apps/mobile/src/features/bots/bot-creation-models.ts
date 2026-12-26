@@ -49,7 +49,9 @@ function botCreationSections(reports: ModelSection[][]) {
   });
 }
 
-function botCreationChoice(config: bots.BotConfiguration, sections: ModelSection[]) {
+type Placement = Pick<bots.BotConfiguration, "workerId" | "provider" | "providerInstance" | "model">;
+
+function botCreationChoice(config: Placement, sections: ModelSection[]) {
   const choices = sections.flatMap((section) => section.choices);
 
   if (!config.model) return choices.find((choice) => choice.isDefault) ?? choices[0];
@@ -80,7 +82,7 @@ export function selectBotModel(config: bots.BotConfiguration, choice: ModelChoic
 
 /** Use a shared model with Automatic when possible. A worker-specific catalog requires a worker binding. */
 export function resolveBotCreationModel(
-  draft: bots.BotConfiguration,
+  draft: Placement,
   reports: { workerId: string; sections: ModelSection[] }[],
   placementChosen: boolean,
 ) {
@@ -101,7 +103,5 @@ export function resolveBotCreationModel(
     }
   }
 
-  const config = choice && !draft.model ? selectBotModel({ ...draft, workerId }, choice) : draft;
-
-  return { sections, choice, config };
+  return { sections, choice, workerId };
 }

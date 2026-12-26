@@ -1,15 +1,12 @@
 <script lang="ts">
   import type { Trigger } from "@canopy/domain/automations";
-  import timeZones from "@canopy/ui/timezones";
   import type { ClassValue } from "svelte/elements";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-  import SchedulePreview from "#lib/features/schedules/SchedulePreview.svelte";
   import Alert from "#lib/shared/ui/Alert.svelte";
-  import Field from "#lib/shared/ui/Field.svelte";
-  import Input from "#lib/shared/ui/Input.svelte";
-  import PickerTrigger from "#lib/shared/ui/PickerTrigger.svelte";
-  import SearchPicker from "#lib/shared/ui/SearchPicker.svelte";
+  import { userTimeZone } from "#lib/shared/ui/date-time.ts";
+  import { getEditor } from "../canvas.svelte.ts";
   import ChoiceField from "./ChoiceField.svelte";
+  import ScheduleFields from "./ScheduleFields.svelte";
   import { events, pullEvents, threadEvents, trackers, triggers } from "@canopy/domain/automation-choices";
 
   let {
@@ -23,8 +20,7 @@
   } = $props();
 
   const overview = useOverview();
-  const zoneId = $props.id();
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { schedule } = getEditor().canvas;
 
   const projects = $derived(
     overview.ownProjects
@@ -33,6 +29,8 @@
   );
 
   function setTrigger(kind: Trigger["kind"]) {
+    if (step.kind === "cron") schedule.previous = step;
+
     switch (kind) {
       case "issue":
         onchange({ kind, provider: "github", event: "created", projectId: "" });
@@ -44,7 +42,7 @@
         onchange({ kind, event: "completed", projectId: "" });
         break;
       case "cron":
-        onchange({ kind, cron: "0 9 * * 1-5", timezone: localZone });
+        onchange(schedule.previous ?? { kind, cron: "0 9 * * 1-5", timezone: userTimeZone() });
         break;
       case "manual":
         onchange({ kind });
@@ -57,6 +55,7 @@
   {#if "event" in step}
     {@const source = step}
     <ChoiceField
+      data-guide={!source.projectId ? "workflow-project" : undefined}
       label="Project"
       options={projects}
       value={source.projectId}
@@ -64,7 +63,9 @@
       onchange={(projectId) => onchange({ ...source, projectId })}
     />
     {#if !projects.length}
-      <p class="text-sm/5 text-muted">Add a project on this computer to use this trigger.</p>
+      <p data-guide="workflow-no-project" class="text-sm/5 text-muted">
+        Add a project on this computer to use this trigger.
+      </p>
     {/if}
     {#if source.kind === "issue"}
       {@const issue = source}
@@ -107,42 +108,7 @@
       <p class="text-sm/5 text-pretty text-muted">Only turns you start in this project can trigger the workflow.</p>
     {/if}
   {:else if step.kind === "cron"}
-    {@const schedule = step}
-    <Field label="Cron expression" description="Minute, hour, day of month, month, day of week.">
-      <Input
-        value={schedule.cron}
-        maxlength={256}
-        spellcheck={false}
-        class="font-mono"
-        oninput={(event) => onchange({ ...schedule, cron: event.currentTarget.value })}
-      />
-    </Field>
-    <div class="grid min-w-0 gap-1.5">
-      <label for={zoneId} class="text-base/6 font-medium sm:text-sm/6">Time zone</label>
-      <SearchPicker
-        label="Choose a time zone"
-        searchLabel="Search time zones"
-        virtual
-        items={[...new Set([localZone, schedule.timezone, ...timeZones])]}
-        key={(zone) => zone}
-        text={(zone) => zone}
-        value={schedule.timezone}
-        onselect={(timezone) => onchange({ ...schedule, timezone })}
-      >
-        {#snippet trigger(props)}
-          <PickerTrigger
-            {...props}
-            id={zoneId}
-            text={schedule.timezone}
-            title={schedule.timezone}
-            icon="chevron-up-down"
-          />
-        {/snippet}
-      </SearchPicker>
-    </div>
-    {#if schedule.cron.trim()}
-      <SchedulePreview cron={schedule.cron} timezone={schedule.timezone} />
-    {/if}
+    <ScheduleFields {step} {onchange} />
   {:else}
     <p class="text-sm/5 text-muted">This automation runs only when you start it.</p>
   {/if}

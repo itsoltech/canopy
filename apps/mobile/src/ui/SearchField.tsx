@@ -14,6 +14,7 @@ export function SearchField({
   placeholder = label,
   value,
   onChange,
+  onSubmit,
   bare = false,
   compact = false,
   ref,
@@ -26,6 +27,7 @@ export function SearchField({
   placeholder?: string;
   value: string;
   onChange: (value: string) => void;
+  onSubmit?: (text: string) => void;
   /** Without the ring and fill (the sidebar's search); focus still shows the brand ring. */
   bare?: boolean;
   compact?: boolean;
@@ -69,6 +71,7 @@ export function SearchField({
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
+        onSubmitEditing={onSubmit && ((event) => onSubmit(event.nativeEvent.text))}
         style={[compact ? styles.meta : styles.body, { flex: 1, minWidth: 0, color: c.text, paddingVertical: 8 }]}
       />
       {(!bare || value.length > 0) && (

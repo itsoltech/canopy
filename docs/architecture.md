@@ -2,13 +2,13 @@
 
 ## Status
 
-Stan kodu źródłowego na 2026-12-21. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
+Stan kodu źródłowego na 2026-12-26. Dokument opisuje zaimplementowane zachowanie, nie dostępność w wydaniach: funkcje trafiają najpierw do nightly, potem do beta i stable ([release.md](release.md)), a zawartość konkretnego wydania podają GitHub Releases. W nawiasach podano datę ostatniej zmiany opisu.
 
 - **[Workery na żądanie](worker-pools.md) (2026-12-14).** W [Boat](worker-pool-drivers.md#boat) gateway może przygotować i zatrzymać prywatną maszynę wzorcową, a następnie tworzyć kopie przez `fork`. Gateway zarządza kolejką, kosztami i cyklem życia środowisk. Przy zleceniach botów i agentów sprawdza uprawnienia puli, dozwolone gałęzie i budżet zadania. Pule zapisane przez właściciela w kreatorze na komputerze lub [sparowanym telefonie](mobile.md#zarządzanie-pulami-na-telefonie) korzystają z SQLite i zaszyfrowanych poświadczeń. Dla [Dockera](worker-pool-drivers.md#docker) gateway obsługuje własny kontekst CLI, przekazuje operacje stałemu workerowi albo korzysta z SSH lub obustronnego TLS. Nowe przydziały zachowują identyfikator silnika w postaci skrótu. Dostępny jest też katalog szablonów operatora. Stały worker przygotowuje migawkę workspace’u lub gateway pobiera wybraną gałąź przez SSH z użyciem osobnego klucza projektu. Po pracy gateway może przenieść wątki i zmiany na pierwotnego workera.
 - **Baza danych (2026-12-03).** Gateway wykonuje wybrane kosztowne odczyty pliku WAL w osobnym wątku Bun. Gateway uruchamiany ze źródeł, binarka serwerowa i lokalny Canopy Desktop domyślnie używają SQLite od wydania `0.13.0-nightly.11`. [Stan migracji i weryfikacji](migracja-sqlite.md)
 - **Komponenty (2026-12-20).** Działają gateway, workery, web BFF, Canopy Desktop (tryb lokalny i zdalny, sesja dostępu do BFF, połączone komputery) oraz aplikacja mobilna. Na wszystkich platformach wątek ma interaktywny Preview Browser/Desktop/Device. Automatyczny mini podgląd wznawia się po powrocie do wątku lub prywatnej rozmowy z botem. [Obraz w wątkach i zleceniach botów](protocol.md#interaktywny-podgląd-wątku) ma własny strumień do klienta. Worker, połączone gatewaye, BFF i aplikacje mobilne wydzielają na podgląd osobne sesje sieciowe.
-- **Nawigacja web/desktop (2026-12-14, gałąź rozwojowa).** Domyślnie szyna pokazuje Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills i Automations. Na iOS i Androidzie [Automations](mobile.md#automations) otwiera się przez **Tools → Open automations**. Projects, Connectors, GitHub i Agent environment pozostały w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
-- **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia Appearance są preferencjami klienta. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
+- **Nawigacja web/desktop (2026-12-25, kod źródłowy).** Szyna może wyświetlać nazwy widoków. Oprócz Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills i Automations zawiera [Today](threads.md#przegląd-dnia) i [Explore Canopy](onboarding.md) z przykładami, pomocą i prowadzeniem przez pierwsze zadanie. Na iOS i Androidzie [Automations](mobile.md#automations) otwiera się przez **Tools → Open automations**. Projects, Connectors, GitHub i Agent environment pozostały w Settings. Widoki Pull requests i Issues pokazują listy z lokalnego gatewaya i maksymalnie czterech dostępnych połączonych komputerów obsługujących daną listę. [Nawigacja web/desktop](#nawigacja-webdesktop)
+- **Odczyt w BFF.** BFF materializuje stan odczytu ze wspólnego gRPC overview i współdzieli go między oknami. Dogrzewanie historii odbywa się w BFF. Ustawienia wyglądu są lokalne. Przełącznik [Tips and examples](onboarding.md#wskazówki-i-przykłady) w Appearance korzysta z ustawień konta w gatewayu. [Współdzielone odczyty](ui-api.md#współdzielone-odczyty)
 - **Pluginy (2026-12-02).** Web i Desktop obsługują lokalne pluginy, które rozszerzają widoki interfejsu przez publiczne, wersjonowane API. Zatwierdzony kod działa w interpreterze JS w dedykowanym workerze przeglądarki. Ustawienia i zgody należą do lokalnego profilu, a gateway i workery agentów nie uruchamiają kodu pluginu. [Plugins](plugins.md)
 - **Grupy botów i kontrola zakończenia (2026-12-07).** Właściciel dobiera do wspólnej rozmowy boty z niezależnymi uprawnieniami do projektów. Gateway zbiera odpowiedzi uczestników, planuje ograniczone budżetem kolejne odpowiedzi między botami w grupie (`request_room_reply`), utrwala zestaw do syntezy i sprawdza zakres danych. Worker prowadzi osobne sesje pokojowe i wykonuje oceny kompletności. [Grupy botów](pokoje-botow.md) · [Kontrola zakończenia](finish-check.md)
 - **Boty (2026-12-06).** Prywatne zadania właściciela w tle mają te same uprawnienia bota co jego wiadomość w Canopy. Bot prowadzi jedną rozmowę w Canopy oraz przez Slack, Telegram i Discord. Gateway zapisuje źródło wiadomości, sprawdza adresata wysyłki i udostępnia botowi dozwolone potwierdzenia po odbudowie natywnej sesji. Kanały Slack działają przez Socket Mode z trwałym buforem wiadomości i aktualizacjami aktywnej tury, a nasłuchiwanie konfiguruje się w prywatnej rozmowie z botem. [Wątki i boty](#4-wątki-i-boty)
@@ -172,19 +172,21 @@ snapshotu drzewa ani historii. Szczegóły: [workspace.md](workspace.md),
 
 ### Nawigacja web/desktop
 
-Status (2026-12-14, kod źródłowy). W **Settings → Appearance → Navigation**
-użytkownik wybiera widoczność Decisions, Activity i skrótów do sześciu widoków w szynie
-i szufladzie. Widoczność Today ustawia w **Settings → Threads → Thread list**.
+Status (2026-12-25, kod źródłowy). W **Settings → Appearance → Navigation**
+użytkownik wybiera widoczność Decisions, Activity i skrótów do ośmiu widoków w szynie
+i szufladzie. Osobno może włączyć nazwy w szynie i przykładowe zadania pod kompozytorem. Widoczność priorytetów nad listą wątków ustawia w **Settings → Threads → Thread list → Sidebar → Today priorities**.
 [Ustawienia widoczności](ui-api.md#widoczność-narzędzi-i-widoków)
 
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza szynę i domyślną
 szerokość sidebara w układzie kolumnowym. [Skala interfejsu](ui-scale.md)
 
-W webie i Desktopie szyna nawigacji obsługuje osiem widoków. Szerokość od `lg`
-wynosi 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki to
+W webie i Desktopie szyna nawigacji obsługuje dziesięć widoków. Przy samych ikonach od `lg`
+ma 48 px w Standard lub 40 px w Compact przy obsłudze bez dotyku. Widoki z numerami to
 **Threads**, **Bots**, **Connectors**, **Issues**, **Pull requests**,
-**Projects**, **Skills** i **Automations** (Mod+1…8). Od `lg` Mod+B i
-`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills i Automations
+**Projects**, **Skills** i **Automations** (Mod+1…8). **Today** i **Explore Canopy** pozostają bez numeru.
+**Show labels** rozszerza szynę proporcjonalnie do rozmiaru interfejsu. **Hide labels** przywraca ikony.
+Tryb automatyczny pokazuje nazwy przy `offerOnboarding`, gęstości Standard i szerokości od 80 rem. Od `lg` Mod+B i
+`SidebarToggle` zwijają lub rozwijają sidebar. Connectors, Skills, Automations, Today i Explore Canopy
 nie mają sidebara, więc w tych widokach nie ma przełącznika, a Mod+B od `lg`
 nic nie robi. Poniżej `lg` Mod+B otwiera szufladę nawigacji w każdym widoku. Dolna część
 szyny ma skróty Provider usage, Workers, Updates, Usage i Settings, opcjonalne Decisions i Activity

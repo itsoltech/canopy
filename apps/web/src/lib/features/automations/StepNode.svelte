@@ -4,7 +4,8 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { type CanvasNode } from "./graph.ts";
-  import { describe, names, icons, type Port } from "@canopy/domain/automation-editor";
+  import { names, icons, type Port } from "@canopy/domain/automation-editor";
+  import { stepSummary } from "./schedule.ts";
   import StepMenu from "./StepMenu.svelte";
   import { getEditor } from "./canvas.svelte.ts";
 
@@ -14,7 +15,7 @@
   const ports: Port[] = $derived(step.kind === "condition" ? ["yes", "no"] : ["next"]);
   const outputs = $derived(editor.canvas.edges.filter((edge) => edge.source === id));
   const overview = useOverview();
-  const detail = $derived(("threadId" in step && overview.threads.get(step.threadId)?.title) || describe(step));
+  const detail = $derived(("threadId" in step && overview.threads.get(step.threadId)?.title) || stepSummary(step));
 </script>
 
 <div
@@ -40,7 +41,12 @@
     </span>
     <div class="min-w-0">
       <div class="text-sm/5 font-medium text-zinc-950 dark:text-white">{names[step.kind]}</div>
-      <div class="truncate text-xs/5 text-muted" title={detail}>{detail}</div>
+      <div
+        class={["text-xs/5 text-muted", step.kind === "cron" ? "line-clamp-2 wrap-anywhere tabular-nums" : "truncate"]}
+        title={detail}
+      >
+        {detail}
+      </div>
     </div>
   </div>
   {#if step.kind === "condition"}

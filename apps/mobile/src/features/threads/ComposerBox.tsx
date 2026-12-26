@@ -12,7 +12,14 @@ import { useCitationInput } from "../composer/useCitationInput";
 import { ComposerInput } from "../composer/ComposerInput";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
-import { QUEUE_SEND_WIDTH, SEND_BUTTON_WIDTH, SendButtons, sendPadding, SPLIT_SEND_WIDTH } from "./SendButtons";
+import {
+  AGENT_SEND_WIDTH,
+  QUEUE_SEND_WIDTH,
+  SEND_BUTTON_WIDTH,
+  SendButtons,
+  sendPadding,
+  SPLIT_SEND_WIDTH,
+} from "./SendButtons";
 import { startsWithShellCommand } from "./sandbox";
 
 export interface ComposerBadges {
@@ -27,6 +34,7 @@ export interface ComposerBadges {
 }
 
 export interface ComposerBoxProps {
+  newThread?: boolean;
   text: string;
   onChange: (text: string) => void;
   onSend: () => void;
@@ -85,6 +93,7 @@ const toolbarSend = {
 const splitSend = { width: SPLIT_SEND_WIDTH + sendPadding.paddingStart + sendPadding.paddingEnd, gap: 0 };
 
 export function ComposerBox({
+  newThread = false,
   text,
   onChange,
   onSend,
@@ -129,7 +138,16 @@ export function ComposerBox({
   const alternate = running && !empty ? onAlternate : undefined;
 
   const queue = running && !stop && primary === "queue";
-  const sendWidth = stableSend || alternate ? SPLIT_SEND_WIDTH : queue ? QUEUE_SEND_WIDTH : SEND_BUTTON_WIDTH;
+  const sendToAgent = newThread && !running && !shell && !answerAction;
+
+  const sendWidth =
+    stableSend || alternate
+      ? SPLIT_SEND_WIDTH
+      : queue
+        ? QUEUE_SEND_WIDTH
+        : sendToAgent
+          ? AGENT_SEND_WIDTH
+          : SEND_BUTTON_WIDTH;
 
   const unavailable = stop
     ? (stopDisabled ?? (disabled || busy || false))
@@ -189,7 +207,7 @@ export function ComposerBox({
           ) : (
             <SendButtons
               hitSlop={inline ? 6 : undefined}
-              {...{ alternate, primary, answerAction, stop, running, busy, unavailable }}
+              {...{ sendToAgent, alternate, primary, answerAction, stop, running, busy, unavailable }}
               onSend={stop ? onStop : onSend}
               disabled={stop ? unavailable : disabled}
             />

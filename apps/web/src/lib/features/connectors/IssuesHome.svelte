@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { findTask, taskHref } from "#lib/features/explore/catalog.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import ListHome, { type ListHomeCopy, type ListHomeFacts } from "#lib/features/tracked/ListHome.svelte";
   import { ISSUE_FILTERS, issueFeed, issueFiltered, issueNoAccounts, IssuePane } from "./issue-feed.svelte.ts";
 
   /**
-   * The wide Issues page without a chosen issue: the sidebar lists them, so it asks to pick one or says what the list
+   * The Issues page without a chosen issue. It asks to pick one or says what the list
    * needs (an account, other filters, a retry). An empty list with computers or accounts it couldn't read shows their
    * fixes here too, since the sidebar may be closed.
    */
@@ -18,6 +19,12 @@
   const filtered = $derived(issueFiltered(feed.filters) || !!feed.filters.query.trim());
   const counted = $derived(pane.groups.filter((group) => !group.quiet));
   const filterGapsOnly = $derived(counted.length > 0 && counted.every((group) => group.kind === "filter"));
+
+  const workflow = $derived.by(() => {
+    if (feed.sources.some(({ source }) => source?.provider === "github")) return findTask("triage-issues");
+
+    if (feed.sources.some(({ source }) => source?.provider === "atlassian")) return findTask("plan-jira");
+  });
 
   const facts: ListHomeFacts = $derived({
     loading,
@@ -34,8 +41,8 @@
     loading: "Loading issues…",
     error: { title: "Couldn't load issues", description: "Check the connection, then retry." },
     connect: {
-      title: "Connect an account to see issues",
-      description: "Canopy lists issues from your Linear, Jira and GitHub accounts.",
+      title: "No issue tracker connected",
+      description: "Connect Linear, Jira or GitHub to find open bugs assigned to you.",
       href: "/connectors",
       label: "Open Connectors",
     },
@@ -47,7 +54,12 @@
         : "Canopy couldn't read everything. Fix what's listed below, then retry.",
     },
     noMatches: { title: "No issues match these filters", description: "Try another state, project or account." },
-    empty: { title: "No open issues", description: "Open issues from your connected accounts show here." },
+    empty: {
+      title: "No open issues",
+      description: workflow?.message ?? "Turn a sample bug report into a test plan.",
+      href: taskHref(workflow?.id ?? "bug-report"),
+      label: workflow ? "Preview workflow" : "View example",
+    },
     choose: {
       title: "Choose an issue",
       description: "Select one in the sidebar to see its details and start a thread.",

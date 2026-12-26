@@ -1,5 +1,9 @@
 # Import z CLI agentów
 
+Aktualizacja (2026-12-26, kod źródłowy). Web i Desktop pokazują automatyczną
+propozycję importu przy włączonych [wskazówkach](onboarding.md#wskazówki-i-przykłady).
+Ręczny import w ustawieniach jest dostępny niezależnie. Dostępność zależy od [wydania](release.md).
+
 Aktualizacja (2026-12-05, kod źródłowy). Nowe skille importowane ze wspólnego
 katalogu `~/.agents/skills` trafiają także do sesji Antigravity na wybranych
 komputerach. [Skille i pluginy](#skille-i-pluginy)
@@ -440,7 +444,7 @@ Etap 9:
   Podaje nazwę komputera i wspólny katalog skilli. **Preview import** otwiera podgląd na wybranym workerze
   lub na innym dostępnym workerze właściciela obsługującym import. Można przejrzeć również same ustawienia.
   Przy braku odpowiedniego workera wprowadzenie podpowiada, jak go przygotować. [Onboarding](onboarding.md)
-- **Pusty kompozytor.** Zwykły **New thread** bez historii raz na załadowanie strony skanuje w tle
+- **Pusty kompozytor.** Przy włączonych **Tips and examples** pusty **New thread** bez historii raz na załadowanie strony skanuje w tle
   dostępny worker właściciela z `cli_import_v1`. Po wykryciu wątków karta na dole podaje ich liczbę,
   nazwy CLI i komputera. Gdy skan znajduje tylko projekty T3, karta prowadzi do ich wyboru. **Preview import** otwiera wybór danych. Zamknięcie sugestii zapamiętuje przeglądarka.
   Karta nie przesuwa kompozytora i znika przy wysokości okna poniżej 600 px.

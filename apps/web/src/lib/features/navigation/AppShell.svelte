@@ -9,6 +9,7 @@
   import { botCache } from "#lib/features/bots/cache.ts";
   import { MediaQuery } from "svelte/reactivity";
   import ShellNavigation from "#lib/features/navigation/ShellNavigation.svelte";
+  import Guide from "#lib/features/explore/Guide.svelte";
   import UsageDialog from "#lib/features/usage/UsageDialog.svelte";
   import DecisionsDialog from "#lib/features/decisions/DecisionsDialog.svelte";
   import ActivityDialog from "#lib/features/activity/ActivityDialog.svelte";
@@ -122,7 +123,11 @@
   const threadsEnabled = $derived(settings.loaded && settings.moduleEnabled("threads"));
   const botsEnabled = $derived(settings.loaded && settings.moduleEnabled("bots"));
   const tools = $derived(availableTools(settings, capabilities));
-  const firstRun = $derived(firstRunView(page.url, overview, capabilities));
+
+  const firstRun = $derived(
+    settings.loaded && !settings.tipsEnabled ? "app" : firstRunView(page.url, overview, capabilities),
+  );
+
   const showIntroduction = $derived(threadsEnabled && firstRun === "intro");
   const setupRoute = $derived(page.url.pathname === "/setup" || page.url.pathname.startsWith("/setup/"));
 
@@ -435,7 +440,7 @@
           enabled={pluginsVisible}
           preserveOriginal
         >
-          <div class="min-h-0 flex-1">{@render children()}</div>
+          <Guide class="min-h-0 flex-1">{@render children()}</Guide>
         </PluginPoint>
       {/if}
     </main>

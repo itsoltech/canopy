@@ -26,7 +26,7 @@
   const elsewhere = $derived(selector.workerIds.filter((id) => !workers.some((w) => w.workerId === id)).length);
 </script>
 
-<div class={["grid gap-4", className]}>
+<div data-guide="skill-assignment" class={["grid gap-4", className]}>
   <Checkbox
     name="environment-everyone"
     label="All computers"

@@ -1,7 +1,68 @@
-import { arrangeSteps, names, newStep, type Port, type Kind } from "@canopy/domain/automation-editor";
-import { isTrigger, type FlowGraph, type FlowLink, type Trigger } from "@canopy/domain/automations";
+import { arrangeSteps, draft, names, newStep, starters, type Port, type Kind } from "@canopy/domain/automation-editor";
+import {
+  graphIssue,
+  isTrigger,
+  type FlowGraph,
+  type FlowLink,
+  type Step,
+  type Trigger,
+} from "@canopy/domain/automations";
+import { stepSummary } from "@canopy/client-state/discovery/workflow-schedule";
+import { cronFieldsProblem } from "../settings/schedule-form";
 
 export type WorkflowNode = FlowGraph["nodes"][number];
+
+export function workflowIssue(flow: FlowGraph) {
+  const trigger = flow.nodes.find((node) => node.step.kind === "cron");
+
+  if (trigger?.step.kind === "cron") {
+    const message = cronFieldsProblem(trigger.step.cron);
+
+    if (message) return { id: trigger.id, message };
+  }
+
+  return graphIssue(flow);
+}
+
+/** A compact excerpt for both the steps list and the connection picker. Keep the full message in the editor. */
+export function stepExcerpt(step: Step) {
+  const text = stepSummary(step).trim().replace(/\s+/gu, " ");
+  const limit = 120;
+
+  if (text.length <= limit) return text;
+  // Inspect only the prefix, keeping UTF-16 surrogate pairs together.
+  const chars = Array.from(text.slice(0, 2 * (limit + 1)));
+
+  if (chars.length <= limit) return text;
+  const prefix = chars.slice(0, limit - 1).join("");
+  const boundary = prefix.lastIndexOf(" ");
+  const cut = chars[limit - 1] !== " " && boundary > prefix.length / 2 ? prefix.slice(0, boundary) : prefix;
+
+  return cut.trimEnd() + "…";
+}
+
+export interface WorkflowInput {
+  template?: string;
+  prompt?: string;
+  threadId?: string;
+}
+
+/** Reusing a turn opens its own paused draft. It never mutates a saved workflow. */
+export function workflowDraft({ template, prompt, threadId }: WorkflowInput) {
+  const start = draft(starters.find((option) => option.id === template)?.id ?? "blank");
+  const first = start.flow.nodes[0];
+
+  if (!prompt || !first || !isTrigger(first.step)) return start;
+  const { flow, id } = insert(start.flow, first.step, first, "next", "message");
+
+  const nodes = flow.nodes.map((node) =>
+    node.id === id && node.step.kind === "message"
+      ? { ...node, step: { ...node.step, prompt, threadId: threadId ?? "" } }
+      : node,
+  );
+
+  return { ...start, flow: { ...flow, nodes }, openStep: id };
+}
 
 export function orderedSteps(flow: FlowGraph) {
   const ordered: WorkflowNode[] = [];

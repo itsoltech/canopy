@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-26, kod źródłowy). Web i Desktop udostępniają [Explore Canopy](onboarding.md) z wyszukiwaniem po polsku i angielsku, przewodnikami i [ustawieniem wskazówek](onboarding.md#wskazówki-i-przykłady),
+[Today](threads.md#przegląd-dnia), nazwy w szynie, [Review access](threads.md#sprawdzenie-dostępu-i-powrót-po-błędzie), [Use again](threads.md#ponowne-użycie-polecenia), [podpowiedzi po odpowiedzi](threads.md#kolejny-krok-po-odpowiedzi)
+i uproszczoną [edycję harmonogramów zadań i przepływów](#automations). Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). W webie i Desktopie zgoda na polecenie
 w [stałej powłoce wątku](execution.md#stała-powłoka-wątku) lub przez SSH dotyczy tylko tego wywołania.
 Dostępność zależy od [wydania](release.md).
@@ -795,6 +799,9 @@ sceną postępu, do której można wrócić z listy wątków. W czasie aktywnego
 powrót do kompozytora daje akcję „Check progress” w miejscu wysyłania.
 Kotwica początku osi czasu utrzymuje prompt podczas dopisywania rzeczywistych
 kroków i zmiany ich opisów, również gdy lista przestaje mieścić się na ekranie.
+Przy pierwszym wysłaniu niezmienionego przykładu z `setup=1` bez załączników,
+cytatów ani wzmianek oś od początku śledzi koniec, aby pokazać odpowiedź także
+na małym ekranie. Ten wyjątek nie obejmuje trybu głosowego ani wznowienia wysyłki.
 Ręczne przewijanie wybiera własną kotwicę czytelnika.
 
 Potwierdzenie `threadId` zmienia adres, ale ta sama scena przygotowania pozostaje
@@ -2892,19 +2899,28 @@ Discovery, weryfikacja wyboru i zgodność starszych workerów: [worktrees.md](w
 ## Widoczność narzędzi i widoków
 
 W webie i Desktopie wszystkie widoki na pasku nawigacji oraz **Activity** są
-domyślnie włączone. Domyślnie wyłączone są **Today** i **Decisions**.
+domyślnie włączone. Domyślnie wyłączone są **Today priorities**, **Suggestions for repeated tasks** i **Decisions**.
 Zmiany widać od razu we wszystkich kartach tego samego profilu i originu
 (`DevicePreferences`, zdarzenia `storage`). Ustawienia widoczności nie zmieniają
 ustawień konta Threads i Bots ani pracy agentów.
 
-**Settings → Threads → Thread list → Sidebar** zawiera przełącznik **Today**.
-Wyłączenie go ukrywa [plan dnia](#lokalny-plan-dnia) i akcje planowania w menu
+**Settings → Threads → Thread list → Sidebar** zawiera przełącznik **Today priorities**.
+Wyłączenie go ukrywa [plan dnia](#lokalny-plan-dnia) nad listą wątków i akcje planowania w menu
 wątku. Plan nadal uwzględnia usunięcia wątków.
 
-**Settings → Appearance → Navigation** zawiera dwie grupy. **Reset appearance**
-przywraca domyślne ustawienia obu grup i pozostawia wybór Today bez zmian.
+W **Settings → Appearance → Navigation** grupa **Account** zawiera **Tips and examples**
+(`GeneralSettings.tips_and_examples`). Po wyłączeniu klient ukrywa przełączniki skrótu Explore
+i obu rodzajów sugestii. Zachowuje ich wartości. **Reset appearance** przywraca domyślne
+ustawienia urządzenia i pozostawia wybór konta oraz **Today priorities** bez zmian.
+**Navigation labels** przełącza szynę między **Automatic**, **Icons only** i **Icons and names**.
+**Show labels** i **Hide labels** zmieniają ten sam wybór. Widoczność **Explore Canopy**
+i **Today** oraz **Task suggestions** w nowym wątku to niezależne pola
+`showExplore`, `showTodayView` i `taskSuggestions` preferencji urządzenia dla gatewaya.
+Wszystkie trzy są domyślnie włączone. Pole `repeatSuggestions` steruje
+[rozpoznawaniem powtarzanych zadań](threads.md#kolejny-krok-po-odpowiedzi).
+Wyłączenie go lub reset wyglądu usuwa lokalną historię tej funkcji.
 
-- **Views** steruje widocznością Connectors, Issues, Pull requests, Projects, Skills i Automations
+- **Views** steruje widocznością Connectors, Issues, Pull requests, Projects, Skills, Automations, Today i Explore Canopy
   w szynie i szufladzie. Ukrycie skrótu pozostawia otwartą stronę na miejscu.
   Bezpośrednie linki, paleta poleceń i skróty klawiaturowe (domyślnie Mod+3…8)
   nadal działają z zachowaniem przypisań.
@@ -2919,6 +2935,22 @@ W widoku `/automations` (Mod+8) właściciel zarządza przepływami i zaplanowan
 zadaniami. Sekcja **Scheduled tasks** i **Settings → Scheduled tasks** korzystają
 z tej samej listy, okna edycji i aktualizacji na żywo. Zadania zachowują swoje
 terminy, uprawnienia, historię oraz obsługę połączonych komputerów.
+Na wąskiej liście termin może zajmować dwa wiersze. Po rozwinięciu zadania
+widać cały zapis, także w przypadku długiego wyrażenia cron.
+
+Link `/automations?new=task` otwiera okno nowego zadania. Parametr `template` przyjmuje
+nazwę wbudowanego szablonu (`cron`, `github`, `checks`, `atlassian`, `close`, `failure`).
+Adres `/automations?template=blank` otwiera pusty przepływ z ręcznym wyzwalaczem.
+Przy przejściu przez [Use again → Create automation](threads.md#ponowne-użycie-polecenia)
+klient dodaje krok **Send message** z poleceniem i wątkiem docelowym.
+Po wybraniu **Include earlier messages** krok zawiera instrukcje z kilku tur
+po sprawdzeniu i ewentualnej edycji przez właściciela. Klient przekazuje je
+jednorazowo w pamięci, w obrębie tego samego gatewaya. Treść nie trafia do adresu
+ani historii nawigacji.
+Po otwarciu edytora aplikacja usuwa parametr z adresu. Szablon jest wstrzymanym szkicem.
+Dla wyzwalacza **Schedule** można wybrać godzinę, dzień tygodnia, dni robocze lub
+cykl godzinowy. **Custom (cron)** udostępnia pełne wyrażenie. Powrót z podglądu
+zachowuje własny zapis. Podgląd terminów nadal oblicza gateway.
 
 **Workflows** obejmuje przepływy bieżącego gatewaya. Można rozpocząć od szablonu,
 pustego grafu lub kopii. Edytor Svelte Flow zapisuje współrzędne kroków i połączenia.
@@ -3525,6 +3557,13 @@ limit `max_runs` jest łączny, a nie od chwili edycji. `thread` można zamieni�
 ale przy pozostaniu w trybie `thread` nie można wybrać innego istniejącego wątku.
 Przejęte, jeszcze niezatwierdzone wystąpienie zachowuje swój klucz historii i użyje nowej konfiguracji
 o nowym terminie. Już uruchomiona praca pozostaje bez zmian.
+
+Przy edycji i kopiowaniu zadania w webie i Desktopie formularz rozpoznaje cykl godzinowy,
+codzienny, od poniedziałku do piątku lub cotygodniowy. Pokazuje odpowiednie pola
+minuty, godziny i dnia tygodnia, również przy wejściu przez **Today → Coming up → Edit**.
+Jeśli cykl i godzina pozostają takie same, formularz zachowuje oryginalny zapis cronu.
+Pozostałe wyrażenia otwierają się w **Custom (cron)**. Przełączenie na prosty cykl
+i powrót w tym samym oknie przywraca ostatni własny zapis.
 
 Settings i panel wątku używają wspólnego menu „…”: `Edit…`, `Duplicate…`, `Pause` lub `Resume`,
 `Cancel schedule…` (nieodwracalne anulowanie wymaga dialogu potwierdzenia). Stan jest kropką z etykietą
@@ -4220,6 +4259,9 @@ W kompozytorach web/desktop załączniki, wzmianki i cytaty można
 przeciągnąć w obrębie bieżącego pola. Znacznik wskazuje miejsce wstawienia, a jedno
 cofnięcie przywraca poprzednią pozycję. Przeniesienie zachowuje ten sam załącznik
 i przelicza zakresy wzmianek oraz cytatów w szkicu.
+Na wąskim ekranie kompozytor skraca widoczną nazwę pliku i zostawia miejsce na kursor.
+Przy krótkich rozszerzeniach, np. `.xlsx` lub `.pdf`, skraca tylko część przed rozszerzeniem.
+W szkicu i w nazwie dostępnej dla czytników ekranu pozostaje pełna nazwa pliku.
 
 Podczas przesyłania plików przycisk wysłania, kolejkowania lub zapisu wiadomości
 jest nieaktywny. Postęp widać na plakietce pliku. Podpowiedź przy przycisku
@@ -4997,7 +5039,8 @@ Kod wg funkcji (`#lib/features/*`), kod tylko serwerowy w katalogach `server/` (
 | `lib/shared/wire.ts`, `http.ts` | JSON protobuf (`toJson` / `fromJson`) między serwerem a przeglądarką: te same schematy po obu stronach; `requestJson` (wywołania BFF z przeglądarki, `HttpError` ze statusem, np. 409) |
 | `lib/shared/ui` | prymitywy UI: `Button`, `ButtonLink`, `IconButton`, `Field` + `Input` / `Select` / `Textarea` / `Checkbox` (opcjonalny `aside` obok etykiety, np. znaczniki) / `Radio`, `Fieldset` (grupa kontrolek pod jedną etykietą, z opisem i błędem), `FieldError`, `SearchField` (pole wyszukiwania z lupą), `Badge`, `StatusBadge`, `StatusDot`, `ProjectAvatar`, `Alert`, `EmptyState`, `Dialog` (`size="lg"`: szerszy od `sm`), `Drawer`, `Disclosure` (`remember`: stan w pamięci UI wiersza), `CodeBlock`, `Skeleton`, `SettingsGroup` + `SettingsRow`; wygląd przełącznika segmentowego (`segmented.ts`); `virtual/VirtualFeed` (przewijany czat, opis niżej; `reveal(key)` przewija do wiersza i daje mu fokus) z `SizeIndex` (wysokości wierszy: zmierzone po kluczu, reszta ze średniej grupy, sumy prefiksowe) i `memory.ts` (stan UI wierszy, które lista odmontowała, np. rozwinięte szczegóły); ikony Tabler outline (`@canopy/ui/icons`, wspólna mapa nazw i geometria 24×24 dla web i mobile; stroke 2.25 daje 1.5 px przy rozmiarze 16 px; nazwy `IconName` pozostają stabilne, logotypy dostawców i konektorów są osobne; licencja i źródło: `packages/ui/THIRD_PARTY_NOTICES.md`); warstwa pływająca bez zależności (Popover API, `popover="manual"`, pozycjonowanie z flip/shift w `floating.ts`): `Popover` (zakotwiczony, Escape / klik poza / wyjście fokusu zamyka, fokus wraca do wyzwalacza, na telefonie opcjonalnie arkusz), `DropdownMenu` + `MenuItem` / `MenuCheckItem` / `MenuGroup` / `MenuSeparator` / `MenuSub` (wzorzec menu button: strzałki, Home/End, typeahead, submenu), `Combobox` (WAI-ARIA combobox: autouzupełnianie albo lista inline w pickerach, gotowy na wyszukiwanie po stronie serwera), `SearchPicker` (pigułka otwierająca listę z wyszukiwarką: `Popover` z `Combobox` inline, na telefonie arkusz, opcjonalny link w stopce) + `PickerRow` (opcja listy: znak, nazwa, linia pod nią, status, ptaszek), `TextLink` (link w tekście), `DialogActions` (przyciski dialogu), `ActionForm` (formularz akcji strony z `enhance`: `busy`, `submitted` — błąd strony należy do formularza, który wysłał — i `onsuccess`), `tooltip` (attachment: opóźnienie, od razu przy fokusie z klawiatury, długie przytrzymanie na ekranach dotykowych), `HoverCard` (hover / fokus, stuknięcie na dotyku), `Slider` (dyskretne, podpisane stopnie), `Kbd` + `hotkeys.ts` (`Mod` = ⌘ albo Ctrl), `PillButton` / `PillText` (pigułki kompozytora), `Toaster` + `toast()` (krótkie potwierdzenia, np. „Copied”, z rysowanym ptaszkiem), `GrowIn` (treść, która wrasta i znika wysokością), `ResizeSlot` (miejsce w rzędzie kontrolek płynnie zmieniające szerokość), `ResizeHandle` (uchwyt zmiany szerokości panelu, WAI-ARIA window splitter: przeciąganie myszą / piórem / palcem z pointer capture, jedna aktualizacja na klatkę; strzałki co 16 px, z Shift co 64 px, Home / End, Enter i dwuklik = szerokość domyślna, Escape anuluje; opcjonalnie zwinięcie przy przeciągnięciu poniżej połowy minimum; logika w `resize-handle.ts`), `SheetHandle` (uchwyt arkusza na telefonie: przeciągnięcie w dół zamyka), `Rule` (linia wypełniająca resztę rzędu za etykietą granicy); ruch: tokeny w `routes/layout.css` (wspólna skala: `--duration-*`, `--ease-*`, `--distance-*`, `--scale-*`, `--blur-*`; przy `prefers-reduced-motion` odległości, skale i rozmycie są zerowane, zostaje przezroczystość), przepisy w `motion.css` (klasy `t-*`: menu i popovery rosną od wyzwalacza, dialogi skalują się, arkusze i szuflada wjeżdżają, podpowiedzi, przesuwana pigułka przełącznika segmentowego, akordeon, toast, potrząśnięcie błędu, wejścia `t-swap` / `t-rise` / `t-reveal` / `t-stream`, puls szkieletów; wejście i wyjście warstwy górnej czystym CSS przez `@starting-style`), ich odpowiedniki dla Svelte w `motion.ts` (`expand`, `rise`, `swap`, `iconSwap`, `reorder`, `stagger`, `shake`, `resizeToContent`); otwieranie wolniejsze niż zamykanie, zawartość zamykanego `Popover` / `Dialog` zostaje (inert) do końca wyjścia; `markdown/` renderuje markdown agentów z tokenów `marked` komponentami Svelte (bez `{@html}`, linki tylko http(s)/mailto, obrazy jako linki); `CopyButton` (kopiuje tekst, ikona na chwilę zmienia się w ptaszek); `code/`: podświetlanie składni (`CodeFence` — blok kodu markdown z językiem i kopiowaniem, `CodeFrame` — wspólna rama bloku kodu z nagłówkiem, `LanguagePicker` — pigułka wyboru języka, `CodeLines`, `DiffLines`, `CodeTokens`; opis niżej) |
 | `lib/shared/format.ts`, `clock.svelte.ts` | liczby, czasy, JSON; zegar etykiet względnych (tyka co 30 s) |
-| `features/navigation` | powłoka aplikacji: szyna nawigacji `NavRail` (48 px) z widokami z `views.ts` (Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills, Automations; Mod+1…8) i skrótami narzędzi `NavRailTools`; kropki stanu widoków z `view-status.ts` (oczekujące, nieprzeczytane, praca; `workingTreeCount` z `@canopy/domain/thread-activity`); wyłączony moduł zostaje w szynie przygaszony i prowadzi do Settings → General; `view-memory.svelte.ts`: aktywny widok z trasy, Settings zachowuje ostatni, powrót do ostatniej strony widoku w pamięci karty; `ShellView`: geometria (`--rail-width`, sidebar dla Threads, Bots, Projects, Issues i Pull requests, bez niego `SidebarToggle` znika, a Mod+B nic nie robi); `ViewSidebar` z `ThreadsSidebar` / `BotsSidebar` / `ProjectsSidebar` / `IssuesSidebar` / `PullRequestsSidebar`; skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka w sidebarze widoku, `TopBar`, szuflada poniżej `lg` z szyną i sidebarem widoku albo, dla widoku bez sidebara, z samą listą widoków z nazwami, bez rozszerzeń `navigation.sidebar`; wybór widoku z sidebarem zostawia ją otwartą na tę jedną nawigację i najwyżej jedno przywrócenie strony widoku zaraz po niej (`restoreViewPage`: `/bots` → ostatni bot); każda inna nawigacja, anulowanie, akcja w sidebarze lub zamknięcie szuflady kończą to zachowanie, a kliknięcie z modyfikatorem go nie zaczyna; zapytania wyszukiwarek Threads, Bots i Projects (`sidebar-search.svelte.ts`) przetrwają przełączanie widoków; `ModulePage`: strona widoku z treścią ustawień (pasek z breadcrumbem, opcjonalny rząd stron, przewijana treść w szerokości i gęstości Settings), `module-route.svelte.ts` (w `features/settings`) daje jej stronom `SettingsRoute` poza nakładką; Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna bez szyny, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
+| `features/explore` | katalog i wyszukiwarka zadań, skróty z palety, pomoc na podstawie stanu instalacji, przewodnik po szkicu i wyniku. [Przebieg i prywatność](onboarding.md) |
+| `features/navigation` | powłoka aplikacji: zwijana szyna nawigacji `NavRail` z widokami z `views.ts` (Threads, Bots, Connectors, Issues, Pull requests, Projects, Skills, Automations z Mod+1…8 oraz Today i Explore Canopy bez numerów) i skrótami narzędzi `NavRailTools`; kropki stanu widoków z `view-status.ts` (oczekujące, nieprzeczytane, praca; `workingTreeCount` z `@canopy/domain/thread-activity`); wyłączony moduł zostaje w szynie przygaszony i prowadzi do Settings → General; `view-memory.svelte.ts`: aktywny widok z trasy, Settings zachowuje ostatni, powrót do ostatniej strony widoku w pamięci karty; `ShellView`: geometria (`--rail-width`, sidebar dla Threads, Bots, Projects, Issues i Pull requests, bez niego `SidebarToggle` znika, a Mod+B nic nie robi); `ViewSidebar` z `ThreadsSidebar` / `BotsSidebar` / `ProjectsSidebar` / `IssuesSidebar` / `PullRequestsSidebar`; skrzynka `SidebarThreads` (projekt, status, tytuł, worker; najpierw czekające na użytkownika, potem `last_activity_at` drzewa; boczne wątki użytkownika pod otwartym drzewem, forki oznaczone; bez wierszy subagentów); wyszukiwarka w sidebarze widoku, `TopBar`, szuflada poniżej `lg` z szyną i sidebarem widoku albo, dla widoku bez sidebara, z samą listą widoków z nazwami, bez rozszerzeń `navigation.sidebar`; wybór widoku z sidebarem zostawia ją otwartą na tę jedną nawigację i najwyżej jedno przywrócenie strony widoku zaraz po niej (`restoreViewPage`: `/bots` → ostatni bot); każda inna nawigacja, anulowanie, akcja w sidebarze lub zamknięcie szuflady kończą to zachowanie, a kliknięcie z modyfikatorem go nie zaczyna; zapytania wyszukiwarek Threads, Bots i Projects (`sidebar-search.svelte.ts`) przetrwają przełączanie widoków; `ModulePage`: strona widoku z treścią ustawień (pasek z breadcrumbem, opcjonalny rząd stron, przewijana treść w szerokości i gęstości Settings), `module-route.svelte.ts` (w `features/settings`) daje jej stronom `SettingsRoute` poza nakładką; Desktop: `SidebarColumn` / `SidebarLayout`, szerokość 220–560 px, najwyżej 45% okna bez szyny, Mod+B i `SidebarToggle`; kolumna animuje szerokość, panel zachowuje szerokość tekstu. `DevicePreferences.view.sidebarWidth` / `sidebarCollapsed` zapisują się lokalnie po 400 ms, osobno dla gatewaya |
 | `features/commands` | paleta poleceń (Mod+K): `registry.ts` (`Command`, `CommandRegistry`: źródła poleceń dodawane przez funkcje i strony, warunki `when`, podmenu `children`), `contributeCommands` (`commands.svelte.ts`: polecenia strony na czas jej życia), `app-commands.ts` (polecenia całej aplikacji), `palette.ts` (co lista pokazuje dla zapytania, podmenu, ruch klawiszami), `fuzzy.ts` (dopasowanie rozmyte z podświetleniem), `CommandPalette` / `CommandRow`; wspólny wygląd dialogów w stylu palety: `palette-style.ts`, `PaletteOption` (opcja, która nie jest poleceniem), `PaletteFooter` (legenda klawiszy) |
 | `features/overview` | stan workerów, projektów i wszystkich wątków (kontekst, SSE `api/overview/events`; start i każde ponowne połączenie: `GetOverview` + jedno `ListThreads` z pustym projektem, bo strumień niesie tylko zmiany; `subscribe` przekazuje pozostałe zmiany strumienia — ustawienia, harmonogramy — a `resyncs` mówi, że po przerwie trzeba je pobrać od nowa), karta workera w ustawieniach |
 | `features/projects` | Add project (`add/`: dialog w stylu palety otwierany poleceniem „Add project” (z jego skrótem) i przyciskiem w widoku Projects, także przy wyłączonym Threads; wtedy Git URL, GitHub repository i Copy from… są wyłączone z wyjaśnieniem, bo gateway odrzuca klonowanie i kopiowanie plików bez Threads; kroki worker → źródło → URL → przeglądarka katalogów; `browse-path.ts`: wpisana ścieżka `~/GIT/pin` = katalog i filtr, `..` zwija się od razu; `directory-listing.svelte.ts`: katalogi workera przez trasowane `ListDirectory`, ostatnie żądanie wygrywa); gdzie biegnie nowy wątek: `placement.ts` (`defaultProject`: `?project=`, projekt twojego domyślnego workspace'u, projekt, w którym ostatnio zacząłeś wątek, pierwszy projekt na jakimś workerze, pierwszy projekt; `defaultWorkspace`: domyślny workspace — projektu nad twoim — jeśli należy do projektu, ostatnio użyty w projekcie, pierwszy na workerze online, pierwszy; „ostatnio użyty” wynika z twoich wątków głównych, nic nie jest zapisywane w przeglądarce), `ProjectPicker` (jeden wybór na wspólny origin między komputerami, jedno No project, alternatywne nazwy w szczegółach i wyszukiwaniu, link „Manage projects”), `WorkerPicker` (workery projektu ze wszystkich komputerów, dla No project wszystkie workery; grupy komputerów i rzeczywisty stan obecności; brak scratch workspace'u wyłącza wybór z wyjaśnieniem; link „Manage workers”). Widok Projects: `ProjectsSidebar`, `ProjectList` (wiersze sidebara albo strony, punkt `projects.listRow`), `ProjectDetail`, `project-list.ts` (`projectHref`, filtr wyszukiwania), akcje workspace'ów `server/workspace-actions.ts`. Workspace zachowuje oryginalny projekt domu; reguły tożsamości: [linked-computers.md](linked-computers.md#tożsamość-projektu-według-git-origin). |
@@ -5164,7 +5207,15 @@ Obsługa kółka w `VirtualFeed` jest pasywna i ograniczona do życia zamontowan
 kontenera. Nadal rozpoznaje gest czytelnika i zwalnia przypięcie końca przy ruchu
 w górę, bez blokowania natywnego przewijania.
 
-**Paleta poleceń i skróty klawiszowe** (`features/commands`). Mod+K (⌘K na Macu, Ctrl+K gdzie indziej) albo przycisk lupy w górnym pasku (wąskie i dotykowe ekrany) otwiera panel nad przyciemnioną stroną: wyszukiwarka „Search commands, projects, and threads…”, lista w grupach Actions, Recent threads, Projects, Settings (puste zapytanie: akcje i 8 ostatnich wątków głównych; projekty tylko w wynikach wyszukiwania), stopka z podpowiedziami klawiszy. Pisanie filtruje dopasowaniem rozmytym (znaki zapytania po kolei, premie za początek słowa i ciągłość, odrzucane dopasowania rozsiane po środku słów; każde słowo zapytania musi pasować do tytułu albo słów kluczowych — wątek znajdzie się też po projekcie, workerze i katalogu); grupy zachowują kolejność, w grupie decyduje wynik, dopasowane znaki tytułu są podświetlone, limity: 30 wątków i 10 projektów. Szukanie znajduje też wpisy podmenu oznaczonych `searchChildren` (np. „Change theme › Lagoon · Light”), ale tylko po ich własnej nazwie. Podmenu (›) otwiera się w miejscu z okruszkiem; Backspace przy pustym zapytaniu, ← albo przycisk wstecz wraca i przywraca poprzednie zapytanie. Klawisze: ↑↓ (zawijają), Home/End, PageUp/PageDown, Enter, → (wejście do podmenu), Escape zamyka; najechanie myszą podświetla, kliknięcie / dotknięcie wybiera. Wzorzec WAI-ARIA combobox + listbox (fokus zostaje w polu, `aria-activedescendant`, grupy `role="group"`, licznik wyników w `role="status"`); modalny `<dialog>` trzyma fokus, po zamknięciu wraca on do elementu, który był aktywny przed otwarciem (chyba że polecenie otworzyło inny dialog). Polecenia z `href` są prawdziwymi linkami (`<a role="option">`), więc nawigacja idzie zwykłą drogą linków (router, nowa karta z modyfikatorem). Ruch: otwarcie i zamknięcie jak dialogi zestawu (`t-modal`), zmiana poziomu podmenu wjeżdża z boku (`pageIn`, „page side-by-side”), filtrowanie bez animacji wierszy; przy `prefers-reduced-motion` tylko przenikanie.
+**Paleta poleceń i skróty klawiszowe** (`features/commands`). Mod+K (⌘K na Macu, Ctrl+K gdzie indziej) albo przycisk lupy w górnym pasku (wąskie i dotykowe ekrany) otwiera panel nad przyciemnioną stroną: wyszukiwarka „Search tasks, commands, projects and threads…”, lista w grupach Actions, Explore Canopy, Recent threads, Projects, Settings (puste zapytanie: akcje i 8 ostatnich wątków głównych; projekty tylko w wynikach wyszukiwania), stopka z podpowiedziami klawiszy. Pisanie filtruje dopasowaniem rozmytym (znaki zapytania po kolei, premie za początek słowa i ciągłość, odrzucane dopasowania rozsiane po środku słów; każde słowo zapytania musi pasować do tytułu albo słów kluczowych — wątek znajdzie się też po projekcie, workerze i katalogu); grupy zachowują kolejność, w grupie decyduje wynik, dopasowane znaki tytułu są podświetlone, limity obejmują 4 przykłady, 30 wątków i 10 projektów. Przykłady wyszukiwane są po nazwie i słowach opisujących cel. Pojawiają się przy włączonych wskazówkach i zapytaniu od dwóch znaków. Polecenia **Explore Canopy** i **Ask about Canopy** działają też po ukryciu skrótu w szynie. Szukanie znajduje też wpisy podmenu oznaczonych `searchChildren` (np. „Change theme › Lagoon · Light”), ale tylko po ich własnej nazwie. Podmenu (›) otwiera się w miejscu z okruszkiem; Backspace przy pustym zapytaniu, ← albo przycisk wstecz wraca i przywraca poprzednie zapytanie. Klawisze: ↑↓ (zawijają), Home/End, PageUp/PageDown, Enter, → (wejście do podmenu), Escape zamyka; najechanie myszą podświetla, kliknięcie / dotknięcie wybiera. Wzorzec WAI-ARIA combobox + listbox (fokus zostaje w polu, `aria-activedescendant`, grupy `role="group"`, licznik wyników w `role="status"`); modalny `<dialog>` trzyma fokus, po zamknięciu wraca on do elementu, który był aktywny przed otwarciem (chyba że polecenie otworzyło inny dialog). Polecenia z `href` są prawdziwymi linkami (`<a role="option">`), więc nawigacja idzie zwykłą drogą linków (router, nowa karta z modyfikatorem). Ruch: otwarcie i zamknięcie jak dialogi zestawu (`t-modal`), zmiana poziomu podmenu wjeżdża z boku (`pageIn`, „page side-by-side”), filtrowanie bez animacji wierszy; przy `prefers-reduced-motion` tylko przenikanie.
+
+Wyszukiwanie przykładów w Mod+K korzysta z tych samych lokalnych reguł rozpoznawania
+próśb PL i EN co [Explore Canopy](onboarding.md#2-biblioteka-i-szczegóły-przykładu).
+Czytnik ekranu otrzymuje cały tytuł wyniku także wtedy, gdy podświetlenie dzieli go
+na kilka fragmentów. Przy wątkach nadal odczytuje też dane projektu i komputera.
+Przy wyborze **Plan a message check** pełne polecenie pozostaje w pamięci karty.
+Link przekazuje identyfikator jednorazowego odczytu, źródła, termin i ewentualny projekt.
+Po zmianie gatewaya lub utracie treści trzeba ponownie podać prośbę.
 
 Nowe polecenie dodaje funkcja albo strona: `contributeCommands(() => [{ id, title, group: "actions", icon, keywords, hotkey, when: () => …, run | href | children }])` — źródło czytane przy każdym listowaniu, więc może zależeć od stanu komponentu; usuwane razem z komponentem. Strona wątku dodaje w ten sposób swoje akcje.
 
@@ -5378,7 +5429,7 @@ aby widoku błędu odczytu nie zastępować nieuzasadnionym żądaniem aktualiza
 
 ### Skill z wątku
 
-W webie i Desktopie pod ostatnią ukończoną odpowiedzią wybierz **Draft skill**.
+W webie i Desktopie pod ostatnią ukończoną odpowiedzią wybierz **Use again → Save as skill**.
 Możesz określić, którą procedurę z rozmowy chcesz zachować. Dopiero **Ask agent**
 wysyła nową wiadomość do tego samego wątku w trybie **Read only**. Akcja wymaga
 aktywnego połączenia, bezczynnego wątku na workerze, obsługi tego trybu przez

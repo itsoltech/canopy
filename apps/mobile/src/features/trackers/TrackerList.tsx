@@ -110,11 +110,13 @@ export function TrackerList({
   kind,
   onSelect,
   empty,
+  guide,
 }: {
   feed: Feed;
   kind: Tracker;
   onSelect: Select;
   empty: React.ReactElement;
+  guide?: React.ReactElement;
 }) {
   const c = useColors();
   const sections = useMemo(() => groups(feed.pages), [feed.pages]);
@@ -123,7 +125,7 @@ export function TrackerList({
     <EmptyState
       title={kind + " unavailable"}
       description={feed.problem}
-      action={<Button title="Retry" onPress={feed.refresh} />}
+      action={feed.canRetry && <Button title="Retry" onPress={feed.refresh} />}
     />
   ) : (
     empty
@@ -132,6 +134,7 @@ export function TrackerList({
   return (
     <SectionList
       sections={feed.problem ? [] : sections}
+      ListHeaderComponent={guide ? <View style={{ paddingHorizontal: 16 }}>{guide}</View> : undefined}
       style={styles.fill}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"

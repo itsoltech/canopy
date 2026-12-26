@@ -52,7 +52,7 @@
           class="pointer-events-auto col-start-1 row-start-1 flex w-max justify-self-center rounded-md bg-surface shadow-md ring-1 ring-divider"
           transition:rise
         >
-          <Button size="sm" icon="arrow-down" onclick={onjump}>Jump to latest</Button>
+          <Button data-guide="feed-latest" size="sm" icon="arrow-down" onclick={onjump}>Jump to latest</Button>
         </span>
       {/if}
       {#if accessory}

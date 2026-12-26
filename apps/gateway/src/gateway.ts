@@ -151,7 +151,7 @@ const managedPushOrigin = configuredManagedRelayOrigin(role, env);
 
 const core = new GatewayCore({
   role,
-  offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION)),
+  offerOnboarding: await runtime.runPromise(offerGatewayOnboarding(CANOPY_VERSION, userId)),
   serverSqliteMigration: ServerSqliteMigration.open(role, env["CANOPY_SQLITE_PATH"]),
   runtime,
   relocation,

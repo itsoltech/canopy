@@ -46,8 +46,10 @@ export interface BotChatContext {
   draft: BotComposerDraft;
 }
 
-const stopError = "Could not stop the reply. Check the connection and retry.";
-const reactionError = "Could not save the reaction. Try again.";
+const stopError = "Canopy couldn’t confirm the bot stopped. Check the chat before trying again.";
+const reactionError = "Canopy couldn’t confirm the reaction. Check the message before trying again.";
+const answerError = "Canopy couldn’t confirm your answer. Check whether the bot still needs it.";
+const retryError = "Canopy couldn’t confirm the retry. Check the chat before trying again.";
 export const expiredAnswer = "This request expired. No answer was sent.";
 
 const quotesKey = (quotes: ui.Quote[]) => JSON.stringify(quotes.map((q) => encode(ui.QuoteSchema, q)));
@@ -93,7 +95,7 @@ export function pendingEntries(
 /** What you send from a bot page (messages, answers, reactions, retry, stop) and how each request is going. */
 export class BotChatRequests {
   pending = $state<PendingMessage[]>([]);
-  connection = $state("");
+  #actionError = $state("");
   sending = $state(false);
   retrying = $state(false);
   stopping = $state(false);
@@ -105,12 +107,27 @@ export class BotChatRequests {
     private readonly expire: (approvalId: string) => void,
   ) {}
 
+  get connection() {
+    // A lost response can follow a successful send. Retry keeps the request id.
+    return (
+      this.#actionError ||
+      (this.pending.some((item) => item.failed)
+        ? "Canopy couldn’t confirm delivery. Check the chat before sending again."
+        : "")
+    );
+  }
+
+  set connection(message: string) {
+    this.#actionError = message;
+  }
+
   /** A newly opened bot starts without the previous one's requests. */
   reset() {
     this.pending = [];
     this.answering = {};
     this.connection = "";
     this.sending = false;
+    this.retrying = false;
     this.stopping = false;
   }
 
@@ -214,14 +231,15 @@ export class BotChatRequests {
 
     try {
       await answerCard(request);
+
+      if (view.active && this.connection === answerError) this.connection = "";
     } catch (cause) {
       if (!view.active) return;
-      this.connection = cause instanceof Error ? cause.message : "Could not send your answer";
 
-      if (this.connection.includes("This request expired.")) {
+      if (cause instanceof Error && cause.message.includes("This request expired.")) {
         this.expire(id);
         this.connection = expiredAnswer;
-      }
+      } else this.connection = answerError;
     } finally {
       if (view.active) {
         const { [id]: _, ...rest } = this.answering;
@@ -240,14 +258,19 @@ export class BotChatRequests {
     this.reply(approvalAnswer(id, choice), choice.approve ? "approve" : choice.edited ? "edit" : "discard");
 
   retry = async () => {
+    const { view, botId, canAct } = this.read();
+
+    if (this.retrying || !canAct || !view.active) return;
+
+    if (this.connection === retryError) this.connection = "";
     this.retrying = true;
 
     try {
-      await requestJson("POST", `/api/bots/${this.read().botId}/retry`, {});
-    } catch (cause) {
-      this.connection = cause instanceof Error ? cause.message : "Could not retry";
+      await requestJson("POST", `/api/bots/${botId}/retry`, {});
+    } catch {
+      if (view.active) this.connection = retryError;
     } finally {
-      this.retrying = false;
+      if (view.active) this.retrying = false;
     }
   };
 

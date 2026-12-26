@@ -27,9 +27,15 @@ const savedView = Schema.Struct({
   snoozedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedThreadsExpanded: Schema.optionalKey(Schema.Boolean),
   archivedBotsExpanded: Schema.optionalKey(Schema.Boolean),
+  showExplore: Schema.optionalKey(Schema.Boolean),
+  showTodayView: Schema.optionalKey(Schema.Boolean),
+  repeatSuggestions: Schema.optionalKey(Schema.Boolean),
+  taskSuggestions: Schema.optionalKey(Schema.Boolean),
   sidebarCollapsed: Schema.optionalKey(Schema.Boolean),
   onboardingWorkerId: Schema.optionalKey(Schema.String),
   onboardingSkipped: Schema.optionalKey(Schema.Boolean),
+  favoriteExamples: Schema.optionalKey(Schema.Array(Schema.String)),
+  recentExamples: Schema.optionalKey(Schema.Array(Schema.String)),
   onboardingSent: Schema.optionalKey(Schema.Boolean),
   threadPanelCollapsed: Schema.optionalKey(Schema.Boolean),
   sidebarWidth: Schema.optionalKey(Schema.Number),
@@ -73,9 +79,15 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   snoozedThreadsExpanded: boolean;
   archivedThreadsExpanded: boolean;
   archivedBotsExpanded: boolean;
+  showExplore: boolean;
+  showTodayView: boolean;
+  repeatSuggestions: boolean;
+  taskSuggestions: boolean;
   sidebarCollapsed: boolean;
   onboardingWorkerId: string;
   onboardingSkipped: boolean;
+  favoriteExamples: readonly string[];
+  recentExamples: readonly string[];
   onboardingSent: boolean;
   /** The floating thread summary is collapsed to its pill. */
   threadPanelCollapsed: boolean;
@@ -84,7 +96,16 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   filesPanelWidth: number;
 }
 
+/** Appearance resets these choices without changing sidebar geometry or onboarding progress. */
+export const navigationViewDefaults = {
+  showExplore: true,
+  showTodayView: true,
+  repeatSuggestions: false,
+  taskSuggestions: true,
+};
+
 export const deviceViewDefaults: DeviceViewValues = {
+  ...navigationViewDefaults,
   workerIds: [],
   groupByWorktree: false,
   collapsedSidebarGroups: [],
@@ -104,6 +125,8 @@ export const deviceViewDefaults: DeviceViewValues = {
   sidebarCollapsed: false,
   onboardingWorkerId: "",
   onboardingSkipped: false,
+  favoriteExamples: [],
+  recentExamples: [],
   onboardingSent: false,
   threadPanelCollapsed: false,
   sidebarWidth: 0,
@@ -119,7 +142,7 @@ export const deviceViewDefaults: DeviceViewValues = {
 export const deviceViewStorageKey = (scope: string) => `canopy.client-view.v2.${encodeURIComponent(scope)}`;
 
 /** Only pins follow the account. All list filters and organization come from this client. */
-export function deviceSidebarSettings(synced: ui.SidebarSettings | undefined, view: DeviceViewValues) {
+export function deviceSidebarSettings(synced: ui.SidebarSettings | undefined, view: DeviceSidebarValues) {
   return create(ui.SidebarSettingsSchema, {
     pinnedThreadIds: synced?.pinnedThreadIds ?? [],
     pinnedBotIds: synced?.pinnedBotIds ?? [],

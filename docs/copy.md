@@ -84,7 +84,7 @@ appear only as the literal name used by an external tool).
 | reference | a link to an issue, pull request or thread inserted from the composer | citation (a quotation) |
 | reference image | an image the model uses to generate a bot's shape | avatar upload |
 | base branch | the local or remote branch used to start a new worktree | base ref (except when accepting a commit or another Git ref) |
-| Agent options | the mobile New thread sheet for model, agent role, speed and advisor | advanced settings |
+| Advanced options | the mobile New thread sheet for model, effort, agent role, speed and advisor | advanced settings |
 | shell command | an owner's command entered with a leading `!`; runs when delivered | terminal message, bash mode |
 | agent | a coding agent working in a thread, such as Claude, Codex, Grok, Antigravity or OpenCode | assistant, AI, model (a model is something else) |
 | agent role | project instructions and optional model settings for a thread or subagent. Use **role** once the context is clear | persona, agent preset |

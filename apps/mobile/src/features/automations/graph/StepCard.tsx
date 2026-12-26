@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { isTrigger, type Step } from "@canopy/domain/automations";
-import { describe, icons, names } from "@canopy/domain/automation-editor";
+import { icons, names } from "@canopy/domain/automation-editor";
+import { stepSummary } from "@canopy/client-state/discovery/workflow-schedule";
 import { useOverviewThread } from "../../../state/overview-threads";
 import { Icon } from "../../../ui/Icon";
 import { font, styles, useColors, useTypography, weightedFont } from "../../../ui/theme";
@@ -28,7 +29,7 @@ export function StepCard({
   const type = useTypography();
   const thread = useOverviewThread("threadId" in step ? step.threadId : undefined);
   const title = names[step.kind];
-  const detail = (thread?.title || describe(step)).trim().replace(/\s+/g, " ");
+  const detail = (thread?.title || stepSummary(step)).trim().replace(/\s+/g, " ");
   const color = isTrigger(step) ? c.warning : step.kind === "condition" ? c.agent : c.sky;
 
   const position = useAnimatedStyle(() => {

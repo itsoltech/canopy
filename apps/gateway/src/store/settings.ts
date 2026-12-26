@@ -1,6 +1,7 @@
 import {
   toUser,
   accountToolDefaults,
+  storeGeneral,
   toProject,
   threadDefaults,
   type SettingsRow as Row,
@@ -330,7 +331,7 @@ export class SettingsStore extends Context.Service<
                 ...(nextComposer && { composer: toJson(ui.ComposerSettingsSchema, nextComposer) }),
                 ...(nextGeneration && { textGeneration: toJson(ui.TextGenerationSettingsSchema, nextGeneration) }),
                 ...(nextSidebar && { sidebar: toJson(ui.SidebarSettingsSchema, nextSidebar) }),
-                ...(general && { general: toJson(ui.GeneralSettingsSchema, general) }),
+                ...(general && { general: storeGeneral(stored, general, synced) }),
                 ...(cliUpdates && { cliUpdates: toJson(ui.CliUpdateSettingsSchema, cliUpdates) }),
                 ...(appUpdates && { appUpdates: toJson(ui.AppUpdateSettingsSchema, appUpdates) }),
                 ...(modules && storeModules(modules)),

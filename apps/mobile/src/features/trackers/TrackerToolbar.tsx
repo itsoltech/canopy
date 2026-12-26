@@ -5,6 +5,7 @@ import { PickerSheet, SelectField } from "../../ui/Picker";
 import { SearchField } from "../../ui/SearchField";
 import { styles, useColors } from "../../ui/theme";
 import { changeFilter } from "./tracker-filters";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 import { defaults, type Field, type Filters, type Tracker } from "./tracker-data";
 import type { Feed } from "./useTracker";
 
@@ -163,6 +164,9 @@ function FiltersSheet({
         </View>
       }
     >
+      {kind === "Pull requests" && (
+        <DiscoveryHint stage={2} text="Choose a state, then Apply. All includes closed and merged pull requests." />
+      )}
       {fields(kind, feed, values).map((o) => (
         <SelectField
           key={o.field}

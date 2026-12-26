@@ -6,6 +6,7 @@ import { copyText } from "../viewers/useCopyText";
 import { SettingsDisclosure } from "./SettingsDisclosure";
 import { SettingsActions, SettingChoice } from "./SettingsGroup";
 import { ResourceState, useSettingsResource } from "./resource";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function SlackBotEditor({
   account,
@@ -49,14 +50,20 @@ export function SlackBotEditor({
 
     setError("");
 
-    const result = await resource.run((api) =>
-      api.saveMessengerAccount({
-        id: account?.id,
-        name: name.trim(),
-        connectorAccountId: userId,
-        appToken: app.trim() || undefined,
-        botToken: shared ? undefined : bot.trim() || undefined,
-      }),
+    const result = await resource.run(
+      (api) =>
+        api.saveMessengerAccount({
+          id: account?.id,
+          name: name.trim(),
+          connectorAccountId: userId,
+          appToken: app.trim() || undefined,
+          botToken: shared ? undefined : bot.trim() || undefined,
+        }),
+      "",
+      () =>
+        setError(
+          "Canopy couldn’t confirm the Slack Bot setup. Check the account and app permissions before trying again.",
+        ),
     );
 
     if (result?.account) onSaved(result.account);
@@ -65,6 +72,16 @@ export function SlackBotEditor({
   return (
     <Sheet title={title} visible onClose={() => !busy && onClose()}>
       <ResourceState resource={resource}>
+        <DiscoveryHint
+          stage={2}
+          text={
+            relink
+              ? "Choose a Slack User account from the same app and workspace."
+              : !name.trim()
+                ? "Review the Slack app instructions, then name this account."
+                : "Check the Slack app and required tokens. Enter tokens only in this form."
+          }
+        />
         {(!account && users.length > 0 && !!catalog.slackAppManifest) || relink ? (
           <SettingChoice
             title={relink ? "Slack User account" : "Slack app"}
@@ -95,28 +112,8 @@ export function SlackBotEditor({
           <>
             {account && <Notice>Leave token fields blank to keep their saved values.</Notice>}
             <Field label="Account name" value={name} maxLength={120} editable={!busy} onChangeText={setName} />
-            <Field
-              label="App-level token"
-              value={app}
-              editable={!busy}
-              onChangeText={setApp}
-              placeholder="xapp-…"
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {!shared && (
-              <Field
-                label="Bot token"
-                value={bot}
-                editable={!busy}
-                onChangeText={setBot}
-                placeholder="xoxb-…"
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            )}
+            <SlackToken label="App-level token" value={app} busy={busy} onChange={setApp} />
+            {!shared && <SlackToken label="Bot token" value={bot} busy={busy} onChange={setBot} />}
           </>
         )}
         {!!error && <Notice error>{error}</Notice>}
@@ -165,5 +162,32 @@ function SlackBotAppSetup({
         {!!manifest && <Button title="Copy manifest" onPress={() => void copyText(manifest)} />}
       </SettingsActions>
     </SettingsDisclosure>
+  );
+}
+
+function SlackToken({
+  label,
+  value,
+  busy,
+  onChange,
+}: {
+  label: "App-level token" | "Bot token";
+  value: string;
+  busy: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field
+      label={label}
+      autoComplete="off"
+      spellCheck={false}
+      value={value}
+      editable={!busy}
+      onChangeText={onChange}
+      placeholder={label === "App-level token" ? "xapp-…" : "xoxb-…"}
+      secureTextEntry
+      autoCapitalize="none"
+      autoCorrect={false}
+    />
   );
 }

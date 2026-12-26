@@ -14,6 +14,7 @@
     pullRequestRowKey,
   } from "./pull-request-feed.svelte.ts";
   import PullRequestListRow from "./PullRequestListRow.svelte";
+  import PullRequestsHome from "./PullRequestsHome.svelte";
 
   /**
    * The pull request rows by repository, in the sidebar and on the narrow page. A repository listed by several
@@ -22,12 +23,14 @@
    * without filters: with them the list says nothing matches and offers to clear them.
    */
   let {
+    variant,
     currentId,
     groups,
     handlers,
     loading = false,
     onstatus,
   }: {
+    variant: "sidebar" | "page";
     currentId?: string | undefined;
     /** Why rows may be missing, most urgent first. */
     groups: readonly NoticeGroup[];
@@ -140,12 +143,17 @@
         onshowall={onstatus}
         class="sidebar-row-padding"
       />
+    {:else if variant === "page" && !facts.filtered && !facts.reading && !groups.length && !feed.nextCursor}
+      <PullRequestsHome />
     {:else}
       <div class="sidebar-row-padding grid justify-items-start gap-1 py-2">
         <p class="text-sm/5 text-zinc-500 sm:text-xs/4.5 dark:text-zinc-400">{emptyText}</p>
         {#if facts.filtered}
-          <Button variant="ghost" size="sm" onclick={() => clearPullRequestFilters([], { query: true })}
-            >Clear filters</Button
+          <Button
+            data-guide="pr-clear"
+            variant="ghost"
+            size="sm"
+            onclick={() => clearPullRequestFilters([], { query: true })}>Clear filters</Button
           >
         {/if}
       </div>

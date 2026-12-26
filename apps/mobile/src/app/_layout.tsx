@@ -33,6 +33,7 @@ import { WhatsNewProvider } from "../features/updates/whats-new";
 import { WhatsNewNotice, WhatsNewSheet } from "../features/updates/WhatsNew";
 import { KeyboardWindow } from "../ui/KeyboardWindow";
 import { ScreenActivity } from "../ui/ScreenActivity";
+import { DiscoveryProvider } from "../features/explore/DiscoveryProvider";
 import {
   useFonts,
   Inter_400Regular,
@@ -124,17 +125,19 @@ function SessionUI() {
   return (
     <OverviewBusProvider>
       <AppearanceProvider key={session?.deviceId ?? "unpaired"}>
-        <ServerMigrationGate>
-          <OverviewProvider>
-            <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
-              <LayoutProvider>
-                <BotListSync />
-                {Platform.OS === "ios" && <AppIconBadge />}
-                <Navigation />
-              </LayoutProvider>
-            </UpdatesProvider>
-          </OverviewProvider>
-        </ServerMigrationGate>
+        <DiscoveryProvider>
+          <ServerMigrationGate>
+            <OverviewProvider>
+              <UpdatesProvider key={session?.deviceId ?? "unpaired"}>
+                <LayoutProvider>
+                  <BotListSync />
+                  {Platform.OS === "ios" && <AppIconBadge />}
+                  <Navigation />
+                </LayoutProvider>
+              </UpdatesProvider>
+            </OverviewProvider>
+          </ServerMigrationGate>
+        </DiscoveryProvider>
       </AppearanceProvider>
     </OverviewBusProvider>
   );

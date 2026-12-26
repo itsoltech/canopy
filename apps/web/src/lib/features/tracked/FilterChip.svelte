@@ -10,12 +10,14 @@
    */
   let {
     label,
+    "data-guide": guide,
     pressed,
     removable = false,
     hint,
     onpress,
   }: {
     label: string;
+    "data-guide"?: string | undefined;
     /** A quick chip's state; leave it out for a removable chip. */
     pressed?: boolean | undefined;
     removable?: boolean;
@@ -29,6 +31,7 @@
   type="button"
   aria-pressed={removable ? undefined : (pressed ?? false)}
   aria-label={removable ? `Remove filter: ${label}` : undefined}
+  data-guide={guide}
   data-filter-chip={removable ? "removable" : "quick"}
   onclick={onpress}
   class={[

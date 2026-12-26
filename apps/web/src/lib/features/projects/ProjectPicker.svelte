@@ -36,7 +36,7 @@
 
   const detailOf = (project: ProjectChoice) => {
     return project.kind === "scratch"
-      ? "A private scratch directory on the worker you choose."
+      ? "A private directory on the computer you choose."
       : project.aliases.length
         ? `Also named ${project.aliases.map((name) => `“${name}”`).join(", ")}`
         : undefined;

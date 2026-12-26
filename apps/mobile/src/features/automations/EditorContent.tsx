@@ -10,6 +10,7 @@ import { Steps, type Controls } from "./Steps";
 import { WorkflowGraph } from "./graph/WorkflowGraph";
 import { History } from "./History";
 import { Preview } from "./Preview";
+import { WorkflowHint } from "./WorkflowHint";
 import { arrange, move } from "./workflow-graph";
 
 export type Tab = "steps" | "graph" | "preview" | "runs";
@@ -67,13 +68,8 @@ function Panel({ tab, controls, selected, name, enabled, onName, onEnabled, item
         >
           {tab === "steps" && (
             <>
-              <Field
-                label="Workflow name"
-                placeholder="Name this workflow"
-                value={name}
-                onChangeText={onName}
-                maxLength={100}
-              />
+              <WorkflowHint flow={flow} name={name} enabled={enabled} />
+              <Field label="Workflow name" value={name} onChangeText={onName} maxLength={100} />
               <SettingToggle
                 title="Enable workflow"
                 description={enabled ? "Enabled after saving." : "Paused after saving."}
@@ -88,6 +84,8 @@ function Panel({ tab, controls, selected, name, enabled, onName, onEnabled, item
       ) : null}
       <Preview
         key={JSON.stringify(trigger)}
+        name={name}
+        enabled={enabled}
         visible={tab === "preview"}
         automationId={item?.id}
         flow={flow}

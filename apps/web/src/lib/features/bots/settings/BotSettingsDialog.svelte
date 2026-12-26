@@ -210,7 +210,7 @@
   <form onsubmit={save} aria-busy={busy || undefined}>
     <div class="flex items-start justify-between gap-4 px-5 pt-6 pb-5 sm:px-6">
       <div class="grid min-w-0 gap-1">
-        <h2 class="text-xl font-semibold text-balance">Bot settings</h2>
+        <div aria-hidden="true" class="text-xl font-semibold text-balance">Bot settings</div>
         {#if bot.createdByBotName}<p class="text-base/6 text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
             Created by {bot.createdByBotName}
           </p>{/if}

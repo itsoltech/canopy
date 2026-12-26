@@ -57,7 +57,7 @@
     />
     <EnvironmentNotices onchange={() => void state.refresh()} />
     {#if state.error && state.error !== library.error}<Alert tone="error">{state.error}</Alert>{/if}
-    {#if state.notice}<Alert>{state.notice}</Alert>{/if}
+    {#if state.notice}<Alert><span data-guide="skill-result">{state.notice}</span></Alert>{/if}
     {#if library.error}
       <Alert
         tone={library.loaded ? "warning" : "error"}
@@ -69,8 +69,12 @@
           <p class="wrap-anywhere">{library.error}</p>
         </Disclosure>
         {#snippet actions()}
-          <Button size="sm" icon="arrow-path" loading={library.loading} onclick={() => void state.refresh()}
-            >Retry</Button
+          <Button
+            data-guide="skill-retry"
+            size="sm"
+            icon="arrow-path"
+            loading={library.loading}
+            onclick={() => void state.refresh()}>Retry</Button
           >
         {/snippet}
       </Alert>

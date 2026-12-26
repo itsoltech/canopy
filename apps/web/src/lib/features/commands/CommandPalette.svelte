@@ -1,6 +1,9 @@
 <script lang="ts">
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
-  import { goto } from "$app/navigation";
+  import { goto, onNavigate } from "$app/navigation";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { bindCheckRequest, connectCheckRequests } from "#lib/features/explore/check-request.ts";
+  import { asksForMessageCheck, rememberCheckRequest } from "#lib/features/explore/message-check.ts";
   import { tick } from "svelte";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import { provideDensity } from "#lib/shared/ui/density.ts";
@@ -59,6 +62,21 @@
   provideDensity("overlay");
 
   const settings = useSettings();
+  const gateway = useGatewayCapabilities();
+
+  // This component stays mounted across New thread, Ask and Connectors.
+  $effect(() => {
+    const disconnect = connectCheckRequests(gateway?.clientPreferencesScope);
+
+    return () => {
+      disconnect();
+      query = "";
+      stack = [];
+    };
+  });
+
+  onNavigate(({ type, to }) => bindCheckRequest(type === "link" ? to?.url : undefined));
+
   const id = $props.id();
   let dialog = $state<HTMLDialogElement>();
   let input = $state<HTMLInputElement>();
@@ -94,7 +112,7 @@
   const optionId = (index: number) => `${id}-option-${index}`;
 
   const searchLabel = $derived(
-    settings.moduleEnabled("threads") ? "Search commands, projects, and threads" : "Search commands",
+    settings.moduleEnabled("threads") ? "Search tasks, commands, projects and threads" : "Search tasks and commands",
   );
 
   const placeholder = $derived(level?.command.placeholder ?? (level ? "Search…" : `${searchLabel}…`));
@@ -136,7 +154,10 @@
     if (!dialog) return;
     closing = true;
     clearTimeout(closed);
-    closed = setTimeout(() => (closing = false), exitDuration(dialog));
+    closed = setTimeout(() => {
+      closing = false;
+      query = "";
+    }, exitDuration(dialog));
 
     // Back to the opener unless the command moved focus elsewhere (another dialog).
     if (opener?.isConnected && (document.activeElement === document.body || dialog.contains(document.activeElement)))
@@ -199,7 +220,18 @@
     if (command.href && !command.run) {
       // A link: a click follows it itself (a modifier opens a new tab); the keyboard clicks it.
       if (!event) document.getElementById(optionId(entries.indexOf(entry)))?.click();
-      else close();
+      else {
+        if (
+          command.id === "explore:message-check" &&
+          asksForMessageCheck(query.trim()) &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        )
+          rememberCheckRequest(query.trim());
+        close();
+      }
 
       return;
     }

@@ -16,6 +16,7 @@ import { DEFAULT_OAUTH_REDIRECT_URL } from "@canopy/domain/oauth-return";
 import { copyText } from "../viewers/useCopyText";
 import { ConnectorSignInReturn } from "./ConnectorSignInReturn";
 import { ConnectorSecretHeaders } from "./ConnectorSecretHeaders";
+import { DiscoveryHint } from "../explore/DiscoveryHint";
 
 export function ConnectorForm(props: ConnectorFormProps) {
   const { type, account, setup, onSaved } = props;
@@ -48,6 +49,18 @@ export function ConnectorForm(props: ConnectorFormProps) {
 
   return (
     <ResourceState resource={resource}>
+      {!setup && (
+        <DiscoveryHint
+          stage={1}
+          text={
+            waiting
+              ? "Finish signing in with your service. Return here to check account access."
+              : needsApp
+                ? "Register the app before signing in. Check which permissions your service requests."
+                : "Check the account and permissions before connecting. Enter credentials only in the setup form."
+          }
+        />
+      )}
       {!setup && <AccountFields type={type} form={form} />}
       {(!setup || (!!type.url && (authKind === "headers" || needsApp))) && <ConnectorSetup method={method} />}
       {authKind === "oauth" ? (
@@ -104,7 +117,7 @@ function AccountFields({ type, form }: { type: connectors.ConnectorType; form: R
 
   return (
     <>
-      <Field label="Account name" value={name} onChangeText={setName} />
+      <Field label="Account name" value={name} maxLength={80} onChangeText={setName} />
       {(!type.url || type.id === "custom") && (
         <Field
           label="Remote MCP endpoint"

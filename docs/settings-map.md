@@ -1,5 +1,9 @@
 # Mapa ustawień Canopy
 
+Status (2026-12-26, kod źródłowy). Web, Desktop, iOS i Android obsługują
+[Tips and examples](onboarding.md#wskazówki-i-przykłady) w ustawieniach konta.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status gałęzi rozwojowej (2026-12-09). Web i Desktop zapisują wybór **Interface density**
 lokalnie w profilu klienta. [Skala interfejsu](ui-scale.md)
 
@@ -50,7 +54,7 @@ Status (2026-11-22): sprawdzanie nazw sekcji ustawień przez czat wdrożono w ko
 wątków i prywatnych rozmów bota. Odpowiedzi o Network access korzystają z opisu
 zakresu tej sekcji również przy nieznanym kliencie. Prywatny czat właściciela ma
 wyszukiwanie, odczyt i zatwierdzany zapis dawnych domyślnych wartości wyglądu.
-Appearance w bieżących klientach jest zapisywane na urządzeniu.
+Klient zapisuje wygląd na urządzeniu. Ustawienie wskazówek w Appearance należy do konta.
 Dostępność wydań według [release.md](release.md).
 
 Status (2026-11-23): natywne Settings zawiera sekcję Agent tools i sprawdza obsługę sekcji przez sparowany gateway.
@@ -215,6 +219,8 @@ są poza katalogiem. [Zgody i zakres](bots.md#harmonogramy-ustawienia-i-boty).
 | Threads / Conversation / Turn activity | While working | urządzenie | Expanded | Rozwinięta lub zwinięta praca podczas tury; Expanded pokazuje postęp, podsumowania rozumowania i narzędzia. Ręczny wybór foldu ma pierwszeństwo; osobny reset |
 | Threads / Conversation / Turn activity | After the turn | urządzenie | Collapse | Collapse zamyka pracę przy niepustej odpowiedzi oznaczonej final_answer, a bez wiarygodnej fazy przy końcu tury; Keep open zostawia ją rozwiniętą. Czytana praca i ręczny wybór pozostają zachowane; osobny reset |
 | Appearance / Themes | Color scheme; Light theme; Dark theme | urządzenie | System; Birch; Birch | Pełne palety, w tym Ash, niezależne dla obu trybów |
+| Appearance / Navigation / Account | Tips and examples | konto | On na nowej instalacji, Off przy aktualizacji bez wyboru | Steruje wskazówkami na wszystkich urządzeniach. Reset wyglądu pozostawia wybór bez zmian. |
+| Appearance / Navigation | Explore Canopy, Task suggestions, Suggestions for repeated tasks | urządzenie | On, On, Off | Widoczne przy włączonych wskazówkach. Today działa niezależnie. |
 | Appearance / Interface | Interface density | urządzenie | Standard | Compact zagęszcza odstępy i zmniejsza tekst, ikony, górne paski, szynę oraz domyślną szerokość sidebara w układzie desktopowym. Reset pola lub całej strony przywraca Standard |
 | Appearance / Interface | Contrast | urządzenie | Standard | Wzmocnienie kontrastu tekstu pomocniczego i obrysów w obu schematach |
 | Appearance / Interface | Thread width | urządzenie | Comfortable | Szerokość wątku i kompozytora |

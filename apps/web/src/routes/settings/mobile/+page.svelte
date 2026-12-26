@@ -199,6 +199,7 @@
   />{/if}
 {#if error}<Alert tone="error"
     >{error}<Button
+      data-guide="phone-retry"
       size="sm"
       onclick={() => {
         error = "";
@@ -218,7 +219,10 @@
 
 {#snippet pairing()}
   <div class="grid gap-3 px-1">
-    <p class="text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400">
+    <p
+      data-guide={network.error || request.error ? "phone-unavailable" : undefined}
+      class="text-base/6 text-pretty text-zinc-500 sm:text-sm/6 dark:text-zinc-400"
+    >
       Pair once and connect on any Wi-Fi or VPN you share with this computer.
       {#if network.loaded && !network.error && network.status.state === "off"}
         Pairing turns on network access.
@@ -233,6 +237,7 @@
         variant="primary"
         disabled={!request.loaded || !network.loaded || !!network.error || !!request.error || busy}
         loading={busy}
+        data-guide={network.status.state === "on" ? "phone-pair" : "phone-enable"}
         onclick={() => void pair()}>Pair a phone</Button
       >
     </div>

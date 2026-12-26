@@ -2,12 +2,15 @@
   import { usePageTitle } from "#lib/page-title.svelte.ts";
   import { applicationIcon } from "#lib/application-name.ts";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { findTask, taskHref } from "#lib/features/explore/catalog.ts";
+  import TipMenu from "#lib/features/explore/TipMenu.svelte";
   import { canPreviewImport } from "#lib/features/imports/import-suggestion.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
+  import Icon from "#lib/shared/ui/Icon.svelte";
   import SetupFrame from "./SetupFrame.svelte";
   import SetupImport from "./SetupImport.svelte";
   import { setupAgentReady } from "./setup-agent.ts";
@@ -16,6 +19,7 @@
   const overview = useOverview();
   const models = useModelCatalog();
   const capabilities = useGatewayCapabilities();
+  const examples = ["email", "compare-documents", "prepare-meeting"].flatMap((id) => findTask(id) ?? []);
 
   const worker = $derived(
     chooseSetupWorker(
@@ -32,36 +36,38 @@
 
   const ready = $derived(overview.connection === "live" && setupAgentReady(worker, worker && models.of(worker.id)));
 
-  usePageTitle(() => ["Start your first task"]);
+  usePageTitle(() => ["What would you like to try?"]);
 </script>
 
 <SetupFrame centered>
-  <div class="grid justify-items-start gap-6">
+  <div class="grid min-w-0 justify-items-start gap-5">
     <img src={applicationIcon} alt="" width="48" height="48" class="size-12" />
     <div class="grid gap-3">
-      <h1 class="text-3xl font-semibold tracking-tight text-balance">Start your first task</h1>
-      <p class="text-base/7 text-pretty text-muted">
-        {ready
-          ? "Try an agent on a sample bug report."
-          : worker?.online
-            ? "Set up an agent to start working."
-            : "Connect a worker and set up an agent to start working."}
-      </p>
+      <h1 class="text-3xl font-semibold tracking-tight text-balance">What would you like to try?</h1>
+      <p class="text-base/6 text-pretty text-muted">Preview a result with sample data. No setup needed.</p>
     </div>
+    <nav aria-label="Preview an example" class="w-full divide-y divide-divider border-y border-divider">
+      {#each examples as task (task.id)}
+        <a
+          href={taskHref(task.id)}
+          class="group flex min-h-14 items-center gap-3 py-3 text-base/6 font-medium focus-ring hover:text-action"
+        >
+          <Icon name={task.icon} class="shrink-0 text-muted group-hover:text-action" />
+          <span class="min-w-0 flex-1 text-pretty">{task.title}</span>
+          <Icon name="chevron-right" class="shrink-0 text-muted group-hover:text-action" />
+        </a>
+      {/each}
+    </nav>
     <div class="flex flex-wrap items-center gap-2">
-      {#if ready}
-        <ButtonLink href="/setup/sample" variant="primary">Try sample task</ButtonLink>
-        <ButtonLink href="/setup" variant="secondary">Set up Canopy</ButtonLink>
-      {:else}
-        <ButtonLink href="/setup" variant="primary">Set up Canopy</ButtonLink>
-        <ButtonLink href="/setup/sample" variant="secondary">Try sample task</ButtonLink>
-      {/if}
-      <Button variant="ghost" onclick={() => devicePreferences.setView({ onboardingSkipped: true })}
-        >Skip introduction</Button
-      >
+      <ButtonLink href="/explore">Explore Canopy</ButtonLink>
+      <ButtonLink href="/setup" variant={ready ? "ghost" : "secondary"}>Set up Canopy</ButtonLink>
+      <Button variant="ghost" onclick={() => devicePreferences.setView({ onboardingSkipped: true })}>
+        {ready ? "Start a thread" : "Skip introduction"}
+      </Button>
+      <TipMenu onhide={() => devicePreferences.setView({ onboardingSkipped: true })} />
     </div>
   </div>
-  {#if capabilities?.supports("/settings/import") !== false}
+  {#if importWorker && canPreviewImport(importWorker) && capabilities?.supports("/settings/import") !== false}
     <div class="border-t border-divider pt-5">
       <SetupImport worker={importWorker} />
     </div>

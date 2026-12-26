@@ -23,6 +23,7 @@ import { clearPairedHistory, type PersistentBotCache } from "../storage/bot-cach
 import { prepareImageCache } from "../storage/image-cache-native";
 import type { ImmutableImageCache } from "../storage/image-cache";
 import { MobilePlan } from "../features/today/store";
+import { forgetAnswerStorage } from "../features/threads/answer-storage";
 import { BotDirectory } from "./bot-directory";
 import { ModelCatalogCache } from "../features/models/catalog-cache";
 import { pairedQueries } from "../features/bot-rooms/read-room-list";
@@ -132,7 +133,9 @@ function useSessionCaches(persistence: SessionPersistence) {
       setWorkspaceMetadata(null);
       clearDiagnosticLogs();
 
-      const cleared = await clearPairedHistory([today, threadCache, botCache, archivedCache, imageCache], () =>
+      const answers = session ? { close: () => forgetAnswerStorage(session.deviceId) } : null;
+
+      const cleared = await clearPairedHistory([today, threadCache, botCache, archivedCache, imageCache, answers], () =>
         persistence.forget(),
       );
 
@@ -300,18 +303,25 @@ function useRememberedThreadProject(session: DeviceSession | null, persistence: 
   return useMemo(() => ({ lastThreadProjectId, rememberThreadProject }), [lastThreadProjectId, rememberThreadProject]);
 }
 
-function useSessionQueries(
-  client: ReturnType<typeof routedMobileClient> | null,
-  expired: ReturnType<typeof useSessionRemoval>["expired"],
-) {
+// The query cache lives for the client lifetime, even when the pairing cleanup callback changes.
+function useExpiryHandler(expired: ReturnType<typeof useSessionRemoval>["expired"]) {
   const expire = useRef(expired);
   useLayoutEffect(() => {
     expire.current = expired;
   }, [expired]);
 
+  return useCallback((source: ReturnType<typeof routedMobileClient>) => void expire.current(source), []);
+}
+
+function useSessionQueries(
+  client: ReturnType<typeof routedMobileClient> | null,
+  expired: ReturnType<typeof useSessionRemoval>["expired"],
+) {
+  const onExpired = useExpiryHandler(expired);
+
   const queries = useMemo(
-    () => (client ? pairedQueries(client, (source) => void expire.current(source), SHARED_READ_FAILED) : unpaired),
-    [client],
+    () => (client ? pairedQueries(client, onExpired, SHARED_READ_FAILED) : unpaired),
+    [client, onExpired],
   );
 
   // Recent mention searches and PR media never push shared settings/capabilities out of the main LRU.

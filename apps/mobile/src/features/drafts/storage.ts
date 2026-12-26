@@ -1,3 +1,4 @@
+import { DraftPlacement } from "./DraftPlacement";
 import { ReviewLinks } from "../trackers/review-links";
 import { Directory, File, Paths } from "expo-file-system";
 import { requireNativeModule } from "expo";
@@ -49,6 +50,8 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
   );
 
   const files = records.list();
+  const placement = new DraftPlacement(new File(records, "new-thread-place"));
+  const restoredPlacement = files.some((entry) => entry.name === "new-thread-place") ? placement.restore() : undefined;
   const reviewLinks = new ReviewLinks(new File(records, "review-links"));
   const restored = files.some((entry) => entry.name === "review-links") ? reviewLinks.restore() : undefined;
   const recordFiles = files.filter((record): record is File => record instanceof File && record.name.endsWith(".json"));
@@ -86,6 +89,7 @@ export async function prepareMobileDrafts(session: DeviceSession | null) {
   if (previousTarget && (await local.checkpoint())) local.remove(previousTarget);
 
   await restored;
+  await restoredPlacement;
 
-  return new MobileDrafts(local, session.deviceId, session.deviceName, reviewLinks);
+  return new MobileDrafts(local, session.deviceId, session.deviceName, reviewLinks, placement);
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { provideThreadFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
   import { ItemStatus, type Item, type ui } from "@canopy/contracts";
+  import { guideTimeline } from "#lib/features/explore/guide-targets.ts";
   import AgentPreviewMini from "#lib/features/preview/AgentPreviewMini.svelte";
   import { AutomaticPreview } from "#lib/features/preview/automatic-preview.svelte.ts";
   import { devicePreferences as device } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -35,6 +36,7 @@
   import ThreadFeedTop from "./ThreadFeedTop.svelte";
   import ThreadPanel from "./ThreadPanel.svelte";
   import TimelineSkeleton from "./TimelineSkeleton.svelte";
+  import { provideTurnFollowUps } from "../turn-follow-ups.svelte.ts";
 
   /**
    * A thread's timeline tab: its summary with Thread details (and the agent's Preview), the turn rail, and the
@@ -124,6 +126,9 @@
 
   const fileTab = $derived(workspaceState.current);
 
+  // The feed already leaves room for its fade. Keep more of the reply visible above a tall composer.
+  const footerMargin = $derived((summary.areaSize[0]?.blockSize ?? 0) < 46 * summary.space.rem ? 8 : 40);
+
   const previews = $state({
     active: "",
     reveal(element: HTMLElement) {
@@ -146,6 +151,8 @@
   const previewOpen = $derived(
     (workspaceState.panelMode === "preview" && workspaceState.panelOpen) || workspaceState.previewTabActive,
   );
+
+  provideTurnFollowUps(() => ({ view, worker, workspace: workspaceState, actions, previewOpen }));
 
   const showMiniPreview = $derived(
     Boolean(automaticPreview.selection) &&
@@ -193,6 +200,8 @@
   inert={Boolean(fileTab)}
   bind:this={region}
   bind:borderBoxSize={summary.areaSize}
+  data-guide-timeline
+  {@attach guideTimeline(() => feed?.jumpToLatest())}
   style:--sidebar-width={workspaceState.sidebarWidth}
   style:--chat-pill-space={summary.docked ? `calc(${summary.pillWidth}px + 2rem)` : undefined}
   data-chat-placement
@@ -231,7 +240,7 @@
     {#if device.viewLoaded}<VirtualFeed
         bind:this={feed}
         bind:atEnd
-        footerFit={{ fold: composer.footer, margin: 40 }}
+        footerFit={{ fold: composer.footer, margin: footerMargin }}
         {rows}
         {scrollMemory}
         sizes={memory.sizes}

@@ -27,6 +27,11 @@
     /** The goal popover sits on the composer's top edge. */
     goalAnchor: HTMLElement | undefined;
   } = $props();
+
+  // The route can switch threads without remounting its dialogs.
+  $effect.pre(() => {
+    if (actions.scheduling && actions.scheduling.threadId !== thread?.id) actions.scheduling = undefined;
+  });
 </script>
 
 {#if thread?.worktree}
@@ -47,7 +52,8 @@
     onset={(goal) => view.upsertGoal(goal)}
   />
   <ScheduleDialog
-    bind:open={actions.scheduling}
+    bind:open={() => Boolean(actions.scheduling), (open) => !open && (actions.scheduling = undefined)}
+    preset={actions.scheduling?.preset}
     threadId={thread.id}
     oncreated={(schedule) => view.upsertSchedule(schedule)}
   />

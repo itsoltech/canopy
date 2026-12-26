@@ -11,6 +11,7 @@ import { HistoryFooter } from "../../ui/HistoryFooter";
 import { ArrivingCell } from "../../ui/MotionViews";
 import { styles } from "../../ui/theme";
 import { TimelineList } from "../composer/TimelineList";
+import { BotStarterPrompts } from "./BotStarterPrompts";
 import { BotStatusLine } from "./BotStatusLine";
 import { ChatEventGroupHeader } from "./ChatEventGroupHeader";
 import { ChatRowView } from "./ChatTimeline";
@@ -136,17 +137,32 @@ export function BotChatFeed(props: FeedProps) {
   // Reserve the settled composer height in the same inset as the keyboard.
   useLayoutEffect(() => inset?.set(height), [inset, height]);
 
-  const listFooter = useMemo(
-    () => (
-      <HistoryFooter
-        hasMore={conversation?.historyHasMore}
-        history={history}
-        skeleton={!conversation}
-        empty={!!conversation && !conversation.historyHasMore && !rows.latestFirst.length}
-      />
-    ),
-    [conversation, history, rows.latestFirst.length],
-  );
+  const { composerState, composerBridge } = state;
+  const empty = !!conversation && !conversation.historyHasMore && !rows.latestFirst.length;
+
+  const offerPrompts =
+    !!props.localBotId &&
+    empty &&
+    !conversation.working &&
+    !conversation.messages.length &&
+    state.live &&
+    chat.online &&
+    state.draftLoaded &&
+    !state.busy;
+
+  const listFooter = useMemo(() => {
+    const footer = (
+      <HistoryFooter hasMore={conversation?.historyHasMore} history={history} skeleton={!conversation} empty={empty} />
+    );
+
+    return offerPrompts ? (
+      <BotStarterPrompts composerState={composerState} composerBridge={composerBridge} expand={composer.expand}>
+        {footer}
+      </BotStarterPrompts>
+    ) : (
+      footer
+    );
+  }, [conversation, history, empty, offerPrompts, composerState, composerBridge, composer.expand]);
 
   const listHeader = useMemo(
     () => (

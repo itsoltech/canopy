@@ -1,30 +1,30 @@
-import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { memo, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { localDay, maxTarget, type DailyPlan, type PlanChange, type PlanEntry } from "@canopy/client-state/today-plan";
-import type { ui } from "@canopy/contracts";
 import { useLayout } from "../../state/layout";
-import { useOverview } from "../../state/overview";
 import { useSession } from "../../state/session";
-import { Alert, Button, EmptyState, IconButton, Notice, Sheet } from "../../ui/components";
+import { Checkbox } from "../../ui/Checkbox";
+import { Alert, Button, IconButton, Notice, Sheet } from "../../ui/components";
 import { PickerSheet, type PickerOption } from "../../ui/Picker";
 import { usePickerAnchor } from "../../ui/PickerPopover";
-import { styles, useColors } from "../../ui/theme";
+import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 import { SheetDragContext } from "../../ui/SheetDragArea";
 import { useTimeLabel } from "../../ui/time";
-import { usePlanThreads } from "./usePlanThreads";
+import { usePlanThreads, type Priority } from "./usePlanThreads";
 import type { MobilePlan } from "./store";
 
 type Change = (action: PlanChange) => void;
 
 function Target({ plan, count, change }: { plan: DailyPlan; count: number; change: Change }) {
   const c = useColors();
+  const type = useTypography();
   const over = count - plan.limit;
 
   return (
     <View style={[styles.row, { flexWrap: "wrap" }]}>
       <View style={{ flex: 1, minWidth: 100 }}>
-        <Text style={[styles.label, { color: c.text }]}>Daily target</Text>
-        <Text style={[styles.meta, { color: over > 0 ? c.warning : c.muted }]}>
+        <Text style={[type.body, weightedFont(type.body.fontFamily, "medium"), { color: c.text }]}>Daily target</Text>
+        <Text style={[type.small, { color: over > 0 ? c.warning : c.muted }]}>
           {count} open{over > 0 ? ` · ${over} over target` : ""}
         </Text>
       </View>
@@ -35,7 +35,15 @@ function Target({ plan, count, change }: { plan: DailyPlan; count: number; chang
           disabled={plan.limit === 1}
           onPress={() => change({ action: "target", value: plan.limit - 1 })}
         />
-        <Text style={[styles.label, { minWidth: 30, color: c.text, textAlign: "center" }]}>{plan.limit}</Text>
+        <Text
+          style={[
+            type.body,
+            weightedFont(type.body.fontFamily, "medium"),
+            { minWidth: 30, color: c.text, textAlign: "center" },
+          ]}
+        >
+          {plan.limit}
+        </Text>
         <IconButton
           icon="plus"
           label="Increase daily target"
@@ -51,12 +59,14 @@ type PriorityAction = "complete" | "defer" | "add" | "up" | "down" | "remove";
 
 function PriorityMenu({
   entry,
+  title,
   index,
   plan,
   disabled,
   change,
 }: {
   entry: PlanEntry;
+  title: string;
   index: number;
   plan: DailyPlan;
   disabled: boolean;
@@ -69,24 +79,29 @@ function PriorityMenu({
 
   if (day === plan.date) {
     options.push(
-      { value: "complete", label: entry.done ? "Reopen priority" : "Mark as done", icon: "check" },
+      { value: "complete", label: entry.done ? "Mark as unfinished" : "Mark as done", icon: "check" },
       { value: "defer", label: "Move to tomorrow", icon: "calendar-days", disabled },
     );
   } else options.push({ value: "add", label: "Move to today", icon: "calendar-days", disabled });
 
-  for (const direction of [-1, 1] as const) {
-    const up = direction < 0;
-    options.push({
-      value: up ? "up" : "down",
-      label: up ? "Move up" : "Move down",
-      icon: up ? "arrow-up" : "arrow-down",
-      disabled: plan.entries[index + direction]?.day !== day,
-    });
+  const canMoveUp = plan.entries[index - 1]?.day === day;
+  const canMoveDown = plan.entries[index + 1]?.day === day;
+
+  if (canMoveUp || canMoveDown) {
+    options.push(
+      { value: "up", label: "Move up", icon: "arrow-up", disabled: !canMoveUp },
+      { value: "down", label: "Move down", icon: "arrow-down", disabled: !canMoveDown },
+    );
   }
 
   return (
     <>
-      <IconButton ref={anchor} icon="ellipsis-horizontal" label="Manage priority" onPress={() => setOpen(true)} />
+      <IconButton
+        ref={anchor}
+        icon="ellipsis-horizontal"
+        label={`Manage priority “${title}”`}
+        onPress={() => setOpen(true)}
+      />
       <PickerSheet<PriorityAction>
         title="Manage priority"
         anchor={anchor}
@@ -104,69 +119,118 @@ function PriorityMenu({
   );
 }
 
-function PriorityRow({
-  entry,
+export const PriorityRow = memo(function PriorityRow({
+  row,
   index,
   plan,
   change,
   onOpen,
-  thread,
-  status,
-  loading,
 }: {
-  entry: PlanEntry;
+  row: Priority;
   index: number;
   plan: DailyPlan;
   change: Change;
-  onOpen: () => void;
-  thread: ui.Thread | undefined;
-  status: string | undefined;
-  loading: boolean;
+  onOpen: (id: string) => void;
 }) {
   const c = useColors();
-  const { projects } = useOverview();
-  const project = projects.find((p) => p.id === thread?.projectId);
+  const type = useTypography();
+  const { entry, thread, status, loading, project } = row;
   const title = thread ? thread.title || "Untitled thread" : loading ? "Loading thread…" : "Thread unavailable";
-  const detail = [entry.done && "Done", project?.name, status].filter(Boolean).join(" · ");
+  const detail = status || project;
+  const later = entry.day !== plan.date && entry.day !== plan.entries[index - 1]?.day;
 
   return (
-    <View style={[styles.row, { borderTopWidth: 1, borderTopColor: c.line, gap: 4 }]}>
-      <Pressable
-        accessibilityRole="button"
-        disabled={!thread}
-        onPress={onOpen}
-        style={({ pressed }) => ({
-          minHeight: 48,
-          minWidth: 0,
-          flex: 1,
-          paddingVertical: 10,
-          justifyContent: "center",
-          backgroundColor: pressed ? c.pressed : "transparent",
-        })}
-      >
-        <Text numberOfLines={2} style={[styles.body, { color: status || entry.done ? c.muted : c.text }]}>
-          {title}
+    <>
+      {later && (
+        <Text
+          accessibilityRole="header"
+          style={[type.body, weightedFont(type.body.fontFamily, "medium"), { color: c.text, paddingVertical: 12 }]}
+        >
+          {entry.day === plan.next ? "Tomorrow" : new Date(`${entry.day}T12:00:00`).toLocaleDateString()}
         </Text>
-        {!!detail && (
-          <Text numberOfLines={2} style={[styles.meta, { color: c.muted }]}>
-            {detail}
-          </Text>
+      )}
+      <View style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, gap: 4 }]}>
+        {entry.day === plan.date && (
+          <View style={{ width: 48 }}>
+            <Checkbox
+              label={`Mark “${title}” as ${entry.done ? "unfinished" : "done"}`}
+              hideLabel
+              checked={entry.done}
+              onChange={(done) => change({ action: "complete", id: entry.id, done })}
+            />
+          </View>
         )}
-      </Pressable>
-      <PriorityMenu entry={entry} index={index} plan={plan} disabled={!thread || !!status} change={change} />
-    </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[title, entry.done && "Done", project, status].filter(Boolean).join(", ")}
+          disabled={!thread}
+          accessibilityState={{ disabled: !thread }}
+          onPress={() => onOpen(entry.id)}
+          style={({ pressed }) => ({
+            minHeight: 48,
+            minWidth: 0,
+            flex: 1,
+            paddingVertical: 10,
+            justifyContent: "center",
+            backgroundColor: pressed ? c.pressed : "transparent",
+          })}
+        >
+          <Text
+            numberOfLines={2}
+            style={[
+              type.body,
+              {
+                color: status || entry.done ? c.muted : c.text,
+                textDecorationLine: entry.done ? "line-through" : "none",
+              },
+            ]}
+          >
+            {title}
+          </Text>
+          {!!detail && (
+            <Text numberOfLines={2} style={[type.small, { color: c.muted }]}>
+              {detail}
+            </Text>
+          )}
+        </Pressable>
+        <PriorityMenu
+          entry={entry}
+          title={title}
+          index={index}
+          plan={plan}
+          disabled={!thread || !!status}
+          change={change}
+        />
+      </View>
+    </>
   );
-}
+});
 
-function PlanContent({ store, onOpen }: { store: MobilePlan; onOpen: (id: string) => void }) {
+export function usePriorities(store: MobilePlan) {
   const { plan, status } = useSyncExternalStore(store.subscribe, store.snapshot);
   const day = useTimeLabel((now) => localDay(new Date(now)), true);
-  const { close } = useContext(SheetDragContext);
   const { rows, loaded, retrying, retry } = usePlanThreads(plan);
-  const c = useColors();
   useEffect(() => store.change(), [store, day]);
 
-  if (status === "loading" || !loaded) return <Notice>Loading priorities…</Notice>;
+  const ready = loaded && (status === "ready" || status === "writeError");
+
+  const count = rows.filter(
+    ({ entry, thread, status }) => entry.day === plan.date && !entry.done && thread && !status,
+  ).length;
+
+  const missing = rows.some((row) => !row.thread && !row.status);
+
+  return { store, day, plan, status, ready, rows, retrying, retry: missing ? retry : undefined, count };
+}
+
+export function PriorityHeader({
+  priorities,
+  sheet = false,
+}: {
+  priorities: ReturnType<typeof usePriorities>;
+  sheet?: boolean;
+}) {
+  const { store, plan, status, ready, rows, count, retry, retrying } = priorities;
 
   if (status === "readError")
     return (
@@ -175,11 +239,7 @@ function PlanContent({ store, onOpen }: { store: MobilePlan; onOpen: (id: string
       </Alert>
     );
 
-  const count = rows.filter(
-    (row) => row.entry.day === plan.date && !row.entry.done && row.thread && !row.status,
-  ).length;
-
-  const missing = rows.some((row) => !row.thread && !row.status);
+  if (!ready) return <Notice>Loading priorities…</Notice>;
 
   return (
     <>
@@ -190,30 +250,39 @@ function PlanContent({ store, onOpen }: { store: MobilePlan; onOpen: (id: string
       )}
       <Target count={count} plan={plan} change={store.change} />
       {!rows.some((row) => row.entry.day === plan.date) && (
-        <EmptyState title="No priorities today" description="Hold a thread and choose Add to today." />
+        <Notice>{sheet ? "Hold a thread and choose Add to today." : "No priorities for today."}</Notice>
       )}
-      <View>
-        {rows.map((row, index) => (
-          <View key={row.entry.id}>
-            {row.entry.day !== plan.date && row.entry.day !== rows[index - 1]?.entry.day && (
-              <Text accessibilityRole="header" style={[styles.label, { color: c.text, paddingVertical: 12 }]}>
-                {row.entry.day === plan.next ? "Tomorrow" : row.entry.day}
-              </Text>
-            )}
+      {retry && <Button title="Refresh threads" busy={retrying} onPress={retry} />}
+    </>
+  );
+}
+
+function PlanContent({ store, onOpen }: { store: MobilePlan; onOpen: (id: string) => void }) {
+  const { close } = useContext(SheetDragContext);
+  const priorities = usePriorities(store);
+
+  function open(id: string) {
+    onOpen(id);
+    close();
+  }
+
+  return (
+    <>
+      <PriorityHeader priorities={priorities} sheet />
+      {priorities.ready && (
+        <View>
+          {priorities.rows.map((row, index) => (
             <PriorityRow
-              {...row}
+              key={row.entry.id}
+              row={row}
               index={index}
-              plan={plan}
+              plan={priorities.plan}
               change={store.change}
-              onOpen={() => {
-                onOpen(row.entry.id);
-                close();
-              }}
+              onOpen={open}
             />
-          </View>
-        ))}
-      </View>
-      {missing && retry && <Button title="Refresh threads" busy={retrying} onPress={retry} />}
+          ))}
+        </View>
+      )}
     </>
   );
 }

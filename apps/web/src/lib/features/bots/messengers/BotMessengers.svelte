@@ -100,7 +100,7 @@
   <!-- Keep keyed routes mounted during status refreshes, including focus after switching to Discord. -->
   {#if listing}
     <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <a href="/connectors#topic-messaging" class="font-medium underline underline-offset-4"
+      <a data-guide="route-accounts" href="/connectors#topic-messaging" class="font-medium underline underline-offset-4"
         >Manage messenger accounts</a
       >
       <Button size="sm" disabled={loading || busy || !!editRoute} onclick={reload}>Refresh status</Button>
@@ -137,6 +137,7 @@
             <Button
               size="sm"
               disabled={loading || !!editRoute || busy}
+              data-guide={account && providerOf(account) === "slack" ? "route-edit" : undefined}
               onclick={() => {
                 editRoute = route;
                 remove = undefined;
@@ -167,6 +168,7 @@
         {#if !routes.length}<p class="text-zinc-500 dark:text-zinc-400">No message routes yet.</p>{/if}
         <div>
           <Button
+            data-guide={availableAccounts.some((account) => providerOf(account) === "slack") ? "route-add" : undefined}
             disabled={loading || busy}
             onclick={() => {
               editRoute = "new";

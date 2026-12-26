@@ -86,7 +86,7 @@
   </PreferenceRow>
   <DeviceChoiceRow
     preference="showToday"
-    title="Today"
+    title="Today priorities"
     description="Choose threads from any project for your daily plan in the sidebar."
     options={[
       { value: "on", label: "On" },

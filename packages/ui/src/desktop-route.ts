@@ -5,6 +5,8 @@ const moduleRoutes = new Set<string>([
   "/pull-requests",
   "/issues",
   "/automations",
+  "/explore",
+  "/today",
   ...rendererDestinations.map(({ href }) => href),
 ]);
 

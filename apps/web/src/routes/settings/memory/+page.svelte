@@ -164,7 +164,8 @@
         />
       {/if}
       <Select
-        aria-label={`Scope — ${memoryScopes.find((item) => item.value === filters.scope)?.label ?? "All scopes"}`}
+        aria-label={`Scope, ${memoryScopes.find((item) => item.value === filters.scope)?.label ?? "All scopes"}`}
+        data-guide={notes.length && !filtered && !loading && failedPage === undefined ? "memory-scope" : undefined}
         options={memoryScopes}
         value={filters.scope}
         onchange={(scope) => applyFilters({ ...filters, scope })}
@@ -187,7 +188,12 @@
           onchange={(workerId) => applyFilters({ ...filters, workerId })}
         />
         <div class="justify-self-end">
-          <Button variant="ghost" disabled={!filtered} onclick={clearFilters}>Clear filters</Button>
+          <Button
+            data-guide={filtered && !notes.length && !loading && failedPage === undefined ? "memory-clear" : undefined}
+            variant="ghost"
+            disabled={!filtered}
+            onclick={clearFilters}>Clear filters</Button
+          >
         </div>
       {/if}
     </div>
@@ -208,17 +214,22 @@
     {:else if failedPage !== undefined}
       <Alert tone="error" title="Could not load notes">
         Check your connection and try again.
-        {#snippet actions()}<Button size="sm" onclick={() => load(failedPage)}>Try again</Button>{/snippet}
+        {#snippet actions()}<Button size="sm" data-guide="memory-retry" onclick={() => load(failedPage)}
+            >Try again</Button
+          >{/snippet}
       </Alert>
     {:else if !notes.length}
       {#if filtered && filterOptions}
         <EmptyState title="No matching notes" description="Try a different search or clear the filters." />
       {:else if filtered}
         <EmptyState title="No notes in this scope">
-          {#snippet action()}<Button size="sm" onclick={clearFilters}>Show all notes</Button>{/snippet}
+          {#snippet action()}<Button data-guide="memory-all" size="sm" onclick={clearFilters}>Show all notes</Button
+            >{/snippet}
         </EmptyState>
       {:else}
-        <EmptyState title="No memory notes yet" description="Ask an agent or bot to remember something." />
+        <div data-guide="memory-empty" class="rounded-xl">
+          <EmptyState title="No memory notes yet" description="Ask an agent or bot to remember something." />
+        </div>
       {/if}
     {/if}
 

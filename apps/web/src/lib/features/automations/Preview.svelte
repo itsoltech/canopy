@@ -14,7 +14,8 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Input from "#lib/shared/ui/Input.svelte";
   import { previewInputs, threadTargets } from "@canopy/domain/automation-choices";
-  import { describe, names, icons } from "@canopy/domain/automation-editor";
+  import { names, icons } from "@canopy/domain/automation-editor";
+  import { stepSummary } from "./schedule.ts";
 
   let {
     flow,
@@ -113,7 +114,7 @@
             {/if}
           {:else}
             <div class="whitespace-pre-wrap text-muted">
-              {"prompt" in step ? expandTemplate(step.prompt, event) : describe(step)}
+              {"prompt" in step ? expandTemplate(step.prompt, event) : stepSummary(step)}
             </div>
           {/if}
         </div>

@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { TrackedStatus } from "./tracked-feed.svelte.ts";
 
-  /** What the wide page says while no row is chosen; the first that applies, in this order. */
+  /** What a page says with no row chosen, in priority order. */
   export type ListHomeState =
     | "loading"
     | "error"
@@ -52,6 +52,7 @@
   }
 
   export interface ListHomeLink extends ListHomeText {
+    description: string;
     href: string;
     label: string;
   }
@@ -65,23 +66,25 @@
     noSources: ListHomeText & { href?: string; label?: string };
     blocked: ListHomeText;
     noMatches: ListHomeText;
-    empty: ListHomeText;
+    empty: ListHomeLink;
     choose: ListHomeText;
   }
 </script>
 
 <script lang="ts">
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import Delayed from "#lib/shared/ui/Delayed.svelte";
   import EmptyState from "#lib/shared/ui/EmptyState.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
   import { rise } from "#lib/shared/ui/motion.ts";
+  import ConnectPrompt from "./ConnectPrompt.svelte";
   import NoticeGroupRow from "./NoticeGroupRow.svelte";
   import type { NoticeGroup, NoticeHandlers } from "./source-groups.ts";
 
   /**
-   * The wide page of a tracked list while no row is chosen: the sidebar lists the rows, so the page says one thing,
+   * A tracked list while no row is chosen. The page says one thing,
    * whichever applies first: it is loading, it failed, it needs an account or a source, sources need the owner,
    * nothing matches, nothing is open, or a row can be chosen. States swap in one grid cell with a fade, so the page
    * never jumps, and loading is a line of text that shows only when the read takes a moment.
@@ -110,13 +113,14 @@
     onclear: () => void;
   } = $props();
 
+  const settings = useSettings();
   const state = $derived(listHomeState(facts));
   const retry = () => handlers.onretry([]);
 </script>
 
 <div class="grid min-w-0 *:col-start-1 *:row-start-1">
   {#key state}
-    <div class="grid min-w-0 content-start gap-4" in:rise out:rise>
+    <div data-guide={`list-${state}`} class="grid min-w-0 content-start gap-4" in:rise out:rise>
       {#if state === "loading"}
         <div class="flex min-h-40 items-center justify-center" role="status">
           <Delayed ms={300}>
@@ -127,17 +131,15 @@
         <EmptyState {icon} title={copy.error.title} description={error || copy.error.description}>
           {#snippet action()}<Button loading={retrying} onclick={retry}>Retry</Button>{/snippet}
         </EmptyState>
-      {:else if state === "connect"}
-        <EmptyState {icon} title={copy.connect.title} description={copy.connect.description}>
-          {#snippet action()}
-            <ButtonLink href={copy.connect.href} variant="primary">{copy.connect.label}</ButtonLink>
-          {/snippet}
-        </EmptyState>
+      {:else if state === "empty" && !settings.tipsEnabled}
+        <EmptyState {icon} title={copy.empty.title} />
+      {:else if state === "connect" || state === "empty"}
+        <ConnectPrompt {icon} {...copy[state]} />
       {:else if state === "no-sources"}
         {@const { href, label } = copy.noSources}
         {#if href && label}
           <EmptyState {icon} title={copy.noSources.title} description={copy.noSources.description}>
-            {#snippet action()}<ButtonLink {href}>{label}</ButtonLink>{/snippet}
+            {#snippet action()}<ButtonLink data-guide="list-source" {href}>{label}</ButtonLink>{/snippet}
           </EmptyState>
         {:else}
           <EmptyState {icon} title={copy.noSources.title} description={copy.noSources.description} />
@@ -155,8 +157,6 @@
         <EmptyState {icon} title={copy.noMatches.title} description={copy.noMatches.description}>
           {#snippet action()}<Button onclick={onclear}>Clear filters</Button>{/snippet}
         </EmptyState>
-      {:else if state === "empty"}
-        <EmptyState {icon} title={copy.empty.title} description={copy.empty.description} />
       {:else}
         <EmptyState {icon} title={copy.choose.title} description={copy.choose.description} />
       {/if}

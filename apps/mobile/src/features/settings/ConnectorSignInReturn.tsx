@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ConnectorSetupGuard } from "./useConnectorForm";
 import { Button, Field, Notice } from "../../ui/components";
 import type { connectors } from "@canopy/contracts";
+import { safeFailureDetail } from "@canopy/domain/failures";
 import { ResourceState, useSettingsAction } from "./resource";
 
 export function ConnectorSignInReturn({
@@ -37,7 +38,11 @@ export function ConnectorSignInReturn({
     if (!result) return;
 
     if (result.account?.id !== accountId || result.error || result.slackMessaging !== slackMessaging) {
-      setError(result.error || "This sign-in did not finish. Start sign-in again.");
+      setError(
+        result.error
+          ? safeFailureDetail(result.error, [code.trim()])
+          : "That code belongs to a different connection. Check the account and start sign-in again.",
+      );
 
       return;
     }

@@ -9,6 +9,7 @@
     workspaceControl,
     branchControl,
     permissionControl,
+    reviewControl,
     hasWorkspace = true,
     stackPlacement = false,
     class: className,
@@ -18,21 +19,25 @@
     workspaceControl?: Snippet;
     branchControl?: Snippet;
     permissionControl?: Snippet | undefined;
+    reviewControl?: Snippet | undefined;
     hasWorkspace?: boolean;
     /** Give the project and worker their own rows in a narrow new-thread composer. */
     stackPlacement?: boolean;
     class?: ClassValue;
   } = $props();
+
+  const paired = $derived(permissionControl && reviewControl);
 </script>
 
 <div class={["composer-context @container/context min-w-0", className]} data-composer-context>
   <div
     class={[
       "grid items-start gap-x-2",
-      permissionControl &&
-        (stackPlacement
+      (permissionControl || reviewControl) &&
+        (stackPlacement || reviewControl
           ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
           : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]"),
+      paired && "@min-[34rem]/context:grid-cols-[minmax(0,1fr)_min(46%,16.5rem)]",
     ]}
   >
     <div class="grid min-w-0 items-center gap-x-1 gap-y-1 @min-[44rem]/context:flex pointer-coarse:gap-y-4">
@@ -64,8 +69,20 @@
         </div>
       {/if}
     </div>
-    {#if permissionControl}
-      <div class="flex min-h-8 min-w-0 items-center justify-end">{@render permissionControl()}</div>
+    {#if permissionControl || reviewControl}
+      <div
+        class={[
+          "flex min-h-8 min-w-0 justify-end",
+          paired
+            ? "flex-col items-end gap-1 @min-[34rem]/context:flex-row @min-[34rem]/context:items-center pointer-coarse:gap-y-4"
+            : "items-center",
+        ]}
+      >
+        {@render permissionControl?.()}
+        {#if reviewControl}
+          <div class="flex max-w-full shrink-0">{@render reviewControl()}</div>
+        {/if}
+      </div>
     {/if}
   </div>
 </div>

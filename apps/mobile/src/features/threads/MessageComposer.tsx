@@ -22,7 +22,8 @@ import { PendingDraft } from "../drafts/PendingDraft";
 import { ThreadContextUsage } from "./ThreadContextUsage";
 import { ComposerControls, ComposerPickers } from "./ComposerModelControls";
 import { Button, Notice } from "../../ui/components";
-import { sandboxShellUnavailable } from "./sandbox";
+import { ReviewAccess } from "../composer/ReviewAccess";
+import { sandboxShellUnavailable, startsWithShellCommand } from "./sandbox";
 import { hasRoleMentions, ROLE_MENTIONS_OFF, type RoleScope } from "../agent-roles/roles";
 
 export function MessageComposer({
@@ -127,6 +128,17 @@ export function MessageComposer({
               contextUsage={showContext ? <ThreadContextUsage usage={thread?.contextUsage} /> : undefined}
               controls={<ComposerControls state={state} thread={thread} iconOnly={showContext} />}
             />
+            {thread && (
+              <ReviewAccess
+                compact={compact}
+                steering={!state.queueOnly && !sandbox && thread.status === "running" ? runningTurn : undefined}
+                thread={thread}
+                worker={worker}
+                permission={state.permissionMode}
+                model={state.current}
+                shell={startsWithShellCommand(message.value.text)}
+              />
+            )}
             <ThreadEnvironment {...{ compact, worker, thread, message, onDetails }} />
           </ComposerDockSurface>
         </View>

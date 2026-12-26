@@ -1,5 +1,24 @@
 # Konektory Canopy
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie widok Connectors rozróżnia
+[Slack User i Slack Bot](#ui-i-audyt) przed konfiguracją. Z widoku można wrócić
+do przykładu w Explore Canopy lub [planowania przeglądu wiadomości](onboarding.md#poranny-przegląd-wiadomości)
+z wybranym projektem, źródłami i terminem, także dla przeglądu tygodniowego. Dostępność w nightly, beta
+i stable zależy od [wydania](release.md).
+
+Przy planowaniu przeglądu klient zachowuje identyfikator projektu, także dla
+**No project**, i wybór źródeł. Parametr `check` musi pasować do znanego przykładu
+`fromTask`. Dla przeglądu w dni robocze klient zachowuje `repeat=weekdays`,
+a dla przeglądu tygodniowego `repeat=weekly` i `day` (0 oznacza niedzielę).
+Jeśli godzina różni się od domyślnej, parametr `at` przechowuje ją w formacie `HH:MM`.
+Na czas logowania klient przechowuje kontekst powrotu w bieżącej
+sesji do 10 minut. Dane konta i treść wiadomości pozostają poza tym kontekstem.
+Parametr `request` identyfikuje własną prośbę jednorazowo w pamięci karty.
+Przy powrocie po pełnym przeładowaniu, np. po zewnętrznym OAuth, trzeba wpisać
+ją ponownie. Treść prośby i nazwa kanału nie trafiają do linku powrotnego.
+Po powrocie klient sprawdza granty ponownie. Samo połączenie konta nie przyznaje
+projektowi dostępu.
+
 Status (2026-12-16, kod źródłowy). Bot może [skonfigurować własne połączenie](#konfiguracja-w-rozmowie-z-botem)
 z usługą z katalogu lub zdalnym serwerem MCP. Po udanym logowaniu do właściwego
 konta bot może [wrócić do zlecenia także po rozmowie na inny temat](#powrót-do-zlecenia-po-logowaniu).
@@ -779,6 +798,32 @@ Odebranie dostępu w wybranej ścieżce albo odłączenie konta Slack Bot blokuj
 | Custom MCP server | URL właściciela, HTTP/SSE | OAuth discovery/DCR albo Bearer/własne nagłówki | URL i wymagane dane | Pełna ścieżka testowana lokalnym MCP i fake OAuth, bez zależności od kont dostawców |
 
 ## UI i audyt
+
+W webie i Desktopie w **Connectors → Accounts → Tool accounts** przycisk
+**Slack User** otwiera konfigurację konta użytkownika. Agent z dostępem do tego
+konta może np. podsumować kanał, ale też wysyłać wiadomości w imieniu właściciela.
+Przy pustej liście kont **View example** pokazuje przykład podsumowania.
+Przy włączonym module Bots obok jest **Slack Bot**. Otwiera **Messaging**, gdzie
+można dodać konto odpowiadające pod nazwą bota. Adres `/connectors?messaging=1`
+otwiera tę samą zakładkę. Kto może pisać do bota, określa właściciel w
+**Bot settings → Messengers**. [Konfiguracja Slack Bot](#slack-jako-komunikator-bota)
+
+Dla **Catch up on Slack** parametr `add=slack` otwiera jednorazowo formularz
+Slack User. Jeśli przy zapisie w otwartym widoku właściciel udzieli brakującego
+dostępu dla wybranego projektu albo **No project**, klient wraca do przykładu.
+Odświeżenie listy w tle pozostawia otwarty ekran.
+
+Po przejściu z [Explore Canopy](onboarding.md) odnośnik **Back to** z tytułem
+zadania prowadzi do szczegółów przykładu. Widok przenosi między stronami
+Connectors identyfikator `fromTask` z lokalnego katalogu i opcjonalny `project`.
+Przed przejściem do logowania OAuth klient zapamiętuje je i wybór Messaging
+w `sessionStorage` tej karty dla bieżącego gatewaya. Przy powrocie na
+`/connectors` bez parametrów może odtworzyć ten wybór raz, w ciągu 10 minut.
+Nie zapisuje w tym celu danych konta ani parametrów OAuth. W przykładach ze
+Slackiem i pocztą zapisanie przez użytkownika brakującego dostępu do właściwej
+usługi dla projektu lub **No project** przywraca przykład. Samo odświeżenie
+listy kont nie zmienia widoku. Powrót do przykładu nie nadaje uprawnień,
+nie uruchamia zadania i nie wysyła wiadomości.
 
 Panel wątku lokalnego i połączonego komputera korzysta z `GetThreadPanel`.
 Web/desktop współdzieli wczytane panele w pamięci BFF. Zmiany konfiguracji, grantów

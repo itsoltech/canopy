@@ -13,6 +13,8 @@
   import { instanceKeyOf } from "#lib/features/providers/instances.ts";
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { takeTurnMessage } from "#lib/features/threads/turn-editor-seed.ts";
   import { botCreationInstances } from "#lib/features/bots/live.ts";
   import { lastOpenedBot } from "#lib/features/bots/last-opened.ts";
   import { restoreViewPage } from "#lib/features/navigation/drawer-hold.ts";
@@ -22,16 +24,19 @@
   import ButtonLink from "#lib/shared/ui/ButtonLink.svelte";
   import CreateBotWizard, { type CreateBotDraft } from "#lib/features/bots/wizard/CreateBotWizard.svelte";
   import type { GenerateDraftMascot } from "#lib/features/bots/wizard/draft.ts";
+  import { botStarter } from "#lib/features/bots/wizard/starters.ts";
   import { generateBotMascot } from "#lib/features/bots/wizard/generate-mascot.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import CenteredContent from "#lib/shared/ui/CenteredContent.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
+  import TextLink from "#lib/shared/ui/TextLink.svelte";
 
-  const LOAD_ERROR = "Could not load bots and provider instances. Try again.";
+  const LOAD_ERROR = "Could not load bots and providers.";
   const LINKED_RESTORE_WAIT_MS = 10_000;
   let instances = $state.raw<ui.ProviderInstance[]>([]);
   let existing = $state.raw<bots.ListBotsResponse>();
   let open = $state(false);
+  let fromTurn = $state.raw<ReturnType<typeof takeTurnMessage>>();
   let restore = $state<"pending" | "opening" | "finished">("pending");
   let loaded = $state(false);
   let error = $state("");
@@ -39,6 +44,7 @@
   let loadingBots = $state(true);
   let request = 0;
   const overview = useOverview();
+  const settings = useSettings();
   const catalogs = useModelCatalog();
   const capabilities = useGatewayCapabilities();
 
@@ -48,7 +54,14 @@
       capabilities.methods?.includes("CreateBotRoom") === true,
   );
 
-  const creatingRoom = $derived(canCreateRoom && page.url.searchParams.get("create") === "room");
+  const target = $derived(page.url.searchParams.get("create"));
+  const initialStarter = $derived(botStarter(target));
+  const creatingRoom = $derived(canCreateRoom && target === "room");
+  const hasBots = $derived(existing?.bots.some((bot) => !bot.archived) === true);
+
+  const needsWorker = $derived(
+    overview.connection === "live" && !overview.workers.length && (capabilities?.supports("/settings/workers") ?? true),
+  );
 
   const availableInstances = $derived([
     ...new Map(
@@ -85,7 +98,7 @@
       .join(",")}`,
   );
 
-  const creatingFromLink = $derived(page.url.searchParams.get("create") === "1");
+  const creatingFromLink = $derived(target === "1" || !!initialStarter);
 
   const skipRestore = $derived(
     page.route.id !== "/bots" || !!(page.url.search || page.url.hash || page.shallow || page.state.skipBotRestore),
@@ -113,6 +126,11 @@
 
   $effect(() => {
     if (creatingFromLink) untrack(openWizard);
+    else open = false;
+  });
+
+  $effect.pre(() => {
+    if (fromTurn && fromTurn.scope !== capabilities?.clientPreferencesScope) untrack(() => setWizardOpen(false));
   });
 
   $effect(() => {
@@ -144,7 +162,8 @@
 
   async function loadBots(current: number) {
     try {
-      const list = decode(bots.ListBotsResponseSchema, await requestJson("GET", "/api/bots"));
+      // Archived bots still own their names.
+      const list = decode(bots.ListBotsResponseSchema, await requestJson("GET", "/api/bots?archived=1"));
 
       if (current === request) existing = list;
     } catch (cause) {
@@ -183,6 +202,7 @@
   }
 
   function openWizard() {
+    fromTurn = takeTurnMessage("bot", capabilities?.clientPreferencesScope);
     restore = "finished";
     open = true;
     void refresh();
@@ -191,7 +211,10 @@
   function setWizardOpen(value: boolean) {
     open = value;
 
-    if (!value && creatingFromLink)
+    if (!value) fromTurn = undefined;
+
+    // A successful create also closes the form, after navigation to the new chat.
+    if (!value && page.route.id === "/bots" && creatingFromLink)
       void goto("/bots", { replace: true, reset: false, state: { skipBotRestore: true } });
   }
 
@@ -248,6 +271,7 @@
             clientRequestId: requestId,
             configuration: {
               name: result.name,
+              instructions: result.instructions,
               shape: result.shape,
               color: result.color,
               provider: instance.harness,
@@ -264,7 +288,7 @@
     );
 
     window.dispatchEvent(new Event("bots-changed"));
-    await goto(`/bots/${response.bot!.id}`);
+    await goto(`/bots/${response.bot!.id}?starter=${result.starter}`, { replace: creatingFromLink });
   }
 
   usePageTitle(() => ["Bots"]);
@@ -277,17 +301,23 @@
       <p class="flex items-center gap-2 text-sm text-zinc-500" role="status"><Spinner />Loading chat…</p>
     {:else}
       <div class="grid gap-4 text-center">
-        <h1 class="text-xl font-semibold">Bots</h1>
-        <p class="max-w-md text-base/6 text-pretty text-muted sm:text-sm/5">
-          {existing?.bots.length === 0
-            ? "A bot can draft emails for you without a project."
-            : canCreateRoom
-              ? "Chat with one bot or start a group conversation."
-              : "Chat with a bot that remembers your messages and works with your connected services and agents."}
-        </p>
+        <h1 class="text-xl font-semibold">
+          {settings.tipsEnabled && existing?.bots.length === 0 ? "Create your first bot" : "Bots"}
+        </h1>
+        {#if settings.tipsEnabled}
+          <p class="max-w-md text-base/6 text-pretty text-muted sm:text-sm/5">
+            {#if hasBots && canCreateRoom}
+              Chat with one bot or start a group conversation.
+            {:else}
+              {#if settings.moduleEnabled("threads")}Use a thread for one task.{/if}
+              A bot remembers your conversation as you plan each week or draft email replies.
+            {/if}
+          </p>
+        {/if}
         <div class="flex flex-wrap justify-center gap-2">
           <Button variant="primary" onclick={openWizard}>Create bot</Button>
-          {#if canCreateRoom}<ButtonLink href="/bots?create=room" icon="user-group">Create group</ButtonLink>{/if}
+          {#if hasBots && canCreateRoom}<ButtonLink href="/bots?create=room" icon="user-group">Create group</ButtonLink
+            >{/if}
         </div>
         <!-- All statuses share one cell and reserve their wrapped height, including when it is empty. -->
         <div class="grid text-sm text-zinc-500">
@@ -299,9 +329,11 @@
             Loading providers and models…
           </p>
           <p class={["col-start-1 row-start-1", status !== "setup" && "invisible"]} aria-hidden={status !== "setup"}>
-            Enable a provider instance on a worker in <a href="/settings/providers" class="underline"
-              >Settings → Providers</a
-            >.
+            {#if needsWorker}
+              <TextLink href="/settings/workers?add=1">Add a worker</TextLink> to run bots on your computer.
+            {:else}
+              <TextLink href="/settings/providers">Set up a provider</TextLink> on a worker to run bots.
+            {/if}
           </p>
           <p
             class={["col-start-1 row-start-1 text-red-500", status !== "error" && "invisible"]}
@@ -309,6 +341,9 @@
             aria-hidden={status !== "error"}
           >
             {error || LOAD_ERROR}
+            <button type="button" class="rounded-sm underline focus-ring" onclick={() => void refresh()}
+              >Try again</button
+            >
           </p>
         </div>
       </div>
@@ -317,6 +352,9 @@
 </div>
 <CreateBotWizard
   bind:open={() => open, setWizardOpen}
+  {initialStarter}
+  initialInstructions={fromTurn?.prompt}
+  {needsWorker}
   instances={options}
   {loading}
   loadError={error}

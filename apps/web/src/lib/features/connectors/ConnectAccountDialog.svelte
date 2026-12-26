@@ -4,7 +4,8 @@
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { page } from "$app/state";
-  import { requestJson } from "#lib/shared/http.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import { HttpError, requestJson } from "#lib/shared/http.ts";
   import { objectOf, str } from "#lib/shared/json.ts";
   import { decode } from "#lib/shared/wire.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -16,6 +17,8 @@
   import { rise } from "#lib/shared/ui/motion.ts";
   import Select from "#lib/shared/ui/Select.svelte";
   import AuthMethodPicker from "./AuthMethodPicker.svelte";
+  import { rememberConnectorTask } from "./connector-task.ts";
+  import { accountProblem } from "./connection-recovery.ts";
   import ManualReturn from "./ManualReturn.svelte";
   import OAuthFields from "./OAuthFields.svelte";
   import SetupSteps from "./SetupSteps.svelte";
@@ -40,6 +43,7 @@
     class?: ClassValue;
   } = $props();
 
+  const capabilities = useGatewayCapabilities();
   let savedAccount = $state(untrack(() => account));
   let name = $state(untrack(() => account?.name ?? ""));
   let endpoint = $state(untrack(() => account?.url ?? type.url));
@@ -117,6 +121,7 @@
 
     // Reserve the web tab during the click so the conversation stays open for automatic and manual returns.
     let tab: Window | null = null;
+    let savedForSignIn = false;
 
     try {
       if (credentialsOnly && authKind === "oauth" && !window.canopyDesktop) {
@@ -134,7 +139,13 @@
       for (const line of headerText.split("\n").filter((s) => s.trim())) {
         const colon = line.indexOf(":");
 
-        if (colon < 1) throw new Error("Use one header per line: Header-Name: value");
+        if (colon < 1) {
+          error = "A header is missing its name or separator. Use one Header-Name: value pair per line.";
+          tab?.close();
+
+          return;
+        }
+
         headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
       }
 
@@ -163,6 +174,7 @@
       onsave(saved);
 
       if (authKind === "oauth") {
+        savedForSignIn = true;
         const response = objectOf(await requestJson("POST", `/api/connectors/${saved.id}/oauth`, { scope }, 65000));
 
         const url = str(response["authorizationUrl"]);
@@ -170,14 +182,17 @@
         if (tab?.closed) return;
 
         if (tab) tab.location.replace(url);
-        else window.location.assign(url);
+        else {
+          if (!credentialsOnly) rememberConnectorTask(capabilities?.clientPreferencesScope);
+          window.location.assign(url);
+        }
 
         // Fixed redirects return through canopy://; keep the sign-in code fallback available for DCR too.
         if (window.canopyDesktop || tab) waiting = true;
       } else open = false;
     } catch (cause) {
       tab?.close();
-      error = cause instanceof Error ? cause.message : "Could not connect this account.";
+      error = accountProblem(savedForSignIn ? "authorize" : "save", cause instanceof HttpError ? cause : undefined);
     } finally {
       busy = false;
     }
@@ -212,7 +227,14 @@
       {/if}
     {:else}
       <Field label="Account name"
-        ><Input bind:value={name} required maxlength={80} disabled={busy} placeholder="work" /></Field
+        ><Input
+          data-guide={waiting ? `account-${type.id}-waiting` : !ready ? `account-${type.id}-name` : undefined}
+          bind:value={name}
+          required
+          maxlength={80}
+          disabled={busy}
+          placeholder="work"
+        /></Field
       >
       {#if methods.length > 1}<AuthMethodPicker {methods} bind:value={authKind} disabled={busy} />{/if}
     {/if}
@@ -251,6 +273,7 @@
     <DialogActions
       ><Button disabled={busy} onclick={() => (open = false)}>Cancel</Button><Button
         type="submit"
+        data-guide={ready && !waiting ? `account-${type.id}-submit` : undefined}
         variant="primary"
         loading={busy}
         disabled={!ready}

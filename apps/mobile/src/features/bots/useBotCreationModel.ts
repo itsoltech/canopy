@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { bots, ui } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
+import { settingsSectionMethods } from "@canopy/ui/settings";
 import { useOverview } from "../../state/overview";
 import { modelSections } from "../models/catalog";
 import { useSettingsResource } from "../settings/resource";
-import { resolveBotCreationModel } from "./bot-creation-models";
+import { resolveBotCreationModel, selectBotModel } from "./bot-creation-models";
 
 function workerSections(worker: ui.Worker, models: ui.WorkerModels | undefined) {
   return modelSections(worker, models?.profiles ?? []).map((section) => {
@@ -27,10 +28,24 @@ function workerSections(worker: ui.Worker, models: ui.WorkerModels | undefined) 
   });
 }
 
-export function useBotCreationModel(draft: bots.BotConfiguration) {
+export function useBotCreationModel(draft: bots.BotConfiguration, placementChosen: boolean, enabled: boolean) {
   const { workers, loaded } = useOverview();
-  const catalog = useSettingsResource("ListModels:all", (api) => api.listModels({}));
-  const [placementChosen, setPlacementChosen] = useState(false);
+
+  const capabilities = useSettingsResource(
+    "GetClientCapabilities",
+    (api, signal) => api.getClientCapabilities({}, { signal }),
+    enabled,
+  );
+
+  const methods = capabilities.data?.methods;
+  const supported = !!methods?.includes("CreateBot") && methods.includes("ListModels");
+
+  const catalog = useSettingsResource(
+    "ListModels:all",
+    (api, signal) => api.listModels({}, { signal }),
+    enabled && supported,
+  );
+
   const homeWorkers = useMemo(() => workers.filter((worker) => !worker.nodeId && !splitId(worker.id).node), [workers]);
 
   const reports = useMemo(
@@ -47,28 +62,53 @@ export function useBotCreationModel(draft: bots.BotConfiguration) {
     [homeWorkers, catalog.data],
   );
 
-  const { config, choice, sections } = resolveBotCreationModel(draft, reports, placementChosen);
-  let issue = "";
+  // Typing a name or instructions never needs to intersect worker catalogs again.
+  const { workerId, provider, providerInstance, model } = draft;
 
-  if (catalog.error) issue = "Could not load models. Check the connection and retry.";
-  else if (!loaded || catalog.initialLoading) issue = "Checking available models…";
-  else if (!reports.length) issue = "Connect a worker in Settings → Workers.";
-  else if (draft.workerId && !reports.some((report) => report.workerId === draft.workerId))
+  const {
+    choice,
+    sections,
+    workerId: assigned,
+  } = useMemo(
+    () => resolveBotCreationModel({ workerId, provider, providerInstance, model }, reports, placementChosen),
+    [workerId, provider, providerInstance, model, reports, placementChosen],
+  );
+
+  const config = choice && !model ? selectBotModel({ ...draft, workerId: assigned }, choice) : draft;
+
+  let issue = "";
+  let setup: "workers" | "providers" | undefined;
+
+  if (capabilities.error) issue = "Could not check bot availability. Check your connection.";
+  else if (methods && !supported) issue = "Update your gateway to create bots here.";
+  else if (catalog.error) issue = "Could not load models. Check your connection.";
+  else if (!loaded || catalog.initialLoading || capabilities.initialLoading) issue = "Checking available models…";
+  else if (!reports.length) {
+    issue = "Connect a worker to run your bot.";
+    setup = "workers";
+  } else if (draft.workerId && !reports.some((report) => report.workerId === draft.workerId))
     issue = "This worker is offline. Choose another in More options.";
   else if (!choice && (draft.model || placementChosen)) issue = "Choose an available worker and model in More options.";
-  else if (!choice) issue = "Set up Claude, Codex, or Grok in Settings → Providers.";
-  else if (
+  else if (!choice) {
+    issue = "Set up Claude, Codex, or Grok to run your bot.";
+    setup = "providers";
+  } else if (
     (config.effort && !choice.efforts.includes(config.effort)) ||
     (config.serviceTier && config.serviceTier !== "default" && !choice.serviceTiers.includes(config.serviceTier))
   )
-    issue = "Choose this model’s current settings in More options.";
+    issue = "This model’s settings changed. Choose a new effort or speed in More options.";
 
   return {
     config,
     sections,
     homeWorkers,
     issue,
-    choosePlacement: () => setPlacementChosen(true),
-    reload: catalog.error ? catalog.reload : undefined,
+    setup,
+    canOpen(section: "workers" | "providers" | "connectors" | "github") {
+      const href: keyof typeof settingsSectionMethods = `/settings/${section}`;
+
+      return !capabilities.error && settingsSectionMethods[href].every((method) => methods?.includes(method));
+    },
+    reload: capabilities.error ? capabilities.reload : supported && catalog.error ? catalog.reload : undefined,
   };
 }

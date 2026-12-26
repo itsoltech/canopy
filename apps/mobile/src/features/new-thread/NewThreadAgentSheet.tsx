@@ -1,6 +1,7 @@
 import { PickerAnchorContext, PickerPopover, usePickerAnchor, type PickerAnchor } from "../../ui/PickerPopover";
 import { AgentRolePickerSheet } from "../agent-roles/AgentRolePickerSheet";
 import { AdvisorPickerSheet } from "../advisor/AdvisorPickerSheet";
+import { ComposerAgentFooter } from "../models/ComposerAgentFooter";
 import { NewThreadModelPicker } from "./NewThreadPickers";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -20,24 +21,40 @@ import type { useNewThread } from "./useNewThread";
 
 type State = ReturnType<typeof useNewThread>;
 
-function optionAvailability(state: State) {
+export function optionAvailability(state: State) {
   const hasAdvisor = Boolean(
     state.selected && (state.advisorSections.length || advisorOn(state.advisor ?? state.inheritedAdvisor)),
   );
 
   const hasRole = Boolean(state.role.roles.length || state.role.value || state.role.error);
+  const hasEffort = Boolean(state.selected?.efforts.length);
+  const hasSpeed = Boolean(state.selected && (state.selected.serviceTiers.length || state.hasConfiguredSpeed));
 
-  return { hasAdvisor, hasRole };
+  return { hasAdvisor, hasRole, hasEffort, hasSpeed };
 }
 
 export function hasNewThreadAgentOptions(state: State) {
-  const { hasAdvisor, hasRole } = optionAvailability(state);
-
-  return hasAdvisor || hasRole;
+  return Object.values(optionAvailability(state)).some(Boolean);
 }
 
 export function hasActiveAgentOverrides(state: State) {
   return Boolean(state.role.value || advisorOn(state.advisor ?? state.inheritedAdvisor));
+}
+
+export function roleLabel({ role }: State) {
+  return role.role ? roleName(role.role) : role.value ? slugName(role.value) : "No role";
+}
+
+export function canResetEffort(state: State) {
+  return Boolean(state.message.persistent.choices.effort) || state.effort !== state.selected?.defaultEffort;
+}
+
+export function advisorSelection(state: State) {
+  const effectiveAdvisor = state.advisor ?? state.inheritedAdvisor;
+  const chosenAdvisor = advisorChoice(effectiveAdvisor, state.advisorSections);
+  const currentAdvisorName = advisorName(effectiveAdvisor, chosenAdvisor) || advisorCopy.off;
+
+  return { effectiveAdvisor, chosenAdvisor, currentAdvisorName };
 }
 
 export function NewThreadAgentSheet({
@@ -54,8 +71,29 @@ export function NewThreadAgentSheet({
   onClose: () => void;
 }) {
   return (
-    <PickerPopover title="Agent options" anchor={anchor} visible={visible} onClose={onClose} triggerRadius={18}>
+    <PickerPopover
+      title="Advanced options"
+      anchor={anchor}
+      visible={visible && state.tipsEnabled}
+      onClose={onClose}
+      onDismiss={visible && !state.tipsEnabled ? onClose : undefined}
+      triggerRadius={18}
+    >
       <AgentExecutionSection state={state} />
+      {state.selected && (
+        <ComposerAgentFooter
+          choice={state.selected}
+          effort={state.effort}
+          canResetEffort={canResetEffort(state)}
+          onEffort={state.setEffort}
+          serviceTier={state.serviceTier}
+          hasConfiguredSpeed={state.hasConfiguredSpeed}
+          onSpeed={state.setServiceTier}
+          permission={state.permissionMode}
+          provider={state.selected.provider}
+          onPermission={state.setPermission}
+        />
+      )}
       <AgentAdvisorSection state={state} advisorDisabled={advisorDisabled} />
     </PickerPopover>
   );
@@ -75,7 +113,6 @@ function AgentExecutionSection({ state }: { state: State }) {
     );
 
   const { hasRole } = optionAvailability(state);
-  const roleLabel = role.role ? roleName(role.role) : role.value ? slugName(role.value) : "No role";
   const profile = selected?.provider === Provider.ACP && instance?.profileName;
   const modelName = selected ? compactModelName(selected.name) : "";
   const fullName = selected && (profile ? `${profile}, ${selected.name}` : selected.name);
@@ -97,7 +134,7 @@ function AgentExecutionSection({ state }: { state: State }) {
       {hasRole && (
         <AgentOptionRow
           label="Agent role"
-          value={roleLabel}
+          value={roleLabel(state)}
           icon={<Icon name="user" />}
           hint={role.problem}
           ref={roleAnchor}
@@ -113,7 +150,7 @@ function AgentExecutionSection({ state }: { state: State }) {
           sections={state.sections}
           current={selected}
           onChooseModel={chooseModel}
-          onChooseEffort={chooseModel}
+          onChooseEffort={() => setPicker(undefined)}
         />
       </PickerAnchorContext>
       <PickerAnchorContext value={selected ? modelAnchor : roleAnchor}>
@@ -126,9 +163,7 @@ function AgentExecutionSection({ state }: { state: State }) {
 function AgentAdvisorSection({ state, advisorDisabled }: { state: State; advisorDisabled: boolean }) {
   const anchor = usePickerAnchor();
   const [open, setOpen] = useState(false);
-  const effectiveAdvisor = state.advisor ?? state.inheritedAdvisor;
-  const chosenAdvisor = advisorChoice(effectiveAdvisor, state.advisorSections);
-  const currentAdvisorName = advisorName(effectiveAdvisor, chosenAdvisor) || advisorCopy.off;
+  const { effectiveAdvisor, chosenAdvisor, currentAdvisorName } = advisorSelection(state);
 
   if (!optionAvailability(state).hasAdvisor) return null;
 

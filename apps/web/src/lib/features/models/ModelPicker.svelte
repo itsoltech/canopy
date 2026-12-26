@@ -162,7 +162,9 @@
     searching || current === "favorites" ? undefined : instances.find((i) => i.key === current),
   );
 
-  const refreshLabel = $derived(refreshInstance ? "Refresh models" : "Refresh worker models");
+  const refreshLabel = $derived(
+    refreshInstance ? "Refresh models" : unified ? "Refresh all models" : "Refresh worker models",
+  );
 
   function refreshModels() {
     onrefresh?.(

@@ -31,6 +31,11 @@
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0 flex-1">
         <Select
+          data-guide={isTrigger(step)
+            ? "workflow-trigger"
+            : step.kind === "condition"
+              ? "workflow-condition"
+              : undefined}
           aria-label="Edit step"
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? errorId : undefined}

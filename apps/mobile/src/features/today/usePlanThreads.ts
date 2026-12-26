@@ -7,11 +7,16 @@ import { retain, sameItems } from "@canopy/domain/same-items";
 import { useOverview } from "../../state/overview";
 import { useOverviewThreadStore } from "../../state/overview-threads";
 import { useSession } from "../../state/session";
+import { useVisibility } from "../../ui/viewport";
+
+const idle = () => () => {};
 
 function useArchivedThreads(ids: string[]) {
   const { active, online, client } = useSession();
+  const { stream } = useOverview();
   const [attempt, setAttempt] = useState(0);
-  const api = active && online ? client?.api : undefined;
+  const visible = useVisibility();
+  const api = visible && active && online && stream.connection === "live" ? client?.api : undefined;
   const request = useMemo(() => ({ api, ids, attempt }), [api, ids, attempt]);
   const [result, setResult] = useState<{ request: typeof request; rows: Map<string, ui.Thread> }>();
 
@@ -55,7 +60,8 @@ function useArchivedThreads(ids: string[]) {
 
 export function usePlanThreads(plan: DailyPlan) {
   const threads = useOverviewThreadStore();
-  const { computers, loaded } = useOverview();
+  const { computers, loaded, projects } = useOverview();
+  const visible = useVisibility();
 
   const snapshot = useMemo(() => {
     const keep = retain<(ui.Thread | null)[]>(sameItems);
@@ -63,35 +69,61 @@ export function usePlanThreads(plan: DailyPlan) {
     return () => keep(plan.entries.map(({ id }) => threads.thread(id) ?? null));
   }, [threads, plan]);
 
-  const live = useSyncExternalStore(threads.subscribe, snapshot);
+  const live = useSyncExternalStore(visible && plan.entries.length ? threads.subscribe : idle, snapshot);
   const keepIds = useMemo(() => retain<string[]>(sameItems), []);
 
-  const entries = plan.entries.map((entry, index) => {
-    const thread = live[index];
-    const node = splitId(entry.id).node ?? thread?.nodeId;
-    const computer = node ? computers.find((row) => row.nodeId === node || nodeRef(row.nodeId) === node) : undefined;
-    const away = node ? awayReason(computer, formatPresenceTime) : undefined;
+  const entries = useMemo(
+    () =>
+      plan.entries.map((entry, index) => {
+        const thread = live[index];
+        const node = splitId(entry.id).node ?? thread?.nodeId;
 
-    return { entry, thread, away };
-  });
+        const computer = node
+          ? computers.find((row) => row.nodeId === node || nodeRef(row.nodeId) === node)
+          : undefined;
 
-  const ids = keepIds(
-    loaded
-      ? entries
-          .filter((item) => !item.thread && !item.away)
-          .map((item) => item.entry.id)
-          .sort()
-      : [],
+        const away = node ? awayReason(computer, formatPresenceTime) : undefined;
+
+        return { entry, thread, away };
+      }),
+    [plan, live, computers],
+  );
+
+  const ids = useMemo(
+    () =>
+      keepIds(
+        loaded
+          ? entries
+              .filter((item) => !item.thread && !item.away)
+              .map((item) => item.entry.id)
+              .sort()
+          : [],
+      ),
+    [keepIds, loaded, entries],
   );
 
   const archived = useArchivedThreads(ids);
 
-  const rows = entries.map(({ entry, thread: current, away }) => {
-    const thread = away || current?.deletedAt ? undefined : (current ?? archived.rows?.get(entry.id));
-    const status = thread?.status === "archived" || thread?.archivedAt ? "Archived" : away;
+  const rows = useMemo(() => {
+    const names = new Map(projects.map((project) => [project.id, project.name]));
 
-    return { entry, thread, status, loading: !current && !away && archived.loading };
-  });
+    return entries.map(({ entry, thread: current, away }) => {
+      const thread = away || current?.deletedAt ? undefined : (current ?? archived.rows?.get(entry.id));
+
+      const status =
+        thread?.status === "archived" || thread?.archivedAt
+          ? "Archived"
+          : thread?.worktree?.removedAt
+            ? "Worktree removed"
+            : away;
+
+      const project = thread && names.get(thread.projectId);
+
+      return { entry, thread, project, status, loading: !current && !away && archived.loading };
+    });
+  }, [projects, entries, archived.rows, archived.loading]);
 
   return { rows, retry: archived.retry, retrying: archived.loading, loaded };
 }
+
+export type Priority = ReturnType<typeof usePlanThreads>["rows"][number];

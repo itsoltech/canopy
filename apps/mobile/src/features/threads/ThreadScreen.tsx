@@ -46,40 +46,14 @@ import { useThreadReading } from "./useThreadReading";
 import { useThreadRewind } from "./useThreadRewind";
 import { RewindSheet } from "./RewindSheet";
 import { Button } from "../../ui/Button";
+import { releasePreparation } from "./ThreadTimeline";
+import { useReplyContext } from "./useReplySuggestionSend";
+import { ThreadAnswerActions } from "./AnswerActions";
 import { activeReplySource } from "./reply-suggestions";
 import { useThreadCreation } from "../new-thread/useThreadCreation";
 import { ThreadComposerDock, type ThreadComposerBridge } from "./ThreadComposerDock";
 
 export type ThreadState = ReturnType<typeof useThreadState>;
-
-function useReplyContext(
-  replies: ReturnType<typeof useThreadSend>["replies"],
-  replyDisabled: boolean,
-  retryDisabled: boolean,
-) {
-  const sendRef = useRef(replies.send);
-  sendRef.current = replies.send;
-  const continueRef = useRef(replies.continueTurn);
-  continueRef.current = replies.continueTurn;
-  const retryRef = useRef(replies.retry);
-  retryRef.current = replies.retry;
-
-  return useMemo(
-    () => ({
-      activeId: replyDisabled ? undefined : replies.activeId,
-      send: (itemId: string, text: string) => {
-        if (!replyDisabled) sendRef.current(itemId, text);
-      },
-      continueTurn: replyDisabled
-        ? undefined
-        : (request: ui.SwitchThreadProviderRequest) => continueRef.current(request),
-      unconfirmed: replies.unconfirmed,
-      retry: () => retryRef.current(),
-      retryDisabled,
-    }),
-    [replyDisabled, replies.activeId, replies.unconfirmed, retryDisabled],
-  );
-}
 
 function useDropDraft(bridge: React.RefObject<ThreadComposerBridge | null>) {
   return useMemo(
@@ -247,7 +221,7 @@ function useThreadComposer(state: ThreadState) {
   return {
     ...composer,
     showLatest: () => {
-      if (creation) creation.preparationAnchor = undefined;
+      releasePreparation(creation);
       composer.showLatest();
     },
   };
@@ -351,9 +325,11 @@ export function ThreadScreen({ id }: { id: string }) {
           >
             <VisibilityScope visible={!activeTab}>
               <DropZone draft={state.dropDraft} disabled={blocked || state.requests.quoting}>
-                <ChatBlurTarget>
-                  {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
-                </ChatBlurTarget>
+                <ThreadAnswerActions state={state} onPreview={() => setSheet("preview")} onDraft={composer.showLatest}>
+                  <ChatBlurTarget>
+                    {viewLoaded && <ThreadFinishTimeline state={state} composer={composer} />}
+                  </ChatBlurTarget>
+                </ThreadAnswerActions>
                 <ThreadComposerDock
                   id={id}
                   draft={state.draft}
