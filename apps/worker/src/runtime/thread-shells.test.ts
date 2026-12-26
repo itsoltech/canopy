@@ -37,7 +37,7 @@ const windows = process.platform === "win32";
 
 function fixture() {
   const dataDir = realpathSync(temp("canopy-shell-"));
-  const cwd = realpathSync(temp("canopy-shell-work-"));
+  const cwd = realpathSync.native(temp("canopy-shell-work-"));
   const threadId = crypto.randomUUID();
   const configPath = join(realpathSync(temp("canopy-shell-config-")), "worker.toml");
   writeFileSync(configPath, "fixture", { mode: 0o600 });
