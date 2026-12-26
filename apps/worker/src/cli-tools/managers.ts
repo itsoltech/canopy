@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
+import { windowsBunShim } from "./bun-shim.ts";
 import { macCodexSelection } from "./codex-standalone.ts";
 import type { Env } from "./shell-env.ts";
 
@@ -175,6 +176,8 @@ export function classify(spec: ManagedSpec, path: string, resolvedPath: string, 
   const node = spec.npm && (nodePackageManager(spec, r, ctx) ?? shim(spec, p, r, ctx));
 
   if (node) return node;
+
+  if (windowsBunShim(spec, p, r, ctx)) return { method: CliInstallMethod.BUN };
 
   if (windowsNative(spec, p, r, ctx)) return { method: CliInstallMethod.NATIVE };
 

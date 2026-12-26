@@ -103,7 +103,7 @@ export function miseRecipe(cli: DiscoveredCli, version: string, tools: RecipeToo
   const path = cli.path.replaceAll("\\", "/");
 
   // A direct install path normally cannot follow activation. The active npm Grok launcher uses a shared binary.
-  if (!path.includes("/shims/") && !cli.miseActiveLatest)
+  if (!path.includes("/shims/") && !cli.miseActiveLatest && !cli.omarchyTarget)
     return {
       ...fallback,
       detail: "Canopy can update mise shims. Use a mise shim, then check for updates.",

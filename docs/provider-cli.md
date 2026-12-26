@@ -1,10 +1,14 @@
 # CLI dostawców: wykrywanie, instalacja i aktualizacja
 
-Status (2026-12-14, kod źródłowy). [Narzędzia automatyzacji](automation-tools.md#aktualizacje-narzędzi)
+Status (2026-12-26, kod źródłowy). Worker rozpoznaje globalne instalacje mise uruchamiane przez skrypt
+kont Omarchy na Linuksie oraz globalne pakiety Bun uruchamiane przez pliki `.exe` na Windows.
+Dostępność w wydaniach zależy od [promocji](release.md).
+
+[Narzędzia automatyzacji](automation-tools.md#aktualizacje-narzędzi)
 zainstalowane przez Canopy korzystają z harmonogramu i ręcznych sprawdzeń Agent CLIs.
 Na workerach, na których są włączone, można je aktualizować pojedynczo lub razem z CLI dostawców.
 
-Stan kodu na 2026-12-13. Podsumowania i liczniki aktualizacji CLI obejmują tylko workery online. Ostatni raport odłączonego workera pozostaje w jego szczegółach. Dostępność w wydaniach zależy od promocji opisanych w [release.md](release.md).
+Podsumowania i liczniki aktualizacji CLI obejmują tylko workery online. Ostatni raport odłączonego workera pozostaje w jego szczegółach.
 
 Canopy rozpoznaje domyślną instalację Codex Standalone na macOS i oba układy plików oficjalnego instalatora na Windows. Po wykryciu nowszej wersji udostępnia **Update**.
 
@@ -155,7 +159,7 @@ CLI (do 8, także zepsute symlinki; bez bitu wykonywania są pomijane) w tej kol
     `/home/linuxbrew/.linuxbrew/bin`, `~/.linuxbrew/bin`.
 
 Windows (`<cli>.exe`, npm-owe `<cli>.cmd` i `<cli>.bat`): `PATH`, `%APPDATA%\npm`, `%VOLTA_HOME%\bin`,
-`%LOCALAPPDATA%\Volta\bin`, `~/scoop/shims`, Bun i `%PNPM_HOME%`. Worker sprawdza
+`%LOCALAPPDATA%\Volta\bin`, `~/scoop/shims`, Bun (`%BUN_INSTALL_BIN%`, `%BUN_INSTALL%\bin`, `~/.bun/bin`) i `%PNPM_HOME%`. Worker sprawdza
 także `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` dla Codexa, `%LOCALAPPDATA%\agy\bin`
 dla Antigravity i `~/.local/bin`.
 Worker przekazuje skrypty `.cmd` i `.bat` do `cmd.exe` bez ponownego cytowania przez Bun.
@@ -187,11 +191,11 @@ kolejności. Sam prefiks nie decyduje: `npm i -g` z node z Homebrew instaluje do
 | Metoda | Rozpoznanie | Aktualizacja |
 |---|---|---|
 | `DOCKER` | worker w kontenerze (`CANOPY_INSTALL_KIND=docker`, `/.dockerenv`, `/run/.containerenv`) | obraz |
-| `MISE` / `ASDF` | `…/mise/installs/<narzędzie>/…`, `…/mise/shims/…`, także `$MISE_DATA_DIR` (narzędzie z `mise which`), `~/.asdf/installs|shims` | przepis mise poniżej / ręcznie `asdf install …` |
+| `MISE` / `ASDF` | `…/mise/installs/<narzędzie>/…`, `…/mise/shims/…`, także `$MISE_DATA_DIR` i skrypt kont Omarchy z potwierdzonym celem mise, `~/.asdf/installs|shims` | przepis mise poniżej / ręcznie `asdf install …` |
 | `HOMEBREW` | `…/Cellar/<formuła>/…`, `…/Caskroom/<cask>/…` | `brew upgrade [--cask] <nazwa>` |
 | `NATIVE` | Claude: `~/.local/share/claude/versions/…` lub `~/.local/bin/claude.exe` na Windows; Codex: domyślny launcher macOS lub Windows wskazujący wersję w `<CODEX_HOME>/packages/standalone/releases/…` (domyślnie `~/.codex`); Grok: `~/.grok/bin|downloads/…` | własny updater / skrypt |
 | `VOLTA` | link do `volta-shim`, `…/.volta/tools/image/…`, `$VOLTA_HOME/tools/image/…` | `volta install <pakiet>@<w>` |
-| `BUN` | `~/.bun/install/global/…`, `$BUN_INSTALL/install/global/…`, shim z tą ścieżką | `bun add -g <pakiet>@<w>` |
+| `BUN` | `~/.bun/install/global/…`, `$BUN_INSTALL/install/global/…`, shim z tą ścieżką lub launcher Bun z odpowiadającym mu plikiem `.bunx` na Windows | `bun add -g <pakiet>@<w>` |
 | `PNPM` | `…/pnpm/global/…`, `…/.pnpm/…`, shim skryptowy w `$PNPM_HOME` z `global/5/node_modules/<pakiet>` | `pnpm add -g <pakiet>@<w>` |
 | `YARN` | `…/yarn/global/node_modules/…` | ręcznie: `yarn global add <pakiet>@<w>` |
 | `NPM` | `<prefix>/lib/node_modules/<pakiet>/…` (Windows: `<prefix>/node_modules/…`), także pod prefiksem Homebrew, nvm i fnm; prefiks jest zapamiętany | `<prefix>/bin/npm install -g --prefix <prefix> …` |
@@ -200,6 +204,12 @@ kolejności. Sam prefiks nie decyduje: `npm i -g` z node z Homebrew instaluje do
 | `NOT_INSTALLED` | brak działającego pliku | instalacja |
 
 Starszy gateway nie zna `VOLTA`/`PNPM`/`YARN`: pokazuje „Unknown”, a akcję wylicza z `installable` workera.
+
+Na Windows worker sprawdza, czy plik `.exe` w globalnym katalogu poleceń Bun jest launcherem Bun.
+Z sąsiedniego pliku `.bunx` odczytuje ścieżkę programu. Musi ona prowadzić do pliku zadeklarowanego
+w polu `bin` pakietu danego dostawcy w globalnej instalacji. Worker uwzględnia `BUN_INSTALL_BIN`
+i `BUN_INSTALL_GLOBAL_DIR`, przekazuje oba katalogi do `bun add --global` i sprawdza wersję
+przez ten sam launcher. Brak lub niespójność metadanych pozostawia aktualizację użytkownikowi.
 
 Raport idzie po każdym połączeniu, po `ProbeProviders` („Check for updates”), po każdej instalacji
 i zgodnie z efektywnym `WorkerConfig.cli_update_check_minutes` (domyślnie 360; 0 wyłącza timer).
@@ -282,6 +292,17 @@ Worker może zaktualizować launcher `npm:@xai-official/grok` wykryty automatycz
 przez taki wpis w PATH, jeśli wskazuje też na niego `mise which grok` i mise obsługuje
 `--tool-option`. W tym przypadku skrypt pakietu przełącza współdzieloną binarkę.
 Jawnie wskazana ścieżka przez `installs/` nadal wymaga ręcznej aktualizacji.
+
+Na Linuksie skrypt `~/.local/state/omarchy/agent-accounts/bin/claude` lub `codex` może wywoływać
+`omarchy-agent-account-exec`. Worker zachowuje ten skrypt jako polecenie agenta. Sprawdza treść
+skryptu i pierwszy program z `PATH` po pominięciu katalogów skryptów kont Omarchy.
+Aktualizację umożliwia shim mise lub plik instalacji zgodny z `mise which`. Jeśli po restarcie
+worker odziedziczy w `PATH` starszą wersję, rozpozna ją jako instalację mise i pozostawi
+aktualizację użytkownikowi. Nadal obowiązuje warunek jednej aktywnej wersji globalnej.
+Jeśli w `PATH` jest katalog konkretnej wersji, po aktualizacji
+worker sprawdza nową ścieżkę przez ten sam skrypt i dopiero wtedy podmienia wpis we własnym
+środowisku. Nie zmienia profilu powłoki ani ustawień kont. Po nieudanej weryfikacji przywraca
+poprzedni wybór mise, nawet jeśli skrypt nadal uruchamia poprzednią wersję.
 
 `mise use` instaluje i aktywuje wersję w konfiguracji globalnej, również gdy poprzednia była przypięta.
 Dokładny cel używa `--pin`; cel `latest` pomija tę flagę i respektuje ustawienie pinów mise.

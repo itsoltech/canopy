@@ -82,7 +82,14 @@ function device(customData = false) {
   const data = join(home, customData ? "tools-data" : ".local/share/mise");
   const env = { HOME: home, PATH: `${home}/bin:${data}/shims`, MISE_DATA_DIR: data };
   const configured: Partial<Record<CliSpec["name"], string>> = {};
-  const probe = deviceCliProbe({ platform: "linux", home, docker: false, env: () => env });
+
+  const probe = {
+    ...deviceCliProbe({ platform: "linux", home, docker: false, env: () => env }),
+    setPath(path: string) {
+      env.PATH = path;
+    },
+  };
+
   const progress: string[] = [];
 
   const tools = new CliTools({
@@ -112,7 +119,9 @@ function device(customData = false) {
     const suffix =
       owner.startsWith("npm-") || owner === "node"
         ? `lib/node_modules/${spec.npm}/bin/${spec.name}`
-        : `bin/${spec.name}`;
+        : owner === "claude"
+          ? "claude"
+          : `bin/${spec.name}`;
 
     const target = (version: string) => join(data, "installs", owner, version, suffix);
 
@@ -153,7 +162,7 @@ function device(customData = false) {
     await Promise.all(CLIS.map((spec) => tools.settled(spec.provider)));
   });
 
-  return { home, data, probe, tools, configured, progress, text, has, calls, start, entry, add };
+  return { home, data, env, probe, tools, configured, progress, text, has, calls, start, entry, add };
 }
 
 beforeEach(() => processGovernor.invalidate());
@@ -166,6 +175,96 @@ const codex = CLIS.find((spec) => spec.name === "codex")!;
 const claude = CLIS.find((spec) => spec.name === "claude")!;
 const grok = CLIS.find((spec) => spec.name === "grok")!;
 const grokNpmSetup = "--force --tool-option allow_builds=@xai-official/grok";
+
+function omarchyDevice() {
+  const d = device();
+  const { previous } = d.add(claude, "claude");
+  const wrapper = join(d.home, ".local/state/omarchy/agent-accounts/bin/claude");
+  mkdirSync(join(wrapper, ".."), { recursive: true });
+  writeFileSync(wrapper, '#!/bin/bash\nexec omarchy-agent-account-exec claude "$@"\n', { mode: 0o755 });
+  executable(join(d.home, "bin/omarchy-agent-account-exec"), 'PATH="${PATH#*:}"\nexec "$@"');
+  d.env.PATH = [join(wrapper, ".."), join(previous, ".."), d.env.PATH].join(":");
+
+  return { ...d, wrapper };
+}
+
+describe("Omarchy account launcher", () => {
+  test("keeps the wrapper first and switches only its active mise version directory", async () => {
+    const d = omarchyDevice();
+    const original = d.env.PATH;
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      method: CliInstallMethod.MISE,
+      version: "1.0.0",
+      installable: true,
+      installResource: "mise:config",
+    });
+
+    await d.start(claude);
+    await d.tools.settled(Provider.CLAUDE);
+    expect(d.calls()).toEqual(["use --global --yes --pin claude@2.0.0"]);
+    expect(d.env.PATH).toBe(original.replace("/claude/1.0.0", "/claude/2.0.0"));
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      method: CliInstallMethod.MISE,
+      version: "2.0.0",
+      installable: true,
+      install: { state: "succeeded" },
+    });
+  });
+
+  test("rolls back a broken selection even though the original PATH still runs the old version", async () => {
+    const d = omarchyDevice();
+    const original = d.env.PATH;
+    await d.start(claude, "3.0.0");
+    await d.tools.settled(Provider.CLAUDE);
+    expect(d.calls()).toEqual(["use --global --yes --pin claude@3.0.0", "use --global --yes --pin claude@1.0.0"]);
+    expect(d.env.PATH).toBe(original);
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      version: "1.0.0",
+      installable: true,
+      install: { state: "failed" },
+    });
+  });
+
+  test("a worker inheriting an older version on PATH identifies mise without overwriting its new selection", async () => {
+    const d = omarchyDevice();
+    d.text("target-claude", join(d.data, "installs/claude/2.0.0/claude"));
+    d.text("global-claude", "2.0.0");
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      version: "1.0.0",
+      method: CliInstallMethod.MISE,
+      installable: false,
+    });
+    await expect(d.start(claude)).rejects.toMatchObject({ code: "CLI_MANAGED_EXTERNALLY" });
+    expect(d.calls()).toEqual([]);
+  });
+
+  test("does not update a matching version later on PATH or trust a replacement script", async () => {
+    const d = omarchyDevice();
+    const original = d.env.PATH;
+    const other = join(d.home, "other");
+    executable(join(other, "claude"), 'echo "claude 1.0.0"');
+    d.env.PATH = original.replace(":", ":" + other + ":");
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      version: "1.0.0",
+      method: CliInstallMethod.OTHER,
+      installable: false,
+    });
+    await expect(d.start(claude)).rejects.toMatchObject({ code: "CLI_MANAGED_EXTERNALLY" });
+    d.env.PATH = original;
+    executable(d.wrapper, 'echo "claude 1.0.0"');
+    expect(await d.entry(claude)).toMatchObject({
+      path: d.wrapper,
+      method: CliInstallMethod.OTHER,
+      installable: false,
+    });
+    expect(d.calls()).toEqual([]);
+  });
+});
 
 const owners = CLIS.flatMap((spec) =>
   spec.npm
