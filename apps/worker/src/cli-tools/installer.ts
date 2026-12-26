@@ -16,6 +16,7 @@ import type { DiscoveredCli } from "./discovery.ts";
 import { planRecipe, type Recipe, type RecipeTools } from "./recipes.ts";
 import { codexInstallerEnv, macCodexSelection } from "./codex-standalone.ts";
 import { checkAntigravityTarget } from "./antigravity-install.ts";
+import { sameOmarchyInstall } from "./omarchy.ts";
 
 /**
  * Runs one fixed recipe (recipes.ts) and makes sure a working CLI is left behind (docs/provider-cli.md): the new
@@ -38,7 +39,7 @@ export interface InstallInput {
   /** Where installer scripts are kept while they run (removed afterwards). */
   readonly workDir: string;
   /** The CLI as found after the recipe ran. */
-  rediscover(): Promise<DiscoveredCli>;
+  rediscover(activate?: boolean): Promise<DiscoveredCli>;
   onLines(lines: readonly string[]): void;
   readonly timeoutMs?: number;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -272,10 +273,10 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   const { before, target, tools } = input;
   const { env, secrets } = installEnv(input.env ?? process.env);
 
-  const rediscover = () => {
+  const rediscover = (activate = false) => {
     processGovernor.invalidate();
 
-    return input.rediscover();
+    return input.rediscover(activate);
   };
 
   const emit = (text: string) => {
@@ -324,10 +325,18 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
     rmSync(scriptDir, { recursive: true, force: true });
   }
 
-  let after = await rediscover();
+  let after = await rediscover(!failure);
+
+  const lostSelection = () =>
+    (before.omarchyTarget && !sameOmarchyInstall(before, after)) ||
+    (before.method === CliInstallMethod.BUN &&
+      tools.platform === "win32" &&
+      (after.path !== before.path || after.method !== before.method));
 
   if (!failure) {
     if (!after.path) failure = `${before.spec.label} was not found after the install`;
+    else if (lostSelection())
+      failure = `Canopy couldn’t verify the ${before.spec.label} update. Check the installed version`;
     else if (
       before.spec.name === "antigravity" &&
       (!after.nativeRevision || (before.path && after.resolvedPath !== before.resolvedPath))
@@ -353,6 +362,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   if (
     after.version === before.version &&
     after.path === before.path &&
+    !lostSelection() &&
     (!standalone || after.resolvedPath === before.resolvedPath)
   )
     return { ok: false, error: `${redactLine(failure, secrets)}; ${before.version} is still in use`, after };
@@ -370,7 +380,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
   }
 
   if (
-    after.version !== before.version &&
+    (after.version !== before.version || lostSelection()) &&
     [
       CliInstallMethod.NPM,
       CliInstallMethod.BUN,
@@ -395,6 +405,7 @@ export async function runInstall(input: InstallInput): Promise<InstallOutcome> {
 
   const kept =
     after.version === before.version &&
+    !lostSelection() &&
     existsSync(after.path) &&
     (!standalone || after.resolvedPath === before.resolvedPath);
 

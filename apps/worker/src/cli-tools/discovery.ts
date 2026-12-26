@@ -7,6 +7,7 @@ import { classify, readHead, type ClassifyContext } from "./managers.ts";
 import type { Env } from "./shell-env.ts";
 import { antigravityRevision } from "./antigravity-install.ts";
 import { MISE_GROK_NPM_TOOL, miseSupportsToolOption, miseTool, singleGlobalMiseVersion } from "./mise.ts";
+import { omarchyMise } from "./omarchy.ts";
 
 /**
  * Provider CLIs on the device (docs/provider-cli.md). Canopy never bundles them: the worker finds the executable it
@@ -82,6 +83,8 @@ export interface CliProbe {
   miseToolOption?(): Promise<boolean>;
   /** The executable discovery chose (the worker runs this one too). */
   chose?(command: string, path: string): void;
+  /** Commit a verified version directory to this worker's executable search path. */
+  setPath?(path: string): void;
 }
 
 export interface CliAlternative {
@@ -106,6 +109,7 @@ export interface DiscoveredCli {
   readonly miseGlobal?: boolean;
   readonly miseToolOption?: boolean;
   readonly miseActiveLatest?: boolean;
+  readonly omarchyTarget?: string;
   readonly detail?: string;
   /** Why `<executable> --version` failed for the chosen executable (its first error line, a timeout). */
   readonly versionError?: string;
@@ -239,6 +243,12 @@ export async function discoverCli(
 
   if (!resolvedPath) return { ...found, method: CliInstallMethod.OTHER };
   let { method, owner } = classify(spec, path, resolvedPath, classifyContext(probe));
+  const wrapped = method === CliInstallMethod.OTHER ? await omarchyMise(found, probe) : undefined;
+
+  if (wrapped) {
+    method = CliInstallMethod.MISE;
+    owner = wrapped.owner;
+  }
 
   if (spec.name === "antigravity" && method === CliInstallMethod.NATIVE) {
     const nativeRevision = await antigravityRevision(resolvedPath, probe.platform);
@@ -254,7 +264,10 @@ export async function discoverCli(
   }
 
   const tool = method === CliInstallMethod.MISE ? miseTool({ spec, ...(owner && { owner }) }) : undefined;
-  const miseGlobal = tool && probe.miseGlobal ? await probe.miseGlobal(tool, version) : undefined;
+
+  const miseGlobal =
+    tool && probe.miseGlobal ? wrapped?.active !== false && (await probe.miseGlobal(tool, version)) : undefined;
+
   const miseToolOption = miseGlobal && tool === MISE_GROK_NPM_TOOL && (await probe.miseToolOption?.());
 
   const active =
@@ -266,6 +279,7 @@ export async function discoverCli(
     ...found,
     method,
     ...(owner && { owner }),
+    ...(wrapped && { omarchyTarget: wrapped.target }),
     ...(miseGlobal !== undefined && { miseGlobal }),
     ...(miseToolOption && { miseToolOption }),
     ...(active && probe.realpath(active) === resolvedPath && { miseActiveLatest: true }),
@@ -372,4 +386,7 @@ export const systemCliProbe = (docker: boolean): CliProbe => ({
     return process.env;
   },
   chose: (command, path) => lastChosen.set(command, path),
+  setPath: (path) => {
+    process.env["PATH"] = path;
+  },
 });

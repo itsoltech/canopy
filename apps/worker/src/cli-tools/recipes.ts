@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { CliInstallMethod } from "@canopy/contracts";
 import type { DiscoveredCli } from "./discovery.ts";
 import type { Env } from "./shell-env.ts";
 import { miseRecipe } from "./mise.ts";
 import { antigravityPlan } from "./antigravity-install.ts";
+import { bunDirectories } from "./bun-shim.ts";
 
 /**
  * Fixed install/update recipes per provider and install method (docs/provider-cli.md). The UI only picks a provider
@@ -144,7 +145,13 @@ export function planRecipe(cli: DiscoveredCli, version: string, tools: RecipeToo
 
       if (!runtime) return { managedBy: "Bun", manualCommand: `bun add -g ${pkg}`, detail: "bun was not found." };
 
-      return { recipe: { kind: "run", argv: [runtime, "add", "--global", pkg] } };
+      const argv = [runtime, "add", "--global", pkg];
+      const { bin, global } = bunDirectories(tools);
+
+      if (!posix && !relative(join(bin, spec.name + ".exe"), cli.path))
+        return { recipe: { kind: "run", argv, env: { BUN_INSTALL_BIN: bin, BUN_INSTALL_GLOBAL_DIR: global } } };
+
+      return { recipe: { kind: "run", argv } };
     }
 
     case CliInstallMethod.VOLTA: {
