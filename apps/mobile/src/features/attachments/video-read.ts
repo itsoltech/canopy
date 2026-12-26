@@ -25,6 +25,37 @@ interface VideoMeta {
   totalSize: bigint;
 }
 
+// Decoders may request the header, seek to a trailing MP4 index and start over at byte zero.
+// Share aligned pages across those sockets, including concurrent reads, for this one stream only.
+const POSTER_PAGE = 128 * 1024;
+const HEADER_PAGES = 12;
+const TRAILING_PAGES = 4;
+
+export class PosterPages {
+  #pages = new Map<number, Promise<Uint8Array>>();
+
+  async read(
+    offset: number,
+    remaining: number,
+    size: number,
+    load: (start: number, limit: number) => Promise<Uint8Array>,
+  ) {
+    const start = offset - (offset % POSTER_PAGE);
+    // A speculative open-ended read must leave room for the index, even on a fast connection.
+    const tail = Math.ceil(size / POSTER_PAGE) - TRAILING_PAGES;
+
+    if (start >= HEADER_PAGES * POSTER_PAGE && start < tail * POSTER_PAGE) return;
+    let page = this.#pages.get(start);
+
+    if (!page) {
+      page = load(start, POSTER_PAGE);
+      this.#pages.set(start, page);
+    }
+
+    return (await page).subarray(offset - start, offset - start + remaining);
+  }
+}
+
 const META_CACHE_LIMIT = 32;
 const metaByApi = new WeakMap<VideoApi, Map<string, VideoMeta>>();
 
@@ -64,6 +95,7 @@ export async function readVideoRequest(
   request: VideoRequest,
   write: VideoWrite,
   signal: AbortSignal,
+  poster?: PosterPages,
 ) {
   let meta = getCachedMeta(api, attachmentId);
 
@@ -87,6 +119,7 @@ export async function readVideoRequest(
     setCachedMeta(api, attachmentId, meta);
   }
 
+  if (poster && !meta.playbackType.startsWith("video/")) throw new Error("Expected a video");
   const size = Number(meta.totalSize);
   const header = request.method === "GET" ? request.range : "";
   const range = header ? attachmentRange(header, size) : { start: 0, end: size - 1 };
@@ -115,9 +148,9 @@ export async function readVideoRequest(
 
   if (request.method === "HEAD") return;
 
-  for (let offset = range.start; offset <= range.end;) {
+  const load = async (offset: number, bytes: number) => {
     signal.throwIfAborted();
-    const limit = Math.min(256 * 1024, range.end - offset + 1);
+    const limit = Math.min(bytes, size - offset);
     const response = await api.getAttachment({ attachmentId, offset: BigInt(offset), limit }, { signal });
 
     if (
@@ -127,7 +160,21 @@ export async function readVideoRequest(
       response.mimeType !== meta.mimeType
     )
       throw new Error("Could not load the file. Check the connection, then retry.");
-    offset += response.data.length;
-    await write(0, {}, response.data, offset > range.end);
+
+    return response.data;
+  };
+
+  for (let offset = range.start; offset <= range.end;) {
+    signal.throwIfAborted();
+    const remaining = range.end - offset + 1;
+
+    const data = poster
+      ? await poster.read(offset, remaining, size, load)
+      : await load(offset, Math.min(256 * 1024, remaining));
+
+    // Stop speculative reads without cancelling a simultaneous seek into an already fetched page.
+    if (!data) return write(0, {}, new Uint8Array(), true);
+    offset += data.length;
+    await write(0, {}, data, offset > range.end);
   }
 }
