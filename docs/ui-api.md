@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-26, kod źródłowy). Web, Desktop i aplikacja mobilna domyślnie
+włączają [Playful mode](#playful-mode). Tryb podświetla wybrane frazy w szkicu
+i pokazuje krótkie cytaty przy wybranych działaniach.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Web i Desktop udostępniają [Explore Canopy](onboarding.md) z wyszukiwaniem po polsku i angielsku, przewodnikami i [ustawieniem wskazówek](onboarding.md#wskazówki-i-przykłady),
 [Today](threads.md#przegląd-dnia), nazwy w szynie, [Review access](threads.md#sprawdzenie-dostępu-i-powrót-po-błędzie), [Use again](threads.md#ponowne-użycie-polecenia), [podpowiedzi po odpowiedzi](threads.md#kolejny-krok-po-odpowiedzi)
 i uproszczoną [edycję harmonogramów zadań i przepływów](#automations). Dostępność w kanałach zależy od [wydania](release.md).
@@ -5670,6 +5675,50 @@ Wyszukiwarka i Restore device defaults dzielą jeden pasek.
 - **Jeden użytkownik deweloperski** (`CANOPY_DEV_USER_EMAIL`). Logowanie powstanie w SvelteKit (sesja w cookie `HttpOnly`), a tożsamość użytkownika trafi do gateway w metadanych wywołania z tokenem usługi.
 - **Jedna instancja gateway** (`Hub` w procesie).
 - Workery dodaje kreator Settings → Workers; administracyjny `worker add` pozostaje w CLI. Instancje dostawców (globalne, włączane per worker), ich zmienne i modele są w UI.
+
+## Playful mode
+
+**Settings → Appearance → Interface → Playful mode** jest domyślnie włączony.
+Wyłączenie jednym kliknięciem lub dotknięciem ukrywa cytaty, poświatę i animacje
+na tym urządzeniu. **Reset appearance** przywraca włączony tryb.
+Treść szkicu, polecenia, uprawnienia i wybór modelu pozostają bez zmian.
+
+- Pierwsze trzy rozpoznane frazy w zwykłym tekście szkicu mają stałą kolorową
+  poświatę. Zmiana frazy usuwa podświetlenie.
+  Web i Desktop używają CSS Custom Highlight API bez modyfikowania tekstu
+  edytora. W przeglądarkach bez tego API tekst zachowuje zwykły kolor.
+- `swarm it` wywołuje rój kursorów, `megacook` płomienie, a `zerg it` bieg
+  pikselowych stworków. Przy `ultrathink`, `ultra think`, `ultra-think`, `think hard`,
+  `think harder`, `think even harder`, `think really hard`, `think very hard`
+  i `think deeply` fala kropek zapala żarówkę. Efekt nie zmienia ustawień modelu.
+- Animacja trwa około sekundy. Pomiędzy animacjami muszą minąć 3 sekundy,
+  a dla tego samego efektu 2 minuty. Wszystkie warianty z żarówką dzielą
+  jedną przerwę. Poświata pozostaje także w czasie przerwy.
+  Ograniczenie ruchu w systemie lub w Canopy wyłącza animacje i poświatę.
+- Przy pustym polu może zmienić się podpowiedź. Po 30 minutach bezczynności
+  **Back to work** ustawia fokus w polu. Podczas pracy po 45 sekundach może
+  zmienić się ogólny podpis **Thinking…**. Konkretne działania agenta zachowują
+  swoje etykiety.
+- Cytaty mają ikonę powiązanej czynności. W kompozytorze pojawiają się na
+  5 sekund po zmianie modelu i zamknięciu selektora, utworzeniu kopii przez
+  **Fork from here**, cofnięciu rozmowy lub potwierdzeniu wysłania `!git commit`.
+  Cytat przy Git nie przesądza o wyniku polecenia. Odpowiedź na **Undo** wymaga
+  przywrócenia tej samej zmiany w ciągu 15 sekund.
+- Gdy liczba pracujących subagentów wzrośnie do trzech, cytat może pojawić się
+  przy liczniku. Gdy na jednym lokalnym workerze zacznie pracować co najmniej
+  czterech, możliwy jest wariant o obciążeniu komputera. Samo otwarcie wątku
+  i spadek liczby agentów nie uruchamiają cytatu. Pytanie subagenta go ukrywa.
+- W raporcie użycia cytat przy niezerowej sumie może pojawić się tylko po
+  przełączeniu z **Cost** na **Tokens**. Od miliona tokenów wejściowych
+  i wyjściowych łącznie ma osobny wariant. Otwarcie i odświeżenie raportu
+  nie wywołują losowania. Cytaty przy licznikach znikają po 8 sekundach
+  lub wcześniej, jeśli zmieni się kontekst.
+- Wspólny moduł `@canopy/client-state/playful` losuje tekst tylko w odpowiednim
+  kontekście (4–25%). Po nieudanym losowaniu ta sama kategoria czeka minutę.
+  Po wyświetleniu tekstu kolejny może się pojawić po 5 minutach, a z tej samej
+  kategorii po 30–120 minutach. Wyjątkiem jest powiązane **Undo**. Web i Desktop
+  zapisują w `canopy:playful:*` tylko czasy zakończenia przerw, wspólne dla kart
+  profilu. Przy braku dostępu do pamięci przeglądarki limity działają w pamięci karty.
 
 ## Wybory następnej tury
 

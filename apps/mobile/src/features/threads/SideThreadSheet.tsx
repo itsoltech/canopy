@@ -16,6 +16,7 @@ import { DraftMoveNotice } from "../drafts/DraftMoveNotice";
 import { PendingDraft } from "../drafts/PendingDraft";
 import { createFromDraft } from "../drafts/create";
 import { ReferenceSuggestions } from "../composer/ReferenceSuggestions";
+import { newPrompt } from "../playful/PromptDecoration";
 import { ComposerBox } from "./ComposerBox";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { Overlay } from "../../ui/Overlay";
@@ -123,6 +124,7 @@ function SideThreadForm({ main, onClose }: { main: ui.Thread; onClose: () => voi
         drafts={message.persistent && <DraftActions draft={message.persistent} disabled={busy || closed} />}
         label="Describe a task"
         placeholder="Describe a task"
+        prompt={newPrompt(message, error)}
         text={message.value.text}
         onChange={message.setText}
         badges={message.badges}

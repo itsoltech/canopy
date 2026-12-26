@@ -1,3 +1,5 @@
+import { thinkingDelay } from "@canopy/client-state/playful";
+import { useBriefLine } from "../playful/mode";
 import { Pressable, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { formatSpan } from "@canopy/domain/format";
@@ -83,6 +85,13 @@ export function WorkFold({
   const hint = useSettled(summary.hint, WORK_HINT_SETTLE_MS);
   const detail = summary.live && !starting ? hint : summary.counts;
 
+  const thinking = useBriefLine(
+    summary.live && !locked && !starting && summary.startMs !== undefined && detail === "Thinking…"
+      ? "thinking"
+      : undefined,
+    summary.startMs === undefined ? undefined : summary.startMs + thinkingDelay,
+  );
+
   const content = (
     <View style={[styles.row, { flex: 1, minWidth: 0, alignItems: "flex-start" }]}>
       <View style={{ width: 16, height: 24, justifyContent: "center" }}>
@@ -93,7 +102,7 @@ export function WorkFold({
           <WorkingTitle summary={summary} starting={starting} locked={locked} />
           {!locked && detail ? (
             <Text numberOfLines={1} style={[styles.body, { flexShrink: 1, color: c.faint }]}>
-              {`  ${detail}`}
+              {`  ${thinking ?? detail}`}
             </Text>
           ) : null}
         </View>

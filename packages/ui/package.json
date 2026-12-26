@@ -10,6 +10,7 @@
     "./video-controls": "./src/video-controls.ts",
     "./audio-analysis": "./src/audio-analysis.ts",
     "./agent-cursor": "./src/agent-cursor.ts",
+    "./prompt-art": "./src/prompt-art.ts",
     "./file-icons": "./src/file-icons.ts",
     "./acp-agent": "./src/acp-agent.ts",
     "./acp-agent-marks": "./src/acp-agent-marks.ts",

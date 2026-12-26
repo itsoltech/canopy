@@ -9,6 +9,7 @@ import { useDevicePreferences } from "../settings/device-preferences";
 import { AttachButton, AttachmentChips } from "../attachments/Attachments";
 import { PasteTarget } from "../attachments/FileIntake";
 import type { MessageDraft } from "../composer/useMessageDraft";
+import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import { Skeleton } from "../../ui/Skeleton";
 import { ComposerDockSurface, ComposerEnvironment, ComposerWorkerButton } from "../composer/ComposerDockSurface";
 import { useWorkerPresence } from "../computers/presence";
@@ -26,25 +27,9 @@ import { ReviewAccess } from "../composer/ReviewAccess";
 import { sandboxShellUnavailable, startsWithShellCommand } from "./sandbox";
 import { hasRoleMentions, ROLE_MENTIONS_OFF, type RoleScope } from "../agent-roles/roles";
 
-export function MessageComposer({
-  thread,
-  runningTurn,
-  creation,
-  worker,
-  state,
-  message,
-  roles,
-  quotes,
-  send,
-  stop,
-  stopDisabled,
-  disabled,
-  busy,
-  onDetails,
-  compact = false,
-  onExpand,
-}: {
+interface MessageComposerProps {
   thread?: ui.Thread;
+  prompt?: PlayfulPrompt;
   runningTurn?: ui.Turn;
   creation?: ThreadCreation;
   worker?: ui.Worker;
@@ -60,7 +45,27 @@ export function MessageComposer({
   onDetails: () => void;
   compact?: boolean;
   onExpand?: () => void;
-}) {
+}
+
+export function MessageComposer({
+  thread,
+  prompt,
+  runningTurn,
+  creation,
+  worker,
+  state,
+  message,
+  roles,
+  quotes,
+  send,
+  stop,
+  stopDisabled,
+  disabled,
+  busy,
+  onDetails,
+  compact = false,
+  onExpand,
+}: MessageComposerProps) {
   const { user } = useAppearance();
   const { values: deviceValues } = useDevicePreferences();
   const showContext = deviceValues.contextDisplay !== "off";
@@ -95,6 +100,7 @@ export function MessageComposer({
               singleLine
               label="Message"
               placeholder="Message"
+              prompt={prompt}
               compact={compact}
               pending={composerPending(0, message.files.files.length, message.value.mentions)}
               onExpand={onExpand}
@@ -144,7 +150,7 @@ export function MessageComposer({
         </View>
       </PasteTarget>
       {message.persistent && <PendingDraft draft={message.persistent} />}
-      <ComposerPickers state={state} sandbox={sandbox} />
+      <ComposerPickers state={state} sandbox={sandbox} threadId={thread?.id} />
     </>
   );
 }

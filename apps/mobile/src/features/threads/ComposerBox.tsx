@@ -10,6 +10,7 @@ import { ComposerFold, useComposerMotion } from "../composer/ComposerFold";
 import { CitationPreviews } from "../composer/CitationPreviews";
 import { useCitationInput } from "../composer/useCitationInput";
 import { ComposerInput } from "../composer/ComposerInput";
+import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import type { ComposerPendingItem } from "@canopy/client-state/composer-pending";
 import { composerGeometry } from "../composer/geometry";
 import {
@@ -36,7 +37,9 @@ export interface ComposerBadges {
 export interface ComposerBoxProps {
   newThread?: boolean;
   text: string;
-  onChange: (text: string) => void;
+  /** Draft editors return the caret they already computed for a single character insertion. */
+  onChange: (text: string) => void | number;
+  prompt?: PlayfulPrompt;
   onSend: () => void;
   /** A question accepts a selected option even when its free-text editor is empty. */
   answerAction?: "continue" | "submit";
@@ -96,6 +99,7 @@ export function ComposerBox({
   newThread = false,
   text,
   onChange,
+  prompt,
   onSend,
   answerAction,
   maxInputHeight,
@@ -174,6 +178,7 @@ export function ComposerBox({
           citations={citations}
           text={text}
           onChange={onChange}
+          prompt={!disabled && !busy && !readonly && canSend && !shellIssue ? prompt : undefined}
           maxInputHeight={maxInputHeight}
           busy={busy || readonly}
           inline={inline}

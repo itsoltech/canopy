@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { playfulPreference } from "@canopy/client-state/playful";
   import ContrastSetting from "#lib/features/settings/ContrastSetting.svelte";
   import { useSettings } from "./settings-state.svelte.ts";
   import DeviceChoiceRow from "./DeviceChoiceRow.svelte";
@@ -26,6 +27,15 @@
   ]}
 />
 <DeviceChoiceRow
+  preference="playfulMode"
+  title={playfulPreference.title}
+  description={playfulPreference.shortDescription}
+  options={[
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+  ]}
+/>
+<DeviceChoiceRow
   preference="effortDisplay"
   title="Effort display"
   description="Show reasoning effort as names or bars in model controls."
@@ -38,7 +48,7 @@
   <DeviceChoiceRow
     preference="contextDisplay"
     title="Context display"
-    description="Show the latest reported context use in every thread's message box on this device."
+    description="Show the latest reported context use in each thread’s message box."
     options={[
       { value: "off", label: "Off" },
       { value: "circle", label: "Circle" },
@@ -70,7 +80,7 @@
   <DeviceChoiceRow
     preference="fileLinks"
     title="Open files in"
-    description="Where a file path in an agent's message opens when you click it. Files on another computer open in Canopy."
+    description="Links in agent messages open in Canopy if the file is on another computer."
     options={[
       { value: "canopy", label: "Canopy" },
       { value: "app", label: "Default app" },

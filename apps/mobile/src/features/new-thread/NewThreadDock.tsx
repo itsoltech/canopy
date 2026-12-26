@@ -12,6 +12,7 @@ import { ComposerModelCapsule } from "../composer/ComposerModelCapsule";
 import { DraftActions } from "../drafts/DraftActions";
 import { permissionLook, permissionLabel } from "../threads/permissions";
 import { startsWithShellCommand } from "../threads/sandbox";
+import { newPrompt } from "../playful/PromptDecoration";
 import { VoiceButton } from "../voice/VoiceButton";
 import { canChooseVoice } from "../voice/useVoiceCall";
 import { emptyVoiceDraft } from "../voice/new-thread-voice";
@@ -51,6 +52,7 @@ export function NewThreadDock({
             compact={state.busy}
             singleLine
             placeholder="Describe a task"
+            prompt={newPrompt(message, state.error)}
             text={message.value.text}
             onChange={message.setText}
             badges={message.badges}

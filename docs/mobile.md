@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Na iOS i Androidzie domyślnie włączony
+[Playful mode](#playful-mode) podświetla wybrane frazy w szkicu i pokazuje cytaty przy wybranych działaniach.
+Zmiana wymaga nowej kompilacji aplikacji.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Natywne aplikacje iOS i Android udostępniają
 [Explore Canopy, przykłady i pomoc](#pierwsze-zadanie-i-odkrywanie-funkcji),
 plan dnia, ponowne używanie poleceń i wspólne z webem ustawienie **Tips and examples**. Dostępność w kanałach zależy od [wydania](release.md).
@@ -1434,6 +1439,29 @@ uruchomienia nadal wliczają się do limitu.
 Telefon sprawdza metody w `GetClientCapabilities` i współdzieli odczyt
 `ListWorkerPools` w obrębie sesji. Otwarty arkusz odświeża stany przejściowe
 na pierwszym planie. Błąd zatrzymuje odświeżanie do ręcznego ponowienia.
+
+## Playful mode
+
+Przełącznik **Settings → Appearance → Interface → Playful mode** jest domyślnie
+włączony. Aplikacja czeka na odczyt preferencji urządzenia przed pokazaniem efektów,
+więc po wyłączeniu trybu nie pojawiają się one przy następnym starcie.
+**Reset appearance** ponownie włącza tryb. Obowiązują
+[wspólne reguły losowania i przerw](ui-api.md#playful-mode). Czasy przerw
+pozostają w pamięci bieżącej sesji, bez zapisu na dysk przy pisaniu.
+
+Po zmianie modelu, rozwidleniu wątku, cofnięciu zmian lub wysłaniu polecenia
+`!git commit` kompozytor może pokazać krótki cytat z ikoną czynności.
+Przy wzroście liczby pracujących subagentów cytat towarzyszy licznikowi
+w nagłówku panelu. Dotknięcie **Tokens** w widoku kosztów może wywołać
+cytat obok sumy tokenów. **Back to work** rozwija puste pole i ustawia
+w nim fokus. Przy skali tekstu powyżej 125% pole zachowuje zwykłą podpowiedź.
+
+W rozwiniętym polu aplikacja koloruje pierwsze trzy rozpoznane frazy w tekście
+szkicu. Przy `ultrathink`, `think harder` i ich [wariantach](ui-api.md#playful-mode)
+fala kropek zapala żarówkę. Wszystkie elementy animacji poruszają się przez
+około sekundę na jednym zegarze wątku interfejsu.
+Potem pozostaje tylko nieruchoma poświata. Systemowe ograniczenie ruchu
+wyłącza oba efekty również podczas pisania.
 
 ## Szkice i kompozytor
 

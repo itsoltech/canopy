@@ -7,6 +7,7 @@ import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/dom
 import type { InlineElements } from "../../ui/markdown";
 import { font, useColors } from "../../ui/theme";
 import { rangesOf, segmentsOf, type MessageValue } from "./message-value";
+import { promptRenderer } from "../playful/prompt-renderer";
 import { InlineCitation } from "../quotes/InlineCitation";
 
 function issueLabel(mention: Mention) {
@@ -36,12 +37,16 @@ export function MessageSpans({
   from,
   tone,
   onQuote,
+  promptTheme,
 }: {
   value: MessageValue;
   from?: number;
   tone?: (mention: Mention) => BadgeTone;
   onQuote?: (quote: ui.Quote) => void;
+  promptTheme?: "light" | "dark" | undefined;
 }) {
+  const renderText = promptTheme && promptRenderer(promptTheme === "dark");
+
   return segmentsOf(value, from).map((segment, index) =>
     segment.quote ? (
       onQuote ? (
@@ -62,7 +67,7 @@ export function MessageSpans({
         label={issueLabel(segment.mention)}
       />
     ) : (
-      <Text key={index}>{segment.text}</Text>
+      <Text key={index}>{renderText?.(segment.text) ?? segment.text}</Text>
     ),
   );
 }

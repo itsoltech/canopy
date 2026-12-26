@@ -382,6 +382,7 @@
           bind:this={composer}
           newThread
           shell
+          casualPlaceholder
           shellUnavailable={permissions.shellUnavailable}
           bind:value={saved.text}
           bind:mentions={saved.mentions}

@@ -3,6 +3,8 @@
  * and including an ended turn, in the same place and with the same settings; it opens once created, a failure
  * is a toast.
  */
+import { playful } from "#lib/features/playful/mode.ts";
+import { showAside } from "#lib/features/playful/aside.svelte.ts";
 import { SvelteSet } from "svelte/reactivity";
 import { goto } from "$app/navigation";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
@@ -20,7 +22,10 @@ export async function forkFrom(threadId: string, turnId: string): Promise<void> 
   try {
     const fork = await forkThread(threadId, turnId);
 
-    if (fork) await goto(`/threads/${encodeURIComponent(fork.id)}`);
+    if (fork) {
+      await goto(`/threads/${encodeURIComponent(fork.id)}`);
+      showAside(fork.id, "fork", playful.line("fork"));
+    }
   } catch (error) {
     toast(error instanceof Error ? `Could not fork: ${error.message}` : "Could not fork the thread", { tone: "error" });
   } finally {

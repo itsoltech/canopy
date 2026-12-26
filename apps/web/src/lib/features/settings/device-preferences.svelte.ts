@@ -1,3 +1,4 @@
+import { playfulPreference } from "@canopy/client-state/playful";
 import { toast } from "#lib/shared/ui/toast.svelte.ts";
 import { codexVoices } from "@canopy/domain/codex-voices";
 import { localFontFamily } from "@canopy/ui/fonts";
@@ -47,6 +48,7 @@ export const deviceChoices = {
   renderMath: ["on", "off"],
   linkIcons: ["on", "off"],
   seasonalAccents: ["on", "off"],
+  playfulMode: playfulPreference.choices,
   interfaceFont: ["canopy", "system", "serif"],
   interfaceSize: ["12", "14", "16", "18"],
   monoFont: ["system", "menlo", "consolas"],
@@ -100,6 +102,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   renderMath: "on",
   linkIcons: "on",
   seasonalAccents: "on",
+  playfulMode: playfulPreference.defaultValue,
   interfaceFont: "canopy",
   interfaceSize: "14",
   monoFont: "system",
@@ -263,6 +266,7 @@ export const appearanceDeviceKeys = [
   "renderMath",
   "linkIcons",
   "seasonalAccents",
+  "playfulMode",
   "interfaceFont",
   "interfaceSize",
   "monoFont",

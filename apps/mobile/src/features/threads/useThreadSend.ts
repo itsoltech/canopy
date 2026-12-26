@@ -4,6 +4,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import type { ComposerConnection } from "@canopy/client-state/composer-connection";
+import { commitCommand } from "@canopy/client-state/playful";
+import { showAside, usePlayful } from "../playful/mode";
 import type { MobileComposerState } from "../drafts/store";
 import { useSession } from "../../state/session";
 import { withSentMessage } from "./sent-message";
@@ -54,6 +56,7 @@ interface ThreadSendOptions {
 }
 
 export function useThreadSend(options: ThreadSendOptions) {
+  const mode = usePlayful();
   const { client, session, expired } = useSession();
   const { id, draft, bridge, connection, thread, settings, setSnapshot } = options;
   const { canSteer, target, override, unavailable } = settings;
@@ -166,6 +169,7 @@ export function useThreadSend(options: ThreadSendOptions) {
       bridge.current?.quotes.clear();
 
       if (result.deliveryNote) setError(result.deliveryNote);
+      else if (commitCommand(request.text)) showAside(id, "commit", mode.line("commit"));
     } catch (e) {
       const canceled = signal.aborted || view.signal.aborted;
 

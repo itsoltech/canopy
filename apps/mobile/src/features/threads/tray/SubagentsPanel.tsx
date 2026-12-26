@@ -1,3 +1,6 @@
+import { groupContext } from "@canopy/client-state/playful";
+import { PlayfulQuote } from "../../playful/PlayfulQuote";
+import { useBriefLine, usePlayful } from "../../playful/mode";
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
@@ -25,6 +28,9 @@ export function useSubagentsPanel(subagents: readonly Subagent[]) {
   const [open, setOpen] = useState(false);
   const destination = useRef<string | undefined>(undefined);
   const summary = subagentSummary(subagents);
+  const mode = usePlayful();
+  const group = mode.enabled ? groupContext(subagents) : undefined;
+  const aside = useBriefLine(group);
   const providers = [...new Set(subagents.map((s) => s.thread.provider))];
 
   if (!subagents.length && open) setOpen(false);
@@ -35,13 +41,16 @@ export function useSubagentsPanel(subagents: readonly Subagent[]) {
       <TrayPanel>
         <TrayHeader label={summary} triggerRef={anchor} expanded={open} onPress={() => setOpen(true)}>
           <TrayIcon name="sparkles" color={c.dark ? palette.violet[400] : palette.violet[500]} />
-          <Text
-            numberOfLines={1}
-            accessibilityLiveRegion="polite"
-            style={[styles.meta, { flex: 1, minWidth: 0, color: c.soft, fontVariant: ["tabular-nums"] }]}
-          >
-            {summary}
-          </Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              numberOfLines={1}
+              accessibilityLiveRegion="polite"
+              style={[styles.meta, { color: c.soft, fontVariant: ["tabular-nums"] }]}
+            >
+              {summary}
+            </Text>
+            {aside ? <PlayfulQuote kind={group === "parallel" ? "parallel" : "subagents"} text={aside} /> : null}
+          </View>
           <View style={[styles.row, { gap: 4, opacity: 0.7 }]} accessibilityElementsHidden>
             {providers.map((provider) => (
               <ProviderIcon key={provider} provider={provider} />

@@ -221,12 +221,16 @@ function buildDraftActions({
       if (trigger.char === "#") focusAt.current?.(placed.caret);
     },
     setText(next: string) {
+      // Native edits can arrive in a batch before the next render. Compare against the live draft.
+      const typed = next.length === current.current.text.length + 1;
       history.current.remember(current.current);
       const edited = editText(current.current, next);
 
       apply(history.current.restore(edited.value));
 
       for (const m of edited.removed) if (isAttachment(m)) files.remove(m.name);
+
+      return typed ? edited.caret : undefined;
     },
     appendText(text: string) {
       apply({ ...current.current, text: `${current.current.text}${current.current.text ? "\n\n" : ""}${text}` });

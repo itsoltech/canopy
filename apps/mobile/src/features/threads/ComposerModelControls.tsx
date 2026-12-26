@@ -1,8 +1,10 @@
+import { useRef } from "react";
 import { PickerAnchorContext } from "../../ui/PickerPopover";
 import { Provider, type ui } from "@canopy/contracts";
 import { ComposerModelCapsule } from "../composer/ComposerModelCapsule";
 import { ComposerAgentSheet } from "../models/ComposerAgentSheet";
 import { effectiveSpeed, speedLabel } from "../models/SpeedPicker";
+import { showAside, usePlayful } from "../playful/mode";
 import type { useComposerSettings } from "./useComposerSettings";
 
 type State = ReturnType<typeof useComposerSettings>;
@@ -51,18 +53,41 @@ export function ComposerControls({
   );
 }
 
-export function ComposerPickers({ state, sandbox }: { state: State; sandbox?: ui.Thread["sandboxProfile"] }) {
+export function ComposerPickers({
+  state,
+  sandbox,
+  threadId,
+}: {
+  state: State;
+  sandbox?: ui.Thread["sandboxProfile"];
+  threadId?: string;
+}) {
   const { picker, setPicker, section, current, serviceTier, permissionMode, update } = state;
+  const mode = usePlayful();
+  // The sheet stays open across picks. Wait for dismissal and check what the draft actually kept.
+  const selection = useRef<{ initial: string; picked: string } | undefined>(undefined);
 
   return (
     <PickerAnchorContext value={state.modelAnchor}>
       <ComposerAgentSheet
         worker={state.worker}
         visible={picker === "model"}
-        onClose={() => setPicker(null)}
+        onClose={() => {
+          setPicker(null);
+          const change = selection.current;
+          selection.current = undefined;
+
+          if (threadId && change && change.initial !== change.picked && current?.key === change.picked)
+            showAside(threadId, "model", mode.line("model"));
+        }}
         sections={state.sections}
         choice={current}
-        onModel={state.pickModel}
+        onModel={(choice) => {
+          state.pickModel(choice);
+
+          if (threadId && current && mode.enabled)
+            selection.current = { initial: selection.current?.initial ?? current.key, picked: choice.key };
+        }}
         effort={state.effort}
         canResetEffort={state.canResetEffort}
         onEffort={(effort) => update({ effort })}
