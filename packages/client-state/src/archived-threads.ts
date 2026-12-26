@@ -3,8 +3,17 @@ import type { ui } from "@canopy/contracts";
 export interface ArchivedFilter {
   projectIds: string[];
   workerIds?: string[];
+  includeAutoresearch?: boolean;
   query: string;
 }
+
+export const archiveKey = (filter: ArchivedFilter) =>
+  JSON.stringify([
+    [...filter.projectIds].sort(),
+    [...(filter.workerIds ?? [])].sort(),
+    filter.query.trim().toLowerCase(),
+    filter.includeAutoresearch ?? false,
+  ]);
 
 export interface ArchivedPageState {
   threads: ui.Thread[];
@@ -94,11 +103,7 @@ export class ArchivedThreadsPager {
 
   /** `version` changes whenever the archive may have changed (stream updates, reconnects). */
   async refresh(filter: ArchivedFilter, expanded: boolean, version = ""): Promise<void> {
-    const key = JSON.stringify([
-      [...filter.projectIds].sort(),
-      [...(filter.workerIds ?? [])].sort(),
-      filter.query.trim().toLowerCase(),
-    ]);
+    const key = archiveKey(filter);
 
     const filterChanged = key !== this.#key;
 

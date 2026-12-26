@@ -11,6 +11,7 @@ export const viewIds = [
   "projects",
   "skills",
   "automations",
+  "autoresearch",
 ] as const;
 
 export const railViewIds = ["today", ...viewIds, "explore"] as const;
@@ -47,6 +48,7 @@ export const views: Readonly<Record<ViewId, ViewDefinition>> = {
   projects: define("projects", "Projects", "folder", "/projects"),
   skills: define("skills", "Skills", "sparkles", "/skills"),
   automations: define("automations", "Automations", "bolt", "/automations", "threads"),
+  autoresearch: define("autoresearch", "Autoresearch", "flask", "/autoresearch", "threads"),
   today: define("today", "Today", "calendar-days", "/today", "threads"),
   explore: define("explore", "Explore Canopy", "light-bulb", "/explore"),
 };
@@ -59,6 +61,7 @@ export const optionalRailViews = [
   { view: views.projects, preference: "showProjects" },
   { view: views.skills, preference: "showSkills" },
   { view: views.automations, preference: "showAutomations" },
+  { view: views.autoresearch, preference: "showAutoresearch" },
 ] as const;
 
 /** Development pages that preview a view's content. */

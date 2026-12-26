@@ -49,11 +49,18 @@ import sqliteV35 from "./v35-messenger-names.sql" with { type: "text" };
 import sqliteV36 from "./v36-project-switch.sql" with { type: "text" };
 import sqliteV37 from "./v37-memory-note-review.sql" with { type: "text" };
 import sqliteV38 from "./v38-owner-push.sql" with { type: "text" };
+import sqliteV39 from "./v39-autoresearch.sql" with { type: "text" };
+import sqliteV40 from "./v40-autoresearch-trials.sql" with { type: "text" };
+import sqliteV41 from "./v41-autoresearch-plans.sql" with { type: "text" };
+import lifecycleV42 from "./v42-autoresearch-lifecycle.sql" with { type: "text" };
+import pushV42 from "./v42-research-push.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
 
 export const sqliteV23 = [poolV23, guardsV23].join("\n");
+
+export const sqliteV42 = [lifecycleV42, pushV42].join("\n");
 
 export const sqliteV13 = [roomsV13, roomMaterialsV13, roomThreadsV13].join("\n");
 
@@ -98,13 +105,16 @@ export {
   sqliteV36,
   sqliteV37,
   sqliteV38,
+  sqliteV39,
+  sqliteV40,
+  sqliteV41,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 38;
+export const SQLITE_SCHEMA_VERSION = 42;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -159,7 +169,15 @@ const v36 = { ...v35, version: 36, derived: v35.derived + "\n" + sqliteV36 };
 
 const v37 = { ...v36, version: 37, derived: v36.derived + "\n" + sqliteV37 };
 
-const current = { ...v37, version: SQLITE_SCHEMA_VERSION, derived: v37.derived + "\n" + sqliteV38 };
+const v38 = { ...v37, version: 38, derived: v37.derived + "\n" + sqliteV38 };
+
+const v39 = { ...v38, version: 39, derived: v38.derived + "\n" + sqliteV39 };
+
+const v40 = { ...v39, version: 40, derived: v39.derived + "\n" + sqliteV40 };
+
+const v41 = { ...v40, version: 41, derived: v40.derived + "\n" + sqliteV41 };
+
+const current = { ...v41, version: SQLITE_SCHEMA_VERSION, derived: v41.derived + "\n" + sqliteV42 };
 
 const schemas = [
   v1,
@@ -199,6 +217,10 @@ const schemas = [
   v35,
   v36,
   v37,
+  v38,
+  v39,
+  v40,
+  v41,
   current,
 ];
 
@@ -396,53 +418,31 @@ export function createSqliteSchemaV8(db: Database) {
   createSchema(db, v8);
 }
 
-export function createSqliteSchemaV10(db: Database) {
-  createSchema(db, v10);
-}
+export const createSqliteSchemaV10 = (db: Database) => createSchema(db, v10);
 
-export function createSqliteSchemaV11(db: Database) {
-  createSchema(db, v11);
-}
+export const createSqliteSchemaV11 = (db: Database) => createSchema(db, v11);
 
-export function createSqliteSchemaV13(db: Database) {
-  createSchema(db, v13);
-}
+export const createSqliteSchemaV12 = (db: Database) => createSchema(db, v12);
 
-export function createSqliteSchemaV14(db: Database) {
-  createSchema(db, v14);
-}
+export const createSqliteSchemaV13 = (db: Database) => createSchema(db, v13);
 
-export function createSqliteSchemaV15(db: Database) {
-  createSchema(db, v15);
-}
+export const createSqliteSchemaV14 = (db: Database) => createSchema(db, v14);
 
-export function createSqliteSchemaV16(db: Database) {
-  createSchema(db, v16);
-}
+export const createSqliteSchemaV15 = (db: Database) => createSchema(db, v15);
 
-export function createSqliteSchemaV17(db: Database) {
-  createSchema(db, v17);
-}
+export const createSqliteSchemaV16 = (db: Database) => createSchema(db, v16);
 
-export function createSqliteSchemaV18(db: Database) {
-  createSchema(db, v18);
-}
+export const createSqliteSchemaV17 = (db: Database) => createSchema(db, v17);
 
-export function createSqliteSchemaV19(db: Database) {
-  createSchema(db, v19);
-}
+export const createSqliteSchemaV18 = (db: Database) => createSchema(db, v18);
 
-export function createSqliteSchemaV20(db: Database) {
-  createSchema(db, v20);
-}
+export const createSqliteSchemaV19 = (db: Database) => createSchema(db, v19);
 
-export function createSqliteSchemaV21(db: Database) {
-  createSchema(db, v21);
-}
+export const createSqliteSchemaV20 = (db: Database) => createSchema(db, v20);
 
-export function createSqliteSchemaV22(db: Database) {
-  createSchema(db, v22);
-}
+export const createSqliteSchemaV21 = (db: Database) => createSchema(db, v21);
+
+export const createSqliteSchemaV22 = (db: Database) => createSchema(db, v22);
 
 export const createSqliteSchemaV23 = (db: Database) => createSchema(db, v23);
 
@@ -474,9 +474,13 @@ export const createSqliteSchemaV36 = (db: Database) => createSchema(db, v36);
 
 export const createSqliteSchemaV37 = (db: Database) => createSchema(db, v37);
 
-export function createSqliteSchemaV12(db: Database) {
-  createSchema(db, v12);
-}
+export const createSqliteSchemaV38 = (db: Database) => createSchema(db, v38);
+
+export const createSqliteSchemaV39 = (db: Database) => createSchema(db, v39);
+
+export const createSqliteSchemaV40 = (db: Database) => createSchema(db, v40);
+
+export const createSqliteSchemaV41 = (db: Database) => createSchema(db, v41);
 
 // PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
 export function createSqliteImportTables(db: Database) {

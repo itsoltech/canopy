@@ -23,10 +23,17 @@ export function mutedThread(sql: SqlClient.SqlClient, threadId: Statement.Fragme
   return sql`EXISTS (SELECT 1 FROM mobile_push_muted_threads WHERE thread_id = ${threadId} AND owner_user_id = ${owner})`;
 }
 
-/** Recheck the exact event's turn, including jobs queued before the owner filter was installed. */
-export function ownerPushTurn(sql: SqlClient.SqlClient) {
+export function executionThread(sql: SqlClient.SqlClient, threadId: Statement.Fragment, owner: Statement.Fragment) {
+  if (!isSqlite(sql)) return sql`false`;
+
+  return sql`EXISTS (SELECT 1 FROM autoresearch_threads a WHERE a.thread_id = ${threadId}
+    AND a.owner_user_id = ${owner} AND a.run_id IS NOT NULL)`;
+}
+
+/** Recheck the exact event, including jobs queued before the owner and run filters were installed. */
+export function eligiblePushEvent(sql: SqlClient.SqlClient) {
   const turns = isSqlite(sql)
-    ? sql`mobile_push_owner_turns`
+    ? sql`mobile_push_thread_turns`
     : sql`(
     SELECT u.id, u.thread_id FROM turns u
     WHERE (u.trigger = 'user' AND u.author_user_id = o.owner_user_id
@@ -43,7 +50,12 @@ export function ownerPushTurn(sql: SqlClient.SqlClient) {
     WHERE ${ownerBotInput(sql)}
   )`;
 
-  return sql`CASE WHEN o.event_kind IN ('turn', 'interaction') THEN
+  return sql`CASE
+    WHEN o.event_kind = 'autoresearch' THEN o.event_id = o.destination_id
+    WHEN o.event_kind IN ('turn', 'interaction') AND ${executionThread(sql, sql`o.destination_id`, sql`o.owner_user_id`)}
+      THEN o.event_kind = 'interaction' AND EXISTS (SELECT 1 FROM interaction_requests i
+        WHERE i.id = o.event_id AND i.thread_id = o.destination_id AND i.routed_to = 'human')
+    WHEN o.event_kind IN ('turn', 'interaction') THEN
     EXISTS (SELECT 1 FROM ${turns} eligible WHERE eligible.thread_id = o.destination_id AND eligible.id =
       CASE WHEN o.event_kind = 'turn' THEN o.event_id ELSE
         (SELECT i.turn_id FROM interaction_requests i WHERE i.id = o.event_id AND i.thread_id = o.destination_id) END)

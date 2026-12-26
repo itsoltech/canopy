@@ -31,6 +31,7 @@ const sections = {
 const exactSections = new Map<string, readonly string[]>([
   ["/pull-requests", ["ListProjectPullRequests", "ResolveProjectPullRequest"]],
   ["/issues", ["ListIssues"]],
+  ["/autoresearch", ["Autoresearch"]],
   [
     "/automations",
     [

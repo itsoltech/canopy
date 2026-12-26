@@ -1,11 +1,47 @@
 import type { ui } from "@canopy/contracts";
-import { needsYou } from "@canopy/domain/thread-activity";
+import { needsYou, workingTreeCount } from "@canopy/domain/thread-activity";
 import { compareThreadOrder, type ThreadSortMode } from "@canopy/domain/thread-order";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { groupSideThreads, isSide } from "@canopy/domain/thread-tree";
 
 export const isArchivedSidebarThread = (thread: ui.Thread | undefined): thread is ui.Thread =>
   !!thread && !thread.spawnedByAgent && !thread.deletedAt && thread.status === "archived";
+
+const ownerRequest = (thread: ui.Thread) =>
+  !thread.deletedAt &&
+  thread.status !== "archived" &&
+  (needsYou(thread) || (!!thread.hasPendingRequests && thread.interactionRoute !== "parent"));
+
+/** Keep the overview intact for direct links and decisions. Only requests routed to the user interrupt isolation. */
+export const visibleInThreadList = (thread: ui.Thread, includeAutoresearch = false) =>
+  includeAutoresearch || !thread.autoresearchRole || ownerRequest(thread);
+
+export function sidebarWorkingCount(
+  threads: readonly ui.Thread[],
+  lookup: (id: string) => ui.Thread | undefined,
+  includeAutoresearch: boolean,
+) {
+  return workingTreeCount(threads, lookup, (thread) => {
+    const parent = thread.spawnedByAgent && lookup(thread.parentThreadId);
+
+    return (
+      !visibleInThreadList(thread, includeAutoresearch) ||
+      (!!parent && !visibleInThreadList(parent, includeAutoresearch)) ||
+      isThreadSnoozed(thread, lookup)
+    );
+  });
+}
+
+function listedThreads(threads: readonly ui.Thread[], includeAutoresearch = false) {
+  if (includeAutoresearch || !threads.some((t) => t.autoresearchRole)) return threads;
+
+  // Subagents have no row of their own. Keep the parent until the owner answers their request.
+  const attention = new Set<string>();
+
+  for (const t of threads) if (t.spawnedByAgent && ownerRequest(t)) attention.add(t.parentThreadId);
+
+  return threads.filter((t) => visibleInThreadList(t) || attention.has(t.id));
+}
 
 /** Pinned side threads already have their own row. Subagents only surface as attention on their parent. */
 export function sidebarChildren(children: readonly ui.Thread[], rootIds: ReadonlySet<string> = new Set()) {
@@ -18,12 +54,16 @@ export function sidebarChildren(children: readonly ui.Thread[], rootIds: Readonl
 /** Archived children remain discoverable in Previous agents. Active pins are flat roots;
  * snoozed trees have their own section, including any pinned sides. */
 export function sidebarThreads(
-  threads: readonly ui.Thread[],
-  settings: Pick<ui.SidebarSettings, "projectIds" | "pinnedThreadIds"> & { workerIds?: readonly string[] },
+  index: readonly ui.Thread[],
+  settings: Pick<ui.SidebarSettings, "projectIds" | "pinnedThreadIds"> & {
+    workerIds?: readonly string[];
+    includeAutoresearch?: boolean;
+  },
   query: string,
   projectName: (id: string) => string,
   sortMode: ThreadSortMode = "activity",
 ) {
+  const threads = listedThreads(index, settings.includeAutoresearch);
   const projects = new Set(settings.projectIds);
   const workers = new Set(settings.workerIds);
 
@@ -104,8 +144,9 @@ export function collapsedArchivedThread(
   query: string,
   projectName: (id: string) => string,
   workerIds: readonly string[] = [],
+  includeAutoresearch = false,
 ): ui.Thread | undefined {
-  if (expanded || !current || current.spawnedByAgent || current.deletedAt || current.status !== "archived") return;
+  if (expanded || !isArchivedSidebarThread(current) || !visibleInThreadList(current, includeAutoresearch)) return;
 
   if (projectIds.length && !projectIds.includes(current.projectId)) return;
 

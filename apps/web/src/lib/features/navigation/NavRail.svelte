@@ -7,6 +7,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
+  import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
   import NavRailItem from "./NavRailItem.svelte";
   import NavRailTools from "./NavRailTools.svelte";
   import { viewMemory } from "./view-memory.svelte.ts";
@@ -38,12 +39,15 @@
 
   const overview = useOverview();
   const settings = useSettings();
+  const gateway = useGatewayCapabilities();
   const viewsId = $props.id();
   const showLabelToggle = $derived(!drawer && devicePreferences.values.showNavigationLabelToggle === "on");
 
   const visibleViews = $derived(
     railViewIds.filter((id) => {
       if (id === "explore") return settings.tipsEnabled && devicePreferences.view.showExplore;
+
+      if (id === "autoresearch" && !gateway?.confirms(views.autoresearch.home)) return false;
 
       if (id === "today") return devicePreferences.view.showTodayView && settings.moduleEnabled("threads");
       const choice = optionalRailViews.find(({ view }) => view.id === id);

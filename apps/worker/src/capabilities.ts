@@ -237,6 +237,9 @@ export function workerCapabilities(options: WorkerCapabilitiesOptions): string[]
     "cli_import_library_v1",
     IMPORT_DIRECTORIES_CAPABILITY,
     // full_access: PERMISSION_MODE_FULL_ACCESS runs unsandboxed; not announced when worker.json turns it off.
-    ...(options.fullAccess ? ["full_access"] : []),
+    // Both trusted host evaluators and isolated experiments require owner-enabled full access.
+    ...(options.fullAccess
+      ? ["full_access", "autoresearch_v1", "autoresearch_v2", "autoresearch_files_v1", "autoresearch_cleanup_v1"]
+      : []),
   ];
 }

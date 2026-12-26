@@ -47,6 +47,7 @@ export const poolPolicies = {
 };
 
 export const automationPolicies = {
+  autoresearch: localOnly,
   listAutomations: localOnly,
   saveAutomation: localOnly,
   deleteAutomation: localOnly,

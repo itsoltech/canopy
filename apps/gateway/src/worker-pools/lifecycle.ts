@@ -12,6 +12,7 @@ import { preparePoolWorkspace } from "../workspace-copy/pool.ts";
 import { grantActive, taskChanged } from "./automation.ts";
 import { poolActivity } from "./activity.ts";
 import { recoverPoolWork } from "./recovery.ts";
+import { researchReservation, supportsResearch } from "./research.ts";
 import { checkProfile, wake } from "./dispatch.ts";
 import type { PoolDriver, PoolTemplate } from "./driver.ts";
 import { PoolStore, type Lease } from "./store.ts";
@@ -46,7 +47,7 @@ export class PoolLifecycle {
     const expired = Number(row.expires_ms) <= store.now();
 
     if (["creating", "enrolling", "copying"].includes(row.state) && !(await grantActive(store, t, policy, row)))
-      return store.move(row, "deleting", { error: taskChanged().message });
+      return store.move(row, "deleting", { error: taskChanged(row).message });
 
     switch (row.state) {
       case "creating":
@@ -81,7 +82,7 @@ export class PoolLifecycle {
         await checkProfile(store, t);
 
         const token = await store.actions.transaction(async () => {
-          if (!(await grantActive(store, t, await store.policy(t), row))) throw taskChanged();
+          if (!(await grantActive(store, t, await store.policy(t), row))) throw taskChanged(row);
           const invite = await this.core.workers.create(t.name + " · " + row.id.slice(-8));
           await store.move(row, "enrolling", { resource, enrollment: invite.enrollment!.id });
 
@@ -162,17 +163,26 @@ export class PoolLifecycle {
 
   private async prepare(row: Lease, signal: AbortSignal) {
     const { store, core } = this;
-    const workerId = await this.readyWorker(row, signal);
+    const research = await researchReservation(store, row);
+    const workerId = await this.readyWorker(row, signal, !!research);
 
     // A verified test worker never enters a state that can receive a project or a turn.
     if (row.trial_request_id) return store.move(row, "deleting");
+
+    if (
+      research &&
+      !supportsResearch(core.link.connections.get(workerId)?.hello.capabilities ?? [], Boolean(research.files))
+    )
+      return store.move(row, "deleting", {
+        error: "Update the pool worker and enable Full access to run the evaluator.",
+      });
 
     if (row.state === "enrolling") row = await store.move(row, "copying");
     const projectId = row.project_id!;
     const sourceWorkspaceId = row.source_workspace_id!;
     await store.checkSource(projectId, sourceWorkspaceId);
 
-    if (!(await grantActive(store, this.t, await store.policy(this.t), row))) throw taskChanged();
+    if (!(await grantActive(store, this.t, await store.policy(this.t), row))) throw taskChanged(row);
 
     const workspace = await preparePoolWorkspace(core, {
       workerId,
@@ -187,7 +197,7 @@ export class PoolLifecycle {
 
     signal.throwIfAborted();
 
-    if (!(await grantActive(store, this.t, await store.policy(this.t), row))) throw taskChanged();
+    if (!(await grantActive(store, this.t, await store.policy(this.t), row))) throw taskChanged(row);
 
     if (this.t.runSetup) {
       if (!this.driver.setup) throw new InvalidError("This worker cannot prepare dependencies.");
@@ -207,14 +217,14 @@ export class PoolLifecycle {
       return store.move(row, "deleting", { error: "Worker setup exceeded the runtime limit." });
 
     return store.actions.transaction(async () => {
-      if (row.automation_kind && !(await grantActive(store, this.t, await store.policy(this.t), row)))
-        return store.move(row, "deleting", { error: taskChanged().message });
+      if (!(await grantActive(store, this.t, await store.policy(this.t), row)))
+        return store.move(row, "deleting", { error: taskChanged(row).message });
 
       return store.move(row, "ready", { workspace });
     });
   }
 
-  private async readyWorker(row: Lease, signal: AbortSignal) {
+  private async readyWorker(row: Lease, signal: AbortSignal, evaluator = false) {
     const harness = this.t.provider === "claude" ? Provider.CLAUDE : Provider.CODEX;
     const deadline = Math.min(Number(row.expires_ms), this.store.now() + 120000);
 
@@ -231,7 +241,9 @@ export class PoolLifecycle {
         if (
           worker?.appliedVersion &&
           worker.appliedVersion === worker.configVersion &&
-          worker.profiles.some((p) => p.id === this.t.profileId && p.available && p.providers.includes(harness))
+          (evaluator
+            ? this.core.link.connections.get(id)?.isOpen
+            : worker.profiles.some((p) => p.id === this.t.profileId && p.available && p.providers.includes(harness)))
         )
           return id;
       }

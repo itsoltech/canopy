@@ -3,6 +3,7 @@ import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, type HandlerContext } from "@connectrpc/connect";
 import { listAutomationSamples, listAutomationScenarios, saveAutomationScenarios } from "../core/automation-testing.ts";
 import type { GatewayCore } from "../core/core.ts";
+import { autoresearch } from "../core/autoresearch.ts";
 import { deleteAutomation, listAutomations, runAutomation, saveAutomation } from "../core/core-automations.ts";
 import { ownerActor } from "./actor.ts";
 import type { automationPolicies } from "./gateway-rpc-policy-values.ts";
@@ -31,6 +32,7 @@ export function automationHandlers(core: GatewayCore): Pick<UiHandlers, keyof ty
   }
 
   return {
+    autoresearch: (request, context) => owner(context, () => autoresearch(core, request)),
     listAutomations: (request, context) => owner(context, () => listAutomations(core, request)),
     saveAutomation: (request, context) => owner(context, () => saveAutomation(core, request)),
     deleteAutomation: (request, context) =>

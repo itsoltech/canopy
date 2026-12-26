@@ -1,5 +1,8 @@
 # Worktrees (git)
 
+Status (2026-12-26, kod źródłowy). Gateway [sprząta worktree wątków wykonawczych Autoresearch](#worktree-autoresearch)
+zgodnie z ustawieniami właściciela i zachowuje lokalne gałęzie. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Codex, Claude, Grok, Antigravity i konfigurowalni agenci ACP mogą [zmienić projekt wątku](#zmiana-projektu-przez-agenta) i wznowić zadanie w worktree docelowego projektu. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-14, kod źródłowy). W trybie `SEMANTIC` gateway uwzględnia
@@ -866,6 +869,31 @@ pokazuje pełną ścieżkę i osobny picker gałęzi opisany wyżej; „Manage w
 - Offline: kandydaci czekają do połączenia workera. Rozpoczęte usunięcie zachowuje ten sam identyfikator
   komendy w bazie i wraca po reconnect/restarcie. `removed_at` i audit `worktree.removed` zapisują się
   atomowo i tylko raz. Jawny błąd workera zwalnia rezerwację; timeout/rozłączenie zostawia ją do ponowienia.
+
+### Worktree Autoresearch
+
+Przy tworzeniu wątku badacza, wykonawcy lub recenzenta gateway zapisuje w tej samej transakcji
+identyfikator oryginalnego worktree Canopy, katalog, gałąź i commit bazowy. Nazwę gałęzi może
+zaktualizować wyłącznie potwierdzona przez workera zamiana nazwy tymczasowej na wygenerowaną.
+Starsze badania bez potwierdzonego powiązania, wątki planowania i główny checkout pozostają poza
+zakresem automatycznego sprzątania Autoresearch.
+
+Po zakończeniu badania archiwizacja lub usunięcie wątku uruchamia trwałe zlecenie. Usunięcie badania
+zachowuje zlecenie, a wycofanie transakcji cofa również jego aktywację. Gateway sprawdza małe partie
+zleceń i wraca do odłożonych prób co godzinę. Musi pasować co najmniej jedna reguła właściciela
+dla danego projektu i workera. Domyślnie wszystkie są wyłączone. Zarchiwizowany wątek chroni
+worktree przez 24 godziny. Po usunięciu wątku ten okres ochronny przestaje obowiązywać.
+
+Harmonogram ogólny i **Run cleanup now** pomijają te worktree przy wyborze nowych kandydatów.
+Autoresearch zachowuje katalog, jeśli inny wątek go współdzieli, istnieją zależności, trwa praca
+lub użytkownik kontynuuje rozmowę. Dotyczy to również zarchiwizowanych wątków. Gateway sprawdza
+powiązania ponownie przy rezerwacji i przed wysłaniem komendy. Worker usuwa tylko czyste,
+niezmienione worktree z HEAD na pierwotnym commicie, bez wymuszania i bez usuwania gałęzi,
+także przy włączonym **Delete safe local branches**. Pliki ignorowane przez Git podlegają tym samym
+zasadom co w zwykłych worktree. Po utracie odpowiedzi wspólny harmonogram ponawia zapisaną
+komendę z tym samym identyfikatorem. Jeśli pojawiła się nowa zależność, gateway zachowuje
+rezerwację i wstrzymuje ponowienie do ustania tej zależności. Ręczne **Remove** zachowuje
+zwykłe potwierdzenia.
 
 ## Bezpieczeństwo
 

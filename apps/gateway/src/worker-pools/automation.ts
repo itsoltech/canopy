@@ -9,6 +9,7 @@ import { Invalid } from "../store/errors.ts";
 import { isSqlite } from "../store/storage-sql.ts";
 import type { PoolTemplate } from "./driver.ts";
 import { validatePoolBranch } from "./project-git.ts";
+import { researchAdmitted } from "./research.ts";
 import type { Lease, PoolStore } from "./store.ts";
 
 export type TaskActor = {
@@ -27,8 +28,12 @@ export type TaskGrant = {
   maxTaskUsd: number;
 };
 
-export const taskChanged = () =>
-  new InvalidError("Worker pool access changed. Check automation permissions and try again.");
+export const taskChanged = (lease?: Lease) =>
+  new InvalidError(
+    lease && !lease.automation_kind
+      ? "The experiment ended or pool access changed. Validate the setup before starting another run."
+      : "Worker pool access changed. Check automation permissions and try again.",
+  );
 
 export function automationBots(store: PoolStore) {
   return store.actions.run(
@@ -160,7 +165,7 @@ export async function activeActor(store: PoolStore, actor: TaskActor, project: s
 }
 
 export async function grantActive(store: PoolStore, t: PoolTemplate, policy: ui.WorkerPoolPolicy, row: Lease) {
-  if (!row.automation_kind) return true;
+  if (!row.automation_kind) return researchAdmitted(store, row, policy);
   const a = policy.automation;
   const actor = { kind: row.automation_kind, id: row.automation_id };
 

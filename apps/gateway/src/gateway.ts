@@ -355,6 +355,7 @@ function startIntake() {
   reflection.start();
   core.scheduler.start();
   core.automations.start();
+  core.autoresearch.start();
   core.messengers.start();
   core.mobilePush.start();
   core.updateCenter.start();
@@ -398,6 +399,7 @@ async function checkRelocation() {
         reflection.stop(),
         core.scheduler.stop(),
         core.automations.stop(),
+        core.autoresearch.stop(),
         core.messengers.stop(),
         core.mobilePush.pause(),
       ]);
@@ -468,6 +470,7 @@ async function close(presence: string) {
     await closeGatewayStep("memory reflection", () => reflection.stop());
     await closeGatewayStep("scheduler", () => core.scheduler.stop());
     await closeGatewayStep("automations", () => core.automations.stop());
+    await closeGatewayStep("autoresearch", () => core.autoresearch.stop());
     await closeGatewayStep("database maintenance", () => maintenance.stop());
     await closeGatewayStep("background jobs", () => core.stopSweep());
     await closeGatewayStep("messengers", () => core.messengers.stop());

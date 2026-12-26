@@ -1,5 +1,31 @@
 # Migracja gatewaya z PostgreSQL do SQLite
 
+Status (2026-12-26, kod źródłowy). [Wersja 39](../packages/db/src/sqlite-schema/v39-autoresearch.sql)
+dodaje lokalną tabelę `autoresearch_runs`. [Wersja 40](../packages/db/src/sqlite-schema/v40-autoresearch-trials.sql)
+przenosi próby do `autoresearch_trials` i unikalne adresy do `autoresearch_sources`.
+Każda przeniesiona próba zachowuje numer i otrzymuje bieżącą rewizję przebiegu.
+Migracja uzupełnia czas pomiarów albo liczbę źródeł i opróżnia listę prób w nagłówku.
+Zachowuje stan wysłanego żądania oraz cache. Nie odtwarza brakujących kosztów ani
+powiązań między hipotezami. [Wersja 41](../packages/db/src/sqlite-schema/v41-autoresearch-plans.sql)
+dodaje puste tabele planów z rozmów (`autoresearch_plans`) i szablonów właściciela
+(`autoresearch_templates`). Zachowuje dotychczasowe badania.
+
+[Wersja 42](../packages/db/src/sqlite-schema/v42-autoresearch-lifecycle.sql)
+odtwarza powiązania wątków z zapisanych planów oraz identyfikatorów w stanie
+przebiegu. Sprawdza właściciela, projekt, workspace i workera. Kolejne wiadomości
+tego samego planu mogą wskazywać jeden wątek. Migracja pomija sprzeczne przypisania,
+usunięte wątki oraz wątki bez potwierdzonego pochodzenia. Tytuł wątku nie wpływa
+na wynik. Tylko plany zapisywały pierwotne worktree. Dla wcześniejszych wątków
+wykonawczych `worktree_id` pozostaje puste, bo w tym samym workspace można było
+zmienić worktree. Wątki planowania oraz już zarchiwizowane wątki pomijają kolejkę
+archiwizacji. Obie kolejki sprzątania i rejestr usuniętych badań pozostają puste.
+[Zmiana kolejki powiadomień](../packages/db/src/sqlite-schema/v42-research-push.sql)
+zachowuje dotychczasowe wpisy i dodaje rodzaj zdarzenia `autoresearch`.
+
+Nowa instalacja i [import z PostgreSQL](../packages/db/test/sqlite-import.test.ts) zaczynają z pustymi
+tabelami badań. [Testy utworzenia i aktualizacji](../packages/db/test/sqlite-autoresearch-upgrade.test.ts)
+· [Model danych](data-model.md) · [Dostępność w wydaniach](release.md)
+
 Status (2026-12-16, kod źródłowy). Wersja 36 zmienia [wyzwalacz przypisania wątku](../packages/db/src/sqlite-schema/v36-project-switch.sql). Przy [zmianie projektu przez agenta](worktrees.md#zmiana-projektu-przez-agenta) sprawdza uprawnienie transakcji, aktywną turę właściciela i zapisany cel przełączenia. Tabele i mapowanie importu pozostają bez zmian. [Test aktualizacji z v35](../apps/gateway/src/store/thread-creation-sqlite.test.ts) i [test na nowej bazie](../tests/integration/switch-project.test.ts) obejmują obie ścieżki. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-16, kod źródłowy). Wersja 35 dodaje lokalną tabelę [`messenger_display_names`](../packages/db/src/sqlite-schema/v35-messenger-names.sql). Po aktualizacji i imporcie z PostgreSQL tabela jest pusta. Gateway uzupełnia ją przy odbiorze wiadomości. Dostępność zależy od [wydania](release.md).
@@ -63,9 +89,9 @@ Status (2026-12-03, kod źródłowy). Schemat w wersji 11 przechowuje konfigurac
 
 Status (2026-12-03, kod źródłowy). Schemat w wersji 12 zapisuje sposób udostępniania serwera MCP, ustawienia nasłuchu, zapamiętane adresy proxy i Tailscale oraz dokładny wpis utworzony przez Canopy w Tailscale Serve. Aktualizacja zachowuje dotychczasowy origin, port i zgody OAuth. Konfiguracja pozostaje w trybie proxy, z dotychczasowym portem ustawionym ręcznie i dotychczasowym originem zapamiętanym jako adres proxy. [Rozszerzenie schematu MCP](../packages/db/src/sqlite-schema/v12-external-mcp-exposure.sql)
 
-Przy pierwszym starcie gateway aktualizuje istniejące pliki w wersjach 1–35 do wersji 36. Krok v4 dodaje współdzielenie definicji narzędzi poleceń bota oraz podsumowanie i czyszczenie rozmowy. Krok v5 zastępuje jeden trigger i buduje dwa indeksy częściowe. W tym celu jednokrotnie przegląda tabele `bot_channel_conversations` i `bot_channel_inputs`. Do indeksów trafiają tylko rozmowy z niepustym `first_received_at` i wpisy o statusie `attempted`. Krok v6 aktualizuje triggery sprawdzające nazwę narzędzia szyny agentów. Krok v7 uzupełnia statystyki z zachowanych lokalnych wątków, tur i wiadomości. Krok v8 przebudowuje tabelę `provider_usage`. Krok v9 przebudowuje tabelę `usage_buckets`, aktualizuje rewizje przeniesionych koszyków i resetuje kursory synchronizacji statystyk z partnerami, zachowując lokalne kopie ich agregatów. Krok v10 dodaje termin oczekiwania do kolejki tur oraz osobne rozpoznanie kontynuacji po limicie. Krok v11 tworzy puste tabele serwera MCP. Krok v12 rozszerza ustawienia serwera MCP. Gateway zatwierdza wszystkie potrzebne kroki i numer wersji w jednej transakcji. Przy odtwarzaniu podpisanej kopii sprawdza schemat zapisany w archiwum i aktualizuje prywatną kopię. [Aktualizacja](../packages/db/src/sqlite-schema/upgrade.ts) · [Test odtwarzania kopii](../apps/gateway/test/sqlite-schema-upgrade.test.ts)
+Przy pierwszym starcie gateway aktualizuje istniejące pliki w wersjach 1–41 do wersji 42. Krok v4 dodaje współdzielenie definicji narzędzi poleceń bota oraz podsumowanie i czyszczenie rozmowy. Krok v5 zastępuje jeden trigger i buduje dwa indeksy częściowe. W tym celu jednokrotnie przegląda tabele `bot_channel_conversations` i `bot_channel_inputs`. Do indeksów trafiają tylko rozmowy z niepustym `first_received_at` i wpisy o statusie `attempted`. Krok v6 aktualizuje triggery sprawdzające nazwę narzędzia szyny agentów. Krok v7 uzupełnia statystyki z zachowanych lokalnych wątków, tur i wiadomości. Krok v8 przebudowuje tabelę `provider_usage`. Krok v9 przebudowuje tabelę `usage_buckets`, aktualizuje rewizje przeniesionych koszyków i resetuje kursory synchronizacji statystyk z partnerami, zachowując lokalne kopie ich agregatów. Krok v10 dodaje termin oczekiwania do kolejki tur oraz osobne rozpoznanie kontynuacji po limicie. Krok v11 tworzy puste tabele serwera MCP. Krok v12 rozszerza ustawienia serwera MCP. Gateway zatwierdza wszystkie potrzebne kroki i numer wersji w jednej transakcji. Przy odtwarzaniu podpisanej kopii sprawdza schemat zapisany w archiwum i aktualizuje prywatną kopię. [Aktualizacja](../packages/db/src/sqlite-schema/upgrade.ts) · [Test odtwarzania kopii](../apps/gateway/test/sqlite-schema-upgrade.test.ts)
 
-Importer doprowadza obsługiwane źródło PostgreSQL do migracji 0246 i kopiuje rekordy do pliku SQLite w wersji 3. Porównuje dane z tą samą migawką PostgreSQL i sprawdza integralność pliku, zanim przeprowadzi aktualizację do wersji 36. Dopiero po niej zatwierdza blokadę źródła i publikuje plik. [Importer](../packages/db/src/sqlite-import/index.ts) · [Test przełączenia](../packages/db/test/sqlite-import.test.ts)
+Importer doprowadza obsługiwane źródło PostgreSQL do migracji 0246 i kopiuje rekordy do pliku SQLite w wersji 3. Porównuje dane z tą samą migawką PostgreSQL i sprawdza integralność pliku, zanim przeprowadzi aktualizację do wersji 42. Dopiero po niej zatwierdza blokadę źródła i publikuje plik. [Importer](../packages/db/src/sqlite-import/index.ts) · [Test przełączenia](../packages/db/test/sqlite-import.test.ts)
 
 ## Postęp sprawdzony na gałęzi migracji
 

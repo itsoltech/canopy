@@ -77,7 +77,13 @@ describe("device view persistence for clients of the same owner", () => {
     const phone = deviceStorage().open();
     a.initialize(legacyDeviceView(legacy));
     phone.initialize(legacyDeviceView(legacy));
-    a.set({ projectIds: [], groupByProject: false, projectOrder: ui.ProjectOrder.ACTIVITY, workingSection: false });
+    a.set({
+      projectIds: [],
+      groupByProject: false,
+      projectOrder: ui.ProjectOrder.ACTIVITY,
+      workingSection: false,
+      includeAutoresearch: true,
+    });
     legacy.sidebar!.projectIds = ["project-b"];
     legacy.sidebar!.pinnedThreadIds = ["thread-b"];
     const reopened = storage.open();
@@ -89,6 +95,8 @@ describe("device view persistence for clients of the same owner", () => {
       workingSection: false,
       pinnedThreadIds: ["thread-b"],
     });
+    expect(reopened.values.includeAutoresearch).toBe(true);
+    expect(phone.values.includeAutoresearch).toBe(false);
     expect(phone.values.projectIds).toEqual(["project-a"]);
     const otherGateway = storage.open("gateway-b");
     otherGateway.initialize({ projectIds: ["other-project"] });

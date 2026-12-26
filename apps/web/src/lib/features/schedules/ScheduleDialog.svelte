@@ -5,6 +5,8 @@
   import timeZones from "@canopy/ui/timezones";
   import { untrack } from "svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { permissionLabel } from "#lib/features/threads/labels.ts";
   import { defaultSandboxProfile } from "#lib/features/threads/sandbox-profiles.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -61,7 +63,12 @@
     overview.projects
       .map((project) => ({
         project,
-        threads: threads.filter((t) => t.projectId === project.id && t.status !== "archived"),
+        threads: threads.filter(
+          (t) =>
+            t.projectId === project.id &&
+            t.status !== "archived" &&
+            (t.id === template?.threadId || visibleInThreadList(t, devicePreferences.view.includeAutoresearch)),
+        ),
       }))
       .filter((g) => g.threads.length > 0),
   );

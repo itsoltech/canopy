@@ -4,7 +4,9 @@
   import { ui } from "@canopy/contracts";
   import { plural } from "@canopy/domain/humanize";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
+  import ResearchThreadFilter from "#lib/features/navigation/ResearchThreadFilter.svelte";
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
   import { decode, encode } from "#lib/shared/wire.ts";
   import { formatDateTime, isoDateTime } from "#lib/shared/format.ts";
@@ -36,6 +38,8 @@
   const phrase = $derived(query.trim().normalize());
   const tooLong = $derived(Array.from(phrase).length > 256);
   let includeArchived = $state(false);
+  const includeAutoresearch = $derived(devicePreferences.view.includeAutoresearch);
+  let deletions = $state(0);
   let matches = $state.raw<ui.ProjectMessageMatch[]>([]);
   let next = $state("");
   let loading = $state(false);
@@ -48,7 +52,11 @@
     loading = true;
     failed = false;
     const schema = ui.SearchProjectMessagesRequestSchema;
-    const body = encode(schema, create(schema, { projectId, query: phrase, includeArchived, pageToken: next }));
+
+    const body = encode(
+      schema,
+      create(schema, { projectId, query: phrase, includeArchived, includeAutoresearch, pageToken: next }),
+    );
 
     try {
       const response = await requestJson("POST", "/api/threads/search-messages", body, 15_000, signal);
@@ -64,9 +72,22 @@
     }
   }
 
+  $effect(() =>
+    overview.subscribe(({ change }) => {
+      if (
+        change.case === "thread" &&
+        change.value.deletedAt &&
+        (!change.value.projectId || change.value.projectId === projectId)
+      )
+        deletions++;
+    }),
+  );
+
   $effect(() => {
     // Drop the previous page synchronously. An old response must never land in a new search.
     void includeArchived;
+    void includeAutoresearch;
+    void deletions;
     void capabilities?.clientPreferencesScope;
     matches = [];
     next = "";
@@ -99,7 +120,7 @@
 </script>
 
 <div class="min-w-0 space-y-3">
-  <div class="grid min-w-0 items-center gap-x-4 gap-y-2 sm:grid-cols-[1fr_auto]">
+  <div class="grid min-w-0 grid-cols-1 gap-2">
     <Select
       name="project"
       aria-label="Project"
@@ -119,7 +140,10 @@
         />
       {/snippet}
     </Select>
-    <Checkbox name="archive" label="Include archived threads" bind:checked={includeArchived} class="items-center" />
+    <div class="flex flex-wrap gap-x-4 gap-y-2">
+      <Checkbox name="archive" label="Include archived threads" bind:checked={includeArchived} class="items-center" />
+      <ResearchThreadFilter />
+    </div>
   </div>
   {#if overview.computers.size}
     <p class="text-sm text-zinc-500 sm:text-xs dark:text-zinc-400">Search includes threads on this computer only.</p>

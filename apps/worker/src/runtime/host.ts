@@ -335,8 +335,9 @@ export class WorkerHost {
    * gateway's outbox and the next process gets it (an error would end e.g. a turn the next process can run).
    */
   async handleCommand(command: Command, link = this.#ctx.state.link): Promise<CommandResultInit | undefined> {
-    // Pool operations belong to the requesting link and never touch thread storage.
-    if (command.kind.case === "dockerPool") return this.#handleCommand(command, link);
+    // Pool operations and evaluations belong to the requesting link and never touch thread storage.
+    if (command.kind.case === "dockerPool" || command.kind.case === "evaluateResearch")
+      return this.#handleCommand(command, link);
 
     // Device command IDs and file bytes never cross a link through a cached result or a pending promise.
     if (command.kind.case === "remoteDevice" || command.kind.case === "deviceArtifact")
@@ -401,7 +402,7 @@ export class WorkerHost {
     // Leave new work unacknowledged in the durable gateway outbox until the update completes/restarts.
     const admission = startsWorkerWork(command.kind);
 
-    if (admission && this.#ctx.state.updateDraining) return undefined;
+    if (admission && this.#ctx.state.updateDraining && command.kind.case !== "evaluateResearch") return undefined;
     const provider = admission ? commandProvider(command) : undefined;
 
     if (admission) this.#ctx.state.admitting++;

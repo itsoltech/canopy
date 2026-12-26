@@ -14,6 +14,7 @@ import { ProjectMark } from "../../ui/ProjectMark";
 import { SearchField } from "../../ui/SearchField";
 import { font, styles, useColors } from "../../ui/theme";
 import { useDateTime } from "../settings/display";
+import { ResearchThreadFilter } from "../navigation/ResearchThreadFilter";
 import { useOpenProjectMessage } from "./project-message-jump";
 import { useProjectMessages, useProjectSearchSupport } from "./useProjectMessages";
 
@@ -260,12 +261,15 @@ export function ProjectMessageResults({
       ListHeaderComponent={
         <View style={layout.controls}>
           <ProjectSelect projects={local} project={project} onSelect={setSelected} />
-          <Checkbox
-            checked={archived}
-            onChange={setArchived}
-            label="Include archived threads"
-            description={computers.length ? "Search includes threads on the paired computer only." : undefined}
-          />
+          <View>
+            <Checkbox checked={archived} onChange={setArchived} label="Include archived threads" />
+            <ResearchThreadFilter />
+            {!!computers.length && (
+              <Text style={[styles.meta, { color: c.muted }]}>
+                Search includes threads on the paired computer only.
+              </Text>
+            )}
+          </View>
           {!!status && (
             <Text accessibilityLiveRegion="polite" style={[styles.meta, { color: c.muted }]}>
               {status}

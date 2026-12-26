@@ -99,7 +99,9 @@
     {options}
   />
   {#each optionalRailViews as { view, preference } (view.id)}
-    <DeviceChoiceRow {preference} title={view.label} {options} />
+    {#if view.id !== "autoresearch" || capabilities?.confirms(view.home)}
+      <DeviceChoiceRow {preference} title={view.label} {options} />
+    {/if}
   {/each}
   {#if settings.moduleEnabled("threads")}
     {@render navigationChoice("showTodayView", views.today.label)}

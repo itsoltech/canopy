@@ -322,9 +322,13 @@ export const coreThreadsMethods: CoreThreadsMethods = {
   async deleteThread(this: GatewayCore, threadId: string): Promise<string[]> {
     const { ids, commands } = await coreRun(this, (s) => s.deleteThread(this[coreState].options.userId, threadId));
 
-    for (const entry of commands) void coreDeliver(this, entry.workerId, entry.command);
+    const publish = async () => {
+      for (const entry of commands) void coreDeliver(this, entry.workerId, entry.command);
 
-    for (const id of ids) await coreBroadcastThread(this, id);
+      for (const id of ids) await coreBroadcastThread(this, id);
+    };
+
+    if (!this[coreState].actions.defer(publish)) await publish();
 
     return ids;
   },

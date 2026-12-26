@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./autoresearch": "./src/autoresearch.ts",
     "./automation-choices": "./src/automation-choices.ts",
     "./automation-editor": "./src/automation-editor.ts",
     "./automation-runs": "./src/automation-runs.ts",

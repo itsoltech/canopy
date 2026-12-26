@@ -113,6 +113,48 @@ describe("persistent mobile archived sidebar", () => {
     expect(restarted.peek(filter)?.totalCount).toBeUndefined();
   });
 
+  test("research rows, counts and cursors stay in their own filter across live updates and restart", async () => {
+    const storage = new DiskThreadStorage(directory("canopy-archived-research-"));
+    const cache = new PersistentArchivedCache(storage);
+    const all = { ...filter, includeAutoresearch: true };
+    const regular = thread("regular");
+    const review = { ...thread("review", "peer", 2000), autoresearchRole: "reviewer" };
+    await cache.remember(all, state([review, regular], "with-research"));
+    expect(cache.peek(filter)).toMatchObject({ threads: [regular], nextPageToken: "", totalCount: undefined });
+    await cache.remember(filter, state([regular], "without-research"));
+    const planner = { ...thread("planner", "", 3000), autoresearchRole: "planner" };
+    await cache.reconcile(planner);
+    const restarted = new PersistentArchivedCache(storage);
+    await restarted.restore();
+    expect(restarted.peek(filter)).toEqual(state([regular], "without-research"));
+    expect(restarted.peek(all)).toEqual(state([planner, review, regular], "with-research"));
+    expect(restarted.peek({ ...filter, query: "review" })?.threads).toEqual([]);
+    expect(restarted.peek({ ...all, query: "review" })?.threads).toEqual([review]);
+    const pending = Promise.withResolvers<ui.ListArchivedThreadsResponse>();
+
+    const pager = new ArchivedThreadsPager(
+      async (request) =>
+        request.includeAutoresearch
+          ? pending.promise
+          : create(ui.ListArchivedThreadsResponseSchema, { threads: [regular], totalCount: 1 }),
+      () => {},
+      (request) => restarted.peek(request),
+    );
+
+    const showing = pager.refresh(all, true);
+    await pager.refresh(filter, true);
+    pending.resolve(
+      create(ui.ListArchivedThreadsResponseSchema, { threads: [planner, review, regular], totalCount: 3 }),
+    );
+    await showing;
+    expect(pager.state.threads).toEqual([regular]);
+    expect(pager.state.totalCount).toBe(1);
+    pager.dispose();
+    await restarted.reconcile({ ...review, deletedAt: timestampFromMs(4000) });
+    expect(restarted.peek(all)?.threads).toEqual([planner, regular]);
+    expect(restarted.peek(filter)?.totalCount).toBe(1);
+  });
+
   test("older saved peer rows stay in cursor order as local pages arrive", async () => {
     const cache = new PersistentArchivedCache(new DiskThreadStorage(directory("canopy-archived-peer-pages-")));
     const peer = thread("peer", "peer", 1000);

@@ -294,6 +294,15 @@ describe.skipIf(!dockerAvailable)("PostgreSQL to SQLite cutover", () => {
       expect(db.query("SELECT thread_id FROM automation_threads").values()).toEqual([]);
       expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);
       expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
+      expect(db.query("SELECT resource FROM autoresearch_cleanup").values()).toEqual([]);
+      expect(db.query("SELECT id FROM autoresearch_deleted").values()).toEqual([]);
+      expect(db.query("SELECT id FROM autoresearch_plans").values()).toEqual([]);
+      expect(db.query("SELECT id FROM autoresearch_runs").values()).toEqual([]);
+      expect(db.query("SELECT run_id FROM autoresearch_sources").values()).toEqual([]);
+      expect(db.query("SELECT id FROM autoresearch_templates").values()).toEqual([]);
+      expect(db.query("SELECT thread_id FROM autoresearch_threads").values()).toEqual([]);
+      expect(db.query("SELECT run_id FROM autoresearch_trials").values()).toEqual([]);
+      expect(db.query("SELECT worktree_id FROM autoresearch_worktrees").values()).toEqual([]);
       expect(db.query("SELECT external_id FROM messenger_accounts WHERE provider='discord'").values()).toEqual([
         ["discord:100000000000000001"],
       ]);

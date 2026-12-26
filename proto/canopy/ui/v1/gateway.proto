@@ -40,6 +40,7 @@ import "canopy/ui/v1/project_agent_roles.proto";
 import "canopy/ui/v1/automations.proto";
 
 service GatewayService {
+  rpc Autoresearch(AutoresearchRequest) returns (AutoresearchResponse);
   rpc PoolGit(PoolGitRequest) returns (PoolGitSettings);
   rpc GetPoolConfiguration(PoolReference) returns (PoolConfiguration);
   rpc SavePoolTailscale(PoolTailscaleRequest) returns (WorkerPoolsSnapshot);
@@ -1015,6 +1016,9 @@ message Thread {
   string started_by_thread_id = 1114;
   // The bot that created the thread, independent of later messages or watches.
   string started_by_bot_id = 1115;
+  // Gateway-owned research membership. Planning conversations have no run ID.
+  string autoresearch_role = 1116;
+  string autoresearch_id = 1117;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;
@@ -1425,6 +1429,10 @@ message OverviewUpdate {
     string workspace_copy_job_removed = 833;
     // This gateway's Habits suggestions changed. Read GetMemoryHabits again.
     bool memory_habits_changed = 834;
+    // Live, owner-only summary of a terminal run. Never replay individual turn results.
+    AutoresearchFinished autoresearch_finished = 835;
+    // Invalidate a deleted run even if it never created a Canopy thread.
+    string autoresearch_deleted = 836;
   }
 }
 
@@ -1629,6 +1637,7 @@ message ListArchivedThreadsRequest {
   string page_token = 4; // nieprzezroczysty kursor; obowiązuje tylko dla tych samych filtrów
   bool count_only = 5; // zwinięta sekcja: bez przesyłania wierszy
   repeated string worker_ids = 6; // puste = wszystkie; lokalne UUID lub identyfikatory połączonych komputerów
+  bool include_autoresearch = 7;
 }
 
 message ListArchivedThreadsResponse {
@@ -4012,6 +4021,7 @@ message SearchProjectMessagesRequest {
   // Defaults to 20, at most 50.
   uint32 limit = 4;
   string page_token = 5;
+  bool include_autoresearch = 6;
 }
 
 message ProjectMessageMatch {
@@ -4056,4 +4066,22 @@ message RunningTaskPage {
   repeated TimelineItem items = 1;
   bool reset = 2;
   bool has_more = 3;
+}
+
+// Owner only. Run IDs double as idempotency keys for start.
+message AutoresearchRequest {
+  string action = 1;
+  string run_id = 2;
+  string config_json = 3;
+}
+
+message AutoresearchResponse {
+  // Validated run or list of summaries. Never includes cache contents.
+  string data_json = 1;
+}
+
+message AutoresearchFinished {
+  string run_id = 1;
+  string question = 2;
+  string status = 3;
 }

@@ -1,9 +1,9 @@
 import { create, equals, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
-import { isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
+import { archiveKey, type ArchivedFilter, type ArchivedPageState } from "@canopy/client-state/archived-threads";
+import { isArchivedSidebarThread, visibleInThreadList } from "@canopy/client-state/sidebar-threads";
 import type { ThreadCacheStorage } from "./thread-cache";
-import { archiveKey, decodeArchive, encodeArchive } from "./archived-cache-codec";
+import { decodeArchive, encodeArchive } from "./archived-cache-codec";
 import { mergeArchivedThread, mergeSavedPeers } from "./archived-rows";
 
 const maxBytes = 8 * 1024 * 1024;
@@ -73,12 +73,19 @@ export class PersistentArchivedCache {
     const exact = this.#entries.get(key)?.state ?? this.#filtered.get(key);
 
     if (exact) return exact;
-    const saved = this.#entries.get(archiveKey({ projectIds: [], query: "" }))?.state;
+
+    // A cached page for another scope can supply offline rows, never its total or cursor.
+    const base = (includeAutoresearch = false) =>
+      this.#entries.get(archiveKey({ projectIds: [], query: "", includeAutoresearch }))?.state;
+
+    const saved = base(filter.includeAutoresearch) ?? base(!filter.includeAutoresearch);
 
     if (!saved) return;
     const query = filter.query.trim().toLowerCase();
 
     const threads = saved.threads.filter((thread) => {
+      if (!visibleInThreadList(thread, filter.includeAutoresearch)) return false;
+
       if (filter.projectIds.length && !filter.projectIds.includes(thread.projectId)) return false;
       const project = this.metadata.projects.find((project) => project.id === thread.projectId)?.name ?? "";
 
@@ -90,7 +97,9 @@ export class PersistentArchivedCache {
     const state = {
       ...saved,
       threads,
-      sideThreads: saved.sideThreads.filter((thread) => roots.has(thread.parentThreadId)),
+      sideThreads: saved.sideThreads.filter(
+        (thread) => roots.has(thread.parentThreadId) && visibleInThreadList(thread, filter.includeAutoresearch),
+      ),
       totalCount: undefined,
       nextPageToken: "",
       loaded: false,
@@ -169,26 +178,10 @@ export class PersistentArchivedCache {
   /** Reconcile a full snapshot or computer batch in one pass and one disk flush. */
   reconcileMany(threads: readonly ui.Thread[]) {
     if (this.#closed || !threads.length) return;
-    const defaultKey = archiveKey({ projectIds: [], query: "" });
     let changed = false;
 
     for (const thread of threads) {
-      if (isArchivedSidebarThread(thread) && !thread.parentThreadId && !this.#entries.has(defaultKey)) {
-        const filter = { projectIds: [], query: "" };
-        this.#entries.set(defaultKey, {
-          filter,
-          id: String(++this.#nextId),
-          state: {
-            threads: [],
-            sideThreads: [],
-            totalCount: undefined,
-            loaded: false,
-            loading: false,
-            error: "",
-            nextPageToken: "",
-          },
-        });
-      }
+      if (isArchivedSidebarThread(thread) && !thread.parentThreadId) this.#seed(!!thread.autoresearchRole);
 
       for (const [key, entry] of this.#entries) {
         const state = mergeArchivedThread(entry.state, thread, entry.filter, this.metadata.projects);
@@ -204,6 +197,26 @@ export class PersistentArchivedCache {
     if (changed) this.#filtered.clear();
 
     return this.#dirty.size ? this.#persist() : undefined;
+  }
+
+  #seed(includeAutoresearch: boolean) {
+    const filter = { projectIds: [], query: "", includeAutoresearch };
+    const key = archiveKey(filter);
+
+    if (this.#entries.has(key)) return;
+    this.#entries.set(key, {
+      filter,
+      id: String(++this.#nextId),
+      state: this.peek(filter) ?? {
+        threads: [],
+        sideThreads: [],
+        totalCount: undefined,
+        loaded: false,
+        loading: false,
+        error: "",
+        nextPageToken: "",
+      },
+    });
   }
 
   forgetComputer(nodeId: string) {

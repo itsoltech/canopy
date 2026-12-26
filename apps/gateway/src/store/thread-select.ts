@@ -82,6 +82,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
           SELECT ${metadata ? LIST_COLUMNS + "," + (sqlite ? SQLITE_LIST_SETTINGS : PG_LIST_SETTINGS) : `t.*, ${STARTED_BY_BOT} AS started_by_bot, ${PROJECT_SECRETS_CONFIGURED} AS project_secrets_configured`}, ${sqlite ? "CAST(t.last_seq AS TEXT) AS last_seq, CAST(t.pull_request_revision AS TEXT) AS pull_request_revision, CAST(t.title_revision AS TEXT) AS title_revision," : ""}
                  ${sqlite ? "t.archived_at" : `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`} AS archived_at_key,
                  ${automaticStart(sqlite)} AS started_automatically,
+                 ${sqlite ? "research.run_id AS autoresearch_id, research.role AS autoresearch_role," : ""}
                  ${STARTED_BY_THREAD} AS started_by_thread_id,
                  (SELECT b.id FROM bot_started_threads s JOIN bots b ON b.id=s.bot_id
                    WHERE s.thread_id=t.id AND b.owner_user_id=t.owner_user_id AND b.deleted_at IS NULL) AS started_by_bot_id,
@@ -122,7 +123,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                          'message', (SELECT ${prefix("m.content->'agentMessage'->>'text'", NOTICE_SOURCE)} FROM thread_items m
                                       WHERE m.thread_id = t.id AND m.turn_id = u.id AND m.type = 'agent_message' ORDER BY m.first_seq DESC LIMIT 1))
                     FROM turns u
-                   WHERE u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
+                   WHERE ${sqlite ? "research.run_id IS NULL AND " : ""}u.thread_id = t.id AND u.status IN ('completed', 'failed', 'interrupted')
                      AND u.last_seq > coalesce((SELECT r.seen_seq FROM thread_reads r WHERE r.user_id = t.owner_user_id AND r.thread_id = t.id), 0)
                    ORDER BY u.last_seq DESC LIMIT 1) AS unseen_turn,
                  (SELECT ${object}('id', q.id, 'count', count(*) FILTER (WHERE NOT q.bot_started) OVER (),
@@ -151,7 +152,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
                     FROM thread_imports ti WHERE ti.thread_id = t.id) AS imported
             FROM threads t ${
               sqlite
-                ? ""
+                ? "LEFT JOIN autoresearch_threads research ON research.owner_user_id=t.owner_user_id AND research.thread_id=t.id"
                 : `CROSS JOIN LATERAL (
               SELECT count(*) FILTER (WHERE ${BLOCKING_THREAD_INTERACTION}) AS pending_interactions,
                      count(*) > 0 AS has_pending_requests

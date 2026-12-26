@@ -37,7 +37,7 @@ export function linkedArchive(core: GatewayCore, local: UiHandlers): UiHandlers[
       throw new ConnectError("Invalid archived worker filter", Code.InvalidArgument);
     const query = request.query.trim().toLowerCase();
     const user = actorUserId(core, context);
-    const scope = archivedScope(user, projects, query, workers);
+    const scope = archivedScope(user, projects, query, workers, request.includeAutoresearch);
 
     let cursor: typeof Cursor.Type | undefined;
 
@@ -76,7 +76,7 @@ export function linkedArchive(core: GatewayCore, local: UiHandlers): UiHandlers[
         ? create(ui.ListArchivedThreadsResponseSchema)
         : create(ui.ListArchivedThreadsResponseSchema, await local.listArchivedThreads(localRequest, context));
 
-    const remote = await archivedMirrors(core, projects, new Set(workers), query);
+    const remote = await archivedMirrors(core, projects, new Set(workers), query, request.includeAutoresearch);
 
     const after = (thread: ui.Thread) =>
       !cursor ||
@@ -100,7 +100,13 @@ export function linkedArchive(core: GatewayCore, local: UiHandlers): UiHandlers[
   };
 }
 
-async function archivedMirrors(core: GatewayCore, projects: string[], workers: ReadonlySet<string>, query: string) {
+async function archivedMirrors(
+  core: GatewayCore,
+  projects: string[],
+  workers: ReadonlySet<string>,
+  query: string,
+  research: boolean,
+) {
   const threads: ui.Thread[] = [];
   const sideThreads: ui.Thread[] = [];
   const computers = core.computers!;
@@ -128,6 +134,7 @@ async function archivedMirrors(core: GatewayCore, projects: string[], workers: R
 
     for (const thread of all) {
       if (
+        (!research && !!thread.autoresearchRole) ||
         !thread.archivedAt ||
         thread.deletedAt ||
         !names.has(thread.projectId) ||

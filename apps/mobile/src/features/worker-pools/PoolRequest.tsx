@@ -17,6 +17,7 @@ interface Props {
   project: ui.Project;
   catalog: PoolCatalog;
   preferred?: string;
+  committedOnly?: boolean;
   onRequested: (lease: ui.WorkerPoolLease) => void;
 }
 
@@ -53,7 +54,7 @@ function defaultSource(options: ReturnType<typeof sourceOptions>, preferred?: st
   return options.find((s) => !s.disabled && s.value === preferred)?.value ?? options.find((s) => !s.disabled)?.value;
 }
 
-function useSelection({ project, catalog, preferred }: Props) {
+function useSelection({ project, catalog, preferred, committedOnly = false }: Props) {
   const { workers } = useOverview();
   const pools = catalog.pools.filter((p) => p.policy?.enabled);
   const [poolId, setPool] = useState(pools[0]?.id);
@@ -77,7 +78,8 @@ function useSelection({ project, catalog, preferred }: Props) {
     clone,
     sources,
     source,
-    includeChanges,
+    committedOnly,
+    includeChanges: !committedOnly && includeChanges,
     choosePool(id: string) {
       setPool(id);
       setIncludeChanges(false);
@@ -267,7 +269,10 @@ function PoolFields({
         disabled={busy || !sources.length || (!!source && sources.length === 1)}
         onChange={selection.chooseWorkspace}
       />
-      {!clone && (
+      {!clone && selection.committedOnly && (
+        <SettingsRow title="Current Git commit only" description="Local edits stay on the source worker." />
+      )}
+      {!clone && !selection.committedOnly && (
         <SettingToggle
           title="Include local changes"
           description="Copy eligible changes and untracked files from the current checkout."

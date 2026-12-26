@@ -336,6 +336,37 @@ describe("durable bounded thread snapshots", () => {
     await cache.close();
   });
 
+  test("deletion detaches an open reader and blocks stale background saves after leaving it", async () => {
+    const storage = new DiskThreadStorage(directory("canopy-cache-deleted-reader-"));
+    const idle: Array<() => void> = [];
+
+    const cache = new PersistentThreadCache(storage, undefined, (task) => {
+      idle.push(task);
+
+      return () => {};
+    });
+
+    const saved = snapshot("research");
+    await cache.save(saved);
+    await cache.save(snapshot("other"));
+    const view = cache.open("research");
+    const leave = cache.views.show("research");
+    const stale = snapshot("research", "New turn");
+    view.apply(stale);
+    await cache.reconcile({ ...saved.thread!, deletedAt: timestampFromMs(1000) });
+    expect(cache.peek("research")).toBeUndefined();
+    leave();
+
+    for (const settle of idle) settle();
+    await cache.checkpoint(stale);
+    await cache.warming.save(stale, false);
+    await cache.save(stale);
+    expect(await cache.load("research")).toBeUndefined();
+    const restarted = new PersistentThreadCache(storage);
+    expect(await restarted.load("research")).toBeUndefined();
+    expect((await restarted.load("other"))?.thread?.id).toBe("other");
+  });
+
   test("an unchanged revision retries a failed write and can be persisted again after eviction", async () => {
     class InterruptedStorage extends DiskThreadStorage {
       interrupted = true;

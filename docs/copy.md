@@ -181,6 +181,21 @@ appear only as the literal name used by an external tool).
 | run history | a routine’s past and current runs, their results and the bot’s actions | event log |
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |
 | Automations | the view for workflows and scheduled tasks | |
+| Autoresearch | the view for checking hypotheses against sources or measured results | |
+| primary worker | the worker that runs the research agents, measures the baseline and keeps the selected files | master node |
+| parallel trials | trials measured at the same time on different workers | parallelism |
+| saved inputs | versions of the files an evaluator can read in each trial | |
+| saved outputs | versions of the files kept from a completed measurement | |
+| evaluator | the project script that measures each trial | |
+| baseline | the starting measurement, using the default settings or a selected earlier trial | |
+| proposal | settings a planning agent suggests or changes an agent proposes for one trial | |
+| implementer | the agent that turns a research hypothesis into code or parameters | |
+| screening stage | an early measurement that can rule out a trial before a full evaluation | |
+| Pareto frontier | results where improving one objective would mean giving up ground on another | |
+| scenario file | a project file that tells the worker’s installed research program how to run an experiment | |
+| Branch map | the view showing which round each hypothesis builds on | lineage graph |
+| Best eligible | the best result that meets the run’s limits | incumbent |
+| Best observed | the best measured value, even if it fell outside a required limit | raw leader |
 | workflow | a trigger, optional conditions and actions on threads | pipeline, flow |
 | trigger | what starts a workflow | |
 | scenario | saved test inputs and the expected path through a workflow | fixture |

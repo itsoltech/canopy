@@ -1,5 +1,16 @@
 # Odzyskiwanie pracy z workera z puli
 
+Status (2026-12-26, kod źródłowy). Gateway uwzględnia aktywne
+[badanie](autoresearch.md#worker-dane-i-wyniki) podczas oceny bezczynności workera.
+Między rundami stan `running` utrzymuje maszyny przypisane do eksperymentu.
+Zamówienia [własnej puli eksperymentu](autoresearch.md#maszyny-z-puli) przechodzą
+przez kolejkę. Po zakończeniu gateway kieruje te maszyny do odzyskiwania lub
+wstrzymania, jeśli nie są zajęte inną pracą. Anuluje też niewykonane zamówienia.
+Po pauzie lub zakończeniu o aktywności decydują pozostałe zadania i stan wątków.
+Metryki i cache do 256 KiB trafiają do gatewaya. Wybrane pliki wynikowe wracają
+na głównego workera przed zatwierdzeniem próby.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-13). Gateway wykrywa aktywność i sprawdza wyniki przed automatycznym
 usunięciem używanego workera. Przy klonowaniu przez SSH stały worker może
 pozostać na innej gałęzi. Dostępność w kanałach wynika z [promocji wydań](release.md).

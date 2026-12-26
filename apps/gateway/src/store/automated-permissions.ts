@@ -1,3 +1,4 @@
+import { bindResearchThread } from "./autoresearch-threads.ts";
 import { isSqlite, rowLock } from "./storage-sql.ts";
 import { jsonRows } from "../sql-values.ts";
 import { fromJson, type JsonValue } from "@bufbuild/protobuf";
@@ -12,6 +13,7 @@ import type { FlowSource } from "./flow-links.ts";
 import type { ThreadRow } from "./rows.ts";
 
 export interface AutomatedAccess {
+  research?: { role: "planner" } | { role: "researcher" | "reviewer" | "implementer"; runId: string };
   startedByBot?: string;
   browserOnly?: boolean;
   vaultGrantId?: string;
@@ -103,3 +105,18 @@ export const subagentPermission = (
         : "",
     );
   });
+
+export function recordAutomation(
+  sql: SqlClient.SqlClient,
+  owner: string,
+  id: string,
+  tree: string | null,
+  access: AutomatedAccess,
+) {
+  return Effect.gen(function* () {
+    if (access.research) yield* bindResearchThread(sql, owner, id, tree, access.research);
+
+    if (access.startedByBot)
+      yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}, ${access.startedByBot})`;
+  });
+}

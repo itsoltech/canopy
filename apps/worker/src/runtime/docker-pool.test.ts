@@ -1,14 +1,11 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { CommandSchema, DockerPoolOperationSchema, WelcomeSchema } from "@canopy/contracts";
+import { CommandSchema, DockerPoolOperationSchema } from "@canopy/contracts";
 import type { DockerRun } from "@canopy/process-governor/docker-pool";
 import { tempDir } from "@canopy/testing";
-import { ManagedRuntime } from "effect";
-import type { GatewayLink } from "../gateway-link/index.ts";
 import { Journal } from "../journal/index.ts";
-import { WorkerHost } from "./host.ts";
+import { attachedWorker } from "./link.test-support.ts";
 
 const job = Bun.randomUUIDv7();
 const resource = `canopy-pool-${job}`;
@@ -41,57 +38,8 @@ function command(
   });
 }
 
-async function fixture(dockerRun: DockerRun) {
-  const dataDir = tempDir("canopy-docker-pool-");
-  const runtime = ManagedRuntime.make(Journal.layer(join(dataDir, "journal.db")));
-
-  const host = new WorkerHost({
-    dataDir,
-    runtime,
-    clientVersion: "test",
-    dockerRun,
-    cliEnv: { HOME: dataDir, PATH: join(dataDir, "bin") },
-    cliProbe: {
-      platform: process.platform,
-      home: dataDir,
-      docker: false,
-      locate: () => [],
-      which: () => null,
-      realpath: () => undefined,
-      version: async () => ({ error: "Unavailable" }),
-    },
-  });
-
-  const cli = Promise.withResolvers<void>();
-  const tools = Promise.withResolvers<void>();
-  const end = Promise.withResolvers<Awaited<GatewayLink["closed"]>>();
-
-  const link: GatewayLink = {
-    welcome: create(WelcomeSchema),
-    messages: { async *[Symbol.asyncIterator]() {} },
-    closed: end.promise,
-    close: () => end.resolve({}),
-    send(payload) {
-      if (payload.case === "cliTools") cli.resolve();
-
-      if (payload.case === "agentToolsReport") tools.resolve();
-    },
-  };
-
-  host.attach(link);
-  await Promise.all([cli.promise, tools.promise]);
-
-  return {
-    host,
-    link,
-    runtime,
-    async close() {
-      host.detach(link);
-      link.close();
-      await host.close();
-      await runtime.dispose();
-    },
-  };
+function fixture(dockerRun: DockerRun) {
+  return attachedWorker(tempDir("canopy-docker-pool-"), { dockerRun });
 }
 
 test("a Docker pool host rejects malformed requests and a stale link before invoking Docker", async () => {

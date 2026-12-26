@@ -19,7 +19,7 @@ import type { ThreadRow, TurnRow } from "./rows.ts";
 import { permissionModeName, permissionModeOf } from "./ui-mappers.ts";
 import type { ThreadStore } from "./threads-store.ts";
 import type { WorktreeStore } from "./worktrees.ts";
-import { automatedPermission, type AutomatedAccess } from "./automated-permissions.ts";
+import { automatedPermission, recordAutomation, type AutomatedAccess } from "./automated-permissions.ts";
 import { busPermissionMode } from "./agent-bus-types.ts";
 import { DRAFT_SANDBOX_RESELECT, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "./thread-sandbox.ts";
 import { FORK_ROLE_UNAVAILABLE, preservedThreadAgentRole, type ThreadAgentRoleSnapshot } from "./thread-agent-role.ts";
@@ -447,8 +447,7 @@ export function threadCreation(
 
           if (!moved) yield* recordCreatedThread(sql, id, automated?.subagent ?? false);
 
-          if (automated?.startedByBot)
-            yield* sql`INSERT INTO bot_started_threads(thread_id, bot_id) VALUES (${id}, ${automated.startedByBot})`;
+          if (automated) yield* recordAutomation(sql, ownerUserId, id, worktreeId, automated);
 
           if (request.initialMessage.trim() && !preparationFingerprint)
             yield* createInitialTurn(sql, id, ownerUserId, request, humanInitialInput);

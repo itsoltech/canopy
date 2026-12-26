@@ -7,36 +7,53 @@ import { botList } from "#lib/features/bots/bot-list.svelte.ts";
 import type { OverviewState } from "#lib/features/overview/overview-state.svelte.ts";
 import { devicePreferences, limitResetDeviceKeys } from "#lib/features/settings/device-preferences.svelte.ts";
 import { sharedProxies } from "#lib/features/proxies/proxies.ts";
+import { runHref } from "#lib/features/autoresearch/api.ts";
 import { botEvent, botNotice, botSeen, type BotSeen } from "./bot-notices.ts";
 import { usageResetReadings } from "./usage-reset-readings.ts";
 import { connectNativeClicks, deliver, deliverUsageReset } from "./deliver.ts";
 import { trackViewing } from "./notice-claims.ts";
 import { connectNotificationSound } from "./notification-sound.ts";
-import { notificationEvent } from "@canopy/domain/thread-notification";
+import { notificationEvent, researchNotifications } from "@canopy/domain/thread-notification";
 import { threadNotice } from "./thread-notices.ts";
 
-/** Thread events come from the overview stream, bot events from the shared bot list. */
-export function watchNotifications(
-  overview: OverviewState,
-  settings: SettingsState,
-  currentPath: () => string,
-): () => void {
-  const offSound = connectNotificationSound(() =>
-    [devicePreferences.values.threadNotifications, devicePreferences.values.botNotifications].includes("sound"),
-  );
+function researchTone(status: string) {
+  if (status === "completed") return "success";
 
-  const offClicks = connectNativeClicks();
-  const offViewing = trackViewing(currentPath);
+  return status === "failed" ? "error" : "info";
+}
 
-  const offThreads = overview.subscribe((update) => {
-    if (
-      !settings.loaded ||
-      !settings.moduleEnabled("threads") ||
-      overview.connection !== "live" ||
-      update.change.case !== "thread"
-    )
+function watchThreads(overview: OverviewState, settings: SettingsState, currentPath: () => string) {
+  const finished = researchNotifications();
+  const enabled = () => settings.loaded && settings.moduleEnabled("threads") && overview.connection === "live";
+
+  return overview.subscribe(({ change }) => {
+    if (!enabled()) return;
+
+    if (change.case === "autoresearchFinished") {
+      const notice = finished(change.value);
+
+      if (!notice) return;
+      const { runId, status } = change.value;
+      void deliver(
+        {
+          ...notice,
+          key: `autoresearch:${runId}`,
+          setting: "threadNotifications",
+          path: runHref(runId),
+          toast: notice.title,
+          toastDescription: notice.body,
+          action: "Open run",
+          tone: researchTone(status),
+        },
+        currentPath(),
+        enabled,
+      );
+
       return;
-    const thread = update.change.value;
+    }
+
+    if (change.case !== "thread") return;
+    const thread = change.value;
     const before = overview.threads.get(thread.id);
 
     // Both sides of the transition matter. In particular, a wake must not deliver the current result.
@@ -46,6 +63,28 @@ export function watchNotifications(
     if (event)
       void deliver(threadNotice(overview, thread, event), currentPath(), () => !overview.threadSnoozed(thread.id));
   });
+}
+
+/** Thread and run events come from the overview stream, bot events from the shared bot list. */
+export function watchNotifications(
+  overview: OverviewState,
+  settings: SettingsState,
+  currentUrl: () => { pathname: string; searchParams: Pick<URLSearchParams, "get"> },
+): () => void {
+  const offSound = connectNotificationSound(() =>
+    [devicePreferences.values.threadNotifications, devicePreferences.values.botNotifications].includes("sound"),
+  );
+
+  const currentPath = () => {
+    const url = currentUrl();
+    const run = url.pathname === "/autoresearch" && url.searchParams.get("run");
+
+    return run ? runHref(run) : url.pathname;
+  };
+
+  const offClicks = connectNativeClicks();
+  const offViewing = trackViewing(currentPath);
+  const offThreads = watchThreads(overview, settings, currentPath);
 
   let known: ReadonlyMap<string, BotSeen> | undefined;
   const proxies = sharedProxies();

@@ -8,7 +8,7 @@ import type { PoolDriver } from "../../../apps/gateway/src/worker-pools/driver.t
 import { WorkspaceCopies } from "../../../apps/worker/src/workspace-copy/index.ts";
 import type { ScriptedTestGateway, ScriptedWorker } from "./gateway.ts";
 
-export function poolInfrastructure(gw: ScriptedTestGateway, mount: string) {
+export function poolInfrastructure(gw: ScriptedTestGateway, mount: string, capabilities: readonly string[] = []) {
   const client = createClient(WorkerEnrollmentService, createGrpcTransport({ baseUrl: gw.grpcUrl }));
   const copies = new WorkspaceCopies(mount);
   const created: string[] = [];
@@ -27,7 +27,7 @@ export function poolInfrastructure(gw: ScriptedTestGateway, mount: string) {
       });
 
       const worker = await gw.connect(workerId, workerCredential, "linux", {
-        hello: { capabilities: [WORKSPACE_COPY_CAPABILITY] },
+        hello: { capabilities: [WORKSPACE_COPY_CAPABILITY, ...capabilities] },
       });
 
       workers.set(workerId, worker);

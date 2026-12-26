@@ -1,5 +1,64 @@
 # Model danych gatewaya
 
+Status (2026-12-26, kod źródłowy). [Schemat 39](../packages/db/src/sqlite-schema/v39-autoresearch.sql)
+dodaje tabelę `autoresearch_runs` dla [Autoresearch](autoresearch.md).
+[Schemat 40](../packages/db/src/sqlite-schema/v40-autoresearch-trials.sql) wydziela próby i źródła.
+[Schemat 41](../packages/db/src/sqlite-schema/v41-autoresearch-plans.sql) dodaje plany badań
+z rozmów i szablony właściciela. [Schemat 42](../packages/db/src/sqlite-schema/v42-autoresearch-lifecycle.sql)
+wiąże wątki z badaniami i zapisuje zlecenia sprzątania po ich usunięciu.
+[Powiadomienia na telefonie](../packages/db/src/sqlite-schema/v42-research-push.sql)
+obejmują wynik całego przebiegu i prośby agentów o decyzję.
+Baza przechowuje metadane wersji plików [rozproszonego eksperymentu](autoresearch.md#badanie-rozproszone).
+Zawartość plików pozostaje na workerach.
+Dostępność zależy od [wydania](release.md).
+
+- `autoresearch_runs` przechowuje konfigurację, stan pętli, identyfikator bieżącego
+  żądania, statystyki, raport, rewizję i opcjonalny cache do 256 KiB. Dla partii
+  zapisuje identyfikatory żądań maszyn z puli, przydziały agentów i prób, fazę
+  każdego pomiaru, liczniki przesyłu i tymczasowy cache do następnej partii.
+  Klucz tworzą identyfikator właściciela i UUID przebiegu. Złożony klucz obcy wiąże przebieg z projektem
+  tego właściciela. Usunięcie workera, workspace’u lub wątku zachowuje badania.
+  Fizyczne usunięcie projektu z bazy usuwa je kaskadowo.
+- `autoresearch_trials` ma klucz złożony z właściciela, przebiegu i numeru próby.
+  Próba może zawierać nazwę i identyfikator workera, liczniki transferu oraz
+  listę ścieżek, rozmiarów i skrótów SHA-256 zapisanych wyników.
+  Pola wyliczane z treści próby opisują jej rodzica, decyzję i czas pomiaru.
+  `modified` to rewizja ostatniej zmiany. Przypięcie `marked` przetrwa zapis wyniku
+  oczekującej próby. Przypięcie i zapis wyniku podnoszą rewizję przebiegu w tej
+  samej transakcji co zmiana próby. Nieudana kontrola rewizji wycofuje zapis.
+- `autoresearch_sources` ma jeden wiersz na adres URL w badaniu właściciela.
+  Gateway dodaje tylko nowe adresy i zwiększa licznik o liczbę wstawionych wierszy.
+- `autoresearch_plans` przechowuje wiadomość, konfigurację, miejsce pracy i czas zapisu
+  każdej tury planowania. Indeks ułatwia odczyt pierwszej tury wątku. Złożony klucz
+  obcy wymaga, by wątek należał do właściciela planu. Ustawienie `threads.deleted_at`
+  usuwa plany tego wątku i blokuje kolejne zapisy.
+- `autoresearch_templates` przechowuje nazwę, konfigurację i czas ostatniej zmiany
+  szablonu. Indeks porządkuje szablony właściciela od ostatnio zmienionych.
+  Usunięcie wątku zachowuje szablony. Usunięcie konta usuwa je kaskadowo.
+- `autoresearch_threads` przypisuje wątkowi właściciela jedną rolę. Dla wątku planowania
+  `run_id` ma wartość `NULL`. Wątki badacza, implementera i recenzenta wskazują przebieg
+  tego samego właściciela. Jedną rolę w badaniu może pełnić kolejno kilka wątków.
+  `worktree_id` wskazuje pierwotne worktree, jeśli można je potwierdzić.
+  Osobne indeksy częściowe ułatwiają wyszukanie wątków według pierwotnego worktree
+  i odczyt kolejki archiwizacji (`archive_done=0`).
+  Wątek planowania omija tę kolejkę. Fizyczne usunięcie wątku lub przebiegu
+  usuwa ich powiązanie.
+- `autoresearch_deleted` zachowuje identyfikator właściciela i UUID usuniętego przebiegu.
+  Pozwala rozpoznać ponowienie żądania usunięcia. Wyzwalacz blokuje
+  spóźnione żądanie startu z tym samym identyfikatorem u tego właściciela.
+- `autoresearch_cleanup` przechowuje zlecenia usunięcia prywatnych plików workera.
+  Klucz obejmuje właściciela, projekt, workera, rodzaj zasobu (`asset` lub `scenario`)
+  i jego identyfikator. Zlecenie zachowuje rozmiar, katalog roboczy i czas zapisu.
+  Przetrwa usunięcie przebiegu oraz rejestracji workera.
+- `autoresearch_worktrees` zachowuje identyfikator wątku, gałąź, commit bazowy
+  i ścieżkę worktree po usunięciu powiązania z badaniem. Złożony klucz obcy
+  wymaga zgodności właściciela z wpisem w `worktrees`. Usunięcie tego wpisu
+  usuwa zlecenie. Indeks według właściciela i czasu następnej próby
+  (`next_attempt_at`, milisekundy od epoki Unix) służy do wznawiania sprzątania.
+- Indeksy obsługują historię, aktywne przebiegi, synchronizację, pochodzenie prób,
+  decyzje, najlepszy wynik i przypięcia. Indeks `usage_counters_thread_turn` pozwala
+  odczytać wszystkie liczniki jednej tury, także konsultacji doradcy.
+
 Status (2026-12-21, kod źródłowy). [Schemat 38](../packages/db/src/sqlite-schema/v38-owner-push.sql)
 ogranicza [push na telefon](notifications.md#push-na-ios-i-androidzie) do tur z wiadomością
 właściciela. Widok `mobile_push_owner_turns` sprawdza autora i pochodzenie pierwszej

@@ -12,6 +12,7 @@ function legacyMemoryDefer(kind: Command["kind"], failure: CommandError, link: G
     link &&
     !link.welcome.retryMemoryPressure &&
     kind.case !== "generateText" &&
+    kind.case !== "evaluateResearch" &&
     failure.code === WORKER_MEMORY_PRESSURE,
   );
 }
@@ -89,6 +90,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "remoteDevice",
   "deviceArtifact",
   "dockerPool",
+  "evaluateResearch",
   "getProviderAccounts",
   "startLogin",
   "completeLogin",
@@ -153,6 +155,7 @@ export function recordedResult(command: Command, runtime: WorkerHostOptions["run
     command.kind.case === "remoteDevice" ||
     command.kind.case === "deviceArtifact" ||
     command.kind.case === "dockerPool" ||
+    command.kind.case === "evaluateResearch" ||
     ACP_REGISTRY_REQUESTS.has(command.kind.case)
   )
     return;

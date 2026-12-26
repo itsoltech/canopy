@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ownerModule } from "./module-access.ts";
 import { archiveRoots } from "./thread-starts.ts";
+import { activeResearchThread } from "./autoresearch-preserve.ts";
 import { archiveBusy } from "./thread-merge-archive.ts";
 
 const BATCH_SIZE = 32;
@@ -12,7 +13,7 @@ function protectedThread(sql: SqlClient.SqlClient) {
     t.status <> 'idle' OR t.snoozed OR t.moved_to IS NOT NULL OR t.purged_at IS NOT NULL
     OR t.transfer_pending_id IS NOT NULL OR t.memory_audience <> ''
     OR ${isSqlite(sql) ? sql`EXISTS(SELECT 1 FROM json_each(us.settings,'$.sidebar.pinnedThreadIds') WHERE value=t.id)` : sql`coalesce(us.settings #> '{sidebar,pinnedThreadIds}', '[]'::jsonb) ? t.id::text`}
-    OR ${archiveBusy(sql)}
+    OR ${activeResearchThread(sql)} OR ${archiveBusy(sql)}
     OR EXISTS (SELECT 1 FROM interaction_requests i WHERE i.thread_id=t.id AND i.answer_delivery IN ('pending','consumed'))
     OR EXISTS (SELECT 1 FROM goals g WHERE g.thread_id=t.id AND g.status NOT IN ('achieved','cancelled'))
     OR EXISTS (SELECT 1 FROM schedules s WHERE s.thread_id=t.id AND s.status IN ('active','paused'))

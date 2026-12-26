@@ -9,24 +9,27 @@ import type { Command } from "./registry.ts";
  * Mod+number opens the last page visited in a rail view. A turned-off module leads to the setting that
  * turns it on, like its muted rail item.
  */
-export function viewCommands(settings: SettingsState): Command[] {
-  return viewIds.map((id, index) => {
-    const view = views[id];
-    const off = Boolean(view.module && settings.loaded && !settings.moduleEnabled(view.module));
+export function viewCommands(settings: SettingsState, capabilities: GatewayCapabilities): Command[] {
+  return viewIds
+    .filter((id) => id !== "autoresearch" || capabilities.confirms(views[id].home))
+    .map((id) => {
+      const view = views[id];
+      const index = viewIds.indexOf(id);
+      const off = Boolean(view.module && settings.loaded && !settings.moduleEnabled(view.module));
 
-    return {
-      id: view.binding,
-      title: `Go to ${view.label}`,
-      group: "actions",
-      icon: view.icon,
-      keywords: `view navigation switch ${view.label.toLowerCase()} ${destinationKeywords(view.home)}`.trimEnd(),
-      hotkey: `Mod+${index + 1}`,
-      href: off ? "/settings/general" : viewMemory.href(id),
-      detail: off ? "Turned off" : undefined,
-      rank: 30 + index,
-      suggested: false,
-    };
-  });
+      return {
+        id: view.binding,
+        title: `Go to ${view.label}`,
+        group: "actions",
+        icon: view.icon,
+        keywords: `view navigation switch ${view.label.toLowerCase()} ${destinationKeywords(view.home)}`.trimEnd(),
+        hotkey: `Mod+${index + 1}`,
+        href: off ? "/settings/general" : viewMemory.href(id),
+        detail: off ? "Turned off" : undefined,
+        rank: 30 + index,
+        suggested: false,
+      };
+    });
 }
 
 /** Shortcuts that move the page or its layout; an open popover or menu holds them. */
@@ -45,7 +48,9 @@ export function shortcutHeld(command: Command): boolean {
 const destinationKeywords = (href: string) =>
   href === views.automations.home
     ? "workflows pipelines triggers scheduled tasks"
-    : (rendererDestinations.find((destination) => destination.href === href)?.keywords ?? "");
+    : href === views.autoresearch.home
+      ? "research experiments hypotheses web sources measurements"
+      : (rendererDestinations.find((destination) => destination.href === href)?.keywords ?? "");
 
 /** Pages below a view that left Settings (`Connectors → GitHub`): the palette opens them directly. */
 export function destinationCommands(capabilities: Pick<GatewayCapabilities, "supports">): Command[] {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentRef, ReactNode, Ref } from "react";
 import { Platform, View, type ScrollViewProps } from "react-native";
 import { GestureHandlerRootView, ScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
@@ -10,10 +10,12 @@ const ScrollFrame = Platform.OS === "android" ? View : GestureHandlerRootView;
 
 /** Native horizontal arbitration inside a vertical feed, including blocks shown in a modal viewer. */
 export function HorizontalScroll({
+  ref,
   children,
   contentContainerStyle,
   onLayout,
 }: {
+  ref?: Ref<ComponentRef<typeof AnimatedScrollView>>;
   children: ReactNode;
   contentContainerStyle?: ScrollViewProps["contentContainerStyle"];
   onLayout?: ScrollViewProps["onLayout"];
@@ -33,6 +35,7 @@ export function HorizontalScroll({
     // The native window owns the gesture root, above both this scroller and the vertical feed.
     <ScrollFrame style={{ minWidth: 0, maxWidth: "100%" }}>
       <AnimatedScrollView
+        ref={ref}
         horizontal
         block={messageGestures}
         nestedScrollEnabled

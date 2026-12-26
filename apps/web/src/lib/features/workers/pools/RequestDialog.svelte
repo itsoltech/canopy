@@ -26,12 +26,15 @@
   let {
     project,
     selected,
+    committedOnly = false,
     onselect,
     onexited,
     class: className,
   }: {
     project: ui.Project;
     selected: string | undefined;
+    /** A fresh worktree cannot use edits from the source checkout. */
+    committedOnly?: boolean;
     onselect: (workspace: ui.Workspace, includeChanges: boolean) => void;
     onexited: () => void;
     class?: ClassValue;
@@ -80,7 +83,8 @@
   );
 
   const canRequest = $derived(!clone || supportsGit);
-  let includeChanges = $state(false);
+  let includeEdits = $state(false);
+  const includeChanges = $derived(!committedOnly && includeEdits);
   let preview = $state.raw<ui.PoolWorkspacePreview>();
   let confirmed = $state(false);
   let request = $state.raw<ui.RequestPoolWorkerRequest>();
@@ -238,11 +242,17 @@
           {/if}
         </div>
         {#if !clone}
-          <Checkbox
-            name="includeChanges"
-            label="Include local changes and untracked files"
-            bind:checked={includeChanges}
-          />
+          {#if committedOnly}
+            <p class="text-sm/5 text-muted">
+              Canopy copies the current Git commit. Local edits stay on the source worker.
+            </p>
+          {:else}
+            <Checkbox
+              name="includeChanges"
+              label="Include local changes and untracked files"
+              bind:checked={includeEdits}
+            />
+          {/if}
           {#if source}
             {#key selection}
               <WorkspacePreview sourceId={source.id} {includeChanges} onpreview={(value) => (preview = value)} />

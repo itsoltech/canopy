@@ -12,6 +12,7 @@ const SWIPE_ACTIVATION = 8;
 const DISMISS_DISTANCE = 28;
 const FLICK_DISTANCE = 10;
 const FLICK_VELOCITY = 700;
+const openAction = { bot: "Open chat", thread: "Open thread", autoresearch: "Open run" };
 
 export function InAppAlertBanner({
   alert,
@@ -77,7 +78,7 @@ export function InAppAlertBanner({
             <Pressable
               accessibilityRole="button"
               accessibilityLiveRegion="polite"
-              accessibilityLabel={`${alert.title}, ${alert.status}. ${alert.kind === "bot" ? "Open chat" : "Open thread"}`}
+              accessibilityLabel={`${alert.title}, ${alert.status}. ${openAction[alert.kind]}`}
               accessibilityActions={[{ name: "dismiss", label: "Dismiss notification" }]}
               onAccessibilityAction={({ nativeEvent }) => {
                 if (nativeEvent.actionName === "dismiss") onDismiss();

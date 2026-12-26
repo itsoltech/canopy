@@ -15,13 +15,14 @@
   import TouchTarget from "#lib/shared/ui/TouchTarget.svelte";
   import { iconButtonClasses } from "#lib/shared/ui/button.ts";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import ResearchThreadFilter from "./ResearchThreadFilter.svelte";
   import SidebarProjectChoice from "./SidebarProjectChoice.svelte";
 
   let { allowWorkers, workerIds }: { allowWorkers: boolean; workerIds: readonly string[] } = $props();
 
   const overview = useOverview();
   const settings = useSettings();
-  const label = $derived(allowWorkers ? "Filter threads" : "Filter by project");
+  const label = "Filter threads";
 
   const scopes = [
     { value: "projects", label: "Projects" },
@@ -57,14 +58,9 @@
     overview.projectChoices.filter((p) => p.projectIds.some((id) => selectedProjects.includes(id))).length,
   );
 
-  const count = $derived(projectCount + workerIds.length);
-  const active = $derived(selectedProjects.length > 0 || workerIds.length > 0);
-
-  const selection = $derived(
-    allowWorkers ? `${count} selected` : `${count} ${count === 1 ? "project" : "projects"} selected`,
-  );
-
-  const triggerLabel = $derived(active ? `${label} (${selection})` : label);
+  const count = $derived(projectCount + workerIds.length + Number(devicePreferences.view.includeAutoresearch));
+  const active = $derived(count > 0 || selectedProjects.length > 0);
+  const triggerLabel = $derived(active ? `${label} (${count} selected)` : label);
 
   function changeScope(next: string) {
     if (scope === next) return;
@@ -150,6 +146,9 @@
         {:else}{@render empty("No workers found.")}{/each}
       </div>
     {/if}
+    <div class="border-t border-divider px-2 pt-2 pb-1.5">
+      <ResearchThreadFilter />
+    </div>
   </div>
 </Popover>
 

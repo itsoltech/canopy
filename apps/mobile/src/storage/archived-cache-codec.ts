@@ -2,9 +2,6 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import type { ArchivedFilter, ArchivedPageState } from "@canopy/client-state/archived-threads";
 
-export const archiveKey = (filter: ArchivedFilter) =>
-  JSON.stringify([[...filter.projectIds].sort(), filter.query.trim().toLowerCase()]);
-
 /** Two length-delimited protobuf messages, confined to this versioned local cache. */
 export function encodeArchive(filter: ArchivedFilter, state: ArchivedPageState) {
   const request = toBinary(

@@ -3,6 +3,7 @@ import { FlatList, StyleSheet, View } from "react-native";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 import { activityOf, byActivity } from "@canopy/domain/thread-activity";
+import { visibleInThreadList } from "@canopy/client-state/sidebar-threads";
 import { computerName } from "@canopy/domain/computer-presence";
 import { useOverviewThreadStore } from "../../state/overview-threads";
 import { Button, Notice, Sheet } from "../../ui/components";
@@ -12,6 +13,7 @@ import { SearchField } from "../../ui/SearchField";
 import { SheetDragContext } from "../../ui/SheetDragArea";
 import { toast } from "../../ui/toast-store";
 import { useClock } from "../settings/display";
+import { useDevicePreferences } from "../settings/device-preferences";
 import type { Today } from "./useToday";
 import type { usePriorities } from "./TodaySheet";
 
@@ -33,6 +35,7 @@ function available(thread: ui.Thread, places: Today["places"]) {
 function ThreadChoices({ priorities: { store, plan }, places }: Props) {
   const { close } = useContext(SheetDragContext);
   const threads = useOverviewThreadStore();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const clock = useClock();
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
@@ -41,7 +44,10 @@ function ThreadChoices({ priorities: { store, plan }, places }: Props) {
     const planned = new Set(plan.entries.map(({ id }) => id));
 
     return [...places.threads.values()]
-      .filter((thread) => !planned.has(thread.id) && available(thread, places))
+      .filter(
+        (thread) =>
+          !planned.has(thread.id) && visibleInThreadList(thread, includeAutoresearch) && available(thread, places),
+      )
       .sort(byActivity)
       .map((thread) => ({
         id: thread.id,
@@ -50,7 +56,7 @@ function ThreadChoices({ priorities: { store, plan }, places }: Props) {
         machine: thread.nodeId && computerName(places.homes.get(thread.nodeId)),
         at: activityOf(thread),
       }));
-  }, [plan, places]);
+  }, [plan, places, includeAutoresearch]);
 
   const shown = useMemo(
     () =>

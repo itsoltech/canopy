@@ -74,6 +74,18 @@ export function toUiComposerChoices(row: ComposerChoiceColumns): ui.ComposerTurn
   });
 }
 
+function threadOrigin(row: ThreadRow) {
+  return {
+    agentId: row.agent_id ?? "",
+    spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
+    startedAutomatically: row.origin !== "user" || Boolean(row.remote_parent_ref || row.started_automatically),
+    autoresearchId: row.autoresearch_id ?? "",
+    autoresearchRole: row.autoresearch_role ?? "",
+    startedByThreadId: row.started_by_thread_id ?? "",
+    startedByBotId: row.started_by_bot_id ?? "",
+  };
+}
+
 export function toUiThread(row: ThreadRow): ui.Thread {
   const snoozedUntil = row.snoozed_until ? new Date(row.snoozed_until) : undefined;
 
@@ -124,11 +136,7 @@ export function toUiThread(row: ThreadRow): ui.Thread {
     workspaceId: row.workspace_id ?? "",
     cwd: row.cwd ?? "",
     status: row.status,
-    agentId: row.agent_id ?? "",
-    spawnedByAgent: row.origin === "agent" || Boolean(row.remote_parent_ref),
-    startedAutomatically: row.origin !== "user" || Boolean(row.remote_parent_ref || row.started_automatically),
-    startedByThreadId: row.started_by_thread_id ?? "",
-    startedByBotId: row.started_by_bot_id ?? "",
+    ...threadOrigin(row),
     snoozed: snoozed ?? false,
     ...(snoozed && snoozedUntil && { snoozedUntil: timestampFromDate(snoozedUntil) }),
     scheduleId: row.schedule_id ?? "",

@@ -8,7 +8,8 @@ import { Redirect, router } from "expo-router";
 import { ScreenFrame, useContentStyleInsets } from "../../ui/ScreenFrame";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarCopyJobs } from "../copy-jobs/SidebarCopyJobs";
-import { needsYou, workingTreeCount } from "@canopy/domain/thread-activity";
+import { needsYou } from "@canopy/domain/thread-activity";
+import { sidebarWorkingCount } from "@canopy/client-state/sidebar-threads";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { useLayout } from "../../state/layout";
 import { useSession } from "../../state/session";
@@ -25,9 +26,10 @@ import { SearchField } from "../../ui/SearchField";
 import { SettingsThreadList } from "./SettingsThreadList";
 import { useSidebarThreads } from "./useSidebarThreads";
 import { usePickerAnchor } from "../../ui/PickerPopover";
-import { SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
+import { SidebarFilterButton, SidebarProjectFilter, SidebarSort } from "./SidebarThreadPickers";
 import { useOpenSettingsSection } from "../settings/navigation";
 import { AddProjectSheet } from "../settings/AddProject";
+import { useDevicePreferences } from "../settings/device-preferences";
 import { DiscoveryLinks } from "../explore/DiscoveryLinks";
 
 function useSidebarState() {
@@ -109,6 +111,7 @@ function SidebarModuleTabs({
 }) {
   const c = useColors("sidebar-header");
   const threads = useVisibleOverviewThreads();
+  const { includeAutoresearch } = useDevicePreferences().view;
   const unread = useMemo(() => bots.reduce((sum, bot) => sum + (bot.archived ? 0 : bot.unreadCount), 0), [bots]);
 
   const activity = useMemo(() => {
@@ -118,11 +121,11 @@ function SidebarModuleTabs({
 
     return {
       working: {
-        threads: workingTreeCount(threads, lookup, (thread) => isThreadSnoozed(thread, lookup)),
+        threads: sidebarWorkingCount(threads, lookup, includeAutoresearch),
         bots: live ? liveBots.filter((bot) => bot.executing).length : 0,
       },
       attention: {
-        threads: threads.some((thread) => needsYou(thread) && !isThreadSnoozed(thread, lookup)),
+        threads: threads.some((thread) => !thread.deletedAt && needsYou(thread) && !isThreadSnoozed(thread, lookup)),
         bots: liveBots.some((bot) => {
           const request = bot.pendingApproval;
 
@@ -133,7 +136,7 @@ function SidebarModuleTabs({
         }),
       },
     };
-  }, [threads, botSummaries, live]);
+  }, [threads, botSummaries, live, includeAutoresearch]);
 
   return (
     <Segmented
@@ -191,10 +194,6 @@ function SidebarControls({
 
   const actionSize = wide ? "sm" : "md";
 
-  const filterLabel = projectId
-    ? `Filter by project, ${filtered ? `${filtered.name} selected` : "active"}`
-    : "Filter by project";
-
   return (
     <>
       {state.modules.length > 1 && (
@@ -239,13 +238,10 @@ function SidebarControls({
               size={actionSize}
               onPress={() => setThreadPicker("sort")}
             />
-            <IconButton
-              ref={filterAnchor}
-              icon="funnel"
-              label={filterLabel}
+            <SidebarFilterButton
+              anchor={filterAnchor}
+              project={projectId ? (filtered?.name ?? "") : undefined}
               size={actionSize}
-              variant={projectId ? "secondary" : "ghost"}
-              color={projectId ? c.accent : undefined}
               onPress={() => setThreadPicker("filter")}
             />
             <IconButton

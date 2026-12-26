@@ -42,6 +42,13 @@ function wakeWork(sql: SqlClient.SqlClient, worker: string) {
 /** Keep an online worker for ongoing work and questions. A pending question by itself needs no cold start. */
 function holdWork(sql: SqlClient.SqlClient, worker: string) {
   return sql`
+    EXISTS (SELECT 1 FROM autoresearch_runs r WHERE r.owner_user_id=l.owner_user_id AND r.status='running'
+      AND r.project_id=l.project_id AND (
+        r.state_json->>'workerId'=${worker}
+        OR EXISTS (SELECT 1 FROM json_each(r.state_json,'$.run.config.fleet.workspaceIds') w WHERE l.workspace_id=w.value)
+        OR EXISTS (SELECT 1 FROM json_each(r.state_json,'$.run.infrastructure.nodes') n WHERE n.value->>'workerId'=${worker})
+        OR EXISTS (SELECT 1 FROM json_each(r.state_json,'$.poolRequests') q WHERE l.request_id=q.value)
+      )) OR
     EXISTS (SELECT 1 FROM assigned WHERE status='waiting_input' OR transfer_pending_id IS NOT NULL)
     OR EXISTS (SELECT 1 FROM interaction_requests WHERE thread_id IN (SELECT id FROM assigned) AND status='pending')
     OR EXISTS (SELECT 1 FROM thread_items WHERE thread_id IN (SELECT id FROM assigned) AND status='in_progress')

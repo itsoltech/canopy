@@ -3,7 +3,11 @@ import type { ui } from "@canopy/contracts";
 import { Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { ArchivedThreadsPager, indexChangesArchived } from "@canopy/client-state/archived-threads";
-import { collapsedArchivedThread, isArchivedSidebarThread } from "@canopy/client-state/sidebar-threads";
+import {
+  collapsedArchivedThread,
+  isArchivedSidebarThread,
+  visibleInThreadList,
+} from "@canopy/client-state/sidebar-threads";
 import { useSession } from "../../state/session";
 import { useDevicePreferences } from "../settings/device-preferences";
 import { useOverview } from "../../state/overview";
@@ -77,6 +81,7 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   const { projects, workers, stream, linkedCount, loaded } = useOverview();
   const { threads, current, activeThreadId, settings, projectName, query } = navigation;
   const expanded = device.view.archivedThreadsExpanded;
+  const { includeAutoresearch } = device.view;
   const projectsKey = settings.projectIds.join(",");
 
   const [debouncedQuery, setDebouncedQuery] = useState(query);
@@ -92,8 +97,8 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   }, [query]);
 
   const filter = useMemo(
-    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query: debouncedQuery }),
-    [projectsKey, debouncedQuery],
+    () => ({ projectIds: projectsKey ? projectsKey.split(",") : [], query: debouncedQuery, includeAutoresearch }),
+    [projectsKey, debouncedQuery, includeAutoresearch],
   );
 
   const [, render] = useState(0);
@@ -140,21 +145,38 @@ export function useArchivedThreads(navigation: ReturnType<typeof useSidebarThrea
   // describes, so a row and its "Archived · N" change in the same frame.
   const total = saved?.totalCount ?? page.totalCount;
 
-  const roots = useMemo(() => rows.threads.filter(isArchivedSidebarThread), [rows.threads]);
+  const roots = useMemo(
+    () =>
+      rows.threads.filter(
+        (thread) => isArchivedSidebarThread(thread) && visibleInThreadList(thread, includeAutoresearch),
+      ),
+    [rows.threads, includeAutoresearch],
+  );
 
   const sideThreads = useMemo(() => {
     const grouped = new Map<string, typeof threads>();
 
     for (const thread of rows.sideThreads) {
+      if (!visibleInThreadList(thread, includeAutoresearch)) continue;
       const group = grouped.get(thread.parentThreadId) ?? [];
       group.push(thread);
       grouped.set(thread.parentThreadId, group);
     }
 
     return grouped;
-  }, [rows.sideThreads]);
+  }, [rows.sideThreads, includeAutoresearch]);
 
-  const sticky = collapsedArchivedThread(current, expanded, liveMap, settings.projectIds, query, projectName);
+  const sticky = collapsedArchivedThread(
+    current,
+    expanded,
+    liveMap,
+    settings.projectIds,
+    query,
+    projectName,
+    [],
+    includeAutoresearch,
+  );
+
   const metadata = archivedCache?.metadata;
 
   const rowProjects = useMemo(
