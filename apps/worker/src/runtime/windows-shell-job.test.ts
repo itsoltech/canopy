@@ -7,7 +7,7 @@ import { createWindowsJob } from "@canopy/process-governor";
 import { tempDirs } from "@canopy/testing";
 import { runShellInput, SHELL_STOPPED_REASON } from "./shell-process.ts";
 import { shellProcessIdentity } from "./shell-process-identity.ts";
-import { startWindowsShell, type WindowsShell } from "./windows-shell-job.ts";
+import { startWindowsShell, startWindowsTransport, type WindowsShell } from "./windows-shell-job.ts";
 import launcher from "./windows-shell-launcher.js.txt" with { type: "text" };
 
 const windows = test.skipIf(process.platform !== "win32");
@@ -294,4 +294,30 @@ test("the launcher runs nothing when its input ends before the whole command arr
   expect(code).toBe(1);
   expect(Buffer.concat(report).toString()).toBe("no-shell-token");
   expect(existsSync(marker)).toBe(false);
+});
+
+test("the SSH launcher waits for the job gate and passes the first command through unchanged", async () => {
+  const { dir, script } = fixture(`
+    require("node:fs").writeFileSync("started", "yes");
+    process.stdin.pipe(process.stdout);
+  `);
+
+  const gate = JSON.stringify({ command: [bun, script], cwd: dir, env: { SystemRoot: process.env["SystemRoot"] } });
+  const marker = join(dir, "started");
+
+  async function send(input: string) {
+    const child = startWindowsTransport();
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
+    child.stdin.write(gate.slice(0, 3));
+    child.stdin.end(gate.slice(3) + input);
+
+    return { exit: await closed, output: Buffer.concat(chunks).toString() };
+  }
+
+  expect(await send("")).toEqual({ exit: 1, output: "" });
+  expect(existsSync(marker)).toBe(false);
+  expect(await send("\nfirst\nsecond\n")).toEqual({ exit: 0, output: "first\nsecond\n" });
+  expect(existsSync(marker)).toBe(true);
 });

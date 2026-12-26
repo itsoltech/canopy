@@ -14,6 +14,8 @@ import { Schema } from "effect";
 import { decodeJson, jsonObject, jsonString } from "../json.ts";
 import type { JsonObject } from "@canopy/domain";
 import { toolCallId } from "../tool-call-id.ts";
+import { SSH_SHELL } from "../ssh-shell-tool.ts";
+import { THREAD_SHELL } from "../thread-shell-tool.ts";
 import type { ServerRequestHandler } from "./app-server.ts";
 import { RpcError } from "./rpc.ts";
 import { UNCONFIRMED_TURN } from "./turn-start-publication.ts";
@@ -254,6 +256,10 @@ export function serverRequestHandler(ctx: CodexThreadContext): ServerRequestHand
 
         const connectorAccountId =
           mcpSpecs.get(entry.platformId)?.connectorTools.find((tool) => tool.name === call.tool)?.accountId ?? "";
+
+        // Dynamic tools survive forks. Only the current thread's MCP catalog can offer these shells.
+        if (!connectorAccountId && (call.tool === THREAD_SHELL || call.tool === SSH_SHELL))
+          throw new RpcError(request.method, -32602, `${call.tool} is available only through Canopy MCP.`);
 
         const busCall = !connectorAccountId && isAgentBusTool(call.tool);
 

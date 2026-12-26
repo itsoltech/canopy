@@ -566,17 +566,17 @@ test("restart deletes lease files, recovers outcomes, and keeps private transcri
       }),
     };
 
-    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretHistory(threadId, nativeSession)))).toBe(true);
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
       false,
     );
 
     projectTool.ready();
-    const receipt = host.applySecretDelivery(link, delivery);
+    const receipt = await host.applySecretDelivery(link, delivery);
     expect(receipt.applied).toBe(true);
     receiptFile = receipt.file;
-    expect(host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
+    expect(await host.applySecretDelivery(link, login)).toMatchObject({ applied: true, file: "" });
     expect(await first.runPromise(Journal.use((j) => j.hasProjectSecretFileHistory(threadId, nativeSession)))).toBe(
       true,
     );

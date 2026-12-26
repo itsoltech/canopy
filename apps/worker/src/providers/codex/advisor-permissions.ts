@@ -1,4 +1,7 @@
-import { advisorPolicyFiles } from "./advisor-policy-files.ts";
+import { codexPolicyFiles } from "./advisor-policy-files.ts";
+import { isJsonObject, jsonObject, jsonString } from "../json.ts";
+import type { JsonObject } from "@canopy/domain";
+import { confirmsVoicePermissions } from "./permissions.ts";
 import type { ServerNotification, v2 } from "@canopy/codex-protocol";
 import type { PermissionMode, ThreadSpec } from "@canopy/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -53,12 +56,19 @@ export function localReadScope(
   );
 }
 
-export function observeAdvisorScope(entry: Entry, notification: ServerNotification) {
+export function observeCodexScope(entry: Entry, notification: ServerNotification) {
   if (notification.method === "thread/settings/updated") {
     const { sandboxPolicy, ...settings } = notification.params.threadSettings;
 
     // A settings update does not attest the thread's execution environment. Only a fresh start/resume can rebind it.
     if (!builtinReadScope(entry.cwd, { ...settings, sandbox: sandboxPolicy })) entry.builtinReadScope = false;
+
+    if (
+      entry.shellScope &&
+      (settings.collaborationMode?.mode === "plan" ||
+        !confirmsVoicePermissions(entry.shellScope.mode, { ...settings, sandbox: sandboxPolicy }))
+    )
+      entry.shellScope = undefined;
   }
 
   if (
@@ -79,11 +89,38 @@ export function observeAdvisorScope(entry: Entry, notification: ServerNotificati
 export function codexAdvisorScope(ctx: CodexThreadContext, spec: ThreadSpec) {
   if (!spec.advisor?.model || spec.sandboxProfile) return Effect.succeed(undefined);
 
+  return codexPolicyScope(ctx, spec.cwd, "advisor");
+}
+
+function permitsShell(config: JsonObject) {
+  const profile = jsonString(config["profile"]);
+  const selected = profile ? jsonObject(jsonObject(config["profiles"])?.[profile]) : undefined;
+
+  for (const settings of [config, selected]) {
+    if (!settings) continue;
+    const env = settings["shell_environment_policy"];
+
+    // The CLI reports a table of null defaults even in a fresh private home.
+    if (env != null && (!isJsonObject(env) || Object.values(env).some((value) => value != null))) return false;
+
+    if (settings["rules"] != null || settings["shell_tool"] === false) return false;
+  }
+
+  return (
+    jsonObject(selected?.["features"])?.["shell_tool"] !== false &&
+    selected?.["hooks"] == null &&
+    selected?.["permissions"] == null &&
+    selected?.["default_permissions"] == null
+  );
+}
+
+/** Host tools cannot reproduce native exec rules, managed policy or tool hooks. */
+export function codexPolicyScope(ctx: CodexThreadContext, cwd: string, use: "shell" | "advisor") {
   return Effect.all(
     [
-      ctx.codex.request("config/read", { cwd: spec.cwd, includeLayers: true }),
+      ctx.codex.request("config/read", { cwd, includeLayers: true }),
       ctx.codex.request("configRequirements/read", null),
-      ctx.codex.request("hooks/list", { cwds: [spec.cwd] }),
+      ctx.codex.request("hooks/list", { cwds: [cwd] }),
     ],
     { concurrency: "unbounded" },
   ).pipe(
@@ -98,14 +135,15 @@ export function codexAdvisorScope(ctx: CodexThreadContext, spec: ThreadSpec) {
         config["default_permissions"] == null &&
         config["hooks"] == null &&
         (!feature || (Schema.is(Schema.JsonObject)(feature) && feature["shell_tool"] !== false)) &&
+        (use === "advisor" || permitsShell(config)) &&
         managed?.requirements === null &&
         hooks?.data?.length === 1 &&
-        hooks.data[0]?.cwd === spec.cwd &&
+        hooks.data[0]?.cwd === cwd &&
         hooks.data[0].warnings?.length === 0 &&
         hooks.data[0].errors?.length === 0 &&
         hooks.data[0].hooks?.every((hook) => hook.enabled === false) === true;
 
-      return allowed ? advisorPolicyFiles(layers, spec.cwd) : undefined;
+      return allowed ? codexPolicyFiles(layers, cwd, use) : undefined;
     }),
     Effect.timeout("2 seconds"),
     Effect.catchCause(() => Effect.succeed(undefined)),

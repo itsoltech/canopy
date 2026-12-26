@@ -1,6 +1,6 @@
 import type { JournalWindow } from "../gateway-link/journal-window.ts";
 import { trackGeneration } from "./text-generation.ts";
-import { applyLinkSecretDelivery } from "./session.ts";
+import { deliverThreadSecret } from "./session.ts";
 import type {
   AgentToolResult,
   BlobChunk,
@@ -278,7 +278,7 @@ export class WorkerHost {
   }
 
   applySecretDelivery = (link: GatewayLink, delivery: ThreadSecretDelivery) =>
-    applyLinkSecretDelivery(this.#ctx.state, link, delivery);
+    deliverThreadSecret(this.#ctx, link, delivery);
 
   applyConfig(message: WorkerConfig): Promise<ConfigAppliedInit> {
     return this.storage.use(() => this.#applyConfig(message));
@@ -447,7 +447,7 @@ export class WorkerHost {
     this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
     await this.#ctx.state.voice.drain();
-    await this.#ctx.advisors.close();
+    await Promise.all([this.#ctx.advisors.close(), this.#ctx.shells.close()]);
     await this.#ctx.remoteDevices.close();
     await this.#previewCleanup.stop();
     await this.storage.stop();

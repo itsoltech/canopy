@@ -6,6 +6,7 @@ import { tmpdir, totalmem } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createWindowsJob, WindowsJobError, type WindowsJob } from "@canopy/process-governor";
 import program from "./windows-shell-launcher.js.txt" with { type: "text" };
+import transport from "./windows-transport-launcher.js.txt" with { type: "text" };
 
 /** Two owner commands can run at once (the utility budget), so together they stay within half of RAM. */
 const SHELL_MEMORY_SHARE = 0.25;
@@ -50,12 +51,12 @@ function systemShell(): string {
 const discard = (directory: string) =>
   rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 
-function startLauncher(directory: string, failure: string, launcher: string) {
+function startLauncher(directory: string, failure: string, launcher: string, script = program) {
   // Bun starts without a workspace's .env or bunfig.toml.
   const config = join(directory, "bunfig.toml");
   writeFileSync(config, "", { flag: "wx" });
 
-  const child = spawn(launcher, ["--no-env-file", `--config=${config}`, "-e", program, failure], {
+  const child = spawn(launcher, ["--no-env-file", `--config=${config}`, "-e", script, failure], {
     cwd: directory,
     // The command's own environment travels in the gate, so this switch never reaches cmd.exe.
     env: { SystemRoot: process.env["SystemRoot"] || process.env["SYSTEMROOT"], BUN_BE_BUN: "1" },
@@ -68,6 +69,21 @@ function startLauncher(directory: string, failure: string, launcher: string) {
   child.stdin.on("error", () => {});
 
   return child;
+}
+
+/** The parent sends a single JSON line with the transport argv only after assigning the job. */
+export function startWindowsTransport() {
+  const directory = mkdtempSync(join(tmpdir(), "canopy-transport-"));
+
+  try {
+    const child = startLauncher(directory, "", process.execPath, transport);
+    child.once("close", () => void discard(directory));
+
+    return child;
+  } catch (error) {
+    void discard(directory);
+    throw error;
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Item } from "@canopy/contracts";
-  import type { DesktopPermission } from "@canopy/client-state/permission-request";
+  import { isPersistentShellTool, type DesktopPermission } from "@canopy/client-state/permission-request";
   import { parseObject, str } from "#lib/shared/json.ts";
   import { structure, structureJson } from "#lib/shared/structure.ts";
   import { languageOfPath } from "#lib/shared/ui/code/languages.ts";
@@ -21,6 +21,7 @@
   } = $props();
 
   const request = $derived(parseObject(requestJson));
+  const persistentShell = $derived(isPersistentShellTool(toolName));
   const command = $derived(str(request["command"]));
   const cwd = $derived(str(request["cwd"]));
   const reason = $derived(str(request["reason"]));
@@ -28,7 +29,7 @@
   const relatedCommand = $derived(related?.content.case === "commandExecution" ? related.content.value.command : "");
 </script>
 
-<div class="grid gap-2">
+<div class={["grid gap-2", persistentShell && "wrap-anywhere"]}>
   {#if !desktop && reason}<p class="text-base/6 text-pretty text-zinc-800 sm:text-sm/6 dark:text-zinc-200">
       {reason}
     </p>{/if}
@@ -43,7 +44,17 @@
       class="rounded-lg bg-zinc-950 p-3 font-mono text-[0.8125rem]/5 break-all whitespace-pre-wrap text-zinc-100 dark:bg-black/40"><span
         class="text-zinc-500 select-none"
         >$ </span>{command || relatedCommand}</pre>
-    {#if cwd}<p class="truncate font-mono text-xs/5 text-zinc-500 dark:text-zinc-400" title={cwd}>in {cwd}</p>{/if}
+    {#if cwd}
+      <p
+        class={[
+          "font-mono text-xs/5 text-zinc-500 dark:text-zinc-400",
+          persistentShell ? "whitespace-pre-wrap" : "truncate",
+        ]}
+        title={cwd}
+      >
+        in {cwd}
+      </p>
+    {/if}
   {:else if changes.length > 0}
     {#each changes as change, index (index)}
       <p class="truncate font-mono text-[0.8125rem]/5 font-medium text-zinc-950 dark:text-white">

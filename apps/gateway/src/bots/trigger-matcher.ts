@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import {
   botTime,
   jsonRows,
@@ -236,12 +237,12 @@ function matchEvent(sql: SqlClient.SqlClient, owner: string, event: EventRow, li
   return Effect.gen(function* () {
     const waiting: EventRow["candidates"] = [];
 
-    // The database records all human requests. Browser control is exclusively the owner's,
-    // including when another bot watches all questions in this project.
+    // Even a project-wide subscription must not route owner-only requests to a bot.
     if (
       event.event === "thread.needs_input" &&
-      (yield* sql`SELECT 1 FROM interaction_requests q WHERE q.id=${event.occurrence} AND ${browserQuestion(sql)}`)
-        .length
+      (yield* sql`SELECT 1 FROM interaction_requests q WHERE q.id=${event.occurrence} AND (
+        (${browserQuestion(sql)}) OR (q.kind='permission' AND q.tool_name=${SSH_SHELL})
+      )`).length
     )
       return waiting;
 

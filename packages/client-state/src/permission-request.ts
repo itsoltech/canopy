@@ -5,12 +5,31 @@ import { num, objectOf, parseObject, str } from "@canopy/domain/json";
 
 const elevatedInputTool = "agent-desktop · desktop_request_elevated_input";
 const backgroundTool = "agent-desktop · desktop_background";
+const threadShellTool = "thread_shell";
+const sshShellTool = "ssh_shell";
 
 const subjects = new Map([
   ["shell", "Run a command"],
+  [threadShellTool, "Run a command"],
+  [sshShellTool, "Run an SSH command"],
   ["apply_patch", "Apply a change"],
   ["permissions", "Extra permissions"],
 ]);
+
+export function isPersistentShellTool(toolName: string) {
+  return toolName === threadShellTool || toolName === sshShellTool;
+}
+
+export function permissionActions(toolName: string, desktop: DesktopPermission | undefined) {
+  if (isPersistentShellTool(toolName))
+    return {
+      title: toolName === sshShellTool ? "Allow this SSH command?" : "Allow this command?",
+      allowLabel: "Allow once",
+      showSessionOption: false,
+    };
+
+  return { title: desktop?.title, allowLabel: desktop?.allowLabel ?? "Allow", showSessionOption: !desktop };
+}
 
 export function permissionSubject(toolName: string, desktop: DesktopPermission | undefined) {
   if (toolName === REMOTE_DESKTOP_PERMISSION) return desktop?.target ? `Desktop access on ${desktop.target}` : toolName;

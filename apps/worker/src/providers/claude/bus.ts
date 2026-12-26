@@ -16,6 +16,8 @@ import { mediaToolResult, type McpMediaOptions } from "../mcp-media.ts";
 import { toolCallId } from "../tool-call-id.ts";
 import { connectorImages } from "../mcp-connector-result.ts";
 import { threadMemoryTools } from "../memory-tools.ts";
+import { sshShellTool } from "../ssh-shell-tool.ts";
+import { threadShellTool } from "../thread-shell-tool.ts";
 import { BUS_SERVER } from "./mapping.ts";
 import type { JsonValue } from "@canopy/domain";
 import { Schema } from "effect";
@@ -31,22 +33,26 @@ interface BusTool extends Omit<SdkMcpToolDefinition, "inputSchema"> {
   argumentSchema: z.ZodType;
 }
 
+export interface ClaudeToolFlags {
+  readonly enableMemory: boolean;
+  readonly enableThreadShell: boolean;
+  readonly enableSshShell: boolean;
+  readonly enableAdvisor: boolean;
+  readonly enableWorktreeSwitch: boolean;
+  readonly enablePluginProposal: boolean;
+  readonly hasDelegatingBot: boolean;
+}
+
 /**
  * Agent bus tools for Claude: an in-process MCP server "canopy" (tools `mcp__canopy__<name>`),
- * built from the same definitions as Codex's dynamicTools (packages/domain). The worker only forwards
- * calls to the gateway (AgentToolCall), which authorizes and runs them (docs/agent-bus.md).
- * The same server also exposes the worker's local image and video tools independently of the agent bus.
+ * built from the same definitions as Codex's dynamicTools (packages/domain). The host routes
+ * agent bus calls to the gateway and authorizes shell commands locally. Media and both
+ * shells can be available independently of the bus.
  */
-
-export interface ClaudeBusOptions extends McpMediaOptions {
+export interface ClaudeBusOptions extends McpMediaOptions, Partial<ClaudeToolFlags> {
   readonly connectorTools?: readonly ConnectorTool[];
   readonly threadId: string;
   readonly depth: number;
-  readonly enableMemory?: boolean;
-  readonly enableAdvisor?: boolean;
-  readonly enableWorktreeSwitch?: boolean;
-  readonly enablePluginProposal?: boolean;
-  readonly hasDelegatingBot?: boolean;
   readonly agentBus: boolean;
   /** Platform turn running now (the call's source turn). */
   turnId(): string;
@@ -184,6 +190,8 @@ function busTools(options: ClaudeBusOptions): BusTool[] {
         )
       : []),
     ...threadMemoryTools(options.enableMemory),
+    ...(options.enableThreadShell ? [threadShellTool] : []),
+    ...(options.enableSshShell ? [sshShellTool] : []),
     ...(options.enableAdvisor ? [advisorTool] : []),
   ].map((spec) => platformTool(spec, remoteToolHandler(options, spec.name)));
 }

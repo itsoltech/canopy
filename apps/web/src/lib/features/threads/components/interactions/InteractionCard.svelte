@@ -4,6 +4,7 @@
     desktopInputOptions,
     desktopInputScopeLabel,
     desktopPermission,
+    permissionActions,
   } from "@canopy/client-state/permission-request";
   import { humanizeToolName } from "@canopy/domain/humanize";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -40,6 +41,7 @@
   const id = $props.id();
   let expired = $state(false);
   const desktop = $derived(desktopPermission(interaction));
+  const approval = $derived(permissionActions(interaction.toolName, desktop));
   const showDesktopScopes = $derived(desktop?.scopes && !singleRequest);
 
   const title = $derived.by(() => {
@@ -47,7 +49,7 @@
 
     if (interaction.kind === InteractionKind.ELICITATION) return "The agent needs some details";
 
-    if (desktop) return desktop.title;
+    if (approval.title) return approval.title;
 
     if (interaction.toolName === "shell") return "Run this command?";
 
@@ -139,7 +141,7 @@
               icon="check"
               disabled={desktop?.complete === false}
               loading={busy}
-              onclick={() => respond({ allow: true })}>{desktop?.allowLabel ?? "Allow"}</Button
+              onclick={() => respond({ allow: true })}>{approval.allowLabel}</Button
             >
             <Button
               variant="danger"
@@ -157,7 +159,7 @@
                   </Button>
                 {/each}
               </fieldset>
-            {:else if !desktop && !singleRequest}
+            {:else if approval.showSessionOption && !singleRequest}
               <div class="col-span-2 grid">
                 <Button disabled={busy} onclick={() => respond({ allow: true, allowForSession: true })}
                   >Allow for this session</Button

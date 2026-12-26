@@ -1,5 +1,8 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-26, kod źródłowy). Adapter wiąże [stałe powłoki wątku](execution.md#stała-powłoka-wątku)
+z aktywną turą i ustawieniami wykonania Codexa. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-25, kod źródłowy). Przy wznowieniu, przywróceniu i rozwidleniu sesji worker
 pomija pobieranie kopii historii w odpowiedzi RPC. Dostępność zależy od [wydania](release.md).
 
@@ -173,6 +176,16 @@ Gotowe:
 - procesy w tle: komenda unified exec, która trwa po `turn/completed`, dostaje item `background_task`; `StopTask` → `thread/backgroundTerminals/terminate` ([execution.md](execution.md#4-zadania-w-tle)).
 
 ## Runtime wątków
+
+- **Stałe powłoki.** Prywatny serwer MCP obsługuje `thread_shell` i `ssh_shell`.
+  Ponieważ żądanie HTTP nie zawiera natywnego ID tury, adapter wymaga jednej
+  jednoznacznej tury z komendy Canopy. Czeka na publikację jej startu. Odrzuca
+  wywołania z tur natywnych, kończonych i przerywanych. Ponownie sprawdza
+  powiązanie po uzyskaniu zgody. Wymaga potwierdzonego środowiska lokalnego,
+  zgodności trybu i odczytu polityki przez app-server. Natywne reguły wykonania,
+  hooki, wymagania administratora, wyłączenie powłoki lub dodatkowa polityka
+  jej środowiska mogą wymagać użycia natywnego narzędzia. Zmiana obserwowanych
+  plików konfiguracji unieważnia dostęp do stałych powłok.
 
 - **Start procesu:** na Windows argumenty `-c` (m.in. wybór providera, konfiguracja proxy i selektory skilli)
   zachowują cudzysłowy przy starcie przez `codex.cmd`, także gdy ścieżka zawiera spacje.

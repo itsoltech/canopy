@@ -39,6 +39,8 @@ export class RewindCommands {
       this.ctx.state.turnAdmissions.invalidate(spec.threadId);
 
       try {
+        await this.ctx.shells.closeThread(spec.threadId);
+
         for (const turnId of request.cancelledTurnIds)
           await this.ctx.state.options.runtime.runPromise(
             Journal.use((journal) => journal.noteInterrupt(spec.threadId, turnId)),

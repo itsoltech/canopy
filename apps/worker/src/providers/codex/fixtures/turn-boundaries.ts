@@ -1,5 +1,6 @@
 /** Scripted app-server: native wake-ups and old model events race turn/start's response. */
 import { Schema } from "effect";
+import { join } from "node:path";
 import { HttpMcp, httpTools } from "../../../../../../tests/integration/fixtures/instance-mcp.ts";
 import { createInterface } from "node:readline";
 import type { JsonObject } from "@canopy/domain";
@@ -14,6 +15,12 @@ let pendingEcho: JsonObject | undefined;
 const nativeAnswer = Promise.withResolvers<JsonObject>();
 const spawnAnswer = Promise.withResolvers<JsonObject>();
 const listAnswer = Promise.withResolvers<JsonObject>();
+
+const dynamicShellAnswers = new Map([
+  ["thread_shell", Promise.withResolvers<JsonObject>()],
+  ["ssh_shell", Promise.withResolvers<JsonObject>()],
+]);
+
 let agentBus = false;
 let resumedBridge: typeof HttpMcp.Type | undefined;
 let exitOnCatalogRead: (() => void) | undefined;
@@ -51,23 +58,52 @@ async function listAfterResume(threadId: string, turnId: string, bridge: typeof 
     params: { threadId, turnId, callId: "list-item", tool: "list_threads", arguments: {} },
   });
 
-  const response = await fetch(bridge.url, {
-    method: "POST",
-    headers: { ...bridge.http_headers, "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "start_thread", arguments: { title: "Helper", prompt: "Check the turn" } },
-    }),
-  });
+  for (const params of [
+    { name: "thread_shell", arguments: { command: "printf 'ready'\nfalse", reset: true, timeout_ms: 5000 } },
+    {
+      name: "ssh_shell",
+      arguments: {
+        action: "run",
+        target: "ops@worker.example:2222",
+        session_id: "fixture-session",
+        expected_cwd: "/srv/app",
+        command: "cat version.txt",
+      },
+    },
+    { name: "start_thread", arguments: { title: "Helper", prompt: "Check the turn" } },
+  ]) {
+    const response = await fetch(bridge.url, {
+      method: "POST",
+      headers: { ...bridge.http_headers, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
+    });
 
-  await response.text();
+    await response.text();
+  }
+
   const reply = await listAnswer.promise;
 
   notify("turn/started", { threadId, turn: turn(turnId) });
 
-  message(threadId, turnId, JSON.stringify(reply));
+  // Neither shell can be invoked via stale dynamic tools inherited by a fork.
+  const answers: Record<string, JsonObject> = {};
+
+  for (const [tool, answer] of dynamicShellAnswers) {
+    send({
+      id: tool,
+      method: "item/tool/call",
+      params: {
+        threadId,
+        turnId,
+        callId: `stale-${tool}`,
+        tool,
+        arguments: tool === "ssh_shell" ? { action: "open", target: "ops@worker.example" } : { command: "pwd" },
+      },
+    });
+    answers[tool] = await answer.promise;
+  }
+
+  message(threadId, turnId, JSON.stringify({ reply, ...answers }));
   notify("turn/completed", { threadId, turn: turn(turnId, "completed") });
 }
 
@@ -245,12 +281,34 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
 
+  const dynamicShell = dynamicShellAnswers.get(jsonString(id));
+
+  if (dynamicShell) {
+    dynamicShell.resolve(request);
+    continue;
+  }
+
   const params = jsonObject(request["params"]) ?? {};
 
   switch (request["method"]) {
     case "initialize":
       send({ id, result: { userAgent: "turn-boundary-fixture" } });
       break;
+    case "config/read": {
+      const file = join(process.env["CODEX_HOME"]!, "config.toml");
+      send({ id, result: { config: {}, layers: [{ name: { type: "user", file } }] } });
+      break;
+    }
+
+    case "configRequirements/read":
+      send({ id, result: { requirements: null } });
+      break;
+    case "hooks/list": {
+      const cwd = Array.isArray(params["cwds"]) ? params["cwds"][0] : "";
+      send({ id, result: { data: [{ cwd, hooks: [], warnings: [], errors: [] }] } });
+      break;
+    }
+
     case "thread/start": {
       const desktop = jsonObject(jsonObject(params["config"])?.["mcp_servers"])?.["agent_desktop"];
 
@@ -263,7 +321,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     }
 
-    case "thread/resume":
+    case "thread/resume": {
+      const cwd = jsonString(params["cwd"]);
+      const environments = [{ environmentId: "local", cwd, runtimeWorkspaceRoots: [cwd] }];
       agentBus = params["threadId"] === "resumed-agent";
 
       if (agentBus)
@@ -273,8 +333,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       instructions = jsonString(params["developerInstructions"]) ?? "";
 
       if (params["threadId"] === "missing-rollout") send({ id, error: { code: -32600, message: "no rollout found" } });
-      else send({ id, result: { thread: { id: params["threadId"] ?? "", path: null } } });
+      else
+        send({
+          id,
+          result: {
+            thread: { id: params["threadId"] ?? "", path: null, environments },
+            cwd,
+            approvalPolicy: "on-request",
+            activePermissionProfile: null,
+            sandbox: { type: "readOnly", networkAccess: false },
+          },
+        });
       break;
+    }
+
     case "thread/inject_items":
       send({ id, result: {} });
       break;
@@ -290,7 +362,11 @@ for await (const line of createInterface({ input: process.stdin })) {
             {
               name: "canopy_connectors",
               runtimeStatus: "connected",
-              tools: agentBus ? { list_agents: {}, start_thread: {} } : {},
+              tools: resumedBridge
+                ? Object.fromEntries((await httpTools(resumedBridge)).map((name) => [name, {}]))
+                : agentBus
+                  ? { list_agents: {}, start_thread: {} }
+                  : {},
             },
           ],
           nextCursor: null,

@@ -11,7 +11,7 @@ export const SHELL_STOPPED_REASON = "Command stopped. Send a new message to run 
 const shutdownReason = "Command interrupted by a worker shutdown. Send a new message to run it again.";
 
 /** Bounded head and tail capture, without ever accumulating the omitted middle. */
-class ShellOutput {
+export class ShellOutput {
   #head = Buffer.alloc(0);
   #tail = Buffer.alloc(0);
   #bytes = 0;
@@ -27,19 +27,19 @@ class ShellOutput {
   result() {
     const omitted = this.#bytes - this.#head.length - this.#tail.length;
 
+    // A UTF-8 character may span the head/tail boundary even when nothing was omitted.
+    if (!omitted) return { output: Buffer.concat([this.#head, this.#tail]).toString(), truncated: false };
+
     return {
-      output:
-        this.#head.toString() +
-        (omitted > 0 ? `\n[canopy: ${omitted} output bytes omitted]\n` : "") +
-        this.#tail.toString(),
-      truncated: omitted > 0,
+      output: this.#head.toString() + `\n[canopy: ${omitted} output bytes omitted]\n` + this.#tail.toString(),
+      truncated: true,
     };
   }
 }
 
 /** Only the device environment, never profile credentials or the gateway's secrets. */
 function shellEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("CANOPY_")));
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^CANOPY_/i.test(name)));
 }
 
 export function runShellInput(

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { query, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
-import { AgentToolResultSchema, ConnectorToolSchema, type AgentToolCall } from "@canopy/contracts";
+import { AgentToolResultSchema, ConnectorToolSchema, ThreadSpecSchema, type AgentToolCall } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { tempDirs } from "@canopy/testing";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,10 +10,11 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { join } from "node:path";
 import { claudeBusServer } from "./bus.ts";
 import { spawnClaude } from "./spawn.ts";
-import { claudeConnectorRefresh } from "./connector-mcp.ts";
+import { claudeSessionMcp } from "./session-mcp.ts";
 import { userMessage } from "./session-io.ts";
 import { startFakeModel } from "../../import/fixtures/fake-model.ts";
 import { decodeJsonObject } from "../json.ts";
+import type { ThreadShellSpec } from "../thread-shell-tool.ts";
 
 const temp = tempDirs();
 const executable = Bun.which("claude");
@@ -101,25 +102,13 @@ test("Claude lists the original connector schema and forwards arguments and call
 
 /** Real SDK and CLI inventory, with an isolated home and no inference or device credentials. */
 test.skipIf(!executable)(
-  "Claude replaces connector MCP tools in the same native query",
+  "Claude replaces connectors and both shells independently in the same native query without the agent bus",
   async () => {
     const root = temp("canopy-claude-connector-refresh-");
     const input = new AsyncChannel<SDKUserMessage>();
 
-    let enableMemory = false;
-
-    const servers = (tools: readonly (typeof tool)[]) => ({
-      canopy: claudeBusServer({
-        threadId: crypto.randomUUID(),
-        depth: 0,
-        agentBus: false,
-        enableMemory,
-        connectorTools: tools,
-        turnId: () => "",
-        toolUseId: () => undefined,
-        callTool: async () => create(AgentToolResultSchema),
-      }),
-    });
+    const spec = create(ThreadSpecSchema, { threadId: crypto.randomUUID(), cwd: root });
+    const mcp = claudeSessionMcp({ callTool: async () => create(AgentToolResultSchema) }, spec, () => "", new Map());
 
     const model = startFakeModel();
     const abort = new AbortController();
@@ -139,7 +128,8 @@ test.skipIf(!executable)(
         },
         settingSources: [],
         strictMcpConfig: true,
-        mcpServers: servers([]),
+        mcpServers: mcp.servers([]),
+        allowedTools: mcp.allowedTools,
         abortController: abort,
       },
     });
@@ -154,25 +144,35 @@ test.skipIf(!executable)(
       .catch(() => {})
       .finally(() => result.resolve(undefined));
 
-    const refresh = claudeConnectorRefresh(q, [], servers);
+    const refresh = mcp.refreshFor(q);
 
     try {
-      for (const [attached, memory] of [
-        [false, true],
-        [true, true],
-        [true, false],
-        [false, false],
-      ] as const) {
-        enableMemory = memory;
-        await refresh(attached ? [tool] : [], "", false, memory);
+      const local = { ...spec, enableThreadShell: true };
+      const both = { ...local, enableSshShell: true };
+
+      const sessions: ThreadShellSpec[] = [
+        { ...spec, enableSshShell: true },
+        both,
+        { ...both, enableMemory: true },
+        { ...both, enableMemory: true, connectorTools: [tool] },
+        { ...both, connectorTools: [tool] },
+        { ...local, connectorTools: [tool] },
+        local,
+        spec,
+      ];
+
+      for (const current of sessions) {
+        await refresh(current);
         const status = (await q.mcpServerStatus()).find((s) => s.name === "canopy");
         expect(status?.status).toBe("connected");
-        expect(status?.tools?.some((t) => t.name.endsWith("memory_search"))).toBe(memory);
+        expect(status?.tools?.some((t) => t.name.endsWith("memory_search"))).toBe(current.enableMemory);
+        expect(status?.tools?.some((t) => t.name.endsWith("thread_shell"))).toBe(Boolean(current.enableThreadShell));
+        expect(status?.tools?.some((t) => t.name.endsWith("ssh_shell"))).toBe(Boolean(current.enableSshShell));
         expect(status?.tools?.some((t) => t.name === tool.name || t.name === `mcp__canopy__${tool.name}`)).toBe(
-          attached,
+          current.connectorTools.length > 0,
         );
 
-        if (attached && memory) {
+        if (current.connectorTools.length && current.enableMemory) {
           input.push(userMessage("FIXTURE_CONNECTOR"));
           expect((await result.promise)?.subtype).toBe("success");
 
@@ -184,6 +184,8 @@ test.skipIf(!executable)(
             expect.objectContaining({
               tools: expect.arrayContaining([
                 expect.objectContaining({ name: `mcp__canopy__${tool.name}`, input_schema: inputSchema }),
+                expect.objectContaining({ name: "mcp__canopy__thread_shell" }),
+                expect.objectContaining({ name: "mcp__canopy__ssh_shell" }),
               ]),
             }),
           );
@@ -193,6 +195,7 @@ test.skipIf(!executable)(
       input.close();
       abort.abort();
       await consumed;
+      await mcp.close();
       await model.stop();
     }
   },

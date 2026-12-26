@@ -1,5 +1,9 @@
 # Profile agentów ACP
 
+Status (2026-12-26, kod źródłowy). Adapter uwzględnia tryb Plan przy
+wywołaniu [stałych powłok wątku](execution.md#stała-powłoka-wątku).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Przy [zmianie worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) worker otwiera nową sesję ACP w katalogu docelowym. Pierwsza tura dostaje historię z Canopy. Pozwala to zmienić katalog także w CLI wymagającym stałego `cwd` dla danego ID sesji. Dostępność zależy od [wydania](release.md).
 
 Aktualizacja (2026-12-07, kod źródłowy). Sonda katalogu przekazuje znacznik
@@ -59,6 +63,13 @@ Aby użyć innego polecenia lub magazynu sesji, dodaj drugi profil i wybierz go
 w kompozytorze. Oryginalna rozmowa będzie nadal wskazywać swój program.
 
 ## Sesja, model i narzędzia
+
+Narzędzia `thread_shell` i `ssh_shell` wymagają aktywnej tury w tej samej
+sesji ACP także po uzyskaniu zgody. Worker sprawdza tryb Plan podczas
+wznawiania sesji oraz po aktualizacji trybu lub opcji przez agenta.
+Widoczność tych zmian zależy od informacji przekazanych przez klienta ACP.
+Klient może poprosić o dodatkową zgodę na MCP. Sam tytuł pytania nie
+potwierdza, że operacja dotyczy serwera Canopy.
 
 Każdy wątek ma własny proces i zestaw mostów MCP. Worker negocjuje ACP v2
 Preview lub v1 i przekazuje rzeczywisty `cwd` wątku. Po wyładowaniu procesu

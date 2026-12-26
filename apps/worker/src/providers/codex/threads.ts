@@ -1,4 +1,4 @@
-import { acceptsAdvisorTurn, observeAdvisorScope } from "./advisor-permissions.ts";
+import { acceptsAdvisorTurn, observeCodexScope } from "./advisor-permissions.ts";
 import type { VoiceCall } from "../../runtime/voice-call.ts";
 import type { BackgroundProcessScope } from "@canopy/process-governor";
 import { GoalDirective, type ForkSpec, type ThreadSpec, type UserInput } from "@canopy/contracts";
@@ -218,7 +218,7 @@ const make = (options: CodexThreadsOptions, setRoute: (handler: ServerRequestHan
           const threadId = jsonString(jsonObject(decodeJson(notification.params ?? null))?.["threadId"]);
           const entry = threadId ? ctx.byCodex.get(threadId) : undefined;
 
-          if (entry) observeAdvisorScope(entry, notification);
+          if (entry) observeCodexScope(entry, notification);
 
           if (notification.method === "thread/closed" && entry) {
             ctx.projectSecrets?.reset(entry.platformId);

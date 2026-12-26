@@ -188,6 +188,7 @@ const localWorker = Bun.env["CANOPY_LOCAL_WORKER"] === "1";
 const host = new WorkerHost({
   runtime,
   dataDir,
+  configPath: resolve(configPath),
   clientVersion: WORKER_VERSION,
   worktreeRoots,
   log: (m) => console.info(m),

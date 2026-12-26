@@ -3,6 +3,8 @@ import { lockThreadsModule } from "../store/thread-module-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { cancelStaleGenerations } from "./generation-cancellation.ts";
 import { moduleDisabledMessage } from "../store/module-access.ts";
+import { isSshPermission, SshPermissionConflict } from "../store/ssh-permission.ts";
+import { Effect } from "effect";
 import { create } from "@bufbuild/protobuf";
 import { ui, type InteractionRequest } from "@canopy/contracts";
 import { WORKER_COLD_START } from "@canopy/domain/release/protocol";
@@ -223,19 +225,26 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   const interaction = await actions.transaction(async () => {
     const enabled = await actions.run(lockThreadsModule(thread.owner_user_id));
 
-    if (!enabled) return;
+    if (!enabled) return { error: moduleDisabledMessage("threads") };
 
-    return coreRun(core, (s) => s.recordInteraction(request));
+    return coreRun(core, (s) =>
+      s.recordInteraction(request).pipe(
+        Effect.catchIf(
+          (error) => error instanceof SshPermissionConflict,
+          (error) => Effect.succeed({ error: error.message }),
+        ),
+      ),
+    );
   });
 
-  if (!interaction) {
+  if ("error" in interaction) {
     coreSendAnswer(
       core,
       connection,
       create(ui.AnswerInteractionRequestSchema, {
         requestId: request.requestId,
         cancelled: true,
-        message: moduleDisabledMessage("threads"),
+        message: interaction.error,
       }),
     );
 
@@ -243,6 +252,10 @@ async function workerInteraction(core: GatewayCore, connection: WorkerConnection
   }
 
   await corePublishInteraction(core, interaction);
+
+  // The direct owner response is the only delivery. A racing answer must not be replayed as a cancellation.
+  if (isSshPermission(interaction) && interaction.status === "pending") return;
+
   await allowFullAccessPermission(core, interaction);
 
   const answered = await coreRun(core, (s) =>

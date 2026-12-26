@@ -1,5 +1,9 @@
 # Połączone komputery
 
+Status (2026-12-26, kod źródłowy). Decyzja o [operacji SSH](execution.md#stała-sesja-ssh)
+wymaga uwierzytelnienia właściciela na domowym gatewayu wątku.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). [Wątek może używać Agent Desktop](automation-tools.md#agent-desktop-na-innym-komputerze)
 na bezpośrednio połączonym komputerze po zgodzie właściciela w wątku.
 Obie strony muszą udostępniać konfigurację i obsługiwać `bot_desktop_grant_revision_v1`.
@@ -2104,6 +2108,10 @@ Przy `bot_turn_permission_v1` gateway bota wywołuje `check_bot_permission` prze
 wykonaniem narzędzia. Przy `decide_bot_permission` dom wątku ponownie sprawdza,
 czy prośba nadal oczekuje i czy turę uruchomił ten bot z tego komputera.
 Zapisuje decyzję razem z kwalifikowanym identyfikatorem bota.
+Prośba `PERMISSION` dla `ssh_shell` nie trafia do bota ani agenta rodzica.
+Dom wątku odrzuca również odpowiedź przekazaną przez drugi gateway,
+ponieważ łącze nie przenosi tożsamości użytkownika UI. Właściciel może
+odpowiedzieć w aplikacji połączonej bezpośrednio z domem wątku.
 
 `list_agents` pokazuje nazwy komputerów, status/błąd, projekty/workspace'y, workery, boty i modele.
 Katalogi botów również oznaczają dom nazwą. Model przekazuje kwalifikowane id bez zmian:

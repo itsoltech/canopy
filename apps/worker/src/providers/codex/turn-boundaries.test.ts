@@ -7,6 +7,7 @@ import {
   AgentToolResultSchema,
   InteractionKind,
   InteractionResponseSchema,
+  ItemStatus,
   MentionKind,
   PermissionMode,
   Provider,
@@ -23,6 +24,7 @@ import { PROCESS_LIMITS, processGovernor } from "@canopy/process-governor";
 import { tempDirs, waitForProcessStopped } from "@canopy/testing";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { Journal, JournalError } from "../../journal/index.ts";
+import { decodeJsonObject } from "../json.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexThreads, type CodexThreadsOptions } from "./threads.ts";
 
@@ -42,7 +44,7 @@ function fixture(
   return CodexThreads.layer({
     launch: {
       command: [process.execPath, join(import.meta.dir, "fixtures/turn-boundaries.ts")],
-      env: { PATH: process.env["PATH"], ...(rollout && { CANOPY_TEST_ROLLOUT: rollout }) },
+      env: { PATH: process.env["PATH"], CODEX_HOME: root, ...(rollout && { CANOPY_TEST_ROLLOUT: rollout }) },
     },
     clientVersion: "test",
     profile: () => profile,
@@ -63,6 +65,14 @@ const spec = () =>
     providerProfileId: "native",
     permissionMode: PermissionMode.ASK,
   });
+
+function jsonReplies(events: ThreadEvent[]) {
+  return events.flatMap(({ body }) =>
+    body.case === "itemCompleted" && body.value.item?.content.case === "agentMessage"
+      ? [decodeJsonObject(JSON.parse(body.value.item.content.value.text))]
+      : [],
+  );
+}
 
 function finished(events: ThreadEvent[], turnId: string) {
   return Effect.gen(function* () {
@@ -228,13 +238,7 @@ test("Codex's native blocking request sends its full question to the interaction
     ],
   });
 
-  const replies = events.flatMap(({ body }) => {
-    const content = body.case === "itemCompleted" && body.value.item?.content;
-
-    return content && content.case === "agentMessage" ? [JSON.parse(content.value.text)] : [];
-  });
-
-  expect(replies).toEqual([{ answers }]);
+  expect(jsonReplies(events)).toEqual([{ answers }]);
 });
 
 for (const journalFails of [false, true])
@@ -304,21 +308,24 @@ for (const journalFails of [false, true])
         },
       ]);
 
-    const replies = events.flatMap(({ body }) => {
-      const content = body.case === "itemCompleted" && body.value.item?.content;
-
-      return content && content.case === "agentMessage" ? [JSON.parse(content.value.text)] : [];
-    });
-
-    expect(replies).toMatchObject([{ success: !journalFails }]);
+    expect(jsonReplies(events)).toMatchObject([{ success: !journalFails }]);
   });
 
 for (const journalFails of [false, true])
   test(`a resumed command echo ${journalFails ? "blocks tools on journal failure" : "confirms the turn before dynamic and MCP calls"} when turn/started is late`, async () => {
     const events: ThreadEvent[] = [];
-    const thread = { ...spec(), enableAgentBus: true, providerThreadId: "resumed-agent" };
+
+    const thread = {
+      ...spec(),
+      enableAgentBus: true,
+      enableThreadShell: true,
+      enableSshShell: true,
+      providerThreadId: "resumed-agent",
+      cwd: temp("canopy-shell-workspace-"),
+    };
+
     const turnId = Bun.randomUUIDv7();
-    const calls: { call: AgentToolCall; started: boolean }[] = [];
+    const calls: { call: AgentToolCall; started: boolean; current?: () => boolean }[] = [];
 
     const layer = fixture(events, [], {
       recordEvent: (journal, threadId, init) => {
@@ -327,9 +334,15 @@ for (const journalFails of [false, true])
 
         return journal.append(threadId, init);
       },
-      callTool: async (call) => {
+      callTool: async (call, _signal, _admitted, current) => {
         const started = events.some((event) => event.turnId === turnId && event.body.case === "turnStarted");
-        calls.push({ call, started });
+        calls.push({ call, started, ...(current && { current }) });
+
+        if (call.toolName === "thread_shell")
+          return create(AgentToolResultSchema, { content: "Exit code 1\nShell: bash\nready", isError: true });
+
+        if (call.toolName === "ssh_shell")
+          return create(AgentToolResultSchema, { content: "Exit code 0\nSSH ops@worker.example:2222\n1.2.3" });
 
         return create(AgentToolResultSchema, { content: "[]" });
       },
@@ -346,6 +359,11 @@ for (const journalFails of [false, true])
           create(UserInputSchema, { text: "Check progress" }),
         );
         yield* finished(events, turnId);
+
+        for (const { call, current } of calls) {
+          if (call.toolName === "thread_shell" || call.toolName === "ssh_shell") expect(current?.()).toBe(false);
+          else expect(current).toBeUndefined();
+        }
       }).pipe(Effect.provide(layer), Effect.scoped),
     );
 
@@ -358,6 +376,9 @@ for (const journalFails of [false, true])
 
     expect(input).toBeGreaterThan(0);
 
+    const rejected = { error: { code: -32602, message: expect.stringContaining("only through Canopy MCP") } };
+    expect(jsonReplies(events)).toMatchObject([{ thread_shell: rejected, ssh_shell: rejected }]);
+
     if (journalFails) {
       expect(calls).toEqual([]);
 
@@ -367,8 +388,47 @@ for (const journalFails of [false, true])
     expect(events[input - 1]?.body.case).toBe("turnStarted");
     expect(calls.sort((a, b) => a.call.toolName.localeCompare(b.call.toolName))).toMatchObject([
       { call: { toolName: "list_threads", turnId, threadId: thread.threadId }, started: true },
+      { call: { toolName: "ssh_shell", turnId, threadId: thread.threadId }, started: true },
       { call: { toolName: "start_thread", turnId, threadId: thread.threadId }, started: true },
+      { call: { toolName: "thread_shell", turnId, threadId: thread.threadId }, started: true },
     ]);
+
+    for (const { name, args, command, exitCode, output } of [
+      {
+        name: "thread_shell",
+        args: { command: "printf 'ready'\nfalse", reset: true, timeout_ms: 5000 },
+        command: "printf 'ready'\nfalse",
+        exitCode: 1,
+        output: "Exit code 1\nShell: bash\nready",
+      },
+      {
+        name: "ssh_shell",
+        args: {
+          action: "run",
+          target: "ops@worker.example:2222",
+          session_id: "fixture-session",
+          expected_cwd: "/srv/app",
+          command: "cat version.txt",
+        },
+        command: 'SSH ops@worker.example:2222 "/srv/app" $ cat version.txt',
+        exitCode: 0,
+        output: "Exit code 0\nSSH ops@worker.example:2222\n1.2.3",
+      },
+    ]) {
+      const shell = calls.find(({ call }) => call.toolName === name)!.call;
+      expect(JSON.parse(shell.argumentsJson)).toEqual(args);
+      expect(
+        events.flatMap(({ body }) =>
+          (body.case === "itemStarted" || body.case === "itemCompleted") && body.value.item?.itemId === shell.itemId
+            ? [body.value.item]
+            : [],
+        ),
+      ).toMatchObject([
+        { status: ItemStatus.IN_PROGRESS, content: { case: "commandExecution", value: { command } } },
+        { status: ItemStatus.COMPLETED, content: { case: "commandExecution", value: { command, exitCode, output } } },
+      ]);
+    }
+
     expect(events.filter((event) => event.body.case === "turnStarted")).toMatchObject([
       { turnId, body: { value: { origin: TurnOrigin.COMMAND, providerTurnRef: "requested-1" } } },
     ]);

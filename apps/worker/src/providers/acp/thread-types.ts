@@ -23,6 +23,7 @@ import type { ResolvedProfile } from "../profiles.ts";
 import type { AutomationMcpOptions } from "../local-automation.ts";
 import type { AcpEventMapper } from "./mapping.ts";
 import type { AcpPermissionEntry } from "./permissions.ts";
+import type { SessionClient } from "./session-client.ts";
 
 export interface AcpThreadOptions extends AutomationMcpOptions, ThreadMediaOptions {
   dataDir: string;
@@ -66,7 +67,8 @@ export interface PendingAcpSteer {
 }
 
 export interface AcpThreadSession extends AcpPermissionEntry {
-  client: AcpClient;
+  client: SessionClient;
+  prompting: boolean;
   session: SessionResult;
   mapper(turnId: string): AcpEventMapper;
   dispose(): Promise<void>;

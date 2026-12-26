@@ -161,7 +161,7 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
     if (ctx.state.nextWorkspaces.has(id) && ctx.state.nextWorkspaces.get(id) !== target.cwd)
       throw new CommandError("WORKTREE_CHANGED", "The workspace changed before provider preparation.", true);
     // Release every writer, including a cached instance that is no longer in the latest configuration.
-    const releases = await Promise.allSettled(ctx.ops.unloadProviders(id));
+    const releases = await Promise.allSettled([ctx.shells.closeThread(id), ...ctx.ops.unloadProviders(id)]);
     const failed = releases.find((result) => result.status === "rejected");
 
     if (failed) throw failed.reason;

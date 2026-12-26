@@ -343,6 +343,7 @@ async function welcomeMessage(options: WorkerLinkOptions, workerId: string, hell
     threadVisualsV1: true,
     threadHtmlV1: true,
     threadVideoRepliesV1: true,
+    sshOwnerApprovalV1: true,
     threadStorageCleanupV1: true,
   };
 }

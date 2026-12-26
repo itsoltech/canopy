@@ -73,6 +73,7 @@ export async function updateTurnPermissions(ctx: HostContext, request: UpdateTur
   if (!claude || ctx.state.threadProviders.get(threadId) !== Provider.CLAUDE)
     throw new CommandError("PERMISSION_UPDATE_UNSUPPORTED", "Live permission changes require a Claude turn", true);
 
+  const applied = ctx.shells.changingPermissions(threadId, turnId);
   await ctx.ops.runClaude(
     (threads) =>
       threads
@@ -85,6 +86,7 @@ export async function updateTurnPermissions(ctx: HostContext, request: UpdateTur
     claude[0],
     true,
   );
+  applied?.();
 
   return {};
 }

@@ -1,3 +1,4 @@
+import { SSH_SHELL } from "../store/ssh-permission.ts";
 import { jsonRows, uuidSet } from "./storage.ts";
 import { desktopCardDescription } from "../store/desktop-answer.ts";
 import { DESKTOP_BACKGROUND_PERMISSION, ownerDesktopPermission } from "../store/desktop-consent.ts";
@@ -78,7 +79,7 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
     LEFT JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
     WHERE b.owner_user_id = ${user} AND t.owner_user_id = b.owner_user_id
       AND b.deleted_at IS NULL AND b.archived_at IS NULL AND b.moved_to IS NULL
-      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND (${botId} = '' OR CAST(b.id AS TEXT) = ${botId})
+      AND ${botThreadConnection(sql, user)} AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL} AND (${botId} = '' OR CAST(b.id AS TEXT) = ${botId})
       AND (NOT ${pending} OR q.status = 'pending') ORDER BY q.created_at, q.id`.pipe(
       jsonRows(sql, "request", "allowed_by_bot_rule"),
     );
@@ -95,7 +96,7 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
           JOIN threads t ON t.id = q.thread_id JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
           WHERE t.id IN (${uuidSet(sql, ids)}) AND t.owner_user_id = ${user} AND ${botThreadConnection(sql, user)}
           AND t.archived_at IS NULL AND t.deleted_at IS NULL AND t.moved_to IS NULL
-          AND q.kind = 'permission' AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
+          AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL} AND q.status = 'pending' AND u.status IN ('running', 'queued', 'waiting')
           ORDER BY q.created_at, q.id`.pipe(jsonRows(sql, "request", "allowed_by_bot_rule"));
 
       return pending.map(view);
@@ -108,7 +109,7 @@ export function botThreadApprovals(sql: SqlClient.SqlClient) {
       sql<ThreadApprovalRow>`SELECT q.*, '' AS bot_id, t.title, ${origin} AS thread_turn_started_by_bot FROM interaction_requests q
         JOIN threads t ON t.id = q.thread_id LEFT JOIN turns u ON u.id = q.turn_id AND u.thread_id = q.thread_id
         WHERE q.id = ${requestId}
-          AND t.owner_user_id = ${user} AND q.kind = 'permission'`.pipe(
+          AND t.owner_user_id = ${user} AND q.kind = 'permission' AND q.tool_name <> ${SSH_SHELL}`.pipe(
         jsonRows(sql, "request", "allowed_by_bot_rule"),
         Effect.map((r) => (r[0] ? view(r[0]) : undefined)),
       ),
