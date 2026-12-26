@@ -6,7 +6,7 @@ i pokazuje krótkie cytaty przy wybranych działaniach.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Web i Desktop udostępniają [Explore Canopy](onboarding.md) z wyszukiwaniem po polsku i angielsku, przewodnikami i [ustawieniem wskazówek](onboarding.md#wskazówki-i-przykłady),
-[Today](threads.md#przegląd-dnia), nazwy w szynie, [Review access](threads.md#sprawdzenie-dostępu-i-powrót-po-błędzie), [Use again](threads.md#ponowne-użycie-polecenia), [podpowiedzi po odpowiedzi](threads.md#kolejny-krok-po-odpowiedzi)
+[Today](threads.md#przegląd-dnia), [nazwy w szynie i opcjonalny przycisk ich przełączania](#widoczność-narzędzi-i-widoków), [Review access](threads.md#sprawdzenie-dostępu-i-powrót-po-błędzie), [Use again](threads.md#ponowne-użycie-polecenia), [podpowiedzi po odpowiedzi](threads.md#kolejny-krok-po-odpowiedzi)
 i uproszczoną [edycję harmonogramów zadań i przepływów](#automations). Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). W webie i Desktopie zgoda na polecenie
@@ -2918,8 +2918,10 @@ W **Settings → Appearance → Navigation** grupa **Account** zawiera **Tips an
 i obu rodzajów sugestii. Zachowuje ich wartości. **Reset appearance** przywraca domyślne
 ustawienia urządzenia i pozostawia wybór konta oraz **Today priorities** bez zmian.
 **Navigation labels** przełącza szynę między **Automatic**, **Icons only** i **Icons and names**.
-**Show labels** i **Hide labels** zmieniają ten sam wybór. Widoczność **Explore Canopy**
-i **Today** oraz **Task suggestions** w nowym wątku to niezależne pola
+Przycisk **Show labels** lub **Hide labels** zmienia ten sam wybór. Wyłączenie **Label toggle**
+(`showNavigationLabelToggle`, domyślnie `on`) ukrywa przycisk i zachowuje wybrany tryb.
+
+Widoczność **Explore Canopy** i **Today** oraz **Task suggestions** w nowym wątku to niezależne pola
 `showExplore`, `showTodayView` i `taskSuggestions` preferencji urządzenia dla gatewaya.
 Wszystkie trzy są domyślnie włączone. Pole `repeatSuggestions` steruje
 [rozpoznawaniem powtarzanych zadań](threads.md#kolejny-krok-po-odpowiedzi).
