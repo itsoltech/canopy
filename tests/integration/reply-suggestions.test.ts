@@ -116,7 +116,7 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
 
     const results = await Promise.all([gw.api.sendMessage(request), gw.api.sendMessage(request)]);
     const turnId = results[0].turn!.id;
-    expect(turnId).toBe(results[1].turn?.id);
+    expect(results[1].turn?.id).toBe(turnId);
     expect(await eventually(async () => gw.worker.started.has(turnId), Boolean)).toBe(true);
     expect(gw.worker.turnSettings.get(turnId)).toEqual({ model: "gpt-5.5", effort: "high" });
     expect(gw.worker.turnServiceTiers.get(turnId)).toBe("default");
