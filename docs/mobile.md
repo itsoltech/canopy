@@ -10,8 +10,10 @@ Status (2026-12-26, kod źródłowy). Natywne aplikacje iOS i Android udostępni
 plan dnia, ponowne używanie poleceń i wspólne z webem ustawienie **Tips and examples**. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie [filmy w rozmowie](#filmy-agenta)
-mają okładki z początkowych klatek, także w starszych wiadomościach. Zmiana
-wymaga nowej kompilacji aplikacji. Dostępność zależy od [wydania](release.md).
+mają okładki z początkowych klatek, także w starszych wiadomościach. Okładka
+i odtwarzacz dopasowują się do proporcji filmu, a po obrocie urządzenia
+odtwarzacz uwzględnia nowy rozmiar podglądu. Generowanie okładek wymaga nowej
+kompilacji aplikacji. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Na iOS i Androidzie zgoda na polecenie
 w [stałej powłoce wątku](execution.md#stała-powłoka-wątku) lub przez SSH dotyczy tylko tego wywołania.
@@ -4959,6 +4961,15 @@ Item `published_video` pojawia się pod odpowiedzią po zakończeniu tury, takż
 przy zwiniętej aktywności. Podgląd z opcjonalnym podpisem otwiera ten sam odtwarzacz
 co załączony film użytkownika. W odtwarzaczu można zapisać film na Androidzie
 lub udostępnić go na iOS.
+
+Okładka w rozmowie mieści się w obszarze 240 × 200 dp. Po otwarciu filmu
+aplikacja mierzy miejsce między nagłówkiem a informacjami o pliku, już po
+uwzględnieniu bezpiecznych krawędzi. Odtwarzacz zajmuje najwyżej 672 × 576 dp
+i pokazuje cały obraz. Proporcje bierze z okładki, która uwzględnia obrót
+nagrania, a przy jej braku z wymiarów ścieżki wideo. Do czasu odczytu wymiarów
+przyjmuje 16:9. Przy bardzo wąskim obrazie pozostawia miejsce na przyciski,
+a na wąskim pasku ukrywa licznik czasu. W trybie pełnoekranowym limity rozmiaru
+podglądu nie obowiązują.
 
 Telefon wybiera na okładkę klatkę około 300 ms od początku nagrania.
 Dla krótkich filmów i nagrań o wysokiej przepływności wybiera wcześniejszą klatkę.

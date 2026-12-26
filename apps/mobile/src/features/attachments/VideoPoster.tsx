@@ -10,10 +10,12 @@ export function VideoPoster({
   file,
   visible = true,
   showPlay = true,
+  onRatio,
 }: {
   file: ui.Attachment;
   visible?: boolean;
   showPlay?: boolean;
+  onRatio?: (ratio: number) => void;
 }) {
   const c = useColors();
   const active = useAppActive();
@@ -26,6 +28,9 @@ export function VideoPoster({
       {image.uri ? (
         <Image
           source={{ uri: image.uri }}
+          onLoad={({ nativeEvent: { source } }) => {
+            if (source.width > 0 && source.height > 0) onRatio?.(source.width / source.height);
+          }}
           resizeMode="contain"
           fadeDuration={0}
           style={StyleSheet.absoluteFill}

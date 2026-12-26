@@ -45,6 +45,7 @@ type ControlBarProps = {
   buffered: number;
   muted: boolean;
   expanded: boolean;
+  compact: boolean;
   captions?: boolean;
   onFocusChange: (focused: boolean) => void;
   onScrubbingChange: (scrubbing: boolean) => void;
@@ -62,6 +63,7 @@ export function VideoControlBar({
   buffered,
   muted,
   expanded,
+  compact,
   captions,
   onFocusChange,
   onScrubbingChange,
@@ -86,7 +88,7 @@ export function VideoControlBar({
         }}
         onSeek={onSeek}
       />
-      <View style={layout.row}>
+      <View style={[layout.row, compact && layout.compact]}>
         <VideoButton
           icon={playback}
           label={playbackLabel[playback]}
@@ -99,9 +101,11 @@ export function VideoControlBar({
           onPress={onToggleMute}
           onFocusChange={onFocusChange}
         />
-        <Text style={[styles.caption, layout.time]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
-          {videoClock(current)} <Text style={layout.duration}>/ {videoClock(duration)}</Text>
-        </Text>
+        {compact ? null : (
+          <Text style={[styles.caption, layout.time]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+            {videoClock(current)} <Text style={layout.duration}>/ {videoClock(duration)}</Text>
+          </Text>
+        )}
         {captions !== undefined ? (
           <VideoButton
             icon="captions"
@@ -261,6 +265,7 @@ const layout = StyleSheet.create({
     backgroundImage: "linear-gradient(to top, rgba(9, 9, 11, 0.96), rgba(9, 9, 11, 0.8) 60%, rgba(9, 9, 11, 0))",
   },
   row: { flexDirection: "row", alignItems: "center" },
+  compact: { justifyContent: "space-between" },
   button: {
     width: 44,
     height: 44,

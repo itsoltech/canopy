@@ -10,6 +10,7 @@ import { AttachmentViewer } from "./AttachmentViewer";
 export function VideoAttachment({ file }: { file: ui.Attachment }) {
   const c = useColors();
   const [open, setOpen] = useState(false);
+  const [ratio, setRatio] = useState(16 / 9);
   const { ref, onLayout, visible } = useImageVisibility();
 
   return (
@@ -20,8 +21,18 @@ export function VideoAttachment({ file }: { file: ui.Attachment }) {
         onPress={() => setOpen(true)}
         style={{ width: 240, maxWidth: "100%", gap: 4 }}
       >
-        <View style={{ height: 135, borderRadius: 8, overflow: "hidden" }}>
-          <VideoPoster file={file} visible={visible && !open} />
+        <View
+          style={{
+            width: Math.min(240, Math.max(64, 200 * ratio)),
+            maxWidth: "100%",
+            aspectRatio: ratio,
+            minHeight: 64,
+            maxHeight: 200,
+            borderRadius: 8,
+            overflow: "hidden",
+          }}
+        >
+          <VideoPoster file={file} visible={visible && !open} onRatio={setRatio} />
         </View>
         <Text numberOfLines={1} style={[styles.caption, { color: c.text }]}>
           {file.name}

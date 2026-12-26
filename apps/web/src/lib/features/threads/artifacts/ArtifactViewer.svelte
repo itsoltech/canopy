@@ -143,12 +143,13 @@
               class={[
                 "grid min-w-0 flex-1 place-items-center bg-canvas p-3 sm:p-5",
                 item.content.case === "imageGallery" && "min-h-0 grid-rows-[minmax(0,1fr)]",
+                item.content.case === "publishedVideo" && "[container-type:size] min-h-0",
               ]}
             >
               {#if item.content.case === "imageGallery"}
                 <ArtifactGallery gallery={item.content.value} title={artifactTitle(item)} />
               {:else if item.content.case === "publishedVideo"}
-                <PublishedVideoView video={item.content.value} showCaption={false} />
+                <PublishedVideoView video={item.content.value} preview />
               {:else if item.content.case === "pluginProposal" && item.content.value.attachment}
                 <PluginProposalCard attachment={item.content.value.attachment} />
               {:else if item.content.case === "visual"}

@@ -203,6 +203,7 @@
   data-guide-timeline
   {@attach guideTimeline(() => feed?.jumpToLatest())}
   style:--sidebar-width={workspaceState.sidebarWidth}
+  style:--feed-viewport={feedViewport.height ? `${feedViewport.height}px` : undefined}
   style:--chat-pill-space={summary.docked ? `calc(${summary.pillWidth}px + 2rem)` : undefined}
   data-chat-placement
   data-chat-card={summary.card || (summary.docked && showMiniPreview) || undefined}

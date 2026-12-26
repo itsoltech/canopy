@@ -14,7 +14,7 @@ export function VideoSummary({ file, audio, onClose }: { file: ui.Attachment; au
   const { busy, error, save, disabled, medium } = useMediaExport(file, audio);
 
   const content = (
-    <View style={expanded ? { flex: 1 } : { padding: 16, gap: 12 }}>
+    <View style={[!audio && { flex: 1 }, !expanded && { padding: 16, gap: 12 }]}>
       <NativeVideo file={file} audio={audio} expanded={expanded} onExpandedChange={setExpanded} />
       {expanded ? null : (
         <Text style={[styles.caption, { color: c.muted }]}>
