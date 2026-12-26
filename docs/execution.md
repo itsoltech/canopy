@@ -3,7 +3,8 @@
 Status (2026-12-26, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
 i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
 poleceniami i turami wątku. Na Windows lokalna sesja PowerShell działa także
-z osobnym procesem konsoli systemowej. Przed każdym poleceniem SSH worker sprawdza cel,
+z osobnym procesem konsoli systemowej i obsługuje krótkie nazwy katalogów (8.3).
+Przed każdym poleceniem SSH worker sprawdza cel,
 identyfikator sesji i oczekiwany katalog na serwerze.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -157,6 +158,8 @@ jako informację pomocniczą. Zgoda wygasa najpóźniej po dwóch minutach.
 Po odpowiedzi worker sprawdza ponownie turę, sesję i uprawnienia.
 Przed poleceniem na Unixie powłoka porównuje katalog fizyczny z ostatnim
 wynikiem, a na Windows PowerShell sprawdza bieżącą ścieżkę i jej istnienie.
+Na Windows worker rozwija krótkie nazwy (8.3) w ścieżce katalogu roboczego
+i przy sprawdzaniu, czy wpisy w `PATH` prowadzą do workspace’u.
 Na Windows podmiana katalogu pod tą samą ścieżką może pozostać niewykryta.
 Agent ACP może dodatkowo poprosić o własną zgodę na wywołanie MCP.
 Operacje wymagające szerszych uprawnień, wejścia interaktywnego, sekretów

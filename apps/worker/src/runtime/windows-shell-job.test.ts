@@ -7,7 +7,7 @@ import { createWindowsJob } from "@canopy/process-governor";
 import { tempDirs } from "@canopy/testing";
 import { runShellInput, SHELL_STOPPED_REASON } from "./shell-process.ts";
 import { shellProcessIdentity } from "./shell-process-identity.ts";
-import { threadShellEnvironment } from "./thread-shell-environment.ts";
+import { shellRealPath, threadShellEnvironment } from "./thread-shell-environment.ts";
 import { startShellProcess } from "./thread-shell-process.ts";
 import { powerShell } from "./thread-shell-protocol.ts";
 import { startWindowsShell, startWindowsTransport, type WindowsShell } from "./windows-shell-job.ts";
@@ -135,7 +135,9 @@ async function allocateInJob(script: string, memoryBytes: number) {
 windows(
   "PowerShell keeps its console across commands but still closes a job with a surviving child",
   async () => {
-    const cwd = realpathSync(makeDir("canopy-windows-shell-"));
+    const workspace = makeDir("canopy-windows-shell-");
+    const cwd = shellRealPath(workspace);
+    const expected = realpathSync.native(workspace);
     const protocol = powerShell();
 
     const shell = join(
@@ -161,11 +163,11 @@ windows(
 
     try {
       const first = await session.run("$saved = (Get-Location).Path; Write-Output $startupCount", signal, cwd);
-      expect(first.exitCode).toBe(0);
+      expect(first).toMatchObject({ exitCode: 0, cwd: expected });
       expect(first.output.trim()).toBe("2");
       const next = await session.run("Write-Output $saved", signal, cwd);
       expect(next.exitCode).toBe(0);
-      expect(next.output.trim()).toBe(cwd);
+      expect(next.output.trim()).toBe(expected);
 
       const leaveChild = `
         $child = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile -Command Start-Sleep 60'

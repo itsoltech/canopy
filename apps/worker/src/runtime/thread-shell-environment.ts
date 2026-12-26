@@ -53,11 +53,16 @@ const keep = new Set([
   ...SHELL_VARIABLES,
 ]);
 
+// PowerShell expands Windows 8.3 names. Use that same spelling for the workspace and PATH checks.
+export function shellRealPath(path: string) {
+  return process.platform === "win32" ? realpathSync.native(path) : realpathSync(path);
+}
+
 export function outsideWorkspace(path: string, cwd: string) {
   if (!isAbsolute(path)) return false;
 
   try {
-    return !isWithin(cwd, realpathSync(path));
+    return !isWithin(cwd, shellRealPath(path));
   } catch {
     return false;
   }

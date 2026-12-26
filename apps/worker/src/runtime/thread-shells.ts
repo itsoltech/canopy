@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -18,6 +17,7 @@ import { approveShellRequest, validShellCommand, validShellDirectory } from "./s
 import type { HostContext } from "./host-context.ts";
 import { secretPatterns, projectSecretJournalValues, redactSecretText } from "./project-secret-guard.ts";
 import { threadSecretOutputGuard } from "./thread-secrets.ts";
+import { shellRealPath } from "./thread-shell-environment.ts";
 import { launchThreadShell, shellPolicy, type ShellPolicy } from "./thread-shell-policy.ts";
 import type { ThreadShellProcess } from "./thread-shell-process.ts";
 
@@ -250,7 +250,7 @@ export class ThreadShells {
     try {
       if (cancelled.aborted) return result(call, interrupted);
 
-      const cwd = reset || !previous ? realpathSync(turn.spec.cwd) : previous.cwd;
+      const cwd = reset || !previous ? shellRealPath(turn.spec.cwd) : previous.cwd;
 
       if (!validShellDirectory(cwd)) return result(call, "The shell directory cannot be verified.");
 
@@ -268,7 +268,7 @@ export class ThreadShells {
 
       if (!reset && session !== previous) return result(call, interrupted);
 
-      if (!session && realpathSync(turn.spec.cwd) !== cwd) return result(call, interrupted);
+      if (!session && shellRealPath(turn.spec.cwd) !== cwd) return result(call, interrupted);
       const shell = session ?? this.#start(turn, local, cwd);
       const deadline = AbortSignal.timeout(timeout);
       const execution = AbortSignal.any([cancelled, deadline]);
