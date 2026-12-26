@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { playful } from "#lib/features/playful/mode.ts";
+  import { commitCommand } from "@canopy/client-state/playful";
+  import { modelPickerAside, showAside } from "#lib/features/playful/aside.svelte.ts";
   import { clone, create, equals } from "@bufbuild/protobuf";
   import { type PermissionMode, Provider, ui } from "@canopy/contracts";
   import { canSendDuringVoice } from "@canopy/client-state/composer-voice";
@@ -132,7 +135,6 @@
 
   const selected = $derived(threadModelChoice(forMessage, offer.options, mine, worker, catalogs.of(thread.workerId)));
   const option = $derived(selected.option?.option);
-  const effort = $derived(selected.effort || undefined);
 
   const override = $derived({
     model: option?.model,
@@ -142,9 +144,12 @@
   });
 
   const target = $derived(selected.switching && option ? switchTarget(thread, option) : undefined);
+  const modelPicker = modelPickerAside(() => ({ thread: thread.id, key: option?.key }));
 
   function pickModel(next: ModelOption | undefined) {
     if (!next) return;
+
+    modelPicker.select(next.key);
     saved.choices = {
       ...mine,
       provider: Provider[next.provider],
@@ -153,10 +158,6 @@
       effort: selected.effort,
       serviceTier: selected.serviceTier,
     };
-  }
-
-  function pickEffort(next: string | undefined) {
-    saved.choices = { ...mine, effort: next ?? "" };
   }
 
   let box = $state<ComposerBox>();
@@ -314,6 +315,7 @@
 
   /** What happened to the last message when it did not go the way it was sent (a steer that became a turn). */
   let outcome = $state<string | undefined>(undefined);
+
   const deliveryStatus = $derived(sending && waiting ? `Still waiting for ${homeName}…` : outcome);
 
   // While a turn runs Enter steers, or queues when queueing is on (Settings, the queue panel's menu).
@@ -427,6 +429,8 @@
 
       if (signal.aborted || view.controller.signal.aborted) return;
       onsent?.(response);
+
+      if (!response.deliveryNote && commitCommand(request.text)) showAside(threadId, "commit", playful.line("commit"));
 
       if (response.goal) outcome = `Goal set: ${response.goal.objective}`;
 
@@ -595,6 +599,9 @@
       elementCount={quotes.length}
       quoteKey={thread.id}
       fileThreadId={thread.id}
+      idleSince={panelsLabel || error || recoveryQueued || worker?.memoryPressure
+        ? undefined
+        : playful.idleSince(thread)}
       {ongoal}
     >
       {#snippet drafts()}<DraftActions
@@ -620,8 +627,11 @@
             permissionMode={permissionDisplayMode}
             disabled={disabled || saved.locked}
             options={offer.options}
+            bind:modelOpen={modelPicker.open}
             bind:option={() => option, pickModel}
-            bind:effort={() => effort, pickEffort}
+            bind:effort={
+              () => selected.effort || undefined, (next) => (saved.choices = { ...mine, effort: next ?? "" })
+            }
             bind:serviceTier={
               () => selected.serviceTier, (next) => (saved.choices = { ...mine, serviceTier: next ?? "" })
             }

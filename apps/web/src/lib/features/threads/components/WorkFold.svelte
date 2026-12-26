@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { thinkingDelay } from "@canopy/client-state/playful";
+  import { briefLine } from "#lib/features/playful/aside.svelte.ts";
   import { formatSpan } from "#lib/shared/format.ts";
   import FeedFold from "#lib/shared/ui/FeedFold.svelte";
   import LiveTime from "#lib/shared/ui/LiveTime.svelte";
@@ -47,6 +49,14 @@
 
   const detail = $derived(summary.live && !starting ? hint.current : summary.counts);
 
+  const thinking = briefLine(
+    () =>
+      !locked && summary.live && !starting && summary.startMs !== undefined && detail === "Thinking…"
+        ? "thinking"
+        : undefined,
+    () => (summary.startMs ?? 0) + thinkingDelay,
+  );
+
   // An ended turn whose fold holds nothing: the duration as plain text, no chevron, nothing to open.
   const empty = $derived(!summary.live && summary.size === 0);
 </script>
@@ -64,7 +74,8 @@
         return `${label}${!starting && span !== undefined ? `\u00a0${formatSpan(span)}` : ""}`;
       }}
     />
-    {#if !locked && detail}<span class="min-w-0 truncate text-zinc-400 dark:text-zinc-500">{detail}</span>{/if}
+    {#if !locked && detail}<span class="min-w-0 truncate text-zinc-400 dark:text-zinc-500">{thinking() ?? detail}</span
+      >{/if}
     {#if !summary.live && summary.running > 0}
       <!-- Baseline-aligned with the label (the dot is centred on its own, so it does not set the baseline). -->
       <span class="flex shrink-0 items-baseline gap-1.5 text-sky-700 tabular-nums dark:text-sky-400">

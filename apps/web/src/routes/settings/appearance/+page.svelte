@@ -83,7 +83,8 @@
     {
       id: "interface",
       label: "Interface",
-      keywords: "corner radius rounding rounded spacing density compact spacious link icons website favicons",
+      keywords:
+        "corner radius rounding rounded spacing density compact spacious link icons website favicons playful mode easter eggs",
       content: interfaceOptions,
     },
     { id: "navigation", label: "Navigation", keywords: navigationSettingsKeywords, content: navigation },

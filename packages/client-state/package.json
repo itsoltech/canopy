@@ -32,6 +32,7 @@
     "./owner-activity": "./src/owner-activity.ts",
     "./pending-send": "./src/pending-send.ts",
     "./permission-request": "./src/permission-request.ts",
+    "./playful": "./src/playful.ts",
     "./pr-check-display": "./src/pr-check-display.ts",
     "./question-answers": "./src/question-answers.ts",
     "./retained-threads": "./src/retained-threads.ts",

@@ -2,6 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { inputTypography, TextInput } from "../../ui/TextInput";
 import { styles, useColors } from "../../ui/theme";
+import { CompactNotice, usePromptDecoration } from "../playful/PromptDecoration";
 import type { ComposerBoxProps } from "../threads/ComposerBox";
 import { MessageSpans } from "./MessageText";
 import { useComposerMotion } from "./ComposerFold";
@@ -15,6 +16,7 @@ type Props = Pick<
   ComposerBoxProps,
   | "text"
   | "onChange"
+  | "prompt"
   | "busy"
   | "inline"
   | "compact"
@@ -31,12 +33,13 @@ const expandedPadding = { top: 14, bottom: 12 };
 export function ComposerInput({
   text,
   onChange,
+  prompt,
   busy,
   inline,
   compact,
   pending = [],
   onExpand,
-  placeholder,
+  placeholder: regularPlaceholder,
   label,
   badges,
   citations,
@@ -47,6 +50,8 @@ export function ComposerInput({
   const { progress, writing, room, onFocus } = useComposerMotion();
   const { input, edit, offset, onSelect } = citations;
   const nativeID = useChatInputID();
+  const accent = usePromptDecoration(prompt, text, compact);
+  const placeholder = accent.example ?? regularPlaceholder;
   const customPlaceholder = Boolean(badges || inline);
   useKeyboardBlur(input);
 
@@ -95,7 +100,10 @@ export function ComposerInput({
           value={badges ? undefined : text}
           onChangeText={(next) => {
             onExpand?.();
-            onChange(citations.withPreviews(next));
+            const value = citations.withPreviews(next);
+            const caret = onChange(value);
+
+            if (caret) accent.typed(value, caret);
           }}
           onFocus={() => {
             onExpand?.();
@@ -131,6 +139,7 @@ export function ComposerInput({
               from={offset}
               tone={badges.tone}
               onQuote={edit}
+              promptTheme={accent.glow ? (c.dark ? "dark" : "light") : undefined}
             />
           ) : null}
         </TextInput>
@@ -140,17 +149,23 @@ export function ComposerInput({
             text={citations.compactText()}
             label={label}
             placeholder={placeholder}
+            notice={accent.notice}
             onExpand={expand}
           />
         ) : customPlaceholder && text.length === offset ? (
-          <ComposerPlaceholder inline={inline} placeholder={placeholder} />
+          <ComposerPlaceholder inline={inline} placeholder={placeholder} brief={Boolean(accent.example)} />
         ) : null}
       </View>
+      {accent.decoration}
     </Animated.View>
   );
 }
 
-function ComposerPlaceholder({ inline, placeholder }: Pick<Props, "inline" | "placeholder">) {
+function ComposerPlaceholder({
+  inline,
+  placeholder,
+  brief,
+}: Pick<Props, "inline" | "placeholder"> & { brief: boolean }) {
   const c = useColors();
 
   return (
@@ -160,7 +175,8 @@ function ComposerPlaceholder({ inline, placeholder }: Pick<Props, "inline" | "pl
     >
       <Text
         accessible={false}
-        numberOfLines={inline ? 1 : 2}
+        numberOfLines={inline || brief ? 1 : 2}
+        adjustsFontSizeToFit={brief}
         ellipsizeMode="tail"
         style={[styles.body, inputTypography, { color: c.faint }]}
       >
@@ -176,24 +192,41 @@ function CompactPreview({
   label,
   placeholder,
   onExpand,
-}: Pick<Props, "inline" | "text" | "label" | "placeholder" | "onExpand">) {
+  notice,
+}: Pick<Props, "inline" | "text" | "label" | "placeholder" | "onExpand"> & {
+  notice?: ReturnType<typeof usePromptDecoration>["notice"];
+}) {
   const c = useColors();
+  const aside = !text && notice;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={text ? `${label}: ${text}` : label}
+      accessibilityLabel={
+        text ? `${label}: ${text}` : aside ? `${aside.text} ${aside.kind === "idle" ? "Back to work" : label}` : label
+      }
       accessibilityHint="Expand message"
       onPress={onExpand}
-      style={{ position: "absolute", inset: 0, justifyContent: inline ? "center" : undefined }}
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        top: aside ? -10 : 0,
+        bottom: aside ? -10 : 0,
+        justifyContent: inline || aside ? "center" : undefined,
+      }}
     >
-      <Text
-        numberOfLines={1}
-        ellipsizeMode="tail"
-        style={[styles.body, inputTypography, { color: text ? c.text : c.faint }]}
-      >
-        {text ? text.split("\n")[0] : placeholder}
-      </Text>
+      {aside ? (
+        <CompactNotice quote={aside} />
+      ) : (
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[styles.body, inputTypography, { color: text ? c.text : c.faint }]}
+        >
+          {text ? text.split("\n")[0] : placeholder}
+        </Text>
+      )}
     </Pressable>
   );
 }

@@ -1,3 +1,4 @@
+import { playfulPreference } from "@canopy/client-state/playful";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View, type ViewStyle } from "react-native";
 import { colorSchemePreference, deviceAppearanceDefaults, threadWidthPreference } from "@canopy/domain";
@@ -87,6 +88,15 @@ function InterfaceSettings() {
   return (
     <SettingsGroup title={threadWidthPreference.group}>
       <ContrastSetting />
+      <DeviceChoiceRow
+        preference="playfulMode"
+        title={playfulPreference.title}
+        description={playfulPreference.description}
+        options={[
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ]}
+      />
       <DeviceChoiceRow
         preference="effortDisplay"
         title="Effort display"

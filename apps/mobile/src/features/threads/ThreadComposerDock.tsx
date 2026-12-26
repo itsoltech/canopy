@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, type ReactNode, type RefObject } from "react";
 import { Text, View } from "react-native";
 import { create } from "@bufbuild/protobuf";
+import type { PlayfulMode } from "@canopy/client-state/playful";
 import { ui } from "@canopy/contracts";
 import { SkeletonScope } from "../../ui/Skeleton";
 import { styles, useColors } from "../../ui/theme";
@@ -15,6 +16,8 @@ import type { MobileComposerState } from "../drafts/store";
 import { usePersistentMessage } from "../drafts/usePersistentMessage";
 import { useContextDraft } from "../github/useContextDraft";
 import { ImportedThreadComposer } from "../imports/ImportedThreadComposer";
+import { usePlayful } from "../playful/mode";
+import type { PlayfulPrompt } from "../playful/PromptDecoration";
 import { useQuoteDraft } from "../quotes/useQuoteDraft";
 import { ArchivedThreadState } from "./ArchivedThreadState";
 import { MessageComposer } from "./MessageComposer";
@@ -118,6 +121,41 @@ function QuotePrompt({ pending, onClose }: { pending: boolean; onClose: () => vo
   );
 }
 
+function threadPrompt(state: ThreadState, mode: PlayfulMode, running: boolean): PlayfulPrompt | undefined {
+  const { thread, snapshot } = state;
+
+  if (
+    !mode.enabled ||
+    !thread ||
+    !snapshot ||
+    !state.threadVisible ||
+    state.details ||
+    state.editing ||
+    state.settings.picker ||
+    state.blocked ||
+    state.draftLocked ||
+    state.error ||
+    state.rewind.error ||
+    state.rewind.selected ||
+    state.stream.connection !== "live" ||
+    state.worker?.online === false ||
+    state.worker?.memoryPressure ||
+    thread.pendingInteractions ||
+    thread.hasPendingRequests ||
+    thread.policyPausedTurnId ||
+    state.requests.requests.length ||
+    snapshot.secrets.some((secret) => secret.status === "pending")
+  )
+    return;
+
+  const quiet = !running && !state.hasDraft && !state.activeSubagents.length && !state.queue.rows.length;
+
+  return {
+    threadId: thread.id,
+    idleSince: quiet ? mode.idleSince(thread) : undefined,
+  };
+}
+
 function ThreadComposer({
   state,
   composer,
@@ -133,6 +171,8 @@ function ThreadComposer({
 }) {
   const turns = state.snapshot?.turns;
   const runningTurn = useMemo(() => turns?.findLast((turn) => !turn.inherited && turn.status === "running"), [turns]);
+  const mode = usePlayful();
+  const prompt = threadPrompt(state, mode, Boolean(runningTurn));
 
   if (state.worktreeRemoved && state.thread) return <RemovedWorktree key={state.thread.id} thread={state.thread} />;
 
@@ -142,6 +182,7 @@ function ThreadComposer({
     <ImportedThreadComposer thread={state.thread} disabled={state.blocked}>
       <SkeletonScope loading={!state.thread}>
         <MessageComposer
+          prompt={prompt}
           compact={composer.compact}
           onExpand={composer.expand}
           thread={state.thread}

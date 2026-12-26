@@ -176,6 +176,7 @@
       {#if error}<Alert tone="error">{error}</Alert>{/if}
       <ComposerBox
         shell
+        casualPlaceholder
         bind:value={saved.text}
         bind:mentions={saved.mentions}
         quoteKey={saved.quoteKey}

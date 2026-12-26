@@ -1,3 +1,5 @@
+import { PlayfulContext } from "../playful/mode";
+import { PlayfulMode, playfulPreference } from "@canopy/client-state/playful";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
@@ -17,6 +19,7 @@ export const deviceChoices = {
   timeFormat: ["system", "12h", "24h"],
   contrast: ["standard", "strong", "maximum"],
   animatedMascots: ["on", "off"],
+  playfulMode: playfulPreference.choices,
   effortDisplay: ["name", "bars"],
   contextDisplay: ["off", "circle", "text", "bar", "percentage"],
   interfaceFont: ["canopy", "system", "serif"],
@@ -43,6 +46,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
   timeFormat: "system",
   contrast: "standard",
   animatedMascots: "on",
+  playfulMode: playfulPreference.defaultValue,
   effortDisplay: "name",
   contextDisplay: "off",
   interfaceFont: "canopy",
@@ -63,6 +67,7 @@ export const deviceDefaults: Record<DeviceKey, string> = {
 export const appearanceDeviceKeys: DeviceKey[] = [
   "contrast",
   "animatedMascots",
+  "playfulMode",
   "effortDisplay",
   "contextDisplay",
   "interfaceFont",
@@ -362,7 +367,17 @@ function DevicePreferencesSession({
   scope: string;
   appearance: ReturnType<typeof useDeviceAppearance>;
 }) {
-  return <Context.Provider value={useDeviceState(scope, appearance)}>{children}</Context.Provider>;
+  const device = useDeviceState(scope, appearance);
+  const [playful] = useState(() => new PlayfulMode(() => "on"));
+  const [off] = useState(() => new PlayfulMode(() => "off"));
+
+  return (
+    <Context.Provider value={device}>
+      <PlayfulContext.Provider value={device.loaded && device.values.playfulMode === "on" ? playful : off}>
+        {children}
+      </PlayfulContext.Provider>
+    </Context.Provider>
+  );
 }
 
 export function useDevicePreferences() {

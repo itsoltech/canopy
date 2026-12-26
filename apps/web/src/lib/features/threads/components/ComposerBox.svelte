@@ -1,4 +1,9 @@
 <script lang="ts">
+  import ComposerAside from "#lib/features/playful/ComposerAside.svelte";
+  import PromptEffect from "#lib/features/playful/PromptEffect.svelte";
+  import { briefLine } from "#lib/features/playful/aside.svelte.ts";
+  import { promptAnimation } from "#lib/features/playful/prompt.svelte.ts";
+  import { idleDelay } from "@canopy/client-state/playful";
   import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import type { ClassValue } from "svelte/elements";
@@ -109,6 +114,8 @@
     draft,
     sources,
     fileThreadId,
+    idleSince,
+    casualPlaceholder = false,
     elements,
     elementCount = 0,
     quoteKey,
@@ -159,6 +166,8 @@
     sources?: MentionSources | undefined;
     /** Workspace file drags may only mention files from this thread. */
     fileThreadId?: string | undefined;
+    idleSince?: number | undefined;
+    casualPlaceholder?: boolean;
     elements?: Snippet;
     elementCount?: number;
     quoteKey?: string;
@@ -254,6 +263,20 @@
 
   /** A paste brings back only badges of files this draft has. */
   const acceptChip = (m: MentionData) => m.kind !== MentionKind.ATTACHMENT || Boolean(draft?.file(m.name));
+
+  const available = $derived(shell && !secret && !answer && !oncancel && !disabled && !readonly && !compact);
+  const emptyPrompt = $derived(available && !value && !hasContent && !onstop && !deliveryBlocker);
+
+  const animation = promptAnimation(
+    () => available && !shellMode,
+    () => editor?.root,
+  );
+
+  const example = briefLine(() =>
+    emptyPrompt && (casualPlaceholder || (idleSince !== undefined && Date.now() < idleSince + idleDelay))
+      ? "placeholder"
+      : undefined,
+  );
 
   const stopMode = $derived(Boolean(onstop) && !hasContent);
 
@@ -395,6 +418,9 @@
     ]}
     bind:this={box}
     onbeforeinput={() => onexpand?.("typing")}
+    oninput={(event) => {
+      if (event.target === editor?.root) animation.input(event);
+    }}
     onpointerdown={(event) => {
       if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
       // Keep Send/Stop under the pointer until click; focusing them would start the overlay's resize.
@@ -459,7 +485,7 @@
           bind:mentions
           bind:editor
           {quoteKey}
-          {placeholder}
+          placeholder={(emptyPrompt && example()) || placeholder}
           {hint}
           disabled={disabled || readonly}
           {autofocus}
@@ -484,9 +510,20 @@
       />{/if}
     <ComposerFold open={!compact} class="t-composer-tools">
       {#if shell}
-        <p class="min-h-5 px-4 text-xs/5 text-rose-700 dark:text-rose-300" role="status">
-          {#if shellMode}{shellUnavailable ?? "Runs as a shell command when delivered."}{/if}
-        </p>
+        <div class="min-h-5 min-w-0 px-4 text-xs/5">
+          <p class="text-rose-700 dark:text-rose-300" role="status">
+            {#if shellMode}{shellUnavailable ?? "Runs as a shell command when delivered."}{/if}
+          </p>
+          {#if animation.current}
+            <PromptEffect kind={animation.current} />
+          {:else if !shellMode && available && fileThreadId}
+            <ComposerAside
+              threadId={fileThreadId}
+              idleSince={emptyPrompt ? idleSince : undefined}
+              onfocus={() => editor?.focus()}
+            />
+          {/if}
+        </div>
       {/if}
       <div
         class={[
