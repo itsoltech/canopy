@@ -77,6 +77,7 @@ describe("mobile inline citation message model", () => {
     const trimmed = trimValue(placed.value);
     const segments = segmentsOf(trimmed);
 
+    expect(segments.map((segment) => segment.start)).toEqual([0, 3, 10, 11, 21]);
     expect(segments.map((segment) => segment.quote?.text ?? segment.text)).toEqual([
       "🪴 ",
       "First",
@@ -130,7 +131,7 @@ describe("mobile inline citation message model", () => {
     const legacy = create(ui.QuoteSchema, { text: "Legacy", comment: "Legacy note" });
     const value = { text: "x", mentions: [], quotes: [legacy, inline] };
 
-    expect(segmentsOf(value)).toEqual([{ text: "x", quote: inline, mention: undefined }]);
+    expect(segmentsOf(value)).toEqual([{ start: 0, text: "x", quote: inline, mention: undefined }]);
     expect(rangesOf(value).map((range) => range.quote?.text)).toEqual(["Inline"]);
     const edited = { ...inlineLegacyQuotes(value), mentions: [] };
     expect(segmentsOf(edited).flatMap((segment) => (segment.quote ? [segment.quote.comment] : []))).toEqual([

@@ -86,7 +86,8 @@ export function ComposerInput({
   const { onFocus } = useComposerMotion();
   const { input, edit, offset, onSelect } = citations;
   const nativeID = useChatInputID();
-  const accent = usePromptDecoration(prompt, text, compact);
+  const value = { text, mentions: badges?.mentions ?? [], quotes: badges?.quotes };
+  const accent = usePromptDecoration(prompt, value, compact, offset, onSelect);
   const placeholder = accent.example ?? regularPlaceholder;
   const customPlaceholder = Boolean(badges || inline);
   useKeyboardBlur(input);
@@ -109,6 +110,7 @@ export function ComposerInput({
           <Pressable accessible={false} focusable={false} onPress={expand} style={{ position: "absolute", inset: 0 }} />
         )}
         <TextInput
+          {...accent.hints.events}
           nativeID={nativeID}
           ref={input}
           accessibilityLabel={label}
@@ -117,21 +119,22 @@ export function ComposerInput({
           importantForAccessibility={compact ? "no-hide-descendants" : "auto"}
           value={badges ? undefined : text}
           onChangeText={(next) => {
+            accent.hints.close();
             onExpand?.();
-            const value = citations.withPreviews(next);
-            const caret = onChange(value);
+            const reply = citations.withPreviews(next);
+            const caret = onChange(reply);
 
-            if (caret) accent.typed(value, caret);
+            if (caret) accent.typed(reply, caret);
           }}
           onFocus={() => {
             onExpand?.();
             onFocus(true);
           }}
           onBlur={() => {
+            accent.hints.close();
             onFocus(false);
             badges?.onBlur?.();
           }}
-          onSelectionChange={onSelect ? (event) => onSelect(event.nativeEvent.selection) : undefined}
           editable={!busy}
           multiline
           maxLength={Math.max(0, 32000 - offset)}
@@ -153,11 +156,11 @@ export function ComposerInput({
         >
           {badges ? (
             <MessageSpans
-              value={{ text, mentions: badges.mentions, quotes: badges.quotes }}
+              value={value}
               from={offset}
               tone={badges.tone}
               onQuote={edit}
-              promptTheme={accent.glow ? (c.dark ? "dark" : "light") : undefined}
+              renderText={accent.hints.renderText}
             />
           ) : null}
         </TextInput>
@@ -174,6 +177,7 @@ export function ComposerInput({
           <ComposerPlaceholder inline={inline} placeholder={placeholder} brief={Boolean(accent.example)} />
         ) : null}
       </View>
+      {accent.hints.panel}
       {accent.decoration}
     </Animated.View>
   );

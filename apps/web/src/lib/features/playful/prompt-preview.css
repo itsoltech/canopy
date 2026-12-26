@@ -1,0 +1,24 @@
+.prompt-preview {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(ellipse 95% 85% at 0 0, color-mix(in srgb, var(--prompt-tint) 14%, transparent), transparent)
+      padding-box,
+    linear-gradient(var(--theme-surface) 0 0) padding-box,
+    linear-gradient(transparent, color-mix(in srgb, var(--theme-surface) 62%, transparent)) border-box,
+    linear-gradient(110deg, var(--prompt-edge)) border-box;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 10%);
+}
+
+@media (forced-colors: none) {
+  .prompt-preview-name {
+    background: linear-gradient(100deg, var(--prompt-ink));
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  .prompt-preview {
+    border-color: CanvasText;
+  }
+}

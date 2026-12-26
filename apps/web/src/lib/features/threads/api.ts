@@ -17,6 +17,7 @@ const threadPath = (threadId: string) => `/api/threads/${encodeURIComponent(thre
 export type Delivery = "queue" | "steer";
 
 export interface MessageOptions {
+  playfulMode?: boolean;
   model?: string;
   effort?: string;
   serviceTier?: string;

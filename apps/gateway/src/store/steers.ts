@@ -29,7 +29,7 @@ export interface SteerRow {
   id: string;
   thread_id: string;
   turn_id: string;
-  /** text = what the model gets; with quotes, note (the quotes) + message (the user's text) for the UI. */
+  /** Composed input before dispatch, with note (the quotes) + message (the user's text) for the UI. */
   input: {
     text: string;
     note?: string;
@@ -41,6 +41,7 @@ export interface SteerRow {
       TurnRow["input"],
       | "attachments"
       | "humanAuthored"
+      | "playfulHint"
       | "ownerSubmitted"
       | "sender"
       | "sourceKind"

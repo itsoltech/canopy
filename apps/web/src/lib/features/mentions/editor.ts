@@ -74,7 +74,10 @@ export function blockOf(node: EditorNode): CodeBlockData | undefined {
  * last line visible; a block (pasted or typed by a browser that wraps lines in `<div>`) starts a new line. A code
  * block is its fence's lines.
  */
-export function serialize(root: EditorNode): EditorValue {
+export function serialize(
+  root: EditorNode,
+  onText?: (node: EditorNode, start: number, end: number) => void,
+): EditorValue {
   let text = "";
   const mentions: Mention[] = [];
   const quotes: QuoteDraft[] = [];
@@ -95,6 +98,7 @@ export function serialize(root: EditorNode): EditorValue {
 
         if (!data) continue;
         flush();
+        onText?.(child, text.length, text.length + data.length);
         text += data;
         continue;
       }

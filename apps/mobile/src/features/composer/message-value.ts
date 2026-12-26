@@ -227,6 +227,7 @@ export function trimValue(value: MessageValue): MessageValue {
 }
 
 export interface Segment {
+  readonly start: number;
   readonly text: string;
   readonly mention?: Mention | undefined;
   readonly quote?: ui.Quote | undefined;
@@ -250,12 +251,12 @@ export function segmentsOf(value: MessageValue, from = 0): Segment[] {
   for (const m of rangesOf(value)) {
     if (m.start < at || m.end > value.text.length) continue;
 
-    if (m.start > at) out.push({ text: value.text.slice(at, m.start) });
-    out.push({ text: value.text.slice(m.start, m.end), mention: m.mention, quote: m.quote });
+    if (m.start > at) out.push({ start: at, text: value.text.slice(at, m.start) });
+    out.push({ start: m.start, text: value.text.slice(m.start, m.end), mention: m.mention, quote: m.quote });
     at = m.end;
   }
 
-  if (at < value.text.length) out.push({ text: value.text.slice(at) });
+  if (at < value.text.length) out.push({ start: at, text: value.text.slice(at) });
 
   return out;
 }

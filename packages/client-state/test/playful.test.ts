@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { create } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { promptShortcuts, promptGuidance } from "@canopy/domain/playful-prompts";
 import { ui } from "@canopy/contracts";
 import {
   commitCommand,
@@ -10,7 +11,8 @@ import {
   PlayfulMode,
   playfulPreference,
   promptEffect,
-  promptHighlights,
+  previewShortcuts,
+  promptTints,
 } from "../src/playful.ts";
 
 function profile(preference: string = playfulPreference.defaultValue) {
@@ -88,7 +90,8 @@ test("a missed roll cannot be retried on every draft change, even without storag
   expect(mode.line("commit")).toBe("Do the git thing");
 });
 
-test("typed triggers match whole words around the caret and share a short pause independent of text", () => {
+test("typed triggers share a pause while a pending send preserves the exact prompt and original setting", () => {
+  expect(promptEffect("Orchestrate", "!")).toBe("swarm");
   expect(promptEffect("please Swarm IT", "!")).toBe("swarm");
   expect(promptEffect("megacook", "")).toBe("heat");
   expect(promptEffect("Zerg  it", ".")).toBe("zerg");
@@ -109,9 +112,24 @@ test("typed triggers match whole words around the caret and share a short pause 
   expect(mode.effect("heat", false)).toBeTrue();
   state.now += 116_999;
   expect(mode.effect("swarm", false)).toBeFalse();
+  const text = "🍃 orchestrate, swarm it, zerg it, megacook, think harder!\r\n";
+
+  const pending = toBinary(
+    ui.SendMessageRequestSchema,
+    create(ui.SendMessageRequestSchema, { text, playfulMode: mode.enabled }),
+  );
+
+  state.preference = "off";
+  expect(mode.enabled).toBeFalse();
+  expect(fromBinary(ui.SendMessageRequestSchema, pending)).toMatchObject({ text, playfulMode: true });
+  state.preference = "on";
   state.now++;
   expect(mode.effect("swarm", false)).toBeTrue();
 });
+
+function tints(text: string) {
+  return previewShortcuts(promptShortcuts(text)).flatMap((match) => [...promptTints(match, text)]);
+}
 
 test("thought phrases share one burst cooldown while keeping the full typed phrase highlighted", () => {
   const { state, tab } = profile();
@@ -132,7 +150,8 @@ test("thought phrases share one burst cooldown while keeping the full typed phra
     const text = "💡 " + phrase + "!";
     const kind = promptEffect(text.slice(0, -1), "!");
     expect(kind).toBe("idea");
-    const spans = [...promptHighlights()(text)];
+    expect(promptShortcuts(text).map(({ kind }) => kind)).toEqual(["ultrathink"]);
+    const spans = tints(text);
     expect(spans.map(({ from, to }) => text.slice(from, to)).join("")).toBe(phrase);
 
     if (kind) expect(mode.effect(kind, false)).toBe(phrase === "ultrathink");
@@ -151,12 +170,16 @@ test("ordinary thinking, identifiers and longer words stay plain on both sides o
     "thinking",
     "rethink harder",
     "ultrathinking",
+    "orchestrator",
+    "reorchestrate",
+    "orchestrated",
+    "orchestrate()",
     "think hardest",
     "ultra\nthink",
     "my_ultrathink",
   ]) {
     expect(promptEffect(text, "")).toBeUndefined();
-    expect([...promptHighlights()(text)]).toHaveLength(0);
+    expect(tints(text)).toHaveLength(0);
   }
 
   expect(promptEffect("think hard", "er")).toBeUndefined();
@@ -235,22 +258,46 @@ test("subagent reactions require a rising threshold, never reconnect, completion
   expect(lineOnChange(blocked, four)).toBeUndefined();
 });
 
-test("gradient ranges stay inside whole triggers and preserve the original UTF-16 offsets across editor segments", () => {
-  const highlights = promptHighlights();
-  const first = "🍃 SwArM\t  it! megacooking _megacook xzerg it";
-  const second = "megacook, zerg it";
-  const parts = (text: string) => Array.from(highlights(text), ({ from, to }) => text.slice(from, to)).join("");
-  expect(parts(first)).toBe("SwArM\t  it");
-  expect(parts(second)).toBe("megacookzerg it");
-  expect(parts("swarm it")).toBe("");
-  expect(Array.from(promptHighlights()("zerg it\u0301"))).toHaveLength(0);
+test("previews and gradients follow UTF-16 offsets, ignoring literal text and chips even when phrases repeat", () => {
+  const text = "🍃 `megacook` and “orchestrate”.\r\n\r\nSwArM\t  it! megacooking _megacook xzerg it\nmegacook, zerg it";
+  expect(
+    tints(text)
+      .map(({ from, to }) => text.slice(from, to))
+      .join(""),
+  ).toBe("SwArM\t  itmegacookzerg it");
+  const chip = text.indexOf("SwArM");
+  const matches = promptShortcuts(text, [{ start: chip, end: chip + 10 }]);
+  expect(matches.map(({ start, end }) => text.slice(start, end))).toEqual(["megacook", "zerg it"]);
+  expect(tints("zerg it\u0301")).toHaveLength(0);
   expect(promptEffect("swarm it, MEGACOOK", "!")).toBe("heat");
   expect(promptEffect("zerg it", "\u0301")).toBeUndefined();
 });
 
-test("a long paste colors at most three phrases and leaves the next draft's budget intact", () => {
-  const spans = [...promptHighlights()("swarm it ".repeat(3000))];
+test("each shortcut previews its effective instruction and only the stronger parallel hint is delivered", () => {
+  const text = "swarm it. swarm it, swarm it, megacook, Orchestrate. Ultra Think, think harder. ZERG IT.";
+  const shortcuts = promptShortcuts(text);
+  const visible = previewShortcuts(shortcuts);
+  expect(visible.map(({ kind }) => kind)).toEqual([
+    "swarm",
+    "swarm",
+    "swarm",
+    "megacook",
+    "orchestrate",
+    "ultrathink",
+    "zerg",
+  ]);
+  expect(visible[0]!.hint).toStartWith("Start every independent subtask");
+  expect(visible[0]!.hint).toBe(visible.at(-1)!.hint);
+  expect(visible[4]!.hint).toContain("Delegate clearly scoped tasks");
+  expect(visible[5]!.hint).toContain("counterexamples");
+  expect(promptGuidance(shortcuts)).toBe(
+    [visible[4], visible[5], visible[6], visible[3]].map((item) => item!.hint).join(" "),
+  );
+});
+
+test("a long paste bounds repeated highlights and leaves the next draft's budget intact", () => {
+  const spans = tints("swarm it ".repeat(3000));
   expect(spans.length).toBeLessThanOrEqual(12);
   expect(spans.at(-1)?.to).toBe(26);
-  expect([...promptHighlights()("swarm it")].at(-1)?.to).toBe(8);
+  expect(tints("swarm it").at(-1)?.to).toBe(8);
 });

@@ -123,6 +123,7 @@ export function parseThreadForm(form: FormData, action: string, target: { projec
     sandboxProfileDigest,
     agentRole: text(form, "agentRole"),
     initialMessage,
+    playfulMode: form.get("playfulMode") === "true",
     initialQuotes: content.quotes,
     draftId: text(form, "draftId"),
     draftRevision,

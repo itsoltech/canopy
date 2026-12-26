@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { BubbleMentionColor } from "./bubble-color";
 import { Linking, Text, type TextStyle } from "react-native";
 import { router } from "expo-router";
@@ -6,8 +6,7 @@ import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import type { InlineElements } from "../../ui/markdown";
 import { font, useColors } from "../../ui/theme";
-import { rangesOf, segmentsOf, type MessageValue } from "./message-value";
-import { promptRenderer } from "../playful/prompt-renderer";
+import { rangesOf, segmentsOf, type MessageValue, type Segment } from "./message-value";
 import { InlineCitation } from "../quotes/InlineCitation";
 
 function issueLabel(mention: Mention) {
@@ -37,16 +36,14 @@ export function MessageSpans({
   from,
   tone,
   onQuote,
-  promptTheme,
+  renderText,
 }: {
   value: MessageValue;
   from?: number;
   tone?: (mention: Mention) => BadgeTone;
   onQuote?: (quote: ui.Quote) => void;
-  promptTheme?: "light" | "dark" | undefined;
+  renderText?: ((segment: Segment) => ReactNode) | undefined;
 }) {
-  const renderText = promptTheme && promptRenderer(promptTheme === "dark");
-
   return segmentsOf(value, from).map((segment, index) =>
     segment.quote ? (
       onQuote ? (
@@ -67,7 +64,7 @@ export function MessageSpans({
         label={issueLabel(segment.mention)}
       />
     ) : (
-      <Text key={index}>{renderText?.(segment.text) ?? segment.text}</Text>
+      <Text key={index}>{renderText?.(segment) ?? segment.text}</Text>
     ),
   );
 }

@@ -13,6 +13,7 @@ import { permissionGuidance, supportsThreadPermission } from "@canopy/domain/har
 import { permissionModeOf } from "../store/ui-mappers.ts";
 import { findModel, modelProblem } from "../store/models.ts";
 import { providerHistoryBudget } from "../store/provider-history.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import { claimProviderContext } from "../store/provider-context-delivery.ts";
 import {
   sandboxGoalText,
@@ -95,7 +96,7 @@ export function queuedTurnSettings(current: ThreadRow, spec: ThreadSpec, turn: T
 export function turnStartContext(turn: TurnRow, models: ProfileModels | undefined, model: string) {
   const budget = providerHistoryBudget(
     (models && findModel(models, model)?.contextWindowTokens) || undefined,
-    turn.input.text ?? "",
+    workerPrompt(turn.input),
   );
 
   return claimProviderContext(turn.thread_id, turn.id, budget);

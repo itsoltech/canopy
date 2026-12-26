@@ -264,11 +264,12 @@
   /** A paste brings back only badges of files this draft has. */
   const acceptChip = (m: MentionData) => m.kind !== MentionKind.ATTACHMENT || Boolean(draft?.file(m.name));
 
-  const available = $derived(shell && !secret && !answer && !oncancel && !disabled && !readonly && !compact);
+  const editablePrompt = $derived(shell && !secret && !answer && !disabled && !readonly && !compact);
+  const available = $derived(editablePrompt && !oncancel);
   const emptyPrompt = $derived(available && !value && !hasContent && !onstop && !deliveryBlocker);
 
   const animation = promptAnimation(
-    () => available && !shellMode,
+    () => editablePrompt && !shellMode,
     () => editor?.root,
   );
 
@@ -418,9 +419,6 @@
     ]}
     bind:this={box}
     onbeforeinput={() => onexpand?.("typing")}
-    oninput={(event) => {
-      if (event.target === editor?.root) animation.input(event);
-    }}
     onpointerdown={(event) => {
       if (event.target instanceof Element && event.target.closest("[data-keeps-compact]")) return;
       // Keep Send/Stop under the pointer until click; focusing them would start the overlay's resize.

@@ -122,6 +122,68 @@ describe("managing the queue (gateway + scripted worker)", () => {
     await gw?.close();
   });
 
+  test("queued edits replace or clear Playful instructions without changing the editable prompt", async () => {
+    const { thread, runningId } = await busyThread("playful", []);
+    const threadId = thread.id;
+    const prompts = ["megacook", "orchestrate", "ultrathink, ultra think", "zerg it", "swarm it"];
+
+    for (const [i, text] of prompts.entries()) {
+      const { turn } = await gw.api.sendMessage({
+        threadId,
+        text: "swarm it",
+        playfulMode: true,
+        clientRequestId: `edit-playful-${i}`,
+      });
+
+      const saved = await gw.api.editQueuedTurn({
+        turnId: turn!.id,
+        text,
+        expectedRevision: turn!.revision,
+        playfulMode: i < 3,
+      });
+
+      expect(saved.turn).toMatchObject({ messageText: text, inputText: text });
+    }
+
+    expect(await queuedTexts(threadId)).toEqual(prompts);
+    expect(await drain(threadId, runningId, prompts.length)).toEqual([
+      "megacook\n\n[canopy] Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.",
+      "orchestrate\n\n[canopy] Lead the work. Delegate clearly scoped tasks to available subagents. Track progress and dependencies, resolve blockers, review each result, and integrate and verify the final work yourself.",
+      "ultrathink, ultra think\n\n[canopy] Before choosing a solution, examine assumptions, constraints, and dependencies. Compare viable approaches and their trade-offs. Look for counterexamples and failure modes that could change your decision.",
+      "zerg it",
+      "swarm it",
+    ]);
+  });
+
+  test("pasted code, logs, quoted text and legacy requests stay literal at the worker boundary", async () => {
+    const { thread, runningId } = await busyThread("literal", ["swarm it"]);
+
+    const messages = [
+      "Read `swarm it` and ``zerg it``.\n\n    megacook",
+      "```ts\n// zerg it\nmegacook\n```\n~~~text\nswarm it\n~~~",
+      "Output:\nmegacook\n\n[INFO] swarm it\n2026-12-26 12:00:00 zerg it\nworker | megacook\nDEBUG: swarm it",
+      "Jun  1 12:34:56 host worker[123]: zerg it\nlevel=warn msg=megacook\nINFO swarm it\n\nLogs:\norchestrate\nULTRATHINK",
+      "> swarm it\n\n„Zerg it” and “megacook” and \"swarm it\" and 'zerg it' and «megacook».",
+      "megacooking xswarm it zerg it_2 żmegacook megacook.ts https://example.org/megacook",
+      "Do not orchestrate. Don't swarm it. Never zerg it. Co znaczy megacook? What does ultrathink mean?",
+      "mode=orchestrate\nstrategy = ultrathink\nconst orchestrate = run\nfunction megacook() {}",
+      "“ultrathink”, `think harder`. Orchestrated. ultrathinking\n\n```\nzerg it\norchestrate\nthink deeply",
+    ];
+
+    for (const text of messages) {
+      const { turn } = await gw.api.sendMessage({
+        threadId: thread.id,
+        text,
+        playfulMode: true,
+        clientRequestId: crypto.randomUUID(),
+      });
+
+      expect(turn?.messageText).toBe(text);
+    }
+
+    expect(await drain(thread.id, runningId, messages.length + 1)).toEqual(["swarm it", ...messages]);
+  });
+
   test("reorder: the new order is the execution order; every client hears the moved turns", async () => {
     const { thread, runningId, queued } = await busyThread("reorder", ["A", "B", "C"]);
     const [a, b, c] = queued.map((t) => t.id) as [string, string, string];

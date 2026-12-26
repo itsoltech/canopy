@@ -502,6 +502,33 @@ describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", (
     }
   }, 40_000);
 
+  test("a switch sends the Playful hint to the new agent once and keeps it out of the user's message", async () => {
+    const source = await sourceThread();
+    const text = "Review the calibration. Zerg it!";
+    const change = request(source, Provider.CODEX, text, "reserve");
+    const payload = { ...change, message: { ...change.message, playfulMode: true } };
+    const before = f.inputs().length;
+    const { turn } = await switchAgent(payload);
+    expect(await f.finished(source.id, turn!.id)).toMatchObject({
+      status: "completed",
+      inputText: text,
+      messageText: text,
+    });
+    expect((await switchAgent(payload)).turn?.id).toBe(turn!.id);
+    expect(
+      f
+        .inputs()
+        .slice(before)
+        .map((r) => [r.profile, r.parts[0]?.text]),
+    ).toEqual([
+      [
+        "reserve-account",
+        text +
+          "\n\n[canopy] Start every independent subtask in parallel as soon as possible. Use as many subagents or workers as make sense within available resources and permissions. Keep dependent steps in order.",
+      ],
+    ]);
+  }, 30_000);
+
   test("target preparation failure keeps the source usable and the requested message can be retried", async () => {
     const source = await sourceThread();
     const before = f.inputs().length;

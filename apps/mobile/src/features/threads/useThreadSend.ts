@@ -144,6 +144,7 @@ export function useThreadSend(options: ThreadSendOptions) {
             {
               threadId: id,
               text: value,
+              playfulMode: mode.enabled,
               delivery: requestDelivery,
               attachmentIds,
               mentions,

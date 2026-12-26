@@ -14,6 +14,7 @@ import { create, type JsonValue } from "@bufbuild/protobuf";
 import { Provider, ui, type CommandResult } from "@canopy/contracts";
 import { Effect, Match } from "effect";
 import { mentionsFromJson } from "../store/mentions.ts";
+import { workerPrompt } from "../store/playful-prompt.ts";
 import { interruptTarget } from "../store/interrupt-target.ts";
 import { NotFound, SteerStore, toUiDelivery, toUiSteer, turnEffort } from "../store/index.ts";
 import { coreDispatch } from "./core-commands.ts";
@@ -92,7 +93,7 @@ export async function coreSendSteer(hostContext: GatewayCore, steerId: string): 
           turnId: steer.turn_id,
           inputId: steer.id,
           input: {
-            text: steer.input.text,
+            text: workerPrompt(steer.input),
             shellCommand: steer.input.shellCommand,
             shellInputId: steer.input.shellInputId ?? "",
             shellResult: storedShellResult(steer.input.shellResult),

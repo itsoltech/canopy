@@ -1,3 +1,7 @@
+::highlight(prompt-instruction) {
+  text-decoration: underline dotted;
+}
+
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   ::highlight(prompt-cyan) {
     color: light-dark(var(--color-cyan-700), var(--color-cyan-300));

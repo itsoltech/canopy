@@ -29,7 +29,7 @@
 <DeviceChoiceRow
   preference="playfulMode"
   title={playfulPreference.title}
-  description={playfulPreference.shortDescription}
+  description={playfulPreference.description}
   options={[
     { value: "on", label: "On" },
     { value: "off", label: "Off" },

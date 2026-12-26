@@ -17,6 +17,16 @@ export const promptArt = {
   dust: "M0 10H4V11H0ZM3 13H6V15H3ZM1 6H3V7H1Z",
 } as const;
 
+/** Still frames for the instruction preview. Even-odd fill cuts the eye and the ember out of the silhouette. */
+export const promptGlyphs = {
+  swarm: promptArt.glint + promptArt.cursor,
+  heat: promptArt.flame + promptArt.ember,
+  zerg: promptArt.dust + promptArt.bug + promptArt.eye + promptArt.legs,
+  idea:
+    promptArt.bulb +
+    "M1 6H4V8H1ZM18 6H21V8H18ZM2 2L3 1L5 3L4 4ZM17 3L19 1L20 2L18 4ZM2 12L4 10L5 11L3 13ZM17 11L18 10L20 12L19 13Z",
+} as const;
+
 export const particles = [0, 1, 2, 3, 4, 5] as const;
 
 const hues = {
