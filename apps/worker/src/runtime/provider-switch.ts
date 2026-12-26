@@ -177,7 +177,9 @@ export async function prepareThreadProvider(ctx: HostContext, request: PrepareTh
     guard();
     // A native return may refer to an earlier target session. Each adapter verifies ownership and protection.
     const candidate = request.allowNative ? reusableProviderThreadId : "";
-    const result = await prepareSession(ctx, { ...target, providerThreadId: "" }, candidate, source);
+    // Match createThread's catalog. An ACP agent without restore support must reuse this session on its first turn.
+    const spec = ctx.shells.catalog({ ...target, providerThreadId: "" });
+    const result = await prepareSession(ctx, spec, candidate, source);
     guard();
     await journal((j) =>
       j.rememberPreparedProvider(
