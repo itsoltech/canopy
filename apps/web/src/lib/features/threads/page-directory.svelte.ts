@@ -1,9 +1,8 @@
-import type { MessageOptions } from "./api.ts";
 import { Provider, type ui } from "@canopy/contracts";
 import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
 import { turnQuoteTime } from "#lib/features/quotes/inline.ts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-import { provideThreadDirectory } from "./thread-directory.ts";
+import { provideThreadDirectory, type ComposerSelection } from "./thread-directory.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
 import { isTerminal } from "./timeline.ts";
 import { replyDirectory } from "./reply-directory.ts";
@@ -22,7 +21,7 @@ export function providePageDirectory(
 ) {
   const overview = useOverview();
 
-  let readRetry = $state<(threadId: string) => MessageOptions | undefined>();
+  let readSelection = $state<(threadId: string) => ComposerSelection | undefined>();
 
   function sendBlockedReason() {
     const thread = source().view.thread;
@@ -40,14 +39,14 @@ export function providePageDirectory(
     get sendBlockedReason() {
       return sendBlockedReason();
     },
-    get retryOptions() {
-      return readRetry?.(source().id);
+    get composerSelection() {
+      return readSelection?.(source().id);
     },
-    bindRetryOptions(read) {
-      readRetry = read;
+    bindComposerSelection(read) {
+      readSelection = read;
 
       return () => {
-        if (readRetry === read) readRetry = undefined;
+        if (readSelection === read) readSelection = undefined;
       };
     },
     ...replyDirectory(source, sendBlockedReason),

@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-26, kod źródłowy). Web, Desktop i mobile wysyłają
+[proponowane odpowiedzi](#proponowane-odpowiedzi) z ustawieniami następnej tury widocznymi w kompozytorze.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Po zwrocie sterowania agent może
 [automatycznie wznowić pracę w przeglądarce](automation-tools.md#przejęcie-przeglądarki-przez-właściciela).
 W razie blokady właściciel może [zresetować przeglądarkę](#przejęcie-sterowania-przeglądarką) bez archiwizacji wątku. Dostępność zależy od [wydania](release.md).
@@ -888,10 +892,15 @@ rozpoznaje wyłącznie końcowe akapity najwyższego poziomu; kod, cytaty, listy
 linki pozostają treścią. Etykieta ma do 500 znaków, bez formatowania, znaków sterujących
 ani komend `!` i `/goal`. Historia zachowuje oryginalny Markdown.
 
-Web/desktop i mobile pokazują propozycje pod zakończoną turą. Kliknięcie wysyła zwykłe
-`SendMessage` z `reply_suggestion_item_id` i nowym kluczem idempotencji. Nie zmienia
-szkicu w kompozytorze. Wybór natychmiast blokuje pozostałe przyciski; ponowienie po
-niepewnym wyniku używa tego samego klucza i tej samej treści. Każda kolejna wiadomość,
+Web, Desktop i mobile pokazują propozycje pod zakończoną turą. Kliknięcie wysyła
+`SendMessage` z `reply_suggestion_item_id` i nowym kluczem idempotencji.
+Model, wysiłek, szybkość i uprawnienia wynikają z [wyborów następnej tury](#wybory-następnej-tury)
+tak samo jak przy ręcznym wysłaniu wiadomości. Jeśli użytkownik wybrał inną instancję,
+`SwitchThreadProvider` wysyła propozycję razem ze zmianą profilu lub dostawcy.
+Tekst, załączniki i cytaty szkicu pozostają w kompozytorze.
+
+Wybór natychmiast blokuje pozostałe przyciski. Po niepewnym wyniku klient ponawia
+to samo żądanie z pierwotnymi ustawieniami i kluczem idempotencji. Każda kolejna wiadomość,
 także zakolejkowana albo steered, unieważnia poprzednią grupę. Nieaktywne propozycje
 pozostają w historii, ale nie można ich wysłać.
 

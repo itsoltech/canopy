@@ -11,20 +11,15 @@
   const replies = $derived(splitReplySuggestions(source.text).replies);
   const state = $derived(directory.replySuggestions);
   const choice = $derived(state?.choice(source.itemId));
-  const available = $derived(directory.canReply?.(source.itemId) ?? false);
+  const selection = $derived(directory.canReply?.(source.itemId) ? directory.composerSelection : undefined);
 
   function send(text: string) {
+    if (!selection) return;
     const threadId = directory.currentId;
 
-    void state?.send(
-      threadId,
-      source.itemId,
-      text,
-      () => directory.currentId === threadId && (directory.canReply?.(source.itemId) ?? false),
-      (response) => {
-        if (directory.currentId === threadId) directory.messageSent?.(response);
-      },
-    );
+    void state?.send(threadId, source.itemId, text, selection, (response) => {
+      if (directory.currentId === threadId) directory.messageSent?.(response);
+    });
   }
 </script>
 
@@ -40,7 +35,7 @@
         <div class="max-w-full min-w-0">
           <Button
             size="sm"
-            disabled={!available || state?.sending || choice?.status !== "idle"}
+            disabled={!selection || state?.sending || choice?.status !== "idle"}
             aria-label={reply}
             onclick={() => send(reply)}
           >
@@ -60,7 +55,7 @@
     {#if choice?.status === "error"}
       <div class="flex flex-wrap items-center gap-2">
         <p role="alert" class="text-sm/5 text-rose-700 dark:text-rose-400">{choice.failure}</p>
-        {#if choice.retryable && available}<Button size="sm" variant="ghost" onclick={() => send(choice.selected)}
+        {#if choice.retryable && selection}<Button size="sm" variant="ghost" onclick={() => send(choice.selected)}
             >Retry</Button
           >{/if}
       </div>

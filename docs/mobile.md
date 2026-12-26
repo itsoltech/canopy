@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-26, kod źródłowy). Na iOS i Androidzie
+[proponowane odpowiedzi](ui-api.md#proponowane-odpowiedzi) zachowują wybrany model,
+wysiłek, szybkość i tryb uprawnień następnej tury. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-25, kod źródłowy). Na iOS i Androidzie nad odpowiedzią widać
 do dwóch wierszy każdego cytatu. Dotknięcie podglądu otwiera edytor,
 a przycisk × usuwa cytat bez kasowania odpowiedzi.
@@ -3134,6 +3138,8 @@ według wspólnej z web funkcji `client-state/composer-choices`. Jawny wybór w 
 pierwszeństwo i idzie z wiadomością, bez zmiany domyślnych wątku. Po ponownym
 otwarciu aplikacji gateway odtwarza ostatni wysłany wybór, również na innym urządzeniu
 i przez połączony komputer; szczegóły: [ui-api.md](ui-api.md#wybory-następnej-tury).
+Dotknięcie propozycji pod odpowiedzią agenta używa tych samych ustawień, także po
+wyborze innego profilu. Tekst, załączniki i cytaty szkicu pozostają w kompozytorze.
 Pigułki modelu, effort i uprawnień dopasowują szerokość do etykiet. Nieznany katalog pokazuje
 kompaktowe skeletony modelu i effort (128/72 dp) zamiast surowego identyfikatora modelu;
 model bez effort nie rezerwuje pustego miejsca. Toolbar jest wyrównany do prawej, więc

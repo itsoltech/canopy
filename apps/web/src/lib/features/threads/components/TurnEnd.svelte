@@ -151,7 +151,15 @@
 
   let continuing = $state<"idle" | "sending" | "sent" | "error">("idle");
 
-  const retryOptions = $derived(!historical && turn.status === "failed" ? directory.retryOptions : undefined);
+  const retryOptions = $derived.by(() => {
+    if (historical || turn.status !== "failed") return;
+    const selection = directory.composerSelection;
+
+    if (!selection) return;
+    const { model, effort, serviceTier } = selection.override;
+
+    return { model: model ?? "", effort, serviceTier, providerSwitch: selection.target };
+  });
 
   async function continueTurn() {
     if (

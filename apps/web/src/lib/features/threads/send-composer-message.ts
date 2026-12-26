@@ -15,6 +15,7 @@ export function sendComposerMessage(
     request.text,
     request.clientRequestId,
     {
+      replySuggestionItemId: request.replySuggestionItemId,
       model: request.model,
       effort: request.effort,
       serviceTier: request.serviceTier,
