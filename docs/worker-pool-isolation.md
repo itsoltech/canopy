@@ -1,6 +1,6 @@
 # Izolacja konfiguracji workera z puli
 
-**Status (2026-12-14).** Właściciel może współdzielić klienta OAuth Tailscale między pulami. W kodzie źródłowym gateway z SQLite rozdziela poświadczenia infrastruktury i konfigurację agenta także podczas testu workera. Prywatny klucz SSH projektu pozostaje na gatewayu. Właściciel może ograniczyć [automatyczny dostęp do puli](worker-pools.md#delegowanie-pracy) do wybranych botów, projektów i gałęzi. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+**Status (2026-12-27).** Automatyczne pule EC2 i Hetznera mają osobne klucze SSH i TLS dla każdej maszyny. Właściciel może współdzielić klienta OAuth Tailscale między pulami. W kodzie źródłowym gateway z SQLite rozdziela poświadczenia infrastruktury i konfigurację agenta także podczas testu workera. Prywatny klucz SSH projektu pozostaje na gatewayu. Właściciel może ograniczyć [automatyczny dostęp do puli](worker-pools.md#delegowanie-pracy) do wybranych botów, projektów i gałęzi. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
 ## Klucz SSH projektu
 
@@ -13,6 +13,12 @@ Gateway sprawdza przypięty odcisk hosta przed uwierzytelnieniem i wywołuje wy�
 Gateway szyfruje poświadczenia infrastruktury w SQLite przy użyciu AES-256-GCM. Klucz wyprowadza z klucza instalacji, identyfikatora właściciela, identyfikatora puli i publicznej konfiguracji. Opisy, adresy i nazwy obrazów są jawne. Wpisuj sekrety tylko do przeznaczonych dla nich pól. Odczyt konfiguracji zwraca nazwy zapisanych pól poświadczeń. Do obsługi infrastruktury gateway używa wbudowanego sterownika lub przekazuje dane przez standardowe wejście zaufanego, zainstalowanego przez operatora adaptera.
 
 Worker nie dostaje poświadczeń infrastruktury w konfiguracji agenta. Także podczas **Test worker** otrzymuje jednak klucz i sekrety wybranego profilu. Dopuszczaj wyłącznie zaufane obrazy. Test przechodzi z rejestracji do usuwania bez otwierania dostępu do projektu ani przyjmowania tur.
+
+### Automatyczne maszyny w chmurze
+
+Dla [EC2 i Hetznera](worker-pool-cloud.md) gateway szyfruje w SQLite dane transportu, w tym prywatne klucze SSH i TLS. Klucz szyfrujący zależy od instalacji, właściciela, puli i generacji konfiguracji. Przekazanie maszyny z rezerwy zachowuje tożsamość maszyny. Klucze są niezależne od dostępu do repozytorium i konta chmurowego.
+
+Dostawca widzi w danych inicjalizacji klucz publiczny klienta SSH i losowy sekret służący do potwierdzenia klucza hosta. Dostęp do tych danych i do administracji VM wymaga zaufania. Przy pierwszym połączeniu gateway żąda potwierdzenia HMAC klucza Ed25519 hosta, zanim przekaże skrypt instalacji. Potem sprawdza przypięty klucz. Zaproszenie jednorazowe i odcisk TLS trafiają na stdin przez SSH. Systemd ogranicza dostęp procesów instalacji, rejestracji i workera do adresów metadanych. Tunel kieruje ruch tylko do wydzielonego serwera TLS obsługującego rejestrację, połączenie workera i aktualizacje.
 
 ### Tailscale
 

@@ -53,7 +53,8 @@ class E2B:
         except (TransportError, ServiceBusyException):
             return None
         except SandboxException as error:
-            if error.status_code in (400, 403, 404, 422):
+            # HTTP 422 includes idempotency_outcome_unknown and requires reconciliation.
+            if error.status_code in (400, 403, 404):
                 raise Rejected from None
             return None
 

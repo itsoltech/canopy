@@ -169,7 +169,11 @@ class Allocation:
         if vm is None:
             # One empty inventory after a timeout is not proof that creation failed.
             unknown = self.record["phase"] in ("launching", "deleting") and not self.record["seen"]
-            return Machine("", "pending" if unknown else "missing")
+            action = self.record.get("create_action")
+            if not (unknown and expected and action and self.api.create_failed(expected, action)):
+                return Machine("", "pending" if unknown else "missing")
+            # Persist the terminal observation even if the provider later expires the action.
+            vm = Machine(expected, "missing")
         require(self.record["phase"] not in ("new", "rejected"))
         require(not expected or expected == vm.id)
         if not expected or (vm.state != "pending" and not self.record["seen"]):
@@ -194,6 +198,8 @@ class Allocation:
                 raise
             # A lost response leaves the intent in place. Wait for discovery, never launch twice.
             if identity:
+                if action := getattr(self.api, "create_action", None):
+                    self.record["create_action"] = action
                 self.save(id=identity)
         self.ready("create")
         self.save(phase="created")

@@ -25,7 +25,10 @@ export function poolUsesTailscale(config: ui.PoolConfiguration, snapshot: ui.Wor
 }
 
 export function applyPoolRoute(config: ui.PoolConfiguration, defaults?: ui.PoolConnectionDefaults) {
-  if (usesTailnet(config, defaults)) {
+  if (config.connectionMode === "tunnel") {
+    config.gatewayUrl = "https://127.0.0.1:9443";
+    config.fingerprint = "";
+  } else if (usesTailnet(config, defaults)) {
     config.gatewayUrl = defaults?.tailscaleUrl ?? "";
     config.fingerprint = defaults?.tailscaleFingerprint ?? "";
   } else if (config.connectionMode === "auto" && localPoolDocker(config) && defaults?.dockerUrl) {

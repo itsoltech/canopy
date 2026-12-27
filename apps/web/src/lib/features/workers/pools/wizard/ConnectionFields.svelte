@@ -5,6 +5,9 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import type { NetworkAccessState } from "#lib/features/network/network-access.svelte.ts";
   import {
+    automaticCloud,
+    cloudConnectionHint,
+    cloudNetworkHint,
     profileLabel,
     deferredConnectionHint,
     connectionMissing,
@@ -98,7 +101,13 @@
       {/if}
       <div><Button size="sm" onclick={() => (adding = true)}>Add agent profile</Button></div>
     </div>
-    {#if snapshot.adapters.includes("pool-tailscale")}
+    {#if automaticCloud(config.pool)}
+      <div class="grid min-w-0 gap-1">
+        <h3 class="font-medium">Gateway connection</h3>
+        <p class="text-sm/5 text-pretty text-muted">{cloudConnectionHint}</p>
+        <p class="text-sm/5 text-pretty wrap-anywhere text-muted">{cloudNetworkHint}</p>
+      </div>
+    {:else if snapshot.adapters.includes("pool-tailscale")}
       <div class="grid min-w-0 gap-2">
         <Field label="Gateway connection">
           <Select

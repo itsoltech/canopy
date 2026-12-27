@@ -263,6 +263,8 @@ async function start(serviceToken: string): Promise<number | undefined> {
     return handover ? handover.intercept(maintenance) : maintenance;
   };
 
+  core.workerPools.store.tunnels.admission = admission;
+
   if (env["CANOPY_SQLITE_PATH"])
     core[coreState].externalMcp = new ExternalMcpService({
       ownerId: userId,
@@ -319,11 +321,9 @@ async function start(serviceToken: string): Promise<number | undefined> {
 
   if (exposed) console.warn(exposed);
 
-  // A candidate's web must answer before updates.start confirms this version.
-  const candidate = awaitsStartup(record) && record.version === CANOPY_VERSION;
-
   try {
-    await embeddedWeb?.start(candidate);
+    // A candidate's web must answer before updates.start confirms this version.
+    await embeddedWeb?.start(awaitsStartup(record) && record.version === CANOPY_VERSION);
   } catch (cause) {
     const reason = `The web app of ${CANOPY_VERSION} didn't start: ${cause instanceof Error ? cause.message : String(cause)}`;
     console.error(reason);

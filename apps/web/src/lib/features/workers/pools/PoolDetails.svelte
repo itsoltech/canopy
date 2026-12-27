@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { infrastructureName } from "@canopy/domain/pool-editor";
+  import { automaticCloud, cloudImageLabel, infrastructureName } from "@canopy/domain/pool-editor";
   import type { ClassValue } from "svelte/elements";
   import type { ui } from "@canopy/contracts";
   import DockerHostSummary from "./DockerHostSummary.svelte";
@@ -18,7 +18,7 @@
   const infrastructure = $derived(pool.infrastructure || pool.driver);
   const driver = $derived(infrastructure === "external" ? "External" : infrastructureName(infrastructure));
 
-  const image = $derived(automaticBoat(pool) ? "Automatic setup" : pool.image);
+  const image = $derived(automaticCloud(pool) ? cloudImageLabel : automaticBoat(pool) ? "Automatic setup" : pool.image);
 
   const provider = $derived(
     pool.provider === "codex" ? "Codex" : pool.provider === "claude" ? "Claude" : pool.provider,

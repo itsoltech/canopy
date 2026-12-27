@@ -1,15 +1,20 @@
 import { Fragment, useState } from "react";
 import type { ui } from "@canopy/contracts";
 import {
+  automaticCloud,
   boatAutoImage,
   boatSizes,
+  canChooseCloudSetup,
+  cloudRateHint,
+  cloudSetupOptions,
+  configurationInfrastructure,
   dockerFields,
   dockerHostMode,
   infrastructureChoices,
-  infrastructureFor,
   publicFieldError,
   selectBoatSize,
   selectInfrastructure,
+  setManualImage,
   type Infrastructure,
   type PublicField,
 } from "@canopy/domain/pool-editor";
@@ -37,7 +42,7 @@ interface Props {
 
 function InfrastructureChoice({ config, snapshot, update }: Props) {
   const [open, setOpen] = useState(false);
-  const entry = infrastructureFor(config.infrastructure);
+  const entry = configurationInfrastructure(config);
   const options = infrastructureChoices(snapshot.adapters);
   const unavailable = options.find((item) => item.value === config.infrastructure)?.disabled;
   const groups = [...new Set(options.map((item) => item.group))];
@@ -64,19 +69,19 @@ function InfrastructureChoice({ config, snapshot, update }: Props) {
             wrapTitle: true,
             options: options.filter((item) => item.group === group),
           }))}
-          onSelect={(id) =>
-            update((draft) => {
-              if (draft.infrastructure === id || draft.revision) return;
-              selectInfrastructure(draft, id, snapshot.connectionDefaults);
-
-              if (id === "boat" && draft.pool && snapshot.adapters.includes("boat-fork"))
-                draft.pool.image = boatAutoImage;
-            })
-          }
+          onSelect={(id) => update((draft) => selectInfrastructure(draft, id, snapshot))}
         />
       </SettingSelectRow>
-      {unavailable && entry && (
-        <Notice error>The {entry.name} adapter is unavailable. Ask the gateway operator to install it.</Notice>
+      {unavailable && (
+        <Notice error>This infrastructure is unavailable. Ask the gateway operator to restore access.</Notice>
+      )}
+      {canChooseCloudSetup(config, snapshot.adapters) && (
+        <SettingOptions
+          title="Machine setup"
+          value={automaticCloud(config.pool) ? "automatic" : "private"}
+          options={cloudSetupOptions}
+          onChange={(mode) => update((draft) => selectInfrastructure(draft, draft.infrastructure, snapshot, mode))}
+        />
       )}
     </SettingsGroup>
   );
@@ -151,7 +156,8 @@ function resetDockerCredentials(config: ui.PoolConfiguration, original?: ui.Pool
 
 export function InfrastructureFields({ config, snapshot, original, update }: Props) {
   const { pool, storedCredentials } = config;
-  const entry = infrastructureFor(config.infrastructure);
+  const entry = configurationInfrastructure(config);
+  const cloud = automaticCloud(pool);
   const docker = entry?.id === "docker" && snapshot.dockerHostsSupported;
   const fields = docker && !snapshot.dockerRemoteUnavailable ? dockerFields(config) : entry;
   const saved = storedCredentials.length > 0;
@@ -168,7 +174,7 @@ export function InfrastructureFields({ config, snapshot, original, update }: Pro
       <InfrastructureChoice config={config} snapshot={snapshot} update={update} />
       {docker && <DockerHost config={config} original={original} snapshot={snapshot} update={update} />}
       {pool && entry && fields && (
-        <Fragment key={entry.id}>
+        <Fragment key={cloud ? entry.id + "-automatic" : entry.id}>
           <SettingsGroup>
             {pool.driver === "boat" && (
               <BoatSetup
@@ -178,16 +184,11 @@ export function InfrastructureFields({ config, snapshot, original, update }: Pro
                 update={updatePool}
               />
             )}
-            {!automaticBoat(pool) && (
+            {!automaticBoat(pool) && !cloud && (
               <PublicInput
                 field={entry.image}
                 value={pool.image}
-                onChange={(image) =>
-                  updatePool((p) => {
-                    // Only the explicit setup choice can opt a pool into automatic machine creation.
-                    p.image = p.driver === "boat" && image === boatAutoImage ? "" : image;
-                  })
-                }
+                onChange={(image) => updatePool((p) => setManualImage(p, image))}
               />
             )}
             {entry.size && (
@@ -225,6 +226,7 @@ export function InfrastructureFields({ config, snapshot, original, update }: Pro
               description={saved ? "Leave saved credentials blank to keep them." : undefined}
             >
               {saved && fields.editHint && <Notice>{fields.editHint}</Notice>}
+              {cloud && entry.cloud && <Notice>{entry.cloud.credentialHint}</Notice>}
               {automaticBoat(pool) && <Notice>Give the Boat API key account.read access to check plan limits.</Notice>}
               {docker && dockerHostMode(config) === "ssh" && <Notice>Use an unencrypted OpenSSH or PEM key.</Notice>}
               {fields.credentials.map((field) => (
@@ -340,7 +342,7 @@ function Resources({
       )}
       <PoolNumber
         decimal
-        title="Hourly rate (USD)"
+        title={automaticCloud(pool) ? "Hourly estimate (USD)" : "Hourly rate (USD)"}
         description="At 0, Canopy can’t check worker costs against your budget."
         value={pool.hourlyUsd}
         onChange={(rate) =>
@@ -349,6 +351,7 @@ function Resources({
           })
         }
       />
+      {automaticCloud(pool) && <Notice>{cloudRateHint}</Notice>}
       {entry.id === "hetzner" && <Notice>Hetzner charges for stopped servers until you delete them.</Notice>}
       {automaticBoat(pool) && (
         <Notice>

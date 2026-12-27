@@ -31,8 +31,12 @@ class Hetzner:
             data = json.loads(response.read(2_000_000))
             if allow_missing and response.status == 404 and data["error"]["code"] == "not_found":
                 return None
-            if method == "POST" and path == "/servers" and response.status in (400, 401, 403, 404, 422, 429):
-                raise Rejected
+            if method == "POST" and path == "/servers":
+                if response.status in (400, 401, 403, 404, 422, 429) or (
+                    response.status == 412
+                    and data["error"]["code"] in ("resource_unavailable", "primary_ip_version_mismatch")
+                ):
+                    raise Rejected
             require(response.status == (201 if method == "POST" else 200) and isinstance(data, dict))
             return data
         finally:
@@ -67,7 +71,26 @@ class Hetzner:
             return None
         identity = data["server"]["id"]
         require(type(identity) is int and identity > 0)
+        # Only the primary action covers allocation. A failed next_actions power-on leaves a billable VM.
+        action = data.get("action")
+        if isinstance(action, dict) and type(action.get("id")) is int and action["id"] > 0:
+            self.create_action = action["id"]
         return str(identity)
+
+    def create_failed(self, identity, action_id):
+        require(type(action_id) is int and action_id > 0)
+        data = self.request(f"/actions/{action_id}", allow_missing=True)
+        if data is None:
+            return False
+        action = data["action"]
+        return (
+            action["id"] == action_id
+            and action["command"] == "create_server"
+            and action["status"] == "error"
+            and any(r["type"] == "server" and str(r["id"]) == identity for r in action["resources"])
+            # The first 404 could have preceded the allocation's final state.
+            and self.request(f"/servers/{identity}", allow_missing=True) is None
+        )
 
     def find(self, expected):
         if expected:
@@ -92,14 +115,16 @@ class Hetzner:
 
         c = self.config
         require(server["location"]["name"] == c["location"] and server["server_type"]["name"] == c["size"])
-        require(
-            str(server["image"]["id"]) == c["image"] and not server["rescue_enabled"] and not server["iso"]
-        )
-        require(not server["volumes"] and server["backup_window"] is None)
+        require(not server["rescue_enabled"] and not server["iso"])
+        require(not server.get("volumes") and server["backup_window"] is None)
         public = server["public_net"]
         require(public["ipv4"] is None and public["ipv6"] is None and not public["floating_ips"])
         (nic,) = server["private_net"]
         require(nic["network"] == c["network"])
+        # A deleted snapshot prevents guest access, but must not prevent cleanup of this allocation.
+        if server["image"] is None:
+            return Machine(identity, "error")
+        require(str(server["image"]["id"]) == c["image"])
         return Machine(identity, "running" if server["status"] == "running" else "stopped", nic["ip"])
 
     def change(self, action, identity):

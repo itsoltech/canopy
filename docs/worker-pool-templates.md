@@ -1,6 +1,6 @@
 # Szablony pul workerów i adaptery operatora
 
-**Stan na 2026-12-14.** W kodzie źródłowym pule Kubernetes i Proxmox dodawane w Canopy obsługują połączenie bezpośrednie i [Tailscale](#tailscale). Szablony operatora z pliku nadal korzystają z połączenia bezpośredniego. Szczegółowe zasady automatyzacji ustala właściciel puli w Canopy. Adaptery dla Linuksa sprawdzono na symulowanych odpowiedziach. Przed przekazaniem projektu sprawdź je we własnym środowisku testowym. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+**Stan na 2026-12-27.** Sterowniki Kubernetes i Proxmox są wbudowane w gateway. W kodzie źródłowym pule Kubernetes i Proxmox dodawane w Canopy obsługują połączenie bezpośrednie i [Tailscale](#tailscale). Szablony operatora z pliku nadal korzystają z połączenia bezpośredniego. Szczegółowe zasady automatyzacji ustala właściciel puli w Canopy. Sterowniki sprawdzono z lokalnym serwerem TLS i SSH. Przed przekazaniem projektu sprawdź je we własnym środowisku testowym. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
 ## Włączenie puli
 
@@ -10,19 +10,17 @@ Przygotuj czysty obraz z Git, binarką Canopy i CLI wybranego agenta. Utwórz os
 
 ### Konfiguracja w Canopy
 
-1. Na gatewayu zainstaluj potrzebne programy jako pliki wykonywalne w `/usr/local/libexec/canopy`. Operator może podać inną ścieżkę bezwzględną w `CANOPY_POOL_ADAPTER_DIR`. Zapis do katalogu, programów i zależności pozostaw administratorowi. Oba adaptery wymagają Linuksa z Pythonem 3.8 lub nowszym, `memfd_create` i zamontowanym `/proc`.
-   - [Kubernetes](#kubernetes) wymaga [kubernetes.py](../deploy/worker-pools/adapters/kubernetes.py), `kubectl` i serwera API z obsługą `--dry-run=server` oraz zapisywalnego `/dev/shm` na pamięć podręczną.
-   - [Proxmox](#proxmox) wymaga [proxmox-gateway.py](../deploy/worker-pools/adapters/proxmox-gateway.py), klienta OpenSSH i osobnego skryptu na hipernadzorcy.
+1. Przygotuj klaster [Kubernetes](#kubernetes) lub węzeł [Proxmox](#proxmox). W nowych pulach z kreatora gateway sam obsługuje API Kubernetes i SSH. Na węźle Proxmox potrzebne jest ograniczone polecenie do zarządzania maszynami.
 2. W **Settings → Workers → Worker pools → Add worker pool** wybierz infrastrukturę, wpisz parametry puli oraz dane połączenia opisane poniżej. Ustaw limity puli. Na ekranie **Review** wybierz **Check connection**. Test nie uruchamia workera. Zapisz pulę i włącz ją, gdy będzie gotowa do użycia.
 3. Przy edycji zachowaj identyfikator puli i rodzaj infrastruktury. Canopy zwraca jedynie nazwy zapisanych poświadczeń. W API pominięcie klucza zachowuje wartość, a pusty napis usuwa opcjonalne poświadczenie. Wymaganych pól nie można wyczyścić. Przy zmianie serwera Kubernetes lub certyfikatu CA wpisz ponownie token. Przy zmianie hosta, portu, użytkownika lub kluczy hosta SSH wpisz ponownie klucz prywatny.
 
-W tym trybie nie trzeba ustawiać `CANOPY_WORKER_POOLS` ani tworzyć plików poświadczeń na gatewayu. Właściciel wybiera infrastrukturę z listy. Ścieżki programów i polecenia pozostają pod kontrolą operatora.
+W tym trybie nie trzeba ustawiać `CANOPY_WORKER_POOLS` ani tworzyć plików poświadczeń na gatewayu. Właściciel wybiera infrastrukturę z listy. Pule utworzone z wcześniejszym adapterem operatora zachowują jego ścieżkę i wymagania. W takim przypadku zachowaj na gatewayu `kubernetes.py` z `kubectl` lub `proxmox-gateway.py` z OpenSSH oraz działający Python na Linuksie. Domyślny katalog to `/usr/local/libexec/canopy`, a zmienia go `CANOPY_POOL_ADAPTER_DIR`.
 
 ### Tailscale
 
 Po skonfigurowaniu [Tailscale dla pul](worker-pools.md#tailscale-dla-pul) na gatewayu wybierz to połączenie w kreatorze. Ogranicz dostęp urządzeń z tagiem `tag:canopy-worker` do portu gRPC gatewaya. Pozostaw działający kanał do zarządzania infrastrukturą. Adapter musi dotrzeć do API Kubernetes, węzła Proxmox albo [dostawcy chmurowego](worker-pool-cloud.md) przed pierwszym połączeniem workera.
 
-1. Zainstaluj aktualne adaptery wraz z [pool_network.py](../deploy/worker-pools/adapters/pool_network.py) w tym samym katalogu. Dla Proxmox zaktualizuj oba końce SSH i umieść moduł także obok `proxmox.py` na węźle. Starszy adapter lub skrypt na węźle odrzuci już `probe` w wersji 2.
+1. Jeśli używasz programów operatora, zainstaluj aktualne adaptery wraz z [pool_network.py](../deploy/worker-pools/adapters/pool_network.py) w tym samym katalogu. Dla Proxmox również przy wbudowanym sterowniku umieść moduł obok `proxmox.py` na węźle. Starszy adapter lub skrypt na węźle odrzuci już `probe` w wersji 2.
 2. W czystym obrazie Linuksa z glibc umieść w `/usr/local/bin` programy `canopy-worker` z obsługą `pool-network` i `enroll --fixed-route`, `tailscale` i `tailscaled`. Nie uruchamiaj systemowej usługi Tailscale. Użytkownik `canopy` musi mieć zapis do `/tmp`, dostęp do sieci Tailscale i możliwość pozostawienia procesu w tle. Zostaw wolny port `127.0.0.1:9443`.
 3. Przed przekazaniem projektu sprawdź rejestrację, zatrzymanie i ponowne połączenie po wznowieniu. Samo `probe` nie uruchamia obrazu. Po zmianie obrazu lub trybu łączności używaj nowych przydziałów.
 
@@ -38,7 +36,7 @@ Przed zmianą lub usunięciem szablonu wyłącz pulę, odbierz wyniki pracy i us
 
 ## Pola szablonu
 
-Tabela opisuje format pliku operatora. W kreatorze Canopy wybór infrastruktury ustala `driver` i program adaptera.
+Tabela opisuje format pliku operatora. W kreatorze Canopy wybór infrastruktury ustala sterownik.
 
 | Pole | Znaczenie |
 |---|---|
@@ -104,7 +102,7 @@ Gateway uruchamia osobny proces dla każdej operacji bez powłoki i bez argument
 
 Na stdin trafia jeden obiekt JSON zakończony znakiem nowej linii, potem EOF. Pola wspólne to `version` (liczba `1` dla połączenia bezpośredniego, `2` dla każdej operacji puli z Tailscale), `action`, `poolId`, `resource` (UUID przydziału infrastruktury), `image`, `size`, `cpus`, `memoryMb` i `ttlMinutes`. Pominięte `image` i `size` są pustymi napisami. UUID pozostaje stały przy ponowieniach i przekazaniu maszyny z rezerwy do zadania. Może się różnić od identyfikatora żądania użytkownika.
 
-Dla puli z kreatora każda operacja otrzymuje dodatkowo obiekt `managed` z nazwą infrastruktury w `infrastructure` oraz mapami napisów `settings` i `credentials`. Adaptery Kubernetes i Proxmox przekazują poświadczenia do lokalnego klienta przez anonimowe pliki w pamięci. Przekazywanie konfiguracji klastra lub SSH wprost od użytkownika pozwoliłoby uruchomić obcy kod, dlatego adaptery budują własną konfigurację z ustalonych pól.
+Dla starszej puli z kreatora korzystającej z programu operatora każda operacja otrzymuje dodatkowo obiekt `managed` z nazwą infrastruktury w `infrastructure` oraz mapami napisów `settings` i `credentials`. Adaptery Kubernetes i Proxmox przekazują poświadczenia do lokalnego klienta przez anonimowe pliki w pamięci. Przekazywanie konfiguracji klastra lub SSH wprost od użytkownika pozwoliłoby uruchomić obcy kod, dlatego adaptery budują własną konfigurację z ustalonych pól.
 
 W wersji 2 wyłącznie `enroll` i `start` wymagają dodatkowego pola głównego `tailscale`. Obiekt zawiera jednorazowy `key`, `gatewayUrl` z HTTPS, adresem IP Tailscale i portem oraz `fingerprint` certyfikatu gatewaya (SHA-256 zapisany jako 64 znaki szesnastkowe z małymi literami). Sekret OAuth pozostaje na gatewayu. Po sprawdzeniu własności zasobu przekaż sam obiekt przez stdin jako jeden wiersz JSON do `pool-network`. Nie zapisuj klucza ani nie podawaj go w argumentach lub środowisku procesu.
 
@@ -123,24 +121,24 @@ Sukces oznacza kod 0 i puste stdout poza `inspect`. Limit każdego strumienia wy
 
 ### Kubernetes
 
-[Adapter Kubernetes](../deploy/worker-pools/adapters/kubernetes.py) przydziela Pod i dysk w wydzielonej przestrzeni nazw. Działa też w przygotowanym klastrze zarządzanym, np. Amazon EKS z węzłami EC2. Liczbą węzłów zarządza operator klastra.
+Sterownik Kubernetes przydziela Pod i dysk w wydzielonej przestrzeni nazw. Działa też w przygotowanym klastrze zarządzanym, np. Amazon EKS z węzłami EC2. Liczbą węzłów zarządza operator klastra.
 
-**W kreatorze** podaj w `server` adres HTTPS serwera API, np. `https://api.example.com:6443`, a w `namespace` nazwę istniejącej przestrzeni. Wprowadź token konta serwisowego w `apiKey` bez przedrostka `Bearer` oraz certyfikat CA serwera w `caCertificate` w formacie PEM. Zapewnij odnowienie tokenu przed wygaśnięciem. Test używa `kubectl create --dry-run=server` dla PVC i Podu. Serwer sprawdza uprawnienia do tworzenia i przyjęcie obu manifestów. Test nie sprawdza pobierania obrazu, montowania wolumenu ani dostępu przez `exec`.
+**W kreatorze** podaj w `server` adres HTTPS serwera API, np. `https://api.example.com:6443`, a w `namespace` nazwę istniejącej przestrzeni. Wprowadź token konta serwisowego w `apiKey` bez przedrostka `Bearer` oraz certyfikat CA serwera w `caCertificate` w formacie PEM. Zapewnij odnowienie tokenu przed wygaśnięciem. Test wysyła żądanie z `dryRun=All` dla PVC i Podu. Serwer sprawdza uprawnienia do tworzenia i przyjęcie obu manifestów. Test nie sprawdza pobierania obrazu, montowania wolumenu ani dostępu przez `exec`.
 
-**Dla katalogu plikowego** zainstaluj na gatewayu Python 3, `kubectl` i plik `/etc/canopy/worker-pool.kubeconfig` z wybranym kontekstem. Użyj przestrzeni `canopy-workers`.
+**Dla katalogu plikowego** zainstaluj na gatewayu [kubernetes.py](../deploy/worker-pools/adapters/kubernetes.py), Python 3, `kubectl` i plik `/etc/canopy/worker-pool.kubeconfig` z wybranym kontekstem. Użyj przestrzeni `canopy-workers`.
 
 #### Przygotowanie klastra w obu trybach
 
-- Przyznaj dostęp do odczytu, tworzenia i usuwania Podów i PVC, obserwowania Podów oraz do `pods/exec` w tej przestrzeni. Przygotuj domyślną klasę pamięci z obsługą `ReadWriteOnce`, `fsGroup` i usuwaniem wolumenu po usunięciu PVC. Zabezpiecz ruch sieciowy, w tym dostęp do metadanych węzłów. Zastosuj limity zasobów i zasadę Pod Security Restricted.
-- Przypnij obraz przez `@sha256`. Umieść CLI poza katalogiem domowym. Kontener działa z UID i GID 10001, bez tokenu konta serwisowego, i wymaga `/bin/sh` oraz `/usr/local/bin/canopy-worker`. Rejestracja używa `kubectl exec -i`. Pod czeka na znacznik udanej rejestracji, a potem uruchamia workera.
-- Dla Tailscale przypisz UID i GID 10001 użytkownikowi `canopy`. Adapter sprawdza obraz, polecenie i UID przed przekazaniem klucza przez `kubectl exec -i`. Każdy nowy Pod czeka też na potwierdzenie połączenia w `emptyDir` w pamięci. Znacznik rejestracji na PVC nie wystarcza do uruchomienia workera. Pod ma `restartPolicy: Never`. Po zakończeniu Podu wznowienie tworzy nowy Pod i ponownie przygotowuje połączenie.
+- Wydziel przestrzeń nazw bez innych autorów zmian. Przyznaj `get`, `create`, `delete` i `watch` dla Podów i PVC oraz `get` i `create` dla `pods/exec`. Wbudowany sterownik wymaga obsługi WebSocket z `v5.channel.k8s.io` przez serwer API i pośredniczące proxy (domyślnie od Kubernetes 1.31). Przygotuj domyślną klasę pamięci z obsługą `ReadWriteOnce`, `fsGroup` i usuwaniem wolumenu po usunięciu PVC. Zabezpiecz ruch sieciowy, w tym dostęp do metadanych węzłów. Zastosuj limity zasobów i zasadę Pod Security Restricted.
+- Przypnij obraz przez `@sha256`. Umieść CLI poza katalogiem domowym. Kontener działa z UID i GID 10001, bez tokenu konta serwisowego, i wymaga `/bin/sh` oraz `/usr/local/bin/canopy-worker`. Rejestracja używa `pods/exec`. Pod czeka na znacznik udanej rejestracji, a potem uruchamia workera.
+- Dla Tailscale przypisz UID i GID 10001 użytkownikowi `canopy`. Adapter sprawdza obraz, polecenie i UID przed przekazaniem klucza przez `pods/exec`. Każdy nowy Pod czeka też na potwierdzenie połączenia w `emptyDir` w pamięci. Znacznik rejestracji na PVC nie wystarcza do uruchomienia workera. Pod ma `restartPolicy: Never`. Po zakończeniu Podu wznowienie tworzy nowy Pod i ponownie przygotowuje połączenie.
 - Pod i PVC mają nazwę `canopy-<UUID>` i etykiety `canopy.dev/job` oraz `canopy.dev/pool`. Limit `activeDeadlineSeconds` kończy Pod niezależnie od gatewaya. Zatrzymanie usuwa Pod, zachowując katalog domowy i projekt na PVC o rozmiarze 20 GiB. Wznowienie montuje ten sam wolumen. Usunięcie zwalnia również PVC. Sprawdź zasady retencji dysków i kopii zapasowych u dostawcy.
 
 ### Proxmox
 
 [Adapter Proxmox](../deploy/worker-pools/adapters/proxmox.py) uruchamia [qm](https://pve.proxmox.com/pve-docs/qm.1.html) na jednym wydzielonym węźle. Na tym węźle zainstaluj aktualny `/usr/local/libexec/canopy/proxmox.py` z obsługą `probe`. W `authorized_keys` ogranicz dedykowany klucz publiczny klienta opcjami `restrict,command="/usr/local/libexec/canopy/proxmox.py"`. Ogranicz uprawnienia do obsługi tej puli. Nie uruchamiaj gatewaya z uprawnieniami administratora hipernadzorcy.
 
-**W kreatorze** podaj nazwę lub adres węzła w `host`, port SSH w `port` i użytkownika systemowego w `user`. Wklej treść dedykowanego klucza prywatnego bez hasła w `identity` i wpis `known_hosts` z niezależnie zweryfikowanym kluczem hosta w `knownHosts`. Dla portu innego niż 22 użyj w tym wpisie postaci `[host]:port`. Klient SSH musi mieć dostęp do deskryptorów procesu adaptera przez `/proc`. [Program na gatewayu](../deploy/worker-pools/adapters/proxmox-gateway.py) przekazuje na węzeł tylko zwykłe pola protokołu, bez `managed`. Test przez SSH sprawdza zgodność puli, odczyt konfiguracji przez `qm config`, flagę szablonu i brak blokady. Nie klonuje VM ani nie uruchamia systemu gościa.
+**W kreatorze** użyj wpisu `known_hosts` dla konkretnego hosta, także w formie skrótu. Wbudowany sterownik odrzuca wzorce i wpisy z markerami. Podaj nazwę lub adres węzła w `host`, port SSH w `port` i użytkownika systemowego w `user`. Wklej treść dedykowanego klucza prywatnego bez hasła w `identity` i wpis `known_hosts` z niezależnie zweryfikowanym kluczem hosta w `knownHosts`. Dla portu innego niż 22 użyj w tym wpisie postaci `[host]:port`. Gateway przekazuje na węzeł tylko zwykłe pola protokołu, bez `managed`. Dostępu przez `/proc` wymaga tylko wcześniejszy [program na gatewayu](../deploy/worker-pools/adapters/proxmox-gateway.py). Test przez SSH sprawdza zgodność puli, odczyt konfiguracji przez `qm config`, flagę szablonu i brak blokady. Nie klonuje VM ani nie uruchamia systemu gościa.
 
 **Dla katalogu plikowego** na gatewayu zainstaluj [program przekazujący żądania przez SSH](../deploy/worker-pools/adapters/proxmox-adapter) pod ścieżką z `command`. W pliku `/etc/canopy/worker-pool.ssh` skonfiguruj alias `Host canopy-proxmox` z adresem węzła, użytkownikiem, dedykowanym `IdentityFile` i plikiem `UserKnownHostsFile` z niezależnie zweryfikowanym kluczem hosta.
 

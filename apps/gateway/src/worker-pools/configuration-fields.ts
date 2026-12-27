@@ -45,6 +45,33 @@ const cloud = "cloud-adapter";
 
 const boatCredentials = { apiKey: (value: string) => token(value) && !value.startsWith("tskey-") };
 
+export const automaticMachines = new Map<string, Infrastructure>([
+  [
+    "ec2",
+    {
+      adapter: cloud,
+      image: /^canopy:auto$/,
+      needsSize: true,
+      settings: { region: matches(/^(?:af|ap|ca|eu|il|me|mx|sa|us)-[a-z]+-[1-9]\d?$/) },
+      credentials: {
+        accessKeyId: (value) => token(value) && /^[a-z\d]+$/i.test(value),
+        secretAccessKey: token,
+        sessionToken: token,
+      },
+    },
+  ],
+  [
+    "hetzner",
+    {
+      adapter: cloud,
+      image: /^canopy:auto$/,
+      needsSize: true,
+      settings: { location: matches(/^[a-z\d]+$/) },
+      credentials: { apiKey: (value) => token(value) && /^[a-z\d]+$/i.test(value) },
+    },
+  ],
+]);
+
 export const infrastructures: ReadonlyMap<string, Infrastructure> = new Map<string, Infrastructure>([
   ["docker", { settings: {}, credentials: {} }],
   ["boat", { settings: {}, credentials: boatCredentials }],

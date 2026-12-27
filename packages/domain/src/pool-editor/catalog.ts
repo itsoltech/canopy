@@ -22,6 +22,13 @@ export interface Infrastructure {
   settings: PublicField[];
   credentials: Credential[];
   editHint?: string;
+  cloud?: {
+    settings: PublicField[];
+    credentials: Credential[];
+    credentialHint: string;
+    size: PublicField;
+    hourlyUsd: number;
+  };
 }
 
 const identifier = /^[a-z\d][a-z\d._-]*$/i;
@@ -39,6 +46,24 @@ const ssh = [
 ];
 
 const network = field("networkCidr", "Private network (CIDR)", "10.80.1.0/24", /^\d{1,3}(?:\.\d{1,3}){3}\/[1-9]\d?$/);
+
+const region = field("region", "Region", "eu-central-1", /^[a-z]{2}-[a-z]+-\d+$/);
+const location = field("location", "Location", "nbg1", /^[a-z\d]+$/);
+const instanceType = field("size", "Instance type", "t3.medium");
+const serverType = field("size", "Server type", "cpx22");
+const hetznerCode = /^[a-z]+\d+$/;
+
+function preset(field: PublicField, pattern = field.pattern) {
+  return { ...field, pattern, initial: field.example };
+}
+
+const awsKeys = [
+  { key: "accessKeyId", label: "Access key ID" },
+  { key: "secretAccessKey", label: "Secret access key" },
+  { key: "sessionToken", label: "Session token", wide: true },
+];
+
+const projectToken = { key: "apiKey", label: "Project token", wide: true };
 
 export const infrastructureOptions: Infrastructure[] = [
   {
@@ -62,34 +87,43 @@ export const infrastructureOptions: Infrastructure[] = [
     name: "AWS EC2",
     hint: "Use a private AMI with one encrypted EBS disk and SSH access from the gateway.",
     image: field("image", "AMI ID", "ami-0123456789abcdef0", /^ami-[a-f\d]{17}$/),
-    size: field("size", "Instance type", "t3.medium"),
+    size: instanceType,
     settings: [
       field("account", "AWS account ID", "123456789012", /^\d{12}$/),
-      field("region", "Region", "eu-central-1", /^[a-z]{2}-[a-z]+-\d+$/),
+      region,
       field("subnet", "Subnet ID", "subnet-0123456789abcdef0", /^subnet-[a-f\d]{17}$/),
       field("securityGroup", "Security group ID", "sg-0123456789abcdef0", /^sg-[a-f\d]{17}$/),
       network,
     ],
-    credentials: [
-      { key: "accessKeyId", label: "Access key ID" },
-      { key: "secretAccessKey", label: "Secret access key" },
-      { key: "sessionToken", label: "Session token", wide: true },
-      ...ssh,
-    ],
+    credentials: [...awsKeys, ...ssh],
+    cloud: {
+      settings: [preset(region, /^(?:af|ap|ca|eu|il|me|mx|sa|us)-[a-z]+-[1-9]\d?$/)],
+      credentials: awsKeys,
+      credentialHint: "Use AWS keys with EC2 access in a region with a default VPC.",
+      size: preset(instanceType),
+      hourlyUsd: 0.06,
+    },
   },
   {
     id: "hetzner",
     name: "Hetzner Cloud",
     hint: "Use a private snapshot with SSH access from the gateway.",
     image: field("image", "Snapshot ID", "123456789", numericId),
-    size: field("size", "Server type", "cpx22"),
+    size: serverType,
     settings: [
-      field("location", "Location", "nbg1", /^[a-z\d]+$/),
+      location,
       field("sshKey", "SSH key name", "canopy-pool"),
       field("network", "Network ID", "123456", numericId),
       { ...network, example: "10.81.0.0/16" },
     ],
-    credentials: [{ key: "apiKey", label: "Project token", wide: true }, ...ssh],
+    credentials: [projectToken, ...ssh],
+    cloud: {
+      settings: [preset(location, hetznerCode)],
+      credentials: [projectToken],
+      credentialHint: "Use a project token with read and write access.",
+      size: preset(serverType, hetznerCode),
+      hourlyUsd: 0.015,
+    },
   },
   {
     id: "daytona",
@@ -157,7 +191,7 @@ export function infrastructureChoices(adapters: string[]) {
     .map(({ id, name }) => {
       const disabled = driverFor(id) === "external" && !adapters.includes(id);
 
-      return { value: id, label: name, disabled, group: disabled ? "Install the adapter on the gateway" : "Available" };
+      return { value: id, label: name, disabled, group: disabled ? "Unavailable on this gateway" : "Available" };
     })
     .sort((a, b) => Number(a.disabled) - Number(b.disabled));
 }

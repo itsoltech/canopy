@@ -2,19 +2,26 @@ export type ManagedAccess = {
   infrastructure: string;
   settings: Record<string, string>;
   credentials: Record<string, string>;
+  builtin?: boolean;
 };
 
 export type PoolNetwork = { gatewayUrl: string; fingerprint: string; key: string };
+
+/** A definitive pre-allocation refusal, with no billable or auxiliary resources to clean up. */
+export class LaunchRejected extends Error {}
 
 export interface PoolDriver {
   withSignal?(signal: AbortSignal): PoolDriver;
   probe?(): Promise<string>;
   reservation?: {
+    durable?: boolean;
+    resolve?(pending: string): Promise<string | undefined>;
     initial: string;
     pending(resource: string): boolean;
     reserve(id: string): Promise<string>;
   };
   cleanupPreparation?(id: string): Promise<void>;
+  reconnect?(resource: string): Promise<void>;
   create(id: string, reservation?: string): Promise<string>;
   enroll(resource: string, token: string, network?: PoolNetwork): Promise<void>;
   setup?(resource: string): Promise<void>;

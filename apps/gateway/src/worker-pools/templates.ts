@@ -80,7 +80,7 @@ export function resolveTemplate(input: typeof managedTemplate.Type, prefix: stri
   if (input.runSetup && driver === "external")
     throw new InvalidError(`${prefix} only supports setup on Docker and Boat. Turn off setup.`);
 
-  if ((driver === "external") !== Boolean(command))
+  if ((driver === "external") !== Boolean(command) && !(managed && driver === "external"))
     throw new InvalidError(`${prefix} requires an absolute command path only for the external driver.`);
 
   const cpus = input.cpus ?? boat?.cpus ?? 2;

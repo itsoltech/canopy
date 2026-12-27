@@ -8,6 +8,7 @@ import { coreState, InvalidError } from "../core/core-context.ts";
 import type { GatewayCore } from "../core/core.ts";
 import { PendingTasks, type TaskGrant } from "./automation.ts";
 import type { PoolTemplate } from "./driver.ts";
+import { CloudTunnels } from "./drivers/cloud/tunnels.ts";
 
 export type Lease = {
   id: string;
@@ -71,6 +72,7 @@ export const templateHash = (t: PoolTemplate) =>
 const waiting = new WeakMap<GatewayCore, PendingTasks>();
 
 export class PoolStore {
+  readonly tunnels;
   readonly pending;
   readonly actions;
   readonly owner;
@@ -79,6 +81,7 @@ export class PoolStore {
     readonly now: () => number,
   ) {
     this.pending = waiting.get(core) ?? new PendingTasks();
+    this.tunnels = new CloudTunnels(core);
     waiting.set(core, this.pending);
     this.actions = core[coreState].actions;
     this.owner = core[coreState].options.userId;

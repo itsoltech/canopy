@@ -35,7 +35,13 @@ Status (2026-12-17, kod źródłowy). Budowa pomocnika Windows wskazuje skrypt
 `build.cmd` jawną ścieżką względem katalogu źródeł pomocnika. Działa także wtedy,
 gdy system pomija bieżący katalog przy wyszukiwaniu poleceń.
 
-Status (2026-12-17, kod źródłowy). Gateway Desktopu osadza skompresowany schemat SQLite.
+Status (2026-12-27, kod źródłowy). W trybie Local gateway zawiera sterowniki wszystkich
+[pul z kreatora](worker-pools.md). Dla [automatycznych VM](worker-pool-cloud.md)
+w EC2 i Hetznerze sam przygotowuje Ubuntu i zestawia tunel SSH. Nie wymaga instalacji
+Dockera, Pythona ani narzędzi dostawcy. Zostaw Desktop uruchomiony na aktywnym komputerze.
+W trybie Remote sterowniki, poświadczenia i połączenia obsługuje sparowany gateway.
+
+Gateway Desktopu osadza skompresowany schemat SQLite i migracje PostgreSQL.
 [Limit skryptu](#limity-rozmiaru-pakietu) nadal wynosi 10 MiB na każdej platformie.
 
 Status (2026-12-16, kod źródłowy). W podglądzie 3MF polecenie **Send to**
@@ -1438,7 +1444,7 @@ Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
 Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
 Podczas budowy tego skryptu Bun kompresuje osobno każdy importowany plik SQL
-ze schematu SQLite (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
+ze schematu SQLite i migracji PostgreSQL (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
 łącznie z zakończeniami wierszy. Pliki źródłowe i sposób weryfikacji bazy pozostają bez zmian.
 Budowa mierzy gotowy skrypt przed pakowaniem, a po skopiowaniu plików do aplikacji
 `afterPack` ponownie sprawdza jego rozmiar. Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
