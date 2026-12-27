@@ -8,7 +8,7 @@ import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/dom
 import type { InlineElements } from "../../ui/markdown";
 import { font, useColors } from "../../ui/theme";
 import { segmentsOf, type MessageValue, type Segment } from "./message-value";
-import { SentShortcut } from "../playful/prompt-renderer";
+import { SentShortcut, type ShortcutActions } from "../playful/prompt-renderer";
 import { InlineCitation } from "../quotes/InlineCitation";
 
 function issueLabel(mention: Mention) {
@@ -112,9 +112,9 @@ export function mentionElements(
   mentions: readonly Mention[],
   onAttachment?: (id: string) => void,
   quotes: readonly ui.Quote[] = [],
-  shortcuts?: readonly MessageShortcut[],
+  playful?: ShortcutActions & { shortcuts: readonly MessageShortcut[] },
 ): InlineElements | undefined {
-  const ranges = messageRanges(text, { mentions, quotes }, shortcuts);
+  const ranges = messageRanges(text, { mentions, quotes }, playful?.shortcuts);
 
   if (ranges.length === 0) return undefined;
 
@@ -125,7 +125,7 @@ export function mentionElements(
 
       if (!element) return null;
 
-      if ("kind" in element) return <SentShortcut text={text} shortcut={element} />;
+      if ("kind" in element) return playful && <SentShortcut text={text} shortcut={element} {...playful} />;
 
       if (element.quote) return <InlineCitation quote={element.quote} />;
       const mention = element.mention;

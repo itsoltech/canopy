@@ -1,9 +1,9 @@
 import type { Mention, ui } from "@canopy/contracts";
 import { hasSentinel } from "@canopy/domain/markdown";
-import { previewShortcuts, promptShortcuts, type PromptRange } from "@canopy/domain/playful-prompts";
+import { previewShortcuts, promptShortcuts, type PromptShortcut } from "@canopy/domain/playful-prompts";
 import { shortcutEffects } from "./playful.ts";
 
-export type MessageShortcut = Pick<ui.PlayfulShortcut, "start" | "end" | "kind">;
+export type MessageShortcut = Pick<ui.PlayfulShortcut, "start" | "end" | "kind" | "hint">;
 
 export const isPlacedQuote = (q: ui.Quote): q is ui.Quote & { start: number; end: number } =>
   q.start !== undefined && q.end !== undefined;
@@ -33,7 +33,7 @@ export function messageRanges(text: string, content: InlineContent, shortcuts?: 
   if (!shortcuts?.length || hasSentinel(text)) return ranges;
 
   const known = shortcuts.filter(
-    (range): range is PromptRange =>
+    (range): range is PromptShortcut =>
       Object.hasOwn(shortcutEffects, range.kind) && range.start < range.end && range.end <= text.length,
   );
 

@@ -21,8 +21,8 @@ Dostępność w kanałach zależy od [wydania](release.md).
 Status (2026-12-27, kod źródłowy). Na iOS i Androidzie domyślnie włączony
 [Playful mode](#playful-mode) pozwala poprosić agenta o delegowanie zadań,
 pracę równoległą lub dokładniejszą analizę. Dotknięcie frazy w kompozytorze
-pokazuje wskazówkę przed wysłaniem. Wysłane wiadomości zachowują wyróżnienia
-skrótów zapisane przez gateway.
+pokazuje wskazówkę przed wysłaniem. Dotknięcie wyróżnionej frazy w historii
+pokazuje instrukcję zapisaną przy wysyłce.
 Zmiana wymaga nowej kompilacji aplikacji.
 Dostępność zależy od [wydania](release.md).
 
@@ -1566,7 +1566,9 @@ Nie zmienia treści pola ani bąbelka. Ponowienie wysyła zapisane żądanie z t
 samym ustawieniem. Ograniczenie ruchu zachowuje podkreślenie i podgląd.
 
 W dymku wysłanej wiadomości skrót zachowuje kolory i podkreślenie bez animacji.
-Po ponownym otwarciu rozmowy telefon korzysta z [pozycji zapisanych przy wysyłce](ui-api.md#wskazówki-dla-agenta).
+Dotknięcie dowolnej części skrótu otwiera **Agent instruction** przy dotkniętym
+wierszu. Przytrzymanie nadal otwiera menu wiadomości. Po ponownym otwarciu rozmowy
+telefon korzysta z [pozycji i instrukcji zapisanych przy wysyłce](ui-api.md#wskazówki-dla-agenta).
 Dotyczy to też wiadomości dopisanych do trwającej tury. Zmiana ustawienia
 na telefonie nie zmienia wyróżnień w historii.
 

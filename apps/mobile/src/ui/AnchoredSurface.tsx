@@ -130,7 +130,8 @@ function useAnchorBounds(
   const style = useAnimatedStyle(() => {
     const { left, width, maxHeight, edge, below } = bounds.get();
 
-    return { left, width, maxHeight, top: below ? edge : undefined, bottom: below ? undefined : edge };
+    // Reset the opposite edge when a hint flips below its anchor so it can shrink to its content.
+    return { left, width, maxHeight, top: below ? edge : "auto", bottom: below ? "auto" : edge };
   });
 
   return { style, positioned };

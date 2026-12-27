@@ -4096,4 +4096,6 @@ message PlayfulShortcut {
   uint32 end = 2;
   // swarm | zerg | orchestrate | megacook | ultrathink
   string kind = 3;
+  // Effective instruction at send time, including overrides by other shortcuts.
+  string hint = 4;
 }

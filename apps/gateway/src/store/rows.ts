@@ -1,5 +1,5 @@
 import type { JsonValue } from "@bufbuild/protobuf";
-import type { PromptRange } from "@canopy/domain/playful-prompts";
+import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import type { SpawnPermissionMode } from "@canopy/domain";
 import type { PrChecksNote } from "@canopy/domain";
 import type { StoredAnswerAttachment } from "./question-attachments.ts";
@@ -222,8 +222,8 @@ export interface TurnRow extends SenderColumns {
     humanAuthored?: boolean;
     /** Fixed per-message guidance appended only to the worker command. */
     playfulHint?: string;
-    /** UTF-16 offsets into the original user message, independent of the worker prompt. */
-    playfulShortcuts?: PromptRange[];
+    /** Original UTF-16 ranges with the effective instruction for each highlighted phrase. */
+    playfulShortcuts?: PromptShortcut[];
     /** Direct UI submission without owner-authored prose, e.g. a suggested reply or a file. */
     ownerSubmitted?: boolean;
     /** Owner message admitted after this specific policy rejection. */

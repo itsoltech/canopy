@@ -24,7 +24,7 @@ export function withPlayfulHint<T extends Input | undefined>(input: T, message: 
     ...input,
     text: input?.text ?? message,
     playfulHint: promptGuidance(shortcuts),
-    playfulShortcuts: previewShortcuts(shortcuts).map(({ start, end, kind }) => ({ start, end, kind })),
+    playfulShortcuts: previewShortcuts(shortcuts),
   };
 }
 

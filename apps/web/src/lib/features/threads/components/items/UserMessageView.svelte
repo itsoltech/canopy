@@ -14,8 +14,7 @@
 <script lang="ts">
   import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
   import { messageRanges, type MessageShortcut } from "@canopy/client-state/message-ranges";
-  import { promptTints } from "@canopy/client-state/playful";
-  import { palette } from "@canopy/ui";
+  import SentShortcut from "#lib/features/playful/SentShortcut.svelte";
   import type { Snippet } from "svelte";
   import { MentionKind, type UserMessage, type ui } from "@canopy/contracts";
   import { hasPlatformNote } from "@canopy/domain";
@@ -213,10 +212,7 @@
 {#snippet inlineElement(index: number)}
   {@const element = inline[index]}
   {#if element && "kind" in element}
-    {#each promptTints(element, body) as { from, to, tint } (from)}<span
-        class="underline decoration-dotted underline-offset-2"
-        style:color={`light-dark(${palette[tint][700]}, ${palette[tint][300]})`}>{body.slice(from, to)}</span
-      >{/each}
+    <SentShortcut text={body} shortcut={element} />
   {:else if element?.quote}
     <CitationChip quote={element.quote} />
   {:else if element?.mention}

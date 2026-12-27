@@ -6,13 +6,13 @@ import "./prompt-preview.css";
 
 export type PreviewRange = { range: Range; hint: string; effect: PromptEffect };
 
-function instructionCard({ range, effect, hint }: PreviewRange) {
+export function instructionCard({ range, effect, hint }: PreviewRange) {
   const tip = document.createElement("div");
   tip.popover = "manual";
   tip.setAttribute("role", "tooltip");
   tip.setAttribute("aria-live", "polite");
   tip.className =
-    "t-tt prompt-preview pointer-events-none fixed inset-auto top-(--float-y) left-(--float-x) m-0 max-w-[min(22rem,100vw-1rem)] rounded-2xl px-4 py-3 text-sm/5 text-ink";
+    "t-tt prompt-preview fixed inset-auto top-(--float-y) left-(--float-x) m-0 max-w-[min(22rem,100vw-1rem)] rounded-2xl px-4 py-3 text-sm/5 text-ink";
   const tones = promptGradients[effect];
   const edge = tones.map((tone) => palette[tone][500]);
   const ink = tones.map((tone) => `light-dark(${palette[tone][800]}, ${palette[tone][300]})`);
@@ -70,6 +70,7 @@ export function promptPreview(root: HTMLElement, phrases: PreviewRange[]) {
   function show(phrase: PreviewRange) {
     if (active !== phrase || !root.isConnected) return;
     tip = instructionCard(phrase);
+    tip.classList.add("pointer-events-none");
     document.body.append(tip);
     tip.showPopover();
     const box = phrase.range.getBoundingClientRect();

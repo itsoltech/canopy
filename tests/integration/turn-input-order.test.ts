@@ -275,8 +275,8 @@ test("Playful mode marks turns and steers without exposing instructions in messa
       messageText: initialMessage,
       inputText: initialMessage,
       playfulShortcuts: [
-        { start: 19, end: 28, kind: "swarm" },
-        { start: 30, end: 38, kind: "swarm" },
+        { start: 19, end: 28, kind: "swarm", hint: swarm },
+        { start: 30, end: 38, kind: "swarm", hint: swarm },
       ],
       platformNote: "",
     });
@@ -303,16 +303,24 @@ test("Playful mode marks turns and steers without exposing instructions in messa
     expect(messages(snapshot)).toEqual([initialMessage, text]);
 
     const highlighted = (message: ui.Turn | ui.Steer, body: string) =>
-      messageRanges(body, message, message.playfulShortcuts).map(({ start, end }) => body.slice(start, end));
+      messageRanges(body, message, message.playfulShortcuts).flatMap((range) =>
+        "kind" in range ? [[body.slice(range.start, range.end), range.hint]] : [],
+      );
 
-    expect(snapshot.turns.map((turn) => highlighted(turn, turn.messageText))).toEqual([["SwArM\t it", "Swarm it"], []]);
+    expect(snapshot.turns.map((turn) => highlighted(turn, turn.messageText))).toEqual([
+      [
+        ["SwArM\t it", swarm],
+        ["Swarm it", swarm],
+      ],
+      [],
+    ]);
     const delivered = snapshot.steers.find((entry) => entry.id === steer!.id)!;
     expect(highlighted(delivered, delivered.text)).toEqual([
-      "Megacook",
-      "swarm it",
-      "ZERG IT",
-      "Orchestrate",
-      "Think harder",
+      ["Megacook", megacook],
+      ["swarm it", zerg],
+      ["ZERG IT", zerg],
+      ["Orchestrate", orchestrate],
+      ["Think harder", ultrathink],
     ]);
     worker.finish(threadId, queued.turn!.id);
   } finally {

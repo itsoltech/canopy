@@ -1,7 +1,7 @@
 import { Text } from "react-native";
 import { palette } from "@canopy/ui";
 import { promptTints } from "@canopy/client-state/playful";
-import type { PromptRange } from "@canopy/domain/playful-prompts";
+import type { PromptRange, PromptShortcut } from "@canopy/domain/playful-prompts";
 import type { Segment } from "../composer/message-value";
 import { useColors } from "../../ui/theme";
 
@@ -28,10 +28,32 @@ function tintedPhrase(text: string, shortcut: PromptRange, dark: boolean, glow: 
   });
 }
 
-export function SentShortcut({ text, shortcut }: { text: string; shortcut: PromptRange }) {
-  const c = useColors();
+export interface ShortcutActions {
+  show: (shortcut: PromptShortcut, pageY: number) => void;
+  onLongPress: (() => void) | undefined;
+}
 
-  return tintedPhrase(text, shortcut, c.dark, false);
+export function SentShortcut({
+  text,
+  shortcut,
+  show,
+  onLongPress,
+}: ShortcutActions & { text: string; shortcut: PromptShortcut }) {
+  const c = useColors();
+  const phrase = tintedPhrase(text, shortcut, c.dark, false);
+
+  if (!shortcut.hint) return phrase;
+
+  return (
+    <Text
+      accessibilityRole="button"
+      accessibilityLabel={`Show agent instruction for “${text.slice(shortcut.start, shortcut.end).replace(/\s+/g, " ")}”`}
+      onPress={({ nativeEvent }) => show(shortcut, nativeEvent.pageY)}
+      onLongPress={onLongPress}
+    >
+      {phrase}
+    </Text>
+  );
 }
 
 /** Use the input's attributed text. Both rendering and taps address the original draft, including hidden citations. */
