@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-27, kod źródłowy). Na iOS podczas [pierwszej tury nowego wątku](#przygotowanie-nowego-wątku)
+wiadomości pozostają pod nagłówkiem przy otwieraniu i chowaniu klawiatury,
+dopóki mieszczą się nad polem wiadomości. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). [Kompozytor](#szkice-i-kompozytor) zachowuje
 fokus, gdy agent zaczyna lub kończy pracę albo gdy inne urządzenie przejmuje
 wcześniejszą wersję edytowanego szkicu. Dostępność zależy od [wydania](release.md).
@@ -1305,7 +1309,10 @@ oraz `FloatingComposer` z zablokowanym `ComposerBox`; nie tworzy fikcyjnego wąt
 ani tury. Szerokość rozmowy, safe area i wysokość rezerwy kompozytora są wspólne.
 Przygotowanie używa jednorzędowego pola, tak jak otwarty wątek z pustym szkicem.
 Krótki prompt jest zakotwiczony u góry także w świeżym wątku z jedną turą,
-dopóki rozmowa mieści się nad kompozytorem. Checklista ma osobny wiersz listy.
+dopóki rozmowa mieści się nad kompozytorem. Gdy klawiatura i rozwijane pole
+zajmą wolne miejsce, lista przesuwa wiadomości tylko o tyle, ile potrzeba,
+żeby ostatnia pozostała widoczna. Przy zamykaniu klawiatury początek rozmowy
+wraca pod nagłówek wraz z kurczeniem się pola. Checklista ma osobny wiersz listy.
 Podczas przygotowania i pierwszej tury, gdy lista śledzi koniec rozmowy,
 wyłączamy natywne kotwiczenie pierwszego widocznego wiersza. Na iOS wzrost
 tego wiersza przesuwał początek rozmowy za nagłówek.
@@ -3482,14 +3489,17 @@ zamykaniu. Moduł wymaga nowego development buildu; sam bundle JS/OTA nie wystar
 `KeyboardWindow` zbiera `onMove`, `onInteractive` i `onEnd` z `useKeyboardHandler` do wspólnych
 wartości `useKeyboardFrame`. Nie bierze pozycji z `onStart`, bo na iOS jest to cel animacji.
 `FloatingComposer` przesuwa nakładkę na wątku UI według tych klatek, bez własnej krzywej ani
-czasu animacji. Feed zachowuje pełny viewport. W wątku na Androidzie odwrócona `TimelineList`
-rezerwuje miejsce pod najnowszą wiadomością w zwykłym wierszu układu. Podczas ruchu
-klawiatury wiersz rośnie i maleje o to samo przesunięcie co nakładka kompozytora.
-Przy śledzeniu końca lista pozwala ostatniej wiadomości przesuwać się razem z tym wierszem.
+czasu animacji. Feed zachowuje pełny viewport. Na Androidzie w wątkach oraz na iOS
+podczas przygotowania i przy otwarciu nowego wątku z pierwszą wiadomością odwrócona
+`TimelineList` rezerwuje miejsce w wierszu pod najnowszą wiadomością. Wysokość wiersza
+uwzględnia bieżącą klatkę klawiatury i zmierzoną wysokość całej nakładki kompozytora.
+Lista zachowuje ten sposób rezerwacji miejsca aż do zamknięcia widoku, również gdy
+zaczyna się druga tura. Dzięki temu koniec listy ma cały czas offset zero.
 Podczas czytania historii natywna kotwica utrzymuje wiadomość na ekranie.
-W czacie bota `KeyboardChatScrollView` podnosi treść także podczas czytania starszych wiadomości.
-Na iOS `IOSChatScrollView` aktualizuje inset i offset w tej samej klatce. Jeśli lista
-śledzi najnowszą wiadomość, utrzymuje ją nad polem również wtedy, gdy pole i klawiatura
+W czacie bota na Androidzie `KeyboardChatScrollView` podnosi treść także podczas czytania starszych wiadomości.
+Na iOS w pozostałych wątkach i w czacie bota `IOSChatScrollView` aktualizuje inset
+i offset w tej samej klatce. Jeśli lista śledzi najnowszą wiadomość, utrzymuje ją
+nad polem również wtedy, gdy pole i klawiatura
 jednocześnie zmieniają wysokość. Niezmieniony inset nie zapisuje `contentOffset` przy
 przerenderowaniach Reacta (np. zmianie `atBottom` blisko końca), więc nie cofa trwającego
 rozpędu ani nie ucina sprężystego odbicia UIKit. Przy czytaniu historii wzrost insetu
@@ -3620,8 +3630,9 @@ nowego dotknięcia listy; samo zdarzenie momentum go nie tworzy. Zmiana wymiaró
 klawiatury lub programowa korekta kotwicy unieważnia trwający gest. „Show latest” otwiera
 kompozytor jawnie, bez rozpoznawania programowego scrolla jako gestu.
 Na iOS i Androidzie `useFollowingList` koryguje przesunięcia natywnej kotwicy po
-nadejściu nowych wiadomości, gdy czytelnik śledzi koniec. Na iOS celem jest ujemny
-offset uwzględniający kompozytor, safe area i klawiaturę, a nie zero. Korekta nie
+nadejściu nowych wiadomości, gdy czytelnik śledzi koniec. W listach z wierszem
+pod wiadomościami celem jest zero. W `IOSChatScrollView` celem jest ujemny
+offset uwzględniający kompozytor, safe area i klawiaturę. Korekta nie
 przerywa gestów ani rozpędu czytelnika, animowanego powrotu na koniec, odtwarzania
 historii ani kotwiczenia rozwijanej sekcji.
 Na czas synchronicznego `scrollTo` blokuje ponowną korektę: UIKit może ograniczyć

@@ -15,20 +15,37 @@ import { scheduleOnRN } from "react-native-worklets";
 /** Within this distance of the latest message the list counts as at the bottom and keeps following. */
 const FOLLOW_THRESHOLD = 96;
 
+type KeyboardSpace = "native" | "row";
+
+/** Only an inset outside the list moves the end below zero. */
+function useListOffsets(space: KeyboardSpace | undefined, initialComposerHeight: number, initialDistance: number) {
+  const insets = useContentInsets();
+  const keyboard = useKeyboardFrame();
+  const composerInset = useSharedValue(initialComposerHeight);
+  const nativeInset = space === "native" && Platform.OS === "ios";
+  const [initialOffset] = useState(() => initialDistance - (nativeInset ? insets.bottom + initialComposerHeight : 0));
+
+  const minimum = useDerivedValue(() =>
+    nativeInset ? -Math.max(insets.bottom, -keyboard.height.get()) - composerInset.get() : 0,
+  );
+
+  return { initialOffset, minimum, composerInset };
+}
+
 /**
  * Chat feeds render inverted: offset 0 is the latest message, so a thread opens at its end without a jump,
  * new messages stay in view while the reader is at the bottom, and the position holds while they read history.
  * The scroll position lives on the UI thread; React hears only when the reader leaves or reaches the bottom.
  * Pass `listProps` to a Reanimated list (`Animated.FlatList`, `TimelineList`).
  */
-export function useFollowingList<Item>(keyboardChat = false, initialComposerHeight = 0, initialDistance = 0) {
+export function useFollowingList<Item>(keyboardSpace?: KeyboardSpace, initialComposerHeight = 0, initialDistance = 0) {
   const list = useAnimatedRef<FlatList<Item>>();
   const [atBottom, setAtBottom] = useState(initialDistance <= FOLLOW_THRESHOLD);
-  const insets = useContentInsets();
-  const ios = Platform.OS === "ios";
 
-  const [initialOffset] = useState(
-    () => initialDistance - (keyboardChat && ios ? insets.bottom + initialComposerHeight : 0),
+  const { initialOffset, minimum, composerInset } = useListOffsets(
+    keyboardSpace,
+    initialComposerHeight,
+    initialDistance,
   );
 
   const scrollY = useSharedValue(initialOffset);
@@ -37,13 +54,6 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
   const correcting = useSharedValue(false);
   const anchoring = useSharedValue(initialDistance > FOLLOW_THRESHOLD);
   const reader = useReaderMotion(anchoring);
-  const keyboard = useKeyboardFrame();
-  const composerInset = useSharedValue(initialComposerHeight);
-
-  // iOS exposes the chat inset as a negative offset; Android reserves space inside the list and ends at zero.
-  const minimum = useDerivedValue(() =>
-    keyboardChat && ios ? -Math.max(insets.bottom, -keyboard.height.get()) - composerInset.get() : 0,
-  );
 
   const distance = useCallback(
     (y: number) => {
@@ -144,6 +154,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
   return {
     list,
     initialOffset,
+    reserveInList: keyboardSpace === "row",
     composerInset,
     scrollY,
     anchoring,
@@ -165,7 +176,7 @@ export function useFollowingList<Item>(keyboardChat = false, initialComposerHeig
       onScroll,
       scrollEventThrottle: 16,
       // Native autoscroll targets zero, ignoring the chat's negative inset on iOS.
-      maintainVisibleContentPosition: keyboardChat
+      maintainVisibleContentPosition: keyboardSpace
         ? { minIndexForVisible: 0 }
         : { minIndexForVisible: 0, autoscrollToTopThreshold: FOLLOW_THRESHOLD },
     },

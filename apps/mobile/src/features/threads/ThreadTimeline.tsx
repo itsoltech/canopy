@@ -37,7 +37,7 @@ import { RewindGroup, useRewindTimeline } from "./rewind-timeline";
 import { useThreadSeen } from "./useThreadSeen";
 import { TimelineSendProvider } from "./ContinueWith";
 import type { NoticeState } from "@canopy/domain/turn-notices";
-import { hasInitialMessage, ThreadPreparationRow } from "../new-thread/ThreadPreparationRow";
+import { ThreadPreparationRow } from "../new-thread/ThreadPreparationRow";
 import { usePreparationAnchor } from "../new-thread/usePreparationAnchor";
 import { useThreadTimelineStyle } from "./timeline-layout";
 import { TimelineLookup } from "./timeline-lookup";
@@ -236,13 +236,10 @@ export function releasePreparation(creation: ThreadState["creation"]) {
 }
 
 function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof useFloatingComposer<TimelineRow>>) {
-  const { turns, following, snapshot } = state;
-  // Voice-only threads have no prompt to stage. Speech can arrive before any numbered turn.
-  const creation = state.creation && hasInitialMessage(state.creation) ? state.creation : undefined;
+  const { turns, following, snapshot, initialTurn, prompt: creation } = state;
   const first = turns.find((turn) => turn.ordinal > 0);
   const staging = first ? undefined : creation;
-  const initial = Boolean(creation && !turns.some((turn) => turn.ordinal > 1));
-  const contentStyle = useThreadTimelineStyle(initial, composer.height);
+  const contentStyle = useThreadTimelineStyle(initialTurn);
 
   const [contentOffset] = useState(() =>
     creation?.preparationAnchor ? { x: 0, y: following.initialOffset } : undefined,
@@ -285,14 +282,14 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
     if (canPage && !following.anchoring.get()) void state.history.load();
   });
 
-  const preparation = usePreparationAnchor(initial ? creation : undefined, following, onScroll, Boolean(staging));
+  const preparation = usePreparationAnchor(initialTurn ? creation : undefined, following, onScroll, Boolean(staging));
   const visible = staging || memory.positioned || (creation && !memory.target);
 
   useEffect(() => {
-    if (!initial || jump.pending) releasePreparation(creation);
+    if (!initialTurn || jump.pending) releasePreparation(creation);
 
     return () => releasePreparation(creation);
-  }, [creation, initial, jump.pending]);
+  }, [creation, initialTurn, jump.pending]);
 
   const rowKeys = useMemo(() => latestFirst.map(timelineRowKey), [latestFirst]);
   const arrival = useArrivals(rowKeys, Boolean(snapshot), { newestFirst: true });
@@ -433,6 +430,7 @@ export function ThreadTimeline({
                 }
                 onViewableItemsChanged={memory.onViewableItemsChanged}
                 composerInset={following.composerInset}
+                reserveInList={following.reserveInList}
                 followingEnd={following.atBottom}
                 onLayout={handleLayout}
                 onContentSizeChange={handleContentSizeChange}

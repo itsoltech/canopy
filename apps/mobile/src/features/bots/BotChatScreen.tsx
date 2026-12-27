@@ -51,7 +51,7 @@ function useBotChat(id: string) {
   const { snapshot: conversation, stream } = history;
   const [details, setDetails] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const following = useFollowingList<BotTimelineRow>(true);
+  const following = useFollowingList<BotTimelineRow>("native");
 
   const stop = async () => {
     if (stopping || !client) return;
