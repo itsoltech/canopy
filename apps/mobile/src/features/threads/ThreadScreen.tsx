@@ -311,7 +311,9 @@ export function ThreadScreen({ id }: { id: string }) {
         }
       >
         <ChatKeyboard composerHeight={composer.height}>
+          {/* Toggling the reading handlers must not detach the focused input from its native parent. */}
           <View
+            collapsable={false}
             onTouchStart={interaction?.touchStart}
             onTouchEnd={interaction?.touchEnd}
             onTouchCancel={interaction?.touchEnd}

@@ -18,6 +18,12 @@ import { recoverDraft } from "./recovery";
 
 export { MobileDrafts } from "./manager";
 
+function composerChoices(content = create(ui.ComposerDraftContentSchema)): ComposerChoices {
+  const { model, effort, serviceTier, permissionMode, provider, providerProfileId, advisor, agentRole } = content;
+
+  return { model, effort, serviceTier, permissionMode, provider, providerProfileId, advisor, agentRole };
+}
+
 export class MobileComposerState {
   value: { current: MessageValue };
   files: { current: DraftFile[] };
@@ -25,6 +31,8 @@ export class MobileComposerState {
   #entry: ui.LocalComposerDraft;
   #listeners = new Set<() => void>();
   version = 0;
+  /** Replacing the message resets the editor. Forking the same edits only changes the sync IDs. */
+  editorVersion = 0;
   #choicesVersion = 0;
   pendingSend: ui.SendMessageRequest | undefined;
   pendingCreate: ui.CreateThreadRequest | undefined;
@@ -77,17 +85,7 @@ export class MobileComposerState {
         error: f.attachment ? undefined : "Upload interrupted. Remove this file and add it again.",
       })),
     };
-    const content = entry.draft?.content;
-    this.choices = {
-      model: content?.model,
-      effort: content?.effort,
-      serviceTier: content?.serviceTier,
-      permissionMode: content?.permissionMode,
-      provider: content?.provider ?? 0,
-      providerProfileId: content?.providerProfileId ?? "",
-      advisor: content?.advisor,
-      agentRole: content?.agentRole ?? "",
-    };
+    this.choices = composerChoices(entry.draft?.content);
   }
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -172,6 +170,7 @@ export class MobileComposerState {
     }
 
     if (this.#entry.draft?.content) this.#entry.draft.content.clientRequestId = Crypto.randomUUID();
+    this.editorVersion++;
     this.#mutation = Crypto.randomUUID();
   }
   content(wire = false) {
@@ -242,7 +241,6 @@ export class MobileComposerState {
 
     if (this.local.closed) throw new Error("Pairing changed");
 
-    this.persist();
     const current = this.#entry.draft;
 
     if (!current) throw new Error("Draft unavailable");
@@ -251,15 +249,25 @@ export class MobileComposerState {
       throw new Error("Wait for uploads, or remove the files that could not be attached.");
     const draft = create(ui.ComposerDraftSchema, { ...current, content: this.content(true) });
 
+    // persist() schedules another sync. Leave an empty or already published editor idle.
     if (!hasComposerContent(draft.content)) {
       if (draft.revision) {
+        this.persist();
+
         try {
           await api.deleteComposerDraft({ id: draft.id, expectedRevision: draft.revision, deviceId: draft.deviceId });
         } catch (cause) {
           if (![Code.NotFound, Code.FailedPrecondition].includes(ConnectError.from(cause).code)) throw cause;
         }
 
-        this.clear();
+        // The user may have resumed typing while the empty draft was being deleted.
+        if (
+          !this.local.closed &&
+          !this.locked &&
+          this.id === draft.id &&
+          this.requestId === draft.content?.clientRequestId
+        )
+          this.fork();
       }
 
       return draft;
@@ -271,6 +279,7 @@ export class MobileComposerState {
     );
 
     if (this.#published === serialized && current.revision) return draft;
+    this.persist();
     const mutationId = this.#mutation;
 
     let saved: ui.ComposerDraft;
@@ -382,17 +391,9 @@ export class MobileComposerState {
       kind: storedAttachmentKind(a),
       attachment: a,
     }));
-    this.choices = {
-      model: content?.model,
-      effort: content?.effort,
-      serviceTier: content?.serviceTier,
-      permissionMode: content?.permissionMode,
-      provider: content?.provider ?? 0,
-      providerProfileId: content?.providerProfileId ?? "",
-      advisor: content?.advisor,
-      agentRole: content?.agentRole ?? "",
-    };
+    this.choices = composerChoices(content);
     this.#choicesVersion++;
+    this.editorVersion++;
     this.#published = "";
     this.#mutation = Crypto.randomUUID();
     this.persist();
@@ -412,6 +413,7 @@ export class MobileComposerState {
     this.#choicesVersion++;
     this.local.remove(previous.target);
     this.#entry = this.local.make(previous.target, previous.deviceId, previous.deviceName);
+    this.editorVersion++;
     this.#published = "";
     this.version++;
 
