@@ -116,7 +116,7 @@ export async function boatWorkerRelease(
   } catch {
     signal?.throwIfAborted();
     throw new InvalidError(
-      "Canopy couldn’t verify the Linux worker. Check access to GitHub Releases and the gateway’s Boat worker settings.",
+      "Canopy couldn’t verify the Linux worker. Check access to GitHub Releases and the gateway version.",
     );
   }
 }

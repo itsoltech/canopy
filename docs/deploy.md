@@ -4,7 +4,7 @@ Status (2026-12-20, kod źródłowy). Operator gatewaya z SQLite może sprawdzi�
 bazy przez `storage inspect --summary` bez skanowania tabel i indeksów.
 [Dostępność w wydaniach](release.md)
 
-Status (2026-12-13, kod źródłowy). [Workery na żądanie](worker-pools.md) można skonfigurować w kreatorze w webie i Desktopie. Gateway potrzebuje dostępu do infrastruktury, a dla zewnętrznych adapterów także programów operatora. Plik `CANOPY_WORKER_POOLS` pozostaje opcjonalny. [Przygotowanie Dockera i Boat](worker-pool-drivers.md) · [Adaptery zewnętrzne](worker-pool-templates.md)
+Status (2026-12-27, kod źródłowy). Standardowy gateway, także w Compose, zawiera sterowniki wszystkich [pul z kreatora](worker-pools.md). Dla [automatycznych VM EC2 i Hetznera](worker-pool-cloud.md) zapewnij wyjście HTTPS i SSH z tego samego publicznego IPv4. Nie trzeba publikować portu gatewaya ani montować gniazda Dockera. Zachowaj programy i stan operatora dla istniejących pul, które z nich korzystają. Plik `CANOPY_WORKER_POOLS` pozostaje opcjonalny. [Przygotowanie Dockera i Boat](worker-pool-drivers.md) · [Adaptery zewnętrzne](worker-pool-templates.md)
 
 Serwer Canopy uruchamia gateway z bazą danych i webem (BFF i SPA). Workery działają na maszynach,
 które uruchamiają agentów. Od stable v0.4.0 gateway zawiera również web. Ten dokument opisuje kod na `dev`; poniższe instrukcje

@@ -3,7 +3,7 @@ import { Option } from "effect";
 import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { InvalidError } from "../errors.ts";
-import { infrastructures } from "./configuration-fields.ts";
+import { automaticMachines, infrastructures } from "./configuration-fields.ts";
 import { dockerInput } from "./docker-input.ts";
 import type { ManagedAccess } from "./driver.ts";
 import { decodeManagedTemplate, resolveTemplate } from "./templates.ts";
@@ -18,7 +18,7 @@ function adapterPath(filename: string) {
 }
 
 // Discovery is separate from parsing. A missing executable must not hide a saved pool.
-export function availableAdapters(): string[] {
+function installedPrograms(): string[] {
   const available: string[] = [];
 
   for (const [name, { adapter }] of infrastructures) {
@@ -38,13 +38,22 @@ export function availableAdapters(): string[] {
   return available;
 }
 
+export function availableAdapters(): string[] {
+  const manual = installedPrograms()
+    .filter((id) => automaticMachines.has(id))
+    .map((id) => id + "-manual");
+
+  return ["ec2", "hetzner", "daytona", "e2b", "kubernetes", "proxmox", "cloud-auto", ...manual];
+}
+
 export function requireAdapter(access?: ManagedAccess) {
   if (
     access &&
     infrastructures.get(access.infrastructure)?.adapter &&
-    !availableAdapters().includes(access.infrastructure)
+    !access.builtin &&
+    !installedPrograms().includes(access.infrastructure)
   )
-    throw new InvalidError("Install the selected adapter on the gateway first.");
+    throw new InvalidError("The pool adapter is missing. Restore the original adapter on the gateway.");
 }
 
 function checkDestination(access: ManagedAccess, stored: ManagedAccess, supplied: Record<string, string>) {
@@ -77,9 +86,20 @@ function adapterOrigin(value: string) {
   return origin;
 }
 
-export function configurationInput(input: ui.PoolConfiguration, stored?: ManagedAccess) {
+export function configurationInput(input: ui.PoolConfiguration, stored?: ManagedAccess, legacy = false) {
   const { pool, infrastructure, gatewayUrl, fingerprint } = input;
-  const fields = infrastructures.get(infrastructure);
+  const automatic = pool?.image === "canopy:auto" && automaticMachines.has(infrastructure);
+  const fields = (automatic ? automaticMachines : infrastructures).get(infrastructure);
+  const builtin = Boolean(fields?.adapter && !legacy && (automatic || !automaticMachines.has(infrastructure)));
+
+  if (
+    automatic !== (input.connectionMode === "tunnel") ||
+    (automatic && (gatewayUrl !== "https://127.0.0.1:9443" || fingerprint || legacy))
+  )
+    throw new InvalidError("Use the built-in connection for automatic cloud workers.");
+
+  if (stored && Boolean(stored.builtin) !== builtin)
+    throw new InvalidError("Create a new pool to change how Canopy prepares workers.");
 
   if (!pool || !fields || pool.driver !== (fields.adapter ? "external" : infrastructure))
     throw new InvalidError("The pool settings don’t match the infrastructure. Check the infrastructure selection.");
@@ -106,7 +126,7 @@ export function configurationInput(input: ui.PoolConfiguration, stored?: Managed
       hourlyUsd: pool.hourlyUsd,
       runSetup: pool.runSetup,
       allowAutomation: pool.allowAutomation,
-      ...(fields.adapter && { command: adapterPath(fields.adapter) }),
+      ...(fields.adapter && !builtin && { command: adapterPath(fields.adapter) }),
     }),
   );
 
@@ -152,7 +172,7 @@ export function configurationInput(input: ui.PoolConfiguration, stored?: Managed
       throw new InvalidError("The pool credentials are incomplete or invalid. Check the infrastructure credentials.");
   }
 
-  const access = { infrastructure, settings, credentials };
+  const access: ManagedAccess = { infrastructure, settings, credentials, ...(builtin && { builtin }) };
 
   if (stored) checkDestination(access, stored, input.credentials);
 

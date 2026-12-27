@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
-import { automationOn, infrastructureFor } from "@canopy/domain/pool-editor";
+import { automaticCloud, automationOn, cloudImageLabel, infrastructureFor } from "@canopy/domain/pool-editor";
 import { Accordion } from "../../ui/Accordion";
 import { Badge } from "../../ui/Badge";
 import { Icon } from "../../ui/Icon";
@@ -129,6 +129,8 @@ function PoolDetails({ pool, snapshot }: Pick<Props, "pool" | "snapshot">) {
           title="Private Boat machine"
           description={`Canopy forks workers from a stopped machine and rebuilds it when it expires. ${boatSetupCost}`}
         />
+      ) : automaticCloud(pool) ? (
+        <SettingsRow title="Automatic setup" description={cloudImageLabel + " · SSH tunnel · Paid public IPv4"} />
       ) : (
         <SettingsRow title={imageLabel} description={pool.image} />
       )}

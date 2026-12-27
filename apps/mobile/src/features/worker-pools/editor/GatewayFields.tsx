@@ -1,5 +1,12 @@
 import type { ui } from "@canopy/contracts";
-import { changeGateway, poolUsesTailscale, setConnectionMode } from "@canopy/domain/pool-editor";
+import {
+  automaticCloud,
+  changeGateway,
+  cloudConnectionHint,
+  cloudNetworkHint,
+  poolUsesTailscale,
+  setConnectionMode,
+} from "@canopy/domain/pool-editor";
 import { Field, Notice } from "../../../ui/components";
 import { SettingChoice, SettingsRow } from "../../settings/SettingsGroup";
 import { PoolTailscale, TailscaleNetwork } from "../PoolTailscale";
@@ -14,6 +21,13 @@ interface Props {
 }
 
 export function GatewayFields({ config, snapshot, catalog, update }: Props) {
+  if (automaticCloud(config.pool))
+    return (
+      <SettingsRow title="Gateway connection" description={cloudConnectionHint}>
+        <Notice>{cloudNetworkHint}</Notice>
+      </SettingsRow>
+    );
+
   if (!snapshot.adapters.includes("pool-tailscale"))
     return <DirectFields config={config} snapshot={snapshot} update={update} />;
 

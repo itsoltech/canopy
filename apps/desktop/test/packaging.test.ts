@@ -9,7 +9,7 @@ import {
   renameSync,
   unlinkSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { Arch } from "electron-builder";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
@@ -342,31 +342,29 @@ test("the size guard rejects duplicated large files even outside node_modules", 
   expect(() => packageMetrics(app, app, "linux-x64")).toThrow("Duplicate large packaged files");
 });
 
-test("the desktop gateway restores bundled SQLite schema text byte for byte", async () => {
-  const directory = makeTemp("canopy-schema-bundle-");
-  const schema = join(directory, "sqlite-schema");
-  mkdirSync(schema);
+test.each(["sqlite-schema/threads.sql", "migrations/0001_init.sql"])(
+  "the desktop gateway restores bundled %s byte for byte",
+  async (file) => {
+    const directory = makeTemp("canopy-schema-bundle-");
+    const path = join(directory, "db/src", file);
+    mkdirSync(dirname(path), { recursive: true });
 
-  const sql = readFileSync(
-    resolve(import.meta.dir, "../../../packages/db/src/sqlite-schema/threads.sql"),
-    "utf8",
-  ).replace(/\r?\n/g, "\r\n");
+    const source = resolve(import.meta.dir, "../../../packages/db/src", file);
+    const sql = readFileSync(source, "utf8").replace(/\r?\n/g, "\r\n");
 
-  writeFileSync(join(schema, "threads.sql"), sql);
-  const entry = join(directory, "entry.ts");
-  writeFileSync(
-    entry,
-    'import sql from "./sqlite-schema/threads.sql" with { type: "text" }; process.stdout.write(sql);',
-  );
+    writeFileSync(path, sql);
+    const entry = join(directory, "entry.ts");
+    writeFileSync(entry, `import sql from "./db/src/${file}" with { type: "text" }; process.stdout.write(sql);`);
 
-  const result = await Bun.build({ entrypoints: [entry], target: "bun", plugins: [bundleSchema], minify: true });
-  const script = await result.outputs[0]!.text();
-  expect(script.length).toBeLessThan(sql.length);
-  const probe = Bun.spawn([process.execPath, "-"], { stdin: Buffer.from(script), stdout: "pipe" });
-  const output = await new Response(probe.stdout).text();
-  expect(await probe.exited).toBe(0);
-  expect(output).toBe(sql);
-});
+    const result = await Bun.build({ entrypoints: [entry], target: "bun", plugins: [bundleSchema], minify: true });
+    const script = await result.outputs[0]!.text();
+    expect(script.length).toBeLessThan(sql.length);
+    const probe = Bun.spawn([process.execPath, "-"], { stdin: Buffer.from(script), stdout: "pipe" });
+    const output = await new Response(probe.stdout).text();
+    expect(await probe.exited).toBe(0);
+    expect(output).toBe(sql);
+  },
+);
 
 test("standalone and Docker compiler plugins refuse a native SDK CLI import", async () => {
   const directory = makeTemp("canopy-no-cli-build-");

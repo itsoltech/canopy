@@ -1450,10 +1450,16 @@ sprawdź [połączenie workera](worker-pools.md#połączenie-workera), limit cza
 Przy tworzeniu puli kreator wybiera jedyny zgodny profil, jeśli taki istnieje.
 Gdy brakuje profilu lub adresu, zapisz wyłączoną pulę i uzupełnij dane
 w **Edit pool** przed testem lub włączeniem.
-Docker i Boat mają wbudowane sterowniki. Dla EC2, Hetzner Cloud, Daytona,
-E2B, Kubernetes i Proxmox operator musi najpierw zainstalować adapter na gatewayu.
 
-W kroku **Worker connection → Connection** wybierz sposób połączenia z gatewayem.
+Status (2026-12-27, kod źródłowy). W aktualnym gatewayu wszystkie środowiska
+z kreatora mają wbudowane sterowniki. Przy [EC2 i Hetznerze](worker-pool-cloud.md)
+kreator domyślnie proponuje Ubuntu 24.04 x64 z płatnym publicznym IPv4.
+Podaj klucze AWS albo token projektu Hetznera i sprawdź rozmiar, lokalizację
+oraz szacowaną stawkę. Gateway zestawia tunel SSH ze swojego adresu IPv4.
+Pozostaw go uruchomionego. **Private network** wymaga programu operatora.
+Zapisane pule zachowują swój tryb.
+
+W pozostałych trybach w kroku **Worker connection → Connection** wybierz sposób połączenia z gatewayem.
 
 - **Automatic** to domyślny wybór dla nowej puli. Lokalny Docker preferuje
   bezpośrednią trasę do hosta. Gdy jej brakuje oraz dla zdalnych środowisk Canopy

@@ -19,7 +19,19 @@ export function poolCredentialsStore(sql: SqlClient.SqlClient, root: Buffer) {
       .digest();
   }
 
+  function transportKey(owner: string, pool: string, generation: string) {
+    return createHmac("sha256", root)
+      .update(JSON.stringify(["canopy/pool-transport/v1", owner.toLowerCase(), pool, generation]))
+      .digest();
+  }
+
   return {
+    sealPoolTransport(owner: string, pool: string, generation: string, value: string) {
+      return Effect.sync(() => encryptSecret(transportKey(owner, pool, generation), value).toString("base64url"));
+    },
+    openPoolTransport(owner: string, pool: string, generation: string, value: string) {
+      return Effect.sync(() => decryptSecret(transportKey(owner, pool, generation), Buffer.from(value, "base64url")));
+    },
     writePoolNetwork(owner: string, revision: string, secret: string) {
       const sealed = encryptSecret(networkKey(owner, revision), secret);
 

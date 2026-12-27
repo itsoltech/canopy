@@ -1,15 +1,19 @@
 <script lang="ts">
   import {
+    automaticCloud,
+    canChooseCloudSetup,
+    cloudRateHint,
+    cloudSetupOptions,
+    configurationInfrastructure,
     dockerFields,
     dockerHostMode,
     dockerHostOptions,
     selectDockerHost,
     infrastructureChoices,
-    infrastructureFor,
     type PublicField,
-    boatAutoImage,
     publicFieldError,
     selectInfrastructure,
+    setManualImage,
   } from "@canopy/domain/pool-editor";
   import type { ClassValue } from "svelte/elements";
   import type { ui } from "@canopy/contracts";
@@ -37,9 +41,11 @@
   } = $props();
 
   const options = $derived(infrastructureChoices(snapshot.adapters));
-  const entry = $derived(infrastructureFor(config.infrastructure));
+  const entry = $derived(configurationInfrastructure(config));
   const unavailable = $derived(options.find((item) => item.value === config.infrastructure)?.disabled);
   const pool = $derived(config.pool);
+  const cloud = $derived(automaticCloud(pool));
+  const chooseSetup = $derived(canChooseCloudSetup(config, snapshot.adapters));
   const boat = $derived(config.infrastructure === "boat");
   const supportsBoatSetup = $derived(snapshot.adapters.includes("boat-fork"));
   const automatic = $derived(automaticBoat(pool));
@@ -56,10 +62,12 @@
   let touched = $state<Record<string, boolean>>({});
 
   function choose(id: string) {
-    if (config.revision || config.infrastructure === id) return;
-    selectInfrastructure(config, id, snapshot.connectionDefaults);
+    selectInfrastructure(config, id, snapshot);
+    touched = {};
+  }
 
-    if (id === "boat" && supportsBoatSetup && pool) pool.image = boatAutoImage;
+  function changeSetup(mode: string) {
+    selectInfrastructure(config, config.infrastructure, snapshot, mode);
     touched = {};
   }
 
@@ -98,8 +106,8 @@
 <div class={["@container grid min-w-0 grid-cols-1 gap-4", className]}>
   <Field
     label="Run workers on"
-    description={boat ? "" : (entry?.hint ?? "")}
-    error={unavailable && entry ? `Install the ${entry.name} adapter on the gateway to use this pool.` : undefined}
+    description={boat || chooseSetup ? "" : (entry?.hint ?? "")}
+    error={unavailable ? "This infrastructure is unavailable. Ask the gateway operator to restore access." : undefined}
   >
     <Select
       name="infrastructure"
@@ -111,7 +119,18 @@
   </Field>
 
   {#if pool && entry && fields}
-    {#key entry.id}
+    {#if chooseSetup}
+      <Field label="Machine setup" description={entry.hint}>
+        <Select
+          name="cloudSetup"
+          aria-label="Machine setup"
+          options={cloudSetupOptions}
+          value={cloud ? "automatic" : "private"}
+          onchange={changeSetup}
+        />
+      </Field>
+    {/if}
+    {#key cloud ? entry.cloud : entry.id}
       <div class="grid min-w-0 grid-cols-1 items-start gap-4 @sm:grid-cols-2">
         {#if docker}
           <Field
@@ -149,12 +168,14 @@
             originalImage={original?.pool?.image ?? ""}
           />
         {:else}
-          {@render publicInput(
-            entry.image,
-            pool.image,
-            (next) => (pool.image = next),
-            entry.id === "docker" || entry.id === "kubernetes",
-          )}
+          {#if !cloud}
+            {@render publicInput(
+              entry.image,
+              pool.image,
+              (next) => setManualImage(pool, next),
+              entry.id === "docker" || entry.id === "kubernetes",
+            )}
+          {/if}
           {#if entry.size}
             {@render publicInput(entry.size, pool.size, (next) => (pool.size = next))}
           {/if}
@@ -184,7 +205,10 @@
             bind:value={pool.memoryMb}
           />
         </Field>
-        <Field label="Hourly rate (USD)" class="col-span-full min-w-0 @xl:col-span-1">
+        <Field
+          label={cloud ? "Hourly estimate (USD)" : "Hourly rate (USD)"}
+          class="col-span-full min-w-0 @xl:col-span-1"
+        >
           <Input
             name="hourlyUsd"
             type="number"
@@ -199,6 +223,9 @@
       <div class="grid gap-1 text-sm/5 text-pretty text-muted">
         {#if entry.size}
           <p>Match the CPU count and memory to the machine type.</p>
+        {/if}
+        {#if cloud}
+          <p>{cloudRateHint}</p>
         {/if}
         {#if entry.id === "hetzner"}
           <p>Hetzner charges for stopped servers until you delete them.</p>
@@ -229,6 +256,9 @@
             {/if}
             {#if docker && hostMode === "ssh"}
               <p class="text-sm/5 text-pretty text-muted">Paste an unencrypted OpenSSH or PEM key.</p>
+            {/if}
+            {#if cloud && entry.cloud}
+              <p class="text-sm/5 text-pretty text-muted">{entry.cloud.credentialHint}</p>
             {/if}
             {#if storedCredentials.length}
               <p class="text-sm/5 text-pretty text-muted">Leave saved credentials blank to keep them.</p>

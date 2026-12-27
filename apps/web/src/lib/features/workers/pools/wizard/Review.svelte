@@ -1,10 +1,12 @@
 <script lang="ts">
   import {
     connectionMissing,
+    automaticCloud,
+    cloudConnectionLabel,
+    configurationInfrastructure,
     automationForSave,
     dockerDraftLabel,
     fullRun,
-    infrastructureFor,
   } from "@canopy/domain/pool-editor";
   import type { ui } from "@canopy/contracts";
   import type { ClassValue } from "svelte/elements";
@@ -37,7 +39,7 @@
   const overview = useOverview();
   const pool = $derived(config.pool);
   const policy = $derived(pool?.policy);
-  const infrastructure = $derived(infrastructureFor(config.infrastructure));
+  const infrastructure = $derived(configurationInfrastructure(config));
   const removingToken = $derived(config.credentials["sessionToken"] === "");
 
   const projects = $derived(
@@ -76,10 +78,15 @@
         <dt>Session token</dt>
         <dd>Remove on save</dd>
       {/if}
-      <dt>{tailscale ? "Gateway over Tailscale" : "Gateway"}</dt>
-      <dd class="select-text">{config.gatewayUrl || "Set up later"}</dd>
-      {#if config.fingerprint.trim()}<dt>Gateway fingerprint</dt>
-        <dd class="select-text">{config.fingerprint}</dd>{/if}
+      {#if automaticCloud(pool)}
+        <dt>Gateway connection</dt>
+        <dd>{cloudConnectionLabel}</dd>
+      {:else}
+        <dt>{tailscale ? "Gateway over Tailscale" : "Gateway"}</dt>
+        <dd class="select-text">{config.gatewayUrl || "Set up later"}</dd>
+        {#if config.fingerprint.trim()}<dt>Gateway fingerprint</dt>
+          <dd class="select-text">{config.fingerprint}</dd>{/if}
+      {/if}
       <dt>Projects</dt>
       <dd>{projects}</dd>
       <dt>Automation</dt>

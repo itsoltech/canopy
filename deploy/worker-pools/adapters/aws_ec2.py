@@ -129,9 +129,12 @@ class EC2:
         require(row["SubnetId"] == self.config["subnet"])
         (nic,) = row["NetworkInterfaces"]
         (group,) = nic["Groups"]
-        require(group["GroupId"] == self.config["securityGroup"] and not nic.get("Ipv6Addresses"))
+        require(group["GroupId"] == self.config["securityGroup"])
         (root,) = row["BlockDeviceMappings"]
         require(root["DeviceName"] == row["RootDeviceName"] and root["Ebs"]["DeleteOnTermination"])
+        # A subnet can automatically assign IPv6. Refuse SSH but retain the verified cleanup target.
+        if nic.get("Ipv6Addresses"):
+            return Machine(identity, "error")
         return Machine(identity, state, row["PrivateIpAddress"])
 
     def change(self, action, identity):

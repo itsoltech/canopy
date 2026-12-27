@@ -14,7 +14,7 @@ import { poolActivity } from "./activity.ts";
 import { recoverPoolWork } from "./recovery.ts";
 import { researchReservation, supportsResearch } from "./research.ts";
 import { checkProfile, wake } from "./dispatch.ts";
-import type { PoolDriver, PoolTemplate } from "./driver.ts";
+import { LaunchRejected, type PoolDriver, type PoolTemplate } from "./driver.ts";
 import { PoolStore, type Lease } from "./store.ts";
 
 const stopPending = "The provider hasn’t confirmed the stop. Canopy will retry.";
@@ -56,6 +56,11 @@ export class PoolLifecycle {
           return store.move(row, "deleting", { error: interrupted });
         const { reservation } = driver;
 
+        // A crash after recording intent may have lost the response to a paid POST.
+        // Reconcile and remove the allocation without ever issuing a second POST.
+        if (reservation?.durable && reservation.pending(row.resource))
+          return store.move(row, "deleting", { error: interrupted });
+
         if (!row.resource || row.resource === reservation?.initial) {
           await checkPoolNetwork(store, t, signal);
           signal.throwIfAborted();
@@ -67,10 +72,22 @@ export class PoolLifecycle {
           row = await store.move(row, row.state, { resource: pending });
         }
 
-        const resource =
-          !row.resource || reservation?.pending(row.resource)
-            ? await driver.create(row.id, row.resource)
-            : row.resource;
+        let resource = row.resource;
+
+        if (!resource || reservation?.pending(resource)) {
+          try {
+            resource = await driver.create(row.id, row.resource);
+          } catch (error) {
+            if (reservation?.durable && error instanceof LaunchRejected)
+              return store.move(row, "deleting", {
+                resource: reservation.initial,
+                error: "The provider declined the request. Check the pool settings, permissions and capacity.",
+              });
+            throw error;
+          }
+
+          if (reservation?.durable) row = await store.move(row, row.state, { resource });
+        }
 
         signal.throwIfAborted();
 
@@ -104,6 +121,8 @@ export class PoolLifecycle {
       case "copying":
         if (expired || (!policy.enabled && !row.trial_request_id))
           return store.move(row, "deleting", { error: interrupted });
+
+        if (row.worker_id && !this.core.online.has(row.worker_id)) await driver.reconnect?.(row.resource);
 
         return this.prepare(row, signal);
       case "ready":
@@ -282,7 +301,10 @@ export class PoolLifecycle {
         await this.archive(row);
 
         return store.actions.transaction(() =>
-          store.move(row, "missing", { error: "The provider no longer has this worker." }),
+          store.move(row, "missing", {
+            error: "The provider no longer has this worker.",
+            ...(driver.reservation?.durable && { resource: "" }),
+          }),
         );
       }
 
@@ -290,6 +312,8 @@ export class PoolLifecycle {
         return store.move(row, "stopping", {
           error: "The provider stopped this worker. Resume to continue.",
         });
+
+      if (status === "running") await driver.reconnect?.(row.resource);
     }
 
     return store.actions.transaction(async () => {
@@ -343,14 +367,24 @@ export class PoolLifecycle {
       const uncertain =
         (!row.resource || reservation?.pending(row.resource)) && this.store.now() - Number(row.updated_ms) < 180000;
 
-      if (uncertain && (await this.driver.inspect(row.resource || row.id)) === "missing") return;
+      if (reservation?.durable && reservation.pending(row.resource)) {
+        const found = await reservation.resolve?.(row.resource);
+
+        if (found) row = await this.store.move(row, "deleting", { resource: found, error: row.error });
+        else if (uncertain) return;
+      } else if (uncertain && (await this.driver.inspect(row.resource || row.id)) === "missing") return;
       await this.driver.destroy(row.resource || row.id);
     }
 
     const error = row.error === deletePending ? "" : row.error;
 
     return this.store.actions.transaction(() =>
-      this.store.move(row, error ? "failed" : "deleted", { error, expires: 0 }),
+      this.store.move(row, error ? "failed" : "deleted", {
+        error,
+        expires: 0,
+        // A confirmed removal no longer needs the encrypted transport keys.
+        ...(reservation?.durable && { resource: "" }),
+      }),
     );
   }
 

@@ -1,11 +1,14 @@
 import type { ui } from "@canopy/contracts";
 import {
+  automaticCloud,
+  cloudConnectionLabel,
+  cloudImageLabel,
+  configurationInfrastructure,
   connectionMissing,
   dockerDraftLabel,
   dockerFields,
   dockerHostLabel,
   fullRun,
-  infrastructureFor,
   poolUsesTailscale,
 } from "@canopy/domain/pool-editor";
 import { ProjectScope } from "./PoolProjects";
@@ -30,7 +33,8 @@ export function Review({
 
   if (!pool?.policy) return null;
   const { policy } = pool;
-  const entry = infrastructureFor(config.infrastructure);
+  const entry = configurationInfrastructure(config);
+  const cloud = automaticCloud(pool);
   const docker = pool.driver === "docker";
   const connection = poolUsesTailscale(config, snapshot) ? "Tailscale" : "Direct";
   const fields = docker ? dockerFields(config) : entry;
@@ -72,7 +76,10 @@ export function Review({
       </SettingsGroup>
       {!policyOnly && (
         <SettingsGroup title="Worker connection">
-          {!automaticBoat(pool) && <SettingsRow title={entry?.image.label || "Image"} description={pool.image} />}
+          {cloud && <SettingsRow title="Automatic setup" description={cloudImageLabel} />}
+          {!automaticBoat(pool) && !cloud && (
+            <SettingsRow title={entry?.image.label || "Image"} description={pool.image} />
+          )}
           {fields?.settings
             .filter((field) => !docker || field.key === "hostFingerprint")
             .map((field) => (
@@ -92,14 +99,20 @@ export function Review({
               />
             );
           })}
-          {snapshot.adapters.includes("pool-tailscale") && (
-            <SettingsRow
-              title="Connection"
-              description={config.connectionMode === "auto" ? "Automatic · " + connection : connection}
-            />
+          {cloud ? (
+            <SettingsRow title="Gateway connection" description={cloudConnectionLabel} />
+          ) : (
+            <>
+              {snapshot.adapters.includes("pool-tailscale") && (
+                <SettingsRow
+                  title="Connection"
+                  description={config.connectionMode === "auto" ? "Automatic · " + connection : connection}
+                />
+              )}
+              <SettingsRow title="Gateway" description={config.gatewayUrl || "Set up later"} />
+              {!!config.fingerprint && <SettingsRow title="Certificate fingerprint" description={config.fingerprint} />}
+            </>
           )}
-          <SettingsRow title="Gateway" description={config.gatewayUrl || "Set up later"} />
-          {!!config.fingerprint && <SettingsRow title="Certificate fingerprint" description={config.fingerprint} />}
           {pool.runSetup && (
             <SettingsRow
               title="Project setup"

@@ -3,6 +3,7 @@ import { parseUrl } from "./url.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { automationForSave } from "./automation.ts";
+import { automaticCloud } from "./cloud.ts";
 
 export function withConnectionDefaults(config: ui.PoolConfiguration, snapshot: ui.WorkerPoolsSnapshot) {
   const { pool } = config;
@@ -15,11 +16,13 @@ export function withConnectionDefaults(config: ui.PoolConfiguration, snapshot: u
     pool.profileId = profile.profileId;
   }
 
-  if (snapshot.adapters.includes("pool-tailscale") && !config.revision) config.connectionMode = "auto";
+  if (automaticCloud(pool)) config.connectionMode = "tunnel";
+  else if (snapshot.adapters.includes("pool-tailscale") && !config.revision) config.connectionMode = "auto";
 
   if (
     config.connectionMode === "auto" ||
     config.connectionMode === "tailscale" ||
+    config.connectionMode === "tunnel" ||
     (!config.gatewayUrl && !config.fingerprint && defaults)
   )
     applyPoolRoute(config, defaults);

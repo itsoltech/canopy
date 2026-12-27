@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 
-// Keep the desktop gateway self-contained. Preserve every byte of the schema
-// (including line endings) because the same SQL authenticates existing databases.
+// The desktop gateway also needs the PostgreSQL migrations when importing an
+// older profile. Preserve every byte, including line endings, for schema checks.
 export const bundleSchema: Bun.BunPlugin = {
-  name: "canopy-desktop-sqlite-schema",
+  name: "canopy-desktop-sql",
   setup(builder) {
-    builder.onLoad({ filter: /[/\\]sqlite-schema[/\\].*\.sql$/ }, ({ path }) => {
+    const filter = /[/\\]db[/\\]src[/\\](?:sqlite-schema|migrations)[/\\].*\.sql$/;
+
+    builder.onLoad({ filter }, ({ path }) => {
       const gzip = Buffer.from(Bun.gzipSync(readFileSync(path))).toString("base64");
 
       return {

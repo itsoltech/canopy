@@ -3,13 +3,14 @@ import { dockerFields } from "./docker.ts";
 import { parseUrl } from "./url.ts";
 import type { ui } from "@canopy/contracts";
 import { driverFor, infrastructureFor, type PublicField } from "./catalog.ts";
+import { automaticCloud, automaticImage, canChooseCloudSetup, configurationInfrastructure } from "./cloud.ts";
 
 export function infrastructureName(id: string): string {
   return infrastructureFor(id)?.name ?? (id === "external" ? "External" : id);
 }
 
 // The colon is not valid in a saved snapshot name. Older gateways reject this mode.
-export const boatAutoImage = "canopy:auto";
+export const boatAutoImage = automaticImage;
 
 // Keep the machine presets in sync with the gateway's Boat template defaults.
 export const boatSizes = [
@@ -29,18 +30,32 @@ export function selectBoatSize(pool: ui.WorkerPool, size: string) {
   pool.hourlyUsd = preset.hourlyUsd;
 }
 
-export function selectInfrastructure(config: ui.PoolConfiguration, id: string, defaults?: ui.PoolConnectionDefaults) {
+export function selectInfrastructure(
+  config: ui.PoolConfiguration,
+  id: string,
+  snapshot: ui.WorkerPoolsSnapshot,
+  setup?: string,
+) {
   const { pool } = config;
   const entry = infrastructureFor(id);
+  const { adapters, connectionDefaults } = snapshot;
 
-  if (!entry || !pool || config.revision || config.infrastructure === id) return;
+  if (!entry || !pool || config.revision) return;
+
+  const wasAutomatic = automaticCloud(pool);
+
+  if (config.infrastructure === id) {
+    if (!setup || !canChooseCloudSetup(config, adapters) || wasAutomatic === (setup === "automatic")) return;
+  } else if (setup) return;
+
+  const cloud = setup !== "private" && adapters.includes("cloud-auto") ? entry.cloud : undefined;
 
   config.infrastructure = id;
   config.settings = {};
   config.credentials = {};
   config.storedCredentials = [];
 
-  for (const setting of entry.settings) {
+  for (const setting of cloud?.settings ?? entry.settings) {
     if (setting.initial) config.settings[setting.key] = setting.initial;
   }
 
@@ -48,16 +63,28 @@ export function selectInfrastructure(config: ui.PoolConfiguration, id: string, d
   pool.dockerTarget = "";
   pool.driver = driverFor(id);
   pool.infrastructure = id;
-  pool.image = "";
-  pool.size = "";
+  pool.image = cloud ? automaticImage : "";
+  pool.size = cloud?.size.initial ?? "";
   pool.cpus = 2;
   pool.memoryMb = 4096;
-  pool.hourlyUsd = 0;
+  pool.hourlyUsd = cloud?.hourlyUsd ?? 0;
   pool.runSetup = false;
 
-  if (id === "boat") selectBoatSize(pool, "default");
+  if (id === "boat") {
+    selectBoatSize(pool, "default");
 
-  if (config.connectionMode === "auto") applyPoolRoute(config, defaults);
+    if (adapters.includes("boat-fork")) pool.image = boatAutoImage;
+  }
+
+  if (cloud || wasAutomatic) {
+    if (pool.policy) {
+      pool.policy.lifecycle = cloud ? "ephemeral" : "suspend";
+      pool.policy.minReady = 0;
+    }
+
+    config.connectionMode = cloud ? "tunnel" : adapters.includes("pool-tailscale") ? "auto" : "";
+    applyPoolRoute(config, connectionDefaults);
+  } else if (config.connectionMode === "auto") applyPoolRoute(config, connectionDefaults);
 }
 
 function privateNetwork(value: string) {
@@ -135,16 +162,38 @@ function resourcesError(pool: ui.WorkerPool) {
   return "";
 }
 
-export function infrastructureError(config: ui.PoolConfiguration): string {
+export function infrastructureError(config: ui.PoolConfiguration, adapters: string[]): string {
   const { pool, settings, credentials, storedCredentials } = config;
-  const entry = infrastructureFor(config.infrastructure);
+  const entry = configurationInfrastructure(config);
 
   if (!entry || !pool || pool.driver !== driverFor(entry.id)) return "Choose where to run workers.";
 
+  if (pool.driver === "external" && !adapters.includes(entry.id))
+    return config.revision
+      ? "This infrastructure is unavailable. Ask the gateway operator to restore access."
+      : "This infrastructure is unavailable. Choose another option in Infrastructure.";
+
+  const cloud = automaticCloud(pool);
+
+  if (cloud && !adapters.includes("cloud-auto"))
+    return "Automatic setup is unavailable. Update Canopy on the gateway and reopen the pool.";
+
+  if (
+    entry.cloud &&
+    !cloud &&
+    !config.revision &&
+    adapters.includes("cloud-auto") &&
+    !canChooseCloudSetup(config, adapters)
+  )
+    return "Private network setup is unavailable. Reopen the wizard to use automatic setup.";
+
   const automatic = pool.driver === "boat" && pool.image === boatAutoImage;
 
+  if (automatic && !adapters.includes("boat-fork"))
+    return "Automatic Boat setup is unavailable. Update Canopy on the gateway and reopen the pool.";
+
   if (automatic && pool.runSetup) return "Turn off the setup script for automatic Boat workers.";
-  const imageError = automatic ? "" : publicFieldError(entry.image, pool.image);
+  const imageError = automatic || cloud ? "" : publicFieldError(entry.image, pool.image);
 
   if (imageError) return imageError;
 
@@ -189,6 +238,9 @@ export function infrastructureError(config: ui.PoolConfiguration): string {
 
     if (entry.id === "hetzner" && key === "apiKey" && !/^[a-z\d]+$/i.test(value))
       return "Check the Hetzner project token. Use letters and digits only.";
+
+    if (cloud && key === "accessKeyId" && !/^[a-z\d]+$/i.test(value))
+      return "Check the AWS access key ID. Use letters and digits only.";
   }
 
   return "";

@@ -1,8 +1,43 @@
 # Pule na EC2, Hetzner Cloud, Daytona i E2B
 
-**Stan na 2026-12-14.** W kodzie źródłowym wszystkie cztery pule dodawane w Canopy obsługują Tailscale i połączenie bezpośrednie. Szablony operatora z pliku korzystają z tych samych adapterów dla Linuksa i połączenia bezpośredniego. Adaptery sprawdzono na symulowanych odpowiedziach dostawców. Przed przekazaniem projektu sprawdź pełny cykl na własnym koncie testowym. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+**Stan na 2026-12-27.** W kodzie źródłowym gateway w Desktopie i na serwerze ma wbudowane sterowniki EC2, Hetznera, Daytona i E2B. W nowych pulach EC2 i Hetznera Canopy domyślnie przygotowuje maszynę i jej połączenie. Testy lokalne obejmują symulowane API, SSH i TLS. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
 
-Wszystkie cztery adaptery korzystają z [protokołu `external`](worker-pool-templates.md#protokół-programu). Gateway uruchamia [cloud.py](../deploy/worker-pools/adapters/cloud.py) jako osobny proces dla każdej operacji. W konfiguracji gatewaya pole `provider` wybiera agenta. Infrastrukturę wybiera pole `infrastructure` w Canopy lub `provider` w osobnym pliku adaptera `pool.json`.
+## Start bez instalowania adaptera
+
+1. W **Settings → Workers → Worker pools → Add worker pool** nazwij pulę, ogranicz ją do wybranego projektu i wybierz infrastrukturę. Gateway może działać za NAT. Do automatycznych VM wystarczą połączenia wychodzące.
+2. Wprowadź poświadczenia w kreatorze. Dla EC2 i Hetznera możesz zostawić domyślny region lub lokalizację oraz rozmiar. Dla Daytona i E2B przygotuj [środowisko zarządzane](#środowiska-zarządzane) i połączenie bezpośrednie lub Tailscale.
+3. Wybierz [profil Codexa lub Claude](worker-pools.md#połączenie-workera). Ustaw budżet i sprawdź stawkę. Kreator podpowiada 0,06 USD/h dla EC2 i 0,015 USD/h dla Hetznera. To edytowalne szacunki. Sprawdź cennik regionu, dysków, transferu i **płatnego publicznego IPv4**. Zacznij od jednego miejsca, bez automatyzacji i maszyn w rezerwie.
+4. **Check connection** odczytuje dane dostawcy. Dla automatycznej VM sprawdza też obraz, rozmiar, dostęp do wydania workera i adres wyjściowy gatewaya. Nie tworzy zasobów. Po zapisaniu wyłączonej puli **Test worker** uruchamia i usuwa **płatną** maszynę z dostępem do sekretów profilu, bez projektu. To pozwala sprawdzić uprawnienia do zapisu, rozruch i rejestrację. Po teście sprawdź wynik sprzątania i dopiero wtedy włącz pulę.
+
+| Infrastruktura | Domyślny wybór | Dane dostępowe |
+|---|---|---|
+| AWS EC2 | `eu-central-1`, `t3.medium`, 2 vCPU, 4096 MiB | `accessKeyId`, `secretAccessKey`, opcjonalny `sessionToken` |
+| Hetzner Cloud | `nbg1`, `cpx22`, 2 vCPU, 4096 MiB | Token projektu z odczytem i zapisem w `apiKey` |
+| Daytona | Projekt, region, ID obrazu, dysk | `apiKey` |
+| E2B | ID szablonu i buildu | `apiKey` |
+
+### Automatyczne maszyny EC2 i Hetznera
+
+Canopy tworzy dla każdego przydziału świeżą VM z Ubuntu 24.04 x86-64. Gateway generuje parę kluczy SSH i osobną tożsamość TLS. Przez HTTPS pobiera swój publiczny IPv4 z `checkip.amazonaws.com`. Reguła przychodząca na VM dopuszcza wyłącznie TCP 22 z tego adresu (`/32`). Wyjście SSH musi używać tego samego adresu co HTTPS. VPN, proxy lub zmienne adresy NAT mogą uniemożliwić połączenie. Przy ponownym łączeniu gateway może zaktualizować regułę po sprawdzeniu własności zasobów.
+
+Gateway potwierdza [tożsamość hosta](worker-pool-isolation.md#automatyczne-maszyny-w-chmurze), instaluje na VM Git, zgodny program `canopy-worker` i CLI agenta. Wymaga dostępu do GitHub Releases, repozytoriów Ubuntu i npm. Sprawdza manifest wydania, rozmiar i SHA-256 binarki. Przy kompilacji deweloperskiej bez własnego wydania obowiązują te same ustawienia co dla Boat, `CANOPY_BOAT_WORKER_VERSION` i `CANOPY_BOAT_WORKER_SHA256`. W wersji z opublikowanym wydaniem Canopy dobiera je samodzielnie.
+
+Worker używa stałej trasy `https://127.0.0.1:9443` na VM z przypiętym odciskiem TLS. Odwrotny tunel SSH prowadzi do wydzielonego API workerów. Nie trzeba otwierać portu gatewaya, włączać Network access, tworzyć migawki, przygotowywać kluczy SSH ani konfigurować Tailscale. **Gateway musi działać** podczas pracy i sprzątania. W Desktop Local uśpienie komputera zrywa tunel. Po powrocie gateway próbuje go odtworzyć.
+
+- **AWS** wymaga domyślnej VPC z dostępną domyślną podsiecią, trasą do Internetu i wybranym typem instancji w regionie. Canopy ustala konto przez STS `GetCallerIdentity`, wybiera obraz Canonical i tworzy grupę bezpieczeństwa oraz szyfrowany dysk EBS. Klucz musi pozwalać na użycie szyfrowania EBS. Dostęp odczytowy EC2 obejmuje `DescribeImages`, `DescribeInstanceTypes`, `DescribeInstanceTypeOfferings`, `DescribeVpcs`, `DescribeSubnets`, `DescribeRouteTables`, `DescribeInstances`, `DescribeSecurityGroups`, `DescribeSecurityGroupRules`, `DescribeVolumes` i `DescribeNetworkInterfaces`. Do obsługi maszyn potrzebne są `CreateTags`, `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, `ModifySecurityGroupRules`, `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances` i `DeleteSecurityGroup`. Zatrzymanie pozostawia dysk EBS.
+- **Hetzner** wymaga dostępności typu serwera w wybranej lokalizacji i dostępu do serwerów, zapór, kluczy SSH oraz Primary IP. Canopy tworzy osobny adres IPv4 z `auto_delete`. Zatrzymany serwer wciąż jest płatny. Zachowaj pierwotny token do czasu zakończenia usuwania.
+
+Kreator domyślnie wybiera zwrot pracy i usunięcie automatycznej VM po bezczynności. Limit czasu działa również jako timer wyłączenia od rozruchu gościa. Wyłączenie nie usuwa zasobów. Awaria przed przygotowaniem gościa może pozostawić działającą VM. Ustaw niezależne limity i alerty u dostawcy. Sprawdź [odbiór wyników](worker-pool-recovery.md) oraz [izolację profilu](worker-pool-isolation.md).
+
+### Sprzątanie przez gateway
+
+Przed pierwszym zleceniem utworzenia gateway zapisuje w SQLite identyfikator przydziału i dane potrzebne do rozpoznania zasobów. Po utracie odpowiedzi lub restarcie nie ponawia zlecenia. Szuka zasobów po unikalnych oznaczeniach i sprawdza własność. Odszukane ID utrwala przed usunięciem. Rezerwa zachowuje pierwotny identyfikator. Przy braku potwierdzonego ID gateway daje dostawcy co najmniej trzy minuty na ujawnienie spóźnionego zasobu. Jeśli wynik operacji pozostaje niepewny, sprzątanie może wymagać sprawdzenia konta przez operatora. Dotyczy to również odpowiedzi HTTP 422 `idempotency_outcome_unknown` w E2B. Nie usuwaj oznaczeń ani poświadczeń przed zakończeniem sprzątania.
+
+## Tryb prywatny i programy operatora
+
+Poniższa procedura instalacji dotyczy **Private network** na EC2 i Hetznerze, konfiguracji plikowych oraz pul zapisanych wcześniej z programem operatora. Zachowaj dla nich oryginalną ścieżkę programu i katalog stanu. Przy braku programu przywróć go na gatewayu. Aby przejść na sterownik wbudowany, zakończ poprzednie przydziały i utwórz nową pulę. Canopy nie zmienia samodzielnie sieci prywatnej na publiczną.
+
+Programy operatora korzystają z [protokołu `external`](worker-pool-templates.md#protokół-programu). Gateway uruchamia [cloud.py](../deploy/worker-pools/adapters/cloud.py) jako osobny proces dla każdej operacji. Pole `provider` w konfiguracji gatewaya wybiera agenta. Infrastrukturę wybiera pole `infrastructure` w Canopy lub `provider` w osobnym pliku adaptera `pool.json`.
 
 | Infrastruktura | Obraz | Co zostaje po zatrzymaniu |
 |---|---|---|
@@ -11,14 +46,14 @@ Wszystkie cztery adaptery korzystają z [protokołu `external`](worker-pool-temp
 | [Daytona](#daytona) | Zarejestrowany obraz Linux | Pauza trwałego środowiska wraz z procesami i dyskiem. |
 | [E2B](#e2b) | Prywatny szablon z własnym buildem | Pełna pauza środowiska w granicach retencji usługi. |
 
-## Instalacja na gatewayu
+### Instalacja na gatewayu
 
 1. Użyj dedykowanego konta lub projektu dostawcy. Ustaw limity kosztów, alerty o zasobach działających zbyt długo i niezależną kontrolę pozostawionych maszyn, dysków i kopii. Operator chmury może mieć dostęp do pamięci, plików i danych rejestracji. Sprawdź [izolację profilu](worker-pool-isolation.md) i [zakres kopiowania projektu](worker-pool-transfer.md).
 2. Przygotuj Python 3.12. Dla EC2 potrzebujesz `boto3`, dla Hetznera wystarczy biblioteka standardowa. Dla środowisk zarządzanych użyj wskazanych niżej wersji SDK. Do kontroli interfejsów użyto `boto3==1.34.46`, `daytona==2.12.0` i `e2b==2.67.1`. Zainstaluj tylko potrzebne zależności w chronionym środowisku wirtualnym. Przypnij zweryfikowane wersje zależności przechodnich, kontroluj aktualizacje bezpieczeństwa.
 3. Zainstaluj [cloud-adapter](../deploy/worker-pools/adapters/cloud-adapter) jako wykonywalny plik `/usr/local/libexec/canopy/cloud-adapter`. Opcjonalnie wskaż gatewayowi inny katalog przez `CANOPY_POOL_ADAPTER_DIR`. Obok umieść [cloud.py](../deploy/worker-pools/adapters/cloud.py), [cloud_vm.py](../deploy/worker-pools/adapters/cloud_vm.py) i moduły wybranych dostawców. Dla Daytona i E2B dodaj [cloud_sandbox.py](../deploy/worker-pools/adapters/cloud_sandbox.py). Skrypt domyślnie uruchamia `/usr/bin/python3 -I`. Przy użyciu środowiska wirtualnego wskaż w zainstalowanym skrypcie bezwzględną ścieżkę do jego interpretera. Zapis do katalogu, programów i zależności pozostaw administratorowi. Gateway sprawdza dostępność pliku wykonywalnego. Sprawdzenie połączenia wykrywa m.in. brak zależności wybranego dostawcy.
 4. Przygotuj na gatewayu trwały katalog `/var/lib/canopy/worker-pools/` na lokalnym dysku obsługującym `flock`, atomową zamianę pliku oraz `fsync` katalogów. Zapewnij ciągłość tego stanu przy zmianach kontenera lub hosta. Obsługuj pulę z jednego gatewaya. Wyłącz nagrywanie wejścia, śledzenie wywołań SDK i rejestrowanie treści żądań.
 
-### Dodawanie puli w Canopy
+### Pola konfiguracji programu operatora
 
 Przyznaj użytkownikowi gatewaya własność katalogu stanu z punktu 4 i ustaw prawa `0700`. Przy pierwszej operacji na przydziale adapter sam utworzy podkatalog puli z prawami `0700`. Nie trzeba ustawiać `CANOPY_WORKER_POOLS`, przygotowywać `pool.json` ani zapisywać plików z kluczami.
 
@@ -75,11 +110,13 @@ Przykłady JSON w dalszych sekcjach pokazują zawartość `pool.json` dla tego t
 
 ## Obraz workera
 
+Poniższe wymagania dotyczą obrazów prywatnych i środowisk zarządzanych. Automatyczne VM EC2 i Hetznera przygotowuje Canopy.
+
 Utwórz użytkownika `canopy` bez uprawnień administratora z katalogiem `/home/canopy` oraz prawem zapisu w `/workspace`. Zainstaluj w obrazie certyfikaty CA, Git, CLI wybranego agenta i zgodną z gatewayem binarkę `/usr/local/bin/canopy-worker`. Wyklucz loginy CLI, klucze prywatne, konfigurację i dziennik workera, projekt oraz dane poprzednich uruchomień ze wszystkich warstw i migawek. Ogranicz ruch wychodzący do niezbędnych usług. Zablokuj dostęp użytkownika workera do metadanych hosta, sieci zarządzającej i innych workerów.
 
 ### SSH na EC2 i Hetznerze
 
-Te dwa adaptery wymagają prywatnej sieci IPv4, trasy z gatewaya do TCP 22, klienta OpenSSH i **istniejącego, uwierzytelnionego sposobu potwierdzania kluczy nowych hostów**. Skrypty nie dostarczają usługi wydawania certyfikatów. Przygotuj mechanizm przed włączeniem puli.
+Programy operatora wymagają prywatnej sieci IPv4, trasy z gatewaya do TCP 22, klienta OpenSSH i **istniejącego, uwierzytelnionego sposobu potwierdzania kluczy nowych hostów**. Skrypty nie dostarczają usługi wydawania certyfikatów. Przygotuj mechanizm przed włączeniem puli.
 
 1. W obrazie z systemd zainstaluj wyłączoną [usługę workera](../deploy/worker-pools/canopy-worker.service) i [cloud_guest.py](../deploy/worker-pools/adapters/cloud_guest.py) jako `/usr/local/libexec/canopy/cloud_guest.py` z prawami `0755`, własność roota. Potrzebne są Python 3.12, `runuser`, `systemctl` i `systemd-run`. Katalog `/var/lib/canopy-pool` ma być nieobecny na obrazie. Wygeneruj unikalne klucze hosta na każdej maszynie.
 2. W polu `identity` lub w pliku o tej nazwie podaj dedykowany klucz prywatny klienta OpenSSH bez hasła. W obrazie dopuść jego klucz publiczny tylko z ograniczeniem `restrict,command="/usr/local/libexec/canopy/cloud_guest.py"` w pliku autoryzacji roota. Ustaw `PermitRootLogin forced-commands-only`, wyłącz hasła i inne źródła autoryzacji. Nie pozwól, aby mechanizm wstrzykiwania kluczy dostawcy nadpisał te reguły.
@@ -137,6 +174,8 @@ Adapter czeka na stan `terminated`. Ze względu na [opóźnienia widoczności w 
 
 ## Środowiska zarządzane
 
+W nowych pulach z kreatora gateway komunikuje się bezpośrednio z API usług. Daytona korzysta z API v2 i punktu dostępu `https://api.daytona.com/toolbox`. E2B korzysta z REST i protokołu Connect do agenta gościa. Przykłady `pool.json` i wersje Python SDK dotyczą tylko programu operatora.
+
 W obu usługach przygotuj prywatny projekt bez odziedziczonych sekretów. Podaj klucz API w polu `apiKey` lub w pliku `token` w katalogu puli. Użyj obrazu z użytkownikiem `canopy` i bez dodatkowych usług sieciowych. Do rejestracji adaptery używają wejścia procesu przez API dostawcy. Dostawca ma dostęp do tego kanału. Proces workera działa w tle bez systemd i pozostaje częścią zapisu pamięci. Przy wznowieniu Canopy czeka na ponowne połączenie. Nie wykonuj ręcznych zimnych restartów. Sprawdź retencję pauzy, obsługę sesji i zasady przechowywania pamięci z danymi profilu.
 
 Przy Tailscale dostawca ma również dostęp do stdin osobnego polecenia z kluczem dołączenia oraz do pamięci procesu sieciowego. Wyłącz nagrywanie tego kanału. Upewnij się, że środowisko pozwala na ruch wychodzący do Tailscale i utrzymuje odłączony proces po zakończeniu polecenia. Po wznowieniu adapter ponownie wywołuje `pool-network`. Proces workera zachowany w pamięci łączy się przez ten sam lokalny port.
@@ -181,14 +220,14 @@ Dopasuj CPU i pamięć do zakresu szablonu oraz limit do planu konta. Wymagana j
 
 ## Ponowienia i sprzątanie
 
-Przed pierwszym utworzeniem adapter utrwala zamiar w `/var/lib/canopy/worker-pools/POOL/UUID/record.json`. Zapisuje skrót ustawień, UUID, losowy identyfikator alokacji, fazę, a po uzyskaniu odpowiedzi również ID maszyny. Rekord nie zawiera zaproszenia ani poświadczeń. Zachowaj pliki również po usunięciu zasobów, aby opóźnione polecenie nie utworzyło ich ponownie.
+W przypadku programu operatora przed pierwszym utworzeniem adapter utrwala zamiar w `/var/lib/canopy/worker-pools/POOL/UUID/record.json`. Zapisuje skrót ustawień, UUID, losowy identyfikator alokacji, fazę, a po uzyskaniu odpowiedzi również ID maszyny. Rekord nie zawiera zaproszenia ani poświadczeń. Zachowaj pliki również po usunięciu zasobów, aby opóźnione polecenie nie utworzyło ich ponownie.
 
 - Odszukaj zasób po `canopy-job` równym UUID przydziału infrastruktury. Sprawdź też `canopy-pool` i `canopy-allocation` odpowiadające polom `id` szablonu i `nonce` z pliku. Zasób z rezerwy zachowuje pierwotny UUID. Po zapisaniu ID dostawcy adapter sprawdza ten konkretny zasób. Nie zmieniaj etykiet, parametrów ani nazwy. Zablokuj równoległą administrację po stronie dostawcy.
 - EC2, Daytona i E2B otrzymują również klucz idempotencji. W Hetznerze adapter wyszukuje unikalną w projekcie nazwę `canopy-<UUID>`. Ponowne wywołanie `create` dla niepewnego wyniku sprawdza stan pierwotnej operacji. Adapter nie wysyła nowego żądania utworzenia. `destroy` odnotowuje zamiar usunięcia i obsługuje również opóźnione pojawienie się zasobu.
 - Po utracie odpowiedzi i braku potwierdzonego zasobu stan może pozostać `pending`, a usuwanie może być ponawiane bezterminowo. Dotyczy to także awarii między zapisem zamiaru a wysłaniem żądania. Sprawdź dziennik operacji i rozliczenia u dostawcy. Przywróć pierwotną konfigurację i dostęp do konta. Jeżeli dostawca definitywnie potwierdził brak zasobu i operacji w toku, wstrzymaj gateway, potwierdź fazę usuwania w Canopy i zachowaj kopię rekordu. Tylko w tym przypadku można oznaczyć fazę `phase` jako `deleted` przed ponownym uruchomieniem. Nie usuwaj katalogu alokacji.
 - Przerwana rejestracja nie powoduje ponownego użycia tokenu. Sprawdź wycofanie dostępu i zakończenie usuwania w Canopy oraz u dostawcy. Zmiana parametrów infrastruktury, obrazu, rozmiaru lub limitu czasu w Canopy albo zmiana zawartości `pool.json` blokuje obsługę wcześniejszych przydziałów. Odbierz wyniki i zakończ je przed zmianą ustawień.
 
-Zacznij od jednego miejsca, bez automatyzacji i maszyn w rezerwie. Z pustym projektem potwierdź rejestrację, dostępność profilu, zapis i odczyt pliku po wznowieniu oraz [odbiór wyników](worker-pool-recovery.md). Sprawdź rozliczenie i usunięcie zasobu. Na osobnym przydziale testowym sprawdź utratę odpowiedzi dostawcy po utworzeniu. Gateway czeka do 15 sekund na `inspect`, 30 sekund na `probe` i 180 sekund na pozostałe operacje. Zakończenie procesu lokalnego nie anuluje operacji w chmurze.
+Zacznij od jednego miejsca, bez automatyzacji i maszyn w rezerwie. Z pustym projektem potwierdź rejestrację, dostępność profilu, zapis i odczyt pliku po wznowieniu oraz [odbiór wyników](worker-pool-recovery.md). Sprawdź rozliczenie i usunięcie zasobu. Na osobnym przydziale testowym sprawdź utratę odpowiedzi dostawcy po utworzeniu. Dla programu operatora gateway czeka do 15 sekund na `inspect`, 30 sekund na `probe` i 180 sekund na pozostałe operacje. Zakończenie procesu lokalnego nie anuluje operacji w chmurze.
 
 ## Firecracker
 

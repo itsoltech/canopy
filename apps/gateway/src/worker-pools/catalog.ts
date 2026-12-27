@@ -128,7 +128,7 @@ export class PoolCatalog {
     return config;
   }
 
-  private async access(row: RecordRow) {
+  private async managed(row: RecordRow) {
     const { owner, actions } = this.store;
     const { config } = publicConfig(row);
 
@@ -138,7 +138,21 @@ export class PoolCatalog {
 
     if (!credentials) throw changed();
 
-    return { infrastructure: config.infrastructure, settings: config.settings, credentials };
+    config.credentials = credentials;
+
+    // Older pools bind their cleanup and credential handoff to an operator program.
+    for (const legacy of [false, true]) {
+      const { template, access } = configurationInput(config, undefined, legacy);
+      template.generation = config.revision;
+
+      if (templateHash(template) === row.template_hash) return { template, access, revision: row.revision };
+
+      if (!access.builtin || config.connectionMode === "tunnel") break;
+    }
+
+    if (config.pool?.driver === "external")
+      throw new InvalidError("The pool adapter changed. Restore the original adapter on the gateway.");
+    throw changed();
   }
 
   async resolve(id: string): Promise<Definition> {
@@ -152,14 +166,7 @@ export class PoolCatalog {
       return { template, revision: "" };
     }
 
-    const { config } = publicConfig(row);
-    config.credentials = (await this.access(row)).credentials;
-    const { template, access } = configurationInput(config);
-    template.generation = config.revision;
-
-    if (templateHash(template) !== row.template_hash) throw changed();
-
-    return { template, access, revision: row.revision };
+    return this.managed(row);
   }
 
   async automationPools(actor?: TaskActor) {
@@ -247,13 +254,14 @@ export class PoolCatalog {
 
     if (prior && !input.connectionMode && publicConfig(prior).config.connectionMode === "tailscale")
       throw new InvalidError("Update Canopy before changing a pool that uses Tailscale.");
-    const stored = prior ? await this.access(prior) : undefined;
+    const stored = prior ? (await this.managed(prior)).access : undefined;
 
     if (stored && stored.infrastructure !== input.infrastructure)
       throw new InvalidError("Create a new pool to change the infrastructure.");
 
     const resolved = await resolveConnection(store, input);
-    const { template, access } = configurationInput(resolved, stored);
+
+    const { template, access } = configurationInput(resolved, stored, !!stored && !stored.builtin);
 
     if (!stored && (this.files.some((t) => t.id === id) || (await this.rows(id)).length))
       throw new InvalidError("This pool ID is already in use. Choose another ID.");
@@ -350,7 +358,14 @@ export class PoolCatalog {
         infrastructure: access.infrastructure,
         settings: access.settings,
         storedCredentials: Object.keys(access.credentials).sort(),
-        connectionMode: template.tailscale ? "tailscale" : input.connectionMode ? "direct" : "",
+        connectionMode:
+          input.connectionMode === "tunnel"
+            ? "tunnel"
+            : template.tailscale
+              ? "tailscale"
+              : input.connectionMode
+                ? "direct"
+                : "",
         gatewayUrl: template.gatewayUrl,
         fingerprint: template.fingerprint,
       });

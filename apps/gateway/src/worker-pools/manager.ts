@@ -25,6 +25,7 @@ import { loadPoolTemplates } from "./templates.ts";
 import { boatDriver } from "./drivers/boat.ts";
 import { dockerDriver } from "./drivers/docker.ts";
 import { externalDriver } from "./drivers/external.ts";
+import { builtinDriver } from "./drivers/builtin/index.ts";
 import { poolActivity } from "./activity.ts";
 import { beginTrial, checkProfile, dispatch, enqueue, wake } from "./dispatch.ts";
 import { asLease, PoolStore, templateHash, type Lease } from "./store.ts";
@@ -33,7 +34,7 @@ import { PoolLifecycle } from "./lifecycle.ts";
 function driver(store: PoolStore, t: PoolTemplate, access?: ManagedAccess): PoolDriver {
   if (t.driver === "docker") return dockerDriver(store, t, access);
 
-  if (t.driver === "external") return externalDriver(t, access);
+  if (t.driver === "external") return access?.builtin ? builtinDriver(store, t, access) : externalDriver(t, access);
 
   if (access && t.image === boatAutoImage) return automaticBoatDriver(store, t, access.credentials["apiKey"]!);
 
@@ -350,6 +351,7 @@ export class WorkerPools {
 
     for (const flight of this.flights.values()) flight.controller.abort();
     await Promise.all([...this.flights.values()].map((f) => f.promise));
+    await this.store.tunnels.shutdown();
   }
 
   async tick() {

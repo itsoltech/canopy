@@ -164,12 +164,6 @@
     }
 
     if (step === "Infrastructure" || review) {
-      if (pool.driver === "external" && !snapshot.adapters.includes(config.infrastructure))
-        return "This adapter is unavailable. Ask the gateway operator to install it.";
-
-      if (automaticBoat(pool) && !snapshot.adapters.includes("boat-fork"))
-        return "Automatic Boat setup is unavailable. Update Canopy on the gateway and reopen the pool.";
-
       if (pool.driver === "docker" && supportsDockerHosts) {
         if (snapshot.dockerRemoteUnavailable && ["ssh", "tls"].includes(dockerHostMode(config)))
           return "Remote Docker connections are unavailable. Choose the gateway or an existing worker.";
@@ -179,7 +173,7 @@
         if (hostIssue) return hostIssue;
       }
 
-      const issue = infrastructureError({ ...config, storedCredentials });
+      const issue = infrastructureError({ ...config, storedCredentials }, snapshot.adapters);
 
       if (issue) return issue;
     }

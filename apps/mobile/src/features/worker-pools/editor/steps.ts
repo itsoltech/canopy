@@ -11,7 +11,7 @@ import {
   policyErrors,
   poolError,
 } from "@canopy/domain/pool-editor";
-import { automaticBoat, finished } from "../pools";
+import { finished } from "../pools";
 
 export type EditorTarget =
   | { kind: "add"; projectId?: string }
@@ -88,12 +88,6 @@ export function stepProblem(
     case "Pool access":
       return poolError(pool, all, snapshot.pools, target.kind === "edit");
     case "Infrastructure":
-      if (automaticBoat(pool) && !snapshot.adapters.includes("boat-fork"))
-        return "Automatic Boat setup is unavailable. Update the gateway and reopen the editor.";
-
-      if (pool.driver === "external" && !snapshot.adapters.includes(config.infrastructure))
-        return "Adapter unavailable. Ask the gateway operator to install it.";
-
       if (config.infrastructure === "docker" && snapshot.dockerHostsSupported) {
         const mode = dockerHostMode(config);
 
@@ -107,7 +101,7 @@ export function stepProblem(
         if (error) return error;
       }
 
-      return infrastructureError(config);
+      return infrastructureError(config, snapshot.adapters);
     case "Worker connection":
       return connectionError(config, snapshot);
     case "Pool policy":

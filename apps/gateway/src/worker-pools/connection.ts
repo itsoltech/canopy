@@ -118,7 +118,7 @@ export async function workerConnection(store: PoolStore) {
 export async function resolveConnection(store: PoolStore, input: ui.PoolConfiguration) {
   const { connectionMode } = input;
 
-  if (!connectionMode || connectionMode === "direct") return input;
+  if (!connectionMode || connectionMode === "direct" || connectionMode === "tunnel") return input;
 
   if (connectionMode !== "auto" && connectionMode !== "tailscale")
     throw new InvalidError("Unknown connection mode. Choose a worker connection again.");

@@ -186,6 +186,109 @@ test("a concurrent duplicate shares a reservation, and cancellation survives a r
   }
 }, 20000);
 
+test("restarting during a paid launch resolves and persists the late server before retrying deletion", async () => {
+  const file = join(tempDir("pool-intent-"), "gateway.sqlite");
+  const key = randomBytes(32);
+  const gw = await openScriptedSqliteTestGateway(file, key, {});
+  const input = await project(gw);
+  let now = Date.UTC(2026, 1, 1);
+  let launches = 0;
+  const a = allocation();
+  const lookups: string[] = [];
+  const persisted: string[] = [];
+
+  const driver: PoolDriver = {
+    ...a.driver,
+    reservation: {
+      initial: "unused",
+      durable: true,
+      reserve: async (id) => "pending-" + id,
+      pending: (resource) => resource.startsWith("pending-"),
+      async resolve(pending) {
+        lookups.push(pending);
+
+        return lookups.length === 1 ? undefined : "server-123";
+      },
+    },
+    withSignal(signal) {
+      return {
+        ...this,
+        async create(id) {
+          launches++;
+          a.requested.resolve(id);
+
+          return new Promise<string>((_, reject) =>
+            signal.addEventListener("abort", () => reject(new Error("Lost response")), { once: true }),
+          );
+        },
+      };
+    },
+    async destroy(resource) {
+      persisted.push((await resumed.store.get(await a.requested.promise)).resource);
+      a.destroyed.push(resource);
+
+      if (a.destroyed.length === 1) throw new Error("Lost delete response");
+    },
+  };
+
+  const pools = new WorkerPools(
+    gw.core,
+    [template],
+    () => driver,
+    () => now,
+  );
+
+  try {
+    await pools.save(policy(1));
+    const lease = await pools.request(input);
+    await pools.tick();
+    expect(await a.requested.promise).toBe(lease.id);
+    expect((await pools.store.get(lease.id)).resource).toBe("pending-" + lease.id);
+  } finally {
+    await pools.stop();
+    await gw.close();
+  }
+
+  const next = await openScriptedSqliteTestGateway(file, key, {}, gw);
+
+  const resumed: WorkerPools = new WorkerPools(
+    next.core,
+    [template],
+    () => driver,
+    () => now,
+  );
+
+  try {
+    const { id } = await resumed.request(input);
+    const read = () => resumed.store.get(id);
+
+    async function advance() {
+      now += 31000;
+      await resumed.tick();
+
+      return read();
+    }
+
+    expect((await read()).state).toBe("creating");
+    await resumed.tick();
+    expect((await eventually(read, (row) => row.state === "deleting")).state).toBe("deleting");
+    await resumed.tick();
+    await eventually(read, () => lookups.length === 1);
+    expect(lookups).toEqual(["pending-" + id]);
+    expect(a.destroyed).toEqual([]);
+    const done = await eventually(advance, (row) => row.state === "failed");
+    expect(done.state).toBe("failed");
+    expect(done.resource).toBe("");
+    expect(lookups).toEqual(["pending-" + id, "pending-" + id]);
+    expect(persisted).toEqual(["server-123", "server-123"]);
+    expect(a.destroyed).toEqual(["server-123", "server-123"]);
+    expect(launches).toBe(1);
+  } finally {
+    await resumed.stop();
+    await next.close();
+  }
+}, 20000);
+
 test("a warm slot hands off its original resource, runtime and billing exactly once before enrollment", async () => {
   const gw = await openScriptedSqliteTestGateway(join(tempDir("pool-warm-"), "gateway.sqlite"), randomBytes(32), {});
   const now = Date.UTC(2026, 1, 1);
