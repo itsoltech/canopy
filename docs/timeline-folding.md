@@ -1,5 +1,12 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-26, kod źródłowy). W webie i Desktopie podsumowania zwiniętych
+grup narzędzi i konsultacji z doradcą są przygaszone. Najechanie kursorem,
+fokus z klawiatury lub rozwinięcie przywraca pełne krycie. Statusy, rozumowanie
+i wiadomości agenta zachowują swój kontrast. Tło i lewy pasek pojawiają się
+po rozwinięciu grupy lub pojedynczego wywołania.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W webie i Desktopie nagłówek pracy lub grupy
 narzędzi pozostaje w miejscu również wtedy, gdy podczas rozwijania znikają
 wiersze spoza widoku. Przy zwijaniu lista wznawia śledzenie końca dopiero wtedy,
@@ -194,10 +201,11 @@ W web grupy i itemy są osobnymi wirtualnymi wierszami; zamknięte grupy nie mon
 
 Web/desktop i mobile pokazują tekst agenta zwykłą typografią wiadomości, także wewnątrz
 foldu. Odpowiedź pozostaje w osobnym slocie pod pracą. Narzędzia i ich grupy mają mniejszy
-tekst kontekstu pracy, ikonę Tabler, neutralne tło oraz cienką lewą krawędź. Jednorodne
-grupy zachowują ikonę rodzaju pracy, mieszane używają listy kroków. Szczegóły narzędzi
-zachowują kompaktowy układ. W rozwiniętym wierszu tło i lewa krawędź obejmują
-nagłówek oraz szczegóły; kod i wynik mają wspólny wewnętrzny inset 8 px (web od `sm`: 12 px).
+tekst kontekstu pracy i ikonę Tabler. Jednorodne grupy zachowują ikonę rodzaju pracy,
+mieszane używają listy kroków. W webie i Desktopie zwinięty nagłówek ma przezroczyste
+tło, które podświetla się po najechaniu. W aplikacji mobilnej neutralne tło i cienka
+lewa krawędź są widoczne także po zwinięciu. W rozwiniętym wierszu obejmują nagłówek
+i szczegóły. Kod i wynik mają wspólne wcięcie 8 px. W webie od progu `sm` wynosi ono 12 px.
 Grupa kontynuuje tę samą powierzchnię przez osobne wirtualne wiersze, z dolnymi
 rogami tylko na ostatnim dziecku. Narzędzia wewnątrz grupy mają wcięcie zamiast
 kolejnych ramek i teł. Metadane fragmentu grupy są prymitywne, więc nie naruszają
@@ -215,7 +223,7 @@ neutralne także po błędzie, odrzuceniu i przerwaniu. Kolor ma tylko ikona lub
 Zwarta etykieta grupy podaje liczbę elementów ze statusem o najwyższym priorytecie
 (odrzucenie, przerwanie, działanie). Po rozwinięciu widać stany poszczególnych wywołań.
 Na telefonie widoczna jest ikona i liczba, pełna etykieta pozostaje dostępna dla czytnika.
-Wcięcia i krawędzie nie zależą od stanu. Reguły grupowania,
+Zmiana widoczności lewej krawędzi nie przesuwa tekstu ani ikon. Reguły grupowania,
 klucze wierszy, pamięć rozwinięcia i kotwiczenie pozostają wspólne. Szczegóły web
 rozwijają tor grid `0fr` → `1fr` bez pomiaru wysokości, na tokenach `fast` / `smoothOut`;
 zamknięte szczegóły są odmontowane. Rogi nagłówka zmieniają się na tych samych tokenach.

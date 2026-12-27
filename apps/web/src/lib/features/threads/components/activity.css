@@ -2,6 +2,22 @@
 .activity-shell {
   overflow: clip;
 }
+/* Reserve the rail so the chevron stays in place when the group or item opens. */
+.activity-group-head:not([data-open]),
+[data-item-frame] > details:not([open]) {
+  border-left-color: transparent;
+  background-color: transparent;
+}
+/* Keep status indicators at full contrast alongside the quieter summary. */
+@media (prefers-contrast: no-preference) and (forced-colors: none) {
+  .activity-shell:not([open], [data-open]) > :is(button, summary):not(:hover, :focus-visible) .activity-summary {
+    opacity: 0.92;
+
+    .dark & {
+      opacity: 0.82;
+    }
+  }
+}
 .activity-shell > summary,
 .activity-group-head > button,
 .activity-group-head {
