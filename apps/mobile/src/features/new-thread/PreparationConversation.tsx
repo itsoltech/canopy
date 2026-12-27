@@ -17,10 +17,10 @@ const idle = () => {};
 
 /** The preparation uses the same one-row input shell as a thread with an empty draft. */
 export function PreparationConversation({ job }: { job: ThreadCreation }) {
-  const following = useFollowingList<ThreadCreation>(true, compactThreadComposerHeight);
+  const following = useFollowingList<ThreadCreation>("row", compactThreadComposerHeight);
   const composer = useFloatingComposer(following, false, compactThreadComposerHeight, false);
   const anchor = usePreparationAnchor(job, following, following.listProps.onScroll);
-  const content = useThreadTimelineStyle(true, composer.height);
+  const content = useThreadTimelineStyle(true);
 
   return (
     <ChatKeyboard composerHeight={composer.height}>
@@ -28,6 +28,7 @@ export function PreparationConversation({ job }: { job: ThreadCreation }) {
         <TimelineList
           {...composer.listProps}
           composerInset={following.composerInset}
+          reserveInList={following.reserveInList}
           followingEnd={following.atBottom}
           onScroll={anchor.onScroll}
           onLayout={anchor.onLayout}
@@ -51,7 +52,7 @@ export function PreparationConversation({ job }: { job: ThreadCreation }) {
           following.atBottom
             ? undefined
             : () => {
-                job.preparationAnchor = undefined;
+                anchor.cancel();
                 composer.showLatest();
               }
         }

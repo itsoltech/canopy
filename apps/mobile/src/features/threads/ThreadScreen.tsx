@@ -16,7 +16,7 @@ import { useOverview } from "../../state/overview";
 import { useOverviewThread } from "../../state/overview-threads";
 import { ThreadHeader } from "./ThreadHeader";
 import { ThreadFinishTimeline } from "../bot-rooms/ThreadFinishTimeline";
-import { useFollowingList } from "../../ui/useFollowingList";
+import { useThreadFollowing } from "./timeline-layout";
 import { usePersistentDraft } from "../drafts/usePersistentMessage";
 import { isFinishedGoal, takesGoals } from "./GoalSheet";
 import { useThreadTray } from "./tray/useThreadTray";
@@ -28,7 +28,6 @@ import { useComputerHome } from "../computers/presence";
 import { splitId } from "@canopy/domain/computers";
 import { useFloatingComposer } from "../composer/useFloatingComposer";
 import { visibleTurns } from "./thread-turns";
-import type { TimelineRow } from "./timeline-entries";
 import { compactThreadComposerHeight, threadComposerHeight } from "../composer/geometry";
 import { ThreadRequests } from "./ThreadRequests";
 import { useComposerConnection } from "./useComposerConnection";
@@ -88,12 +87,8 @@ function useThreadState(id: string) {
   // Subscribe only to coarse flags (empty/non-empty, lock, choices) so typing never re-renders the thread screen.
   const screenDraftKey = useSyncExternalStore(draft.subscribe, draft.screenStateKey);
   const hasDraft = screenDraftKey.startsWith("1:");
-
-  const following = useFollowingList<TimelineRow>(
-    true,
-    hasDraft ? threadComposerHeight : compactThreadComposerHeight,
-    creation?.preparationAnchor?.distance,
-  );
+  const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
+  const { following, prompt, initialTurn } = useThreadFollowing(creation, turns, hasDraft);
 
   const draftLocked = Boolean(draft.locked || draft.reconciling);
   const composerBridge = useRef<ThreadComposerBridge | null>(null);
@@ -123,8 +118,6 @@ function useThreadState(id: string) {
   const { stop, stopping } = useThreadStop(id, snapshot, connection, setError);
 
   const tray = useThreadTray({ id, snapshot, setSnapshot, thread, canSteer: settings.canSteer });
-
-  const turns = useMemo(() => visibleTurns(snapshot), [snapshot]);
 
   const rewind = useThreadRewind(
     id,
@@ -169,6 +162,8 @@ function useThreadState(id: string) {
     lockedTurnId: useLockedTurnId(locked, home.away || worker?.online === false),
     previewActivity,
     creation,
+    prompt,
+    initialTurn,
     view,
     busy,
     waiting,
