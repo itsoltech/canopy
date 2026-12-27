@@ -14,7 +14,9 @@ const hints = {
     "Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.",
 };
 
-export type PromptShortcut = SentinelRange & { kind: keyof typeof hints; hint: string };
+export type PromptRange = SentinelRange & { kind: keyof typeof hints };
+
+export type PromptShortcut = PromptRange & { hint: string };
 
 // Capture the leading boundary instead of using lookbehind so the same matcher runs on native clients.
 const phrase =
@@ -176,6 +178,18 @@ export function promptShortcuts(text: string, excluded: readonly SentinelRange[]
     // Malformed or deeply nested Markdown must never prevent editing or sending.
     return [];
   }
+}
+
+/** Keep the same bounded set in the editor and history, including every distinct shortcut. */
+export function previewShortcuts(shortcuts: readonly PromptShortcut[]) {
+  const seen = new Set<PromptShortcut["kind"]>();
+
+  return shortcuts.filter(({ kind }, index) => {
+    if (index >= 3 && seen.has(kind)) return false;
+    seen.add(kind);
+
+    return true;
+  });
 }
 
 /** Order instructions independently of their position and apply each effective hint once. */

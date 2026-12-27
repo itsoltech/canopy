@@ -2,11 +2,13 @@ import { useContext, type ReactNode } from "react";
 import { BubbleMentionColor } from "./bubble-color";
 import { Linking, Text, type TextStyle } from "react-native";
 import { router } from "expo-router";
+import { messageRanges, type MessageShortcut } from "@canopy/client-state/message-ranges";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel, issueTrackerName, parseIssueUrl } from "@canopy/domain";
 import type { InlineElements } from "../../ui/markdown";
 import { font, useColors } from "../../ui/theme";
-import { rangesOf, segmentsOf, type MessageValue, type Segment } from "./message-value";
+import { segmentsOf, type MessageValue, type Segment } from "./message-value";
+import { SentShortcut } from "../playful/prompt-renderer";
 import { InlineCitation } from "../quotes/InlineCitation";
 
 function issueLabel(mention: Mention) {
@@ -104,14 +106,15 @@ export function MentionBadge({
   );
 }
 
-/** A sent message's mentions as badges inside its markdown (`Markdown` `elements`). */
+/** Mentions, citations and Playful shortcuts inside a sent message's Markdown. */
 export function mentionElements(
   text: string,
   mentions: readonly Mention[],
   onAttachment?: (id: string) => void,
   quotes: readonly ui.Quote[] = [],
+  shortcuts?: readonly MessageShortcut[],
 ): InlineElements | undefined {
-  const ranges = rangesOf({ text, mentions, quotes });
+  const ranges = messageRanges(text, { mentions, quotes }, shortcuts);
 
   if (ranges.length === 0) return undefined;
 
@@ -120,8 +123,12 @@ export function mentionElements(
     render: (index) => {
       const element = ranges[index];
 
-      if (element?.quote) return <InlineCitation quote={element.quote} />;
-      const mention = element?.mention;
+      if (!element) return null;
+
+      if ("kind" in element) return <SentShortcut text={text} shortcut={element} />;
+
+      if (element.quote) return <InlineCitation quote={element.quote} />;
+      const mention = element.mention;
 
       if (!mention) return null;
       const marker = text.slice(mention.start, mention.end);

@@ -13,6 +13,9 @@
 
 <script lang="ts">
   import MessageMarkdown from "#lib/features/messages/MessageMarkdown.svelte";
+  import { messageRanges, type MessageShortcut } from "@canopy/client-state/message-ranges";
+  import { promptTints } from "@canopy/client-state/playful";
+  import { palette } from "@canopy/ui";
   import type { Snippet } from "svelte";
   import { MentionKind, type UserMessage, type ui } from "@canopy/contracts";
   import { hasPlatformNote } from "@canopy/domain";
@@ -44,6 +47,7 @@
    */
   let {
     message,
+    shortcuts,
     note,
     pending = false,
     itemId = "",
@@ -53,6 +57,7 @@
     sender,
   }: {
     message: Pick<UserMessage, "text" | "authorAgentId" | "attachments"> & { mentions?: UserMessage["mentions"] };
+    shortcuts?: readonly MessageShortcut[] | undefined;
     note?: MessageNote | undefined;
     pending?: boolean;
     itemId?: string;
@@ -82,21 +87,7 @@
   const loose = $derived(files.filter((f) => !placed.has(f.id) && !attachedModels.includes(f)));
   const looseQuotes = $derived(quotes.filter((q) => q.start === undefined));
 
-  const inline = $derived(
-    [
-      ...(shown?.mentions ?? []).map((mention) => ({
-        start: mention.start,
-        end: mention.end,
-        mention,
-        quote: undefined,
-      })),
-      ...quotes.flatMap((quote) =>
-        quote.start !== undefined && quote.end !== undefined
-          ? [{ start: quote.start, end: quote.end, quote, mention: undefined }]
-          : [],
-      ),
-    ].sort((a, b) => a.start - b.start),
-  );
+  const inline = $derived(messageRanges(body, { mentions: shown?.mentions ?? [], quotes }, shortcuts));
 </script>
 
 {#if fromAgent && note && !note.answer}
@@ -204,7 +195,7 @@
       {pending}
       inBubble
       breaks
-      elements={inline.length ? { ranges: inline, render: chip } : undefined}
+      elements={inline.length ? { ranges: inline, render: inlineElement } : undefined}
       class="text-inherit dark:text-inherit [&_.mention-chip]:mx-px"
     />
   {/if}
@@ -219,13 +210,21 @@
     />{/if}
 {/snippet}
 
-{#snippet chip(index: number)}
+{#snippet inlineElement(index: number)}
   {@const element = inline[index]}
-  {@const mention = element?.mention}
-  {#if element?.quote}<CitationChip
-      quote={element.quote}
-    />{:else if mention?.kind === MentionKind.ATTACHMENT}<AttachmentChip
-      {mention}
-      file={files.find((f) => f.id === mention.name)}
-    />{:else if mention}<MentionChip {mention} />{/if}
+  {#if element && "kind" in element}
+    {#each promptTints(element, body) as { from, to, tint } (from)}<span
+        class="underline decoration-dotted underline-offset-2"
+        style:color={`light-dark(${palette[tint][700]}, ${palette[tint][300]})`}>{body.slice(from, to)}</span
+      >{/each}
+  {:else if element?.quote}
+    <CitationChip quote={element.quote} />
+  {:else if element?.mention}
+    {@const mention = element.mention}
+    {#if mention.kind === MentionKind.ATTACHMENT}
+      <AttachmentChip {mention} file={files.find((f) => f.id === mention.name)} />
+    {:else}
+      <MentionChip {mention} />
+    {/if}
+  {/if}
 {/snippet}

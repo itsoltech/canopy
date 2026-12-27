@@ -126,6 +126,7 @@ describe("managing the queue (gateway + scripted worker)", () => {
     const { thread, runningId } = await busyThread("playful", []);
     const threadId = thread.id;
     const prompts = ["megacook", "orchestrate", "ultrathink, ultra think", "zerg it", "swarm it"];
+    const expected = [["megacook"], ["orchestrate"], ["ultrathink", "ultrathink"], [], []];
 
     for (const [i, text] of prompts.entries()) {
       const { turn } = await gw.api.sendMessage({
@@ -143,6 +144,7 @@ describe("managing the queue (gateway + scripted worker)", () => {
       });
 
       expect(saved.turn).toMatchObject({ messageText: text, inputText: text });
+      expect(saved.turn?.playfulShortcuts.map((shortcut) => shortcut.kind)).toEqual(expected[i]!);
     }
 
     expect(await queuedTexts(threadId)).toEqual(prompts);
@@ -178,7 +180,7 @@ describe("managing the queue (gateway + scripted worker)", () => {
         clientRequestId: crypto.randomUUID(),
       });
 
-      expect(turn?.messageText).toBe(text);
+      expect(turn).toMatchObject({ messageText: text, playfulShortcuts: [] });
     }
 
     expect(await drain(thread.id, runningId, messages.length + 1)).toEqual(["swarm it", ...messages]);

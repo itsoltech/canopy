@@ -1,7 +1,7 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
-Status (2026-12-26, kod źródłowy). [Zapis po stronie gateway](#5-zapis-po-stronie-gateway)
-zachowuje oryginalny tekst użytkownika także wtedy, gdy dostawca odsyła
+Status (2026-12-27, kod źródłowy). [Zapis po stronie gateway](#5-zapis-po-stronie-gateway)
+zachowuje pozycje wyróżnionych skrótów i oryginalny tekst użytkownika także wtedy, gdy dostawca odsyła
 [wskazówkę Playful mode](ui-api.md#wskazówki-dla-agenta). Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Oś czasu pokazuje [stan kompaktowania kontekstu](#bieżące-okno-kontekstu)
@@ -251,7 +251,13 @@ W jednej transakcji per paczka zdarzeń wątku:
 6. po commicie: `EventAck(journal_seq)` do workera i `NOTIFY` dla subskrybentów UI.
 
 Wskazówkę dla agenta gateway zapisuje osobno w `input.playfulHint` tury
-lub wiadomości dopisanej w jej trakcie. Przed zapisem zdarzenia z kopią
+lub wiadomości dopisanej w jej trakcie. W tym samym obiekcie JSON pole
+`input.playfulShortcuts` przechowuje rodzaj skrótu oraz początek i koniec
+wyróżnienia w jednostkach UTF-16 oryginalnej wiadomości, bez notatek platformy.
+Gateway zapisuje pierwsze trzy trafienia i pierwsze wystąpienie każdego
+pozostałego skrótu. Przy edycji w kolejce wylicza je ponownie.
+
+Przed zapisem zdarzenia z kopią
 wiadomości użytkownika gateway sprawdza identyfikator tury lub wiadomości
 i usuwa z wyświetlanej treści tylko pasujący dopisek. Surowe dane dostawcy
 zachowują treść, którą dostawca rzeczywiście otrzymał.

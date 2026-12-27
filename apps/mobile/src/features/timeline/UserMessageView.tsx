@@ -1,6 +1,7 @@
-import { useState, useRef, type ReactNode } from "react";
+import { useCallback, useMemo, useState, useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import type { MessageShortcut } from "@canopy/client-state/message-ranges";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
 import { hasPlatformNote } from "@canopy/domain/platform";
@@ -33,6 +34,7 @@ export interface MessageNote {
 
 interface UserMessageProps {
   text: string;
+  shortcuts?: readonly MessageShortcut[] | undefined;
   note?: MessageNote | undefined;
   pending?: boolean;
   /** Files not placed in the text show as chips above it. */
@@ -55,6 +57,7 @@ interface UserMessageProps {
  */
 export function UserMessageView({
   text,
+  shortcuts,
   note,
   pending = false,
   attachments = [],
@@ -97,12 +100,15 @@ export function UserMessageView({
       <Icon name={opening ? "arrow-turn-down-right" : (note?.icon ?? "sparkles")} size={14} color={color} />
     ) : null;
 
-  const onAttachment = (id: string) => {
-    const file = attachments.find((item) => item.id === id);
+  const onAttachment = useCallback(
+    (id: string) => {
+      const file = attachments.find((item) => item.id === id);
 
-    if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
-    else setSelected(file);
-  };
+      if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
+      else setSelected(file);
+    },
+    [attachments],
+  );
 
   const hasContent = Boolean(body.trim() || quotes.length || onEdit);
 
@@ -110,9 +116,7 @@ export function UserMessageView({
 
   const bodyColor = agent || note?.answer ? violet.panel.text : c.text;
 
-  const content = (
-    <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={bodyColor} />
-  );
+  const content = <MessageBody text={body} color={bodyColor} {...{ mentions, quotes, onAttachment, shortcuts }} />;
 
   const status = opening?.label ?? note?.text;
 
@@ -185,27 +189,25 @@ export function UserMessageView({
 
 type MessageBodyProps = {
   text: string;
+  shortcuts: readonly MessageShortcut[] | undefined;
   mentions: readonly Mention[];
   quotes: readonly ui.Quote[];
   onAttachment: (id: string) => void;
   color?: string;
 };
 
-function MessageBody({ text, mentions, quotes, color, onAttachment }: MessageBodyProps) {
+function MessageBody({ text, mentions, quotes, color, onAttachment, shortcuts }: MessageBodyProps) {
   const loose = quotes.filter((quote) => quote.start === undefined);
+
+  const elements = useMemo(
+    () => mentionElements(text, mentions, onAttachment, quotes, shortcuts),
+    [text, mentions, onAttachment, quotes, shortcuts],
+  );
 
   return (
     <View style={{ gap: 8 }}>
       {loose.length ? <MessageQuotes quotes={loose} /> : null}
-      {text.trim() ? (
-        <Markdown
-          text={text}
-          breaks
-          color={color}
-          selectable={false}
-          elements={mentionElements(text, mentions, onAttachment, quotes)}
-        />
-      ) : null}
+      {text.trim() ? <Markdown text={text} breaks color={color} selectable={false} elements={elements} /> : null}
     </View>
   );
 }

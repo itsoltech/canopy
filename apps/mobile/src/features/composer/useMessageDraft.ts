@@ -7,12 +7,12 @@ import type { ComposerBadges } from "../threads/ComposerBox";
 import type { BadgeTone } from "./MessageText";
 import { activeTrigger } from "./mention-trigger";
 import { useUpdateBlocker } from "../updates/useUpdateBlocker";
+import { rangesOf } from "@canopy/client-state/message-ranges";
 import {
   editText,
   emptyValue,
   insertMention,
   insertTrigger,
-  rangesOf,
   isAttachment,
   trimValue,
   withoutMention,

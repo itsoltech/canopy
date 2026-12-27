@@ -96,9 +96,14 @@
 {:else if origin.kind === "user"}
   <!-- With attachments, mentions or quotes the agent got a platform note (file paths, threads, the quoted passages) or a
        reordered command: the message shows as written, with its files, chips and quotes, and the full text folds. -->
-  {@const rich = turn.attachments.length > 0 || turn.mentions.length > 0 || turn.quotes.length > 0}
+  {@const rich =
+    turn.attachments.length > 0 ||
+    turn.mentions.length > 0 ||
+    turn.quotes.length > 0 ||
+    turn.playfulShortcuts.length > 0}
   <UserMessageView
     {itemId}
+    shortcuts={turn.playfulShortcuts}
     message={{
       text: rich ? parts.message : text,
       authorAgentId: "",

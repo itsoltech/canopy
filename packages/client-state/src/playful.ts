@@ -1,7 +1,9 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { ui } from "@canopy/contracts";
 
-import { promptShortcuts, type PromptShortcut } from "@canopy/domain/playful-prompts";
+import { promptShortcuts, type PromptRange } from "@canopy/domain/playful-prompts";
+
+export { previewShortcuts } from "@canopy/domain/playful-prompts";
 
 const minute = 60_000;
 
@@ -103,20 +105,8 @@ export const promptGradients = {
   idea: ["cyan", "teal", "emerald", "lime"],
 } as const;
 
-/** Bound repeated matches in a large paste, but keep every distinct instruction discoverable. */
-export function previewShortcuts(shortcuts: readonly PromptShortcut[]) {
-  const seen = new Set<PromptShortcut["kind"]>();
-
-  return shortcuts.filter(({ kind }, index) => {
-    if (index >= 3 && seen.has(kind)) return false;
-    seen.add(kind);
-
-    return true;
-  });
-}
-
 /** Ranges in the original draft, including the spaces between words. */
-export function* promptTints({ start, end, kind }: PromptShortcut, text: string) {
+export function* promptTints({ start, end, kind }: PromptRange, text: string) {
   const tones = promptGradients[shortcutEffects[kind]];
   const letters = text.slice(start, end).replace(/[ \t]+/g, "").length;
   let at = start;

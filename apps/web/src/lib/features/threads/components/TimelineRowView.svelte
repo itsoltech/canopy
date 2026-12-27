@@ -58,6 +58,7 @@
   <!-- An agent's steer: its own text (the agent got it after a platform note naming the sender) and who sent it. -->
   <UserMessageView
     itemId={row.node.entry.id}
+    shortcuts={steer?.playfulShortcuts}
     message={steer
       ? {
           ...message,

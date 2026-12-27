@@ -29,6 +29,7 @@
     "./goal-display": "./src/goal-display.ts",
     "./linked-snapshot": "./src/linked-snapshot.ts",
     "./locked-desktop-activity": "./src/locked-desktop-activity.ts",
+    "./message-ranges": "./src/message-ranges.ts",
     "./owner-activity": "./src/owner-activity.ts",
     "./pending-send": "./src/pending-send.ts",
     "./permission-request": "./src/permission-request.ts",

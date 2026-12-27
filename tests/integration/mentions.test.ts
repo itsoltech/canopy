@@ -283,6 +283,9 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
         `${turn!.platformNote}\n\n${text}\n\n[canopy] Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.`,
       );
       expect(slices(input.text, input.mentions)).toEqual(["#Notatki zerg it"]);
+      expect(turn!.playfulShortcuts.map(({ start, end, kind }) => [kind, text.slice(start, end)])).toEqual([
+        ["megacook", "Megacook"],
+      ]);
       expect([
         turn!.messageText,
         turn!.quotes.map((q) => q.comment),

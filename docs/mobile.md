@@ -18,10 +18,11 @@ nowego wątku znów grupuje model, wysiłek, szybkość i uprawnienia w jednym m
 wątku skróty podczas pisania korzystają z miejsca nazwy komputera i gałęzi.
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-26, kod źródłowy). Na iOS i Androidzie domyślnie włączony
+Status (2026-12-27, kod źródłowy). Na iOS i Androidzie domyślnie włączony
 [Playful mode](#playful-mode) pozwala poprosić agenta o delegowanie zadań,
 pracę równoległą lub dokładniejszą analizę. Dotknięcie frazy w kompozytorze
-pokazuje wskazówkę przed wysłaniem.
+pokazuje wskazówkę przed wysłaniem. Wysłane wiadomości zachowują wyróżnienia
+skrótów zapisane przez gateway.
 Zmiana wymaga nowej kompilacji aplikacji.
 Dostępność zależy od [wydania](release.md).
 
@@ -1563,6 +1564,11 @@ bez przesuwania nagłówka i przycisku zamykania. Podgląd korzysta
 z [tych samych reguł i tekstów co gateway](ui-api.md#wskazówki-dla-agenta).
 Nie zmienia treści pola ani bąbelka. Ponowienie wysyła zapisane żądanie z tym
 samym ustawieniem. Ograniczenie ruchu zachowuje podkreślenie i podgląd.
+
+W dymku wysłanej wiadomości skrót zachowuje kolory i podkreślenie bez animacji.
+Po ponownym otwarciu rozmowy telefon korzysta z [pozycji zapisanych przy wysyłce](ui-api.md#wskazówki-dla-agenta).
+Dotyczy to też wiadomości dopisanych do trwającej tury. Zmiana ustawienia
+na telefonie nie zmienia wyróżnień w historii.
 
 Po zmianie modelu, rozwidleniu wątku, cofnięciu zmian lub wysłaniu polecenia
 `!git commit` kompozytor może pokazać krótki cytat z ikoną czynności.

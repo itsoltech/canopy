@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { isPlacedQuote, rangesOf } from "@canopy/client-state/message-ranges";
 import { MentionKind, MentionSchema, type Mention, type ui } from "@canopy/contracts";
 import { citationTokenLabel } from "@canopy/domain";
 import { mentionPlaceholder, type ComposerTriggerChar } from "@canopy/domain/mentions";
@@ -233,16 +234,6 @@ export interface Segment {
   readonly quote?: ui.Quote | undefined;
 }
 
-/** Shared UTF-16 ranges for composer spans and sent-message Markdown elements. */
-export function rangesOf(value: MessageValue) {
-  return [
-    ...value.mentions.map((mention) => ({ start: mention.start, end: mention.end, mention, quote: undefined })),
-    ...(value.quotes ?? [])
-      .filter(isPlacedQuote)
-      .map((quote) => ({ start: quote.start, end: quote.end, quote, mention: undefined })),
-  ].sort((a, b) => a.start - b.start);
-}
-
 /** The text cut at its mentions and citations, for rendering badges in place. */
 export function segmentsOf(value: MessageValue, from = 0): Segment[] {
   const out: Segment[] = [];
@@ -262,6 +253,3 @@ export function segmentsOf(value: MessageValue, from = 0): Segment[] {
 }
 
 export const isAttachment = (m: Mention) => m.kind === MentionKind.ATTACHMENT;
-
-export const isPlacedQuote = (q: ui.Quote): q is ui.Quote & { start: number; end: number } =>
-  q.start !== undefined && q.end !== undefined;

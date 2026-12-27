@@ -3,6 +3,7 @@ import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, NoticeLevel, Provider, ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { PlayfulMode, playfulPreference } from "@canopy/client-state/playful";
+import { messageRanges } from "@canopy/client-state/message-ranges";
 import sharp from "sharp";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
 import { turnBody } from "../../apps/mobile/src/features/timeline/turn-plan.ts";
@@ -208,7 +209,7 @@ const zerg =
 const megacook =
   "Analyze the task in depth, check edge cases, verify the result, and polish the details without taking shortcuts.";
 
-test("Playful mode changes only worker input, including a steer and a provider echo without a client ID", async () => {
+test("Playful mode marks turns and steers without exposing instructions in message text or provider echoes", async () => {
   const gateway = await startScriptedSqliteTestGateway();
   const { api, worker, workerId } = gateway;
   const abort = new AbortController();
@@ -273,6 +274,10 @@ test("Playful mode changes only worker input, including a steer and a provider e
     expect(live.state.turns[0]).toMatchObject({
       messageText: initialMessage,
       inputText: initialMessage,
+      playfulShortcuts: [
+        { start: 19, end: 28, kind: "swarm" },
+        { start: 30, end: 38, kind: "swarm" },
+      ],
       platformNote: "",
     });
     await live.close();
@@ -286,7 +291,7 @@ test("Playful mode changes only worker input, including a steer and a provider e
       clientRequestId: crypto.randomUUID(),
     });
 
-    expect(queued.turn).toMatchObject({ messageText: off, inputText: off });
+    expect(queued.turn).toMatchObject({ messageText: off, inputText: off, playfulShortcuts: [] });
     worker.finish(threadId, turnId);
     const received = await eventually(async () => worker.started.get(queued.turn!.id), Boolean);
     expect(received?.text).toBe(off);
@@ -294,7 +299,21 @@ test("Playful mode changes only worker input, including a steer and a provider e
     const [update] = await watchUntil(api, threadId, (updates) => updates.length > 0);
 
     if (update?.change.case !== "snapshot") throw new Error("Missing thread snapshot");
-    expect(messages(update.change.value)).toEqual([initialMessage, text]);
+    const snapshot = update.change.value;
+    expect(messages(snapshot)).toEqual([initialMessage, text]);
+
+    const highlighted = (message: ui.Turn | ui.Steer, body: string) =>
+      messageRanges(body, message, message.playfulShortcuts).map(({ start, end }) => body.slice(start, end));
+
+    expect(snapshot.turns.map((turn) => highlighted(turn, turn.messageText))).toEqual([["SwArM\t it", "Swarm it"], []]);
+    const delivered = snapshot.steers.find((entry) => entry.id === steer!.id)!;
+    expect(highlighted(delivered, delivered.text)).toEqual([
+      "Megacook",
+      "swarm it",
+      "ZERG IT",
+      "Orchestrate",
+      "Think harder",
+    ]);
     worker.finish(threadId, queued.turn!.id);
   } finally {
     abort.abort();
