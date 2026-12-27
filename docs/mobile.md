@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-27, kod źródłowy). Przy [doczytywaniu historii](#wyświetlanie-rozmowy-i-nawigacja)
+telefon czeka na treść wcześniejszych tur celu, także gdy agent wznowił pracę
+bez nowego pytania. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
 i Androidzie obsługuje rozmowę o planie, walidację, szablony, scenariusze v2,
 tysiące rund, warunki zakończenia, mapę z grupami,
@@ -3289,11 +3293,13 @@ Pierwsza strona wątku obejmuje do 12 tur i 72 wpisów, a kolejne strony
 do 24 tur i 128 wpisów. Gateway może dołączyć tury potrzebne jako kontekst
 wpisów. Czat bota i wymiana nadal proszą o 50 wiadomości.
 Gateway stronicuje tury i ich wpisy niezależnie. Długa tura może wypełnić całą
-stronę wpisów, choć telefon zna już kilka wcześniejszych pytań. Jeśli przed
-granicą wczytanych wpisów jest zakończona tura z pytaniem bez żadnego wpisu,
-telefon zachowuje ją w pamięci i w wyszukiwarce. Na liście pokazuje ją po
-dotarciu do jej wpisów lub po wyczerpaniu historii. Trwające tury, błędy,
-polecenia powłoki i już wczytane odpowiedzi pozostają widoczne.
+stronę wpisów, choć telefon zna już kilka wcześniejszych tur. Jeśli przed
+granicą wczytanych wpisów jest zakończona tura z pytaniem lub celem i nie ma
+jeszcze żadnego jej wpisu, telefon zachowuje ją w pamięci i w wyszukiwarce.
+Na liście pokazuje ją po dotarciu do jej wpisów lub po wyczerpaniu historii.
+Dzięki temu same nagłówki „Continuing the goal” nie wypychają poza ekran
+krawędzi listy, która uruchamia kolejny odczyt. Trwające tury, błędy, polecenia
+powłoki i już wczytane odpowiedzi pozostają widoczne.
 
 Podczas przewijania w górę telefon zaczyna pobierać starsze wiadomości tuż przed
 dotarciem do początku wczytanej historii. Po każdej stronie ponownie sprawdza,
