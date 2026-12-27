@@ -81,6 +81,7 @@ function BodyRowContent({ row, steers, ended }: { row: BodyRow; steers: readonly
       <QuoteItem.Provider value={row.node.item.itemId}>
         <UserMessageView
           sentAt={steer?.createdAt}
+          shortcuts={steer?.playfulShortcuts}
           text={steer?.text ?? content.value.text}
           mentions={steer?.mentions ?? content.value.mentions}
           attachments={steer?.attachments ?? []}

@@ -56,6 +56,7 @@ export class ThreadCreation {
   capture: (() => void) | undefined;
   snapshot = $state<CreationSnapshot>();
   content = $state<ui.ComposerDraftContent>();
+  playfulMode = $state(false);
   notice = $state("");
   submitting = $state(false);
   unavailable = $state(false);
@@ -76,6 +77,7 @@ export class ThreadCreation {
     this.#draft = draft;
     const pending = draft?.pendingForm ? new URLSearchParams(draft.pendingForm) : undefined;
     const encoded = pending?.get("composerContent") ?? form?.get("composerContent");
+    this.playfulMode = pending?.get("playfulMode") === "true";
     this.model = pending?.get("model") ?? String(form?.get("model") ?? "");
     // The form includes inherited permissions. The draft only carries explicit choices.
     const mode = pending ? pending.get("permissionMode") : form?.get("permissionMode");
@@ -200,7 +202,10 @@ export class ThreadCreation {
       };
 
     try {
-      await prepareDraftForm(draft, form);
+      // The form captures or restores the send setting before waiting for draft sync.
+      const preparation = prepareDraftForm(draft, form);
+      this.playfulMode = form.get("playfulMode") === "true";
+      await preparation;
 
       if (!this.current || this.#matchingDraft() !== draft) return;
       onsending?.(this.requestId);

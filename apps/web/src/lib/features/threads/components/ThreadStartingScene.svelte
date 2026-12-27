@@ -1,5 +1,6 @@
 <script lang="ts">
   import { hasComposerContent } from "@canopy/domain/composer-drafts";
+  import { pendingShortcuts } from "@canopy/client-state/message-ranges";
   import { untrack } from "svelte";
   import type { ThreadCreation } from "../thread-creation.svelte.ts";
   import type { FeedScrollMemory } from "#lib/shared/ui/virtual/feed-scroll-memory.svelte.ts";
@@ -29,6 +30,11 @@
   const overview = useOverview();
   const shell = useShell();
   const snapshot = $derived(job.snapshot);
+
+  const shortcuts = $derived(
+    job.playfulMode && job.content ? pendingShortcuts(job.content.text, job.content) : undefined,
+  );
+
   const project = $derived(overview.projectChoice(snapshot?.projectId ?? ""));
 
   const home = $derived.by(() => {
@@ -156,6 +162,7 @@
             <div class="pb-3" data-creation-input>
               {#if job.content && hasComposerContent(job.content)}
                 <UserMessageView
+                  {shortcuts}
                   message={{
                     text: job.content.text,
                     mentions: job.content.mentions,

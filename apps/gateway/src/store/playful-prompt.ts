@@ -1,4 +1,4 @@
-import { promptGuidance, promptShortcuts } from "@canopy/domain/playful-prompts";
+import { previewShortcuts, promptGuidance, promptShortcuts } from "@canopy/domain/playful-prompts";
 import { mentionsFromJson } from "./mentions.ts";
 import type { TurnRow } from "./rows.ts";
 
@@ -16,9 +16,16 @@ export function withPlayfulHint<T extends Input | undefined>(input: T, message: 
     if (start !== undefined && end !== undefined) ranges.push({ start, end });
   }
 
-  const playfulHint = promptGuidance(promptShortcuts(message, ranges));
+  const shortcuts = promptShortcuts(message, ranges);
 
-  return playfulHint ? { ...input, text: input?.text ?? message, playfulHint } : input;
+  if (!shortcuts.length) return input;
+
+  return {
+    ...input,
+    text: input?.text ?? message,
+    playfulHint: promptGuidance(shortcuts),
+    playfulShortcuts: previewShortcuts(shortcuts),
+  };
 }
 
 /** Appending only at dispatch preserves chip offsets and keeps drafts, history and retries clean. */

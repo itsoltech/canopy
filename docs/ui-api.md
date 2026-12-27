@@ -9,10 +9,12 @@ i ponowne użycie wersji plików. Wątki badania mają osobny filtr.
 Właściciel może [usunąć zakończony przebieg](autoresearch.md#usuwanie-badania).
 Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-26, kod źródłowy). Web, Desktop i aplikacja mobilna domyślnie
+Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacja mobilna domyślnie
 włączają [Playful mode](#playful-mode). Pięć skrótów z kompozytora dodaje do
 wiadomości dla agenta wskazówki o delegowaniu, analizie lub weryfikacji pracy.
 Najechanie na frazę lub dotknięcie jej pokazuje treść wskazówki przed wysłaniem.
+W historii kliknięcie lub dotknięcie wyróżnionej frazy otwiera podgląd
+instrukcji zapisanej przez gateway przy wysyłce.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Web i Desktop udostępniają [Explore Canopy](onboarding.md) z wyszukiwaniem po polsku i angielsku, przewodnikami i [ustawieniem wskazówek](onboarding.md#wskazówki-i-przykłady),
@@ -5833,9 +5835,19 @@ Zasada obejmuje pierwszą wiadomość nowego lub bocznego wątku, kolejne wiadom
 zmianę dostawcy, kolejkę i dopisanie do trwającej tury. Ponowienie używa
 zapisanej decyzji. Zapis edycji w kolejce ustala wskazówki od nowa na podstawie
 poprawionego tekstu i ustawienia na urządzeniu, z którego pochodzi edycja.
-Przy wyłączonym trybie gateway przekazuje tekst bez dopisku. Szkic, bąbelek
-i treść do skopiowania pozostają bez zmian w obu trybach. Wskazówki nie zmieniają
+Przy wyłączonym trybie gateway przekazuje tekst bez dopisku. Treść szkicu,
+wiadomości i kopii pozostaje taka sama w obu trybach. Wskazówki nie zmieniają
 modelu, uprawnień ani limitów i same nie uruchamiają subagentów.
+
+Przy wysyłce gateway [zapisuje pozycje fraz i ich instrukcje](transcript.md#5-zapis-po-stronie-gateway).
+W historii Web, Desktop, iOS i Android odczytują `Turn.playful_shortcuts` lub
+`Steer.playful_shortcuts`. Dymek pokazuje kolory i podkreślenie bez ponownego
+wyszukiwania skrótów i bez animacji. Kliknięcie lub dotknięcie frazy otwiera
+**Agent instruction** z zapisaną wskazówką. W Web i Desktop można też przejść
+do skrótu klawiszem Tab, otworzyć podgląd Enterem lub spacją i zamknąć go
+klawiszem Escape. Edycja w kolejce zastępuje wyróżnienia i ich wskazówki.
+Późniejsza zmiana ustawienia na urządzeniu nie wpływa na historię. Wiadomości
+bez zapisanych pozycji, w tym wysłane przez starszy gateway, pozostają bez wyróżnień.
 
 ### Efekty i cytaty
 

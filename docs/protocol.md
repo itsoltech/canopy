@@ -1,12 +1,15 @@
 # Protokół gateway ↔ worker
 
-Status (2026-12-26, kod źródłowy). Pole `playful_mode` (931) w żądaniach UI
+Status (2026-12-27, kod źródłowy). Pole `playful_mode` (931) w żądaniach UI
 `CreateThreadRequest`, `SendMessageRequest` i `EditQueuedTurnRequest` włącza
 [wskazówki dla agenta](ui-api.md#wskazówki-dla-agenta) dla danej wiadomości.
 Dotyczy także `SwitchThreadProviderRequest.message`. Brak pola oznacza `false`.
 Gateway dodaje wskazówkę do `input.text` w `StartTurn` lub `SteerTurn` za treścią
-wiadomości, zachowując pozycje wzmianek. Wersja `WORKER_LINK_PROTOCOL` pozostaje
-bez zmian. Dostępność zależy od [wydania](release.md).
+wiadomości, zachowując pozycje wzmianek. W API UI pole `playful_shortcuts` (932)
+w `Turn` i `Steer` zawiera rodzaj skrótu i zakres UTF-16 `[start, end)` odpowiednio
+w `message_text` i `text`. Brak pola oznacza pustą listę. `PlayfulShortcut.hint` (4)
+zawiera instrukcję dla tej frazy z chwili wysyłki. Pusty tekst wyłącza podgląd.
+Wersja `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). [Autoresearch](autoresearch.md) dodaje metodę UI
 `Autoresearch`, polecenie `evaluate_research` (243) i wynik `research_evaluation` (246).

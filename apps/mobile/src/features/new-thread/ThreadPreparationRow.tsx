@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { pendingShortcuts } from "@canopy/client-state/message-ranges";
 import { View, type ViewProps } from "react-native";
 import { router } from "expo-router";
 import { useSession } from "../../state/session";
@@ -21,6 +22,13 @@ export function hasInitialMessage(job: ThreadCreation) {
 /** Accept FlatList's inversion style and keep its empty row's layout separate from the viewport. */
 export function ThreadPreparationRow({ job, style }: Pick<ViewProps, "style"> & { job: ThreadCreation }) {
   const [date] = useState(() => new Date());
+  const { initialMessage, initialMentions, initialQuotes, playfulMode } = job.request;
+
+  const shortcuts = useMemo(
+    () =>
+      playfulMode ? pendingShortcuts(initialMessage, { mentions: initialMentions, quotes: initialQuotes }) : undefined,
+    [initialMessage, initialMentions, initialQuotes, playfulMode],
+  );
 
   return (
     <View collapsable={false} style={[{ gap: 12 }, style]}>
@@ -30,10 +38,11 @@ export function ThreadPreparationRow({ job, style }: Pick<ViewProps, "style"> & 
       {hasInitialMessage(job) && (
         <UserMessageView
           pending
-          text={job.request.initialMessage}
+          text={initialMessage}
+          shortcuts={shortcuts}
           attachments={job.attachments}
-          mentions={job.request.initialMentions}
-          quotes={job.request.initialQuotes}
+          mentions={initialMentions}
+          quotes={initialQuotes}
         />
       )}
     </View>

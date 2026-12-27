@@ -6,7 +6,7 @@ import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import { palette } from "@canopy/ui";
 import { promptGlyphs } from "@canopy/ui/prompt-art";
 import { AnchoredOverlay } from "../../ui/AnchoredOverlay";
-import { font, styles, useColors } from "../../ui/theme";
+import { font, styles, useColors, useTypography } from "../../ui/theme";
 import { useComposerMotion } from "../composer/ComposerFold";
 
 export const instructionLabel = "Agent instruction";
@@ -69,14 +69,36 @@ function HintHeading({ text, shortcut }: Phrase) {
   );
 }
 
-export function PromptHint({ shortcut, text, onClose }: Phrase & { onClose: () => void }) {
+export function PromptHint({
+  shortcut,
+  text,
+  onClose,
+  tap,
+}: Phrase & { onClose: () => void; tap?: { y: number; height: number } }) {
   const c = useColors();
   const { writing } = useComposerMotion();
   const anchor = useRef<ComponentRef<typeof View>>(null);
+  const radius = 2 * useTypography().body.lineHeight;
 
   return (
     <>
-      <View ref={anchor} pointerEvents="none" collapsable={false} style={StyleSheet.absoluteFill} />
+      {/* Leave room for a wrapped phrase, even in messages taller than the viewport. */}
+      <View
+        ref={anchor}
+        pointerEvents="none"
+        collapsable={false}
+        style={
+          tap
+            ? {
+                position: "absolute",
+                right: 0,
+                width: 352,
+                top: Math.max(-10, tap.y - radius),
+                bottom: Math.max(-10, tap.height - tap.y - radius),
+              }
+            : StyleSheet.absoluteFill
+        }
+      />
       <AnchoredOverlay
         visible
         hint={{

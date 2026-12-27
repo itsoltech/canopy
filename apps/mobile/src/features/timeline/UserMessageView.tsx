@@ -1,9 +1,11 @@
-import { useState, useRef, type ReactNode } from "react";
+import { useCallback, useMemo, useState, useRef, type ComponentRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
 import { MentionKind, type Mention, type ui } from "@canopy/contracts";
+import type { MessageShortcut } from "@canopy/client-state/message-ranges";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
 import { hasPlatformNote } from "@canopy/domain/platform";
+import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import { withoutIds } from "@canopy/domain/humanize";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "../../ui/Icon";
@@ -11,6 +13,7 @@ import { Spinner } from "../../ui/Badge";
 import { styles, useColors } from "../../ui/theme";
 import { useTone } from "../../ui/tone";
 import { mentionElements } from "../composer/MessageText";
+import { PromptHint } from "../playful/PromptHint";
 import { Markdown } from "../../ui/markdown";
 import { AgentSteer } from "./AgentSteer";
 import { SenderLabel } from "./SenderLabel";
@@ -33,6 +36,7 @@ export interface MessageNote {
 
 interface UserMessageProps {
   text: string;
+  shortcuts?: readonly MessageShortcut[] | undefined;
   note?: MessageNote | undefined;
   pending?: boolean;
   /** Files not placed in the text show as chips above it. */
@@ -55,6 +59,7 @@ interface UserMessageProps {
  */
 export function UserMessageView({
   text,
+  shortcuts,
   note,
   pending = false,
   attachments = [],
@@ -97,22 +102,24 @@ export function UserMessageView({
       <Icon name={opening ? "arrow-turn-down-right" : (note?.icon ?? "sparkles")} size={14} color={color} />
     ) : null;
 
-  const onAttachment = (id: string) => {
-    const file = attachments.find((item) => item.id === id);
+  const onAttachment = useCallback(
+    (id: string) => {
+      const file = attachments.find((item) => item.id === id);
 
-    if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
-    else setSelected(file);
-  };
+      if (file && attachmentPreviewKind(file) === "audio") audioRef.current?.(id);
+      else setSelected(file);
+    },
+    [attachments],
+  );
 
   const hasContent = Boolean(body.trim() || quotes.length || onEdit);
 
   const files = loose.length > 0 && <MessageAttachments audioRef={audioRef} files={loose} pending={pending} />;
 
-  const bodyColor = agent || note?.answer ? violet.panel.text : c.text;
+  const onLongPress = actions.available ? actions.openMenu : undefined;
+  const bodyProps = { mentions, quotes, onAttachment, shortcuts, onLongPress };
 
-  const content = (
-    <MessageBody text={body} mentions={mentions} quotes={quotes} onAttachment={onAttachment} color={bodyColor} />
-  );
+  const content = <MessageBody text={body} color={agent || note?.answer ? violet.panel.text : c.text} {...bodyProps} />;
 
   const status = opening?.label ?? note?.text;
 
@@ -127,7 +134,7 @@ export function UserMessageView({
         pending={pending}
         icon={icon}
         actions={actions.trigger}
-        onActions={actions.available ? actions.openMenu : undefined}
+        onActions={onLongPress}
       >
         {files}
         {hasContent && (
@@ -185,27 +192,37 @@ export function UserMessageView({
 
 type MessageBodyProps = {
   text: string;
+  shortcuts: readonly MessageShortcut[] | undefined;
   mentions: readonly Mention[];
   quotes: readonly ui.Quote[];
   onAttachment: (id: string) => void;
+  onLongPress: (() => void) | undefined;
   color?: string;
 };
 
-function MessageBody({ text, mentions, quotes, color, onAttachment }: MessageBodyProps) {
+function MessageBody({ text, mentions, quotes, color, onAttachment, shortcuts, onLongPress }: MessageBodyProps) {
   const loose = quotes.filter((quote) => quote.start === undefined);
+  const body = useRef<ComponentRef<typeof View>>(null);
+  const [shown, setShown] = useState<{ shortcut: PromptShortcut; tap: { y: number; height: number } }>();
+
+  const show = useCallback((shortcut: PromptShortcut, pageY: number) => {
+    const box = body.current?.getBoundingClientRect();
+
+    if (box) setShown({ shortcut, tap: { y: Math.max(0, pageY - box.top), height: box.height } });
+  }, []);
+
+  if (shown && !shortcuts?.includes(shown.shortcut)) setShown(undefined);
+
+  const elements = useMemo(
+    () => mentionElements(text, mentions, onAttachment, quotes, shortcuts && { shortcuts, show, onLongPress }),
+    [text, mentions, onAttachment, quotes, shortcuts, show, onLongPress],
+  );
 
   return (
-    <View style={{ gap: 8 }}>
+    <View ref={body} style={{ gap: 8 }}>
       {loose.length ? <MessageQuotes quotes={loose} /> : null}
-      {text.trim() ? (
-        <Markdown
-          text={text}
-          breaks
-          color={color}
-          selectable={false}
-          elements={mentionElements(text, mentions, onAttachment, quotes)}
-        />
-      ) : null}
+      {text.trim() ? <Markdown text={text} breaks color={color} selectable={false} elements={elements} /> : null}
+      {shown && <PromptHint {...shown} text={text} onClose={() => setShown(undefined)} />}
     </View>
   );
 }

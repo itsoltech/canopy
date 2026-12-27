@@ -13,10 +13,11 @@ import {
 } from "react-native-keyboard-controller";
 import { useSharedValue, type SharedValue } from "react-native-reanimated";
 import { previewShortcuts } from "@canopy/client-state/playful";
+import { rangesOf } from "@canopy/client-state/message-ranges";
 import { promptShortcuts, type PromptShortcut } from "@canopy/domain/playful-prompts";
 import { motion, useReducedMotion } from "../../ui/motion";
 import { useColors } from "../../ui/theme";
-import { rangesOf, trimValue, type MessageValue } from "../composer/message-value";
+import { trimValue, type MessageValue } from "../composer/message-value";
 import { promptRenderer } from "./prompt-renderer";
 import { PromptHint, instructionLabel } from "./PromptHint";
 

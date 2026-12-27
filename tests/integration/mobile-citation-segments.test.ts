@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { rangesOf } from "@canopy/client-state/message-ranges";
 import { MentionKind, MentionSchema, ui } from "@canopy/contracts";
 import { citationPlaceholder, citationPreview, citationTokenLabel, inlineLegacyQuotes } from "@canopy/domain";
 import { splitSentinels, withSentinels } from "@canopy/domain/markdown";
@@ -7,7 +8,6 @@ import {
   changeCitation,
   insertCitation,
   leadingCitations,
-  rangesOf,
   segmentsOf,
   trimValue,
   type MessageValue,

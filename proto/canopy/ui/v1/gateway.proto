@@ -1159,6 +1159,8 @@ message Turn {
   // (ostatnia wiadomość wątku docelowego) albo polecenie harmonogramu. input_text = notatka + treść,
   // dokładnie to, co dostał model.
   string message_text = 18;
+  // Highlighted shortcuts in message_text, recorded when the message was submitted.
+  repeated PlayfulShortcut playful_shortcuts = 932;
   // Notatka platformy przed treścią (np. "[canopy] Task from the thread …"); pusta dla użytkownika.
   string platform_note = 19;
   // report: jak skończyła się tura wątku docelowego (completed | interrupted | failed | cancelled).
@@ -2607,6 +2609,8 @@ message Steer {
   // Tura, do której ma trafić.
   string turn_id = 3;
   string text = 4;
+  // Highlighted shortcuts in text, specific to this steer.
+  repeated PlayfulShortcut playful_shortcuts = 932;
   // pending (czeka na workera) | accepted (dostawca przyjął) | delivered (weszła do tury: item user_message)
   // | queued (nie weszła; jest następną turą queued_turn_id, powód w reason) | failed
   string status = 5;
@@ -4084,4 +4088,14 @@ message AutoresearchFinished {
   string run_id = 1;
   string question = 2;
   string status = 3;
+}
+
+// UTF-16 offsets [start, end) in the original message, excluding platform notes.
+message PlayfulShortcut {
+  uint32 start = 1;
+  uint32 end = 2;
+  // swarm | zerg | orchestrate | megacook | ultrathink
+  string kind = 3;
+  // Effective instruction at send time, including overrides by other shortcuts.
+  string hint = 4;
 }

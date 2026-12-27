@@ -35,6 +35,7 @@ function UserTurnInput({ turn }: { turn: ui.Turn }) {
     <View style={{ gap: 16 }}>
       <UserMessageView
         sentAt={turn.queuedAt}
+        shortcuts={turn.playfulShortcuts}
         onEdit={
           !turn.inherited && !turn.rewindId && turn.startedAt && directory.editFrom
             ? () => directory.editFrom?.(turn)

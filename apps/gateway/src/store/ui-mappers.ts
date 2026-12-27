@@ -268,6 +268,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     inherited: row.inherited ?? false,
     fromThreadId: row.inherited ? row.thread_id : "",
     messageText: row.input?.message ?? row.input?.text ?? "",
+    playfulShortcuts: row.input?.playfulShortcuts ?? [],
     platformNote: row.input?.note ?? "",
     sourceStatus: row.input?.sourceStatus ?? row.source_status ?? "",
     questionKind: row.question_kind ?? "",
