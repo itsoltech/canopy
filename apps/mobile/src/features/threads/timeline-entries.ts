@@ -15,8 +15,8 @@ export { isStandaloneMessage };
 export const timelineRowKey = (row: TimelineRow) =>
   `${row.fromThreadId}:${"item" in row ? `item:${row.item.itemId}` : row.id}`;
 
-/** A turn can supply its prompt long before the independent item page reaches its answer.
- * Keep those prompts in the snapshot for paging and search, outside the rendered conversation. */
+/** Turn headers can arrive pages before their replies, including goal continuations without a prompt.
+ * Keep them in the snapshot for search, but don't let empty rows push the paging trigger offscreen. */
 export function loadedTimelineRows(
   rows: readonly TimelineRow[],
   entries: ReadonlyMap<string, readonly ui.TimelineItem[]>,
@@ -37,7 +37,7 @@ export function loadedTimelineRows(
       row.status !== "completed" ||
       row.shellCommand !== undefined ||
       row.rewindId ||
-      !(row.inputText || row.messageText || row.attachments.length || row.quotes.length) ||
+      !(row.goalId || row.inputText || row.messageText || row.attachments.length || row.quotes.length) ||
       entries.has(timelineRowKey(row)),
   );
 }

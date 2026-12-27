@@ -30,7 +30,7 @@ function mobileReplies(snapshot: ui.ThreadSnapshot) {
   return loaded.map((row) => {
     const answer = entries.get(timelineRowKey(row))?.findLast((entry) => entry.item?.content.case === "agentMessage");
 
-    return ["item" in row ? undefined : row.inputText, answer?.item?.itemId];
+    return ["item" in row ? undefined : row.inputText || row.goalId, answer?.item?.itemId];
   });
 }
 
@@ -51,11 +51,22 @@ test.skipIf(!dockerAvailable)(
         await gateway.api.createThread({ projectId: project, workspaceId: workspace, provider: Provider.CODEX })
       ).thread!.id;
 
+      const goal = crypto.randomUUID();
+      await store.query(
+        `INSERT INTO goals(id,thread_id,objective,status,created_by) VALUES($1,$2,'Finish the work','active','provider')`,
+        [goal, thread],
+      );
       await store.query(
         `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
-      SELECT md5($1 || ':' || n)::uuid,$1::uuid,n,'completed','user',$2::uuid,jsonb_build_object('text','Turn ' || n),n*200-199,n*200
-      FROM generate_series(1,3) n`,
+      VALUES(md5($1 || ':1')::uuid,$1::uuid,1,'completed','user',$2::uuid,'{"text":"Turn 1"}',1,200)`,
         [thread, gateway.userId],
+      );
+      // Automatic goal continuations have no prompt. Their turns can arrive pages before their replies.
+      await store.query(
+        `INSERT INTO turns(id,thread_id,ordinal,status,trigger,goal_id,input,first_seq,last_seq)
+      SELECT md5($1 || ':' || n)::uuid,$1::uuid,n,'completed','provider',$2::uuid,'{}',n*200-199,n*200
+      FROM generate_series(2,3) n`,
+        [thread, goal],
       );
       await store.query(
         `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
@@ -144,7 +155,7 @@ test.skipIf(!dockerAvailable)(
         }),
       );
       expect(feed(state).filter((row) => row.kind === "work-gap")).toHaveLength(3);
-      expect(mobileReplies(state)).toEqual([["Turn 3", "item-600"]]);
+      expect(mobileReplies(state)).toEqual([[goal, "item-600"]]);
 
       for (let count = 0; count < 8; count++) {
         const rows = feed(state);
@@ -157,8 +168,8 @@ test.skipIf(!dockerAvailable)(
 
         if (count === 0)
           expect(mobileReplies(state)).toEqual([
-            ["Turn 2", "item-400"],
-            ["Turn 3", "item-600"],
+            [goal, "item-400"],
+            [goal, "item-600"],
           ]);
       }
 
@@ -166,8 +177,8 @@ test.skipIf(!dockerAvailable)(
       expect(state.historyItemsHasMore).toBe(false);
       expect(mobileReplies(state)).toEqual([
         ["Turn 1", "item-200"],
-        ["Turn 2", "item-400"],
-        ["Turn 3", "item-600"],
+        [goal, "item-400"],
+        [goal, "item-600"],
       ]);
       expect(feed(state).some((row) => row.kind === "work-gap")).toBe(false);
       expect(feed(state).filter((row) => row.kind === "answer" && row.row)).toHaveLength(3);
