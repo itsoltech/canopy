@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-27, kod źródłowy). [Kompozytor](#szkice-i-kompozytor) zachowuje
+fokus, gdy agent zaczyna lub kończy pracę albo gdy inne urządzenie przejmuje
+wcześniejszą wersję edytowanego szkicu. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). Przy [doczytywaniu historii](#wyświetlanie-rozmowy-i-nawigacja)
 telefon czeka na treść wcześniejszych tur celu, także gdy agent wznowił pracę
 bez nowego pytania. Dostępność zależy od [wydania](release.md).
@@ -1711,9 +1715,16 @@ draft` zastępuje ją wyłącznie po jawnym wyborze. Gotowe załączniki zachowu
 Przejęcie rezerwuje kompozytor do zapisania wyniku, blokując równoczesną wysyłkę
 i odtwarzanie lokalnego szkicu.
 Synchronizacja po 1,5 s bez edycji, utrata fokusu, opuszczenie ekranu i przejście w tło
-publikują szkic do sparowanego gatewaya. Nie ma dodatkowego rzędu akcji pod kompozytorem.
+publikują szkic do sparowanego gatewaya. Gdy nie ma zmian do wysłania,
+synchronizacja nie odświeża edytora ani nie planuje kolejnej próby.
+Nie ma dodatkowego rzędu akcji pod kompozytorem.
 Zakładka zastępuje osobny wskaźnik nowszego szkicu; slot komputera pozostaje dostępny.
 Źródło czyści niezmienioną kopię, a późniejsze edycje rozwidla i zachowuje.
+W nowym wątku taka zmiana identyfikatorów szkicu zachowuje aktywne pole tekstowe,
+kursor i wybór projektu. Jeśli po wyczyszczeniu pola użytkownik wznowi pisanie,
+spóźnione potwierdzenie usunięcia szkicu nie usuwa nowej treści.
+W otwartym wątku zmiana stanu pracy agenta i doczytywanie historii zmieniają
+obsługę dotyku bez odłączania pola tekstowego od natywnego widoku.
 Jedna subskrypcja
 powiadomień działa tylko na pierwszym planie. Sidebar rezerwuje miejsce na `Draft`.
 Nierozstrzygnięte wysłanie zachowuje niezmienny request również po restarcie.

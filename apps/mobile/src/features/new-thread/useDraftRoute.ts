@@ -20,8 +20,8 @@ export function useDraftRoute() {
   }>();
 
   const focused = useIsFocused();
-  const identity = useSyncExternalStore(draft.subscribe, () => draft.id + ":" + draft.requestId);
-  const [opened, setOpened] = useState<{ key: string; replaced: boolean }>();
+  const identity = useSyncExternalStore(draft.subscribe, () => draft.editorVersion);
+  const [opened, setOpened] = useState<{ key: number; replaced: boolean }>();
   const [route, setRoute] = useState(() => ({ focused, identity, saved: drafts?.placement.get(draft), generation: 0 }));
 
   if (focused !== route.focused || (focused && route.identity !== identity)) {
@@ -38,7 +38,7 @@ export function useDraftRoute() {
   return {
     key: route.generation,
     pending: opened ? undefined : input,
-    finish: (replaced: boolean) => setOpened({ key: draft.id + ":" + draft.requestId, replaced }),
+    finish: (replaced: boolean) => setOpened({ key: draft.editorVersion, replaced }),
     origin: {
       saved,
       projectId: saved?.projectId ?? (restore ? undefined : project),
