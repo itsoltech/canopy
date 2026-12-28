@@ -3,7 +3,17 @@
   import Button from "../Button.svelte";
   import { rise } from "../motion.ts";
 
-  let { accessory, showJump, onjump }: { accessory?: Snippet; showJump: boolean; onjump: () => void } = $props();
+  let {
+    accessory,
+    showJump,
+    onjump,
+    cardSpace,
+  }: {
+    accessory?: Snippet;
+    showJump: boolean;
+    onjump: () => void;
+    cardSpace?: string | undefined;
+  } = $props();
 
   let row = $state<HTMLDivElement>();
   let jump = $state<HTMLSpanElement>();
@@ -43,6 +53,7 @@
 {#if accessory || showJump}
   <div
     class="chat-column pointer-events-none absolute inset-x-0 bottom-[calc(var(--feed-edge)+--spacing(2))] z-10 px-4 sm:px-6"
+    style:--chat-card-space={cardSpace}
   >
     <!-- The jump stays centred; the status shares its row only when it clears that centre slot. -->
     <div bind:this={row} class="grid grid-cols-1 items-end gap-2" data-shared={shared || undefined}>

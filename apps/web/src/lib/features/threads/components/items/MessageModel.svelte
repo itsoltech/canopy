@@ -15,6 +15,7 @@
   import { useModelPanel } from "#lib/features/files/model/model-panel.svelte.ts";
   import type { ModelView } from "@canopy/domain/model-view";
   import { useModelPreviews } from "./message-models.ts";
+  import { useFeedFooterHeight } from "#lib/shared/ui/virtual/viewport.ts";
 
   let {
     path,
@@ -27,6 +28,7 @@
   const directory = useThreadDirectory();
   const links = useFileLinks();
   const selection = useModelPreviews();
+  const footerHeight = useFeedFooterHeight();
   let container = $state<HTMLDivElement>();
   const id = $props.id();
   const target = $derived({ threadId: directory.currentId, path, itemId });
@@ -102,6 +104,7 @@
     {#if expanded}
       <div
         {id}
+        style:--feed-footer="{footerHeight?.() ?? 0}px"
         class={[
           "t-rise relative border-t border-divider bg-panel",
           format === "glb" || format === "gltf" || format === "fbx"

@@ -1,3 +1,10 @@
+import { getContext, setContext } from "svelte";
+
+// Only inline previews need the reserve. Inheriting it through the feed restyles every row on resize.
+const FOOTER_HEIGHT = Symbol("feed-footer-height");
+export const provideFeedFooterHeight = (height: () => number) => setContext(FOOTER_HEIGHT, height);
+export const useFeedFooterHeight = () => getContext<(() => number) | undefined>(FOOTER_HEIGHT);
+
 /** Actual on-screen rows, excluding overscan and the sticky footer. End is exclusive. */
 export interface FeedViewport {
   readonly start: number;

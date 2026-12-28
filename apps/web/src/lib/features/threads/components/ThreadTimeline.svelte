@@ -164,6 +164,11 @@
   );
 
   const turnsOnRail = $derived(railTurns(rows));
+
+  const cardSpace = $derived(
+    summary.docked && !summary.card && !showMiniPreview ? `calc(${summary.pillWidth}px + 2rem)` : undefined,
+  );
+
   let feedViewport = $state<FeedViewport>({ start: 0, end: 0, height: 0 });
 
   const runningBackgroundTasks = $derived(
@@ -204,7 +209,6 @@
   {@attach guideTimeline(() => feed?.jumpToLatest())}
   style:--sidebar-width={workspaceState.sidebarWidth}
   style:--feed-viewport={feedViewport.height ? `${feedViewport.height}px` : undefined}
-  style:--chat-pill-space={summary.docked ? `calc(${summary.pillWidth}px + 2rem)` : undefined}
   data-chat-placement
   data-chat-card={summary.card || (summary.docked && showMiniPreview) || undefined}
   data-chat-pill-only={(device.view.threadPanelCollapsed && !showMiniPreview) || undefined}
@@ -241,6 +245,7 @@
     {#if device.viewLoaded}<VirtualFeed
         bind:this={feed}
         bind:atEnd
+        {cardSpace}
         footerFit={{ fold: composer.footer, margin: footerMargin }}
         {rows}
         {scrollMemory}

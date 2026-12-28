@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-28, kod źródłowy). Web i Desktop przeszukują duże listy wątków
+w palecie poleceń w tle. Długie podmenu montuje tylko część opcji, a zwinięta
+karta Thread details wczytuje zawartość przy pierwszym otwarciu w danej rozmowie.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
 [Autoresearch](#autoresearch) z planowaniem w rozmowie, szablonami, walidacją,
 wyborem [uprawnień agentów](autoresearch.md#uprawnienia-agentów),
@@ -5342,6 +5347,16 @@ kontenera. Nadal rozpoznaje gest czytelnika i zwalnia przypięcie końca przy ru
 w górę, bez blokowania natywnego przewijania.
 
 **Paleta poleceń i skróty klawiszowe** (`features/commands`). Mod+K (⌘K na Macu, Ctrl+K gdzie indziej) albo przycisk lupy w górnym pasku (wąskie i dotykowe ekrany) otwiera panel nad przyciemnioną stroną: wyszukiwarka „Search tasks, commands, projects and threads…”, lista w grupach Actions, Explore Canopy, Recent threads, Projects, Settings (puste zapytanie: akcje i 8 ostatnich wątków głównych; projekty tylko w wynikach wyszukiwania), stopka z podpowiedziami klawiszy. Pisanie filtruje dopasowaniem rozmytym (znaki zapytania po kolei, premie za początek słowa i ciągłość, odrzucane dopasowania rozsiane po środku słów; każde słowo zapytania musi pasować do tytułu albo słów kluczowych — wątek znajdzie się też po projekcie, workerze i katalogu); grupy zachowują kolejność, w grupie decyduje wynik, dopasowane znaki tytułu są podświetlone, limity obejmują 4 przykłady, 30 wątków i 10 projektów. Przykłady wyszukiwane są po nazwie i słowach opisujących cel. Pojawiają się przy włączonych wskazówkach i zapytaniu od dwóch znaków. Polecenia **Explore Canopy** i **Ask about Canopy** działają też po ukryciu skrótu w szynie. Szukanie znajduje też wpisy podmenu oznaczonych `searchChildren` (np. „Change theme › Lagoon · Light”), ale tylko po ich własnej nazwie. Podmenu (›) otwiera się w miejscu z okruszkiem; Backspace przy pustym zapytaniu, ← albo przycisk wstecz wraca i przywraca poprzednie zapytanie. Klawisze: ↑↓ (zawijają), Home/End, PageUp/PageDown, Enter, → (wejście do podmenu), Escape zamyka; najechanie myszą podświetla, kliknięcie / dotknięcie wybiera. Wzorzec WAI-ARIA combobox + listbox (fokus zostaje w polu, `aria-activedescendant`, grupy `role="group"`, licznik wyników w `role="status"`); modalny `<dialog>` trzyma fokus, po zamknięciu wraca on do elementu, który był aktywny przed otwarciem (chyba że polecenie otworzyło inny dialog). Polecenia z `href` są prawdziwymi linkami (`<a role="option">`), więc nawigacja idzie zwykłą drogą linków (router, nowa karta z modyfikatorem). Ruch: otwarcie i zamknięcie jak dialogi zestawu (`t-modal`), zmiana poziomu podmenu wjeżdża z boku (`pageIn`, „page side-by-side”), filtrowanie bez animacji wierszy; przy `prefers-reduced-motion` tylko przenikanie.
+
+Przy co najmniej 512 wątkach na bieżącym poziomie palety dopasowuje je lokalny
+Web Worker. W trakcie obliczeń lista ma `aria-busy` i blokuje wybór poprzednich
+wyników wskaźnikiem. Paleta zachowuje tylko najnowsze oczekujące zapytanie
+i pomija odpowiedzi dla starszego zapytania lub indeksu. Jeśli użytkownik naciśnie
+Enter lub klawisz nawigacji przed odpowiedzią, paleta oblicza aktualne wyniki
+synchronicznie. Tak samo obsługuje mniejsze listy, błąd workera lub brak
+odpowiedzi przez 2 s. W podmenu z ponad 80 wynikami `WindowedList` montuje opcje
+w pobliżu widocznego obszaru i aktywną opcję, także przy skoku klawiszem Home
+lub End. `aria-posinset` i `aria-setsize` odnoszą się do pełnej listy wyników.
 
 Wyszukiwanie przykładów w Mod+K korzysta z tych samych lokalnych reguł rozpoznawania
 próśb PL i EN co [Explore Canopy](onboarding.md#2-biblioteka-i-szczegóły-przykładu).

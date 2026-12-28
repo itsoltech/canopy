@@ -4,8 +4,8 @@
  * matches scattered over the insides of words are rejected.
  * `indices` are the matched positions of `text` (for highlighting).
  *
- *   fuzzyMatch("nt", "New thread")   // { score: …, indices: [0, 4] }
- *   fuzzyMatch("xyz", "New thread")  // undefined
+ *   commandMatcher("nt")({ title: "New thread" })   // { score: …, indices: [0, 4] }
+ *   commandMatcher("xyz")({ title: "New thread" })  // undefined
  */
 export interface FuzzyMatch {
   readonly score: number;
@@ -24,6 +24,9 @@ const isSeparator = (char: string) => /[\s\-_/.:·,()[\]]/.test(char);
 /** Bonus for a match at `index`: the start of a word (or the text), a camelCase hump, else nothing. */
 function bonusAt(text: string, index: number): number {
   if (index === 0) return WORD_START + TEXT_START;
+
+  // Some characters expand during case folding, e.g. dotted capital I.
+  if (index >= text.length) return 0;
   const before = text[index - 1]!;
 
   if (isSeparator(before)) return WORD_START;
@@ -34,13 +37,14 @@ function bonusAt(text: string, index: number): number {
   return 0;
 }
 
-export function fuzzyMatch(query: string, text: string): FuzzyMatch | undefined {
-  const q = query.toLowerCase();
+interface Scratch {
+  scores: Float64Array;
+}
+
+function matchWord(q: string, text: string, scratch: Scratch): FuzzyMatch | undefined {
   const t = text.toLowerCase();
   const m = q.length;
   const n = t.length;
-
-  if (m === 0) return { score: 0, indices: [] };
 
   if (m > n) return undefined;
 
@@ -51,52 +55,56 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | undefined 
     if (j < 0) return undefined;
   }
 
-  // ending[i][j]: best score of q[0..i] with q[i] matched at t[j]; best[i][j]: best of q[0..i] within
-  // t[0..j], carrying a gap penalty for every character skipped since its match.
-  const ending = Array.from({ length: m }, () => new Float64Array(n).fill(-Infinity));
-  const best = Array.from({ length: m }, () => new Float64Array(n).fill(-Infinity));
-  const bonus = Array.from({ length: n }, (_, j) => bonusAt(text, j));
+  // At character i only positions i through n - m + i leave room for the rest.
+  // Store scores by (i, skipped characters). A run stays in the same column.
+  const width = n - m + 1;
+
+  if (scratch.scores.length < m * width) scratch.scores = new Float64Array(m * width);
+  const ending = scratch.scores;
 
   for (let i = 0; i < m; i++) {
-    for (let j = i; j < n; j++) {
-      if (q[i] === t[j]) {
-        if (i === 0) ending[i]![j] = bonus[j]! - j * LEADING_GAP;
-        else if (j > 0) {
-          const run = ending[i - 1]![j - 1]! + RUN + bonus[j]!;
-          const jump = best[i - 1]![j - 1]! + bonus[j]!;
-          ending[i]![j] = Math.max(run, jump);
-        }
-      }
+    const row = i * width;
+    let best = -Infinity;
 
-      best[i]![j] = Math.max(ending[i]![j]!, j > 0 ? best[i]![j - 1]! - GAP : -Infinity);
+    for (let skip = 0; skip < width; skip++) {
+      const j = i + skip;
+      const previous = i === 0 ? -Infinity : ending[row - width + skip]!;
+
+      // Carry the best earlier match across a gap, instead of storing a second matrix.
+      best = Math.max(previous, best - GAP);
+
+      if (q[i] !== t[j]) ending[row + skip] = -Infinity;
+      else {
+        const bonus = bonusAt(text, j);
+        ending[row + skip] = i === 0 ? bonus - j * LEADING_GAP : Math.max(previous + RUN + bonus, best + bonus);
+      }
     }
   }
 
-  // Walk back from the best end to recover the positions.
-  let end = -1;
+  const last = (m - 1) * width;
+  let end = 0;
 
-  for (let j = m - 1; j < n; j++) if (end < 0 || ending[m - 1]![j]! > ending[m - 1]![end]!) end = j;
-  const score = ending[m - 1]![end]!;
+  for (let k = 1; k < width; k++) if (ending[last + k]! > ending[last + end]!) end = k;
+  const score = ending[last + end]!;
 
   if (!Number.isFinite(score)) return undefined;
-  const indices = Array.from({ length: m }, () => 0);
-  indices[m - 1] = end;
+  const indices: number[] = [];
 
-  for (let i = m - 1; i > 0; i--) {
-    const j = indices[i]!;
-    const here = ending[i]![j]! - bonus[j]!;
+  for (let i = m - 1; i >= 0; i--) {
+    indices[i] = i + end;
 
-    // A run from the previous character when that is what scored, else the best earlier match.
-    if (Math.abs(ending[i - 1]![j - 1]! + RUN - here) < 1e-9) {
-      indices[i - 1] = j - 1;
-      continue;
-    }
+    if (!i) break;
+    const here = ending[i * width + end]! - bonusAt(text, i + end);
+    const previous = (i - 1) * width;
 
-    let pick = -1;
+    if (Math.abs(ending[previous + end]! + RUN - here) < 1e-9) continue;
+
+    // Break ties in favor of the earliest match, as for the final character.
+    let pick = 0;
     let pickScore = -Infinity;
 
-    for (let k = i - 1; k < j; k++) {
-      const value = ending[i - 1]![k]! - (j - 1 - k) * GAP;
+    for (let k = 0; k <= end; k++) {
+      const value = ending[previous + k]! - (end - k) * GAP;
 
       if (value > pickScore) {
         pickScore = value;
@@ -104,7 +112,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | undefined 
       }
     }
 
-    indices[i - 1] = pick;
+    end = pick;
   }
 
   // Too scattered to be meant: more pieces starting inside a word than one (one per three characters
@@ -113,7 +121,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | undefined 
   let inside = 0;
 
   for (let i = 0; i < m; i++)
-    if ((i === 0 || indices[i - 1] !== indices[i]! - 1) && bonus[indices[i]!] === 0) inside += 1;
+    if ((i === 0 || indices[i - 1] !== indices[i]! - 1) && bonusAt(text, indices[i]!) === 0) inside += 1;
 
   if (inside > (m === 1 ? 0 : Math.max(1, Math.floor(m / 3)))) return undefined;
   // A whole-word or prefix hit beats a scattered one with the same bonuses.
@@ -135,25 +143,45 @@ const KEYWORD_WEIGHT = 0.6;
  * Every word of the query must match the title or the keywords; the score is the sum, the indices are
  * those of the title matches. Undefined when a word matches neither.
  */
-export function matchCommand(query: string, item: Searchable): FuzzyMatch | undefined {
-  const words = query.trim().split(/\s+/).filter(Boolean);
+export function commandMatcher(query: string) {
+  const words = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
 
-  if (words.length === 0) return { score: 0, indices: [] };
-  let score = 0;
-  const indices = new Set<number>();
+  const scratch = { scores: new Float64Array(0) };
+  // Project, worker and directory are often shared by thousands of threads.
+  const keywords = new Map<string, number[]>();
 
-  for (const word of words) {
-    const inTitle = fuzzyMatch(word, item.title);
-    const inKeywords = item.keywords ? fuzzyMatch(word, item.keywords) : undefined;
-    const keywordScore = inKeywords ? inKeywords.score * KEYWORD_WEIGHT : -Infinity;
+  function keywordScores(text: string) {
+    const cached = keywords.get(text);
 
-    if (inTitle && inTitle.score >= keywordScore) {
-      score += inTitle.score;
+    if (cached) return cached;
+    const scores = words.map((word) => (matchWord(word, text, scratch)?.score ?? -Infinity) * KEYWORD_WEIGHT);
+    keywords.set(text, scores);
 
-      for (const index of inTitle.indices) indices.add(index);
-    } else if (inKeywords) score += keywordScore;
-    else return undefined;
+    return scores;
   }
 
-  return { score, indices: [...indices].sort((a, b) => a - b) };
+  return (item: Searchable): FuzzyMatch | undefined => {
+    const extra = item.keywords ? keywordScores(item.keywords) : undefined;
+    let score = 0;
+    const indices = new Set<number>();
+
+    for (let i = 0; i < words.length; i++) {
+      const title = matchWord(words[i]!, item.title, scratch);
+      const keyword = extra?.[i] ?? -Infinity;
+
+      if (title && title.score >= keyword) {
+        if (words.length === 1) return title;
+        score += title.score;
+
+        for (const index of title.indices) indices.add(index);
+      } else if (keyword !== -Infinity) score += keyword;
+      else return undefined;
+    }
+
+    return { score, indices: [...indices].sort((a, b) => a - b) };
+  };
 }

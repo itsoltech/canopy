@@ -48,11 +48,12 @@
   let cardArea: HTMLDivElement;
   let previewRoot = $state<HTMLElement>();
   let sheet = $state(false);
-  let popover = $state(false);
+  let popoverThread = $state<string>();
   let cardHeight = $state(0);
   let pillHeight = $state(0);
   let previewHeight = $state(0);
   const threadId = $derived(thread.id);
+  const popover = $derived(popoverThread === threadId);
   const pinned = $derived(docked && !device.view.threadPanelCollapsed);
   const open = $derived(pinned || (floating && popover));
   const subagents = $derived(tree?.sides.filter((side) => side.spawnedByAgent).length ?? 0);
@@ -77,9 +78,13 @@
 
   // When Files displaces a docked card, let it close from its visible position.
   let cardDocked = $state(false);
+  let openedThread = $state<string>();
 
   $effect.pre(() => {
-    if (open) cardDocked = docked;
+    if (open) {
+      cardDocked = docked;
+      openedThread = threadId;
+    } else if (threadId !== openedThread) openedThread = undefined;
   });
 
   /** The card and the state its last change left it in; a card mounted just now shows without motion. */
@@ -117,7 +122,7 @@
     }
 
     if (docked) device.setView({ threadPanelCollapsed: false });
-    else popover = true;
+    else popoverThread = threadId;
     await tick();
     card?.querySelector<HTMLButtonElement>("[data-summary-collapse]")?.focus();
   }
@@ -126,14 +131,14 @@
     const focused = card?.contains(document.activeElement);
 
     if (pinned) device.setView({ threadPanelCollapsed: true });
-    popover = false;
+    popoverThread = undefined;
     await tick();
 
     if (returnFocus && focused) pill?.focus();
   }
 
   function closeOverlay() {
-    popover = false;
+    popoverThread = undefined;
     sheet = false;
   }
 
@@ -225,7 +230,8 @@
     >
       <ThreadSummaryHeader docked={cardDocked} controls={id} onclose={() => void hide(true)} />
       <div class="min-h-0 scroll-stable-both overflow-y-auto overscroll-contain px-1 pb-1">
-        {@render children(closeOverlay)}
+        <!-- Keep the contents through the closing morph, but don't build hidden details on navigation. -->
+        {#if open || openedThread === threadId}{@render children(closeOverlay)}{/if}
       </div>
     </section>
   {/if}
