@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-28, kod źródłowy). Gateway przekazuje w `Turn.first_item_seq`
+pozycję pierwszego wpisu tury. Web i Desktop używają jej przy
+[doczytywaniu pracy](timeline-folding.md#niepełne-okno-pracy).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Web i Desktop przeszukują duże listy wątków
 w palecie poleceń w tle. Długie podmenu montuje tylko część opcji, a zwinięta
 karta Thread details wczytuje zawartość przy pierwszym otwarciu w danej rozmowie.
@@ -1523,9 +1528,14 @@ nieskończonego reconnect: klient próbuje nowej ograniczonej bazy, następnie
 mniejszego okna, a potem pokazuje przyczynę i akcje ponowienia dla tego wątku.
 Diagnostyka zawiera postęp, klasę błędu i rozmiary, bez treści, hostów ani tokenów.
 
-Renderer web/desktop nie wyprowadza pustej pracy z samego rekordu tury:
-niezależne okno itemów może jeszcze nie obejmować jej treści. Wiersz
-„Show earlier work” zajmuje minimum 44 px. Po ustawieniu pozycji czytania
+Gateway odczytuje `Turn.first_item_seq` z indeksu po wątku, turze i pozycji
+wpisu, niezależnie od strony itemów. W forku obowiązuje numeracja źródła
+i granica dziedziczenia. Zero oznacza brak wpisów w chwili odczytu.
+W starszych danych bez tego pola web i Desktop szacują położenie brakujących
+tur na podstawie czasu rozpoczęcia, a w razie remisu lub braku czasu używają
+numeru tury w kolejce.
+
+Wiersz „Show earlier work” zajmuje minimum 44 px. Po ustawieniu pozycji czytania
 klient sprawdza obszar nad kompozytorem z marginesem 240 px u góry i u dołu.
 Jeśli obejmuje on lukę lub początek załadowanej historii, klient pobiera
 starszą stronę i po jej dołączeniu sprawdza obszar ponownie. Naciśnięcie przycisku

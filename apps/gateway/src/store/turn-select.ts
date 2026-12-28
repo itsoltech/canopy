@@ -38,6 +38,10 @@ export function selectedTurns(sql: SqlClient.SqlClient, ids?: readonly string[])
  * Keep the sender's selection even after the thread changes its defaults or switches profiles. */
 export function turnsWithSources(sql: SqlClient.SqlClient, chain?: Statement.Fragment) {
   return sql`SELECT u.*, s.*, su.model AS sender_turn_model, su.effort AS sender_turn_effort,
+      (SELECT CAST(i.first_seq AS TEXT) FROM thread_items i
+        WHERE i.thread_id=u.thread_id AND i.turn_id=u.id
+        ${chain ? sql`AND (c.upto_seq IS NULL OR i.first_seq<=c.upto_seq)` : sql``}
+        ORDER BY i.first_seq LIMIT 1) AS first_item_seq,
       su.provider AS sender_turn_provider, su.provider_profile_id AS sender_turn_profile_id,
       ${chain ? sql`` : sql`${sql.literal(DISPATCHED)} AS dispatched,`}
       (SELECT bt.bot_id FROM bot_tool_calls bc JOIN bot_turns bt ON bt.id=bc.turn_id WHERE bc.id=u.bot_call_id) AS bot_id

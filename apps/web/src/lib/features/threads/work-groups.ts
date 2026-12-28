@@ -17,7 +17,7 @@ import {
   type BodyRow,
   type WorkSegment,
 } from "@canopy/domain/work-fold";
-import { recoverFoldRows } from "./work-history.ts";
+import { compactGoalGaps, recoverFoldRows, type WorkHistoryGaps } from "./work-history.ts";
 
 /**
  * Each turn's work under a stable "Working for …" / "Worked for …" row:
@@ -139,10 +139,11 @@ export function foldTurns(
   rows: readonly TimelineRow[],
   isOpen: (fold: string) => boolean,
   groupOpen: (key: string) => boolean = () => false,
-  gaps: ReadonlySet<string> = new Set(),
+  gaps: WorkHistoryGaps = new Map(),
   report: (count: number) => void = (count) => console.warn("Timeline recovery", { reason: "fold_derivation", count }),
   threadTitle?: ThreadTitle,
 ): FoldedRow[] {
+  rows = compactGoalGaps(rows, gaps);
   // A background task owns its source command's lifecycle after the turn ends. System stops can
   // finish the task without another source-item update; tasks can also arrive outside the turn.
   const tasksBySource = new Map<string, TimelineEntry>();

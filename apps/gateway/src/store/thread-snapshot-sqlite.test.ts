@@ -8,7 +8,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient, Statement } from "effect/sql";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { createSqliteSchema } from "../../../../packages/db/src/sqlite-schema/index.ts";
-import { GatewayStore } from "./store.ts";
+import { GatewayStore, toUiTurn } from "./store.ts";
 import { storeHooksLayer } from "../store-hooks.ts";
 import { snapshotItems } from "./thread-snapshot-items.ts";
 import { forkHistoryContext, providerHistoryContext, readProviderHistory } from "./provider-history.ts";
@@ -232,6 +232,7 @@ test("SQLite fork snapshots and provider history honor the frozen cutoff, rewind
     );
 
     expect(empty.items).toEqual([]);
+    expect(empty.turns.map((row) => toUiTurn(row).firstItemSeq)).toEqual([9007199254740993n]);
   } finally {
     await runtime.dispose();
     rmSync(dir, { recursive: true, force: true });

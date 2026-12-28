@@ -1,5 +1,10 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-28, kod źródłowy). Web i Desktop ustawiają [brakującą pracę](#niepełne-okno-pracy)
+według pozycji pierwszego wpisu tury. Kolejne kontynuacje tego samego celu
+bez wczytanej treści mają wspólny wiersz doczytywania.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). W webie i Desktopie [praca po ostatnim
 steerze](#segmenty-tury-przy-steerach-i-po-pokazanej-odpowiedzi) zachowuje licznik
 aktywnego celu także wtedy, gdy worker przypisał ją do wysłanej wiadomości
@@ -254,9 +259,16 @@ natychmiast. Stan ręcznego przełączenia grupy jest lokalny; nie przebudowuje 
 
 ## Niepełne okno pracy
 
-Watch `sequence` ma niezależne okna tur i itemów. Rekord zakończonej tury bez
-jej itemów nie oznacza pustej pracy. Web/desktop pokazuje w tym miejscu zwarty
-wiersz „Show earlier work”. Pierwsza tura z okna itemów również może być niepełna.
+Watch `sequence` ma niezależne okna tur i itemów. Kolejność wykonania tur może
+odbiegać od kolejności ich dodania do kolejki. Jeśli pierwszy wpis tury poprzedza
+wczytane okno, web i Desktop umieszczają „Show earlier work” w miejscu tej pracy.
+Gdy kilka kolejnych zakończonych kontynuacji celu czeka na całą treść, widok
+pokazuje tylko najbliższą z nich. Grupowanie kończy się przy zmianie dnia,
+celu lub zakresu cofnięcia, a także przy wczytanej wiadomości lub komunikacie.
+Gdy pierwsza strona zajmuje mniej niż ekran, wolne miejsce nad wiadomościami
+pozwala doczytać starsze wpisy bez przesuwania ostatniej odpowiedzi.
+
+Pierwsza tura z okna itemów również może być niepełna.
 Zachowuje już odczytane segmenty, steery oraz odpowiedź, z tym samym wierszem nad
 pracą. Gdy luka jest widoczna lub znajdzie się do 240 px nad albo pod widokiem,
 klient pobiera starszą stronę. Po jej wstawieniu ponownie sprawdza pozycję luki.

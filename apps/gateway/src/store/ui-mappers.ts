@@ -248,6 +248,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     rewindId: row.inherited ? "" : (row.rewind_id ?? ""),
     id: row.id,
     ordinal: row.ordinal,
+    ...(row.first_item_seq !== undefined && { firstItemSeq: BigInt(row.first_item_seq ?? 0) }),
     status: row.status,
     trigger: row.trigger,
     dispatched: row.dispatched ?? false,

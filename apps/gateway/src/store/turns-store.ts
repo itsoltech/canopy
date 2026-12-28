@@ -21,7 +21,7 @@ import { Invalid, NotFound, one, type Fx } from "./errors.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import type { InteractionRow, TurnRow } from "./rows.ts";
 import { toInteraction } from "./ui-mappers.ts";
-import { DISPATCHED, nextTurn, steerTarget, turnsOf } from "./turn-select.ts";
+import { nextTurn, steerTarget, turnsOf, turnsWithSources } from "./turn-select.ts";
 import { queryFamily } from "../diagnostics/query-context.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -189,7 +189,7 @@ export function turnStore(sql: SqlClient.SqlClient): TurnStore {
 
     turnByClientRequest: (threadId, clientRequestId) =>
       clientRequestId
-        ? sql<TurnRow>`SELECT u.*, ${sql.literal(DISPATCHED)} AS dispatched FROM turns u
+        ? sql<TurnRow>`${turnsWithSources(sql)}
             WHERE u.thread_id = ${threadId} AND u.client_request_id = ${clientRequestId}`.pipe(
             turnRows(sql),
             Effect.map((rows) => rows[0]),

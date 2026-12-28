@@ -27,7 +27,8 @@
 </script>
 
 {#if view.hasMore}
-  <div class="flex justify-center py-3">
+  <!-- Leave room for incoming pages above a short initial window, keeping the latest answer by the composer. -->
+  <div class="flex grow items-end justify-center py-3">
     <Button size="sm" variant="ghost" disabled={view.history.loading} onclick={() => void view.history.load()}
       >{view.history.loading ? "Loading earlier messages…" : "Show earlier messages"}</Button
     >
