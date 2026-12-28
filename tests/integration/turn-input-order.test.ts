@@ -31,6 +31,7 @@ function feed(builder: FeedBuilder, snapshot: ui.ThreadSnapshot, open: boolean) 
       notice.notice ? [{ ...notice, notice: notice.notice, at: notice.occurredAt }] : [],
     ),
     results: new Map(),
+    steers: snapshot.steers,
     steering: [],
     working: true,
     inheritedEntries: [],

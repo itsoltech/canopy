@@ -156,6 +156,7 @@ export function webThreadClient(api: {
         turns: state.turns,
         notices: [],
         results: new Map(),
+        steers: state.steers,
         steering: [],
         working: false,
         inheritedEntries: [],

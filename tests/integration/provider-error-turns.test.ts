@@ -37,6 +37,7 @@ function feed(state: ui.ThreadSnapshot) {
       n.notice ? [{ seq: n.seq, turnId: n.turnId, notice: n.notice, at: n.occurredAt }] : [],
     ),
     results: new Map(),
+    steers: state.steers,
     steering: [],
     working: state.thread?.status === "running",
     inheritedEntries: [],

@@ -30,6 +30,7 @@ const input = (): FeedInput => ({
   turns: [turn("a", 1), turn("b", 2, "running")],
   notices: [],
   results: new Map(),
+  steers: [],
   steering: [],
   working: true,
   inheritedEntries: [],
