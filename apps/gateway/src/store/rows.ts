@@ -206,6 +206,8 @@ export interface TurnRow extends SenderColumns {
   bot_id?: string | null;
   /** Joined from turn_sources: the bot that answered this turn's ask_user on the user's behalf. */
   answer_bot_id?: string | null;
+  /** NULL for an empty turn, absent on reads without the timeline projection. */
+  first_item_seq?: string | null;
   thread_id: string;
   ordinal: number;
   status: string;

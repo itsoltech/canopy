@@ -65,14 +65,14 @@ test.skipIf(!dockerAvailable)(
       await store.query(
         `INSERT INTO turns(id,thread_id,ordinal,status,trigger,goal_id,input,first_seq,last_seq)
       SELECT md5($1 || ':' || n)::uuid,$1::uuid,n,'completed','provider',$2::uuid,'{}',n*200-199,n*200
-      FROM generate_series(2,3) n`,
+      FROM generate_series(2,4) n`,
         [thread, goal],
       );
       await store.query(
         `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
       SELECT $1::uuid,'item-' || n,md5($1 || ':' || ((n+199)/200))::uuid,'agentMessage','completed',
         jsonb_build_object('itemId','item-' || n,'agentMessage',jsonb_build_object('text','Saved message')),n,n
-      FROM generate_series(1,600) n`,
+      FROM generate_series(1,800) n`,
         [thread],
       );
 
@@ -100,8 +100,10 @@ test.skipIf(!dockerAvailable)(
         }
       };
 
+      const builder = new FeedBuilder();
+
       const feed = (snapshot: ui.ThreadSnapshot) =>
-        new FeedBuilder().build({
+        builder.build({
           entries: snapshot.items.flatMap((entry) =>
             entry.item
               ? [
@@ -131,11 +133,12 @@ test.skipIf(!dockerAvailable)(
 
       const initial = await read();
       expect(initial.items).toHaveLength(128);
-      expect(initial.turns).toHaveLength(3);
+      expect(initial.turns).toHaveLength(4);
       let state = fromBinary(ui.ThreadSnapshotSchema, toBinary(ui.ThreadSnapshotSchema, threadCacheTail(initial)));
       const checkpoint = state.cursor;
       const gaps = feed(state).filter((row) => row.kind === "work-gap");
-      expect(gaps).toHaveLength(3);
+      // Only the continuation closest to the loaded answer stands in for the two missing ones.
+      expect(gaps.map((row) => row.turn.ordinal)).toEqual([1, 3, 4]);
 
       for (const gap of gaps.slice(0, -1))
         expect(feed(state).some((row) => row.key === `work:${gap.turn.id}`)).toBe(false);
@@ -156,7 +159,7 @@ test.skipIf(!dockerAvailable)(
         }),
       );
       expect(feed(state).filter((row) => row.kind === "work-gap")).toHaveLength(3);
-      expect(mobileReplies(state)).toEqual([[goal, "item-600"]]);
+      expect(mobileReplies(state)).toEqual([[goal, "item-800"]]);
 
       for (let count = 0; count < 8; count++) {
         const rows = feed(state);
@@ -169,20 +172,42 @@ test.skipIf(!dockerAvailable)(
 
         if (count === 0)
           expect(mobileReplies(state)).toEqual([
-            [goal, "item-400"],
             [goal, "item-600"],
+            [goal, "item-800"],
           ]);
       }
 
-      expect(state.items).toHaveLength(600);
+      expect(state.items).toHaveLength(800);
       expect(state.historyItemsHasMore).toBe(false);
       expect(mobileReplies(state)).toEqual([
         ["Turn 1", "item-200"],
         [goal, "item-400"],
         [goal, "item-600"],
+        [goal, "item-800"],
       ]);
       expect(feed(state).some((row) => row.kind === "work-gap")).toBe(false);
-      expect(feed(state).filter((row) => row.kind === "answer" && row.row)).toHaveLength(3);
+      expect(feed(state).filter((row) => row.kind === "answer" && row.row)).toHaveLength(4);
+
+      // A queued turn can run after a goal continuation that got a higher ordinal.
+      // Keep the execution order even when only the queued turn's answer is on disk.
+      await store.query("UPDATE turns SET ordinal=5 WHERE thread_id=$1 AND ordinal=3", [thread]);
+      const cached = threadCacheTail(await read());
+
+      const startOrder = (snapshot: ui.ThreadSnapshot) =>
+        feed(snapshot).flatMap((row) =>
+          row.kind === "timeline" && row.row.kind === "turn-start" ? [row.row.turn.ordinal] : [],
+        );
+
+      expect(startOrder(cached)).toEqual([1, 5, 4]);
+      expect(feed(cached).some((row) => row.kind === "work-gap" && row.turn.ordinal === 5)).toBe(true);
+      expect(feed(cached).some((row) => row.kind === "work" && row.turn.ordinal === 5)).toBe(false);
+      const expanded = prependThreadPage(cached, await read(cached));
+      expect(startOrder(expanded)).toEqual([1, 2, 5, 4]);
+      expect(
+        feed(expanded)
+          .filter((row) => row.kind === "answer" && row.row)
+          .map((row) => row.key),
+      ).toEqual([`answer:${state.turns[2]!.id}`, `answer:${state.turns[3]!.id}`]);
     } finally {
       await gateway.close();
     }

@@ -5,7 +5,7 @@ import { foldTurns, type WorkSummary } from "./work-groups.ts";
 import { FeedPrefix } from "./feed-prefix.ts";
 import { linkedGoalWork } from "./goal-work.ts";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { workHistoryGaps } from "./work-history.ts";
+import { workHistoryGaps, type WorkHistoryGaps } from "./work-history.ts";
 import { turnNotices } from "@canopy/domain/turn-notices";
 import { rewindRows, type RewindFeedRow } from "./rewind-feed.ts";
 
@@ -192,11 +192,13 @@ export class FeedBuilder {
           const turns = input.inheritedTurns.filter((turn) => (turn.fromThreadId || sourceId) === threadId);
           const entries = input.inheritedEntries.filter((entry) => (entry.fromThreadId || sourceId) === threadId);
 
+          const gaps = workHistoryGaps(turns, entries, input.historyItemsHasMore ?? false);
+
           const folded = foldTurns(
-            buildTimeline(entries, turns, [], input.results, this.#nodes),
+            buildTimeline(entries, turns, [], input.results, this.#nodes, undefined, gaps),
             open,
             groupOpen,
-            workHistoryGaps(turns, entries, input.historyItemsHasMore ?? false),
+            gaps,
             this.report,
             input.threadTitle,
           );
@@ -232,7 +234,7 @@ export class FeedBuilder {
           input.turns,
           input.openRewinds ?? new Set(),
         )
-      : this.#prefix.build(input, (part, context) => ownRows(part, this.#nodes, gaps, context, this.report));
+      : this.#prefix.build(input, (part, context) => ownRows(part, this.#nodes, gaps, context, this.report), gaps);
 
     let showWorking = input.working;
 
@@ -288,7 +290,7 @@ export class FeedBuilder {
 function ownRows(
   input: FeedInput,
   nodes: WeakMap<TimelineEntry, ItemNode>,
-  gaps: ReadonlySet<string>,
+  gaps: WorkHistoryGaps,
   context?: { readonly lastDay: string; readonly withdrawn: readonly number[] },
   report?: (count: number) => void,
 ): FeedRow[] {
@@ -300,6 +302,7 @@ function ownRows(
       input.results,
       nodes,
       context,
+      gaps,
     ),
     (fold) => input.openWork.has(fold),
     (key) => input.openGroups?.has(key) ?? false,

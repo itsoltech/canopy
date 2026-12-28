@@ -1,3 +1,4 @@
+import type { WorkHistoryGaps } from "./work-history.ts";
 import type { ui } from "@canopy/contracts";
 import { matchesSpeech, voiceDelegation } from "@canopy/client-state/voice-transcript";
 import { dayKey } from "@canopy/domain/format";
@@ -77,7 +78,22 @@ export function itemPath(entries: readonly TimelineEntry[], entry: TimelineEntry
 const TERMINAL = new Set(["completed", "interrupted", "failed", "cancelled"]);
 export const isTerminal = (status: string) => TERMINAL.has(status);
 
-type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice });
+type Element = { seq: bigint; turnId: string } & ({ node: ItemNode } | { notice: TimelineNotice } | { gap: true });
+
+function gapBoundaries(turns: readonly ui.Turn[], gaps?: WorkHistoryGaps): Element[] {
+  // Open a partial turn where its first item belongs, even before that page arrives.
+  // Without a sequence, place missing headers before the loaded window.
+  const boundaries: Element[] = [];
+
+  if (gaps?.size)
+    for (const turn of turns) {
+      const seq = gaps.get(turn.id);
+
+      if (seq !== undefined) boundaries.push({ turnId: turn.id, seq, gap: true });
+    }
+
+  return boundaries;
+}
 
 /** Codex sends a private request and a separate transcript, in either order. Only the latter is a prompt. */
 function voiceInputs(ordered: Element[], turns: ReadonlyMap<string, ui.Turn>) {
@@ -130,6 +146,7 @@ export function buildTimeline(
   results: ReadonlyMap<string, TurnResult>,
   nodes?: WeakMap<TimelineEntry, ItemNode>,
   context?: { readonly lastDay: string; readonly withdrawn: readonly number[] },
+  gaps?: WorkHistoryGaps,
 ): TimelineRow[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const childrenOf = new Map<string, TimelineEntry[]>();
@@ -161,6 +178,7 @@ export function buildTimeline(
   };
 
   const ordered: Element[] = [
+    ...gapBoundaries(turns, gaps),
     ...top.map((entry) => ({ seq: entry.firstSeq, turnId: entry.turnId, node: node(entry, new Set()) })),
     ...notices.map((notice) => ({ seq: notice.seq, turnId: notice.turnId, notice })),
   ].sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));

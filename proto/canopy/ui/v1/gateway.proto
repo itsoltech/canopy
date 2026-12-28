@@ -1128,6 +1128,9 @@ message Turn {
   optional string shell_command = 240;
   canopy.worker.v1.ShellResult shell_result = 241;
   uint32 ordinal = 2;
+  // Earliest persisted item in this turn's source thread, independent of the history
+  // page. Zero means no items at read time. Older snapshots omit the field.
+  optional uint64 first_item_seq = 1105;
   // queued | running | completed | interrupted | failed | cancelled
   string status = 3;
   // user | agent_bus | schedule | interaction | goal | provider | recovery | background_task | pr_checks
