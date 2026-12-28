@@ -7,7 +7,7 @@ import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { parseResearchList, type ResearchConfig, type ResearchRun } from "@canopy/domain/autoresearch";
 import { parseJson } from "@canopy/domain/json";
 import { tempDirs } from "@canopy/testing";
-import { loadTrials, markTrial, syncRun } from "@canopy/ui/autoresearch-client";
+import { loadTrials, markTrial, reportParts, syncRun } from "@canopy/ui/autoresearch-client";
 import { SqlClient } from "effect/sql";
 import { poolActivity } from "../../apps/gateway/src/worker-pools/activity.ts";
 import { PoolLifecycle } from "../../apps/gateway/src/worker-pools/lifecycle.ts";
@@ -490,6 +490,45 @@ test("a pause during baseline saves the measurement once and prevents the next t
   }
 }, 30_000);
 
+test("long source reviews and reports survive sync and Markdown export without extra turns", async () => {
+  const gw = await startScriptedSqliteTestGateway({ worker });
+
+  try {
+    scriptWorker(gw);
+    const { id } = await start(gw, await config(gw, "sources"));
+    const api = request(gw);
+    const links = Array.from({ length: 20 }, (_, i) => `https://example.org/study/${i}?${"a".repeat(900)}`);
+    const analysis = "The median decreased. ".repeat(1200) + "Check the tail.";
+    const evidence = "The tail increased. ".repeat(340) + "The sample was small.";
+    const research = await turn(gw, id, 1, "research");
+    await research.finish(`## Hypothesis\nLatency fell.\n## Analysis\n${analysis}\n## Sources\n${links.join("\n")}`);
+    const review = await turn(gw, id, 2, "review");
+    expect(review.prompt).toContain(links[0]!);
+    expect(review.prompt).toContain("Treat omitted sources as unverified");
+    expect(review.prompt).not.toContain("Check the tail.");
+    const extra = "https://example.org/replication";
+    await review.finish(`## Verdict\nuncertain\n## Evidence\n${evidence}\n## Sources\n${[...links, extra].join("\n")}`);
+    const report = await turn(gw, id, 3, "report");
+    const markdown = "# Wyniki\n\n" + "Opóźnienie zależy od obciążenia.\n\n".repeat(4200) + "Koniec.";
+    await report.finish(markdown);
+    await advance(gw, id, (s) => s.status === "completed");
+    expect(gw.worker.started.size).toBe(3);
+    const saved = await syncRun(api, id);
+    expect(saved.report).toBe(markdown);
+    expect(saved.sourceCount).toBe(21);
+    expect((await loadTrials(api, id, [1]))[0]).toMatchObject({ analysis, evidence, sources: [...links, extra] });
+    let exported = "";
+
+    for await (const part of reportParts(api, saved, [])) exported += part;
+    expect(exported).toContain(markdown);
+    expect(exported).toContain(analysis);
+    expect(exported).toContain(evidence);
+    expect(exported).toContain(extra);
+  } finally {
+    await gw.close();
+  }
+}, 30_000);
+
 test("a reviewer cannot upgrade an uncited hypothesis to a verified result", async () => {
   const gw = await startScriptedSqliteTestGateway();
 
@@ -513,6 +552,7 @@ test("a reviewer cannot upgrade an uncited hypothesis to a verified result", asy
     await report.finish('{"conclusion":"No primary source."}');
     const corrected = await turn(gw, id, 4, "report", scratch);
     expect(corrected.prompt).toContain("Use readable Markdown");
+    expect(corrected.prompt).toContain("The report contained JSON");
     await corrected.finish("No primary source.");
     const result = await advance(gw, id, (state) => state.status === "completed");
     expect(result.trials[0]?.decision).toBe("uncertain");

@@ -38,6 +38,7 @@ const state = Schema.Struct({
   requestId: Schema.String,
   sent: Schema.Boolean,
   repair: Schema.Boolean,
+  repairReason: Schema.optional(Schema.String),
   launching: Schema.optional(Schema.Boolean),
   queuedProposal: Schema.optional(Schema.Boolean),
   origin: Schema.optional(researchTrial),
@@ -171,8 +172,15 @@ export async function saveStep(
   return run;
 }
 
-export function nextStep(state: ResearchState, change: Partial<ResearchRun>, repair = false): ResearchState {
-  return { ...state, requestId: Bun.randomUUIDv7(), sent: false, repair, run: { ...state.run, ...change } };
+export function nextStep(state: ResearchState, change: Partial<ResearchRun>, repairReason?: string): ResearchState {
+  return {
+    ...state,
+    requestId: Bun.randomUUIDv7(),
+    sent: false,
+    repair: repairReason !== undefined,
+    repairReason,
+    run: { ...state.run, ...change },
+  };
 }
 
 export function finishTrial(state: ResearchState, trial: ResearchTrial, revision = state.run.revision) {

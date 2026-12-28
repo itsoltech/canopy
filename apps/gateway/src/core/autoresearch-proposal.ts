@@ -109,9 +109,7 @@ export function experimentProposal(run: ResearchRun, trial: ResearchTrial, answe
   if ((replicate && changed) || (!replicate && !changed && !sweep))
     throw new InvalidError("Check the proposed changes against the trial strategy.");
 
-  const review = run.implementing
-    ? (answer.optional("evidence", 6000) ?? answer.optional("analysis", 6000))
-    : undefined;
+  const review = run.implementing ? (answer.optional("evidence") ?? answer.optional("analysis")) : undefined;
 
   if (run.implementing && !input && !answer.files.length && !review)
     throw new InvalidError("Provide the implementation or describe the replication.");

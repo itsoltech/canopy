@@ -1,11 +1,12 @@
 # Autoresearch
 
-Status (2026-12-27, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
+Status (2026-12-28, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
 Przed startem można zmienić [uprawnienia agentów](#uprawnienia-agentów).
 Wątki badań mają osobny filtr, a zakończone przebiegi można
 [usunąć wraz z wynikami](#usuwanie-badania). Plan można ułożyć w rozmowie, wpisać ręcznie
 albo odtworzyć z szablonu lub historii. Gateway zapisuje w SQLite każdą próbę osobno.
+Gateway przechowuje pełne analizy i recenzje oraz [raport końcowy](#raport-końcowy) lub jego podgląd.
 Widoki obsługują tysiące rund, grupowanie gałęzi, porównania, przypinanie i synchronizację
 zmian. [Eksperymenty rozproszone](#badanie-rozproszone) obsługują do ośmiu workerów,
 przydział maszyn z puli i wersje plików. W obu metodach natywnych można włączyć
@@ -148,6 +149,7 @@ jego termin dotyczy również tych rozmów. Wyniki badania pozostają w Autorese
    Przejrzyj je, zanim zdecydujesz, czy je usunąć.
 3. Jeżeli chcesz zatrzymać raport lub pliki, użyj **Export report** i
    [odtwórz potrzebne wersje](#dane-i-artefakty) przed usunięciem.
+   Jeśli widzisz tylko podgląd raportu, skopiuj pełny tekst z **Research thread**.
 4. Wybierz **Delete run** i potwierdź. Tej operacji nie można cofnąć.
 
 | Co | Co zrobi Canopy |
@@ -257,13 +259,33 @@ przewidywanie, warunek obalenia, kontekst wybranej rundy, analizę i odnośniki.
 i ocenić metodę. Przy projekcie dostaje własny worktree. Recenzent i badacz zachowują
 historię swoich wątków między rundami. Podsumowanie wraca do badacza.
 
-Ocena może brzmieć **Supported**, **Contradicted** lub **Uncertain**. Każda strona
-może podać do ośmiu adresów HTTP(S). Brak odnośnika po dowolnej stronie wymusza
+Ocena może brzmieć **Supported**, **Contradicted** lub **Uncertain**. Badacz i recenzent
+mogą podać dowolną liczbę adresów HTTP(S) w ramach odpowiedzi. Każdy adres po
+normalizacji może mieć do 1500 znaków i nie może zawierać danych logowania.
+Brak odnośnika po dowolnej stronie wymusza
 **Uncertain**. Gateway sprawdza format adresów. Dostęp do stron zależy od narzędzi
 agenta, a ocena recenzenta może być błędna. Przed podjęciem decyzji sprawdź
 publikacje, daty i zakres wniosków. Gdy agent pomyli format odpowiedzi, Canopy
 prosi raz o poprawę. Pasek podsumowania pokazuje rozkład ocen. Liczba źródeł
 obejmuje różne adresy URL ze wszystkich rund, po połączeniu list obu wątków.
+
+Cała odpowiedź w rundzie może mieć do 131 072 jednostek UTF-16. Analiza, uzasadnienie
+oceny i lista źródeł nie mają osobnych limitów długości. Gateway zapisuje je w całości.
+Recenzent i implementer dostają do 24 000 znaków analizy i odnośników z bieżącej próby.
+Jeśli materiał jest dłuższy, gateway zaznacza skróty w wiadomości, zachowuje kolejność
+i przekazuje tylko całe adresy. Recenzent ma traktować pominięte źródła jako niesprawdzone.
+
+## Raport końcowy
+
+W **Web sources** i **Experiment** agent pisze raport w Markdown. Gateway zapisuje go
+w wynikach i umieszcza w eksporcie. Jeśli raport jest pusty albo zawiera surowy JSON,
+agent dostaje powód odrzucenia i jedną próbę poprawy.
+
+Pierwsza strona synchronizacji mieści raport do 1 MiB po zakodowaniu tekstu jako ciągu
+JSON w UTF-8. Przy większym raporcie badanie kończy się bez dodatkowej tury. Wyniki
+i eksport zawierają oznaczony fragment. Pełny tekst znajdziesz w **Research thread**.
+Skopiuj go przed usunięciem wątku lub upływem okresu przechowywania archiwum.
+W **Scenario file** obowiązuje limit 1 MiB dla całej odpowiedzi programu przekazanej przez workera.
 
 ## Pamięć badacza
 
