@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { EndScroll } from "./end-scroll.ts";
+import { EndScroll } from "./end-scroll.svelte.ts";
 import { captureAnchor, followScroll, settleAnchor, type FeedAnchor } from "./feed-anchor.ts";
 import { FeedEntrances } from "./feed-entrances.ts";
 import { FeedExtent } from "./feed-extent.svelte.ts";
@@ -83,10 +83,10 @@ export class FeedPosition<T> {
     this.measurements = new FeedMeasurements(
       index,
       () => ({ positions: this.positions, sized: this.sized, scroller: this.scroller, list: this.list }),
-      // Visible rows still need synchronous scroll correction within ResizeObserver. On opening,
-      // wait for its measurements to reach the virtual window and padding before revealing the feed.
-      () => {
-        if (this.opening.positioned) this.settle();
+      // A returning tail whose mounted rows match the retained sizes already has the right padding.
+      // Changed sizes and saved anchors still wait for the frame that publishes the measurements.
+      (unchanged) => {
+        if (this.opening.positioned || (unchanged && this.stuck && this.shown && !this.opening.target)) this.settle();
       },
       (size) => {
         this.measured++;
@@ -98,6 +98,7 @@ export class FeedPosition<T> {
   }
 
   readonly fullOverscan = $derived.by(() => Math.max(this.viewport, 480));
+  readonly hasVirtualRows = $derived.by(() => this.start > 0 || this.#end < this.sized.length);
   readonly shown = $derived.by(() => this.viewport > 0 && this.props.rows().length > 0);
   readonly sized = $derived.by(() => this.#structure.update(this.props.rows(), this.props.key(), this.props.group()));
   readonly positions = $derived.by(() => new Map(this.sized.map((r, i) => [r.key, i])));
@@ -109,30 +110,35 @@ export class FeedPosition<T> {
     return { total: this.index.total, count: this.sized.length };
   });
 
-  readonly range = $derived.by((): [number, number] => {
+  readonly #range = $derived.by((): [number, number] => {
     void this.layout;
-    const anchor = this.anchor;
+    // A smooth jump still needs rows around the moving viewport, even while following the end.
+    const pinned = this.stuck && !this.endScroll.active;
+    const anchor = this.stuck ? undefined : this.anchor;
 
     return feedRange(this.index, this.positions, {
       viewport: this.viewport,
-      scrollTop: this.scrollTop,
-      listTop: this.listTop,
+      scrollTop: pinned ? 0 : this.scrollTop,
+      listTop: pinned ? 0 : this.listTop,
       anchor: anchor && {
         ...anchor,
         key: this.props.scrollMemory()?.key?.(anchor.identity ?? anchor.key) ?? anchor.key,
       },
-      stuck: this.stuck,
+      stuck: pinned,
       overscan: Math.min(this.fullOverscan, this.overscanLimit),
       focused: this.focusedKey,
       restoring: this.opening.positioned ? undefined : this.opening.target,
     });
   });
 
-  readonly padTop = $derived.by(() => (void this.layout, this.index.offset(this.range[0])));
+  // Same bounds across scroll events and measurements: keep the slice and keyed rows intact.
+  readonly start = $derived.by(() => this.#range[0]);
+  readonly #end = $derived.by(() => this.#range[1]);
+  readonly padTop = $derived.by(() => (void this.layout, this.index.offset(this.start)));
 
   // Both ends from the live index: a measurement not yet committed to `layout` must not leave a gap below the rows.
-  readonly padBottom = $derived.by(() => (void this.layout, this.index.total - this.index.offset(this.range[1])));
-  readonly visible = $derived.by(() => this.props.rows().slice(this.range[0], this.range[1]));
+  readonly padBottom = $derived.by(() => (void this.layout, this.index.total - this.index.offset(this.#end)));
+  readonly visible = $derived.by(() => this.props.rows().slice(this.start, this.#end));
 
   readonly #alignmentSpace = $derived.by(
     () => (
@@ -169,7 +175,7 @@ export class FeedPosition<T> {
       if (this.props.loading()) return;
 
       const currentWindowMeasured =
-        this.measured > 0 &&
+        (this.measured > 0 || this.shown) &&
         this.visible.every((row) => this.measurements.hasMeasured(this.elements.get(this.props.key()(row))));
 
       const restored = this.opening.place(

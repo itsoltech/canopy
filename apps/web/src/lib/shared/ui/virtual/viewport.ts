@@ -5,6 +5,11 @@ const FOOTER_HEIGHT = Symbol("feed-footer-height");
 export const provideFeedFooterHeight = (height: () => number) => setContext(FOOTER_HEIGHT, height);
 export const useFeedFooterHeight = () => getContext<(() => number) | undefined>(FOOTER_HEIGHT);
 
+// Only chat videos need the visible height. Keep the CSS variable on the player itself.
+const FEED_HEIGHT = Symbol("feed-height");
+export const provideFeedViewportHeight = (height: () => number) => setContext(FEED_HEIGHT, height);
+export const useFeedViewportHeight = () => getContext<(() => number) | undefined>(FEED_HEIGHT);
+
 /** Actual on-screen rows, excluding overscan and the sticky footer. End is exclusive. */
 export interface FeedViewport {
   readonly start: number;

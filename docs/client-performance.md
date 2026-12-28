@@ -3,6 +3,9 @@
 Status (2026-12-28, kod źródłowy). Web i Desktop ograniczają koszt obsługi klawiatury,
 aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Paleta poleceń
 przeszukuje duże listy wątków w Web Workerze i renderuje fragment długiego podmenu.
+Przy powrocie do rozmowy klient sprawdza zapamiętane wysokości wierszy i montuje
+mniej wiadomości poza widokiem. Sonda nawigacji rozdziela widoczność rozmowy
+i gotowość edytora.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
@@ -110,10 +113,23 @@ długą odpowiedź poza standardowym pomiarem wielu tur.
 Na developerskim BFF zaimportuj w konsoli moduł
 `/src/lib/features/threads/dev/navigation.ts`. `probeThreadSnapshot(id, 20)`
 otwiera i zamyka prawdziwe EventSource i mierzy `JSON.parse` + dekoder protobuf +
-`ThreadState.apply` pierwszego snapshotu. `probeThreadNavigation('/threads/' + id)`
-mierzy nawigację SPA do drugiej klatki po zamontowaniu artykułów i gotowość fokusu
-kompozytora. Zacznij z innej strony, np. `/settings/general`. To proxy gotowości
-konkretnych kontrolek, nie browser TTI ani cold FCP. Aby powtórzyć cold FCP,
+`ThreadState.apply` pierwszego snapshotu.
+
+`probeThreadNavigation('/threads/' + id)` uruchamia nawigację SPA przez `goto`.
+Drugi argument `'sidebar'` uruchamia pomiar od programowego kliknięcia odnośnika
+na otwartym pasku bocznym. Zacznij z innej trasy i wybierz rozmowę z wiadomościami.
+
+- `firstFeedFrameMs` i `paintMs` wskazują dwie kolejne klatki, w których widać
+  artykuł w ustawionym widoku docelowej rozmowy nad rezerwą kompozytora.
+- `focusReadyMs` mierzy czas do przejęcia fokusu przez edytor tej rozmowy.
+  Sonda ustawia fokus bez przewijania. Jeśli po sekundzie od drugiej klatki
+  edytor nadal nie przyjmuje fokusu, np. w archiwum, wynik pozostaje pusty.
+- `frameIntervalsMs` zawiera odstępy między wywołaniami `requestAnimationFrame`
+  w czasie pomiaru. Zestawiaj je z okresem odświeżania ekranu. Czasy klatek
+  przybliżają gotowość interfejsu. Nie mierzą chwili wyświetlenia pikseli przez
+  kompozytor systemu ani TTI przeglądarki.
+
+Aby powtórzyć cold FCP,
 przeładuj stronę i odczytaj `performance.getEntriesByType('paint')`; zapisz,
 czy build był developerski czy produkcyjny i czy cache przeglądarki był ciepły.
 
@@ -584,8 +600,11 @@ otrzymuje checkpoint z cache. Zapisz liczbę dodatkowych odczytów na minutę,
 payload LRU i heap. `CANOPY_BENCH_CONTAINER` pozwala nadać prywatnemu kontenerowi
 pomiarowemu nazwę z prefiksem `canopy-`; istniejący kontener o tej nazwie nie jest
 usuwany, jeżeli uruchomienie nowego się nie powiodło.
-Dev probe `probeThreadNavigation` zwraca zgodność cache z headem przed otwarciem,
-bajty i licznik żądań oraz pierwszą i drugą klatkę feedu. Startuj z innej trasy.
+Sonda `probeThreadNavigation` rozróżnia zachowany widok z historią (`retained`)
+i potwierdzoną zgodność kursora z overview (`cacheCurrent`). Rejestruje też rozmiar
+cache i licznik żądań przed otwarciem. Przy serii powrotów porównaj medianę i p95
+z osobnymi wynikami pierwszych otwarć. Co kilka cykli wróć do tej samej rozmowy
+i porównaj po odśmiecaniu wielkość sterty JS, liczbę węzłów DOM i nasłuchów.
 `threadWarmingUsage` z tego samego modułu pozwala porównać licznik po 60 s;
 różnica to żądania/min bez kasowania agregatów Diagnostics.
 
@@ -607,6 +626,12 @@ wątku w tle. Czas synchronicznej obsługi `keydown` nie obejmuje rysowania znak
 - Zwinięta karta Thread details montuje zawartość dopiero przy pierwszym otwarciu
   w danej rozmowie. Zachowuje ją podczas zamykania i ponownego otwarcia. Porównuj
   przełączenia wątków osobno ze zwiniętą i rozwiniętą kartą.
+- Przy śledzeniu końca `VirtualFeed` utrzymuje zapas wierszy tylko nad widokiem.
+  Porównaj liczbę zamontowanych artykułów po otwarciu i po uzupełnieniu zapasu
+  w bezczynności. Przy ruchu w górę sprawdź też pierwszy gest kółka, powrót do
+  wpisu z zachowaniem przesunięcia i płynny skok do najnowszej wiadomości.
+  Zmiany szerokości paska przewijania trafiają bezpośrednio do nakładek,
+  a wysokość widoku wątku ustawia zmienną CSS tylko na odtwarzaczu wideo.
 - Zmiana liczby subagentów może zmienić szerokość przycisku szczegółów. Miejsce
   na przycisk wyliczają tylko kolumny wiadomości, kompozytora i jego akcji.
   Wysokość zarezerwowaną na kompozytor odczytują bezpośrednio kontener przewijania
