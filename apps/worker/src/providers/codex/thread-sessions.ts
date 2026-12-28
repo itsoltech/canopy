@@ -120,11 +120,11 @@ function reconfigureThread(ctx: CodexThreadContext, spec: ThreadSpec, entry: Ent
       else delete entry.voicePolicy;
       entry.voicePolicyOverridden = false;
       entry.builtinReadScope = localReadScope(spec.cwd, resumed);
-      entry.shellScope = shellScope(ctx, spec, resumed);
       delete entry.advisorReadTurn;
 
       if (protectedSession) ctx.projectSecrets?.bind(spec.threadId, entry.codexId, ctx.journal);
       else ctx.projectSecrets?.release(spec.threadId);
+      entry.shellScope = shellScope(ctx, spec, resumed);
 
       return entry;
     }

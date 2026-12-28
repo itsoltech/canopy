@@ -18,8 +18,15 @@ export function shellScope(
   if ((!spec.enableThreadShell && !spec.enableSshShell) || !confirmsVoicePermissions(spec.permissionMode, response))
     return;
   const files = shellPolicyFiles(spec.cwd, ctx.options.launch.env["CODEX_HOME"]);
+  const hooks = ctx.projectSecrets?.shellHooks(spec.threadId, response.thread.id);
 
-  return files && { files, mode: spec.permissionMode };
+  return (
+    files && {
+      current: () => files() && (!hooks || hooks.current()),
+      matchesHook: hooks?.matches,
+      mode: spec.permissionMode,
+    }
+  );
 }
 
 /** HTTP MCP omits the native turn id. Only one live command can identify a caller. */
@@ -66,7 +73,7 @@ export async function callCodexShell(ctx: CodexThreadContext, call: AgentToolCal
     entry.sandboxProfile ||
     entry.sandboxProfileInvalid ||
     !(call.toolName === SSH_SHELL ? spec?.enableSshShell : spec?.enableThreadShell) ||
-    !scope.files()
+    !scope.current()
   )
     return reject(unavailable);
 
@@ -78,7 +85,7 @@ export async function callCodexShell(ctx: CodexThreadContext, call: AgentToolCal
     ctx.mcpSpecs.get(threadId) === spec &&
     entry.shellScope === scope &&
     entry.builtinReadScope &&
-    scope.files() &&
+    scope.current() &&
     policy?.() === true;
 
   if (!shellCurrent()) return reject(unavailable);

@@ -3,7 +3,7 @@ import { isString } from "../../providers/json.ts";
 
 const Request = Schema.Struct({ input: Schema.Array(Schema.Json) });
 
-type ModelStep = string | { name: string; arguments: string } | Response | null;
+type ModelStep = string | { name: string; arguments: string; inputTokens?: number } | Response | null;
 
 /** Tool names or calls yield calls, Response entries simulate transport failures, and null yields text. */
 export function codexToolModel(steps: readonly ModelStep[], namespace?: string) {
@@ -22,6 +22,7 @@ export function codexToolModel(steps: readonly ModelStep[], namespace?: string) 
 
       if (step instanceof Response) return step;
       const call = isString(step) ? { name: step, arguments: "{}" } : step;
+      const inputTokens = call?.inputTokens ?? 1;
 
       const output = call
         ? {
@@ -29,7 +30,8 @@ export function codexToolModel(steps: readonly ModelStep[], namespace?: string) 
             id: `tool-${requests.length}`,
             call_id: `call-${requests.length}`,
             ...(namespace && { namespace }),
-            ...call,
+            name: call.name,
+            arguments: call.arguments,
           }
         : {
             type: "message",
@@ -47,7 +49,7 @@ export function codexToolModel(steps: readonly ModelStep[], namespace?: string) 
             id: `response-${requests.length}`,
             status: "completed",
             output: [output],
-            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+            usage: { input_tokens: inputTokens, output_tokens: 1, total_tokens: inputTokens + 1 },
           },
         },
       ];

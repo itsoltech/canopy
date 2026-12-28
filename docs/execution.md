@@ -1,8 +1,9 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
-Status (2026-12-26, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
+Status (2026-12-28, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
 i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
-poleceniami i turami wątku. Na Windows lokalna sesja PowerShell działa także
+poleceniami i turami wątku. W Codexie hooki ochrony sekretów Canopy
+nie blokują tych narzędzi po kompakcji kontekstu. Na Windows lokalna sesja PowerShell działa także
 z osobnym procesem konsoli systemowej i obsługuje krótkie nazwy katalogów (8.3).
 Przed każdym poleceniem SSH worker sprawdza cel,
 identyfikator sesji i oczekiwany katalog na serwerze.
@@ -172,7 +173,9 @@ stałej powłoki. Worker zamyka sesje przed zapisem prywatnego pliku
 sekretu dla wątku i blokuje kolejne wywołania do czasu usunięcia pliku.
 Adapter może odmówić wykonania także z powodu reguł dostawcy. Codex wymaga
 jednoznacznego przypisania do aktywnej tury, lokalnego środowiska oraz
-potwierdzenia konfiguracji uprawnień i hooków. Claude sprawdza pochodzenie
+potwierdzenia konfiguracji uprawnień i hooków. Własne hooki Canopy są dozwolone
+tylko przy [potwierdzonej ochronie bieżącej tury](codex-adapter.md#sekrety-projektu).
+Claude sprawdza pochodzenie
 wywołania i [ustawienia sesji](claude-adapter.md#uprawnienia).
 Adapter ACP blokuje wywołania w zgłoszonym trybie Plan.
 

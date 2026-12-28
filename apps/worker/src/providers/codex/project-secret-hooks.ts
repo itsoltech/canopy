@@ -1,3 +1,4 @@
+import type { v2 } from "@canopy/codex-protocol";
 import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CodexAppServerLaunch } from "./launch.ts";
@@ -49,5 +50,20 @@ export function projectSecretHooks(client: string, url: string, cwd: string) {
       state[`${path}:${event}:0:0`] = { enabled: true, trusted_hash: `sha256:${hash}` };
   }
 
-  return { "hooks.SessionStart": hooks, "hooks.PostToolUse": hooks, "hooks.state": state };
+  // Only the relay supplies session hooks. Other sources still have to pass
+  // config/read and hooks/list on every shell call.
+  const matches = (
+    run: Pick<v2.HookRunSummary, "source" | "sourcePath" | "handlerType" | "executionMode" | "eventName" | "scope">,
+  ) =>
+    run.source === "sessionFlags" &&
+    run.handlerType === "command" &&
+    run.executionMode === "sync" &&
+    ((run.eventName === "sessionStart" &&
+      run.scope === "thread" &&
+      Object.hasOwn(state, `${run.sourcePath}:session_start:0:0`)) ||
+      (run.eventName === "postToolUse" &&
+        run.scope === "turn" &&
+        Object.hasOwn(state, `${run.sourcePath}:post_tool_use:0:0`)));
+
+  return { config: { "hooks.SessionStart": hooks, "hooks.PostToolUse": hooks, "hooks.state": state }, matches };
 }

@@ -20,8 +20,9 @@ import {
   redactCodexJson,
   redactModelRequest,
   responsesBody,
+  secretRelayTransport,
 } from "./project-secret-transport.ts";
-import { projectSecretHookClient, projectSecretHooks } from "./project-secret-hooks.ts";
+import { projectSecretHooks } from "./project-secret-hooks.ts";
 import {
   resolveNativeRouteFromAppServer,
   resolveProxyProtectedRoute,
@@ -47,6 +48,7 @@ interface ProtectedThread {
   replay?: ReturnType<typeof projectSecretReplay>;
   unbindFileMasks?: () => void;
   hookSeen: boolean;
+  matchesHook?: ReturnType<typeof projectSecretHooks>["matches"];
   turn: ReturnType<typeof filteredTurn>;
   retired: boolean;
   accountChanged: boolean;
@@ -174,20 +176,6 @@ function startSecretRelay(paths: ReadonlyMap<string, ProtectedThread>, native: R
   return { server, hookPath };
 }
 
-function secretRelayTransport(launch: CodexAppServerLaunch) {
-  const inference = launch.httpInference;
-  const nativeInference = launch.nativeInference;
-
-  const client = launch.command.some((argument) => /^hooks[.=]/.test(argument))
-    ? undefined
-    : projectSecretHookClient(launch);
-
-  if ((!inference && !nativeInference) || egressProxyConfigured(launch.env) || egressProxyConfigured(process.env))
-    return undefined;
-
-  return { inference, nativeInference, client };
-}
-
 function protectedSessions() {
   const threads = new Map<string, ProtectedThread>();
   const paths = new Map<string, ProtectedThread>();
@@ -223,6 +211,22 @@ function protectedSessions() {
     paths,
     native,
     get: (threadId: string) => threads.get(threadId),
+    shellHooks(threadId: string, nativeId: string) {
+      const thread = threads.get(threadId);
+      const matches = thread?.matchesHook;
+
+      if (!thread || !matches) return;
+
+      return {
+        matches,
+        current: () =>
+          threads.get(threadId) === thread &&
+          thread.matchesHook === matches &&
+          thread.nativeId === nativeId &&
+          !thread.accountChanged &&
+          thread.guard.isReady(),
+      };
+    },
     isClosed: () => closed,
     sawProjectSecret: () => sawProjectSecret,
     accountChanged() {
@@ -434,12 +438,15 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
     thread.routeKey = key;
     refused.delete(spec.threadId);
     const relayUrl = new URL(thread.path, server.url).href;
-    const hooks = client && spec.enableAgentBus ? projectSecretHooks(client, hookUrl, spec.cwd) : {};
+    const installed = client && spec.enableAgentBus ? projectSecretHooks(client, hookUrl, spec.cwd) : undefined;
+
+    if (installed) thread.matchesHook = installed.matches;
+    else delete thread.matchesHook;
 
     return choice.mode === "native"
-      ? { ...hooks, openai_base_url: relayUrl }
+      ? { ...installed?.config, openai_base_url: relayUrl }
       : {
-          ...hooks,
+          ...installed?.config,
           [`model_providers.${choice.inference.provider}.base_url`]: relayUrl,
           [`model_providers.${choice.inference.provider}.model_catalog_url`]: new URL("models", route.upstream).href,
         };
@@ -447,6 +454,7 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
 
   return {
     sawProjectSecret: sessions.sawProjectSecret,
+    shellHooks: sessions.shellHooks,
     matches(ctx: ProtectionContext, spec: ThreadSpec, nativeId: string, fileHistory: boolean) {
       const thread = sessions.get(spec.threadId);
       const choice = choose(ctx, spec, fileHistory);
@@ -483,8 +491,4 @@ export function codexProjectSecretProtection(launch: CodexAppServerLaunch, userA
       await server.stop(true);
     },
   };
-}
-
-function egressProxyConfigured(env: CodexAppServerLaunch["env"]) {
-  return Object.entries(env).some(([name, value]) => /^(?:http|https|all)_proxy$/i.test(name) && Boolean(value));
 }

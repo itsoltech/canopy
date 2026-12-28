@@ -73,7 +73,8 @@ export function observeCodexScope(entry: Entry, notification: ServerNotification
 
   if (
     notification.method === "thread/closed" ||
-    notification.method === "hook/started" ||
+    (notification.method === "hook/started" &&
+      (entry.advisorPolicy || !entry.shellScope?.matchesHook?.(notification.params.run))) ||
     notification.method === "thread/environment/disconnected" ||
     (notification.method === "thread/environment/connected" && notification.params.environmentId !== "local")
   )
