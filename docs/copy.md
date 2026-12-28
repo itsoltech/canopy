@@ -75,6 +75,8 @@ appear only as the literal name used by an external tool).
 | Sandbox | the thread permission mode that runs commands within the agent's sandbox | Full auto |
 | sandbox profile | a named set of network rules for commands in a thread's sandbox | provider profile |
 | diff | changes in the thread’s directory compared with Git HEAD | patch viewer |
+| Creative | the workspace view for a rendered composition, its timeline and its versions | Studio, creative mode |
+| Mix | the waveform of the rendered soundtrack in Creative | master track |
 | review | a draft of comments on a diff, sent to the agent together | feedback batch |
 | automatic review | a consultation that starts when a plan, file changes or a final answer is ready for the advisor | watchdog, second pass |
 | citation | an inline token containing a quoted passage; `Cite` inserts it, `quote` names its text | footnote, reference |

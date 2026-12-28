@@ -1,5 +1,10 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-28, kod źródłowy). W webie i Desktopie pliki `*.creative.json`
+otwierają [oś czasu Creative](creative.md) w karcie z przełącznikiem **Source**.
+**Open timeline in side panel** pokazuje podgląd obok wątku. W wąskim oknie
+panel zajmuje cały ekran. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Web i Desktop montują zawartość zwiniętej karty
 Thread details po jej otwarciu. Zmiana szerokości przycisku szczegółów aktualizuje
 rezerwę miejsca bezpośrednio na kolumnach rozmowy. Gdy inna zakładka zasłania

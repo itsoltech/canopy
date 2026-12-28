@@ -1,4 +1,7 @@
 import { SETTINGS_REPLY_GUIDANCE, SUBAGENT_REPORTING_RULES } from "@canopy/domain";
+import { workerCommand } from "../worker-command.ts";
+
+const CREATIVE = `For a Remotion timeline in Canopy Creative, use the normal shell with the user's permission to run project code. Worker CLI argv prefix: ${JSON.stringify([...workerCommand(), "creative-preview"])}. Append --entry src/index.ts --composition Main --out ./previews/main.creative.json with the actual project paths. Use --help for props and frame ranges. Reuse the output path for revisions. Verify the result and call show_timeline if available, or link the exact ./ file. Keep the adjacent renders and layer files. Never commit generated previews unless requested.`;
 
 const REPLY_SUGGESTIONS = `After completing the user's request, you may offer 1–3 useful optional next tasks as clickable suggested replies. Use suggestions sparingly, only when a concrete next task would help; do not append them routinely. Omit suggestions when none would help. Do all work already authorized without waiting for a click; do not invent approval requirements or propose authorized work as an optional next task.
 Put each suggestion in its own top-level Markdown paragraph at the very end of your final answer, separated by blank lines, using this syntax: [Create the PR](canopy:reply). The full link label is the EXACT user prompt sent when clicked: write a concise, self-contained prompt in the conversation's language. Use plain labels of at most 500 characters, without Markdown formatting or newlines; escape literal brackets and backslashes. Never start a label with ! or /goal. Use these links only in a user-facing final answer, never in commentary, code, quotes, lists, or reports to a parent agent.`;
@@ -25,6 +28,7 @@ export function threadInstructions(instructions: string): string {
     instructions,
     SHELL,
     FILE_REPLIES,
+    CREATIVE,
     QUESTIONS,
     process.platform === "darwin" && LOCKED_MAC,
     BROWSER_HANDOFF,

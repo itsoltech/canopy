@@ -30,6 +30,14 @@ interface Look {
   readonly icon: IconName;
 }
 
+function previewLook(view: string): Look {
+  return { doing: `Requesting a ${view}`, done: `Requested a ${view}`, tried: `request a ${view}`, icon: "eye" };
+}
+
+function listing(subject: string, icon: IconName): Look {
+  return { doing: `Listing ${subject}`, done: `Listed ${subject}`, tried: `list ${subject}`, icon };
+}
+
 const LOOKS = new Map<string, Look>(
   Object.entries({
     propose_plugin: {
@@ -77,7 +85,7 @@ const LOOKS = new Map<string, Look>(
     wait_threads: { doing: "Waiting for", done: "Waited for", tried: "wait for", icon: "clock" },
     get_thread: { doing: "Checking", done: "Checked", tried: "check", icon: "signal" },
     read_thread: { doing: "Reading", done: "Read", tried: "read", icon: "document-text" },
-    list_threads: { doing: "Listing subagents", done: "Listed subagents", tried: "list subagents", icon: "queue-list" },
+    list_threads: listing("subagents", "queue-list"),
     interrupt_thread: { doing: "Interrupting", done: "Interrupted", tried: "interrupt", icon: "stop" },
     close_thread: { doing: "Closing", done: "Closed", tried: "close", icon: "archive-box" },
     list_interactions: {
@@ -92,7 +100,7 @@ const LOOKS = new Map<string, Look>(
       tried: "answer for a side thread",
       icon: "hand-raised",
     },
-    list_agents: { doing: "Listing agents", done: "Listed agents", tried: "list agents", icon: "user-group" },
+    list_agents: listing("agents", "user-group"),
     schedule_wakeup: {
       doing: "Scheduling a wake-up",
       done: "Scheduled a wake-up",
@@ -105,12 +113,7 @@ const LOOKS = new Map<string, Look>(
       tried: "schedule a recurring run",
       icon: "arrow-path-rounded-square",
     },
-    list_schedules: {
-      doing: "Listing schedules",
-      done: "Listed schedules",
-      tried: "list schedules",
-      icon: "calendar-days",
-    },
+    list_schedules: listing("schedules", "calendar-days"),
     cancel_schedule: {
       doing: "Cancelling a schedule",
       done: "Cancelled a schedule",
@@ -129,19 +132,15 @@ const LOOKS = new Map<string, Look>(
       tried: "link a pull request",
       icon: "link",
     },
-    list_pr_watches: {
-      doing: "Listing CI check watches",
-      done: "Listed CI check watches",
-      tried: "list CI check watches",
-      icon: "eye",
-    },
+    list_pr_watches: listing("CI check watches", "eye"),
     update_tasks: {
       doing: "Updating the task list",
       done: "Updated the task list",
       tried: "update the task list",
       icon: "queue-list",
     },
-    show_model: { doing: "Requesting a 3D view", done: "Requested a 3D view", tried: "request a 3D view", icon: "eye" },
+    show_model: previewLook("3D view"),
+    show_timeline: previewLook("Creative preview"),
     cancel_pr_watch: {
       doing: "Stopping a CI check watch",
       done: "Stopped a CI check watch",

@@ -81,12 +81,12 @@
       data-workspace-panel-header={docked || undefined}
     >
       <SegmentedChoice
-        class="workspace-panel-modes @max-[13.5rem]/panel-bar:hidden"
+        class="workspace-panel-modes @max-[19rem]/panel-bar:hidden"
         label="Side panel"
         bind:value={workspace.panelMode}
         options={modes}
       />
-      <div class="flex min-w-0 @min-[13.5rem]/panel-bar:hidden">
+      <div class="flex min-w-0 @min-[19rem]/panel-bar:hidden">
         <DropdownMenu label="Side panel" placement="bottom-start">
           {#snippet trigger(props)}
             {@const label = `Side panel: ${modeLabel}`}
@@ -120,6 +120,12 @@
       {#if unavailable}<EmptyState title="Worktree removed" description={unavailable} />{:else}
         {#if active && workspace.panelMode === "model"}
           {#key workspace.models}<ModelSidePanel panel={workspace.models} />{/key}
+        {:else if active && workspace.panelMode === "creative"}
+          {#await import("./CreativeSidePanel.svelte") then creative}
+            {#key workspace.creative}
+              <creative.default {workspace} />
+            {/key}
+          {/await}
         {/if}
         <div
           class="h-full min-h-0"
@@ -185,12 +191,7 @@
     </div>
   </aside>
 {:else}
-  <Dialog
-    bind:open={() => sheet, (value) => (workspace.panelOpen = value)}
-    title="Files, diff, preview and 3D"
-    bare
-    fullscreen
-  >
+  <Dialog bind:open={() => sheet, (value) => (workspace.panelOpen = value)} title="Side panel" bare fullscreen>
     {#if sheet}<div class="h-(--window-safe-height) min-h-0 pt-3">{@render content(true)}</div>{/if}
   </Dialog>
 {/if}

@@ -1,5 +1,8 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
+Status (2026-12-28, kod źródłowy). W webie i Desktopie **Open timeline** otwiera
+[podgląd Creative](./creative.md) z wpisu w transkrypcie. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). [Zapis po stronie gateway](#5-zapis-po-stronie-gateway)
 zachowuje pozycje wyróżnionych skrótów, ich instrukcje i oryginalny tekst użytkownika także wtedy, gdy dostawca odsyła
 [wskazówkę Playful mode](ui-api.md#wskazówki-dla-agenta). Dostępność zależy od [wydania](release.md).
@@ -369,6 +372,13 @@ układ i pozycję przewijania rozmowy. Akcja działa tak samo jak w
 [rozmowach z botami](bots.md#7-ui-czatu). Pojawia się po zakończeniu
 strumieniowania, jeśli tabela lub kod zyskają co najmniej 2 rem szerokości.
 Dostępność przycisku zmienia się wraz z dostępnym miejscem w oknie.
+
+**Open timeline** pojawia się przy udanym wywołaniu [`show_timeline`](agent-bus.md#oś-czasu-show_timeline).
+`timelineViewOf` ponownie sprawdza argumenty i przyjmuje tylko zakończone bez błędu
+wpisy `agentBusCall` na głównym poziomie transkryptu z wynikiem `updated: true`.
+Samo przewijanie historii nie pobiera plików ani nie włącza odtwarzania.
+Po włączeniu **Follow agent** panel stosuje ostatnie żądanie i śledzi kolejne.
+Pomija wpisy odziedziczone i wycofane tury.
 
 **Preview 3D** pojawia się pod gotową wiadomością agenta lub użytkownika.
 Widok korzysta z lokalnych odnośników rozpoznanych przez Markdown, również

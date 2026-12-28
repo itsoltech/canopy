@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-28, kod źródłowy). Agent może wskazać wersję, klatkę lub zakres klatek
+w [podglądzie Creative](./creative.md) przez [`show_timeline`](#oś-czasu-show_timeline).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Prośby o zgodę na [operację SSH](execution.md#stała-sesja-ssh)
 trafiają wyłącznie do właściciela, także w wątku bocznym.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -312,6 +316,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `list_project_secrets` | ✓ | ✓ | nazwy zapisanych sekretów dostępnych w projekcie bieżącego wątku |
 | `update_tasks` | ✓ | ✓ | lista zadań wątku: `tasks` (≤ 50, `title`, `status` `pending`/`in_progress`/`completed`) zastępuje poprzednią; pusta lista ją czyści ([lista zadań](#lista-zadań-update_tasks)) |
 | `show_model` | ✓ | ✓ | [Podgląd modelu 3D](#podgląd-modelu-3d-show_model) z tego wątku. Agent może zmieniać ustawienie kamery, sterować animacją i wskazywać wymiary do sprawdzenia. |
+| `show_timeline` | ✓ | ✓ | [Oś czasu](#oś-czasu-show_timeline) podglądu Creative we własnym wątku. |
 | `request_secret` | ✓ | ✓ | `project_secret` wskazuje nazwę zapisaną w projekcie. Ręczna prośba do człowieka przyjmuje `label`, `description` oraz opcjonalne `placeholder`, `name`. Oczekiwanie można odnowić przez `request_id`. Po potwierdzeniu wynik zawiera ścieżkę pliku i termin ważności ([sekrety](secrets.md)) |
 | `schedule_wakeup` | ✓ | ✓ | jednorazowo później (`delay_seconds` albo `at`, do 7 dni) |
 | `schedule_recurring` | ✓ | ✓ | cron (min. 5 min), wymagane `until` (do 30 dni) albo `max_runs` |
@@ -436,6 +441,22 @@ z wynikiem `updated: true`. Boty nie dostają narzędzia. W Codexie obowiązuje
 [katalog ustalony przy starcie wątku](#9-udostępnienie-narzędzi-dostawcom).
 [Schemat SQLite v18](../packages/db/src/sqlite-schema/v18-show-model.sql)
 dopuszcza nazwę narzędzia w `agent_bus_calls` dla nowych i aktualizowanych baz.
+
+### Oś czasu (show_timeline)
+
+Agent najpierw przygotowuje [podgląd Creative](./creative.md) poleceniem `creative-preview`
+w powłoce workera. W `show_timeline` podaje dokładną ścieżkę `path` do manifestu
+w katalogu roboczym własnego wątku, np. `./out/main.creative.json`. Pozostałe pola są opcjonalne.
+
+- `frame` wskazuje klatkę liczoną od zera w całej kompozycji, również przy podglądzie fragmentu.
+- `end` wymaga `frame` i musi być od niego większe. Zakres `frame: 120, end: 150` obejmuje klatki 120–149.
+- `revision` wskazuje wersję przez 32 znaki z zakresu `0–9` i `a–f`. Bez tego pola klient otwiera bieżącą wersję manifestu.
+
+Gateway [sprawdza argumenty](../packages/domain/src/agent-bus/timeline.ts) i odrzuca nieznane
+pola, w tym `thread_id`. Po archiwizacji wątku odrzuca każde wywołanie `show_timeline`.
+Wynik `{"updated":true}` potwierdza tylko zapis żądania. Szyna nie uruchamia kodu ani nie
+otwiera plików. Boty nie dostają narzędzia. W Codexie obowiązuje
+[katalog z chwili utworzenia wątku](#9-udostępnienie-narzędzi-dostawcom).
 
 ### Checki CI
 

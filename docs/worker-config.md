@@ -1,5 +1,10 @@
 # Konfiguracja workerów
 
+Status (2026-12-28, kod źródłowy). Podkomenda [`creative-preview`](creative.md)
+używa pakietów Remotion projektu i uprawnień powłoki. Działa bez rejestracji
+nowego workera. Pierwsze uruchomienie może pobrać przeglądarkę. Opcja
+`--browser` wskazuje lokalną instalację. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). [Pomiary Autoresearch](autoresearch.md#umowa-z-workerem)
 wymagają Git i interpretera na hoście lub w wybranym obrazie Linux.
 Przy wyłączonym `full_access` worker pomija `autoresearch_v1`, `autoresearch_v2`,

@@ -28,6 +28,9 @@
   import { useLazyContent } from "./lazy-content.ts";
   import ImageGallery from "#lib/features/attachments/ImageGallery.svelte";
   import { modelViewOf } from "@canopy/domain/model-view";
+  import { timelineViewOf } from "@canopy/domain/timeline-view";
+  import { useCreativePanel } from "#lib/features/files/creative/creative-panel.svelte.ts";
+  import Button from "#lib/shared/ui/Button.svelte";
   import MessageModel from "./MessageModel.svelte";
   import { taskListOf } from "@canopy/domain/task-list";
   import PublishedVideoView from "#lib/features/attachments/PublishedVideoView.svelte";
@@ -44,6 +47,8 @@
   const busTasks = $derived(content.case === "agentBusCall" ? taskListOf(item) : undefined);
   const directory = useThreadDirectory();
   const model = $derived(modelViewOf(item));
+  const creative = useCreativePanel();
+  const timeline = $derived(timelineViewOf(item));
 
   provideThreadFileLinks(
     () => directory.currentId || undefined,
@@ -92,6 +97,12 @@
   <ChecklistView title="Tasks" steps={busTasks.steps} status={item.status} />
 {:else if model && directory.item?.(item.itemId) === item}
   <MessageModel path={model.path} itemId={item.itemId} command={model} />
+{:else if timeline && creative && directory.item?.(item.itemId) === item}
+  {@const command = timeline}
+  <div class="my-1 flex min-w-0 items-center gap-2">
+    <Button size="sm" icon="play" onclick={() => creative().open(command)}>Open timeline</Button>
+    <span class="truncate text-sm text-muted sm:text-xs" title={timeline.path}>{timeline.path}</span>
+  </div>
 {:else if content.case === "agentBusCall"}
   <AgentBusCallView call={content.value} status={item.status} />
 {:else if content.case === "image"}

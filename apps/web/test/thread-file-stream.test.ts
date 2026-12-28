@@ -127,6 +127,56 @@ test("HEAD and a stale If-Range describe the whole revision and a canceled playe
   expect(reads.map((read) => read.offset)).toEqual([0, 0, 4096]);
 });
 
+test("Creative resources reject non-workspace and indirect paths before any file lookup", async () => {
+  const { api, reads } = source();
+
+  for (const path of ["/elsewhere/clip.mp4", "clip.mp4", "./../clip.mp4", "./.git/clip.mp4", "./dir\\clip.mp4"]) {
+    const file = { ...target, path };
+    const head = new Request("http://localhost/video?creative=1", { method: "HEAD" });
+    const pinned = new Request(`http://localhost/video?revision=${revision}`);
+    const download = new Request("http://localhost/download?creative=1");
+    await expect(threadFileStream(api, file, head, "video")).rejects.toMatchObject({ status: 400 });
+    await expect(threadFileStream(api, file, pinned, "video")).rejects.toMatchObject({ status: 400 });
+    await expect(threadFileStream(api, file, download, "download")).rejects.toMatchObject({ status: 400 });
+  }
+
+  expect(reads).toHaveLength(0);
+});
+
+test("Creative video seeks keep the exact path and reject a replaced file even with stale If-Range", async () => {
+  const { api, reads } = source();
+  const file = { ...target, path: "./clip.mp4", itemId: "" };
+  const paths: string[] = [];
+  let current = revision;
+
+  const worker: typeof api = {
+    async readThreadFile(request, options) {
+      paths.push(request.path ?? "");
+      const result = await api.readThreadFile(request, options);
+      result.downloadChunk!.revision = current;
+
+      return result;
+    },
+  };
+
+  const url = "http://localhost/video?creative=1";
+  const serve = (request: Request) => threadFileStream(worker, file, request, "video");
+  const probe = await serve(new Request(url, { method: "HEAD" }));
+  const etag = probe.headers.get("etag")!;
+  const pinned = url + "&revision=" + etag.slice(1, -1);
+  const seek = () => new Request(pinned, { headers: { range: "bytes=9000-9100", "if-range": etag } });
+  const part = await serve(seek());
+  expect(part.status).toBe(206);
+  expect(await part.bytes()).toEqual(movie.subarray(9000, 9101));
+  expect(paths).toEqual([file.path, file.path, file.path]);
+  expect(reads.at(-1)).toEqual({ offset: 9000, length: 101, revision });
+
+  current = "b".repeat(64);
+  await expect(serve(seek())).rejects.toMatchObject({ status: 412 });
+  await expect(serve(new Request(pinned))).rejects.toMatchObject({ status: 412 });
+  await expect(serve(new Request(url))).rejects.toMatchObject({ status: 412 });
+});
+
 test("a video filename cannot enable inline document content, and a changed revision stops the stream", async () => {
   const markup = new TextEncoder().encode("<html><title>file</title></html>");
   await expect(source(markup).serve()).rejects.toMatchObject({ status: 415 });

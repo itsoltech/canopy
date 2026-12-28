@@ -20,6 +20,7 @@ export function threadFileHandler(mode: "video" | "download" | "model"): Request
         { threadId: params.threadId, path, itemId },
         request,
         check ? "check" : mode,
+        url.searchParams,
       );
     } catch (cause) {
       if (request.signal.aborted) return new Response(null, { status: 499 });

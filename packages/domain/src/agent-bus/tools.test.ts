@@ -7,6 +7,7 @@ import { agentBusToolSpecs } from "./tool-specs.ts";
 import { AGENT_BUS_TOOLS, decodeAgentBusCall, type AgentBusArgs } from "./tools.ts";
 import { agentBusToolsFor } from "./policy.ts";
 import { modelViewOf } from "./model.ts";
+import { timelineViewOf } from "./timeline.ts";
 
 const THREAD = "0196f0c1-0000-7000-8000-000000000000";
 
@@ -112,6 +113,7 @@ describe("tool sets per level", () => {
       "send_message",
       "show_images",
       "show_model",
+      "show_timeline",
       "show_video",
       "stop_background_task",
       "update_tasks",
@@ -123,32 +125,56 @@ describe("tool sets per level", () => {
   });
 });
 
-test("replayed preview requests require valid arguments and a successful top-level show_model receipt", () => {
-  const call = { toolName: "show_model", argumentsJson: '{"path":"./part.obj"}', resultJson: '{"updated":true}' };
-  const item = create(ItemSchema, { status: ItemStatus.COMPLETED, content: { case: "agentBusCall", value: call } });
-  expect(modelViewOf(item)).toEqual({ path: "./part.obj" });
-  expect(modelViewOf({ ...item, parentItemId: "nested" })).toBeUndefined();
-  expect(modelViewOf({ ...item, status: ItemStatus.FAILED })).toBeUndefined();
+test.each([
+  { toolName: "show_model", viewOf: modelViewOf, path: "./part.obj", invalid: { zoom: 20 } },
+  { toolName: "show_timeline", viewOf: timelineViewOf, path: "./out/main.creative.json", invalid: { end: 1 } },
+])(
+  "replayed $toolName requests require valid arguments and a successful top-level receipt",
+  ({ toolName, viewOf, path, invalid }) => {
+    const call = { toolName, argumentsJson: JSON.stringify({ path }), resultJson: '{"updated":true}' };
+    const item = create(ItemSchema, { status: ItemStatus.COMPLETED, content: { case: "agentBusCall", value: call } });
+    expect(viewOf(item)).toEqual({ path });
+    expect(viewOf({ ...item, parentItemId: "nested" })).toBeUndefined();
+    expect(viewOf({ ...item, status: ItemStatus.FAILED })).toBeUndefined();
 
-  for (const change of [
-    { isError: true },
-    { toolName: "update_tasks" },
-    { resultJson: "{}" },
-    { resultJson: '{"updated":"true"}' },
-    { argumentsJson: '{"path":"/part.stl"}' },
-    { argumentsJson: '{"path":"./part.stl","zoom":20}' },
-    { argumentsJson: '{"path":"./part.stl","thread_id":"other"}' },
-  ]) {
-    const changed = create(ItemSchema, {
-      status: ItemStatus.COMPLETED,
-      content: { case: "agentBusCall", value: { ...call, ...change } },
-    });
+    for (const change of [
+      { isError: true },
+      { toolName: "update_tasks" },
+      { resultJson: "{}" },
+      { resultJson: '{"updated":"true"}' },
+      { argumentsJson: JSON.stringify({ path: path.slice(1) }) },
+      { argumentsJson: JSON.stringify({ path, ...invalid }) },
+      { argumentsJson: JSON.stringify({ path, thread_id: "other" }) },
+    ]) {
+      const changed = create(ItemSchema, {
+        status: ItemStatus.COMPLETED,
+        content: { case: "agentBusCall", value: { ...call, ...change } },
+      });
 
-    expect(modelViewOf(changed)).toBeUndefined();
-  }
-});
+      expect(viewOf(changed)).toBeUndefined();
+    }
+  },
+);
 
 describe("decodeAgentBusCall", () => {
+  test("timeline previews reject unsafe paths, revisions and invalid global frame ranges", () => {
+    const path = "./out/main.creative.json";
+
+    for (const invalid of ["main.creative.json", "./../main.creative.json", "./.git/main.creative.json", "./main.json"])
+      expect(failure("show_timeline", { path: invalid })).toContain("exact ./ path");
+
+    for (const revision of ["a".repeat(31), "A".repeat(32), "../" + "0".repeat(29)])
+      expect(failure("show_timeline", { path, revision })).toContain("revision");
+
+    for (const frame of [-1, 0.25, Number.MAX_SAFE_INTEGER + 1])
+      expect(failure("show_timeline", { path, frame })).toContain("frame");
+
+    expect(failure("show_timeline", { path, frame: 0, end: Number.MAX_SAFE_INTEGER + 1 })).toContain("end");
+    expect(failure("show_timeline", { path, end: 2 })).toContain("greater than frame");
+    expect(failure("show_timeline", { path, frame: 2, end: 2 })).toContain("greater than frame");
+    expect(failure("show_timeline", { path, frame: 3, end: 2 })).toContain("greater than frame");
+  });
+
   test("model previews accept only bounded measurements and exact paths in the current workspace", () => {
     const path = "./part.stl";
     const check = { axis: "x", label: "Bore", x: 0, y: 1, z: 2, expected: 6 };

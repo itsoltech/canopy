@@ -2,7 +2,12 @@ import { error, json } from "@sveltejs/kit";
 import type { Client } from "@connectrpc/connect";
 import { FileResolution, type ui } from "@canopy/contracts";
 import { attachmentRange, videoType } from "@canopy/domain";
-import { isExactThreadFilePath, modelFormat, THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
+import {
+  isExactThreadFilePath,
+  modelFormat,
+  THREAD_FILE_DOWNLOAD_CHUNK_BYTES,
+  validExactThreadFilePath,
+} from "@canopy/domain/thread-files";
 import { MODEL_PREVIEW_BYTES } from "#lib/shared/model-preview.ts";
 import { fileDisposition } from "./files.ts";
 
@@ -172,8 +177,23 @@ function fileBody(
   );
 }
 
-export async function threadFileStream(api: FileApi, target: Target, request: Request, mode: Mode): Promise<Response> {
+export async function threadFileStream(
+  api: FileApi,
+  target: Target,
+  request: Request,
+  mode: Mode,
+  query = new URL(request.url).searchParams,
+): Promise<Response> {
   const video = mode === "video";
+  const pinned = video ? query.get("revision") : null;
+  const creative = query.get("creative") === "1" || pinned !== null;
+
+  // Only ./ keeps the worker's no-symlink workspace check on every range.
+  if (creative && !validExactThreadFilePath(target.path)) error(400, "Open a Creative preview in this workspace.");
+
+  // A media element cannot send If-Match. Its URL must carry the strong ETag from HEAD.
+  if (creative && video && request.method !== "HEAD" && !pinned) error(412, CHANGED);
+
   const limit = mode === "check" ? 1 : video ? VIDEO_HEADER_BYTES : THREAD_FILE_DOWNLOAD_CHUNK_BYTES;
   const format = mode === "model" ? modelFormat(target.path) : undefined;
 
@@ -203,7 +223,8 @@ export async function threadFileStream(api: FileApi, target: Target, request: Re
 
   const expected = request.headers.get("if-match");
 
-  if (format && expected && expected !== `"${revision}"`) error(412, CHANGED);
+  if ((format && expected && expected !== `"${revision}"`) || (pinned !== null && pinned !== revision))
+    error(412, CHANGED);
 
   if (format && size > MODEL_PREVIEW_BYTES) error(413, "This model exceeds the preview limit. Open a smaller file.");
 
@@ -234,10 +255,11 @@ export async function threadFileStream(api: FileApi, target: Target, request: Re
 
   const etag = `"${revision}"`;
 
+  if (video || creative) headers.set("x-accel-buffering", "no");
+
   if (video) {
     headers.set("accept-ranges", "bytes");
     headers.set("etag", etag);
-    headers.set("x-accel-buffering", "no");
   }
 
   const ifRange = request.headers.get("if-range");
