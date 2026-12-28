@@ -3,15 +3,15 @@ import type { SizeIndex } from "./size-index.ts";
 
 export const INITIAL_HEIGHT = 2400;
 
-/** Overscan when the rows first render: opening a thread renders about half of the rows in its frame. */
+/** Extra space on each available side of the viewport when the rows first render. */
 export const COLD_OVERSCAN = 240;
 
 /** How much the overscan grows per idle period up to its full size (a row or two each time). */
 export const OVERSCAN_STEP = 120;
 
 /** Height of the rows mounted from the end before the viewport is measured (server, hydration). */
-export const initialHeight = (): number =>
-  "innerHeight" in globalThis ? Math.min(INITIAL_HEIGHT, innerHeight + 2 * COLD_OVERSCAN) : INITIAL_HEIGHT;
+export const initialHeight = (overscan: number): number =>
+  "innerHeight" in globalThis ? Math.min(INITIAL_HEIGHT, innerHeight + overscan) : INITIAL_HEIGHT;
 
 /** The window widened to keep a focused row mounted (not across a long jump away). */
 export function keepMounted([start, end]: [number, number], focused: number | undefined): [number, number] {
@@ -52,15 +52,18 @@ export function feedRange(
   const restoreAt = view.restoring && positions.get(view.restoring.key);
 
   if (restoreAt !== undefined)
-    return [restoreAt, index.range(index.offset(restoreAt), index.offset(restoreAt) + initialHeight())[1]];
+    return [
+      restoreAt,
+      index.range(index.offset(restoreAt), index.offset(restoreAt) + initialHeight(2 * COLD_OVERSCAN))[1],
+    ];
 
-  if (view.viewport === 0) return index.tail(initialHeight());
+  if (view.viewport === 0) return index.tail(initialHeight(COLD_OVERSCAN));
   const at = view.anchor && positions.get(view.anchor.key);
   const top = at === undefined || !view.anchor ? view.scrollTop : view.listTop + index.offset(at) - view.anchor.top;
-  const tail = view.stuck || top - view.listTop + view.viewport + view.overscan >= index.total;
 
-  const bounds = tail
-    ? index.tail(view.viewport + 2 * view.overscan)
+  // At the end there are no rows below the viewport. Keep one buffer above it.
+  const bounds = view.stuck
+    ? index.tail(view.viewport + view.overscan)
     : index.range(top - view.listTop - view.overscan, top - view.listTop + view.viewport + view.overscan);
 
   return keepMounted(bounds, view.focused === undefined ? undefined : positions.get(view.focused));

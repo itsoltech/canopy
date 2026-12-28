@@ -32,7 +32,9 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
 
   const view = $derived(memory.view);
 
-  $effect(() => {
+  // Start the watch before mounting the timeline. Sync can overlap layout, and the composer
+  // still waits for the live checkpoint of this thread before it accepts input.
+  $effect.pre(() => {
     const id = threadId();
     const current = memory.view;
     const hide = threadViews.show(id);

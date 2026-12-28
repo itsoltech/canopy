@@ -3,6 +3,9 @@
 Status (2026-12-28, kod źródłowy). Web i Desktop przeszukują duże listy wątków
 w palecie poleceń w tle. Długie podmenu montuje tylko część opcji, a zwinięta
 karta Thread details wczytuje zawartość przy pierwszym otwarciu w danej rozmowie.
+Po przełączeniu wątku synchronizacja rusza przed montażem osi rozmowy.
+Przy powrocie do końca historii `VirtualFeed` może pokazać wiadomości już
+po potwierdzeniu zapamiętanych wysokości.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
@@ -5342,9 +5345,19 @@ Pliki nie zmieniają wybranego trybu wysyłania ani domyślnej preferencji: wiad
 
 Strona wątku przewija historię w jednym kontenerze (`VirtualFeed`): wirtualizowana oś `role="feed"` (artykuły z `aria-posinset` / `aria-setsize`). Nakładka kompozytora, gradient i „Jump to latest” są poza nim. `ResizeObserver` mierzy zamontowane wiersze, viewport i stałą rezerwę zwiniętego pola. Do pierwszego snapshotu SSE w miejscu wiadomości stoi `TimelineSkeleton`; snapshot montuje ostatnie wiersze i przypina dół przed malowaniem. Nie ma serwerowego pobrania końca wątku ani skryptu przed hydratacją. Gradient ma geometrię nakładki bez opóźnienia pomiaru. Nowe wiersze animują transform/przezroczystość; wiersze spoza widoku i dołożone na początku nie animują, a wstawione pośrodku tylko według `inserted` (`t-unfold`). Dół pozostaje przypięty podczas strumieniowania i zmiany viewportu przez klawiaturę; wzrost kompozytora nie przesuwa osi, a czytanie wyżej kotwiczy pierwszy widoczny wiersz. Page Up/Down przewijają obszar lub przechodzą między artykułami. Home/End przy fokusie obszaru montują docelowe okno bez animacji przewijania. Ctrl+End przenosi fokus do kompozytora. `/dev/long-thread` (tylko development) dostarcza syntetyczną historię i pomiary.
 
-Obsługa kółka w `VirtualFeed` jest pasywna i ograniczona do życia zamontowanego
-kontenera. Nadal rozpoznaje gest czytelnika i zwalnia przypięcie końca przy ruchu
-w górę, bez blokowania natywnego przewijania.
+Przy zmianie wątku klient rozpoczyna subskrypcję SSE przed montażem nowej osi,
+żeby pobieranie zmian mogło trwać równolegle z obliczaniem układu. Edytor
+nadal czeka na synchronizację wątku. Przy powrocie do końca historii wystarczy
+pierwszy pomiar `ResizeObserver`, jeśli potwierdzi wysokość widoku i zapamiętane
+wymiary wszystkich zamontowanych wierszy. Zmiana wymiarów i powrót do zapisanego
+wpisu wymagają uwzględnienia pomiarów w rozmiarach odstępów przed pokazaniem osi.
+
+Przy przypiętym końcu `VirtualFeed` montuje zapas wierszy nad widokiem.
+W czasie przewijania i płynnego skoku do końca utrzymuje zapas po obu stronach
+bieżącego widoku. Dopóki granice okna i dane pozostają takie same, kolejne
+pomiary i ruchy nie tworzą nowego wycinka tablicy wierszy. Pasywny nasłuch
+kółka działa przez czas montażu kontenera. Przy zwalnianiu przypięcia uwzględnia
+ruch wykonany już przez przeglądarkę, zanim ustawi kotwicę czytania.
 
 **Paleta poleceń i skróty klawiszowe** (`features/commands`). Mod+K (⌘K na Macu, Ctrl+K gdzie indziej) albo przycisk lupy w górnym pasku (wąskie i dotykowe ekrany) otwiera panel nad przyciemnioną stroną: wyszukiwarka „Search tasks, commands, projects and threads…”, lista w grupach Actions, Explore Canopy, Recent threads, Projects, Settings (puste zapytanie: akcje i 8 ostatnich wątków głównych; projekty tylko w wynikach wyszukiwania), stopka z podpowiedziami klawiszy. Pisanie filtruje dopasowaniem rozmytym (znaki zapytania po kolei, premie za początek słowa i ciągłość, odrzucane dopasowania rozsiane po środku słów; każde słowo zapytania musi pasować do tytułu albo słów kluczowych — wątek znajdzie się też po projekcie, workerze i katalogu); grupy zachowują kolejność, w grupie decyduje wynik, dopasowane znaki tytułu są podświetlone, limity obejmują 4 przykłady, 30 wątków i 10 projektów. Przykłady wyszukiwane są po nazwie i słowach opisujących cel. Pojawiają się przy włączonych wskazówkach i zapytaniu od dwóch znaków. Polecenia **Explore Canopy** i **Ask about Canopy** działają też po ukryciu skrótu w szynie. Szukanie znajduje też wpisy podmenu oznaczonych `searchChildren` (np. „Change theme › Lagoon · Light”), ale tylko po ich własnej nazwie. Podmenu (›) otwiera się w miejscu z okruszkiem; Backspace przy pustym zapytaniu, ← albo przycisk wstecz wraca i przywraca poprzednie zapytanie. Klawisze: ↑↓ (zawijają), Home/End, PageUp/PageDown, Enter, → (wejście do podmenu), Escape zamyka; najechanie myszą podświetla, kliknięcie / dotknięcie wybiera. Wzorzec WAI-ARIA combobox + listbox (fokus zostaje w polu, `aria-activedescendant`, grupy `role="group"`, licznik wyników w `role="status"`); modalny `<dialog>` trzyma fokus, po zamknięciu wraca on do elementu, który był aktywny przed otwarciem (chyba że polecenie otworzyło inny dialog). Polecenia z `href` są prawdziwymi linkami (`<a role="option">`), więc nawigacja idzie zwykłą drogą linków (router, nowa karta z modyfikatorem). Ruch: otwarcie i zamknięcie jak dialogi zestawu (`t-modal`), zmiana poziomu podmenu wjeżdża z boku (`pageIn`, „page side-by-side”), filtrowanie bez animacji wierszy; przy `prefers-reduced-motion` tylko przenikanie.
 

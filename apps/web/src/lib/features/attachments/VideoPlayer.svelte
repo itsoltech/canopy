@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { VIDEO_CONTROLS_IDLE_MS, videoClock } from "@canopy/ui/video-controls";
   import { observeActivity } from "#lib/shared/activity.ts";
+  import { useFeedViewportHeight } from "#lib/shared/ui/virtual/viewport.ts";
   import Button from "#lib/shared/ui/Button.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import VideoControlIcon from "./VideoControlIcon.svelte";
@@ -27,6 +28,9 @@
     webkitEnterFullscreen?: () => void;
     webkitDisplayingFullscreen?: boolean;
   };
+
+  const readHeight = useFeedViewportHeight();
+  const feedHeight = $derived(placement === "chat" ? readHeight?.() : undefined);
 
   let player = $state<HTMLDivElement>();
   let video = $state<VideoElement>();
@@ -236,6 +240,7 @@
 <div
   class="video-player-layout"
   data-placement={placement}
+  style:--feed-viewport={feedHeight ? `${feedHeight}px` : undefined}
   style:--video-width={videoWidth ? `${videoWidth}px` : undefined}
   style:--video-ratio={videoWidth && videoHeight ? videoWidth / videoHeight : undefined}
 >

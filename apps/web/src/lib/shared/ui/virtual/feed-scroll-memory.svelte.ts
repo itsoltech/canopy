@@ -39,7 +39,8 @@ export class FeedScrollOpening {
     setTop: (top: number) => void,
   ): FeedAnchor | false | undefined {
     if (!this.#expired && (!ready || viewport === 0)) return false;
-    const target = restoreThreadAnchor(this.target, [...positions.keys()]);
+    const initial = this.target;
+    const target = initial && restoreThreadAnchor(initial, [...positions.keys()]);
     let anchor: FeedAnchor | undefined;
 
     if (target) {

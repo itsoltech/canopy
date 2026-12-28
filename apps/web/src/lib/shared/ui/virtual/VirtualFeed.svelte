@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import { dev } from "$app/env";
   import type { VirtualFeedProps } from "./feed-props.ts";
   import { untrack } from "svelte";
   import { whenIdle } from "../../idle.ts";
@@ -100,7 +101,7 @@
   });
 
   $effect(() => {
-    if (!opening.positioned || !feed.shown || feed.overscanLimit >= feed.fullOverscan) return;
+    if (!opening.positioned || !feed.shown || !feed.hasVirtualRows || feed.overscanLimit >= feed.fullOverscan) return;
 
     return whenIdle(() => (feed.overscanLimit = Math.min(feed.fullOverscan, feed.overscanLimit + OVERSCAN_STEP)), 1000);
   });
@@ -231,12 +232,13 @@
     navigateFeedKey(event, footerElement, feed.scroller, feed.positions, navigation.focusRow);
 </script>
 
-<div class="feed-shell relative h-full [--feed-end-gap:--spacing(8)]" style:--feed-gutter="{feed.gutter}px">
+<div class="feed-shell relative h-full [--feed-end-gap:--spacing(8)]">
   <!-- Paint the fade under the scrollbar. Keep its moving edge local to the footer decorations:
        inheriting the per-frame custom property through the scroller restyles every mounted row. -->
   <div
     aria-hidden="true"
-    class="footer-backdrop right-0 w-(--feed-gutter)"
+    class="footer-backdrop right-0"
+    style:width="{feed.gutter}px"
     style:--feed-edge="{feed.footerEdge}px"
   ></div>
   <!-- The viewport already has a fixed height and clips overflow. Size/layout/paint containment
@@ -274,6 +276,7 @@
         <div
           bind:this={feed.list}
           role="feed"
+          data-probe-positioned={(dev && !loading && ready && opening.positioned) || undefined}
           aria-label={label}
           aria-busy={busy}
           style:padding-top="{feed.padTop}px"
@@ -288,14 +291,14 @@
           {#each feed.visible as item, offset (key(item))}
             <VirtualRow
               key={key(item)}
-              position={feed.range[0] + offset + 1}
+              position={feed.start + offset + 1}
               count={feed.sized.length}
               {memory}
               {measure}
               enter={opening.positioned ? entrances.take(key(item)) : undefined}
               exiting={() => !feed.positions.has(key(item)) && inserted?.(item) === "unfold"}
             >
-              {@render row(item, feed.range[0] + offset)}
+              {@render row(item, feed.start + offset)}
             </VirtualRow>
           {/each}
         </div>
@@ -313,14 +316,15 @@
        thread and the edge hints that there is more above. Hidden at the very top, where nothing is above. -->
   <div
     aria-hidden="true"
+    style:right="{feed.gutter}px"
     class={[
-      "pointer-events-none absolute top-0 right-(--feed-gutter) left-0 z-10 h-6 bg-linear-to-b from-(--feed-fade) to-transparent transition-opacity duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none",
+      "pointer-events-none absolute top-0 left-0 z-10 h-6 bg-linear-to-b from-(--feed-fade) to-transparent transition-opacity duration-(--duration-fast) ease-smooth-out motion-reduce:transition-none",
       feed.scrollTop < 1 && "opacity-0",
     ]}
   ></div>
   <!-- The footer and its fade are siblings of the scroller. Resizing them cannot move a row,
      change the virtual window, or make the browser reveal a contenteditable's flow position. -->
-  <div class="pointer-events-none absolute right-(--feed-gutter) bottom-0 left-0 isolate z-10 [contain:layout]">
+  <div class="pointer-events-none absolute bottom-0 left-0 isolate z-10 [contain:layout]" style:right="{feed.gutter}px">
     <div class="relative">
       <!-- Fade: the composer's shadow in the thread surface colour. Solid only below the composer's visible edge,
            then a gradient that starts right at that edge, so Jump to latest sits on the transition.

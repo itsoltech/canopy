@@ -3,7 +3,9 @@ import { duration, smoothOut } from "../motion.ts";
 /** Animate the remaining distance to the live end, including row and footer measurements.
  * Each write belongs to the feed; completion does not depend on the browser's scrollend. */
 export class EndScroll {
-  #frame = 0;
+  // The virtual window switches from the moving viewport to the tail even if the
+  // final fractional step rounds to the same scrollTop.
+  #frame = $state(0);
 
   get active(): boolean {
     return this.#frame !== 0;

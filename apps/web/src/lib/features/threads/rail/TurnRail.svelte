@@ -30,7 +30,9 @@
   let lastClosed = 0;
   let hasOpened = false;
   const previewId = $props.id();
-  const current = $derived(currentTurns(turns, viewport));
+
+  // Crossing rows within the same turn should not update every tick and button.
+  const [first, end] = $derived(currentTurns(turns, viewport));
   const ticks = $derived(railTicks(turns.length, height));
   const preview = $derived(turns[Math.min(selected, turns.length - 1)]);
   const y = $derived(((selected + 0.5) * height) / Math.max(1, turns.length));
@@ -120,7 +122,7 @@
   <div bind:this={track} class="relative max-h-full min-h-0 w-8" style:height="{turns.length * 10}px">
     <div aria-hidden="true" class="pointer-events-none absolute inset-0">
       {#each ticks as mark (mark.start)}
-        {@const active = mark.start < current[1] && mark.end > current[0]}
+        {@const active = mark.start < end && mark.end > first}
         {@const hovered = open && selected >= mark.start && selected < mark.end}
         {@const running = turns.slice(mark.start, mark.end).some((turn) => turn.running)}
         <span
@@ -143,7 +145,7 @@
             class="group relative flex size-full cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-blue-500"
             tabindex={index === Math.min(tab, turns.length - 1) ? 0 : -1}
             aria-label={`Turn ${turn.number}: ${turn.title}`}
-            aria-current={index >= current[0] && index < current[1] ? "location" : undefined}
+            aria-current={index >= first && index < end ? "location" : undefined}
             aria-describedby={open && selected === index ? previewId : undefined}
             data-turn-id={turn.id}
             data-turn-index={index}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dev } from "$app/env";
   import { provideThreadFindings } from "#lib/features/bot-rooms/finish-findings.svelte.ts";
   import { ItemStatus, type Item, type ui } from "@canopy/contracts";
   import { guideTimeline } from "#lib/features/explore/guide-targets.ts";
@@ -25,7 +26,7 @@
   import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
   import GrowIn from "#lib/shared/ui/GrowIn.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
-  import type { FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
+  import { provideFeedViewportHeight, type FeedViewport } from "#lib/shared/ui/virtual/viewport.ts";
   import VirtualFeed from "#lib/shared/ui/virtual/VirtualFeed.svelte";
   import { feedRowKey } from "#lib/shared/ui/virtual/feed-keys.ts";
   import { provideModelPreviews } from "./items/message-models.ts";
@@ -171,6 +172,8 @@
 
   let feedViewport = $state<FeedViewport>({ start: 0, end: 0, height: 0 });
 
+  provideFeedViewportHeight(() => feedViewport.height);
+
   const runningBackgroundTasks = $derived(
     backgroundTasks.filter((entry) => entry.item.status === ItemStatus.IN_PROGRESS),
   );
@@ -206,9 +209,9 @@
   bind:this={region}
   bind:borderBoxSize={summary.areaSize}
   data-guide-timeline
+  data-probe-thread={dev ? threadId : undefined}
   {@attach guideTimeline(() => feed?.jumpToLatest())}
   style:--sidebar-width={workspaceState.sidebarWidth}
-  style:--feed-viewport={feedViewport.height ? `${feedViewport.height}px` : undefined}
   data-chat-placement
   data-chat-card={summary.card || (summary.docked && showMiniPreview) || undefined}
   data-chat-pill-only={(device.view.threadPanelCollapsed && !showMiniPreview) || undefined}

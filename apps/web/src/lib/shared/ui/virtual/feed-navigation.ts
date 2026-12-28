@@ -41,9 +41,15 @@ export class FeedNavigation<T> {
       feed.scroller &&
       feed.scroller.scrollHeight > feed.scroller.clientHeight + FEED_END_THRESHOLD
     ) {
-      // A previous reading anchor may survive a jump to latest. Capture the current end before
-      // releasing it: streaming's observer can settle between the wheel and its scroll event.
-      if (feed.stuck) feed.capture();
+      // A passive wheel can arrive after the native scroll. Consume that movement before the
+      // window widens, or settle would apply it again to an anchor captured at the new position.
+      if (feed.stuck) {
+        feed.onscroll(event);
+
+        // A wheel before the native scroll still needs a fresh anchor after a jump to latest.
+        if (feed.stuck) feed.capture();
+      }
+
       feed.stuck = false;
     }
   };
