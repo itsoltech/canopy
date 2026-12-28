@@ -19,6 +19,8 @@ export interface VirtualFeedProps<T> {
   placeholder?: Snippet;
   row: Snippet<[T, number]>;
   footer?: Snippet;
+  /** Space beside the chat columns for a collapsed summary, when docked. */
+  cardSpace?: string | undefined;
   /** A status control above the footer's visible edge, beside Jump to latest when both fit. */
   footerAccessory?: Snippet;
   /** How the footer's height relates to its full height (only full-height changes move the end reserve),

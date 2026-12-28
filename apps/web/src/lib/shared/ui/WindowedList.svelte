@@ -22,6 +22,7 @@
     estimate,
     row,
     overscan = 480,
+    activeIndex,
     ontop,
     class: className,
   }: {
@@ -31,6 +32,8 @@
     estimate: (group: string) => number;
     row: Snippet<[T]>;
     overscan?: number;
+    /** Keep a combobox's active descendant mounted, even on jumps to Home or End. */
+    activeIndex?: number | undefined;
     /** Called when another item reaches the scroller's top edge; undefined while the list's start is in view. */
     ontop?: ((item: T | undefined) => void) | undefined;
     class?: ClassValue;
@@ -54,7 +57,20 @@
 
     if (pinned >= 0) [start, end] = [Math.min(start, pinned), Math.max(end, pinned + 1)];
 
-    return { start, end, before: sizes.offset(start), after: sizes.total - sizes.offset(end) };
+    const active = activeIndex ?? -1;
+    const first = active >= 0 && active < start ? active : start;
+    const last = active >= end && active < rows.length ? active + 1 : end;
+
+    return {
+      start,
+      end,
+      first,
+      last,
+      before: sizes.offset(first),
+      after: sizes.total - sizes.offset(last),
+      gapAbove: sizes.offset(start) - sizes.offset(first + 1),
+      gapBelow: sizes.offset(last - 1) - sizes.offset(end),
+    };
   });
 
   const visible = $derived(items.slice(layout.start, layout.end));
@@ -168,7 +184,17 @@
     if (!(event.relatedTarget instanceof Node && list?.contains(event.relatedTarget))) focused = undefined;
   }}
 >
+  {#if layout.first < layout.start}
+    {@const item = items[layout.first]!}
+    <div data-row-key={key(item)} {@attach measure(item)}>{@render row(item)}</div>
+    <div style:height="{layout.gapAbove}px"></div>
+  {/if}
   {#each visible as item (key(item))}
     <div data-row-key={key(item)} {@attach measure(item)}>{@render row(item)}</div>
   {/each}
+  {#if layout.last > layout.end}
+    {@const item = items[layout.last - 1]!}
+    <div style:height="{layout.gapBelow}px"></div>
+    <div data-row-key={key(item)} {@attach measure(item)}>{@render row(item)}</div>
+  {/if}
 </div>

@@ -1,5 +1,10 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-28, kod źródłowy). Web i Desktop montują zawartość zwiniętej karty
+Thread details po jej otwarciu. Zmiana szerokości przycisku szczegółów aktualizuje
+rezerwę miejsca bezpośrednio na kolumnach rozmowy. Dostępność w kanałach zależy
+od [wydania](release.md).
+
 Status (2026-12-22, kod źródłowy). Na telefonie [pasek pliku](#pasek-pliku)
 zawiera menu **File** i przycisk **Save** dla niezapisanych zmian.
 Można [pobrać cały plik i otworzyć dokument na telefonie](#binaria-obrazy-i-duże-pliki),
@@ -624,6 +629,9 @@ Karta ma stałą szerokość 20 rem i jest zakotwiczona w prawym górnym rogu ob
 `Thread` (inset 12 px od góry, 16 px od prawej), niezależnie od prawego panelu.
 Zwija się do **pigułki** w tym samym rogu: gałąź, najnowszy PR ze stanem i checkami
 oraz liczba subagentów. Ma wewnętrzny scroll i jest niemodalna.
+Przy wejściu do rozmowy ze zwiniętą kartą widok tworzy tylko pigułkę i obudowę
+karty z nagłówkiem. Pierwsze otwarcie montuje treść. Pozostaje ona na czas animacji
+zamykania i jest gotowa do ponownego otwarcia w tej samej rozmowie.
 
 - **Dok:** gdy obok kolumny o minimalnej szerokości mieści się 22 rem (karta, inset
   i odstęp), stan karty wynika z jednego wyboru urządzenia (`threadPanelCollapsed`):

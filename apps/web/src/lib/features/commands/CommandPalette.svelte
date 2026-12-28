@@ -17,6 +17,8 @@
   import type { PaletteState } from "./commands.svelte.ts";
   import CommandCrumb from "./CommandCrumb.svelte";
   import CommandRow from "./CommandRow.svelte";
+  import { paletteSearch } from "./palette-search.svelte.ts";
+  import WindowedList from "#lib/shared/ui/WindowedList.svelte";
   import PaletteFooter from "./PaletteFooter.svelte";
   import {
     paletteDialogClass,
@@ -33,7 +35,7 @@
     leaveLevel,
     levelCommands,
     moveActive,
-    paletteView,
+    movementOf,
     type PaletteEntry,
     type PaletteLevel,
   } from "./palette.ts";
@@ -96,9 +98,18 @@
   const level = $derived(stack.at(-1));
 
   const commands = $derived(palette.open || closing ? levelCommands(registry.list(), stack) : undefined);
-  const sections = $derived(commands ? paletteView(commands, query, { nested: Boolean(level) }) : []);
+
+  const search = paletteSearch(
+    () => commands,
+    () => query,
+    () => Boolean(level),
+    () => palette.open,
+  );
+
+  const sections = $derived(search.sections);
 
   const entries = $derived(flatEntries(sections));
+  const windowed = $derived(Boolean(level) && entries.length > 80);
 
   const activeIndex = $derived.by(() => {
     const index = entries.findIndex((e) => e.key === activeKey);
@@ -143,8 +154,11 @@
 
     if (index < 0 || movedBy !== "key") return;
 
-    if (index === 0) document.getElementById(`${id}-list`)?.scrollTo({ top: 0 });
-    else document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
+    if (index === 0) {
+      // Scrolling can leave the first option active but out of view when the query changes.
+      void query;
+      document.getElementById(`${id}-list`)?.scrollTo({ top: 0 });
+    } else document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
   });
 
   function exit() {
@@ -154,6 +168,7 @@
     closed = setTimeout(() => {
       closing = false;
       query = "";
+      stack = [];
     }, exitDuration(dialog));
 
     // Back to the opener unless the command moved focus elsewhere (another dialog).
@@ -197,6 +212,12 @@
   }
 
   function choose(entry: PaletteEntry, event?: MouseEvent) {
+    if (search.pending) {
+      event?.preventDefault();
+
+      return;
+    }
+
     const command = entry.command;
     const action = actionOf(command);
 
@@ -247,19 +268,11 @@
     if (event.isComposing) return;
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 
-    const keys = new Map<string, Parameters<typeof moveActive>[1]>([
-      ["ArrowDown", "next"],
-      ["ArrowUp", "previous"],
-      ["PageDown", "pageDown"],
-      ["PageUp", "pageUp"],
-      ["Home", "first"],
-      ["End", "last"],
-    ]);
+    const movement = movementOf(event);
 
-    const movement = keys.get(event.key);
-
-    if (movement && (plain || event.key.startsWith("Arrow"))) {
+    if (movement) {
       event.preventDefault();
+      search.finish();
       move(movement);
 
       return;
@@ -267,6 +280,7 @@
 
     if (event.key === "Enter" && plain) {
       event.preventDefault();
+      search.finish();
       const entry = entries[activeIndex];
 
       if (entry) choose(entry);
@@ -281,6 +295,7 @@
     }
 
     if (event.key === "ArrowRight" && plain && input?.selectionStart === query.length) {
+      search.finish();
       const entry = entries[activeIndex];
 
       if (entry && actionOf(entry.command) === "enter") {
@@ -326,6 +341,23 @@
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
+
+{#snippet option(entry: PaletteEntry)}
+  {@const index = entries.indexOf(entry)}
+  <CommandRow
+    id={optionId(index)}
+    {entry}
+    position={windowed ? index + 1 : undefined}
+    total={windowed ? entries.length : undefined}
+    active={index === activeIndex}
+    onchoose={(event) => choose(entry, event)}
+    onpoint={() => {
+      if (search.pending) return;
+      movedBy = "pointer";
+      activeKey = entry.key;
+    }}
+  />
+{/snippet}
 
 <dialog
   use:windowModal
@@ -380,6 +412,10 @@
       <div
         id="{id}-list"
         role="listbox"
+        aria-busy={search.pending}
+        onauxclick={(event) => {
+          if (search.pending) event.preventDefault();
+        }}
         aria-label={level?.command.title ?? "Commands"}
         class={paletteListClass}
         in:pageIn={{ from: direction }}
@@ -391,29 +427,28 @@
                 {section.label}
               </div>
             {/if}
-            {#each section.entries as entry (entry.key)}
-              {@const index = entries.indexOf(entry)}
-              <CommandRow
-                id={optionId(index)}
-                {entry}
-                active={index === activeIndex}
-                onchoose={(event) => choose(entry, event)}
-                onpoint={() => {
-                  movedBy = "pointer";
-                  activeKey = entry.key;
-                }}
+            {#if windowed}
+              <WindowedList
+                items={section.entries}
+                key={(entry) => entry.key}
+                group={(entry) => (entry.command.thread ? "thread" : "command")}
+                estimate={(group) => (group === "thread" ? 54 : 32)}
+                {activeIndex}
+                row={option}
               />
-            {/each}
+            {:else}
+              {#each section.entries as entry (entry.key)}{@render option(entry)}{/each}
+            {/if}
           </div>
         {/each}
-        {#if entries.length === 0}
+        {#if entries.length === 0 && !search.pending}
           <p class={paletteEmptyClass}>
             No results{query.trim() ? ` for “${query.trim()}”` : ""}
           </p>
         {/if}
       </div>
     {/key}
-    <p class="sr-only" role="status">
+    <p class="sr-only" role="status" aria-busy={search.pending}>
       {entries.length === 0 ? "No results" : `${entries.length} ${entries.length === 1 ? "result" : "results"}`}
     </p>
 

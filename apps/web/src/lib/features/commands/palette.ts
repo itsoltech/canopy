@@ -1,4 +1,5 @@
-import { matchCommand } from "./fuzzy.ts";
+import { commandMatcher, type FuzzyMatch } from "./fuzzy.ts";
+import type { ThreadMatches } from "./thread-search.worker.ts";
 import { asksForMessageCheck, checkRequestHref } from "#lib/features/explore/message-check.ts";
 import { asksAboutCapabilities, intentWords, matchIntent } from "#lib/features/explore/intent.ts";
 import { childrenOf, commandGroups, groupLabels, type Command, type CommandGroup } from "./registry.ts";
@@ -49,7 +50,15 @@ const byRank = (commands: readonly Command[]) =>
 export function paletteView(
   commands: readonly Command[],
   query: string,
-  { nested = false, limits = defaultLimits }: { nested?: boolean; limits?: PaletteLimits } = {},
+  {
+    nested = false,
+    limits = defaultLimits,
+    threadMatches,
+  }: {
+    nested?: boolean;
+    limits?: PaletteLimits;
+    threadMatches?: ThreadMatches | undefined;
+  } = {},
 ): PaletteSection[] {
   const q = query.trim();
 
@@ -63,7 +72,16 @@ export function paletteView(
     return sectioned(entries, nested, limits.suggested);
   }
 
-  const candidates: { command: Command; parent?: Command }[] = commands.map((command) => ({ command }));
+  const candidates: { command: Command; parent?: Command; match?: FuzzyMatch }[] = [];
+  let thread = 0;
+
+  for (const command of commands) {
+    if (command.thread && threadMatches) {
+      const match = threadMatches.get(thread++);
+
+      if (match) candidates.push({ command, match });
+    } else candidates.push({ command });
+  }
 
   if (!nested) {
     for (const parent of commands)
@@ -71,6 +89,7 @@ export function paletteView(
   }
 
   const words = intentWords(q);
+  const matchCommand = commandMatcher(q);
   const asking = asksAboutCapabilities(q);
   const messages = asksForMessageCheck(q);
 
@@ -81,14 +100,15 @@ export function paletteView(
       if (command.group === "examples" && (!words.length || q.length < 2)) return [];
 
       const match =
-        (asking && command.id === "explore:help") || (messages && command.id === "explore:message-check")
+        candidate.match ??
+        ((asking && command.id === "explore:help") || (messages && command.id === "explore:message-check")
           ? { score: 1, indices: [] }
           : command.group === "examples"
             ? matchIntent(words, command.title, command.keywords ?? "")
-            : matchCommand(q, {
+            : matchCommand({
                 title: candidate.command.title,
                 keywords: [candidate.parent?.title, candidate.command.keywords].filter(Boolean).join(" "),
-              });
+              }));
 
       // A submenu's entry needs its own name in the query ("ocean", "theme ocean"), not just the parent's.
       if (!match || (candidate.parent && match.indices.length === 0)) return [];

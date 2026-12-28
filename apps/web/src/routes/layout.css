@@ -368,6 +368,17 @@ html[data-motion="off"] ::backdrop {
   inherits: false;
   initial-value: 0px;
 }
+/* The column alone uses these intermediate values. Keep a change of the pill's width local to it. */
+@property --chat-room {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --chat-span {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
 [data-chat-card] .chat-column {
   --chat-card-space: 22rem;
 }
@@ -377,7 +388,6 @@ html[data-motion="off"] ::backdrop {
    would collide it moves only as far as needed, then narrows. All of it is CSS from the sidebar's live width and the
    area's width (100% here), so it moves in the same frame as the sidebar and Files, never a frame behind. */
 .chat-column {
-  --chat-card-space: var(--chat-pill-space, 0px);
   max-width: var(--feed-column-width, var(--chat-width));
   margin-left: auto;
   margin-right: auto;

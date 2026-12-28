@@ -1,8 +1,9 @@
 # Pomiar wydajności klientów
 
 Status (2026-12-28, kod źródłowy). Web i Desktop ograniczają koszt obsługi klawiatury,
-aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Dostępność
-w kanałach zależy od [wydania](release.md).
+aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Paleta poleceń
+przeszukuje duże listy wątków w Web Workerze i renderuje fragment długiego podmenu.
+Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
 [podczas czytania rozmowy](mobile.md#synchronizacja-historii-wątków).
@@ -597,6 +598,20 @@ wątku w tle. Czas synchronicznej obsługi `keydown` nie obejmuje rysowania znak
   Przy obsłudze pozostałych klawiszy lista celów nawigacji po wątkach i projektach
   powstaje tylko dla pasującego skrótu użytkownika. Paleta i ustawienia skrótów nadal
   korzystają z pełnej listy. Zmiana tekstu wyszukiwania w palecie filtruje bieżący poziom.
+- Przy co najmniej 512 wątkach na bieżącym poziomie palety dopasowania wątków liczy
+  Web Worker. Pierwsze zapytanie przekazuje tytuły i słowa kluczowe, kolejne tylko
+  zmienione pozycje i nowy rozmiar indeksu. Zmiana kolejności może zmienić wiele pozycji.
+  Zamknięcie palety zwalnia worker. Mierz osobno start, czas zajęcia głównego wątku
+  przez `postMessage`, czas do odpowiedzi i czas do wyświetlenia wyników.
+  Sprawdź też liczbę opcji w DOM po wejściu do projektu i skoku na koniec listy.
+- Zwinięta karta Thread details montuje zawartość dopiero przy pierwszym otwarciu
+  w danej rozmowie. Zachowuje ją podczas zamykania i ponownego otwarcia. Porównuj
+  przełączenia wątków osobno ze zwiniętą i rozwiniętą kartą.
+- Zmiana liczby subagentów może zmienić szerokość przycisku szczegółów. Miejsce
+  na przycisk wyliczają tylko kolumny wiadomości, kompozytora i jego akcji.
+  Wysokość zarezerwowaną na kompozytor odczytują bezpośrednio kontener przewijania
+  i otwarty podgląd 3D. Dzięki temu zmiany obu wymiarów nie wymuszają dziedziczenia
+  nowych zmiennych CSS przez wszystkie wiadomości.
 - Przywracanie panelu plików wyłącza przejścia bezpośrednio na wybranych elementach.
   Zmiana dziedziczonego czasu przejścia wymuszała przeliczenie stylów całej rozmowy.
   Przy analizie CSS w Chromium sprawdź też reguły z `:has()` i ogólnym selektorem

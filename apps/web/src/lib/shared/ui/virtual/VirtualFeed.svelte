@@ -14,6 +14,7 @@
   import { trackEmbedHover } from "./embed-hover.ts";
   import { listenFeedWheel } from "./feed-wheel.ts";
   import { watchFooterEdge } from "./footer-edge.ts";
+  import { provideFeedFooterHeight } from "./viewport.ts";
 
   /**
    * A chat's scroll area: one scroll container with the rows (`role="feed"`, virtualized) and an overlay
@@ -46,6 +47,7 @@
     placeholder,
     row,
     footer,
+    cardSpace,
     footerAccessory,
     footerFit = { fold: "open", margin: 0 },
     inserted,
@@ -83,6 +85,9 @@
   });
 
   const navigation = new FeedNavigation(feed);
+
+  provideFeedFooterHeight(() => feed.footerHeight);
+
   const { opening, extent, entrances, measurements, footerReserve, scrollIntent, endScroll } = feed;
 
   let footerElement = $state<HTMLElement>();
@@ -241,8 +246,8 @@
   <div
     bind:this={feed.scroller}
     {id}
-    class="relative h-full scroll-pt-(--feed-start-gap) scroll-pb-(--feed-footer) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
-    style:--feed-footer="{feed.footerHeight}px"
+    class="relative h-full scroll-pt-(--feed-start-gap) scroll-stable overflow-y-auto overscroll-contain [contain:strict] [overflow-anchor:none] focus-visible:outline-none"
+    style:scroll-padding-bottom="{feed.footerHeight}px"
     style:visibility={loading || opening.positioned ? undefined : "hidden"}
     role="region"
     aria-label={label}
@@ -259,7 +264,7 @@
     }}
     onkeydown={navigation.scrollKey}
   >
-    <div class="chat-column flex min-h-full flex-col px-4 sm:px-6">
+    <div class="chat-column flex min-h-full flex-col px-4 sm:px-6" style:--chat-card-space={cardSpace}>
       <!-- A steady containing block: row transitions start and cancel without relayout of the list. -->
       <div class="flex grow [transform:translateY(0)] flex-col pt-(--feed-start-gap) pb-(--feed-end-gap)">
         {@render top?.()}
@@ -323,7 +328,7 @@
       <div bind:this={footerShell} class="absolute inset-x-0 bottom-0 isolate">
         <div class="[clip-path:inset(-2rem_-4px_0)]">
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="chat-column px-4 sm:px-6" {onkeydown}>
+          <div class="chat-column px-4 sm:px-6" style:--chat-card-space={cardSpace} {onkeydown}>
             <div
               bind:this={footerElement}
               {@attach (element) => watchFooterEdge(element, (edge) => (feed.footerEdge = edge), footerResized)}
@@ -342,6 +347,7 @@
           ></div>
           <FeedFooterActions
             accessory={footerAccessory}
+            {cardSpace}
             showJump={!feed.stuck && extent.overflows && !extent.endVisible}
             onjump={() => jumpToLatest(true)}
           />
