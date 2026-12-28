@@ -180,9 +180,14 @@
   translate: 0 0.5rem;
 }
 
-.video-player:not([data-idle="true"]) .video-player-bar :is(button, .video-slider, .video-player-sound),
-.video-player-bar:has(:focus-visible) :is(button, .video-slider, .video-player-sound) {
-  pointer-events: auto;
+/* Scope focus changes to the bar. A button selector after :has() also invalidates unrelated buttons. */
+.video-player:not([data-idle="true"]) .video-player-bar,
+.video-player-bar:has(:focus-visible) {
+  --player-control-events: auto;
+}
+
+.video-player-bar :is(button, .video-slider, .video-player-sound) {
+  pointer-events: var(--player-control-events, none);
 }
 
 .video-player-row {

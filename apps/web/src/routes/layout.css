@@ -104,9 +104,14 @@ html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]) {
 html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
   :is([data-window-titlebar], [data-window-end]):not(dialog *) {
   padding-right: var(--window-controls-width);
-  &:where([data-motion="full"] *):not([data-workspace-panel-header], [data-panel-restoring] *) {
+  &:where([data-motion="full"] *):not([data-workspace-panel-header]) {
     transition: padding-right var(--panel-duration, var(--duration-medium)) var(--ease-smooth-out);
   }
+}
+html:is([data-canopy-platform="linux"], [data-canopy-platform="win32"]):not([data-window-fullscreen])
+  [data-panel-restoring]
+  :is([data-window-titlebar], [data-window-end]):not(dialog *, [data-workspace-panel-header]) {
+  transition: none;
 }
 /* Measure the space left after the window buttons, including at a larger Interface size. */
 @container panel-bar (width < 17rem) {
@@ -150,26 +155,33 @@ html[data-canopy-platform]:not(:has(:popover-open:not([data-window-keep-drag]), 
   &:not(:has(dialog:modal)) :is([data-window-drag], [data-window-titlebar]):not(dialog *, [inert] *),
   & [data-window-modal-top]:modal :is([data-window-drag], [data-window-titlebar]):not([inert] *) {
     -webkit-app-region: drag;
-    &
-      :is(
-        a,
-        button,
-        input,
-        select,
-        textarea,
-        label,
-        summary,
-        [role="button"],
-        [role="link"],
-        [role="tab"],
-        [role="menuitem"],
-        [role="switch"],
-        [role="combobox"],
-        [tabindex]:not([tabindex="-1"]),
-        [contenteditable]
-      ) {
-      -webkit-app-region: no-drag;
-    }
+    --window-control-region: no-drag;
+  }
+}
+
+/* Keep common tags and [role] out of the descendant invalidation set of :has(). Chromium
+ * needs a literal no-drag here, so check the active strip with a style query. */
+@container style(--window-control-region: no-drag) {
+  html[data-canopy-platform]
+    :is([data-window-drag], [data-window-titlebar])
+    :is(
+      a,
+      button,
+      input,
+      select,
+      textarea,
+      label,
+      summary,
+      [role="button"],
+      [role="link"],
+      [role="tab"],
+      [role="menuitem"],
+      [role="switch"],
+      [role="combobox"],
+      [tabindex]:not([tabindex="-1"]),
+      [contenteditable]
+    ) {
+    -webkit-app-region: no-drag;
   }
 }
 

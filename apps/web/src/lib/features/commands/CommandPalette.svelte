@@ -95,11 +95,8 @@
 
   const level = $derived(stack.at(-1));
 
-  const sections = $derived(
-    palette.open || closing
-      ? paletteView(levelCommands(registry.list(), stack), query, { nested: Boolean(level) })
-      : [],
-  );
+  const commands = $derived(palette.open || closing ? levelCommands(registry.list(), stack) : undefined);
+  const sections = $derived(commands ? paletteView(commands, query, { nested: Boolean(level) }) : []);
 
   const entries = $derived(flatEntries(sections));
 
@@ -298,8 +295,6 @@
     (target.isContentEditable ||
       target.matches("input:not([type=checkbox],[type=radio],[type=button],[type=submit]), textarea, select"));
 
-  const hasModifier = (hotkey: string) => /(^|\+)(mod|ctrl|meta|alt)\+/i.test(hotkey);
-
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.repeat || keybindings.recording) return;
 
@@ -310,12 +305,13 @@
       return;
     }
 
+    // Bare keys (including Shift alone) belong to the editor. Skip even looking up commands.
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && isEditable(event.target)) return;
+
     if (palette.open || document.querySelector("dialog:modal")) return;
-    const command = registry.bindings().find((c) => c.hotkeys?.some((k) => matchesHotkey(event, k)));
+    const command = registry.bindings(event).find((c) => c.hotkeys?.some((k) => matchesHotkey(event, k)));
 
     if (!command || command.disabled || shortcutHeld(command)) return;
-
-    if (isEditable(event.target) && !command.hotkeys?.some((k) => matchesHotkey(event, k) && hasModifier(k))) return;
     event.preventDefault();
 
     if (command.children) {

@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2026-12-28, kod źródłowy). Renderer ogranicza przeliczanie stylów
+[pasków okna](#paski-okna-macos) podczas zmian w rozmowie. Dostępność
+w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). W trybach Local i Remote lokalny BFF
 oddziela połączenia [podglądu wątków i zleceń botów](automation-tools.md#interaktywny-preview-wątku)
 od synchronizacji. Dostępność w kanałach zależy od [wydania](release.md).
@@ -939,6 +943,12 @@ Nagłówki stron działają przy rozwiniętym i zwiniętym sidebarze; wspólna w
 48 px. Tylko kontrolki wewnątrz aktywnego paska dostają `no-drag`. Nie wolno ustawiać
 `app-region` na dialogach, popoverach ani ich treści, nawet na `none`: Chromium 156
 dziedziczy tę właściwość, a animacja dużego poddrzewa przebudowuje mapę regionów co klatkę.
+
+Aktywny pasek ustawia `--window-control-region`. Reguła `@container style()`
+sprawdza tę wartość i przypisuje kontrolkom dosłowne `no-drag`. Przy użyciu
+`var()` bezpośrednio w `app-region` kontrolka może odziedziczyć `drag` z paska.
+Oddzielenie warunku `:has()` od selektora przycisków ogranicza przeliczanie
+stylów poza paskiem również w webie.
 
 Akcja `windowModal` oznacza ostatni otwarty modal przez `data-window-modal-top`.
 Paski pod nim nie mają deklaracji regionu; `no-drag` na zasłoniętym pasku odejmowałby

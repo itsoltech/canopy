@@ -78,8 +78,8 @@ export interface Command {
   readonly thread?: ThreadMeta | undefined;
 }
 
-/** A function returning commands; it may read reactive state (it is called when the palette lists). */
-export type CommandSource = () => readonly Command[];
+/** Sources may omit unrelated commands during shortcut lookup. The palette and settings need the full list. */
+export type CommandSource = (event?: KeyboardEvent) => readonly Command[];
 
 /**
  * The commands of the app. Sources are added by features and pages for as long as they are mounted
@@ -97,13 +97,13 @@ export class CommandRegistry {
   }
 
   /** Every available command (its `when` holds), in contribution order. */
-  list(): Command[] {
+  list(event?: KeyboardEvent): Command[] {
     return [...this.#sources.values()].flatMap((source) =>
-      source().flatMap((c) => (available(c) ? [bindCommand(c)] : [])),
+      source(event).flatMap((c) => (available(c) ? [bindCommand(c)] : [])),
     );
   }
-  bindings(): Command[] {
-    return flattenCommands(this.list(), true);
+  bindings(event: KeyboardEvent): Command[] {
+    return flattenCommands(this.list(event), true);
   }
   definitions(): BindingDefinition[] {
     return commandDefinitions([...this.#sources.values()].flatMap((source) => source()).map((c) => bindCommand(c)));

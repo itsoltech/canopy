@@ -43,7 +43,6 @@
 
   const overview = useOverview();
   const settings = useSettings();
-  const all = $derived([...overview.threads.values()]);
   let fetchedCurrent = $state.raw<ui.Thread>();
 
   const current = $derived(
@@ -114,7 +113,7 @@
 
   const filtered = $derived(
     sidebarThreads(
-      all,
+      overview.threads,
       filterSettings,
       query,
       (id) => {
