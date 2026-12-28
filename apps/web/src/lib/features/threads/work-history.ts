@@ -69,7 +69,9 @@ export function compactGoalGaps(rows: readonly TimelineRow[], gaps: WorkHistoryG
     if (start?.kind !== "turn-start" || end?.kind !== "turn-end" || start.turn !== end.turn) return;
     const { turn } = start;
 
-    if (turn.goalId && turn.trigger === "provider" && turn.status === "completed" && gaps.has(turn.id)) return start;
+    if (!turn.goalId || turn.trigger !== "provider" || turn.status !== "completed" || !gaps.has(turn.id)) return;
+
+    return start;
   };
 
   for (let index = 0; index < rows.length; index++) {
