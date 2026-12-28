@@ -59,7 +59,8 @@ function reserveStart(
         message: "The loaded Codex session lost its verified sandbox profile.",
       });
 
-    if (entry.activeTurns.size)
+    // The runtime already queues command turns. Only a native wake can bypass that queue.
+    if ([...entry.activeTurns.values()].some((turn) => !turn.command))
       return yield* new CodexThreadError({
         threadId: entry.platformId,
         operation: "turn/start",
