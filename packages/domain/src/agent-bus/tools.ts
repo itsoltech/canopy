@@ -7,6 +7,7 @@ import { isEntityId } from "../computers.ts";
 import { MAX_ATTACHMENT_COUNT } from "../attachments/files.ts";
 import { IMAGE_REPLY_LIMITS, IMAGE_TOOLS } from "./images.ts";
 import { showModel } from "./model.ts";
+import { showTimeline } from "./timeline.ts";
 import { SECRET_TOOLS, requestSecretProblem } from "./secrets.ts";
 import { DELEGATING_BOT_MESSAGE_GUIDANCE, SUBAGENT_REPORTING_RULES } from "./communication.ts";
 import { RENDER_VISUAL_MAX_ARGUMENTS, renderVisualProblem, renderHtmlProblem, VISUAL_TOOLS } from "./visuals.ts";
@@ -217,6 +218,7 @@ export const AGENT_BUS_TOOLS = {
   ...QUESTION_TOOLS,
   ...IMAGE_TOOLS,
   [showModel.name]: showModel,
+  [showTimeline.name]: showTimeline,
   ...VISUAL_TOOLS,
   [PLUGIN_PROPOSAL_TOOL]: define({
     name: PLUGIN_PROPOSAL_TOOL,

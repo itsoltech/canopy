@@ -1,0 +1,90 @@
+(config, observe) => {
+  // The document start script also runs in embedded pages. Those must not see the project's environment.
+  if (window !== window.top || location.origin !== config.origin) return;
+  const commits = observe();
+
+  const tools = new Map();
+
+  // Remotion publishes its timeline to in-page agent tools. Collect the tools here, without a Studio server.
+  Object.defineProperty(Document.prototype, "modelContext", {
+    configurable: true,
+    value: {
+      registerTool(tool, options) {
+        tools.set(tool.name, tool);
+        options?.signal?.addEventListener("abort", () => {
+          if (tools.get(tool.name) === tool) tools.delete(tool.name);
+        });
+      },
+    },
+  });
+
+  // The bundle assigns empty values. Keep the ones the render uses.
+  const keep = (name, value) =>
+    Object.defineProperty(window, name, { configurable: true, get: () => value, set() {} });
+
+  keep("process", { env: config.environment });
+  keep("remotion_inputProps", config.props);
+
+  const call = (name, input = {}) => tools.get(name).execute(input);
+  // React mounts scenes that are not on screen as low-priority work. Idle time means it has caught up.
+  const idle = () => new Promise((resolve) => requestIdleCallback(resolve));
+  let rows = [];
+
+  // Timing is clipped to the composition. Open-ended sequences run to its last frame.
+  const layerRows = (sequences, total) =>
+    sequences.flatMap(({ name, type, depth, startFrame, durationInFrames }) => {
+      const from = Math.max(0, Math.floor(startFrame));
+      const end = Number.isFinite(durationInFrames) ? Math.ceil(startFrame + durationInFrames) : total;
+      const to = Math.min(total, end);
+
+      return to > from ? [[name ?? "", type, from, to - from, depth]] : [];
+    });
+
+  const signature = () => {
+    let hash = 0;
+
+    for (const row of rows) {
+      const text = row.join("\u0000");
+
+      for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+    }
+
+    return `${rows.length}:${hash}`;
+  };
+
+  window.canopyLayers = {
+    async state() {
+      await idle();
+      commits.flush();
+      await idle();
+
+      if (!tools.has("get_sequences") || !tools.has("select_composition")) return { state: "loading" };
+
+      if (await call("get_current_error")) return { state: "failed" };
+      const { compositions } = await call("get_compositions");
+
+      if (!compositions.length) return { state: "loading" };
+      const current = await call("get_composition");
+
+      if (current.compositionName !== config.composition) {
+        await call("select_composition", { compositionName: config.composition });
+
+        return { state: "loading" };
+      }
+
+      // Metadata is still resolving, or the composition waits for data or assets.
+      if (current.currentFrame === null || window.remotion_delayRenderHandles?.length) return { state: "loading" };
+      const { sequences } = await call("get_sequences");
+      rows = layerRows(sequences, current.durationInFrames);
+
+      return {
+        state: "ready",
+        durationInFrames: current.durationInFrames,
+        fps: current.fps,
+        count: rows.length,
+        signature: signature(),
+      };
+    },
+    rows: (start, end) => rows.slice(start, end),
+  };
+}

@@ -1,5 +1,10 @@
 # Model danych gatewaya
 
+Status (2026-12-28, kod źródłowy). Od [schematu 43](../packages/db/src/sqlite-schema/v43-show-timeline.sql)
+gateway zapisuje żądania [`show_timeline`](agent-bus.md#oś-czasu-show_timeline) w `agent_bus_calls`.
+Manifest, nagranie i dane warstw [podglądu Creative](./creative.md) pozostają na workerze.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). [Schemat 39](../packages/db/src/sqlite-schema/v39-autoresearch.sql)
 dodaje tabelę `autoresearch_runs` dla [Autoresearch](autoresearch.md).
 [Schemat 40](../packages/db/src/sqlite-schema/v40-autoresearch-trials.sql) wydziela próby i źródła.

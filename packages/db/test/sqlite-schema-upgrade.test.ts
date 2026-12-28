@@ -27,6 +27,7 @@ import {
   createSqliteSchemaV29,
   createSqliteSchemaV30,
   createSqliteSchemaV31,
+  createSqliteSchemaV42,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
   sqliteV22,
@@ -217,11 +218,13 @@ test("v7 opens provider usage for Antigravity and preserves saved quota, activit
   ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
 });
 
-test.each([5, 17])("v%i upgrades preserve bus receipts and enforce the updated tool allowlist", (version) => {
+test.each([
+  { version: 5, create: createSqliteSchemaV5 },
+  { version: 17, create: createSqliteSchemaV17 },
+  { version: 42, create: createSqliteSchemaV42 },
+])("v$version upgrades preserve bus receipts and enforce the updated tool allowlist", ({ version, create }) => {
   using db = new Database(":memory:");
-
-  if (version === 5) createSqliteSchemaV5(db);
-  else createSqliteSchemaV17(db);
+  create(db);
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
@@ -240,18 +243,24 @@ test.each([5, 17])("v%i upgrades preserve bus receipts and enforce the updated t
   store("list_threads");
 
   if (version === 5) expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
-  expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
+
+  if (version < 18) expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
+  else store("show_model");
+  expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
 
   upgradeSqliteSchema(db);
   store("propose_plugin");
-  store("show_model");
-  db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool='show_model'");
+
+  if (version < 18) store("show_model");
+  store("show_timeline");
+  db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool IN ('show_model', 'show_timeline')");
   expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
   expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
   expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
     ["list_threads"],
     ["propose_plugin"],
     ["show_model"],
+    ["show_timeline"],
   ]);
 });
 

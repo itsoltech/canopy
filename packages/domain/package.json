@@ -52,6 +52,8 @@
     "./markdown-workspace-image": "./src/markdown/workspace-image.ts",
     "./image-replies": "./src/agent-bus/images.ts",
     "./model-view": "./src/agent-bus/model.ts",
+    "./timeline-view": "./src/agent-bus/timeline.ts",
+    "./creative-preview": "./src/creative-preview.ts",
     "./visuals": "./src/visuals/index.ts",
     "./visual-html-source": "./src/visuals/html-source.ts",
     "./visual-html-compiler": "./src/visuals/html-compile.ts",

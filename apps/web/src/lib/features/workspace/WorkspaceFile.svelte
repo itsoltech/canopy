@@ -11,6 +11,7 @@
   import type { WorkspaceFile } from "@canopy/domain/workspace-file";
   import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
   import { modelFormat } from "@canopy/domain/thread-files";
+  import { isCreativePath } from "@canopy/domain/creative-preview";
   import { fileName } from "@canopy/domain/file-references";
   import { attachmentPreviewKind } from "@canopy/domain/attachment-preview";
   import Alert from "#lib/shared/ui/Alert.svelte";
@@ -64,12 +65,13 @@
   let line = $state("");
   const name = $derived(fileName(document.path));
   const markdownName = $derived(/\.(md|markdown|mdx)$/i.test(name));
+  const creative = $derived(isCreativePath(name));
 
   // A line target or unsaved edits always open on the source.
   let rendered = $state(
     untrack(
       () =>
-        ((markdownName && !document.file?.binary) || Boolean(modelFormat(document.path))) &&
+        (((markdownName || creative) && !document.file?.binary) || Boolean(modelFormat(document.path))) &&
         !document.position &&
         !document.dirty,
     ),
@@ -182,7 +184,7 @@
         action: { label: "Go to line", run: () => (goOpen = true) },
       };
 
-    if (viewer.file?.truncated && !video && !showingModel)
+    if (viewer.file?.truncated && !video && !showingModel && !(creative && rendered))
       return { text: "Showing the first 2 MB", detail: "Showing the first 2 MB. This file is read only." };
 
     if (document.readOnlyReason) return { text: "Read only", detail: document.readOnlyReason };
@@ -324,6 +326,7 @@
     {local}
     {preview}
     {markdown}
+    creative={creative && !viewer.file?.binary}
     model={Boolean(model && !viewer.file?.binary)}
     bind:rendered
     state={{
@@ -432,6 +435,17 @@
             bind:highlight
             onnotice={(value) => (sourceNotice = value)}
           />{/if}
+      {:else if rendered && creative && viewer.file && !viewer.file.binary}
+        {#await import("#lib/features/files/creative/CreativeFile.svelte") then creativeFile}
+          <creativeFile.default
+            {threadId}
+            file={viewer.file}
+            target={document.target}
+            {oncite}
+            dirty={viewer.dirty}
+            text={viewer.draft}
+          />
+        {/await}
       {:else}
         <FileContentView
           target={document.target}

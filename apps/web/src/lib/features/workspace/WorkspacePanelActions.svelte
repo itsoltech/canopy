@@ -7,6 +7,7 @@
     { value: "diff", label: "Diff", hint: "Review Git changes" },
     { value: "preview", label: "Preview", hint: "Open preview" },
     { value: "model", label: "3D", hint: "Show agent’s 3D model" },
+    { value: "creative", label: "Creative", hint: "Open the creative timeline" },
   ] as const;
 
   /** Opening and closing the dock replaces the switch. Follow it for keyboard users. */
@@ -38,13 +39,17 @@
   let { workspace, worktreeRemoved }: { workspace?: ThreadWorkspace; worktreeRemoved?: boolean } = $props();
 
   const modes = $derived(
-    panelModes.filter((mode) => mode.value !== "model" || (workspace?.models.latest && !worktreeRemoved)),
+    panelModes.filter((mode) => {
+      if (mode.value === "creative") return workspace?.creative.latest && !worktreeRemoved;
+
+      return mode.value !== "model" || (workspace?.models.latest && !worktreeRemoved);
+    }),
   );
 
   function open(mode: ThreadWorkspace["panelMode"]) {
     if (!workspace) return;
 
-    if (mode === "model") workspace.panelMode = mode;
+    if (mode === "model" || mode === "creative") workspace.panelMode = mode;
     else workspace.showPanel(mode);
 
     if (workspace.filesOpen) void focusPanelSwitch();

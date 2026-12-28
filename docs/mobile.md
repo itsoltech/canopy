@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-28, kod źródłowy). [Oś czasu Creative](#oś-czasu-creative)
+obsługuje podglądy Remotion z workera, przełączanie wersji, wybór warstw i klatek,
+cytaty w szkicu oraz śledzenie wskazań agenta. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). Na iOS podczas [pierwszej tury nowego wątku](#przygotowanie-nowego-wątku)
 wiadomości pozostają pod nagłówkiem przy otwieraniu i chowaniu klawiatury,
 dopóki mieszczą się nad polem wiadomości. Dostępność zależy od [wydania](release.md).
@@ -5111,6 +5115,41 @@ Obrazy Markdown w odpowiedzi agenta otwierają ten sam viewer. Klient używa
 manifestu zapisanego przez gateway, nie lokalnej ścieżki workera. Stała ramka
 zachowuje wysokość podczas importu i dekodowania. Niezapisany obraz pozostaje
 linkiem do pliku, a zdalny obraz linkiem zewnętrznym bez automatycznego pobierania.
+
+## Oś czasu Creative
+
+Po udanym [`show_timeline`](agent-bus.md#oś-czasu-show_timeline) wybierz
+**Open timeline** przy wywołaniu albo w menu wątku. Menu otwiera ostatnie
+wskazanie z wczytanej historii. Aplikacja pomija wycofane i odziedziczone tury.
+W **Files** lub po otwarciu linku do pliku `*.creative.json` ta sama akcja
+pojawia się nad treścią manifestu. Zapisz lokalne zmiany przed otwarciem.
+
+[Podgląd](../apps/mobile/src/features/creative/CreativeViewer.tsx) otwiera się
+na pełnym ekranie. Po obrocie telefonu, jeśli jest miejsce, odtwarzacz i oś
+są obok siebie. Film czeka na uruchomienie. **Follow agent** jest domyślnie
+wyłączone. Po włączeniu przechodzi do najnowszego wskazania agenta i reaguje
+na kolejne. Samo otwarcie rozmowy nie pobiera materiałów ani nie uruchamia
+kodu projektu. Kroki zaznaczania, porównywania i cytowania opisuje
+[przewodnik Creative](creative.md#telefon).
+
+**Jump to source** otwiera zapisaną wersję z cytatu. Jeśli cytat zachował
+początkowy opis klatek, telefon przechodzi do wskazanego miejsca.
+Ścieżka i wersja pochodzą z metadanych źródła. Edycja tekstu cytatu
+nie zmienia pliku, do którego prowadzi.
+
+Telefon czyta pliki przez `ReadThreadFile` i przypięty transport Connect,
+również przez połączony komputer. [Odtwarzacz](../apps/mobile/src/features/creative/video.ts)
+sprawdza nagłówek filmu i weryfikuje rewizję transferu przy każdym zakresie,
+także po przewinięciu na początek. Natywny `CanopyMediaStream` przekazuje
+dane do `expo-video` przez lokalne gniazdo bez ujawniania adresu gatewaya
+ani kluczy urządzenia. Zamknięcie podglądu przerywa odczyty.
+
+Plik warstw jest strumieniem JSONL. Telefon zachowuje w pamięci warstwy
+przecinające render i tworzy widoki tylko dla okolicy widocznych wierszy.
+Przy dużych listach dzieli obszar przewijania na strony, żeby zachować
+precyzję położenia. Można dotrzeć do każdej warstwy. Liczba rekordów
+wpływa na zużycie pamięci i czas wczytywania. Brak danych warstw
+nadal pozwala obejrzeć film i wybrać klatki.
 
 ## Filmy agenta
 

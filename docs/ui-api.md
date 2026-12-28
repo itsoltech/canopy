@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-28, kod źródłowy). [Creative](creative.md) używa strumieni
+plików wątku i przypina rewizję wideo we wszystkich żądaniach odtwarzacza.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Gateway przekazuje w `Turn.first_item_seq`
 pozycję pierwszego wpisu tury. Web i Desktop używają jej przy
 [doczytywaniu pracy](timeline-folding.md#niepełne-okno-pracy).
@@ -6290,6 +6294,15 @@ nieprawidłowy zakres daje 416, a `HEAD` zwraca nagłówki całego pliku.
 `ETag` identyfikuje rewizję. Jeśli `If-Range` wskazuje starszą rewizję, BFF
 zwraca pełny strumień z kodem 200. Przy przewijaniu BFF czyta bezpośrednio
 od żądanego offsetu i kończy na ostatnim bajcie zakresu.
+
+Dla [Creative](creative.md) parametr `creative=1` na `files/download` i
+`files/video` wymaga dokładnej ścieżki `./` w katalogu wątku. Klient pobiera
+manifest i kolejne rekordy JSONL warstw przez `files/download`. Dla MP4
+wykonuje `HEAD` na `files/video`, a przy każdym `GET`, również z `Range`,
+przekazuje w `revision` wartość `ETag` bez cudzysłowów. Element `video` nie
+pozwala ustawić nagłówka `If-Match`. Brak lub niezgodność rewizji przy takim
+`GET` daje 412. Zmiana w trakcie przesyłania przerywa strumień. Identyfikator
+wersji kompozycji w manifeście i rewizja odczytu pliku mają osobne znaczenia.
 
 Dla [modeli 3D](workspace.md#modele-3d) klient dodaje `omitLargeModelContent=1`
 do odczytu JSON. Do 400 KiB włącznie wykorzystuje otrzymaną treść. Dla większych

@@ -17,6 +17,7 @@ import sharp from "sharp";
 import { create, toJson } from "@bufbuild/protobuf";
 import { FileResolution, ItemSchema, ItemStatus, type ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
+import type { CreativePreview } from "@canopy/domain/creative-preview";
 import { THREAD_EXACT_FILE_PATH_CAPABILITY, THREAD_FILE_DOWNLOAD_CAPABILITY } from "@canopy/domain/release/protocol";
 import { fileLinkHrefOf } from "@canopy/domain/file-references";
 import { isToken, lexMarkdown } from "@canopy/domain/markdown";
@@ -28,9 +29,12 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
+import { readLayers, readPreview } from "../../apps/mobile/src/features/creative/resources.ts";
+import { creativeVideoReader } from "../../apps/mobile/src/features/creative/video.ts";
 import { FileChanged, workspaceRanges } from "../../apps/mobile/src/features/files/file-ranges.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
+import { mp4 } from "./support/video-fixtures.ts";
 import { worktreeFixture } from "./support/worktrees.ts";
 
 const LIMIT = 2 * 1024 * 1024;
@@ -442,6 +446,77 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       .catch((cause: unknown) => cause);
 
     expect(replaced).toBeInstanceOf(FileChanged);
+  });
+
+  const preview: CreativePreview = {
+    schemaVersion: 1,
+    composition: "Main",
+    revision: "a".repeat(32),
+    fps: 24,
+    durationInFrames: 48,
+    width: 16,
+    height: 16,
+    from: 12,
+    to: 24,
+    layers: "detected",
+  };
+
+  test("mobile Creative checks the requested version and reads its exact layer file across linked ranges", async () => {
+    const view = { path: "./assets/main.creative.json", revision: preview.revision };
+    const base = `assets/creative-${preview.revision}`;
+    const signal = new AbortController().signal;
+    const read = () => readPreview(caller.api, q(), view, signal);
+    put(`${base}.creative.json`, JSON.stringify({ ...preview, revision: "b".repeat(32) }));
+    expect(await failure(read())).toContain("version does not match");
+    put(`${base}.creative.json`, JSON.stringify(preview));
+    const version = await read();
+    const prefix = '{"name":"';
+    const padding = " ".repeat(THREAD_FILE_DOWNLOAD_CHUNK_BYTES - prefix.length - 1);
+
+    const layers =
+      padding +
+      prefix +
+      '🎬","type":"title","from":0,"durationInFrames":5}\n' +
+      '{"name":"Credits","type":"title","from":20,"durationInFrames":12}';
+
+    put(`${base}.layers.jsonl`, layers);
+    const names: string[] = [];
+    await readLayers(caller.api, q(), view.path, version, signal, (rows) => {
+      for (const row of rows) names.push(row.name);
+    });
+    expect(names).toEqual(["🎬", "Credits"]);
+  });
+
+  test("mobile Creative verifies video bytes and pins one linked file even on seeks back to zero", async () => {
+    const path = `assets/creative-${preview.revision}.mp4`;
+    const signal = new AbortController().signal;
+    const open = () => creativeVideoReader(caller.api, q(), "./assets/main.creative.json", preview, signal);
+    put(path, "<html>Not a video</html>");
+    expect(await failure(open())).toContain("could not open the video");
+
+    const bytes = Buffer.concat([mp4, randomBytes(THREAD_FILE_DOWNLOAD_CHUNK_BYTES)]);
+    put(path, bytes);
+    const read = await open();
+    const chunks: Uint8Array[] = [];
+
+    const seek = (range: string) =>
+      read(
+        { serverId: "test", requestId: "seek", method: "GET", range },
+        async (_status, _headers, data) => {
+          chunks.push(data);
+        },
+        signal,
+      );
+
+    await seek("bytes=16-");
+    expect(Buffer.concat(chunks).equals(bytes.subarray(16))).toBe(true);
+    expect(chunks.every((part) => part.length <= 256 * 1024)).toBe(true);
+    chunks.length = 0;
+    const changed = put(path, Buffer.concat([mp4, Buffer.alloc(THREAD_FILE_DOWNLOAD_CHUNK_BYTES)]));
+    utimesSync(changed, 1_700_000_000, 1_700_000_000);
+    expect(await seek("bytes=0-1").catch((cause: unknown) => cause)).toBeInstanceOf(FileChanged);
+    expect(await failure(seek("bytes=-32"))).toContain("The file changed on disk");
+    expect(chunks).toHaveLength(0);
   });
 
   test("a linked range can probe the header, seek, and read fewer bytes at EOF", async () => {

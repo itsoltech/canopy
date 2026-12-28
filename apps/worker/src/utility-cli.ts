@@ -11,6 +11,12 @@ export async function runWorkerUtility(args: readonly string[]): Promise<number 
     return runPoolNetwork(args[0] === "pool-network-relay");
   }
 
+  if (args[0] === "creative-preview") {
+    const { runCreativePreview } = await import("./creative/cli.ts");
+
+    return runCreativePreview(args.slice(1));
+  }
+
   if (args.includes("--version")) {
     console.info(CANOPY_VERSION);
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ItemStatus, Provider, type Item } from "@canopy/contracts";
 import { parseObject, type JsonObject } from "@canopy/domain/json";
 import { modelViewOf, type ModelView } from "@canopy/domain/model-view";
+import { timelineViewOf, type TimelineView } from "@canopy/domain/timeline-view";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -12,11 +13,11 @@ import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 async function openTurn(gateway: ScriptedTestGateway) {
   const { api, workerId, worker } = gateway;
   worker.holdTurns = true;
-  const projectId = (await api.createProject({ name: "3D preview" })).project!.id;
+  const projectId = (await api.createProject({ name: "Workspace previews" })).project!.id;
   const workspaceId = (await api.createWorkspace({ projectId, workerId, rootPath: "/repo" })).workspace!.id;
   const threadId = (await api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!.id;
 
-  const turnId = (await api.sendMessage({ threadId, text: "Check the bore", clientRequestId: crypto.randomUUID() }))
+  const turnId = (await api.sendMessage({ threadId, text: "Show the previews", clientRequestId: crypto.randomUUID() }))
     .turn!.id;
 
   const turns = await eventually(
@@ -44,9 +45,9 @@ async function openTurn(gateway: ScriptedTestGateway) {
   return { bridge, threadId };
 }
 
-test("show_model streams only confirmed workspace views during the turn, without reading the model", async () => {
+test("show_model and show_timeline stream only confirmed views without reading workspace files", async () => {
   const gateway = await startScriptedSqliteTestGateway();
-  const client = new Client({ name: "3D preview", version: "1" });
+  const client = new Client({ name: "Workspace previews", version: "1" });
 
   try {
     const { bridge, threadId } = await openTurn(gateway);
@@ -74,6 +75,13 @@ test("show_model streams only confirmed workspace views during the turn, without
       animation: { clip: "Wave", playing: true, time: 0.2, speed: 0.5, loop: false },
     };
 
+    const timeline: TimelineView = {
+      path: "./out/Scene A.creative.json",
+      frame: 4_294_967_296,
+      end: 4_294_967_297,
+      revision: "0123456789abcdef0123456789abcdef",
+    };
+
     const completed: Item[] = [];
 
     try {
@@ -92,6 +100,16 @@ test("show_model streams only confirmed workspace views during the turn, without
           expect(rejected.content).toMatchObject([{ type: "text", text: expect.stringContaining("exact ./ path") }]);
           expect((await request(camera)).isError).toBe(false);
           expect((await request(scene)).isError).toBe(false);
+          const preview = await client.callTool({ name: "show_timeline", arguments: timeline });
+          expect(preview.content).toEqual([{ type: "text", text: '{"updated":true}' }]);
+
+          const foreign = await client.callTool({
+            name: "show_timeline",
+            arguments: { ...timeline, thread_id: crypto.randomUUID() },
+          });
+
+          expect(foreign.isError).toBe(true);
+          expect(foreign.content).toMatchObject([{ type: "text", text: expect.stringContaining("thread_id") }]);
         }
 
         if (change.case !== "event") continue;
@@ -102,14 +120,24 @@ test("show_model streams only confirmed workspace views during the turn, without
 
         if (item?.content.case !== "agentBusCall") continue;
 
-        if (body.case === "itemStarted") expect(modelViewOf(item)).toBeUndefined();
-        else completed.push(item);
+        if (body.case === "itemStarted") {
+          expect(modelViewOf(item)).toBeUndefined();
+          expect(timelineViewOf(item)).toBeUndefined();
+        } else completed.push(item);
 
-        if (completed.length === 4) break;
+        if (completed.length === 6) break;
       }
 
-      expect(completed.map(modelViewOf)).toEqual([plan, undefined, camera, scene]);
+      expect(completed.map((item) => modelViewOf(item) ?? timelineViewOf(item))).toEqual([
+        plan,
+        undefined,
+        camera,
+        scene,
+        timeline,
+        undefined,
+      ]);
       expect(completed[1]?.status).toBe(ItemStatus.FAILED);
+      expect(completed[5]?.status).toBe(ItemStatus.FAILED);
       expect(worker.commands.filter((command) => command.case === "readFile")).toEqual([]);
     } finally {
       await client.close().finally(bridge.close);

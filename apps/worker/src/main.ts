@@ -83,7 +83,7 @@ const self = workerCommand().length === 1 ? process.execPath : "bun apps/worker/
 
 if (cli.help) {
   console.info(
-    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nInspect scratch folders: ${self} scratch --data-dir ABSOLUTE_PATH\nVersion: ${self} --version`,
+    `Canopy worker ${CANOPY_VERSION}\nEnroll: ${self} enroll --gateway URL [--fingerprint SHA256] [--fixed-route] [--config PATH] [--data-dir DIR] [--force]\nEnter the enrollment token at the prompt or supply it on stdin.\nStart: ${self} [--config PATH]\nService: ${self} service [--config PATH]\nInspect scratch folders: ${self} scratch --data-dir ABSOLUTE_PATH\nRender a Remotion preview: ${self} creative-preview --help\nVersion: ${self} --version`,
   );
   process.exit(0);
 }

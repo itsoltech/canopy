@@ -162,6 +162,7 @@ export function authorizeBusCall(
       return call.args.continuation ? hopsDecision(facts, limits, false) : allow;
     case "show_images":
     case "show_model":
+    case "show_timeline":
     case "show_video":
     case "import_image_reply":
     case "render_visual":
@@ -169,6 +170,7 @@ export function authorizeBusCall(
     case "list_project_secrets":
     case "request_secret":
     case "update_tasks":
+    case "link_pull_request":
       return caller.archived ? deny("this thread is archived") : allow;
     case "message_delegating_bot":
     case "ask_user":
@@ -271,8 +273,6 @@ export function authorizeBusCall(
       return Result.isFailure(target) ? deny(target.failure) : allow;
     }
 
-    case "link_pull_request":
-      return caller.archived ? deny("this thread is archived") : allow;
     // CI watches of the caller's own linked pull requests; the gateway scopes them to the calling thread.
     case "watch_pr_checks":
       if (caller.archived) return deny("this thread is archived");

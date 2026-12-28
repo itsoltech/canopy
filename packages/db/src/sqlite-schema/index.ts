@@ -54,6 +54,7 @@ import sqliteV40 from "./v40-autoresearch-trials.sql" with { type: "text" };
 import sqliteV41 from "./v41-autoresearch-plans.sql" with { type: "text" };
 import lifecycleV42 from "./v42-autoresearch-lifecycle.sql" with { type: "text" };
 import pushV42 from "./v42-research-push.sql" with { type: "text" };
+import sqliteV43 from "./v43-show-timeline.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -108,13 +109,14 @@ export {
   sqliteV39,
   sqliteV40,
   sqliteV41,
+  sqliteV43,
 };
 
 export { restoreSqliteSequence } from "./sequences.ts";
 
 export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 42;
+export const SQLITE_SCHEMA_VERSION = 43;
 
 const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -177,7 +179,9 @@ const v40 = { ...v39, version: 40, derived: v39.derived + "\n" + sqliteV40 };
 
 const v41 = { ...v40, version: 41, derived: v40.derived + "\n" + sqliteV41 };
 
-const current = { ...v41, version: SQLITE_SCHEMA_VERSION, derived: v41.derived + "\n" + sqliteV42 };
+const v42 = { ...v41, version: 42, derived: v41.derived + "\n" + sqliteV42 };
+
+const current = { ...v42, version: SQLITE_SCHEMA_VERSION, derived: v42.derived + "\n" + sqliteV43 };
 
 const schemas = [
   v1,
@@ -221,6 +225,7 @@ const schemas = [
   v39,
   v40,
   v41,
+  v42,
   current,
 ];
 
@@ -481,6 +486,8 @@ export const createSqliteSchemaV39 = (db: Database) => createSchema(db, v39);
 export const createSqliteSchemaV40 = (db: Database) => createSchema(db, v40);
 
 export const createSqliteSchemaV41 = (db: Database) => createSchema(db, v41);
+
+export const createSqliteSchemaV42 = (db: Database) => createSchema(db, v42);
 
 // PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
 export function createSqliteImportTables(db: Database) {

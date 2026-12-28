@@ -55,6 +55,7 @@ export async function busExecute(
       // The call itself is the record: its transcript item carries the list to every client.
       return { updated: true, ...taskProgress(call.args.tasks) };
     case "show_model":
+    case "show_timeline":
       // Clients following this thread load the workspace file separately.
       return { updated: true };
     case "switch_worktree":

@@ -10,6 +10,7 @@ import { AgentMessageView } from "./AgentMessageView";
 import { ItemChildren } from "./ItemFrame";
 import { AdvisorConsultationView } from "./items/AdvisorConsultationView";
 import { ModelRequestAction } from "../models3d/ThreadModels";
+import { TimelineRequestAction } from "../creative/TimelineActions";
 import { AgentBusCallView } from "./items/AgentBusCallView";
 import { BackgroundTaskView } from "./items/BackgroundTaskView";
 import { ChecklistView } from "./items/ChecklistView";
@@ -112,6 +113,7 @@ export function ItemView({ node, turnEnded = false }: { node: ItemNode; turnEnde
         <>
           <AgentBusCallView call={content.value} status={item.status} />
           {content.value.toolName === "show_model" && <ModelRequestAction itemId={item.itemId} />}
+          {content.value.toolName === "show_timeline" && <TimelineRequestAction itemId={item.itemId} />}
         </>
       );
       break;

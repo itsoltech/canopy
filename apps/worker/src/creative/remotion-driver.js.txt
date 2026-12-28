@@ -1,0 +1,127 @@
+// Runs the project's own Remotion CLI. It keeps the project's config, .env files and bundler cache, and reports
+// the bundle and the resolved composition so the layers can be read while the frames render.
+const { createRequire } = require("node:module");
+const { rmSync } = require("node:fs");
+
+const [, , cliPackage, ...renderArgs] = process.argv;
+const load = createRequire(cliPackage);
+const temporary = process.env.CANOPY_CREATIVE_TMP;
+delete process.env.CANOPY_CREATIVE_TMP;
+
+// The parent is gone (closed terminal, SIGKILL): stop the browser and leave no files behind.
+process.once("disconnect", () => {
+  process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
+
+  if (process.platform === "win32") process.exit(1);
+  else process.kill(process.pid, "SIGINT");
+});
+
+const report = (message) =>
+  new Promise((resolve) => {
+    if (process.connected) process.send(message, () => resolve());
+    else resolve();
+  });
+
+const renderer = load("@remotion/renderer");
+const { RenderInternals } = renderer;
+const { BrowserSafeApis } = load("@remotion/renderer/client");
+const render = RenderInternals.internalRenderMedia;
+const remove = RenderInternals.deleteDirectory;
+
+if (typeof render !== "function") throw new Error("This Remotion version cannot create a Creative preview.");
+
+function renderedRange(range, duration) {
+  if (range === null || range === undefined) return [0, duration];
+
+  if (typeof range === "number") return [range, range + 1];
+
+  if (range.length === 2 && typeof range[0] === "number") return [range[0], range[1] === null ? duration : range[1] + 1];
+
+  throw new Error("A Creative preview needs one continuous frame range.");
+}
+
+// Remotion makes scaled sides even, but rejects a fraction such as 999 × 0.5. Render those at full size.
+function usableScale({ width, height }, scale) {
+  const whole = [width, height].every((side) => {
+    let even = side;
+
+    while (Math.round(even * scale) % 2 !== 0) even--;
+
+    return Number.isInteger(even * scale);
+  });
+
+  return whole ? scale : 1;
+}
+
+RenderInternals.internalRenderMedia = async (options) => {
+  const { composition, browserExecutable, chromeMode, serveUrl } = options;
+  const [from, to] = renderedRange(options.frameRange, composition.durationInFrames);
+  const browser = await renderer.ensureBrowser({ browserExecutable, chromeMode }).catch(() => undefined);
+
+  // The parent serves the bundle to the layer reader and deletes it with its temporary folder.
+  RenderInternals.deleteDirectory = (directory) => (directory === serveUrl ? undefined : remove(directory));
+
+  await report({
+    type: "start",
+    version: load("./package.json").version,
+    bundle: serveUrl,
+    ...(browser && browser.path && { browser: browser.path }),
+    environment: options.envVariables || {},
+    props: options.serializedInputPropsWithCustomSchema || "{}",
+    composition: {
+      id: composition.id,
+      fps: composition.fps,
+      width: composition.width,
+      height: composition.height,
+      durationInFrames: composition.durationInFrames,
+    },
+    from,
+    to,
+  });
+
+  let shown = 0;
+
+  return render({
+    ...options,
+    scale: usableScale(composition, options.scale),
+    // Half a second between keyframes keeps seeking responsive.
+    gopSize: Math.max(1, Math.round(composition.fps / 2)),
+    onProgress: (update) => {
+      options.onProgress(update);
+      const percent = Math.floor((update.renderedFrames / (to - from)) * 100);
+
+      if (percent <= shown) return;
+      shown = percent;
+      void report({ type: "progress", percent });
+    },
+  });
+};
+
+// Older versions reject flags they do not know.
+const flags = new Set(Object.values(BrowserSafeApis.options).map((option) => option.cliFlag));
+
+process.argv = [
+  process.argv[0],
+  cliPackage,
+  "render",
+  ...renderArgs.filter((arg) => {
+    const optional = /^--optional-([a-z0-9-]+)=/.exec(arg);
+
+    return !optional || flags.has(optional[1]);
+  }).map((arg) => arg.replace(/^--optional-/, "--")),
+];
+
+// The CLI's bin script reads .env for the config file. Older versions have no dotenv dependency.
+try {
+  load("dotenv").config({ quiet: true });
+} catch {}
+
+load(".")
+  .cli()
+  .then(
+    () => process.exit(0),
+    (error) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );

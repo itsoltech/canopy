@@ -59,11 +59,15 @@ export function openThreadPageConnection({ threadId, seed, overview, workspace }
 
   $effect(() => {
     const panel = workspace.models;
+    const creative = workspace.creative;
 
     if (!view.loaded || view.thread?.id !== panel.threadId) return;
     const entries = view.ownEntries;
     const hidden = hiddenTurns;
-    untrack(() => panel.sync(entries, hidden));
+    untrack(() => {
+      panel.sync(entries, hidden);
+      creative.sync(entries, hidden);
+    });
   });
 
   const preparationRequestId = $derived(thread?.preparationRequestId);

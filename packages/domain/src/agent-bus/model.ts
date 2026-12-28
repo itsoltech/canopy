@@ -1,6 +1,6 @@
-import { ItemStatus, type Item } from "@canopy/contracts";
+import type { Item } from "@canopy/contracts";
 import { Option, Schema } from "effect";
-import { parseObject } from "../json.ts";
+import { previewArgumentsOf } from "./preview.ts";
 import { modelFormat, validExactThreadFilePath } from "../thread-files.ts";
 
 const distance = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -100,14 +100,9 @@ const decodeView = Schema.decodeUnknownOption(Schema.fromJsonString(modelView), 
 
 /** Revalidate transcript inputs before a client follows a preview request. */
 export function modelViewOf(item: Item): ModelView | undefined {
-  if (item.parentItemId || item.status !== ItemStatus.COMPLETED || item.content.case !== "agentBusCall")
-    return undefined;
-  const call = item.content.value;
+  const args = previewArgumentsOf(item, showModel.name);
 
-  if (call.toolName !== showModel.name || call.isError || parseObject(call.resultJson)["updated"] !== true)
-    return undefined;
-
-  return parseModelView(call.argumentsJson);
+  return args === undefined ? undefined : parseModelView(args);
 }
 
 export function parseModelView(json: string): ModelView | undefined {
