@@ -211,7 +211,6 @@
   data-guide-timeline
   data-probe-thread={dev ? threadId : undefined}
   {@attach guideTimeline(() => feed?.jumpToLatest())}
-  style:--sidebar-width={workspaceState.sidebarWidth}
   data-chat-placement
   data-chat-card={summary.card || (summary.docked && showMiniPreview) || undefined}
   data-chat-pill-only={(device.view.threadPanelCollapsed && !showMiniPreview) || undefined}
@@ -249,10 +248,12 @@
         bind:this={feed}
         bind:atEnd
         {cardSpace}
+        sidebarWidth={workspaceState.sidebarWidth}
         footerFit={{ fold: composer.footer, margin: footerMargin }}
         {rows}
         {scrollMemory}
         sizes={memory.sizes}
+        hidden={Boolean(fileTab)}
         loading={!view.loaded || preparing}
         ready={scrollMemory.prepared}
         key={(row: FeedRow) => row.key}

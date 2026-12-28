@@ -111,22 +111,25 @@ export class FeedMeasurements {
     settle: (unchanged: boolean) => void,
     publish: (size: { viewport: number; gutter: number; listTop: number }) => void,
   ) {
+    let gutter = 0;
+    let listTop = 0;
+
     this.observer = feedObserver(index, read, this.#measured, (height, resized) => {
       const unchanged = !resized && this.#frame === 0 && (height === undefined || height === this.viewport);
       this.viewport = height ?? this.viewport;
+      // Layout is current in ResizeObserver. Reading these in the next frame forces another
+      // layout on every step of a sidebar animation, before the browser processes that frame.
+      const { scroller, list } = read();
+      gutter = scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
+      listTop =
+        scroller && list
+          ? list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+          : 0;
+
       settle(unchanged);
       this.#frame ||= requestAnimationFrame(() => {
         this.#frame = 0;
-        const { scroller, list } = read();
-
-        publish({
-          viewport: this.viewport,
-          gutter: scroller ? scroller.offsetWidth - scroller.clientWidth : 0,
-          listTop:
-            scroller && list
-              ? list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
-              : 0,
-        });
+        publish({ viewport: this.viewport, gutter, listTop });
       });
     });
   }

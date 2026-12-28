@@ -8,11 +8,13 @@
     showJump,
     onjump,
     cardSpace,
+    sidebarWidth,
   }: {
     accessory?: Snippet;
     showJump: boolean;
     onjump: () => void;
     cardSpace?: string | undefined;
+    sidebarWidth?: string | undefined;
   } = $props();
 
   let row = $state<HTMLDivElement>();
@@ -54,6 +56,7 @@
   <div
     class="chat-column pointer-events-none absolute inset-x-0 bottom-[calc(var(--feed-edge)+--spacing(2))] z-10 px-4 sm:px-6"
     style:--chat-card-space={cardSpace}
+    style:--sidebar-width={sidebarWidth}
   >
     <!-- The jump stays centred; the status shares its row only when it clears that centre slot. -->
     <div bind:this={row} class="grid grid-cols-1 items-end gap-2" data-shared={shared || undefined}>

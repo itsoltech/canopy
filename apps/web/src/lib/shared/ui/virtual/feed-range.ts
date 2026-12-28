@@ -6,8 +6,11 @@ export const INITIAL_HEIGHT = 2400;
 /** Extra space on each available side of the viewport when the rows first render. */
 export const COLD_OVERSCAN = 240;
 
-/** How much the overscan grows per idle period up to its full size (a row or two each time). */
-export const OVERSCAN_STEP = 120;
+/** Grow a single buffer in larger batches when the browser has time. While reading
+ * history both ends can grow at once, so keep the smaller step there and on timeout. */
+export function overscanStep(pinned: boolean, deadline?: IdleDeadline): number {
+  return pinned && deadline && !deadline.didTimeout && deadline.timeRemaining() >= 4 ? 360 : 120;
+}
 
 /** Height of the rows mounted from the end before the viewport is measured (server, hydration). */
 export const initialHeight = (overscan: number): number =>

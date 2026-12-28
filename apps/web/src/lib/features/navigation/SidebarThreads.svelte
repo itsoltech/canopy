@@ -17,7 +17,8 @@
   import SidebarSnoozedThreads from "./SidebarSnoozedThreads.svelte";
   import { requestJson } from "#lib/shared/http.ts";
   import { decode } from "#lib/shared/wire.ts";
-  import { whenIdle } from "#lib/shared/idle.ts";
+  import { whenVisibleIdle } from "#lib/shared/idle.ts";
+  import { useShell } from "./shell.ts";
   import { sidebarEntries } from "@canopy/domain/sidebar-entries";
   import { visibleSidebarEntries } from "@canopy/domain/sidebar-groups";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
@@ -42,6 +43,7 @@
   } = $props();
 
   const overview = useOverview();
+  const shell = useShell();
   const settings = useSettings();
   let fetchedCurrent = $state.raw<ui.Thread>();
 
@@ -215,7 +217,7 @@
   let filled = $state(false);
 
   $effect(() => {
-    if (filled || keys.length === 0) return;
+    if (filled || shell.sidebarHidden || keys.length === 0) return;
 
     if (inboxLength <= limit) {
       filled = true;
@@ -223,7 +225,7 @@
       return;
     }
 
-    return whenIdle(() => (limit += ROWS_PER_IDLE), 500);
+    return whenVisibleIdle(() => (limit += ROWS_PER_IDLE), 500);
   });
 
   const shown = $derived(keys.slice(0, filled ? inboxLength : Math.min(inboxLength, limit)));

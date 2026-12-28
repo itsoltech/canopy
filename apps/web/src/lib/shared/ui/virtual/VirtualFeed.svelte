@@ -2,13 +2,13 @@
   import { dev } from "$app/env";
   import type { VirtualFeedProps } from "./feed-props.ts";
   import { untrack } from "svelte";
-  import { whenIdle } from "../../idle.ts";
+  import { whenVisibleIdle } from "../../idle.ts";
   import FeedFooterActions from "./FeedFooterActions.svelte";
   import { UiMemory } from "../memory.ts";
   import { FeedNavigation } from "./feed-navigation.ts";
   import { FeedPosition } from "./feed-position.svelte.ts";
   import { observeFeed, publishViewport, rowAttachment } from "./feed-measure.ts";
-  import { OVERSCAN_STEP } from "./feed-range.ts";
+  import { overscanStep } from "./feed-range.ts";
   import { feedRowKey, navigateFeedKey } from "./feed-keys.ts";
   import { SizeIndex } from "./size-index.ts";
   import VirtualRow from "./VirtualRow.svelte";
@@ -43,12 +43,14 @@
     group,
     estimate,
     label,
+    hidden = false,
     busy = false,
     top,
     placeholder,
     row,
     footer,
     cardSpace,
+    sidebarWidth,
     footerAccessory,
     footerFit = { fold: "open", margin: 0 },
     inserted,
@@ -101,9 +103,13 @@
   });
 
   $effect(() => {
-    if (!opening.positioned || !feed.shown || !feed.hasVirtualRows || feed.overscanLimit >= feed.fullOverscan) return;
+    if (hidden || !opening.positioned || !feed.shown || !feed.hasVirtualRows || feed.overscanLimit >= feed.fullOverscan)
+      return;
 
-    return whenIdle(() => (feed.overscanLimit = Math.min(feed.fullOverscan, feed.overscanLimit + OVERSCAN_STEP)), 1000);
+    return whenVisibleIdle((deadline) => {
+      const step = overscanStep(feed.stuck && !endScroll.active, deadline);
+      feed.overscanLimit = Math.min(feed.fullOverscan, feed.overscanLimit + step);
+    }, 1000);
   });
 
   $effect(() => void (atEnd = feed.stuck || !extent.overflows));
@@ -266,7 +272,11 @@
     }}
     onkeydown={navigation.scrollKey}
   >
-    <div class="chat-column flex min-h-full flex-col px-4 sm:px-6" style:--chat-card-space={cardSpace}>
+    <div
+      class="chat-column flex min-h-full flex-col px-4 sm:px-6"
+      style:--chat-card-space={cardSpace}
+      style:--sidebar-width={sidebarWidth}
+    >
       <!-- A steady containing block: row transitions start and cancel without relayout of the list. -->
       <div class="flex grow [transform:translateY(0)] flex-col pt-(--feed-start-gap) pb-(--feed-end-gap)">
         {@render top?.()}
@@ -332,7 +342,12 @@
       <div bind:this={footerShell} class="absolute inset-x-0 bottom-0 isolate">
         <div class="[clip-path:inset(-2rem_-4px_0)]">
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="chat-column px-4 sm:px-6" style:--chat-card-space={cardSpace} {onkeydown}>
+          <div
+            class="chat-column px-4 sm:px-6"
+            style:--chat-card-space={cardSpace}
+            style:--sidebar-width={sidebarWidth}
+            {onkeydown}
+          >
             <div
               bind:this={footerElement}
               {@attach (element) => watchFooterEdge(element, (edge) => (feed.footerEdge = edge), footerResized)}
@@ -352,6 +367,7 @@
           <FeedFooterActions
             accessory={footerAccessory}
             {cardSpace}
+            {sidebarWidth}
             showJump={!feed.stuck && extent.overflows && !extent.endVisible}
             onjump={() => jumpToLatest(true)}
           />

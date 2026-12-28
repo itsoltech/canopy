@@ -352,16 +352,27 @@
  * column clips it, so it slides under the rail. A toggle, a reset, a snap and a switch to or from a view without a
  * sidebar animate (`data-sidebar-settling`); a drag and a window resize move it directly. The chat column's
  * docked-card space eases on its own timing (`data-chat-settling`, below). */
+/* Changing a transition duration must not invalidate every descendant of the shell or feed. */
+@property --sidebar-settle {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0s;
+}
+@property --chat-settle {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0s;
+}
 .t-sidebar,
 .chat-column {
   transition:
     --sidebar-extent var(--sidebar-settle, 0s) var(--ease-layout),
     --chat-card-space var(--chat-settle, 0s) var(--ease-smooth-out);
 }
-.t-sidebar-shell[data-sidebar-settling] {
+.t-sidebar-shell[data-sidebar-settling] :is(.t-sidebar, .chat-column) {
   --sidebar-settle: var(--duration-slow);
 }
-.t-sidebar-shell[data-sidebar-settling][data-sidebar-collapsed] {
+.t-sidebar-shell[data-sidebar-settling][data-sidebar-collapsed] :is(.t-sidebar, .chat-column) {
   --sidebar-settle: var(--duration-medium);
 }
 .t-sidebar-panel {
@@ -411,7 +422,7 @@
 }
 /* When Files and the collapsed pill exchange space beside the feed, interpolate both
  * reservations together so the column never gets squeezed between them. */
-[data-panel-moving] [data-chat-pill-only] {
+[data-panel-moving] [data-chat-pill-only] :is(.chat-column, .t-summary-pill) {
   --chat-settle: var(--panel-duration);
 }
 .t-panel {
@@ -519,7 +530,7 @@ html[data-canopy-platform="win32"] {
 /* The chat column eases to its new place when the docked summary opens or closes: the card's space
  * (`--chat-card-space`, layout.css, its transition above with the sidebar's) eases, and the column's place follows
  * from it in CSS. Files and window changes already move it frame by frame. */
-[data-chat-settling] {
+[data-chat-settling] .chat-column {
   --chat-settle: var(--duration-slow);
 }
 :where(html:not([data-motion="full"])) {
