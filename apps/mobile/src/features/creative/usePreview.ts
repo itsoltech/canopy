@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { CreativePreview, CreativeSelection } from "@canopy/domain/creative-preview";
 import type { TimelineView } from "@canopy/domain/timeline-view";
 import type { FileApi } from "../files/file-ranges";
-import { openCreativeStream, readPreview } from "./resources";
+import { readPreview } from "./resources";
+import { creativeVideoReader } from "./video";
 
 export type Reader = Pick<FileApi, "readThreadFile">;
 
@@ -23,6 +24,22 @@ type Request = {
   view: TimelineView;
   direction?: Direction;
 };
+
+// Keep Expo's ambient types out of the platform-independent file readers.
+async function openCreativeStream(
+  api: Reader,
+  threadId: string,
+  path: string,
+  preview: CreativePreview,
+  signal: AbortSignal,
+  onError: () => void,
+) {
+  const read = await creativeVideoReader(api, threadId, path, preview, signal);
+  const { openMediaStream } = await import("../attachments/video-stream");
+  signal.throwIfAborted();
+
+  return openMediaStream(read, signal, onError);
+}
 
 function positionFor(
   next: CreativePreview,

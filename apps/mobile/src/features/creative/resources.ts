@@ -9,7 +9,6 @@ import {
 import { validExactThreadFilePath } from "@canopy/domain/thread-files";
 import type { TimelineView } from "@canopy/domain/timeline-view";
 import { workspaceRanges, type FileApi } from "../files/file-ranges";
-import { creativeVideoReader } from "./video";
 
 type Reader = Pick<FileApi, "readThreadFile">;
 
@@ -111,19 +110,4 @@ export async function readLayers(
 
   if (fragments.length) batch.push(parseCreativeLayer(fragments.join("")));
   flush();
-}
-
-export async function openCreativeStream(
-  api: Reader,
-  threadId: string,
-  path: string,
-  preview: CreativePreview,
-  signal: AbortSignal,
-  onError: () => void,
-) {
-  const read = await creativeVideoReader(api, threadId, path, preview, signal);
-  const { openMediaStream } = await import("../attachments/video-stream");
-  signal.throwIfAborted();
-
-  return openMediaStream(read, signal, onError);
 }
