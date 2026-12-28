@@ -1,9 +1,10 @@
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { ui } from "@canopy/contracts";
 import {
   advancedResearch,
   allowedResearchFile,
   parseResearchConfig,
+  researchPermission,
   validResearchPath,
   type ResearchConfig,
 } from "@canopy/domain/autoresearch";
@@ -153,6 +154,7 @@ export function readConfig(json: string) {
       throw new InvalidError("Choose a version 2 scenario file inside the project.");
 
     if (
+      config.permissionMode !== undefined ||
       config.autoAgents ||
       config.assignments ||
       nativeOptions(config) ||
@@ -259,9 +261,8 @@ export async function prepareResearch(core: GatewayCore, id: string, config: Res
       workspaceId,
       provider,
       providerProfileId: profileId,
-      permissionMode: PermissionMode.ASK,
+      permissionMode: researchPermission(config),
     }),
-    true,
   );
   const scope = { provider, profileId, workspaceId };
   await coreCheckModel(core, scope, model, effort);

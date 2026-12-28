@@ -112,6 +112,7 @@
   }
 
   function restore(config: ResearchConfig, revision = "") {
+    setup.permissionOverride = undefined;
     setup.restore(config, revision);
     input = "";
     version++;

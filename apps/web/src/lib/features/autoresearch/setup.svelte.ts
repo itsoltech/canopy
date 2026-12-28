@@ -1,16 +1,23 @@
-import { Provider } from "@canopy/contracts";
+import { type PermissionMode, Provider } from "@canopy/contracts";
 import {
   maxResearchRounds,
   validResearchPath,
   type ResearchConfig,
   type ResearchSummary,
 } from "@canopy/domain/autoresearch";
-import { applyFleet, applyPlanValues, fleetFields, planValues, readFleet } from "@canopy/ui/autoresearch-plans";
+import {
+  applyFleet,
+  applyPlanValues,
+  fleetFields,
+  planValues,
+  readFleet,
+  researchThreadMode,
+} from "@canopy/ui/autoresearch-plans";
 import { modelOption, modelOptions, type ModelOption } from "#lib/features/models/catalog.ts";
 import { profileIdValue, providerKeyOf } from "#lib/features/threads/providers.ts";
 import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-import { isPermissionModeAvailable } from "#lib/features/threads/labels.ts";
+import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
 import { WorkspaceDraft } from "#lib/features/worktrees/workspace-draft.svelte.ts";
 import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
 import { supportsPools } from "#lib/features/workers/pools/pools.ts";
@@ -43,6 +50,7 @@ export class RunSetup {
   readonly gateway = useGatewayCapabilities();
   readonly overview = useOverview();
   readonly catalog = useModelCatalog();
+  readonly defaults = useSettings();
   mode = $state<Method>("sources");
   strategy = $state<NonNullable<ResearchConfig["strategy"]>>("auto");
   directed = $state(false);
@@ -61,6 +69,7 @@ export class RunSetup {
   projectId = $state("");
   workspaceId = $state("");
   selected = $state.raw<ModelOption>();
+  permissionOverride = $state<PermissionMode>();
   evaluator = $state("");
   metric = $state("");
   direction = $state<ResearchConfig["direction"]>("min");
@@ -122,6 +131,16 @@ export class RunSetup {
   );
   readonly place = $derived(this.places.find((item) => item.workspace.id === this.workspaceId));
   readonly worker = $derived(this.place?.worker);
+  readonly provider = $derived(this.selected && Provider[this.selected.provider]);
+  readonly permissionMode = $derived(
+    researchThreadMode(
+      this.defaults.threadDefaults,
+      this.defaults.projectDefaults(this.projectId),
+      this.provider,
+      this.worker?.os,
+      this.permissionOverride,
+    ),
+  );
   readonly extraPlaces = $derived(this.places.filter(({ worker }) => worker.id !== this.worker?.id));
   readonly extras = $derived(
     this.fleet.workspaceIds.map((id) => this.extraPlaces.find(({ workspace }) => workspace.id === id)),
@@ -158,7 +177,6 @@ export class RunSetup {
       worker: this.worker,
       catalog: this.models,
       threads: this.overview.threads.values(),
-      includeInstance: (instance) => isPermissionModeAvailable("ASK", undefined, instance.harness),
     }),
   );
 
@@ -180,6 +198,7 @@ export class RunSetup {
     }
 
     this.selected = undefined;
+    this.permissionOverride = undefined;
     this.cacheFromRunId = "";
   }
 

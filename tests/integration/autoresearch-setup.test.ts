@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { expect, test } from "bun:test";
 import { isMessage } from "@bufbuild/protobuf";
-import { ResearchEvaluationSchema } from "@canopy/contracts";
+import { PermissionMode, ResearchEvaluationSchema } from "@canopy/contracts";
 import { parseObject } from "@canopy/domain/json";
 import { loadTrials, syncRun } from "@canopy/ui/autoresearch-client";
 import { applyPlanValues, paretoTrials, planValues, researchPlans } from "@canopy/ui/autoresearch-plans";
@@ -139,10 +139,15 @@ test("saved plans retain typed settings but always require fresh validation befo
     });
 
     const id = crypto.randomUUID();
-    await plans.save(id, "Fast check", { ...settings, validatedRevision: revision });
+    await plans.save(id, "Fast check", {
+      ...settings,
+      validatedRevision: revision,
+      permissionMode: PermissionMode.FULL_ACCESS,
+    });
     const [saved] = await plans.templates();
     expect(saved?.name).toBe("Fast check");
     expect(saved?.config.validatedRevision).toBeUndefined();
+    expect(saved?.config.permissionMode).toBeUndefined();
     expect(planValues(saved?.config)).toMatchObject({ stages: "quick 0.1 40\nlarge 0.6", repetitions: "2" });
     expect(await failure(start(gw, saved!.config))).toMatch(/validate/i);
     expect(await failure(plans.validate({ ...settings, containerImage: "" }))).toMatch(/Docker image/);
@@ -152,6 +157,22 @@ test("saved plans retain typed settings but always require fresh validation befo
     await plans.remove(id);
     expect(await plans.templates()).toEqual([]);
     expect(measurements(gw)).toHaveLength(0);
+  } finally {
+    await gw.close();
+  }
+});
+
+test("a worker without Full access rejects that research mode at validation and at start", async () => {
+  const gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: ["worktrees"] } } });
+
+  try {
+    const settings = await config(gw, "sources");
+    const plans = researchPlans(request(gw));
+    const restricted = await plans.validate({ ...settings, permissionMode: PermissionMode.READ_ONLY });
+    expect(restricted.config.permissionMode).toBe(PermissionMode.READ_ONLY);
+    const elevated = { ...restricted.config, permissionMode: PermissionMode.FULL_ACCESS } as const;
+    expect(await failure(plans.validate(elevated))).toContain("Full access is not available");
+    expect(await failure(start(gw, elevated))).toContain("Full access is not available");
   } finally {
     await gw.close();
   }

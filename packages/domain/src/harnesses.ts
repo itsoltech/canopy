@@ -57,7 +57,9 @@ const antigravityPermissions = new Set([
   PermissionMode.FULL_ACCESS,
 ]);
 
-export function supportsThreadPermission(provider: Provider, mode: PermissionMode): boolean {
+export function supportsThreadPermission(provider: Provider, mode: PermissionMode, os?: string): boolean {
+  if (provider === Provider.CLAUDE && mode === PermissionMode.FULL_AUTO && os === "win32") return false;
+
   if (provider === Provider.ACP)
     return mode === PermissionMode.UNSPECIFIED || mode === PermissionMode.ASK || mode === PermissionMode.FULL_ACCESS;
 

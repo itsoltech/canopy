@@ -1,14 +1,18 @@
+import { PermissionMode, type Provider, type ui } from "@canopy/contracts";
 import {
   meetsLimit,
   parseResearchPlanReply,
   parseResearchTemplates,
   parseResearchValidation,
+  researchPermission,
   validResearchPath,
   type ResearchConfig,
   type ResearchRun,
   type ResearchTrial,
 } from "@canopy/domain/autoresearch";
 import { formatBytes } from "@canopy/domain/format";
+import { supportsThreadPermission } from "@canopy/domain/harnesses";
+import { effectiveThreadDefaults } from "@canopy/domain/new-thread-choices";
 import { readFleet } from "./autoresearch-fields.ts";
 import { parseObject, str } from "@canopy/domain/json";
 import type { ResearchRequest } from "./autoresearch-client.ts";
@@ -23,8 +27,22 @@ export {
   type FleetFields,
 } from "./autoresearch-fields.ts";
 
-// An older gateway can accept an experiment while ignoring newer, optional fields.
+export function researchThreadMode(
+  user: ui.ThreadDefaults | undefined,
+  project: ui.ThreadDefaults | undefined,
+  provider: Provider | undefined,
+  os: string | undefined,
+  selected?: PermissionMode,
+) {
+  const mode = selected || effectiveThreadDefaults(user, project).permissionMode || PermissionMode.ASK;
+
+  return provider && !supportsThreadPermission(provider, mode, os) ? PermissionMode.ASK : mode;
+}
+
+// An older gateway can accept a run while ignoring newer, optional fields.
 export function reviewedSelection(requested: ResearchConfig, approved: ResearchConfig) {
+  if (researchPermission(requested) !== researchPermission(approved)) return false;
+
   if (JSON.stringify(readFleet(requested)) !== JSON.stringify(readFleet(approved))) return false;
 
   if (requested.autoAgents) {

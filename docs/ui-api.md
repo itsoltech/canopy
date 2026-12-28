@@ -1,7 +1,8 @@
 # API dla UI i architektura frontendu
 
-Status (2026-12-26, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
+Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
 [Autoresearch](#autoresearch) z planowaniem w rozmowie, szablonami, walidacją,
+wyborem [uprawnień agentów](autoresearch.md#uprawnienia-agentów),
 scenariuszami v2, mapą grupującą gałęzie, listą hipotez, porównaniami,
 synchronizacją przyrostową i eksportem raportu partiami. Wspierają dobór agentów, podgląd ich pracy na żywo,
 [równoległe próby](autoresearch.md#badanie-rozproszone), widok infrastruktury
@@ -2961,6 +2962,12 @@ Bez parametrów widok otwiera pierwszą pozycję historii lub formularz pierwsze
 badania. Parametr `create=1` otwiera formularz z historią. Na wąskim ekranie
 lista badań w formularzu zmienia się w pole wyboru. Po przełączeniu gatewaya
 formularz i pamięć odczytów korzystają z zakresu nowego połączenia.
+
+Przy walidacji metod **Web sources** i **Experiment** klient przesyła w konfiguracji
+`permissionMode` z ustawień nowych wątków lub z pola **Agent permissions**.
+Klient sprawdza tryb zwrócony przez gateway przed udostępnieniem startu.
+Brak pola oznacza **Ask first**. Gateway sprawdza zgodność trybu z workerem
+i agentami, a przy starcie zapisuje go w konfiguracji przebiegu.
 
 `Thread.autoresearch_role` rozróżnia planistę (`planner`), badacza (`researcher`),
 wykonawcę (`implementer`) i recenzenta (`reviewer`). Tylko trzy ostatnie role mają

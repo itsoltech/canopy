@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ui } from "@canopy/contracts";
+import { researchThreadMode } from "@canopy/ui/autoresearch-plans";
+import { useAppearance } from "../../../state/appearance";
 import { useOverview } from "../../../state/overview";
 import { useSharedQuery } from "../../../state/queries";
 import { useSession } from "../../../state/session";
@@ -76,8 +78,9 @@ function fleetIssue(
     return "The worker count exceeds this pool’s limit. Choose fewer pool workers.";
 }
 
-export function usePlacement({ projectId, workspaceId, mode, agent, branch, fleet }: RunDraft) {
+export function usePlacement({ projectId, workspaceId, mode, agent, branch, fleet, permissionOverride }: RunDraft) {
   const overview = useOverview();
+  const settings = useAppearance();
   const { client } = useSession();
   const measured = mode !== "sources";
 
@@ -132,6 +135,16 @@ export function usePlacement({ projectId, workspaceId, mode, agent, branch, flee
     git,
     canCheckGit,
     models,
+    permissionMode:
+      mode === "scenario"
+        ? undefined
+        : researchThreadMode(
+            settings.user?.threadDefaults,
+            settings.projectDefaults(projectId),
+            agent?.provider,
+            worker?.os,
+            permissionOverride,
+          ),
     workerIssue,
     accessIssue:
       measured && worker && !worker.fullAccess

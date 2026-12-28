@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { isMessage } from "@bufbuild/protobuf";
-import { PermissionMode, Provider, ProviderProfileKind, ResearchEvaluationSchema } from "@canopy/contracts";
+import { AgentTool, PermissionMode, Provider, ProviderProfileKind, ResearchEvaluationSchema } from "@canopy/contracts";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
-import { researchPlans } from "@canopy/ui/autoresearch-plans";
+import { researchPlans, researchThreadMode, reviewedSelection } from "@canopy/ui/autoresearch-plans";
 import { SqlClient } from "effect/sql";
 import {
   advance,
@@ -65,7 +65,13 @@ async function enableLab(gw: ScriptedTestGateway) {
   expect(ready).toBe(true);
 }
 
-async function secondaryTurn(gw: ScriptedTestGateway, id: string, ordinal: number, role: "reviewer" | "implementer") {
+async function secondaryTurn(
+  gw: ScriptedTestGateway,
+  id: string,
+  ordinal: number,
+  role: "reviewer" | "implementer",
+  permissionMode: PermissionMode,
+) {
   const reviewing = role === "reviewer";
 
   const state = await advance(
@@ -87,18 +93,84 @@ async function secondaryTurn(gw: ScriptedTestGateway, id: string, ordinal: numbe
     provider: Provider.CLAUDE,
     providerProfileId: "lab",
     model,
-    permissionMode: PermissionMode.ASK,
+    permissionMode,
   });
   expect(command.value).toMatchObject({
     model,
     effort: reviewing ? "medium" : "low",
-    permissionMode: PermissionMode.ASK,
+    permissionMode,
   });
 
   return { threadId, finish: (reply: string) => finish(gw, threadId, turnId, reply) };
 }
 
 const claim = "## Hypothesis\nBatching helps.\n## Analysis\nFewer requests reduce overhead.";
+
+test("a project’s Sandbox choice lets the researcher take browser snapshots without a prompt and survives a defaults change", async () => {
+  const gw = await startScriptedSqliteTestGateway({
+    worker: { hello: { capabilities: ["worktrees", "agent_tools_v1"] } },
+  });
+
+  try {
+    scriptWorker(gw);
+    const { api, workerId } = gw;
+    const tool = AgentTool.BROWSER;
+    gw.worker.link.send({
+      case: "agentToolsReport",
+      value: { tools: [{ tool, installed: true, ready: true, version: "0.43.0" }] },
+    });
+
+    const ready = await eventually(
+      async () => (await api.getOverview({})).workers.find((w) => w.id === workerId)?.agentTools[0]?.tool?.ready,
+      Boolean,
+    );
+
+    expect(ready).toBe(true);
+    await api.setAgentToolEnabled({ workerId, tool, enabled: true });
+
+    const draft = await config(gw, "sources");
+    const projectId = draft.projectId;
+    await api.updateProjectSettings({ projectId, threadDefaults: { permissionMode: PermissionMode.FULL_AUTO } });
+    const settings = await api.getSettings({});
+    const project = settings.projects.find((item) => item.projectId === projectId)!;
+    const mode = researchThreadMode(settings.user?.threadDefaults, project.threadDefaults, draft.provider, "linux");
+    const plans = researchPlans(request(gw));
+    const requested = { ...draft, permissionMode: mode };
+    const { config: checked } = await plans.validate(requested);
+    expect(checked.permissionMode).toBe(PermissionMode.FULL_AUTO);
+    expect(reviewedSelection(requested, draft)).toBe(false);
+    const { id } = await start(gw, checked);
+    const expected = { permissionMode: PermissionMode.FULL_AUTO };
+    const first = await turn(gw, id, 1, "research", expected);
+
+    const result = await gw.worker.callTool({
+      threadId: first.threadId,
+      turnId: first.turnId,
+      tool: "authorize_local_automation",
+      args: {
+        tool,
+        name: "agent_browser_snapshot",
+        arguments: JSON.stringify({ session: first.threadId, compact: true }),
+      },
+      expiresAt: new Date(Date.now() + 10_000),
+    });
+
+    expect(result.content).toBe("allowed");
+    await api.updateProjectSettings({
+      projectId,
+      expectedVersion: project.version,
+      threadDefaults: { permissionMode: PermissionMode.ASK },
+    });
+    await first.finish(claim + "\n## Sources\nNone");
+    const review = await turn(gw, id, 2, "review", expected);
+    await review.finish("## Verdict\nuncertain\n## Evidence\nNo primary source.\n## Sources\nNone");
+    const report = await turn(gw, id, 3, "report", expected);
+    await report.finish("More evidence is needed.");
+    await advance(gw, id, (s) => s.status === "completed");
+  } finally {
+    await gw.close();
+  }
+}, 15000);
 
 test("the planner can discuss worker costs and roles without enabling agents or allocating resources", async () => {
   const gw = await startScriptedSqliteTestGateway({
@@ -166,7 +238,16 @@ test("the assigned reviewer and repair use the selected provider instance and th
   try {
     scriptWorker(gw);
     await enableLab(gw);
-    const draft = { ...(await config(gw, "sources")), autoAgents: true, effort: "high", reviewerModel: "old-choice" };
+    const permissionMode = PermissionMode.FULL_ACCESS;
+
+    const draft = {
+      ...(await config(gw, "sources")),
+      autoAgents: true,
+      effort: "high",
+      reviewerModel: "old-choice",
+      permissionMode,
+    } as const;
+
     const { config: checked } = await researchPlans(request(gw)).validate(draft);
     expect(checked.reviewerModel).toBeUndefined();
     expect(checked.assignments).toMatchObject([
@@ -175,14 +256,14 @@ test("the assigned reviewer and repair use the selected provider instance and th
     ]);
     expect(checked.assignments?.[1]?.reason).toContain("sources");
     const { id } = await start(gw, checked);
-    const researcher = await turn(gw, id, 1, "research");
+    const researcher = await turn(gw, id, 1, "research", { permissionMode });
     await researcher.finish(claim + "\n## Sources\n- https://example.org/study");
-    const reviewer = await secondaryTurn(gw, id, 2, "reviewer");
+    const reviewer = await secondaryTurn(gw, id, 2, "reviewer", permissionMode);
     await reviewer.finish("Missing verdict.");
-    const repair = await secondaryTurn(gw, id, 3, "reviewer");
+    const repair = await secondaryTurn(gw, id, 3, "reviewer", permissionMode);
     expect(repair.threadId).toBe(reviewer.threadId);
     await repair.finish("## Verdict\nsupported\n## Evidence\nFewer requests.\n## Sources\n- https://example.org/check");
-    const report = await turn(gw, id, 4, "report");
+    const report = await turn(gw, id, 4, "report", { permissionMode });
     expect(report.threadId).toBe(researcher.threadId);
     expect(gw.worker.turnSettings.get(report.turnId)?.effort).toBe("high");
     await report.finish("The replication supports batching.");
@@ -219,7 +300,7 @@ test("automatic experiments assign the coding model to a separate implementer be
     expect(await failure(start(gw, { ...checked, directed: false }))).toContain("agent selection");
     const { id } = await start(gw, checked);
     await (await turn(gw, id, 1, "research")).finish(claim);
-    const implementation = await secondaryTurn(gw, id, 2, "implementer");
+    const implementation = await secondaryTurn(gw, id, 2, "implementer", PermissionMode.ASK);
     expect(measurements(gw)).toHaveLength(2);
     await implementation.finish("## Parameters\n- batch: 8");
     await (await turn(gw, id, 3, "report")).finish("No measurable difference.");

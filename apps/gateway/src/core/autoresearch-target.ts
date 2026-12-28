@@ -1,4 +1,10 @@
-import { advancedResearch, type ResearchConfig, type ResearchNode } from "@canopy/domain/autoresearch";
+import {
+  advancedResearch,
+  researchPermission,
+  type ResearchConfig,
+  type ResearchNode,
+} from "@canopy/domain/autoresearch";
+import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { evaluatorPlacement, researchPlacement } from "../store/autoresearch-work.ts";
 import type { ResearchState } from "./autoresearch-state.ts";
 import { coreState, InvalidError } from "./core-context.ts";
@@ -29,6 +35,9 @@ export async function researchTarget(
 
   if (!scratch && !link.hello.capabilities.includes("worktrees"))
     throw new InvalidError("Choose a worker that supports Git worktrees.");
+
+  if (!planning && !supportsThreadPermission(config.provider, researchPermission(config), worker.os))
+    throw new InvalidError("This agent can’t use these permissions on this worker. Choose another permission mode.");
 
   if (
     !planning &&

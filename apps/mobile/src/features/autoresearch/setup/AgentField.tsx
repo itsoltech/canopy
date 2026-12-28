@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import { PermissionMode, Provider, type ui } from "@canopy/contracts";
-import { supportsThreadPermission } from "@canopy/domain/harnesses";
+import { Provider, type ui } from "@canopy/contracts";
 import { useOverviewThreadStore } from "../../../state/overview-threads";
 import { Field, Notice } from "../../../ui/components";
 import { SelectField } from "../../../ui/Picker";
@@ -35,13 +34,11 @@ export function useResearchModels(worker: ui.Worker | undefined, agent: Agent | 
 
   const sections = useMemo(
     () =>
-      modelSections(worker, catalog, undefined, true)
-        .filter((section) => supportsThreadPermission(section.provider, PermissionMode.ASK))
-        .map((section) =>
-          section.choices.some((choice) => choice.model)
-            ? { ...section, choices: section.choices.filter((choice) => choice.model) }
-            : { ...section, choices: fallbackChoices(section, threads.snapshot()) },
-        ),
+      modelSections(worker, catalog, undefined, true).map((section) =>
+        section.choices.some((choice) => choice.model)
+          ? { ...section, choices: section.choices.filter((choice) => choice.model) }
+          : { ...section, choices: fallbackChoices(section, threads.snapshot()) },
+      ),
     [worker, catalog, threads],
   );
 

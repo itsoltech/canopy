@@ -24,6 +24,7 @@ export function putTemplate(owner: string, template: ResearchTemplate) {
 
     const settings = JSON.stringify({
       ...config,
+      permissionMode: undefined,
       validatedRevision: undefined,
       scenarioDigest: undefined,
       assignments: undefined,

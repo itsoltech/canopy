@@ -158,7 +158,13 @@ export async function turn(
   runId: string,
   ordinal: number,
   phase: "research" | "review" | "report",
-  expectedRoot = "/trees/",
+  {
+    expectedRoot = "/trees/",
+    permissionMode = PermissionMode.ASK,
+  }: {
+    expectedRoot?: string;
+    permissionMode?: PermissionMode;
+  } = {},
 ) {
   const state = await advance(
     gw,
@@ -174,9 +180,9 @@ export async function turn(
 
   if (command?.case !== "startTurn") throw new Error("Missing agent turn");
   const spec = command.value.profiledThread?.thread ?? command.value.thread;
-  expect(spec).toMatchObject({ threadId, permissionMode: PermissionMode.ASK, provider: Provider.CODEX });
+  expect(spec).toMatchObject({ threadId, permissionMode, provider: Provider.CODEX });
   expect(spec?.cwd).toStartWith(expectedRoot);
-  expect(command.value).toMatchObject({ permissionMode: PermissionMode.ASK, model: "gpt-5.5" });
+  expect(command.value).toMatchObject({ permissionMode, model: "gpt-5.5" });
 
   return {
     threadId,
