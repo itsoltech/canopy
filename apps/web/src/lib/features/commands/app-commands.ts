@@ -23,6 +23,7 @@ import type { GatewayCapabilities } from "#lib/features/desktop/gateway-capabili
 import type { AddProjectState } from "#lib/features/projects/add/add-project.svelte.ts";
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { exploreCommands } from "#lib/features/explore/commands.ts";
+import { keybindings } from "./keybindings.svelte.ts";
 
 /** New thread in the current project (Mod+N and Mod+Shift+N belong to the browser: new window, private window). */
 export const NEW_THREAD_HOTKEY = "Mod+Shift+O";
@@ -225,17 +226,20 @@ function currentThreadCommands(context: AppCommandContext, thread: ui.Thread | u
     : [];
 }
 
-function threadModuleCommands(context: AppCommandContext): Command[] {
-  const { overview, settings } = context;
-  const currentThreadId = context.currentThreadId();
-
-  const project =
-    overview.projectChoice(context.currentProjectId() ?? "") ??
-    defaultProject({
-      projects: overview.projectChoices,
-      threads: overview.threads.values(),
-      defaultWorkspaceId: settings.threadDefaults.workspaceId,
-    });
+function threadDestinations(
+  overview: OverviewState,
+  currentThreadId: string | undefined,
+  event?: KeyboardEvent,
+): Command[] {
+  // Individual threads and project menus (including their children) only have user-assigned shortcuts.
+  // Keep the full menu when one matches, including the threads the user can then choose from.
+  if (
+    event &&
+    !Object.keys(keybindings.overrides).some(
+      (id) => (id.startsWith("thread:") || id.startsWith("project:")) && keybindings.matches(event, id),
+    )
+  )
+    return [];
 
   const threads = [...overview.threads.values()]
     .filter((thread) => visibleInThreadList(thread, devicePreferences.view.includeAutoresearch))
@@ -255,6 +259,21 @@ function threadModuleCommands(context: AppCommandContext): Command[] {
     return threadCommand(overview, thread, show);
   });
 
+  return [...recent, ...projectCommands(overview, threads)];
+}
+
+function threadModuleCommands(context: AppCommandContext, event?: KeyboardEvent): Command[] {
+  const { overview, settings } = context;
+  const currentThreadId = context.currentThreadId();
+
+  const project =
+    overview.projectChoice(context.currentProjectId() ?? "") ??
+    defaultProject({
+      projects: overview.projectChoices,
+      threads: overview.threads.values(),
+      defaultWorkspaceId: settings.threadDefaults.workspaceId,
+    });
+
   return [
     ...currentThreadCommands(context, overview.threads.get(currentThreadId ?? "")),
     ...threadCreationCommands(context, project),
@@ -267,14 +286,13 @@ function threadModuleCommands(context: AppCommandContext): Command[] {
       href: "/today",
       suggested: false,
     },
-    ...recent,
-    ...projectCommands(overview, threads),
+    ...threadDestinations(overview, currentThreadId, event),
   ];
 }
 
 /** Available actions, hotkeys and settings follow the modules enabled on the owner account. */
 export function appCommands(context: AppCommandContext): CommandSource {
-  return () => {
+  return (event) => {
     const { settings, capabilities } = context;
 
     const sections: Command[] = webSettingsSections(settings.enabledModules, capabilities).map((section) => ({
@@ -291,7 +309,7 @@ export function appCommands(context: AppCommandContext): CommandSource {
       ...exploreCommands(context.currentProjectId(), settings.tipsEnabled),
       ...viewCommands(settings, capabilities),
       ...destinationCommands(capabilities),
-      ...(settings.moduleEnabled("threads") ? threadModuleCommands(context) : []),
+      ...(settings.moduleEnabled("threads") ? threadModuleCommands(context, event) : []),
       ...sections,
     ];
   };

@@ -406,8 +406,7 @@
 .t-panel-column[data-collapsed] {
   --panel-duration: var(--duration-medium);
 }
-:root[data-resizing="x"] .t-panel-column,
-.t-panel-column[data-panel-restoring] {
+:root[data-resizing="x"] .t-panel-column {
   --panel-duration: 0s;
 }
 /* When Files and the collapsed pill exchange space beside the feed, interpolate both
@@ -427,7 +426,8 @@
   opacity: 0;
   transition-duration: var(--duration-medium);
 }
-/* Restoring another thread's panel is navigation, including the sheet on narrow screens. */
+/* Restoring another thread's panel is navigation, including the sheet on narrow screens.
+ * Disable the transitions directly. Changing the inherited duration restyles the whole conversation. */
 .t-panel-column[data-panel-restoring],
 [data-panel-restoring] .t-panel,
 [data-panel-restoring] .t-modal,

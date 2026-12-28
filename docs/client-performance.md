@@ -1,5 +1,9 @@
 # Pomiar wydajności klientów
 
+Status (2026-12-28, kod źródłowy). Web i Desktop ograniczają koszt obsługi klawiatury,
+aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Dostępność
+w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
 [podczas czytania rozmowy](mobile.md#synchronizacja-historii-wątków).
 W otwartej rozmowie ogranicza tę pracę do dwóch innych wątków i przerywa ją
@@ -584,10 +588,29 @@ bajty i licznik żądań oraz pierwszą i drugą klatkę feedu. Startuj z innej 
 `threadWarmingUsage` z tego samego modułu pozwala porównać licznik po 60 s;
 różnica to żądania/min bez kasowania agregatów Diagnostics.
 
-Każde zdarzenie overview zastępuje indeks wątków (`OverviewState.threads`), więc wszystko,
+Przy pomiarze nawigacji rozróżnij liczbę wierszy w DOM i rozmiar indeksu.
+Pojedynczy widoczny wątek może mieć tysiące archiwalnych agentów. Sprawdź osobno
+pisanie w edytorze, przełączanie już odwiedzonych rozmów i aktualizacje innego
+wątku w tle. Czas synchronicznej obsługi `keydown` nie obejmuje rysowania znaku.
+
+- Zwykłe pisanie w edytorze pomija przegląd poleceń po sprawdzeniu skrótu palety.
+  Przy obsłudze pozostałych klawiszy lista celów nawigacji po wątkach i projektach
+  powstaje tylko dla pasującego skrótu użytkownika. Paleta i ustawienia skrótów nadal
+  korzystają z pełnej listy. Zmiana tekstu wyszukiwania w palecie filtruje bieżący poziom.
+- Przywracanie panelu plików wyłącza przejścia bezpośrednio na wybranych elementach.
+  Zmiana dziedziczonego czasu przejścia wymuszała przeliczenie stylów całej rozmowy.
+  Przy analizie CSS w Chromium sprawdź też reguły z `:has()` i ogólnym selektorem
+  potomka, np. `button`. Stan przeciągania okna i obsługi wskaźnika w odtwarzaczu
+  dziedziczą teraz kontrolki wewnątrz odpowiedniego paska.
+
+Zdarzenie zmiany wątku w overview zastępuje indeks wątków (`OverviewState.threads`), więc wszystko,
 co czyta cały indeks, przelicza się przy każdym zdarzeniu. Koszt ma rosnąć z liczbą
 zmienionych wierszy, nie z liczbą wątków:
 
+- Lista i dobór wątków do dogrzania korzystają z mapy overview do odczytu rodziców.
+  Osobna mapa powstaje przy izolacji wątków Autoresearch. Tylko aktywne wątki objęte
+  filtrami wymagają sprawdzenia uśpienia. Wyszukiwanie po tytule archiwalnego agenta
+  nadal odnajduje jego wątek główny.
 - Wiersz długiej listy nie czyta indeksu, mapy wpisów ani wspólnych tablic. Lista trzyma
   stabilną tablicę kluczy (zmienia się tylko przy zmianie kolejności), a każdy wiersz czyta
   własny slot `Keyed` (`#lib/shared/keyed.svelte.ts`), synchronizowany w `$effect.pre` przed

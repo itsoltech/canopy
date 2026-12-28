@@ -32,15 +32,28 @@ export function sidebarWorkingCount(
   });
 }
 
-function listedThreads(threads: readonly ui.Thread[], includeAutoresearch = false) {
-  if (includeAutoresearch || !threads.some((t) => t.autoresearchRole)) return threads;
+type ThreadIndex = readonly ui.Thread[] | ReadonlyMap<string, ui.Thread>;
+
+function hasResearch(index: ThreadIndex) {
+  for (const t of index.values()) if (t.autoresearchRole) return true;
+
+  return false;
+}
+
+/** Reuse the overview's map unless isolation changes which parents can be looked up. */
+function listedThreads(index: ThreadIndex, includeAutoresearch = false): ReadonlyMap<string, ui.Thread> {
+  if (includeAutoresearch || !hasResearch(index)) return "get" in index ? index : new Map(index.map((t) => [t.id, t]));
 
   // Subagents have no row of their own. Keep the parent until the owner answers their request.
   const attention = new Set<string>();
 
-  for (const t of threads) if (t.spawnedByAgent && ownerRequest(t)) attention.add(t.parentThreadId);
+  for (const t of index.values()) if (t.spawnedByAgent && ownerRequest(t)) attention.add(t.parentThreadId);
 
-  return threads.filter((t) => visibleInThreadList(t) || attention.has(t.id));
+  const visible = new Map<string, ui.Thread>();
+
+  for (const t of index.values()) if (visibleInThreadList(t) || attention.has(t.id)) visible.set(t.id, t);
+
+  return visible;
 }
 
 /** Pinned side threads already have their own row. Subagents only surface as attention on their parent. */
@@ -54,7 +67,7 @@ export function sidebarChildren(children: readonly ui.Thread[], rootIds: Readonl
 /** Archived children remain discoverable in Previous agents. Active pins are flat roots;
  * snoozed trees have their own section, including any pinned sides. */
 export function sidebarThreads(
-  index: readonly ui.Thread[],
+  index: ThreadIndex,
   settings: Pick<ui.SidebarSettings, "projectIds" | "pinnedThreadIds"> & {
     workerIds?: readonly string[];
     includeAutoresearch?: boolean;
@@ -63,29 +76,32 @@ export function sidebarThreads(
   projectName: (id: string) => string,
   sortMode: ThreadSortMode = "activity",
 ) {
-  const threads = listedThreads(index, settings.includeAutoresearch);
+  const byId = listedThreads(index, settings.includeAutoresearch);
   const projects = new Set(settings.projectIds);
   const workers = new Set(settings.workerIds);
 
-  const eligible = threads.filter(
-    (t) => !t.deletedAt && (!projects.size || projects.has(t.projectId)) && (!workers.size || workers.has(t.workerId)),
-  );
+  const eligible = (t: ui.Thread | undefined) =>
+    t && !t.deletedAt && (!projects.size || projects.has(t.projectId)) && (!workers.size || workers.has(t.workerId));
 
-  const ids = new Set(eligible.map((t) => t.id));
-  const archivedParents = new Set(threads.flatMap((t) => (t.status === "archived" ? [t.id] : [])));
-  const byId = new Map(threads.map((t) => [t.id, t]));
+  // Archived agents remain searchable as children but never need their own row or snooze lookup.
+  const active: ui.Thread[] = [];
+  const lookup = (id: string) => byId.get(id);
+  const snoozedIds = new Set<string>();
 
-  const snoozedIds = new Set(
-    eligible.flatMap((t) => (t.status !== "archived" && isThreadSnoozed(t, (id) => byId.get(id)) ? [t.id] : [])),
-  );
+  for (const t of byId.values()) {
+    if (t.status === "archived" || !eligible(t)) continue;
+    active.push(t);
+
+    if (isThreadSnoozed(t, lookup)) snoozedIds.add(t.id);
+  }
 
   const pins = new Set(settings.pinnedThreadIds);
   const sides = new Map<string, ui.Thread[]>();
   const snoozedSides = new Map<string, ui.Thread[]>();
 
   // A visible parent's activity includes its subagents, even on a worker or project outside the filter.
-  for (const t of threads) {
-    if (!ids.has(t.parentThreadId) || t.deletedAt || (!t.spawnedByAgent && !ids.has(t.id))) continue;
+  for (const t of byId.values()) {
+    if (!eligible(byId.get(t.parentThreadId)) || t.deletedAt || (!t.spawnedByAgent && !eligible(t))) continue;
 
     const parentSnoozed = snoozedIds.has(t.parentThreadId);
 
@@ -102,30 +118,30 @@ export function sidebarThreads(
   const matches = (t: ui.Thread) =>
     !q || t.title.toLowerCase().includes(q) || projectName(t.projectId).toLowerCase().includes(q);
 
-  const roots = eligible.filter((t) => {
+  const roots = active.filter((t) => {
     if (t.spawnedByAgent) return false;
-
-    if (t.status === "archived") return false;
 
     if (snoozedIds.has(t.id)) return false;
 
     // Parent events arrive before their cascade children; never flash those children as active roots.
-    if (isSide(t) && archivedParents.has(t.parentThreadId)) return false;
+    const parent = byId.get(t.parentThreadId);
 
-    if (pins.has(t.id)) return matches(t) || (sides.get(t.id) ?? []).some(matches);
+    if (isSide(t) && parent?.status === "archived") return false;
 
-    return !(isSide(t) && ids.has(t.parentThreadId)) && (matches(t) || (sides.get(t.id) ?? []).some(matches));
+    if (isSide(t) && !pins.has(t.id) && eligible(parent)) return false;
+
+    return matches(t) || (sides.get(t.id) ?? []).some(matches);
   });
 
   roots.sort((a, b) => {
     return Number(pins.has(b.id)) - Number(pins.has(a.id)) || compareThreadOrder(a, b, sortMode);
   });
 
-  const snoozed = eligible.filter(
+  const snoozed = active.filter(
     (t) =>
       snoozedIds.has(t.id) &&
       !t.spawnedByAgent &&
-      !archivedParents.has(t.parentThreadId) &&
+      byId.get(t.parentThreadId)?.status !== "archived" &&
       !snoozedIds.has(t.parentThreadId) &&
       (matches(t) || (snoozedSides.get(t.id) ?? []).some(matches)),
   );

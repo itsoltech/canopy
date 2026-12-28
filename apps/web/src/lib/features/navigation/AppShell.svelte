@@ -156,7 +156,7 @@
 
   const warmIds = $derived.by(() => {
     const filtered = sidebarThreads(
-      [...overview.threads.values()],
+      overview.threads,
       {
         ...settings.sidebar,
         projectIds: expandProjectIds(settings.sidebar.projectIds, overview.projectChoices),
