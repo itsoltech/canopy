@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import {
   AgentTool,
   AgentToolResultSchema,
+  GoalDirective,
   InteractionKind,
   InteractionResponseSchema,
   ItemStatus,
@@ -34,7 +35,10 @@ function fixture(
   events: ThreadEvent[],
   logs: string[],
   options: Partial<
-    Pick<CodexThreadsOptions, "recordEvent" | "interact" | "callTool" | "allowProviderTurn" | "localMcpServers">
+    Pick<
+      CodexThreadsOptions,
+      "publish" | "recordEvent" | "interact" | "callTool" | "allowProviderTurn" | "localMcpServers"
+    >
   > = {},
   rollout?: string,
 ) {
@@ -463,6 +467,50 @@ test("a native Codex wake-up spawns from its own published turn while another tu
       expect(wakeTurn).not.toBe(commandTurn);
       yield* finished(events, wakeTurn);
       yield* finished(events, commandTurn);
+    }).pipe(Effect.provide(layer), Effect.scoped),
+  );
+});
+
+test("a goal that starts during preparation keeps its turn until the queued command can retry", async () => {
+  const events: ThreadEvent[] = [];
+  const thread = spec();
+  const turnId = Bun.randomUUIDv7();
+  const input = create(UserInputSchema, { text: "Continue" });
+  const wake = Promise.withResolvers<string>();
+
+  const layer = fixture(events, [], {
+    publish(event) {
+      events.push(event);
+
+      if (event.body.case === "turnStarted" && event.body.value.providerTurnRef === "goal") wake.resolve(event.turnId);
+    },
+  });
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const threads = yield* CodexThreads;
+      yield* threads.create(thread);
+      yield* threads.setGoal(thread, GoalDirective.RUN, "Review", 0n);
+
+      const failure = yield* threads
+        .startTurn(thread, turnId, input, {
+          model: "",
+          effort: "",
+          connectorsReady: async () => {
+            // Trigger the native wake after admission and wait until the worker has published it.
+            await Effect.runPromise(threads.listModels("native"));
+            await wake.promise;
+          },
+        })
+        .pipe(Effect.flip, Effect.timeout("5 seconds"));
+
+      expect(failure.message).toBe("a turn of this thread is already running");
+      const goalTurnId = yield* Effect.promise(() => wake.promise);
+      yield* threads.setGoal(thread, GoalDirective.CLEAR, "", 0n);
+      yield* finished(events, goalTurnId);
+      expect(yield* threads.startTurn(thread, turnId, input)).toBe("requested-1");
+      yield* finished(events, turnId);
+      expect(events.flatMap((e) => (e.body.case === "turnStarted" ? [e.turnId] : []))).toEqual([goalTurnId, turnId]);
     }).pipe(Effect.provide(layer), Effect.scoped),
   );
 });

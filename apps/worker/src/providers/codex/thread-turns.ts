@@ -41,6 +41,37 @@ function bufferUntilBound(entry: Entry, record: ReturnType<typeof threadEvents>[
   }).pipe(Effect.ensuring(Effect.sync(admission.resolve)));
 }
 
+function reserveStart(
+  ctx: CodexThreadContext,
+  entry: Entry,
+  settings: TurnSettings | undefined,
+  record: ReturnType<typeof threadEvents>["record"],
+) {
+  // A goal can wake during async preparation. Check and start buffering under the same
+  // lock as turn/started so turn/start cannot rebind a published native turn.
+  return Effect.gen(function* () {
+    if (ctx.byPlatform.get(entry.platformId) !== entry || settings?.canSubmit?.() === false) return undefined;
+
+    if (entry.sandboxProfileInvalid)
+      return yield* new CodexThreadError({
+        threadId: entry.platformId,
+        operation: "turn/start",
+        message: "The loaded Codex session lost its verified sandbox profile.",
+      });
+
+    // The runtime already queues command turns. Only a native wake can bypass that queue.
+    if ([...entry.activeTurns.values()].some((turn) => !turn.command))
+      return yield* new CodexThreadError({
+        threadId: entry.platformId,
+        operation: "turn/start",
+        // The gateway retries this rejection with the same turn id.
+        message: "a turn of this thread is already running",
+      });
+
+    return bufferUntilBound(entry, record);
+  }).pipe(entry.recording.withPermit);
+}
+
 function admitCommand(ctx: CodexThreadContext, entry: Entry, turnId: string, providerTurn: string) {
   const harness = entry.rolloutPath ? turnHarness(entry, providerTurn, entry.rolloutPath) : undefined;
 
@@ -126,62 +157,58 @@ export function threadTurns(
       const mode = settings?.permissionMode || spec.permissionMode;
       const advisorScope = yield* advisorTurnPolicy(ctx, entry, spec, turnId, mode);
 
-      if (byPlatform.get(spec.threadId) !== entry || settings?.canSubmit?.() === false) return "";
+      return yield* Effect.acquireUseRelease(
+        reserveStart(ctx, entry, settings, record),
+        (release) => {
+          if (!release) return Effect.succeed("");
+          const cwd = spec.enableWorktreeSwitch && !spec.sandboxProfile ? codexThreadCwd(spec.cwd) : undefined;
 
-      if (entry.sandboxProfileInvalid)
-        return yield* new CodexThreadError({
-          threadId: spec.threadId,
-          operation: "turn/start",
-          message: "The loaded Codex session lost its verified sandbox profile.",
-        });
+          const media = ctx.mediaForModel?.(chosen.model ?? "");
 
-      const cwd = spec.enableWorktreeSwitch && !spec.sandboxProfile ? codexThreadCwd(spec.cwd) : undefined;
+          // Codex keeps turn overrides. Only an accepted turn can restore the verified mode.
+          const overridesPolicy = mode !== entry.voicePolicy?.permissionMode;
 
-      const media = ctx.mediaForModel?.(chosen.model ?? "");
+          if (overridesPolicy) entry.voicePolicyOverridden = true;
 
-      // Codex keeps turn overrides. Only an accepted turn can restore the verified mode.
-      const overridesPolicy = mode !== entry.voicePolicy?.permissionMode;
+          if (entry.shellScope) entry.shellScope.mode = mode;
 
-      if (overridesPolicy) entry.voicePolicyOverridden = true;
-
-      if (entry.shellScope) entry.shellScope.mode = mode;
-
-      const response = yield* codex
-        .request("turn/start", {
-          threadId: entry.codexId,
-          ...(cwd && { cwd, runtimeWorkspaceRoots: [cwd] }),
-          clientUserMessageId: turnId,
-          input: [
-            ...codexUserInput(input, media),
-            ...(settings?.connectorNote
-              ? [{ type: "text" as const, text: settings.connectorNote, text_elements: [] }]
-              : []),
-          ],
-          ...additionalTurnContext(settings),
-          ...chosen,
-        })
-        .pipe(
-          trackInput(entry, turnId, input, settings?.connectorNote),
-          Effect.mapError(fail(spec.threadId, "turn/start")),
-          Effect.tapError(() => Effect.sync(() => workerDiagnostics.turns.finish(spec.threadId, turnId, true))),
-          Effect.tap((response) =>
-            Effect.sync(() => {
-              if (advisorScope && entry.builtinReadScope && "sandboxPolicy" in chosen && response.turn.id)
-                entry.advisorReadTurn = { ...advisorScope, nativeId: response.turn.id };
-              Object.assign(entry, media);
-              entry.voicePolicyOverridden = overridesPolicy;
-              entry.serviceTier = chosen.serviceTier;
-              const codexTurn = response.turn.id;
-              entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);
-              entry.mapper.setModel(chosen.model ?? "", codexTurn);
-              entry.bindCommandTurn(codexTurn, turnId);
-            }),
-          ),
-          Effect.tap(({ turn }) => admitCommand(ctx, entry, turnId, turn.id)),
-          Effect.ensuring(bufferUntilBound(entry, record)),
-        );
-
-      return response.turn.id;
+          return codex
+            .request("turn/start", {
+              threadId: entry.codexId,
+              ...(cwd && { cwd, runtimeWorkspaceRoots: [cwd] }),
+              clientUserMessageId: turnId,
+              input: [
+                ...codexUserInput(input, media),
+                ...(settings?.connectorNote
+                  ? [{ type: "text" as const, text: settings.connectorNote, text_elements: [] }]
+                  : []),
+              ],
+              ...additionalTurnContext(settings),
+              ...chosen,
+            })
+            .pipe(
+              trackInput(entry, turnId, input, settings?.connectorNote),
+              Effect.mapError(fail(spec.threadId, "turn/start")),
+              Effect.tapError(() => Effect.sync(() => workerDiagnostics.turns.finish(spec.threadId, turnId, true))),
+              Effect.tap((response) =>
+                Effect.sync(() => {
+                  if (advisorScope && entry.builtinReadScope && "sandboxPolicy" in chosen && response.turn.id)
+                    entry.advisorReadTurn = { ...advisorScope, nativeId: response.turn.id };
+                  Object.assign(entry, media);
+                  entry.voicePolicyOverridden = overridesPolicy;
+                  entry.serviceTier = chosen.serviceTier;
+                  const codexTurn = response.turn.id;
+                  entry.mapper.setRequestedServiceTier(chosen.serviceTier || "default", codexTurn);
+                  entry.mapper.setModel(chosen.model ?? "", codexTurn);
+                  entry.bindCommandTurn(codexTurn, turnId);
+                }),
+              ),
+              Effect.tap(({ turn }) => admitCommand(ctx, entry, turnId, turn.id)),
+              Effect.map(({ turn }) => turn.id),
+            );
+        },
+        (release) => release ?? Effect.void,
+      );
     }),
 
     interrupt: Effect.fn("CodexThreads.interrupt")(function* (threadId: string, turnId: string) {

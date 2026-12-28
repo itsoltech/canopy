@@ -55,6 +55,7 @@ function input(entries: readonly TimelineEntry[], openGroups = new Set<string>()
     turns: [turn],
     notices: [],
     results: new Map(),
+    steers: [],
     steering: [],
     working: true,
     inheritedEntries: [],

@@ -69,6 +69,7 @@ export function threadFeedRows(host: ThreadFeedRowsHost) {
       turns: view.ownTurns,
       notices: view.notices,
       results: view.turnResults,
+      steers: view.steers,
       steering: view.steering,
       working: host.working(),
       threadTitle: host.threadTitle,

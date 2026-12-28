@@ -45,6 +45,7 @@ function input(items: readonly TimelineEntry[], historyItemsHasMore: boolean): F
     turns,
     notices: [],
     results: new Map(),
+    steers: [],
     steering: [],
     working: false,
     inheritedEntries: [],

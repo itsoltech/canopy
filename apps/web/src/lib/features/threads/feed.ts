@@ -3,6 +3,8 @@ import type { TimelineEntry, TimelineNotice, TurnResult } from "./thread-types.t
 import { buildTimeline, type ItemNode, type TimelineRow } from "./timeline.ts";
 import { foldTurns, type WorkSummary } from "./work-groups.ts";
 import { FeedPrefix } from "./feed-prefix.ts";
+import { linkedGoalWork } from "./goal-work.ts";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { workHistoryGaps } from "./work-history.ts";
 import { turnNotices } from "@canopy/domain/turn-notices";
 import { rewindRows, type RewindFeedRow } from "./rewind-feed.ts";
@@ -57,6 +59,7 @@ export interface FeedInput {
   readonly turns: readonly ui.Turn[];
   readonly notices: readonly TimelineNotice[];
   readonly results: ReadonlyMap<string, TurnResult>;
+  readonly steers: readonly ui.Steer[];
   /** Steers not yet in the transcript (pending or accepted). */
   readonly steering: readonly ui.Steer[];
   readonly working: boolean;
@@ -163,6 +166,9 @@ export class FeedBuilder {
     );
 
     input = { ...input, notices };
+    const linked = linkedGoalWork(input);
+
+    if (linked) input = { ...input, turns: linked.turns };
     const next: FeedRow[] = [];
     const open = (fold: string) => input.openWork.has(fold);
     const groupOpen = (key: string) => input.openGroups?.has(key) ?? false;
@@ -235,6 +241,16 @@ export class FeedBuilder {
         showWorking = false;
 
         if (row.compacting) continue;
+
+        // Keep the goal's clock and locked desktop status, with the prompt's fold key and work.
+        if (linked && row.turn === linked.work && linked.goal.startedAt) {
+          next.push({
+            ...row,
+            turn: linked.goal,
+            summary: { ...row.summary, startMs: timestampMs(linked.goal.startedAt) },
+          });
+          continue;
+        }
       }
 
       next.push(row);

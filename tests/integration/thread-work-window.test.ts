@@ -119,6 +119,7 @@ test.skipIf(!dockerAvailable)(
           turns: snapshot.turns,
           notices: [],
           results: new Map(),
+          steers: snapshot.steers,
           steering: [],
           working: false,
           inheritedEntries: [],

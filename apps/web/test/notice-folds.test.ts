@@ -63,6 +63,7 @@ function input(state: ui.ThreadSnapshot, open: boolean): FeedInput {
     turns: state.turns,
     notices: state.notices.flatMap((n) => (n.notice ? [{ ...n, notice: n.notice, at: n.occurredAt }] : [])),
     results: new Map(),
+    steers: state.steers,
     steering: [],
     working: false,
     inheritedEntries: [],
