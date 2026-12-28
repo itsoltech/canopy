@@ -17,6 +17,7 @@ import { tempDirs } from "@canopy/testing";
 import { Deferred, Effect, Layer, Stream } from "effect";
 import { codexToolModel } from "../../bots/fixtures/codex-model.ts";
 import { Journal } from "../../journal/index.ts";
+import { projectSecretGuard } from "../../runtime/project-secret-guard.ts";
 import { platformMcp } from "../mcp-bus.ts";
 import { resolveProfiles } from "../profiles.ts";
 import { CodexAppServer } from "./app-server.ts";
@@ -27,9 +28,10 @@ import { CodexThreads } from "./threads.ts";
 
 const temp = tempDirs();
 
-test.skipIf(!Bun.which("codex"))(
-  "Codex permits shells in a private home and rechecks native rules while SSH approval is pending",
-  async () => {
+test.skipIf(!Bun.which("codex")).each(["plain", "protected"] as const)(
+  "Codex permits shells and rechecks rules during SSH approval in a %s session",
+  async (session) => {
+    const protectedSession = session === "protected";
     const root = temp("canopy-codex-shell-");
     const home = join(root, "codex-home");
     const cwd = join(root, "work");
@@ -37,7 +39,13 @@ test.skipIf(!Bun.which("codex"))(
     mkdirSync(cwd);
     const local = { name: "thread_shell", arguments: JSON.stringify({ command: "pwd" }) };
     const remote = { name: "ssh_shell", arguments: JSON.stringify({ action: "open", target: "test@example.org" }) };
-    const model = codexToolModel([local, remote, local], "mcp__canopy_connectors");
+
+    // The local compaction request consumes the text response between shell calls.
+    const steps = protectedSession
+      ? [{ ...local, inputTokens: 250_000 }, null, local, remote, local]
+      : [local, remote, local];
+
+    const model = codexToolModel(steps, "mcp__canopy_connectors");
 
     const profile = resolveProfiles([
       { kind: "cliproxyapi", id: "fixture", baseUrl: model.url, apiKey: "fixture", providers: ["codex"] },
@@ -54,11 +62,21 @@ test.skipIf(!Bun.which("codex"))(
         undefined,
         home,
         {},
-        ["-c", "features.code_mode=false", "-c", "features.plugins=false"],
+        [
+          "-c",
+          "features.code_mode=false",
+          "-c",
+          "features.plugins=false",
+          "-c",
+          "model_auto_compact_token_limit=50000",
+        ],
       ),
       clientVersion: "test",
       profile: () => profile,
       publish: (event) => {
+        if (event.body.case === "itemCompleted" && event.body.value.item?.content.case === "contextCompaction")
+          calls.push(["compact", projectSecretGuard(event.threadId).isReady()]);
+
         if (event.body.case === "turnFinished") done.resolve(event);
       },
       interact: async () => create(InteractionResponseSchema),
@@ -87,6 +105,8 @@ test.skipIf(!Bun.which("codex"))(
               cwd,
               model: "gpt-6.1-sol",
               permissionMode: PermissionMode.ASK,
+              enableAgentBus: protectedSession,
+              projectSecretsConfigured: protectedSession,
             }),
             enableThreadShell: true,
             enableSshShell: true,
@@ -100,11 +120,16 @@ test.skipIf(!Bun.which("codex"))(
       );
 
       expect(event.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
-      expect(calls).toEqual([
+
+      const expected: typeof calls = [
         ["thread_shell", true],
         ["ssh_shell", true],
         ["after approval", false],
-      ]);
+      ];
+
+      if (protectedSession) expected.unshift(["thread_shell", true], ["compact", true]);
+
+      expect(calls).toEqual(expected);
       expect(model.requests.at(-1)?.includes("could not verify the Codex shell policy")).toBe(true);
     } finally {
       await model.stop();

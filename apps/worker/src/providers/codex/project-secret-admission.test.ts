@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ThreadSpecSchema } from "@canopy/contracts";
 import type { JsonValue } from "@canopy/domain";
@@ -131,6 +132,21 @@ test("an unfamiliar CLI must prove both the session hook and the turn's own filt
     )(await protection.config(ctx, spec, signal));
 
     protection.bind(spec.threadId, nativeId, await runtime.runPromise(Journal));
+    const shell = protection.shellHooks(spec.threadId, nativeId);
+
+    const sessionStart = {
+      source: "sessionFlags",
+      sourcePath: resolve("/<session-flags>/config.toml"),
+      handlerType: "command",
+      executionMode: "sync",
+      eventName: "sessionStart",
+      scope: "thread",
+    } as const;
+
+    expect(shell?.matches(sessionStart)).toBe(true);
+    expect(shell?.matches({ ...sessionStart, source: "project" })).toBe(false);
+    expect(shell?.matches({ ...sessionStart, sourcePath: resolve("config.toml") })).toBe(false);
+    expect(shell?.matches({ ...sessionStart, eventName: "preToolUse", scope: "turn" })).toBe(false);
 
     const send = async (id: string, input: JsonValue, turn = "first") =>
       (
@@ -163,11 +179,15 @@ test("an unfamiliar CLI must prove both the session hook and the turn's own filt
 
     expect(await hook.exited).toBe(0);
     expect(ready()).toBe(false);
+    expect(shell?.current()).toBe(false);
     expect(await send(nativeId, input)).toBe(204);
     expect(ready()).toBe(true);
+    expect(shell?.current()).toBe(true);
+    expect(protection.shellHooks(spec.threadId, crypto.randomUUID())?.current()).toBe(false);
 
     protection.beginTurn(spec.threadId, nativeId, "second");
     expect(ready()).toBe(false);
+    expect(shell?.current()).toBe(false);
     expect(await send(nativeId, input, "first")).toBe(204);
     expect(ready()).toBe(false);
     expect(await send(crypto.randomUUID(), input, "second")).toBe(409);
@@ -179,6 +199,8 @@ test("an unfamiliar CLI must prove both the session hook and the turn's own filt
     protection.beginTurn(spec.threadId, nativeId, "third");
     expect(ready()).toBe(true);
     expect(received).toBe(4);
+    protection.release(spec.threadId);
+    expect(shell?.current()).toBe(false);
   } finally {
     await protection.close();
     await runtime.dispose();

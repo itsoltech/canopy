@@ -1,7 +1,27 @@
 import { zstdDecompressSync } from "node:zlib";
 import { Option, Schema } from "effect";
 import type { JsonObject, JsonValue } from "@canopy/domain";
+import type { CodexAppServerLaunch } from "./launch.ts";
+import { projectSecretHookClient } from "./project-secret-hooks.ts";
 import { decodeJson, isJsonObject, isString } from "../json.ts";
+
+function egressProxyConfigured(env: CodexAppServerLaunch["env"]) {
+  return Object.entries(env).some(([name, value]) => /^(?:http|https|all)_proxy$/i.test(name) && Boolean(value));
+}
+
+export function secretRelayTransport(launch: CodexAppServerLaunch) {
+  const inference = launch.httpInference;
+  const nativeInference = launch.nativeInference;
+
+  const client = launch.command.some((argument) => /^hooks[.=]/.test(argument))
+    ? undefined
+    : projectSecretHookClient(launch);
+
+  if ((!inference && !nativeInference) || egressProxyConfigured(launch.env) || egressProxyConfigured(process.env))
+    return undefined;
+
+  return { inference, nativeInference, client };
+}
 
 // The base URL belongs to a single configured inference provider. Never relay an
 // arbitrary path, follow an upstream redirect, or send an unparsed model body.

@@ -1,7 +1,8 @@
 # Adapter Codex (app-server)
 
-Status (2026-12-26, kod źródłowy). Adapter wiąże [stałe powłoki wątku](execution.md#stała-powłoka-wątku)
-z aktywną turą i ustawieniami wykonania Codexa. Dostępność zależy od [wydania](release.md).
+Status (2026-12-28, kod źródłowy). Własne hooki ochrony sekretów projektu
+nie odbierają dostępu do [stałych powłok wątku](execution.md#stała-powłoka-wątku)
+przy starcie sesji ani po kompakcji kontekstu. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-25, kod źródłowy). Przy wznowieniu, przywróceniu i rozwidleniu sesji worker
 pomija pobieranie kopii historii w odpowiedzi RPC. Dostępność zależy od [wydania](release.md).
@@ -186,6 +187,15 @@ Gotowe:
   hooki, wymagania administratora, wyłączenie powłoki lub dodatkowa polityka
   jej środowiska mogą wymagać użycia natywnego narzędzia. Zmiana obserwowanych
   plików konfiguracji unieważnia dostęp do stałych powłok.
+
+  Codex może ponownie uruchomić `SessionStart` po kompakcji kontekstu.
+  Adapter rozpoznaje synchroniczne hooki `SessionStart` i `PostToolUse`, które
+  sam dodał do ustawień sesji w ramach [ochrony sekretów projektu](#sekrety-projektu).
+  Sprawdza źródło, ścieżkę konfiguracji, rodzaj i zakres hooka. Przy wywołaniu
+  powłoki i ponownie po zgodzie wymaga tego samego filtra przypisanego do wątku
+  i sesji Codexa oraz potwierdzenia, że filtr obsługuje bieżącą turę.
+  Pozostałe hooki nadal unieważniają dostęp. Uruchomienie własnego hooka nie
+  przywraca cofniętych uprawnień. Prywatny plik sekretu nadal blokuje obie powłoki.
 
 - **Start procesu:** na Windows argumenty `-c` (m.in. wybór providera, konfiguracja proxy i selektory skilli)
   zachowują cudzysłowy przy starcie przez `codex.cmd`, także gdy ścieżka zawiera spacje.
