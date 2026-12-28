@@ -24,6 +24,7 @@ const dynamicShellAnswers = new Map([
 let agentBus = false;
 let resumedBridge: typeof HttpMcp.Type | undefined;
 let exitOnCatalogRead: (() => void) | undefined;
+let wakeOnCatalogRead: string | undefined;
 
 function turn(id: string, status = "inProgress"): JsonObject {
   return { id, status, items: [], error: null };
@@ -351,6 +352,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       send({ id, result: {} });
       break;
     case "model/list":
+      if (wakeOnCatalogRead) {
+        notify("turn/started", { threadId: wakeOnCatalogRead, turn: turn("goal") });
+        wakeOnCatalogRead = undefined;
+      }
+
       if (exitOnCatalogRead) exitOnCatalogRead();
       else send({ id, result: { data: [], nextCursor: null } });
       break;
@@ -372,6 +378,14 @@ for await (const line of createInterface({ input: process.stdin })) {
           nextCursor: null,
         },
       });
+      break;
+    case "thread/goal/set":
+      wakeOnCatalogRead = jsonString(params["threadId"]);
+      send({ id, result: {} });
+      break;
+    case "thread/goal/clear":
+      notify("turn/completed", { threadId: jsonString(params["threadId"])!, turn: turn("goal", "completed") });
+      send({ id, result: {} });
       break;
     case "turn/start":
       void start(id, params);

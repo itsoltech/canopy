@@ -1,5 +1,10 @@
 # Zwijanie pracy na osi wątku
 
+Status (2026-12-28, kod źródłowy). W webie i Desktopie [praca po ostatnim
+steerze](#segmenty-tury-przy-steerach-i-po-pokazanej-odpowiedzi) zachowuje licznik
+aktywnego celu także wtedy, gdy worker przypisał ją do wysłanej wiadomości
+ze statusem `queued`. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). W webie i Desktopie podsumowania zwiniętych
 grup narzędzi i konsultacji z doradcą są przygaszone. Najechanie kursorem,
 fokus z klawiatury lub rozwinięcie przywraca pełne krycie. Statusy, rozumowanie
@@ -177,6 +182,15 @@ nie ukrywa jeszcze akcji. Web i mobile zwijają wpis natychmiast, bez animowania
 wysokości podczas streamingu; pozycję czytelnika utrzymuje kotwiczenie osi.
 
 ## Segmenty tury przy steerach i po pokazanej odpowiedzi
+
+W starszych sesjach Codexa kontynuacja celu i wysłana wiadomość mogą wskazywać
+tę samą pracę pod dwoma identyfikatorami. Web i Desktop rozpoznają to po
+dostarczonym steerze skierowanym do pustej, aktywnej tury celu. Jego echo
+(`userMessage.clientId`) musi należeć do jedynej wcześniejszej wiadomości
+w stanie `queued` z `dispatched`. Wtedy „Working for” pod ostatnim steerem
+pokazuje czas od startu tury celu. Poprzednie segmenty zachowują swoje liczniki.
+Widok pozostawia tury osobno, jeśli cel ma własne wpisy lub brakuje potwierdzenia
+dostarczenia. Historia, kolejka i adresaci poleceń pozostają bez zmian.
 
 Ta sama tura może dostać steer podczas pracy, wykonać `context_compaction` albo pracować dalej po wiadomości `final_answer`. Podział liczy wspólne `workSegments` (`packages/domain/src/work-fold.ts`): każdy steer i każdy item `context_compaction` zaczyna segment przed dalszą pracą; wiadomość `final_answer`, po której przyszedł jakikolwiek niepusty wiersz tury, kończy swój segment i jest jego odpowiedzią. Potwierdzona odpowiedź zostaje na swoim miejscu.
 

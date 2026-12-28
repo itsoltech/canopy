@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-28, kod źródłowy). Jeśli Codex sam rozpocznie turę podczas
+przygotowywania wiadomości, worker zachowuje jej identyfikator i odracza
+wysłanie wiadomości. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Własne hooki ochrony sekretów projektu
 nie odbierają dostępu do [stałych powłok wątku](execution.md#stała-powłoka-wątku)
 przy starcie sesji ani po kompakcji kontekstu. Dostępność zależy od [wydania](release.md).
@@ -214,6 +218,7 @@ Gotowe:
 
 - **Tury platformy:** `turn/start` dostaje `clientUserMessageId = turn_id`. Wyłącznie odpowiedź tego RPC wiąże ID tury Codexa z turą platformy. Powiadomienia wątku przychodzące przed odpowiedzią czekają w buforze tego wątku (inne wątki działają dalej), a potem trafiają do dziennika w pierwotnej kolejności. Samoczynne `turn/started` (np. kontynuacja celu) dostaje własne ID i `origin = PROVIDER`, nawet gdy wyprzedzi odpowiedź na start użytkownika. Odmowa RPC również zwalnia bufor; pobudka nie przejmuje wtedy odrzuconego wejścia. Ponowny koniec lub późny output modelu zachowuje stare ID tury i daje najwyżej jeden log `codex_late_turn_event` na turę; zwykły output procesów w tle nie ostrzega.
 - **Ponownie dostarczony `StartTurn`** z tym samym `turn_id` nie startuje drugiej tury.
+- **Start celu podczas przygotowania wiadomości.** Tuż przed `turn/start` worker pod blokadą zapisu powiadomień sprawdza aktywne tury i włącza buforowanie. Jeśli Codex zdążył zacząć turę, worker zwraca błąd zajętej tury przed wysłaniem RPC. Gateway [ponawia polecenie](durability.md#42-outbox-komend) z tym samym ID tury użytkownika. Kolejne itemy, steery i koniec pracy nadal trafiają do pierwotnej tury celu.
 - **Brak lub opóźnienie `turn/started`.** Gdy Codex odsyła `userMessage` w `item/started` lub `item/completed`, worker porównuje `turnId` z odpowiedzią `turn/start` i `clientId` z ID tury w Canopy. Przy zgodności obu identyfikatorów w aktywnej turze zapisuje brakujące `turn_started` przed echem wiadomości. Późniejsze `turn/started` pozostaje w surowej historii. Samo przyjęcie RPC, echo steera ani wiadomość zakończonej tury nie uruchamiają tego mechanizmu.
 - **Zerwany strumień Responses:** wspólna konfiguracja app-servera dla wątków i botów ogranicza liczbę prób jednego kroku przez proxy. Ponowienia odbywają się wewnątrz CLI z wynikami narzędzi w historii. Testy `stream-retries.test.ts` i `bots/codex-tools.test.ts` sprawdzają wyczerpanie limitu oraz wznowienie po wywołaniu narzędzia przy użyciu rzeczywistego CLI i lokalnego serwera Responses. [Limity prób i backoff](proxies.md#ponawianie-kroku-codexa)
 - **Koniec procesu przed powiadomieniem o starcie.** Po potwierdzonym zakończeniu procesu worker odczytuje końcowe odpowiedzi i powiadomienia z jego wyjścia. Jeśli inny proces odziedziczył otwarty potok, worker czeka na dane najwyżej sekundę od zakończenia app-servera. Worker zapisuje przyjęcie polecenia w dzienniku już po odpowiedzi RPC. Po przetworzeniu bufora sprawdza, które tury tego procesu nadal czekają na wynik. Pierwszeństwo ma wynik z `turn/completed`, następnie zapis w rolloucie. Przy braku wyniku worker zapisuje `turn_finished` z kodem `process_exit`. Sam komunikat o limicie pozostawia turę aktywną. Jeśli końcowy błąd limitu określa termin odnowienia, gateway uwzględnia go przy dopuszczaniu kolejnych wiadomości także bez `turn/started`. [Odzyskiwanie starszych wątków](durability.md#34-start-po-awarii)
