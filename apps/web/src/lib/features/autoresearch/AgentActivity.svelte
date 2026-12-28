@@ -8,6 +8,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import SegmentedChoice from "#lib/shared/ui/SegmentedChoice.svelte";
   import TextLink from "#lib/shared/ui/TextLink.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import ActivityTranscript from "./ActivityTranscript.svelte";
 
   let {
@@ -52,9 +53,10 @@
       <span class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span class="flex items-center gap-2 font-semibold"><Icon name="chat-bubble-left-right" />Agent activity</span>
         {#if active}
-          <span class="text-sm/5 text-muted"
-            >{agent.role !== active.role ? "Active · " : ""}{active.label} · {active.model || "Default model"}</span
-          >
+          <TruncatedText
+            class="text-sm/5 text-muted"
+            text={`${agent.role !== active.role ? "Active · " : ""}${active.label} · ${active.model || "Default model"}`}
+          />
         {:else if run.status === "running"}
           <span class="text-sm/5 text-muted">Worker measurement</span>
         {/if}
@@ -72,7 +74,7 @@
           />
         {/if}
         {#if !active || agent.role !== active.role}
-          <span class="text-sm/5 text-muted">{agent.label} · {agent.model || "Default model"}</span>
+          <TruncatedText class="text-sm/5 text-muted" text={`${agent.label} · ${agent.model || "Default model"}`} />
         {/if}
         {#if agent.threadId && !deleted}
           <TextLink class="text-sm/5" href="/threads/{agent.threadId}">Open thread</TextLink>

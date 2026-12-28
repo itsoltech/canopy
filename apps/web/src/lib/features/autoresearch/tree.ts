@@ -16,11 +16,13 @@ export type BranchNode = Node<
     current: boolean;
     onPath: boolean;
     compact: boolean;
+    titled: boolean;
   },
   "trial"
 >;
 
 const card = { width: 228, height: 122, column: 252, row: 168 };
+const brief = { width: 220, height: 76, column: 240, row: 106 };
 const tile = { width: 104, height: 68, column: 116, row: 100 };
 
 // Each leaf has a separate column. A parent spans the midpoints of its outer children.
@@ -64,7 +66,11 @@ export function arrange(trials: readonly ResearchTrial[], availableWidth: number
     tooLarge &&
     (availableWidth < 500 || (small.width * 0.75 < availableWidth && small.height * 0.75 < availableHeight - 68));
 
-  const shape = compact ? tile : card;
+  // A deep, narrow tree often has room for a title even when full cards would be too tall.
+  const titled =
+    compact && size(brief).width <= availableWidth - 32 && size(brief).height * 0.8 <= availableHeight - 68;
+
+  const shape = titled ? brief : compact ? tile : card;
   const bounds = size(shape);
 
   for (const point of positions.values()) {
@@ -72,7 +78,7 @@ export function arrange(trials: readonly ResearchTrial[], availableWidth: number
     point.y *= shape.row;
   }
 
-  return { positions, compact, shape, bounds };
+  return { positions, compact, titled, shape, bounds };
 }
 
 export function tree(trials: readonly ResearchTrial[], current: ResearchTrial, layout: ReturnType<typeof arrange>) {
@@ -111,7 +117,7 @@ export function tree(trials: readonly ResearchTrial[], current: ResearchTrial, l
       width,
       height,
       focusable: false,
-      data: { trial, parent, compact, current: trial.index === current.index, onPath },
+      data: { trial, parent, compact, titled: layout.titled, current: trial.index === current.index, onPath },
     };
   });
 

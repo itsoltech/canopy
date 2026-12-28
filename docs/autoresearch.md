@@ -1,7 +1,9 @@
 # Autoresearch
 
-Status (2026-12-27, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
+Status (2026-12-28, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
+Web i Desktop dzielą widok badania na **Overview**, **Hypotheses** i **Setup**.
+W szerokim oknie historia badań pozostaje obok otwartego badania i formularza.
 Przed startem można zmienić [uprawnienia agentów](#uprawnienia-agentów).
 Wątki badań mają osobny filtr, a zakończone przebiegi można
 [usunąć wraz z wynikami](#usuwanie-badania). Plan można ułożyć w rozmowie, wpisać ręcznie
@@ -23,12 +25,15 @@ na komputerze od razu zobaczysz formularz.
 | **Experiment** | Projekt Git, skrypt pomiarowy i metrykę. Do zmian kodu także obraz Dockera. | Skrypt uruchomiony przez workera. Gateway porównuje liczby. |
 | **Scenario file** | [Scenariusz v2 i zgodny program](#scenariusz-v2) na workerze. | Zainstalowany program prowadzi badanie według pliku. |
 
-1. Wybierz metodę, projekt, workspace na swoim workerze, agenta i model.
+1. Na komputerze wpisz pytanie w **What do you want to find out?**.
+   Wybierz metodę, projekt, workspace na swoim workerze, agenta i model.
 2. W **Plan with an agent** opisz cel i ograniczenia, np. „Chcę przyspieszyć klasyfikację
    materiałów. Jak sprawdzić, czy rzadkie kategorie nadal mają czułość co najmniej 95%?”.
-   Agent może dopytać o szczegóły. Po **Send message** odpowiedź pojawi się tutaj.
-   Kolejne wiadomości trafiają do tego samego wątku. Na komputerze **Set up manually**
-   pozwala przejść od razu do ustawień. Na telefonie pola znajdziesz pod rozmową.
+   Na komputerze **Plan research** wysyła agentowi bieżącą konfigurację z pytaniem.
+   Pierwszą wiadomością jest to samo pytanie lub tekst z **Message to the agent**.
+   Agent może dopytać o szczegóły. Kolejne wiadomości trafiają do tego samego wątku.
+   **Set up manually** pozwala przejść od razu do ustawień. Na telefonie wybierz
+   **Send message**. Pola ustawień znajdziesz pod rozmową.
 3. Porównaj propozycję ze swoim planem. **Apply proposal** przenosi ustawienia do
    edytora. Możesz je zmienić, kontynuować rozmowę lub zmienić metodę. Wybierz skrypt
    i zakres zmian samodzielnie. Przy **Scenario file** agent jedynie doradza.
@@ -41,8 +46,9 @@ na komputerze od razu zobaczysz formularz.
    **Start scenario**. Edycja ustawień wymaga ponownego sprawdzenia. Rozmowa,
    zapis szablonu i walidacja nie uruchamiają badania.
 6. Otwórz rundę, aby sprawdzić analizę, dowody, źródła, pliki lub pomiary.
-   **Export report** zapisuje Markdown także przed ukończeniem badania. Zakładka
-   **Report** pokazuje podsumowanie, gdy jest już gotowe.
+   **Export report** zapisuje Markdown także przed ukończeniem badania.
+   Na komputerze gotowy raport znajdziesz na początku **Overview**, a na iOS
+   i Androidzie w **Report**.
 
 Badanie wymaga włączonego modułu Threads.
 Jeśli agent potrzebuje decyzji, otwórz jego wątek z widoku badania. Rozmowa
@@ -51,6 +57,14 @@ Jej koszt nie wchodzi do budżetu przebiegu. W projekcie agent dostaje nowy work
 Planista może zaproponować pytanie, instrukcje, strategię, bardziej restrykcyjne
 limity, kryteria oceny, serię parametrów, etapy i dodatkową ochronę plików.
 Wybór workera, dostępu, cache i plików do zmiany pozostaje przy właścicielu.
+
+W webie i Desktopie propozycja agenta i podsumowanie przed startem pokazują
+dosłowną treść instrukcji. Długie wiersze zawijają się w obrębie formularza.
+Po rozpoczęciu badania **Overview** pokazuje dotychczasowe wyniki. Wybór rundy
+otwiera jej szczegóły w **Hypotheses**. W **Setup** sprawdzisz pełną treść
+pytania, ustawienia i zużycie. Długie pytanie rozwija **Show full question**.
+Instrukcje zachowują listy, akapity i wyróżnienia Markdown. Przycisk kopiowania
+przy **Research instructions** kopiuje oryginalny tekst wraz ze składnią Markdown.
 
 ### Uprawnienia agentów
 
@@ -93,7 +107,7 @@ trybu zachowują **Ask first**. Uprawnienia skryptu pomiarowego i programu
 ## Praca agenta na żywo
 
 Otwórz badanie z historii. W **Web sources** i **Experiment** na komputerze panel
-**Agent activity** znajduje się pod sterowaniem badaniem. Otwiera się automatycznie,
+**Agent activity** znajduje się w **Overview** pod wynikami. Otwiera się automatycznie,
 jeśli badanie trwa. Na telefonie stuknij **Show agent activity** pod pytaniem.
 Nie trzeba czekać na zamknięcie pierwszej rundy.
 
@@ -140,6 +154,8 @@ Transkrypt z archiwum otworzysz przez **Open thread**. Jeśli masz włączone
 jego termin dotyczy również tych rozmów. Wyniki badania pozostają w Autoresearch.
 
 ## Usuwanie badania
+
+Na komputerze **Stop run** i **Delete run** znajdziesz w menu **Run actions** obok pytania.
 
 1. Otwórz badanie z historii. Jeśli trwa lub jest wstrzymane, wybierz **Stop run**.
    Zatrzymanie kończy badanie na stałe. Zachowuje dotychczasowe wyniki.
@@ -200,10 +216,10 @@ Brak pełnych danych oznacza niepełny koszt, nawet gdy część kwoty jest znan
 
 ## Jak czytać duże badanie
 
-Podsumowanie pokazuje bieżącą hipotezę, ostatnie wyniki i obiecujące gałęzie.
+Podsumowanie pokazuje bieżącą hipotezę i ostatnie wyniki.
 W eksperymencie ranking uwzględnia najlepszy dopuszczalny wynik w gałęzi.
-W badaniu źródeł wyróżnia potwierdzone hipotezy z największą liczbą odnośników.
-Liczba odnośników pomaga wybrać materiał do przeczytania, ale nie określa jakości dowodów.
+W badaniu źródeł na komputerze widać oceny hipotez i liczbę różnych adresów.
+Można posortować listę według liczby źródeł. Sama liczba odnośników nie określa jakości dowodów.
 Udział czasu pracy workera to suma zarejestrowanych czasów tur i pomiarów podzielona
 przez czas od uruchomienia, z pauzami. Nie mierzy obciążenia procesora ani GPU.
 
@@ -211,7 +227,8 @@ Wykres na szerokim zakresie zachowuje lokalne minima i maksima w przedziałach
 oraz zaznaczony punkt w widocznym zakresie. Przybliż fragment, aby sprawdzić
 poszczególne pomiary. Na komputerze **Set range** pozwala wpisać zakres.
 
-W **Hypotheses** wpisz słowa z hipotezy lub przewidywania albo numer, np. `#311`.
+W **Hypotheses** na komputerze wybierz **List**. Wpisz słowa z hipotezy
+lub przewidywania albo numer, np. `#311`.
 Możesz filtrować według wyniku, zmienić sortowanie i przypiąć próbę.
 Przypięcia zapisują się na gatewayu i są dostępne po ponownym wczytaniu na innym
 urządzeniu właściciela. **Compare rounds** zestawia także próby z różnych gałęzi.
@@ -228,7 +245,9 @@ mogą rozwijać różne gałęzie. Rodzic musi mieć już zakończony pomiar.
 
 Przy wielu próbach mapa pokazuje grupy. Widać ich wielkość, początek i najlepszy
 wynik. Rozwiń grupę, żeby przejść do mniejszych grup, a następnie do pojedynczych
-prób. Możesz wrócić o poziom, wyodrębnić wybraną gałąź lub użyć **Show best path**.
+prób. Możesz wrócić o poziom lub wyodrębnić wybraną gałąź. Na komputerze
+**Show best path** w eksperymencie pokazuje drogę do najlepszego dopuszczalnego
+wyniku. W badaniu źródeł **Show path to #…** pokazuje drogę do wybranej rundy.
 Długie ścieżki także dzielą się na grupy. Na jednym poziomie szczegółowej mapy
 widać do 24 węzłów na komputerze i 12 na telefonie.
 
@@ -238,7 +257,9 @@ prowadzą do wcześniejszych i kolejnych prób tej gałęzi. Strzałki w panelu
 szczegółów zmieniają rundę w kolejności wykonania. Mapę można przesuwać,
 powiększyć lub dopasować do okna. W wąskim oknie przeglądarki szczegóły są pod mapą.
 Na iOS i Androidzie otwierają się w osobnym panelu z odnośnikami do powiązanych rund.
-Po zakończeniu badania zakładka **Report** pokazuje wnioski agenta.
+W wąskim oknie web i Desktop domyślnie pokazują listę. Przełączenie mapy i listy
+oraz powrót z **Setup** zachowują wybraną rundę. Nowe wyniki nie zmieniają
+otwartej rundy. Jeśli jest miejsce, także mniejsze karty pokazują początek hipotezy.
 
 Przed pomiarem lub recenzją Canopy zapisuje podany przez agenta punkt wyjścia,
 przewidywany wynik (**Prediction**) oraz warunek obalenia hipotezy
@@ -508,7 +529,7 @@ Pełny raport programu, transkrypcje, pliki i diagnostyka zostają na workerze.
 Pojedynczy plik stanu mieści do 128 MiB. To ograniczenie ma znaczenie
 przy długich kampaniach z dużymi zapisami. Rozłączenie przerywa proces
 zarządzany przez workera. Wznowienie z dostępnego punktu kontrolnego wymaga
-**Resume run** na tym samym workerze. Usunięcie maszyny może uniemożliwić wznowienie.
+**Resume** (na telefonie **Resume run**) na tym samym workerze. Usunięcie maszyny może uniemożliwić wznowienie.
 Przed jej usunięciem zabezpiecz lokalne wyniki, których chcesz dalej używać.
 
 ## Badanie rozproszone
@@ -631,14 +652,18 @@ Skrypt odpowiada za zgodność danych i środowiska. Do dużych zbiorów oraz wa
 użyj [wersjonowanych plików](#dane-i-artefakty). Samo [kopiowanie workspace’u](workspace-copy.md)
 nie zmienia zawartości migawki Git używanej przez evaluator.
 
-W pętli Canopy **Pause run** wstrzymuje kolejne kroki. **Resume run** wznawia pracę.
+W pętli Canopy **Pause** wstrzymuje kolejne kroki. **Resume** wznawia pracę.
+Na iOS i Androidzie odpowiadają im **Pause run** i **Resume run**.
 **Stop run** trwale kończy przebieg. Bieżący krok może się zakończyć po pauzie
 lub zatrzymaniu. Po zatrzymaniu spóźniony wynik nie zmienia przebiegu.
 Po restarcie gateway odczytuje dokładną turę agenta. Jeśli utracił potwierdzenie
 pomiaru, kończy badanie błędem bez powtarzania operacji o nieznanych skutkach.
 Rozłączenie workera przerywa evaluator. Pauza pozwala dokończyć przyjętą próbę. Zatrzymanie blokuje dalsze powtórzenia i etapy.
 
-**Recent runs** pokazuje historię właściciela po 50 badań na stronie. Przy wyborze
+Historia pokazuje po 50 badań na stronie. W szerokim oknie lista **Runs** grupuje
+badania na bieżącej stronie według stanu. **Needs you** wyróżnia badania, których
+wątki czekają na odpowiedź. **Respond in thread** otwiera właściwy wątek.
+W wąskim oknie wybierz **Recent runs**. Przy wyborze
 początkowego cache również można sięgnąć do starszych badań.
 Odnośnik `/autoresearch?run=<id>` otwiera też starszy wynik. Metryki, raport i cache do 256 KiB
 pozostają w bazie gatewaya po usunięciu workera lub wątku. Fizyczne usunięcie

@@ -94,32 +94,23 @@
   }
 </script>
 
-{#snippet historyMenu()}
-  <RunHistory {id} {api} {refresh} />
-{/snippet}
-
 <TopBar>
-  <Crumb href={id ? "/autoresearch?create=1" : undefined} current>Autoresearch</Crumb>
-  {#snippet actions()}
-    {#if id}{#key id}{@render historyMenu()}{/key}{/if}
-  {/snippet}
+  <Crumb current>Autoresearch</Crumb>
 </TopBar>
 {#if home && !composing}
   <p role="status" class="px-6 py-3 text-sm/6 text-muted">Loading recent runs…</p>
 {:else}
-  <div class={["mx-auto min-h-0 w-full flex-1", id ? "max-w-[100rem]" : "@container/split max-w-5xl", className]}>
+  <div class={["@container/split min-h-0 min-w-0 flex-1", className]}>
     <div
-      class={[
-        "grid h-full min-w-0 grid-cols-1 px-3 sm:px-6",
-        id
-          ? "grid-rows-1"
-          : "grid-rows-[auto_minmax(0,1fr)] @3xl/split:grid-cols-[15rem_minmax(0,1fr)] @3xl/split:grid-rows-1 @3xl/split:gap-6",
-      ]}
+      class="grid h-full min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] @4xl/split:grid-cols-[17rem_minmax(0,1fr)] @4xl/split:grid-rows-1"
     >
-      {#if !id}{@render historyMenu()}{/if}
+      <RunHistory {id} {api} {refresh} />
       {#key JSON.stringify([id, clone, trial, inputs])}
-        <div class="min-h-0 min-w-0 scroll-stable overflow-y-auto overscroll-contain px-1 pt-3 pb-8 @3xl/split:pt-6">
-          <div in:pageIn={{ from: id ? 1 : -1 }} class="grid min-w-0 grid-cols-1 gap-4">
+        <div class="min-h-0 min-w-0 scroll-stable overflow-y-auto overscroll-contain px-3 pb-6 sm:px-6 @5xl/split:px-8">
+          <div
+            in:pageIn={{ from: id ? 1 : -1 }}
+            class={["mx-auto grid min-w-0 grid-cols-1 gap-4 pt-3 @5xl/split:pt-5", id ? "max-w-[92rem]" : "max-w-4xl"]}
+          >
             {#if !id}
               <NewRun {api} {clone} {trial} {inputs} onmissing={() => showHistory("missing")} />
             {:else if !read}

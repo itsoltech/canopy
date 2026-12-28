@@ -33,9 +33,11 @@
   type="button"
   class={[
     "nodrag nopan pointer-events-auto grid size-full cursor-pointer grid-cols-1 bg-surface text-left shadow-sm focus-ring dark:shadow-none",
-    data.compact
-      ? "place-items-center rounded-lg px-1.5 py-1 text-xs/4"
-      : "grid-rows-[auto_1fr_auto] gap-1.5 rounded-xl px-3.5 py-3",
+    data.titled
+      ? "grid-rows-[auto_1fr] gap-1 rounded-lg px-2.5 py-2 text-xs/4"
+      : data.compact
+        ? "place-items-center rounded-lg px-1.5 py-1 text-xs/4"
+        : "grid-rows-[auto_1fr_auto] gap-1.5 rounded-xl px-3.5 py-3",
     data.current
       ? "ring-2 ring-accent"
       : data.onPath
@@ -49,7 +51,19 @@
   title={[title, trial.index && origin, measured && map.metric + " · " + score(result)].filter(Boolean).join("\n")}
   onclick={() => map.choose(trial.index)}
 >
-  {#if data.compact}
+  {#if data.titled}
+    <span class="flex min-w-0 items-center justify-between gap-2 font-medium tabular-nums">
+      <span class={["min-w-0 truncate", data.onPath ? "text-accent" : "text-muted"]}>
+        {trial.index ? "#" + trial.index : measured ? "Baseline" : "Question"}
+      </span>
+      <span class={["min-w-0 truncate", textTones[status.tone]]}>
+        {trial.index ? status.label : measured ? map.metric : count}
+        {#if measured}
+          · {score(result)}{/if}
+      </span>
+    </span>
+    <span class="line-clamp-2 self-center text-sm/5 wrap-anywhere">{title}</span>
+  {:else if data.compact}
     <span class={["max-w-full truncate font-medium", data.onPath ? "text-accent" : "text-muted"]}
       >{trial.index ? (trial.index > 99999 ? "#" + trial.index : label) : measured ? "Baseline" : "Question"}</span
     >

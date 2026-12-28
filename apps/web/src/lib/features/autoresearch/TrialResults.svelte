@@ -97,31 +97,36 @@
           ><Icon name="clock" size="sm" />{trial.durationMs.toLocaleString()} ms</span
         >
       </div>
-      {#if missed}<p class={["flex items-center gap-1.5 tabular-nums", textTones.amber]}>
-          <Icon name="exclamation-circle" size="sm" tone="inherit" />{missed}
+      {#if missed}<p class={["flex items-start gap-1.5 tabular-nums", textTones.amber]}>
+          <span class="flex h-lh items-center"><Icon name="exclamation-circle" size="sm" tone="inherit" /></span
+          >{missed}
         </p>{/if}
-      <table class="w-full table-fixed text-right text-sm/5 tabular-nums">
-        <thead class="text-xs/5 text-muted">
-          <tr>
-            <th class="w-[30%] text-left font-normal">Metric</th>
-            {#if parent}<th class="font-normal">{originName(run, parent.index)}</th>{/if}
-            <th class="font-normal">{originName(run, trial.index)}</th>
-            {#if parent}<th class="font-normal">Change</th>{/if}
-          </tr>
-        </thead>
-        <tbody>
-          {#each names as name (name)}
-            {@const value = trial.metrics[name]}
-            {@const before = parent?.metrics[name]}
-            <tr class="border-t border-divider">
-              <th scope="row" class="py-1 pr-1 text-left font-normal text-muted">{name}</th>
-              {#if parent}<td class="pl-1 text-muted">{score(before)}</td>{/if}
-              <td class="pl-1 font-medium">{score(value)}</td>
-              {#if parent}<td class={["pl-1", tone(name)]}>{change(value, before) || "—"}</td>{/if}
+      <div class="overflow-x-auto">
+        <table class="w-full text-right text-sm/5 whitespace-nowrap tabular-nums">
+          <thead class="text-xs/5 text-muted">
+            <tr>
+              <th class="text-left font-normal">Metric</th>
+              {#if parent}<th class="pl-3 font-normal">{originName(run, parent.index)}</th>{/if}
+              <th class="pl-3 font-normal">{originName(run, trial.index)}</th>
+              {#if parent}<th class="pl-3 font-normal">Change</th>{/if}
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each names as name (name)}
+              {@const value = trial.metrics[name]}
+              {@const before = parent?.metrics[name]}
+              <tr class="border-t border-divider">
+                <th scope="row" class="max-w-48 min-w-16 py-1 text-left font-normal whitespace-normal text-muted"
+                  >{name}</th
+                >
+                {#if parent}<td class="pl-3 text-muted">{score(before)}</td>{/if}
+                <td class="pl-3 font-medium">{score(value)}</td>
+                {#if parent}<td class={["pl-3", tone(name)]}>{change(value, before) || "—"}</td>{/if}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     </section>
   {/if}
   {#if comparing && parent && (parent.samples?.length || parent.pruned)}
@@ -160,7 +165,7 @@
           </tbody>
         </table>
       {:else if edits.length}
-        <Values items={edits} class="text-sm/5" />
+        <Values items={edits} code class="text-sm/5" />
       {:else}
         <p class="text-muted">
           {comparing
@@ -173,7 +178,7 @@
       {#if inherited?.length}
         <Disclosure summaryClass="text-sm/5 text-muted">
           {#snippet summary()}Unchanged parameters ({inherited.length}){/snippet}
-          <Values items={inherited} class="pt-2 text-sm/5" />
+          <Values items={inherited} code class="pt-2 text-sm/5" />
         </Disclosure>
       {/if}
     </section>

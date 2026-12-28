@@ -10,6 +10,7 @@
   import Input from "#lib/shared/ui/Input.svelte";
   import SearchField from "#lib/shared/ui/SearchField.svelte";
   import Select from "#lib/shared/ui/Select.svelte";
+  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
   import { textTones } from "#lib/shared/ui/tone.ts";
   import { change, originName, outcome, missedLimit, score } from "@canopy/ui/autoresearch";
   import { trialPage, type ResearchIndex, type TrialFilter, type TrialSort } from "@canopy/ui/autoresearch-explorer";
@@ -42,9 +43,9 @@
   const filters = $derived([
     { value: "all", label: "All results" },
     { value: "marked", label: "Pinned" },
-    { value: "bestPath", label: "Best path" },
     ...(measured
       ? [
+          { value: "bestPath", label: "Best path" },
           { value: "eligible", label: "Eligible" },
           { value: "improved", label: "Improved" },
           { value: "qualified", label: "Meets limit" },
@@ -249,10 +250,10 @@
           <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm/5 text-muted tabular-nums">
             {#if trial.strategy}<span>Strategy · {trial.strategy}</span>{/if}
             {#if measured}
-              {#if trial.workerName}<span>{trial.workerName}</span>{/if}
+              {#if trial.workerName}<TruncatedText text={trial.workerName} />{/if}
               <span>{metric} <strong class="font-medium text-ink">{score(value)}</strong></span>
               {#if delta && parent}<span>{delta} vs {originName(run, parent.index)}</span>{/if}
-              {#if missed}<span class={textTones.amber}>{missed}</span>{/if}
+              {#if missed}<span class={["line-clamp-2", textTones.amber]} title={missed}>{missed}</span>{/if}
               {#if sort === "duration"}<span>{trial.durationMs.toLocaleString()} ms</span>{/if}
             {:else if trial.index}
               {sources.toLocaleString()} {sources === 1 ? "source" : "sources"}

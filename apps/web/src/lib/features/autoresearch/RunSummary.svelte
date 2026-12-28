@@ -65,13 +65,13 @@
 {#snippet result(label: string, trial: ResearchTrial | undefined, tone?: Tone)}
   <button
     type="button"
-    class="grid min-w-0 grid-cols-1 content-start gap-0.5 rounded-lg px-1 py-1 text-left focus-ring enabled:cursor-pointer enabled:hover:bg-hover"
+    class="flex max-w-full flex-1 flex-col gap-0.5 rounded-lg p-1 text-left focus-ring enabled:cursor-pointer enabled:hover:bg-hover"
     disabled={!trial}
     aria-pressed={current.index === trial?.index}
     onclick={() => trial && choose(trial.index)}
   >
-    <span class="text-xs/5 text-muted sm:text-sm/5 @max-2xs:min-h-10">{label}</span>
-    <strong class={["text-lg/7 font-semibold sm:text-2xl/8", tone && textTones[tone]]}
+    <span class="text-xs/5 whitespace-nowrap text-muted sm:text-sm/5">{label}</span>
+    <strong class={["text-lg/7 font-semibold wrap-break-word sm:text-2xl/8", tone && textTones[tone]]}
       >{score(trial?.metrics[config.metric])}</strong
     >
     <span class={["text-xs/5", tone ? textTones[tone] : "text-muted"]}>
@@ -90,35 +90,37 @@
   aria-label="Results"
   class={[
     "grid min-w-0 grid-cols-1 gap-4 border-y border-divider py-3 tabular-nums",
-    config.mode === "measure" && "@4xl:grid-cols-[1fr_1fr] @4xl:gap-8",
+    config.mode === "measure" && "@4xl:grid-cols-2 @4xl:gap-8",
     className,
   ]}
 >
   {#if config.mode === "measure"}
-    <div class="grid min-w-0 grid-cols-1 content-center gap-1">
+    <div class="grid min-w-0 grid-cols-1 content-start gap-1">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm/5">
         <span class="font-medium">{goal(config)}</span>
-        {#if config.guardMetric}<span class="flex items-center gap-1.5 text-muted"
-            ><Icon name="shield-check" size="sm" />{requirement(config)}</span
+        {#if config.guardMetric}<span class="flex items-start gap-1.5 text-muted"
+            ><span class="flex h-lh items-center"><Icon name="shield-check" size="sm" /></span>{requirement(
+              config,
+            )}</span
           >{/if}
-        {#if config.guards?.length}
-          {@const limits = config.guards}
-          <Disclosure class="min-w-0" summaryClass="text-muted">
-            {#snippet summary()}{config.guardMetric ? "Additional limits" : "Metric limits"} ({limits.length}){/snippet}
-            {#each limits as guard}
-              <p>{guard.metric} {guard.direction === "max" ? "≥" : "≤"} {score(guard.limit)}</p>
-            {/each}
-          </Disclosure>
-        {/if}
       </div>
-      <div class={["-mx-1 grid", showRaw ? "grid-cols-3" : "grid-cols-2"]}>
+      {#if config.guards?.length}
+        {@const limits = config.guards}
+        <Disclosure class="min-w-0" summaryClass="w-fit text-sm/5 text-muted">
+          {#snippet summary()}{config.guardMetric ? "Additional limits" : "Metric limits"} ({limits.length}){/snippet}
+          {#each limits as guard}
+            <p>{guard.metric} {guard.direction === "max" ? "≥" : "≤"} {score(guard.limit)}</p>
+          {/each}
+        </Disclosure>
+      {/if}
+      <div class="-mx-1 flex flex-wrap">
         {@render result("Baseline", baseline, outside ? "amber" : undefined)}
         {@render result("Best eligible", best, "emerald")}
         {#if showRaw}{@render result("Best observed", raw, "amber")}{/if}
       </div>
       {#if change}<p class="text-xs/4 text-muted">Best eligible · {change}</p>{/if}
     </div>
-    <TrialTrend {run} {current} {choose} bind:metric class="self-center" />
+    <TrialTrend {run} {current} {choose} bind:metric class="self-start" />
   {:else}
     <div class="flex flex-wrap items-center gap-x-8 gap-y-2">
       <div class="flex min-w-0 grow flex-wrap gap-x-7 gap-y-1">

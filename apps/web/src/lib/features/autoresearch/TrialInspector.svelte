@@ -55,7 +55,7 @@
 
 <aside aria-label="Round details" class={["@container grid min-w-0 grid-cols-1 content-start bg-surface", className]}>
   <div
-    class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-1 border-b border-divider bg-surface px-4 py-2"
+    class="sticky top-11 z-10 flex flex-wrap items-center justify-between gap-1 border-b border-divider bg-surface px-4 py-2 @3xl/run:top-0"
   >
     <div aria-live="polite" class="flex flex-wrap items-center gap-2">
       <h2 class="font-semibold">{title}</h2>
@@ -94,7 +94,7 @@
             <Icon name="light-bulb" size="sm" />Hypothesis
           </h3>
         {/if}
-        <p class="text-base/6 font-semibold text-pretty">
+        <p class="text-base/6 font-semibold text-pretty whitespace-pre-line">
           {!current.index && measured ? baselineLabel(run) : current.hypothesis}
         </p>
         {#if current.strategy}<p class="text-sm/5 text-muted">Strategy · {current.strategy}</p>{/if}
@@ -126,13 +126,13 @@
                 {#if detail.prediction}
                   <div>
                     <dt class="font-medium">Prediction</dt>
-                    <dd class="text-muted">{detail.prediction}</dd>
+                    <dd class="whitespace-pre-line text-muted">{detail.prediction}</dd>
                   </div>
                 {/if}
                 {#if detail.falsification}
                   <div>
                     <dt class="font-medium">What would disprove it</dt>
-                    <dd class="text-muted">{detail.falsification}</dd>
+                    <dd class="whitespace-pre-line text-muted">{detail.falsification}</dd>
                   </div>
                 {/if}
               </dl>

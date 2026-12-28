@@ -1,7 +1,7 @@
 <script lang="ts">
   import { needsYou } from "@canopy/domain/thread-activity";
   import type { ResearchRun } from "@canopy/domain/autoresearch";
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { formatLocalDateTime } from "#lib/shared/format.ts";
   import { providerLabel } from "#lib/features/threads/labels.ts";
@@ -12,11 +12,12 @@
   import { clipped } from "#lib/shared/ui/clipped.ts";
   import Dialog from "#lib/shared/ui/Dialog.svelte";
   import DialogActions from "#lib/shared/ui/DialogActions.svelte";
-  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
+  import DropdownMenu from "#lib/shared/ui/DropdownMenu.svelte";
+  import MenuItem from "#lib/shared/ui/MenuItem.svelte";
+  import MenuSeparator from "#lib/shared/ui/MenuSeparator.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import MoreButton from "#lib/shared/ui/MoreButton.svelte";
-  import ProgressBar from "#lib/shared/ui/ProgressBar.svelte";
   import StatusBadge from "#lib/shared/ui/StatusBadge.svelte";
   import TextLink from "#lib/shared/ui/TextLink.svelte";
   import { cloneHref, rejection, type Control, type ResearchApi } from "./api.ts";
@@ -72,12 +73,36 @@
     (!activity.active && !config.scenarioPath && run.infrastructure?.message) || activity.status + "…",
   );
 
-  const thread = $derived(
-    overview.threads.get(activity.agents.find((agent) => agent.role === activity.active)?.threadId ?? ""),
+  const agents = $derived(
+    activity.agents.filter((agent) => agent.threadId && !overview.threads.get(agent.threadId)?.deletedAt),
   );
 
+  const waiting = $derived(
+    agents.find((agent) => {
+      const thread = overview.threads.get(agent.threadId);
+
+      return thread && needsYou(thread);
+    }),
+  );
+
+  const canExport = $derived(!!(run.trials.length || run.report));
+  const tabs = ["Overview", "Hypotheses", "Setup"] as const;
+
+  type Tab = (typeof tabs)[number];
+
+  let tab = $state<Tab>("Overview");
+  let article = $state<HTMLElement>();
   let expanded = $state(false);
+
+  async function show(next: Tab) {
+    if (tab !== next) expanded = false;
+    tab = next;
+    await tick();
+    article?.scrollIntoView({ block: "start" });
+  }
+
   let shortened = $state(false);
+  let deleting = $state(false);
   let confirming = $state(false);
   let busy = $state<Control>();
   let error = $state("");
@@ -121,72 +146,92 @@
   }
 </script>
 
-<article class={["@container grid min-w-0 grid-cols-1 gap-5 text-base/6 wrap-anywhere sm:text-sm/6", className]}>
+<article
+  bind:this={article}
+  class={[
+    "@container/run grid min-w-0 scroll-mt-5 grid-cols-1 gap-4 text-base/6 wrap-anywhere sm:text-sm/6",
+    className,
+  ]}
+>
   <header class="grid min-w-0 grid-cols-1 gap-2">
-    <div class="flex items-start justify-between gap-2">
-      <div class="grid min-w-0 flex-1 grid-cols-1 gap-1">
-        <h1
-          class={[
-            "text-lg/7 font-semibold text-pretty whitespace-pre-line select-text sm:text-xl/7",
-            !expanded && "line-clamp-3",
-          ]}
-          {@attach clipped(({ clipped }) => (shortened = !!clipped))}
-        >
-          {config.question}
-        </h1>
-        {#if shortened || expanded}
-          <MoreButton {expanded} onclick={() => (expanded = !expanded)}
-            >{expanded ? "Show less" : "Show full question"}</MoreButton
-          >
+    <div class="flex items-start gap-2 @lg:gap-4">
+      <h1
+        class={[
+          "min-w-0 flex-1 text-lg/7 font-semibold text-pretty whitespace-pre-line select-text sm:text-xl/7",
+          !expanded && (tab === "Setup" ? "line-clamp-6" : "line-clamp-2"),
+        ]}
+        {@attach clipped(({ clipped }) => (shortened = !!clipped))}
+      >
+        {config.question}
+      </h1>
+      <div class="flex shrink-0 items-center gap-1">
+        {#if running || paused}
+          {@const action = running ? "pause" : "resume"}
+          {@const label = running ? "Pause" : "Resume"}
+          {@const icon = running ? "pause" : "play"}
+          <div class="hidden @xs:block">
+            <Button
+              {icon}
+              variant={running ? "secondary" : "primary"}
+              size="sm"
+              disabled={!!busy}
+              loading={busy === action}
+              onclick={() => change(action)}>{label}</Button
+            >
+          </div>
+          <div class="@xs:hidden">
+            <IconButton {icon} {label} disabled={!!busy} loading={busy === action} onclick={() => change(action)} />
+          </div>
+        {:else if canExport}
+          <div class="hidden @lg:block">
+            <Button size="sm" icon="arrow-down-tray" loading={!!exporting} onclick={download}>Export report</Button>
+          </div>
+          <div class="@lg:hidden">
+            <IconButton label="Export report" icon="arrow-down-tray" loading={!!exporting} onclick={download} />
+          </div>
         {/if}
+        <DropdownMenu label="Run actions" placement="bottom-end" sheet>
+          {#snippet trigger(props)}<IconButton icon="ellipsis-horizontal" label="Run actions" {...props} />{/snippet}
+          {#if (running || paused) && canExport}
+            <MenuItem icon="arrow-down-tray" disabled={!!exporting} onselect={download}>Export report</MenuItem>
+          {/if}
+          <MenuItem icon="square-2-stack" href={cloneHref(run.id)}>Clone setup</MenuItem>
+          {#if agents.length}
+            <MenuSeparator />
+            {#each agents as agent (agent.role)}
+              <MenuItem icon="chat-bubble-left-right" href="/threads/{agent.threadId}"
+                >Open {agent.role} thread</MenuItem
+              >
+            {/each}
+          {/if}
+          <MenuSeparator />
+          {#if running || paused}
+            <MenuItem icon="stop" danger disabled={!!busy} onselect={() => (confirming = true)}>Stop run</MenuItem>
+          {:else}
+            <MenuItem icon="trash" danger disabled={!!exporting} onselect={() => (deleting = true)}>Delete run</MenuItem
+            >
+          {/if}
+        </DropdownMenu>
       </div>
-      {#if run.trials.length || run.report}
-        <div class="hidden @lg:block">
-          <Button size="sm" icon="arrow-down-tray" loading={!!exporting} onclick={download}>Export report</Button>
-        </div>
-        <div class="pr-1.5 @lg:hidden">
-          <IconButton label="Export report" icon="arrow-down-tray" loading={!!exporting} onclick={download} />
-        </div>
-      {/if}
     </div>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm/5 text-muted">
       <StatusBadge status={run.status} />
-      <span class="flex items-center gap-1.5"
-        ><Icon
-          name={config.scenarioPath ? "document-text" : measured ? "flask" : "globe-alt"}
-          size="sm"
-        />{config.scenarioPath ? "Scenario file" : measured ? "Experiment" : "Web sources"}</span
-      >
+      <span class="flex items-center gap-1.5">
+        <Icon name={config.scenarioPath ? "document-text" : measured ? "flask" : "globe-alt"} size="sm" />
+        {config.scenarioPath ? "Scenario file" : measured ? "Experiment" : "Web sources"}
+      </span>
       <span class="tabular-nums"
         >{roundLabel(run)}{!config.scenarioPath && !config.rounds && (running || paused)
           ? " · No round limit"
           : ""}</span
       >
       {#if stopLabel(run)}<span>{stopLabel(run)}</span>{/if}
-      <Disclosure class="min-w-0" summaryClass="text-sm/5 text-muted">
-        {#snippet summary()}Run settings{/snippet}
-        <Values items={settings} class="max-w-xl py-2 text-sm/5" />
-      </Disclosure>
-      <TextLink href={cloneHref(run.id)}>Clone setup</TextLink>
-      {#if original}<RunReference source={original} label="Original run" />{/if}
-      {#if run.threadId && !overview.threads.get(run.threadId)?.deletedAt}
-        <TextLink href="/threads/{run.threadId}">Research thread</TextLink>
+      {#if shortened || expanded}
+        <MoreButton {expanded} onclick={() => (expanded = !expanded)}
+          >{expanded ? "Show less" : "Show full question"}</MoreButton
+        >
       {/if}
-      {#if run.reviewThreadId && !overview.threads.get(run.reviewThreadId)?.deletedAt}
-        <TextLink href="/threads/{run.reviewThreadId}">Reviewer thread</TextLink>
-      {/if}
-      {#if run.implementerThreadId && !overview.threads.get(run.implementerThreadId)?.deletedAt}
-        <TextLink href="/threads/{run.implementerThreadId}">Implementer thread</TextLink>
-      {/if}
-      <DeleteRun {api} {run} disabled={!!busy || !!exporting} class="ml-auto" />
     </div>
-    <RunUsage {run} />
-    {#if run.scenarioSummary}
-      <section class="grid min-w-0 grid-cols-1 gap-1">
-        <h2 class="font-medium">Scenario summary</h2>
-        <p class="whitespace-pre-wrap text-muted select-text">{run.scenarioSummary}</p>
-      </section>
-    {/if}
     {#if exporting}
       <div role="status" class="flex items-center gap-2 text-sm/5 text-muted">
         Preparing the report…
@@ -195,59 +240,82 @@
     {/if}
     {#if exportError}<Alert tone="error">{exportError}</Alert>{/if}
   </header>
-  {#if running || paused}
-    {#if config.rounds}<ProgressBar value={(run.round / config.rounds) * 100} label="Rounds completed" />{/if}
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div role="status" class="min-w-0 flex-1 basis-56">
-        {#if running}
-          {#if worker && !worker.online}
-            Worker offline. Reconnect it to continue.
-          {:else if thread && needsYou(thread)}
-            {run.implementing
-              ? "The implementer needs input. Open the implementer thread."
-              : run.phase === "review"
-                ? "The reviewer needs input. Open the reviewer thread."
-                : "The agent needs input. Open the research thread."}
-          {:else}
-            {phase}
-          {/if}
-        {/if}
 
+  <div
+    role="group"
+    aria-label="Run view"
+    class="sticky top-0 z-20 -mt-2 flex h-11 gap-4 border-b border-divider bg-canvas text-sm/5 @sm:gap-6"
+  >
+    {#each tabs as item}
+      <button
+        type="button"
+        class="flex cursor-pointer items-center gap-1.5 border-b-2 border-transparent py-2.5 font-medium text-muted focus-ring -outline-offset-2 hover:text-ink aria-pressed:border-ink aria-pressed:text-ink"
+        aria-pressed={tab === item}
+        onclick={() => show(item)}
+      >
+        {#if item !== "Overview"}<Icon
+            name={item === "Setup" ? "cog-6-tooth" : "git-branch"}
+            size="sm"
+            class="hidden @sm:inline"
+          />{/if}
+        {item}
+      </button>
+    {/each}
+  </div>
+  {#if error}<Alert tone="error">{error}</Alert>{/if}
+  {#if runError}<Alert tone="error">{runError}</Alert>{/if}
+  {#if (running || paused) && waiting}
+    <Alert tone="warning">
+      The {waiting.role} needs your input.
+      <TextLink href="/threads/{waiting.threadId}">Respond in thread</TextLink>
+    </Alert>
+  {:else if running && worker && !worker.online}
+    <Alert tone="warning">Worker offline. Reconnect it to continue.</Alert>
+  {/if}
+
+  {#if tab === "Setup"}
+    <section class="grid max-w-3xl min-w-0 grid-cols-1 gap-5">
+      <div class="grid min-w-0 grid-cols-1 gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-semibold">Run settings</h2>
+          {#if original}<RunReference source={original} label="Original run" />{/if}
+        </div>
+        <Values items={settings} class="text-sm/5" />
+      </div>
+      <div class="grid grid-cols-1 gap-2 border-t border-divider pt-4">
+        <h2 class="font-semibold">Usage</h2>
+        <RunUsage {run} />
+      </div>
+    </section>
+  {/if}
+  {#if tab === "Overview"}
+    {#if running || paused}
+      <div role="status">
+        {#if running && !waiting && (!worker || worker.online)}<p class="font-medium">{phase}</p>{/if}
         {#if !config.scenarioPath}<p class="text-sm/5 text-muted">
             {running ? "Pausing lets the current step finish." : "The current step can finish while the run is paused."}
           </p>{/if}
       </div>
-      <div class="flex flex-wrap gap-2">
-        {#if running}
-          <Button icon="pause" size="sm" disabled={!!busy} loading={busy === "pause"} onclick={() => change("pause")}
-            >Pause run</Button
-          >
-        {:else}
-          <Button
-            variant="primary"
-            icon="play"
-            size="sm"
-            disabled={!!busy}
-            loading={busy === "resume"}
-            onclick={() => change("resume")}>Resume run</Button
-          >
-        {/if}
-        <Button icon="stop" size="sm" disabled={!!busy} variant="danger" onclick={() => (confirming = true)}
-          >Stop run</Button
-        >
-      </div>
-    </div>
+    {/if}
+    {#if run.scenarioSummary}
+      <section class="grid max-w-3xl min-w-0 grid-cols-1 gap-1">
+        <h2 class="font-medium">Scenario summary</h2>
+        <p class="whitespace-pre-wrap text-muted select-text">{run.scenarioSummary}</p>
+      </section>
+    {/if}
   {/if}
-  {#if error}<Alert tone="error">{error}</Alert>{/if}
-  {#if runError}<Alert tone="error">{runError}</Alert>{/if}
-  {#key run.id}
-    {#if !config.scenarioPath}<AgentActivity {run} {activity} />{/if}
-  {/key}
-  <HypothesisQueue {run} {api} blocked={!!busy} />
-  {#if run.trials.length || run.report || run.infrastructure || config.fleet || config.assignments?.length}
-    <TrialList {run} {api} />
+  <TrialList {run} {api} {tab} explore={() => show("Hypotheses")} />
+  {#if tab === "Overview" && !config.scenarioPath}
+    <AgentActivity {run} {activity} />
   {/if}
+  <div hidden={tab !== "Overview"} class="empty:hidden">
+    <HypothesisQueue {run} {api} blocked={!!busy} />
+  </div>
 </article>
+
+{#if deleting}
+  <DeleteRun {api} {run} disabled={!!busy || !!exporting} close={() => (deleting = false)} />
+{/if}
 
 <Dialog title="Stop this run?" bind:open={confirming} dismissible={!busy}>
   <p>Canopy skips all remaining steps. The current step can still finish. You can’t resume a stopped run.</p>

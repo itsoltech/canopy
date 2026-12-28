@@ -12,10 +12,11 @@
     api,
     run,
     disabled,
+    close,
     class: className,
-  }: { api: ResearchApi; run: ResearchRun; disabled: boolean; class?: ClassValue } = $props();
+  }: { api: ResearchApi; run: ResearchRun; disabled: boolean; close: () => void; class?: ClassValue } = $props();
 
-  let open = $state(false);
+  let open = $state(true);
   let busy = $state(false);
   let error = $state("");
   const finished = $derived(run.status === "completed" || run.status === "stopped" || run.status === "failed");
@@ -39,18 +40,9 @@
 </script>
 
 {#if finished}
-  <Button
-    size="sm"
-    variant="danger"
-    icon="trash"
-    class={className}
-    disabled={disabled || busy}
-    onclick={() => {
-      error = "";
-      open = true;
-    }}>Delete run</Button
-  >
   <Dialog
+    class={className}
+    onexited={close}
     title="Delete run?"
     description={[formatLocalDateTime(new Date(run.createdAt)), run.workerName].filter(Boolean).join(" · ")}
     bind:open

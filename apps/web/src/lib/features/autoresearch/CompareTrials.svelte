@@ -61,9 +61,9 @@
       {originName(run, t.index)}
       {#if result.label !== originName(run, t.index)}<Badge tone={result.tone}>{result.label}</Badge>{/if}
     </div>
-    <p>{t.index ? t.hypothesis : baselineLabel(run)}</p>
+    <p class="whitespace-pre-line">{t.index ? t.hypothesis : baselineLabel(run)}</p>
     {#if t.strategy}<p class="text-muted">Strategy · {t.strategy}</p>{/if}
-    {#if t.prediction}<p class="text-muted">Prediction · {t.prediction}</p>{/if}
+    {#if t.prediction}<p class="whitespace-pre-line text-muted">Prediction · {t.prediction}</p>{/if}
   </div>
 {/snippet}
 
@@ -74,10 +74,10 @@
       onsubmit={apply}
       novalidate
     >
-      <Field label="First round" error={issue(from)}>
+      <Field label="First round" error={issue(from)} class="row-span-3 grid-rows-subgrid">
         <Input type="number" inputmode="numeric" name="from" steppers={false} bind:value={from} />
       </Field>
-      <div class="pt-8">
+      <div class="col-start-2 row-start-2">
         <IconButton
           icon="arrows-right-left"
           label="Swap rounds"
@@ -87,10 +87,10 @@
           }}
         />
       </div>
-      <Field label="Second round" error={issue(to)}>
+      <Field label="Second round" error={issue(to)} class="col-start-3 row-span-3 grid-rows-subgrid">
         <Input type="number" inputmode="numeric" name="to" steppers={false} bind:value={to} />
       </Field>
-      <div class="flex justify-end @max-lg:col-span-full @lg:pt-8">
+      <div class="flex justify-end @max-lg:col-span-full @lg:col-start-4 @lg:row-start-2">
         <Button type="submit" variant="primary">Compare</Button>
       </div>
       {#if measured}
@@ -117,7 +117,7 @@
                   {#if t.falsification}
                     <div>
                       <h4 class="font-medium">What would disprove it</h4>
-                      <p class="text-muted">{t.falsification}</p>
+                      <p class="whitespace-pre-line text-muted">{t.falsification}</p>
                     </div>
                   {/if}
                   <TrialEvidence trial={t} {measured} />
