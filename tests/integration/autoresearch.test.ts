@@ -500,17 +500,18 @@ test("a reviewer cannot upgrade an uncited hypothesis to a verified result", asy
     const settings = settingsFor(project.id, project.workspaces[0]!.id, "sources");
 
     const { id } = await start(gw, settings);
-    const research = await turn(gw, id, 1, "research", "/worker-data/scratch/");
+    const scratch = { expectedRoot: "/worker-data/scratch/" };
+    const research = await turn(gw, id, 1, "research", scratch);
     await research.finish("## Hypothesis\nBatching helps.\n## Analysis\nNo access to the study.\n## Sources\nNone");
-    const review = await turn(gw, id, 2, "review", "/worker-data/scratch/");
+    const review = await turn(gw, id, 2, "review", scratch);
     expect(review.cwd).not.toBe(research.cwd);
     await review.finish(
       "## Verdict\nsupported\n## Evidence\nSecondary report only.\n## Sources\nhttps://example.org/study",
     );
-    const report = await turn(gw, id, 3, "report", "/worker-data/scratch/");
+    const report = await turn(gw, id, 3, "report", scratch);
     expect(report.prompt).toContain("Trial 1 (uncertain)");
     await report.finish('{"conclusion":"No primary source."}');
-    const corrected = await turn(gw, id, 4, "report", "/worker-data/scratch/");
+    const corrected = await turn(gw, id, 4, "report", scratch);
     expect(corrected.prompt).toContain("Use readable Markdown");
     await corrected.finish("No primary source.");
     const result = await advance(gw, id, (state) => state.status === "completed");

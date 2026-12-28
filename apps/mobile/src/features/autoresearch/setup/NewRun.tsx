@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
-import { PermissionMode } from "@canopy/contracts";
 import { fleetFields } from "@canopy/ui/autoresearch-plans";
 import type { ResearchConfig, ResearchSummary } from "@canopy/domain/autoresearch";
 import { AutoGrowingField } from "../../../ui/AutoGrowingField";
@@ -9,7 +8,6 @@ import { Button, Notice, Segmented } from "../../../ui/components";
 import { KeyboardViewport } from "../../../ui/KeyboardViewport";
 import { Swap } from "../../../ui/MotionViews";
 import { ScreenScroll } from "../../../ui/ScreenScroll";
-import { permissionLabel } from "../../threads/permissions";
 import { Disclosure } from "../Disclosure";
 import { useCloneSource } from "../resource";
 import { Advanced } from "./Advanced";
@@ -287,8 +285,14 @@ export function NewRun({ initial, runs, busy, error, onStart, cachePager }: Prop
             )}
           </View>
         </Validation.Provider>
-        <Notice>Agent threads use “{permissionLabel(PermissionMode.ASK)}”.</Notice>
-        <ValidateSetup {...controls} read={read} error={error} onStart={onStart} target={target} />
+        <ValidateSetup
+          key={target.permissionMode}
+          {...controls}
+          read={read}
+          error={error}
+          onStart={onStart}
+          target={target}
+        />
       </ScreenScroll>
     </KeyboardViewport>
   );

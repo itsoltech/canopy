@@ -1,3 +1,4 @@
+import { PermissionMode } from "@canopy/contracts";
 import type { parseResearchValidation, ResearchConfig } from "@canopy/domain/autoresearch";
 import { reviewedSelection } from "@canopy/ui/autoresearch-plans";
 import { useIsFocused } from "expo-router";
@@ -5,7 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Alert, Button, Notice, Sheet } from "../../../ui/components";
+import { SelectField } from "../../../ui/Picker";
+import { PickerAnchorContext, usePickerAnchor } from "../../../ui/PickerPopover";
 import { useColors, useTypography } from "../../../ui/theme";
+import { permissionLabel, PermissionPickerSheet } from "../../threads/permissions";
 import { researchFailure, useResearchPlans } from "../resource";
 import { FileVersions } from "../SavedFiles";
 import { AgentRoles, PoolDetails } from "../WorkerPlan";
@@ -23,6 +27,34 @@ interface Props extends Controls {
   onStart: (config: ResearchConfig) => void;
   error: string;
   target: ReturnType<typeof usePlacement>;
+}
+
+function AgentPermissions({ draft, change, busy, target }: Controls & Pick<Props, "target">) {
+  const [open, setOpen] = useState(false);
+  const anchor = usePickerAnchor();
+
+  return (
+    <>
+      <SelectField
+        ref={anchor}
+        label="Agent permissions"
+        value={permissionLabel(target.permissionMode)}
+        expanded={open}
+        disabled={busy || !draft.agent}
+        onPress={() => setOpen(true)}
+      />
+      <PickerAnchorContext value={anchor}>
+        <PermissionPickerSheet
+          visible={open}
+          provider={draft.agent?.provider}
+          workerOs={target.worker?.os}
+          value={target.permissionMode}
+          onClose={() => setOpen(false)}
+          onSelect={(permissionOverride) => change({ permissionOverride })}
+        />
+      </PickerAnchorContext>
+    </>
+  );
 }
 
 function Consent({ draft, change, busy }: Controls) {
@@ -66,6 +98,8 @@ function Preview({ result, target }: { result: Validation; target: Props["target
   const { fleet, assignments } = config;
   const values = setupValues(config);
   values.delete("Research question");
+
+  if (!config.scenarioPath) values.set("Agent permissions", permissionLabel(config.permissionMode));
 
   if (revision) values.set("Commit", revision);
 
@@ -145,6 +179,9 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
   const checking = !!state && !current && !state.failure;
   const consent = draft.mode !== "sources";
 
+  const unavailable =
+    !consent && target.worker && !target.worker.fullAccess && target.permissionMode === PermissionMode.FULL_ACCESS;
+
   useEffect(
     () => () => {
       pending.current?.abort();
@@ -154,10 +191,11 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
   );
 
   async function validate() {
-    if (busy || pending.current || (consent && !draft.trusted)) return;
-    const config = read();
+    if (busy || pending.current || unavailable || (consent && !draft.trusted)) return;
+    const setup = read();
 
-    if (!config) return;
+    if (!setup) return;
+    const config = { ...setup, permissionMode: target.permissionMode };
     const controller = new AbortController();
     pending.current = controller;
     setCheck({ draft });
@@ -186,13 +224,17 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
 
   return (
     <>
+      {!target.scenario && <AgentPermissions {...controls} target={target} />}
+      {unavailable && (
+        <Notice error>This worker doesn’t allow Full access. Choose another permission mode or worker.</Notice>
+      )}
       {consent && <Consent {...controls} />}
       {!!state?.failure && <Notice error>{state.failure}</Notice>}
       <Button
         variant="primary"
         title="Validate setup"
         busy={checking}
-        disabled={busy || (consent && !draft.trusted)}
+        disabled={busy || unavailable || (consent && !draft.trusted)}
         onPress={() => void validate()}
       />
       <Sheet

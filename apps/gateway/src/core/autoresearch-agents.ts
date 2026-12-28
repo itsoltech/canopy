@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
-import type { ResearchRun } from "@canopy/domain/autoresearch";
+import { researchPermission, type ResearchRun } from "@canopy/domain/autoresearch";
 import { providerOf } from "@canopy/domain/harnesses";
 import { requireAssignedAgent } from "./autoresearch-agents-catalog.ts";
 import { researchPrompt } from "./autoresearch-prompts.ts";
@@ -67,13 +67,15 @@ export async function checkThread(core: GatewayCore, state: ResearchState, id: s
     thread.pending_provider_selection ||
     providerOf(thread.provider) !== provider ||
     (thread.provider_profile_id || "native") !== (profileId || "native") ||
+    thread.settings.permissionMode !== PermissionMode[researchPermission(config)] ||
     (agent &&
       (thread.settings.model !== agent.model ||
         (thread.settings.effort ?? "") !== agent.effort ||
-        (thread.settings.serviceTier && thread.settings.serviceTier !== "default") ||
-        thread.settings.permissionMode !== "ASK"))
+        (thread.settings.serviceTier && thread.settings.serviceTier !== "default")))
   )
-    throw new InvalidError("The research thread changed. Check its workspace and agent before starting another run.");
+    throw new InvalidError(
+      "The research thread changed. Check its workspace, agent and permissions before starting another run.",
+    );
 }
 
 export async function sendTurn(core: GatewayCore, previous: ResearchState): Promise<ResearchState> {
@@ -91,7 +93,7 @@ export async function sendTurn(core: GatewayCore, previous: ResearchState): Prom
 
   const text = researchPrompt(state, await researchMemory(core, state));
   const existing = agentThread(state);
-  const selection = { model, effort, permissionMode: PermissionMode.ASK, clientRequestId: requestId };
+  const selection = { model, effort, permissionMode: researchPermission(run.config), clientRequestId: requestId };
   let threadId = existing;
 
   if (!threadId) {
@@ -101,8 +103,8 @@ export async function sendTurn(core: GatewayCore, previous: ResearchState): Prom
       (run.implementing ? "Implement · " : review ? "Review · " : "Research · ") +
       run.config.question.replace(/\s+/g, " ").trim().slice(0, 100);
 
-    // Worktree preparation can outlast a catalog or profile change. Admit the first automatic
-    // turn separately so it gets the same fresh checks and explicit model as subsequent turns.
+    // Worktree preparation can outlast a change in worker permissions or the model catalog.
+    // Check the created thread before admitting even the first turn.
     const thread = await core.createThread(
       create(ui.CreateThreadRequestSchema, {
         ...selection,
@@ -111,7 +113,6 @@ export async function sendTurn(core: GatewayCore, previous: ResearchState): Prom
         provider,
         providerProfileId: profileId,
         title,
-        initialMessage: agent ? "" : text,
         workspaceMode: state.scratch ? ui.WorkspaceMode.CHECKOUT : ui.WorkspaceMode.NEW_WORKTREE,
         baseRef: run.revision || (state.scratch ? "" : "HEAD"),
       }),
@@ -126,21 +127,19 @@ export async function sendTurn(core: GatewayCore, previous: ResearchState): Prom
     threadId = thread.id;
   }
 
-  if (existing || agent) {
-    // sendMessage can follow a queued provider switch. Check the binding in the admission transaction.
-    await core[coreState].actions.transaction(async () => {
-      if (agent) await requireAssignedAgent(core, state, agent);
-      await checkThread(core, state, threadId);
-      await core.sendMessage(
-        create(ui.SendMessageRequestSchema, {
-          ...selection,
-          threadId,
-          text,
-          delivery: ui.MessageDelivery.QUEUE,
-        }),
-      );
-    });
-  }
+  // sendMessage can follow a queued provider switch. Check the binding in the admission transaction.
+  await core[coreState].actions.transaction(async () => {
+    if (agent) await requireAssignedAgent(core, state, agent);
+    await checkThread(core, state, threadId);
+    await core.sendMessage(
+      create(ui.SendMessageRequestSchema, {
+        ...selection,
+        threadId,
+        text,
+        delivery: ui.MessageDelivery.QUEUE,
+      }),
+    );
+  });
 
   if (existing) return { ...state, sent: true };
 

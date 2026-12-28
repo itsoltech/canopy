@@ -1,7 +1,9 @@
+import { PermissionMode } from "@canopy/contracts";
 import {
   bestMeasurement,
   meetsLimit,
   parseResearchParameters,
+  researchPermission,
   type ResearchConfig,
   type ResearchRun,
   type ResearchSummary,
@@ -10,6 +12,7 @@ import {
 import { formatBytes } from "@canopy/domain/format";
 import { isString } from "@canopy/domain/json";
 import { type Tone } from "@canopy/domain/status-look";
+import { permissionWords } from "@canopy/domain/tools";
 
 import { planFields, planValues } from "./autoresearch-fields.ts";
 
@@ -129,6 +132,8 @@ export function runSettings(run: ResearchRun, project: string, model: string, st
 
     return settings.filter((item) => item.value);
   }
+
+  settings.push({ name: "Agent permissions", value: permissionWords(PermissionMode[researchPermission(config)]) });
 
   if (config.strategy)
     settings.push({ name: "Strategy", value: config.strategy === "auto" ? "Automatic" : config.strategy });

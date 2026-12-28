@@ -1,4 +1,4 @@
-import { Provider } from "@canopy/contracts";
+import { PermissionMode, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import { copySafePath } from "./workspace-copy-path.ts";
 
@@ -39,6 +39,16 @@ const stage = Schema.Struct({
 });
 
 export const researchConfig = Schema.Struct({
+  // Older clients and persisted runs only offered Ask first.
+  permissionMode: Schema.optional(
+    Schema.Literals([
+      PermissionMode.ASK,
+      PermissionMode.ACCEPT_EDITS,
+      PermissionMode.READ_ONLY,
+      PermissionMode.FULL_AUTO,
+      PermissionMode.FULL_ACCESS,
+    ]),
+  ),
   fleet: Schema.optional(researchFleet),
   autoAgents: Schema.optional(Schema.Boolean),
   assignments: Schema.optional(Schema.Array(researchAgent).check(Schema.isMaxLength(3))),
@@ -187,6 +197,10 @@ export const researchRun = Schema.Struct({
 });
 
 export type ResearchConfig = typeof researchConfig.Type;
+
+export function researchPermission(config: ResearchConfig) {
+  return config.permissionMode ?? PermissionMode.ASK;
+}
 
 export type ResearchSummary = typeof researchSummary.Type;
 

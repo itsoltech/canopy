@@ -2,9 +2,11 @@
   import { goto } from "$app/navigation";
   import { onDestroy, tick } from "svelte";
   import type { ClassValue } from "svelte/elements";
+  import { PermissionMode } from "@canopy/contracts";
   import { reviewedSelection } from "@canopy/ui/autoresearch-plans";
   import { previewSettings } from "./planning.ts";
-  import { permissionLabel } from "#lib/features/threads/labels.ts";
+  import PermissionPicker from "#lib/features/threads/components/PermissionPicker.svelte";
+  import { fullAutoAvailable, permissionKey, permissionLabel } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Checkbox from "#lib/shared/ui/Checkbox.svelte";
@@ -31,7 +33,10 @@
 
   type Preview = Awaited<ReturnType<ResearchApi["plans"]["validate"]>>;
 
-  type Draft = RunSetup["draft"];
+  // Only the run uses these permissions. Keep them out of planner messages and saved templates.
+  const draft = $derived({ ...setup.draft, permissionMode: setup.scenario ? undefined : setup.permissionMode });
+
+  type Draft = typeof draft;
 
   let trusted = $state.raw<{ draft: Draft; destinations: string }>();
   let validated = $state.raw<{ draft: Draft; result: Preview }>();
@@ -40,7 +45,6 @@
   let starting = $state(false);
   let attempt: { id: string; settings: string } | undefined;
   const controller = new AbortController();
-  const draft = $derived(setup.draft);
 
   // An overview refresh can replace a workspace or change a pool without editing the form.
   const destinations = $derived(
@@ -53,7 +57,15 @@
   );
 
   const consent = $derived({ draft, destinations });
-  const approved = $derived(setup.mode === "sources" || (trusted === consent && !setup.accessIssue));
+
+  const unavailable = $derived(
+    setup.mode === "sources" &&
+      setup.worker &&
+      !setup.worker.fullAccess &&
+      draft.permissionMode === PermissionMode.FULL_ACCESS,
+  );
+
+  const approved = $derived(setup.mode === "sources" ? !unavailable : trusted === consent && !setup.accessIssue);
   const preview = $derived(approved && validated?.draft === draft ? validated.result : undefined);
 
   const available = $derived(
@@ -92,11 +104,12 @@
     busy = true;
 
     try {
-      const result = await api.plans.validate(config, controller.signal);
+      const requested = { ...config, permissionMode: snapshot.permissionMode };
+      const result = await api.plans.validate(requested, controller.signal);
 
-      if (snapshot !== setup.draft || controller.signal.aborted) return;
+      if (snapshot !== draft || controller.signal.aborted) return;
 
-      if (!reviewedSelection(config, result.config)) {
+      if (!reviewedSelection(requested, result.config)) {
         issue = { draft: snapshot, message: "The gateway did not validate all settings. Update Canopy and try again." };
 
         return;
@@ -150,6 +163,22 @@
 </script>
 
 <section class={["grid min-w-0 grid-cols-1 gap-3 border-t border-divider pt-4", className]}>
+  {#if !setup.scenario}
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <p class="font-medium">Agent permissions</p>
+      <PermissionPicker
+        modeOnly
+        provider={setup.provider}
+        fullAuto={fullAutoAvailable(setup.provider, setup.worker?.os)}
+        value={permissionKey(setup.permissionMode)}
+        disabled={busy || !setup.selected}
+        onselect={(mode) => (setup.permissionOverride = PermissionMode[mode])}
+      />
+    </div>
+    {#if unavailable}
+      <Alert tone="error">This worker doesn’t allow Full access. Choose another permission mode or worker.</Alert>
+    {/if}
+  {/if}
   {#if setup.mode !== "sources"}
     {#if setup.scenario}
       <Alert tone="warning" title="Validation runs the worker’s configured command">
@@ -210,10 +239,7 @@
       loading={busy && !starting}
       onclick={validate}>Validate setup</Button
     >
-    <p class="text-sm/5 text-muted">
-      {#if !setup.scenario}Agent threads use “{permissionLabel("ASK")}”.{/if}
-      {#if !preview}Validation does not start a run.{/if}
-    </p>
+    {#if !preview}<p class="text-sm/5 text-muted">Validation does not start a run.</p>{/if}
   </div>
   {#if preview}
     {@const config = preview.config}
@@ -225,6 +251,10 @@
           { name: "Project", value: setup.project?.name ?? "" },
           { name: "Worker", value: setup.worker?.name ?? "" },
           { name: "Workspace", value: setup.place?.workspace.rootPath ?? "" },
+          {
+            name: "Agent permissions",
+            value: setup.scenario ? "" : permissionLabel(config.permissionMode ?? PermissionMode.ASK),
+          },
           ...previewSettings(config, preview.revision),
         ].filter((item) => item.value)}
         class="text-sm/5"

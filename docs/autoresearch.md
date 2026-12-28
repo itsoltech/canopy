@@ -1,7 +1,8 @@
 # Autoresearch
 
-Status (2026-12-26, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
+Status (2026-12-27, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
+Przed startem można zmienić [uprawnienia agentów](#uprawnienia-agentów).
 Wątki badań mają osobny filtr, a zakończone przebiegi można
 [usunąć wraz z wynikami](#usuwanie-badania). Plan można ułożyć w rozmowie, wpisać ręcznie
 albo odtworzyć z szablonu lub historii. Gateway zapisuje w SQLite każdą próbę osobno.
@@ -31,7 +32,7 @@ na komputerze od razu zobaczysz formularz.
 3. Porównaj propozycję ze swoim planem. **Apply proposal** przenosi ustawienia do
    edytora. Możesz je zmienić, kontynuować rozmowę lub zmienić metodę. Wybierz skrypt
    i zakres zmian samodzielnie. Przy **Scenario file** agent jedynie doradza.
-4. W badaniach prowadzonych przez Canopy ustaw **When to stop**. Przy pomiarach
+4. W badaniach prowadzonych przez Canopy ustaw **When to stop** i sprawdź **Agent permissions**. Przy pomiarach
    sprawdź zakres dostępu i zaznacz zgodę na użycie zaufanego środowiska.
    **Validate setup** sprawdza wybór workera, profilu i modeli. W **Experiment**
    dodatkowo sprawdza migawkę Git i dostępność interpretera bez uruchamiania skryptu.
@@ -43,13 +44,34 @@ na komputerze od razu zobaczysz formularz.
    **Export report** zapisuje Markdown także przed ukończeniem badania. Zakładka
    **Report** pokazuje podsumowanie, gdy jest już gotowe.
 
-Badanie wymaga włączonego modułu Threads. Wątki Canopy pracują z **Ask first**.
+Badanie wymaga włączonego modułu Threads.
 Jeśli agent potrzebuje decyzji, otwórz jego wątek z widoku badania. Rozmowa
 planistyczna korzysta z osobnego wątku i może generować koszty przed startem.
 Jej koszt nie wchodzi do budżetu przebiegu. W projekcie agent dostaje nowy worktree.
 Planista może zaproponować pytanie, instrukcje, strategię, bardziej restrykcyjne
 limity, kryteria oceny, serię parametrów, etapy i dodatkową ochronę plików.
 Wybór workera, dostępu, cache i plików do zmiany pozostaje przy właścicielu.
+
+### Uprawnienia agentów
+
+W **Web sources** i **Experiment** pole **Agent permissions** zaczyna od trybu
+nowych wątków w projekcie. Jeśli projekt nie ma własnego ustawienia, obowiązuje
+tryb właściciela. Bez ustawień lub gdy agent nie obsługuje tego trybu, zobaczysz
+**Ask first**. Możesz zmienić tryb tylko dla tego badania. Wybrany tryb widać
+w podsumowaniu przed startem, a później w **Run settings**.
+
+Wybierz **Sandbox**, żeby agent mógł korzystać z dostępnej przeglądarki bez
+zatwierdzania każdej czynności i uruchamiać polecenia w sandboxie.
+[Dostęp do narzędzi](automation-tools.md) nadal zależy od grantów workera.
+**Full access** pozwala też uruchamiać polecenia poza sandboxem i wymaga
+workera z włączonym pełnym dostępem.
+
+Badacz, recenzent i wykonawca używają wybranego trybu we wszystkich rundach,
+także po wznowieniu i przy pisaniu raportu. Zmiany ustawień projektu dotyczą
+przyszłych badań. Kopie, gałęzie i szablony pobierają aktualne ustawienia
+nowych wątków. Rozmowa o planie przed startem i starsze badania bez zapisanego
+trybu zachowują **Ask first**. Uprawnienia skryptu pomiarowego i programu
+**Scenario file** pozostają niezależne od uprawnień agentów.
 
 ### Szablony, kopie i nowe gałęzie
 

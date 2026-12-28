@@ -1,4 +1,4 @@
-import { Provider, type ui } from "@canopy/contracts";
+import { type PermissionMode, Provider, type ui } from "@canopy/contracts";
 import {
   maxResearchRounds,
   validResearchPath,
@@ -52,12 +52,14 @@ export type RunDraft = Pick<
     fleet: FleetFields;
     branch?: { id: string; index: number; revision?: string };
     agent?: Agent;
+    permissionOverride?: PermissionMode;
     guard: boolean;
     unlimited: boolean;
   };
 
 export const initialDraft: RunDraft = {
   mode: "sources",
+  permissionOverride: undefined,
   scenarioPath: "",
   trusted: false,
   advanced: planValues(),
@@ -145,7 +147,7 @@ export function restoreDraft(config: ResearchConfig, source?: RunDraft["branch"]
 }
 
 export function selectWorkspace(workspaceId: string) {
-  return { workspaceId, agent: undefined, cacheFromRunId: "" };
+  return { workspaceId, agent: undefined, permissionOverride: undefined, cacheFromRunId: "" };
 }
 
 const script = /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(?:py|js|ts)$/;

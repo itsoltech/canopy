@@ -47,6 +47,7 @@
     sandboxProfiles,
     onmanage,
     compact = false,
+    modeOnly = false,
     class: className,
   }: {
     value: PermissionDisplayMode;
@@ -69,6 +70,8 @@
     onmanage?: (() => void) | undefined;
     /** Show a compact set of access choices inside the composer's model panel. */
     compact?: boolean;
+    /** Always show the mode name without a profile in forms that only pick a mode. */
+    modeOnly?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -89,7 +92,9 @@
   } as const;
 
   const modeName = (mode: PermissionDisplayMode) =>
-    mode === "FULL_AUTO" ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}` : permissionLabel(mode);
+    mode === "FULL_AUTO" && !modeOnly
+      ? `Sandbox - ${sandboxProfileName ?? defaultSandboxProfile.label}`
+      : permissionLabel(mode);
 
   const sandboxModeNote = $derived(
     provider === Provider.CLAUDE && fullAuto === false && !sandboxProfileName
@@ -158,7 +163,7 @@
           : `Permissions: ${permissionLabel(value)}`}
   >
     <Icon name={look.icon} class={["size-3.5 shrink-0", tone !== "neutral" && look.iconClass]} />
-    {#if compact || sandboxSelected || nextTurnMode || scope}
+    {#if compact || modeOnly || sandboxSelected || nextTurnMode || scope}
       <span class="min-w-0 truncate">{selection}</span>
     {:else}
       <span class="max-sm:sr-only @max-[34rem]/context:sr-only">{permissionLabel(value)}</span>

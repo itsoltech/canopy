@@ -12,9 +12,9 @@ Status (2026-12-27, kod źródłowy). Przy [doczytywaniu historii](#wyświetlani
 telefon czeka na treść wcześniejszych tur celu, także gdy agent wznowił pracę
 bez nowego pytania. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-26, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
+Status (2026-12-27, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
 i Androidzie obsługuje rozmowę o planie, walidację, szablony, scenariusze v2,
-tysiące rund, warunki zakończenia, mapę z grupami,
+wybór uprawnień agentów, tysiące rund, warunki zakończenia, mapę z grupami,
 przypięcia i porównania hipotez oraz eksport wyników partiami. Obsługuje
 automatyczny dobór agentów, podgląd ich pracy na żywo, workery z puli, mapę maszyn i wersje plików.
 Wątki badań mają osobny filtr. W szczegółach badania można usunąć zakończony przebieg.
@@ -1111,6 +1111,10 @@ pod rozmową. **Templates** przechowuje konfiguracje na gatewayu.
 **Clone run** kopiuje ustawienia, a **Branch from trial** tworzy eksperyment
 od wybranej zakończonej próby. Każdy nowy przebieg wymaga **Validate setup**
 i osobnego startu z ekranu **Review setup**.
+
+W **Web sources** i **Experiment** pole [**Agent permissions**](autoresearch.md#uprawnienia-agentów)
+pokazuje domyślny tryb nowych wątków w wybranym projekcie. Możesz zmienić go
+przed walidacją. Ekran **Review setup** pokazuje tryb dla wszystkich agentów badania.
 
 W badaniach Canopy ustaw [warunki zakończenia](autoresearch.md#kiedy-badanie-się-kończy).
 **Run without a round limit** wyłącza limit rund. W eksperymencie wybierz

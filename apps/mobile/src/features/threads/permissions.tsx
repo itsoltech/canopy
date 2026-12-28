@@ -36,8 +36,8 @@ export function permissionDescription(mode: PermissionMode, provider?: Provider)
   return permissionModes.find((option) => option.mode === mode)?.description;
 }
 
-export const supportsPermission = (mode: PermissionMode, provider?: Provider) =>
-  !provider || supportsThreadPermission(provider, mode);
+export const supportsPermission = (mode: PermissionMode, provider?: Provider, workerOs?: string) =>
+  !provider || supportsThreadPermission(provider, mode, workerOs);
 
 /** Full auto: amber with a warning shield. Full access has no sandbox either: rose with a crossed-out shield. */
 export interface PermissionLook {
@@ -76,6 +76,7 @@ export function PermissionPickerSheet({
   onClose,
   value,
   provider,
+  workerOs,
   onSelect,
   fullAccessDescription,
 }: {
@@ -83,6 +84,7 @@ export function PermissionPickerSheet({
   onClose: () => void;
   value: PermissionMode | undefined;
   provider?: Provider | undefined;
+  workerOs?: string | undefined;
   onSelect: (mode: PermissionMode) => void;
   fullAccessDescription?: string;
 }) {
@@ -115,7 +117,7 @@ export function PermissionPickerSheet({
       sections={[
         {
           options: permissionModes.flatMap((m) =>
-            !supportsPermission(m.mode, provider)
+            !supportsPermission(m.mode, provider, workerOs)
               ? []
               : [
                   {

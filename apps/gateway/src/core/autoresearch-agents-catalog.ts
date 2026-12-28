@@ -1,7 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, ui, type ModelInfo } from "@canopy/contracts";
-import { researchAgent, type ResearchAgent, type ResearchConfig } from "@canopy/domain/autoresearch";
+import { ui, type ModelInfo } from "@canopy/contracts";
+import {
+  researchAgent,
+  researchPermission,
+  type ResearchAgent,
+  type ResearchConfig,
+} from "@canopy/domain/autoresearch";
 import { supportsThreadPermission } from "@canopy/domain/harnesses";
 import { Schema } from "effect";
 import { researchPlacement } from "../store/autoresearch-work.ts";
@@ -41,7 +46,7 @@ async function catalog(core: GatewayCore, config: ResearchConfig) {
       !enabled ||
       !available ||
       !isProvider(provider) ||
-      !supportsThreadPermission(provider, PermissionMode.ASK) ||
+      !supportsThreadPermission(provider, researchPermission(config), worker.os) ||
       !worker.providers.some((p) => p.provider === provider && p.available)
     )
       continue;
@@ -202,9 +207,8 @@ export async function verifyAgents(core: GatewayCore, config: ResearchConfig): P
       projectId,
       provider,
       providerProfileId: profileId,
-      permissionMode: PermissionMode.ASK,
+      permissionMode: researchPermission(config),
     }),
-    true,
   );
   await coreCheckModel(core, { provider, profileId, workspaceId }, model, effort);
 }
