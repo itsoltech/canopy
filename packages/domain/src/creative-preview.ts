@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+import { isNumber, isString, parseObject } from "./json.ts";
 import { validExactThreadFilePath } from "./thread-files.ts";
 
 const frame = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -24,17 +25,15 @@ const preview = Schema.Struct({
   caption: Schema.optionalKey(Schema.String),
 });
 
-const layer = Schema.Struct({
-  name: label,
-  type: Schema.Literals(["sequence", "video", "image", "audio", "title"]),
-  from: frame,
-  durationInFrames: positive,
-  depth: Schema.optionalKey(frame),
-});
-
 export type CreativePreview = typeof preview.Type;
 
-export type CreativeLayer = typeof layer.Type;
+export interface CreativeLayer {
+  readonly name: string;
+  readonly type: "sequence" | "video" | "image" | "audio" | "title";
+  readonly from: number;
+  readonly durationInFrames: number;
+  readonly depth?: number;
+}
 
 /** Global composition frames. The end of the range is exclusive. */
 export interface CreativeSelection {
@@ -44,7 +43,6 @@ export interface CreativeSelection {
 }
 
 const decodePreview = Schema.decodeUnknownOption(Schema.fromJsonString(preview), { onExcessProperty: "error" });
-const decodeLayer = Schema.decodeUnknownOption(Schema.fromJsonString(layer), { onExcessProperty: "error" });
 
 export function parseCreativePreview(text: string): CreativePreview {
   const value = Option.getOrUndefined(decodePreview(text));
@@ -61,13 +59,28 @@ export function parseCreativePreview(text: string): CreativePreview {
   return value;
 }
 
+// JSONL is the hot path on Hermes. Decode a row without constructing an Effect per record.
 export function parseCreativeLayer(text: string): CreativeLayer {
-  const value = Option.getOrUndefined(decodeLayer(text));
+  const row = parseObject(text);
+  const { name, type, from, durationInFrames, depth } = row;
 
-  if (!value || !Number.isSafeInteger(value.from + value.durationInFrames))
+  if (
+    !isString(name) ||
+    !/\S/.test(name) ||
+    (type !== "sequence" && type !== "video" && type !== "image" && type !== "audio" && type !== "title") ||
+    !isNumber(from) ||
+    !Number.isSafeInteger(from) ||
+    from < 0 ||
+    !isNumber(durationInFrames) ||
+    !Number.isSafeInteger(durationInFrames) ||
+    durationInFrames <= 0 ||
+    !Number.isSafeInteger(from + durationInFrames) ||
+    (depth !== undefined && (!isNumber(depth) || !Number.isSafeInteger(depth) || depth < 0)) ||
+    Object.keys(row).length !== (depth === undefined ? 4 : 5)
+  )
     throw new Error("Canopy could not read a layer. Generate the preview again.");
 
-  return value;
+  return depth === undefined ? { name, type, from, durationInFrames } : { name, type, from, durationInFrames, depth };
 }
 
 export const isCreativePath = (path: string) => /\.creative\.json$/i.test(path);

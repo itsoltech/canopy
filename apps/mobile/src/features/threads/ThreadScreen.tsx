@@ -1,3 +1,4 @@
+import { canQuoteThread } from "./canQuoteThread";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
@@ -37,7 +38,7 @@ import { useThreadStop } from "./useThreadStop";
 import { useMobileOpening } from "../settings/client-diagnostics";
 import { threadCacheCurrent } from "@canopy/client-state/thread-warm-set";
 import { useDevicePreferences } from "../settings/device-preferences";
-import { ThreadWorkspace } from "../models3d/ThreadModels";
+import { ThreadCreative } from "../creative/ThreadCreative";
 import { WorkspaceFile } from "../workspace/WorkspaceFile";
 import { VisibilityScope } from "../../ui/viewport";
 import { WorkspaceModule } from "../workspace/WorkspaceModule";
@@ -270,7 +271,12 @@ export function ThreadScreen({ id }: { id: string }) {
   if (!session) return <Redirect href="/pair" />;
 
   return (
-    <ThreadWorkspace key={id} workspace={workspace} snapshot={state.worktreeRemoved ? undefined : snapshot}>
+    <ThreadCreative
+      key={id}
+      workspace={workspace}
+      snapshot={state.worktreeRemoved ? undefined : snapshot}
+      onQuote={canQuoteThread(state) ? state.addQuote : undefined}
+    >
       <ChatScreenFrame
         blurContent={false}
         header={
@@ -360,7 +366,7 @@ export function ThreadScreen({ id }: { id: string }) {
         <ThreadSheets state={state} sheet={sheet} onClose={() => setSheet(null)} />
         {!state.worktreeRemoved && <RewindSheet state={state.rewind} />}
       </ChatScreenFrame>
-    </ThreadWorkspace>
+    </ThreadCreative>
   );
 }
 

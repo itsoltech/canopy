@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Keyboard, View } from "react-native";
 import { modelFormat } from "@canopy/domain/thread-files";
 import { FileModel } from "../models3d/FileModel";
+import { FileTimelineAction } from "../creative/TimelineActions";
 import { observeWorkspaceFile } from "@canopy/domain/workspace-changes";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/Segmented";
@@ -47,7 +48,7 @@ function useFileAvailability(document: FileDocument, removed: boolean) {
         ? "This worktree was removed. Continue in a new worktree to edit files."
         : worker?.nodeId
           ? "Files on another computer are read only."
-          : worker && !worker.online
+          : worker?.online === false
             ? "This computer is offline. Reconnect it to edit files."
             : "",
     );
@@ -55,14 +56,11 @@ function useFileAvailability(document: FileDocument, removed: boolean) {
 }
 
 function useFileModel(document: FileDocument, name: string) {
-  const [showModel, setShowModel] = useState(!document.dirty && !document.position);
   const position = document.positionRevision;
-  useEffect(() => {
-    if (position) setShowModel(false);
-  }, [position]);
+  const [modelAt, setModelAt] = useState(!document.dirty && !document.position ? 0 : undefined);
 
   if (!document.file || !modelFormat(name)) return { displaying: false };
-  const displaying = document.file.binary || showModel;
+  const displaying = document.file.binary || modelAt === position;
 
   const toggle = document.file.binary ? null : (
     <Button
@@ -70,7 +68,7 @@ function useFileModel(document: FileDocument, name: string) {
       title={displaying ? "View source" : "Preview 3D"}
       onPress={() => {
         Keyboard.dismiss();
-        setShowModel(!displaying);
+        setModelAt(displaying ? undefined : position);
       }}
     />
   );
@@ -107,9 +105,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
   const markdown = isMarkdownFile(name);
   const rendered = viewer.editable && markdown && mode === "rendered";
 
-  useEffect(() => {
-    if (!document.editable && !markdown) setMode("edit");
-  }, [document.editable, markdown]);
+  if (!document.editable && !markdown && mode !== "edit") setMode("edit");
 
   function changeMode(next: FileMode) {
     if (next !== "edit") Keyboard.dismiss();
@@ -128,6 +124,7 @@ export function WorkspaceFile({ view, tab, removed = false }: WorkspaceFileProps
         onKeep={tab.preview ? () => view.keep(tab.id) : undefined}
       />
       {toggle}
+      {!removed && document.target.threadId === view.threadId && <FileTimelineAction document={document} />}
       {!displaying && markdown && viewer.editable ? (
         <Segmented wrap options={FILE_MODES} value={mode} onChange={changeMode} />
       ) : !displaying && document.editable ? (

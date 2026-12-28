@@ -1,7 +1,7 @@
 # Creative w Canopy
 
-Status (2026-12-28, kod źródłowy). Web i Desktop wyświetlają podgląd projektu
-Remotion z workera. Można odsłuchać miks, wybrać warstwę lub klatki, porównać
+Status (2026-12-28, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida
+wyświetlają podgląd projektu Remotion z workera. Można odsłuchać miks, wybrać warstwę lub klatki, porównać
 wersje i dodać uwagę do szkicu wątku. Agent wprowadza zmiany w projekcie
 i uruchamia kolejny render. Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -31,6 +31,23 @@ Zaznacz moment wejścia tytułu”.
    wycinków ogranicza pozycję do wspólnego materiału lub najbliższej klatki.
    Zachowuje wspólny fragment zaznaczenia. Warstwę wybierz ponownie, bo
    w kolejnej wersji ta sama nazwa może dotyczyć innego elementu.
+
+## Telefon
+
+W aplikacji Expo wybierz **Open timeline** w menu wątku po wywołaniu
+`show_timeline`, przy samym wywołaniu albo nad treścią pliku `*.creative.json`.
+Podgląd zajmuje osobny ekran. Dotknięcie podziałki lub wykresu **Mix** przesuwa
+głowicę. Przeciągnięcie w poziomie zaznacza zakres. Aby ustawić go dokładnie,
+użyj **Mark start**, przejdź strzałkami odtwarzacza do ostatniej klatki
+i wybierz **Mark end**. Obie klatki należą do zaznaczenia.
+
+Przewijaj warstwy w pionie. Na długiej liście przy widoku całego renderu
+**Go to layer** pozwala przejść do numeru wśród wczytanych wierszy, do początku
+lub na koniec listy. Przy powiększeniu wróć do całego renderu przez **Fit timeline**.
+Po wybraniu **Cite selection** albo **Cite frame** wpisz uwagę i wybierz **Add quote**.
+[Obsługa plików na telefonie](mobile.md#oś-czasu-creative) opisuje odczyt i powrót do źródła.
+
+## Web i Desktop
 
 W karcie pliku **Source** pokazuje manifest. **Open timeline in side panel**
 otwiera wersję obok wątku. **Follow agent** jest domyślnie wyłączone.
@@ -109,10 +126,11 @@ przepustowości, możliwości kodeka, systemu plików i narzędzi projektu.
   transferu zabezpiecza przed połączeniem bajtów z różnych plików po zmianie
   na dysku. Wymagane są dokładne ścieżki `./` oraz dostęp do plików wątku.
   Obowiązują istniejące zasady bezpieczeństwa odczytu, w tym odrzucanie dowiązań.
-- [Klient](../apps/web/src/lib/features/files/creative/resources.ts) dekoduje
-  warstwy partiami, oddając czas przeglądarce. Zachowuje w pamięci rekordy
-  przecinające render. Zużycie pamięci rośnie wraz z ich liczbą. Do drzewa
-  strony trafiają widoczne wiersze z małym zapasem. Po zmianie wersji klient
+- [Web i Desktop](../apps/web/src/lib/features/files/creative/resources.ts)
+  oraz [aplikacja mobilna](../apps/mobile/src/features/creative/resources.ts)
+  dekodują warstwy partiami. Klient zachowuje w pamięci rekordy przecinające
+  render. Zużycie pamięci rośnie wraz z ich liczbą. Do widoku trafiają
+  widoczne wiersze z małym zapasem. Po zmianie wersji klient
   przerywa poprzedni odczyt. Wskazanie innej klatki tej samej wersji pozwala
   ponownie użyć już wczytanych warstw.
 - [Obwiednia Mix](../apps/worker/src/creative/waveform.ts) powstaje
@@ -120,7 +138,7 @@ przepustowości, możliwości kodeka, systemu plików i narzędzi projektu.
   z całego nagrania przy stałym koszcie pamięci. Przy dużym powiększeniu
   rozdzielczość jest przybliżona. Bez FFmpeg znika wykres. Bez FFprobe
   może zabraknąć końcowej ciszy po zakończeniu ścieżki. Odtwarzanie korzysta
-  z dźwięku w MP4. Dokładność zapętlenia zależy od dekodera przeglądarki.
+  z dźwięku w MP4. Dokładność zapętlenia zależy od dekodera przeglądarki lub telefonu.
 
 ## Jak interpretować warstwy
 

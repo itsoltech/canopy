@@ -1,6 +1,6 @@
 # Transkrypt: zapis wszystkiego, co dzieje się w wątku
 
-Status (2026-12-28, kod źródłowy). W webie i Desktopie **Open timeline** otwiera
+Status (2026-12-28, kod źródłowy). W webie, Desktopie i aplikacji mobilnej **Open timeline** otwiera
 [podgląd Creative](./creative.md) z wpisu w transkrypcie. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-27, kod źródłowy). [Zapis po stronie gateway](#5-zapis-po-stronie-gateway)

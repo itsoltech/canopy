@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import type { ui } from "@canopy/contracts";
 import { useSession } from "../../state/session";
@@ -8,9 +8,19 @@ import { styles, useColors } from "../../ui/theme";
 import { ItemView } from "../timeline/ItemView";
 import { TimelineDirectoryProvider, useTimelineDirectory } from "../timeline/directory";
 import { readCitationSource, type CitationSource } from "./read-source";
+import { creativeSource } from "../creative/citation";
+import { CreativeViewer } from "../creative/CreativeViewer";
 
 /** A focused page read also finds sources older than the timeline's loaded window. */
 export function QuoteSource({ quote, onClose }: { quote: ui.Quote; onClose: () => void }) {
+  const command = useMemo(() => creativeSource(quote), [quote]);
+
+  if (command) return <CreativeViewer threadId={quote.sourceThreadId} command={command} onClose={onClose} />;
+
+  return <MessageSource quote={quote} onClose={onClose} />;
+}
+
+function MessageSource({ quote, onClose }: { quote: ui.Quote; onClose: () => void }) {
   const { client } = useSession();
   const directory = useTimelineDirectory();
   const c = useColors();
@@ -23,10 +33,10 @@ export function QuoteSource({ quote, onClose }: { quote: ui.Quote; onClose: () =
   useEffect(() => {
     if (!client) return;
     const abort = new AbortController();
-    setError("");
     void readCitationSource(client, sourceId, quote.sourceItemId, abort.signal)
       .then((source) => {
         if (abort.signal.aborted) return;
+        setError("");
         setSource(source);
       })
       .catch(() => {

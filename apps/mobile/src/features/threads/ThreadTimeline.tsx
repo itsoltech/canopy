@@ -23,6 +23,7 @@ import {
 } from "./timeline-entries";
 import { StandaloneMessageView } from "../timeline/TimelineBodyRow";
 import type { ThreadState } from "./ThreadScreen";
+import { canQuoteThread } from "./canQuoteThread";
 import { mobileFeedLayout } from "../settings/client-diagnostics";
 import {
   ThreadScrollItems,
@@ -62,9 +63,7 @@ function useTimelineData(state: ThreadState) {
       ? providerLoginCommand("antigravity", instance?.account, worker?.os ?? "")
       : "";
 
-  const canQuote = state.requests.quoting
-    ? state.requests.quotePending
-    : !state.blocked && thread?.import?.mode !== "history" && !state.draftLocked;
+  const canQuote = canQuoteThread(state);
 
   const addQuote = canQuote ? state.addQuote : undefined;
   const quoteAction = useRef(addQuote);

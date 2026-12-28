@@ -2,6 +2,7 @@
 
 Status (2026-12-28, kod źródłowy). Agent może wskazać wersję, klatkę lub zakres klatek
 w [podglądzie Creative](./creative.md) przez [`show_timeline`](#oś-czasu-show_timeline).
+Żądanie można otworzyć w webie, Desktopie i [na telefonie](mobile.md#oś-czasu-creative).
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-26, kod źródłowy). Prośby o zgodę na [operację SSH](execution.md#stała-sesja-ssh)

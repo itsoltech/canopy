@@ -1,5 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
-import { PosterPages, readVideoRequest, type VideoApi, type VideoRequest } from "./video-read";
+import { PosterPages, readVideoRequest, type VideoApi, type VideoRequest, type VideoWrite } from "./video-read";
 
 declare class MediaModule extends NativeModule<{ onRequest: (request: VideoRequest) => void }> {
   open(): Promise<{ id: string; url: string }>;
@@ -19,13 +19,27 @@ const media = requireNativeModule<MediaModule>("CanopyMediaStream");
 
 class PlayerReadClosed extends Error {}
 
-/** Neither credentials nor gateway addresses reach the native decoder. */
-export async function openVideoStream(
+export function openVideoStream(
   api: VideoApi,
   attachmentId: string,
   signal: AbortSignal,
   onError: () => void,
   poster?: PosterPages,
+) {
+  return openMediaStream(
+    (request, write, lifetime) => readVideoRequest(api, attachmentId, request, write, lifetime, poster),
+    signal,
+    onError,
+    Boolean(poster),
+  );
+}
+
+/** Neither credentials nor gateway addresses reach the native decoder. */
+export async function openMediaStream(
+  read: (request: VideoRequest, write: VideoWrite, signal: AbortSignal) => Promise<void>,
+  signal: AbortSignal,
+  onError: () => void,
+  poster = false,
 ) {
   const server = await media.open();
   const abort = new AbortController();
@@ -40,16 +54,13 @@ export async function openVideoStream(
 
   const subscription = media.addListener("onRequest", (request) => {
     if (request.serverId !== server.id || abort.signal.aborted) return;
-    void readVideoRequest(
-      api,
-      attachmentId,
+    void read(
       request,
       (status, headers, data, end) =>
         media.write(server.id, request.requestId, status, headers, data, end).catch(() => {
           throw new PlayerReadClosed();
         }),
       abort.signal,
-      poster,
     ).catch(async (cause) => {
       // Seeking cancels the previous native request; that is not a playback/network failure.
       if (cause instanceof PlayerReadClosed) return;

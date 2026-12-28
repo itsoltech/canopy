@@ -1,4 +1,5 @@
 import { useThreadModels } from "../models3d/ThreadModels";
+import { useThreadCreative } from "../creative/TimelineActions";
 import { useState } from "react";
 import type { ui } from "@canopy/contracts";
 import { useOverviewThread } from "../../state/overview-threads";
@@ -10,7 +11,7 @@ import type { PickerSection } from "../../ui/Picker";
 import { ThreadHeaderBar } from "./ThreadHeaderBar";
 import { ConnectionBanner, type StreamState } from "../navigation/ConnectionStatus";
 
-type NavigationAction = "details" | "search" | "files" | "preview" | "model";
+type NavigationAction = "details" | "search" | "files" | "preview" | "model" | "creative";
 
 export function ThreadHeader({
   thread,
@@ -44,6 +45,7 @@ export function ThreadHeader({
   history: { loading: boolean; error: string; load: () => Promise<void> };
 }) {
   const models = useThreadModels();
+  const creative = useThreadCreative();
   const latest = models?.history.at(-1);
   const menuAnchor = usePickerAnchor();
   const [search, setSearch] = useState<boolean>();
@@ -67,6 +69,9 @@ export function ThreadHeader({
       ...(latest
         ? [{ value: "model" as const, label: "Open 3D model", icon: "square-2-stack" as const, disabled: removed }]
         : []),
+      ...(creative?.latest
+        ? [{ value: "creative" as const, label: "Open timeline", icon: "play" as const, disabled: removed }]
+        : []),
       { value: "search", label: "Search thread", icon: "magnifying-glass" },
     ],
   };
@@ -81,6 +86,8 @@ export function ThreadHeader({
           else if (action === "preview") onPreview?.();
           else if (action === "model") {
             if (latest) models?.open(latest);
+          } else if (action === "creative") {
+            if (creative?.latest) creative.open(creative.latest);
           } else if (action === "search") setSearch(true);
           else select?.(action);
         }}
