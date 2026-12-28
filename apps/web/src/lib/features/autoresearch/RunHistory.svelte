@@ -1,5 +1,6 @@
 <script lang="ts">
   import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+  import { needsYou } from "@canopy/domain/thread-activity";
   import { goto } from "$app/navigation";
   import { queries, revalidateEvery } from "#lib/shared/queries.svelte.ts";
   import type { ResearchSummary } from "@canopy/domain/autoresearch";
@@ -52,6 +53,34 @@
     refresh();
   }
 
+  function needsInput(run: ResearchSummary) {
+    if (run.status !== "running" && run.status !== "paused") return false;
+
+    return [run.threadId, run.reviewThreadId, run.implementerThreadId].some((id) => {
+      const thread = id && overview.threads.get(id);
+
+      return thread && !thread.deletedAt && needsYou(thread);
+    });
+  }
+
+  const groups = $derived.by(() => {
+    const waiting: ResearchSummary[] = [];
+    const ongoing: ResearchSummary[] = [];
+    const finished: ResearchSummary[] = [];
+
+    for (const run of runs) {
+      if (needsInput(run)) waiting.push(run);
+      else if (run.status === "running" || run.status === "paused") ongoing.push(run);
+      else finished.push(run);
+    }
+
+    return [
+      { label: "Needs you", entries: waiting },
+      { label: "In progress", entries: ongoing },
+      { label: "Finished", entries: finished },
+    ];
+  });
+
   function context(run: ResearchSummary) {
     return [
       run.config.scenarioPath ? "Scenario file" : run.config.mode === "measure" ? run.config.metric : "Web sources",
@@ -66,17 +95,16 @@
 <nav
   aria-label="Run history"
   class={[
-    "flex min-h-0 min-w-0 flex-col gap-2 @3xl/split:border-r @3xl/split:border-divider @3xl/split:pt-6",
-    !id && "pt-2",
+    "flex min-h-0 min-w-0 flex-col gap-2 border-b border-divider px-3 pb-2 @4xl/split:border-r @4xl/split:border-b-0 @4xl/split:bg-surface @4xl/split:pt-4",
     className,
   ]}
 >
-  <div class="flex min-w-0 items-center gap-2 px-1 @3xl/split:pr-3">
-    {#if !id}<h2 class="min-w-0 flex-1 text-sm/6 font-medium @max-3xl/split:hidden">Recent runs</h2>{/if}
-    <div class={["min-w-0 flex-1 @3xl/split:hidden", id && "hidden sm:block"]}>
+  <div class="flex min-w-0 items-center gap-2">
+    <h2 class="min-w-0 flex-1 pl-2 text-sm/6 font-semibold @max-4xl/split:hidden">Runs</h2>
+    <div class="min-w-0 flex-1 @4xl/split:hidden">
       {#key page.key}
         <Select
-          inline={id ? "muted" : false}
+          inline="muted"
           name="run"
           aria-label="Run history"
           placeholder={loading
@@ -97,7 +125,7 @@
               label: run.config.question,
               tooltip: run.config.question,
               online: run.status === "running",
-              status: id === run.id ? "Current run" : statusLook(run.status).label,
+              status: needsInput(run) ? "Needs input" : id === run.id ? "Current run" : statusLook(run.status).label,
               description: [formatLocalDateTime(new Date(run.updatedAt)), context(run)].join(" · "),
             })),
             ...(next ? [{ value: "older", label: "Show older runs" }] : []),
@@ -106,69 +134,73 @@
         />
       {/key}
     </div>
-    <div class={id ? "hidden sm:block" : undefined}>
-      <IconButton icon="arrow-path" label="Refresh runs" size="sm" onclick={reload} />
-    </div>
+    <IconButton icon="arrow-path" label="Refresh runs" size="sm" onclick={reload} />
     {#if id}<ButtonLink href="/autoresearch?create=1" icon="plus" size="sm">New run</ButtonLink>{/if}
   </div>
-  {#if !id}
-    {#if failed}
-      <p role="alert" class="px-1 text-sm/5 text-rose-700 dark:text-rose-400">
-        Could not load recent runs. Refresh to try again.
-      </p>
-    {/if}
-    {#if next || cursors.length}
-      <div class="flex items-center justify-between gap-1 pr-3 text-xs/5 text-muted tabular-nums @max-3xl/split:hidden">
-        <IconButton
-          icon="chevron-left"
-          label="Show newer runs"
-          size="sm"
-          disabled={!cursors.length}
-          onclick={() => turn("newer")}
-        />
-        <span>Page {(cursors.length + 1).toLocaleString()}</span>
-        <IconButton
-          icon="chevron-right"
-          label="Show older runs"
-          size="sm"
-          disabled={!next}
-          onclick={() => turn("older")}
-        />
-      </div>
-    {/if}
-    {#key page.key}
-      <ul role="list" class="min-h-0 scroll-stable overflow-y-auto overscroll-contain pr-2 pb-4 @max-3xl/split:hidden">
-        {#each runs as run (run.id)}
-          {@const status = statusLook(run.status)}
-          <li>
-            <a
-              class="grid grid-cols-1 gap-1 rounded-lg p-2 text-sm/5 focus-ring -outline-offset-2 hover:bg-zinc-950/5 aria-[current=page]:bg-zinc-950/5 dark:hover:bg-white/10 dark:aria-[current=page]:bg-white/10"
-              href={runHref(run.id)}
-              aria-current={id === run.id ? "page" : undefined}
-            >
-              <p class="line-clamp-2 font-medium wrap-anywhere" title={run.config.question}>{run.config.question}</p>
-              <div class="text-xs/4 text-muted"><TruncatedText text={context(run)} /></div>
-              <div class="flex flex-wrap items-center gap-1.5 text-xs/5 text-muted tabular-nums">
-                <StatusDot tone={status.tone} active={status.active} />
-                <span class="grow">{status.label}</span>
-                <span>{roundLabel(run)}</span>
-                <time
-                  datetime={new Date(run.updatedAt).toISOString()}
-                  title={formatLocalDateTime(new Date(run.updatedAt))}
-                >
-                  <LiveTime active format={(now) => formatAge(timestampFromMs(run.updatedAt), now)} />
-                </time>
-              </div>
-            </a>
-          </li>
-        {:else}
-          {#if !failed}
-            <li class="px-1 py-2 text-sm/5 text-muted">
-              <p role="status">{loading ? "Loading runs…" : "No runs yet"}</p>
-            </li>
-          {/if}
-        {/each}
-      </ul>
-    {/key}
+  {#if failed}
+    <p role="alert" class="px-1 text-sm/5 text-rose-700 dark:text-rose-400">
+      Could not load recent runs. Refresh to try again.
+    </p>
   {/if}
+  {#if next || cursors.length}
+    <div class="flex items-center justify-between gap-1 pr-3 text-xs/5 text-muted tabular-nums @max-4xl/split:hidden">
+      <IconButton
+        icon="chevron-left"
+        label="Show newer runs"
+        size="sm"
+        disabled={!cursors.length}
+        onclick={() => turn("newer")}
+      />
+      <span>Page {(cursors.length + 1).toLocaleString()}</span>
+      <IconButton
+        icon="chevron-right"
+        label="Show older runs"
+        size="sm"
+        disabled={!next}
+        onclick={() => turn("older")}
+      />
+    </div>
+  {/if}
+  {#key page.key}
+    <div class="min-h-0 overflow-y-auto overscroll-contain pb-4 @max-4xl/split:hidden">
+      {#each groups as group (group.label)}
+        {#if group.entries.length}
+          <section class="mt-4 first:mt-1">
+            <h3 class="px-2 pb-1 text-xs/5 font-medium text-muted">{group.label}</h3>
+            <ul role="list" class="grid grid-cols-1 gap-0.5">
+              {#each group.entries as run (run.id)}
+                {@const status = statusLook(needsInput(run) ? "waiting_input" : run.status)}
+                <li>
+                  <a
+                    class="grid grid-cols-1 gap-1 rounded-lg p-2 text-sm/5 focus-ring -outline-offset-2 hover:bg-hover aria-[current=page]:bg-hover"
+                    href={runHref(run.id)}
+                    aria-current={id === run.id ? "page" : undefined}
+                  >
+                    <p class="line-clamp-2 font-medium wrap-anywhere" title={run.config.question}>
+                      {run.config.question}
+                    </p>
+                    <div class="text-xs/4 text-muted"><TruncatedText text={context(run)} /></div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs/5 text-muted tabular-nums">
+                      <StatusDot tone={status.tone} active={status.active} />
+                      <span class="grow">{status.label}</span>
+                      <span>{roundLabel(run)}</span>
+                      <time
+                        datetime={new Date(run.updatedAt).toISOString()}
+                        title={formatLocalDateTime(new Date(run.updatedAt))}
+                      >
+                        <LiveTime active format={(now) => formatAge(timestampFromMs(run.updatedAt), now)} />
+                      </time>
+                    </div>
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+      {/each}
+      {#if !runs.length && !failed}
+        <p role="status" class="px-2 py-2 text-sm/5 text-muted">{loading ? "Loading runs…" : "No runs yet"}</p>
+      {/if}
+    </div>
+  {/key}
 </nav>

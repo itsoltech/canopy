@@ -6,6 +6,7 @@
   import { permissionLabel } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
+  import Disclosure from "#lib/shared/ui/Disclosure.svelte";
   import Field from "#lib/shared/ui/Field.svelte";
   import Markdown from "#lib/shared/ui/markdown/Markdown.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
@@ -43,6 +44,7 @@
   const waiting = $derived(threadId && setup.overview.threads.get(threadId)?.status === "waiting_input");
   const running = $derived(turn?.reply.status === "running");
   const config = $derived(setup.draft.config);
+  const outgoing = $derived(input.trim() || (turn ? "" : setup.question.trim()));
   const proposal = $derived(turn?.reply.status === "ready" && turn.reply.config);
   const stale = $derived(!!proposal && JSON.stringify(config) !== JSON.stringify(turn?.draft));
   const changes = $derived(turn && proposal ? proposalChanges(turn.draft, proposal) : []);
@@ -116,7 +118,7 @@
   });
 
   async function send() {
-    const message = input.trim();
+    const message = outgoing;
     const draft = config;
 
     if (!message || !draft || !setup.ready || sending || running) return;
@@ -162,24 +164,26 @@
 
 <section class={["grid min-w-0 grid-cols-1 gap-3 border-t border-divider pt-4", className]}>
   <div class="flex flex-wrap items-center justify-between gap-2">
-    {#if editing}
-      <Button
-        size="sm"
-        icon="chat-bubble-left-right"
-        onclick={() => {
-          editing = false;
-          void reveal();
-        }}
-      >
-        {turn ? "Continue planning" : "Plan with agent"}
-      </Button>
-    {:else}
-      <h2 class="font-medium">Plan with an agent</h2>
-      <Button size="sm" onclick={() => (editing = true)}>Set up manually</Button>
-    {/if}
-    {#if threadId}
-      <TextLink class="text-sm/5" href="/threads/{encodeURIComponent(threadId)}">Open planning thread</TextLink>
-    {/if}
+    <h2 class="font-medium">{editing ? "Manual setup" : "Plan with an agent"}</h2>
+    <div class="flex min-w-0 flex-wrap items-center gap-3">
+      {#if threadId}
+        <TextLink class="text-sm/5" href="/threads/{encodeURIComponent(threadId)}">Open planning thread</TextLink>
+      {/if}
+      {#if editing}
+        <Button
+          size="sm"
+          icon="chat-bubble-left-right"
+          onclick={() => {
+            editing = false;
+            void reveal();
+          }}
+        >
+          {turn ? "Continue planning" : "Plan with agent"}
+        </Button>
+      {:else}
+        <Button size="sm" onclick={() => (editing = true)}>Set up manually</Button>
+      {/if}
+    </div>
   </div>
   {#if !editing && messages.length}
     <div
@@ -233,26 +237,38 @@
         {/if}
       </div>
     {/if}
-    <Field
-      label={turn ? "Reply to the agent" : "What do you want to find out?"}
-      description={setup.scenario
-        ? "The agent can advise you. Edit the scenario file on the worker to change it."
-        : "The agent can ask questions or propose changes. You review the setup before starting."}
-      error={setup.draft.issue}
-    >
+    {#if setup.scenario}
+      <p class="text-sm/5 text-pretty text-muted">
+        The agent can advise you. Edit the scenario file on the worker to change it.
+      </p>
+    {:else if !turn}
+      <p class="text-sm/5 text-pretty text-muted">The agent can ask questions or suggest a setup for you to review.</p>
+    {/if}
+    {#snippet messageField()}
       <Textarea
         name="message"
         maxlength={4000}
-        rows={3}
+        rows={turn ? 3 : 2}
         readonly={sending}
-        placeholder={turn
-          ? "Keep the budget under $5."
-          : setup.mode === "sources"
-            ? "How does a shorter workweek affect staff retention?"
-            : "Find a faster query that returns the same results."}
+        placeholder="Keep the budget under $5."
+        aria-label={turn ? undefined : "Message to the agent"}
         bind:value={input}
       />
-    </Field>
+    {/snippet}
+    {#if turn}
+      <Field label="Reply to the agent" error={setup.draft.issue}>
+        {@render messageField()}
+      </Field>
+    {:else}
+      <Disclosure open={untrack(() => !!input)} summaryClass="font-medium pointer-coarse:min-h-12" align="center">
+        {#snippet summary()}
+          Message to the agent
+          <span class="font-normal text-muted"> · {input.trim() ? "Included" : "Optional"}</span>
+        {/snippet}
+        <div class="min-w-0 pt-1.5">{@render messageField()}</div>
+      </Disclosure>
+      {#if setup.draft.issue}<Alert tone="error">{setup.draft.issue}</Alert>{/if}
+    {/if}
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="min-w-0 flex-1 basis-52 text-sm/5 text-muted">
         Planning uses “{permissionLabel("ASK")}”. Model charges can apply before the run starts.
@@ -263,11 +279,11 @@
       <Button
         icon="paper-airplane"
         variant={proposal && !stale && changes.length ? "secondary" : "primary"}
-        disabled={!input.trim() || !setup.ready || !config || running || (setup.scenario && !setup.scenarioPath.trim())}
+        disabled={!outgoing || !setup.ready || !config || running || (setup.scenario && !setup.scenarioPath.trim())}
         loading={sending}
         onclick={send}
       >
-        {turn ? "Send reply" : "Send message"}
+        {turn ? "Send reply" : "Plan research"}
       </Button>
     </div>
   {/if}

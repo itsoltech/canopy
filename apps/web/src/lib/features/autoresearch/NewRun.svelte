@@ -143,6 +143,17 @@
         <h1 class="text-xl/7 font-semibold">{setup.branch ? "Branch from a round" : "New run"}</h1>
         <Button size="sm" icon="square-2-stack" onclick={() => (templates = true)}>Manage templates</Button>
       </div>
+      <Field label="What do you want to find out?" error={setup.errors.question}>
+        <Textarea
+          name="question"
+          rows={3}
+          maxlength={4000}
+          placeholder={setup.mode === "sources"
+            ? "How does a shorter workweek affect staff retention?"
+            : "Which index reduces query time without changing the results?"}
+          bind:value={setup.question}
+        />
+      </Field>
       {#if setup.branch && setup.original}
         <div class="grid grid-cols-1 gap-1">
           <p>
@@ -191,17 +202,6 @@
       {#key version}
         {#if editing}
           <div class="grid min-w-0 grid-cols-1 gap-4" in:swap>
-            <Field label="Research question" error={setup.errors.question}>
-              <Textarea
-                name="question"
-                rows={3}
-                maxlength={4000}
-                placeholder={setup.mode === "sources"
-                  ? "How does a shorter workweek affect staff retention?"
-                  : "Which index reduces query time without changing the results?"}
-                bind:value={setup.question}
-              />
-            </Field>
             {#if setup.measured}
               <Experiment {setup} />
               {#if setup.shareCache}

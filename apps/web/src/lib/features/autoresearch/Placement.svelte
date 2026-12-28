@@ -26,7 +26,7 @@
 </script>
 
 <div class={["grid min-w-0 grid-cols-1 gap-3", className]}>
-  <div class="grid min-w-0 grid-cols-1 gap-3 @md:grid-cols-2">
+  <div class="grid min-w-0 grid-cols-1 items-start gap-3 @md:grid-cols-2 @2xl:grid-cols-3">
     <Field label="Project" error={setup.errors.project} class="min-w-0">
       <Select
         name="project"
@@ -57,6 +57,35 @@
         disabled={!setup.places.length}
         onchange={(id) => setup.chooseWorkspace(id)}
       />
+    </Field>
+    <Field
+      label={setup.scenario
+        ? "Planning agent and model"
+        : setup.fleet.autoAgents
+          ? "Researcher and model"
+          : "Agent and model"}
+      error={setup.modelIssue || setup.errors.model}
+      class="col-span-full min-w-0 @2xl:col-span-1"
+    >
+      <ModelPicker
+        options={setup.options}
+        value={model?.key}
+        catalog={setup.models}
+        notice={worker && setup.catalog.errors.get(worker.id)}
+        refreshing={!!worker && setup.catalog.refreshing.has(worker.id)}
+        onrefresh={worker ? (target) => worker && void setup.catalog.refresh(worker.id, target) : undefined}
+        onselect={(option) => (setup.selected = option)}
+      >
+        {#snippet trigger(props)}
+          <PickerTrigger
+            {...props}
+            text={modelLabel}
+            title={modelLabel}
+            disabled={!setup.options.length}
+            icon="chevron-up-down"
+          />
+        {/snippet}
+      </ModelPicker>
     </Field>
   </div>
   {#if !setup.projects.length}
@@ -95,35 +124,6 @@
       {/if}
     </div>
   {/if}
-  <Field
-    label={setup.scenario
-      ? "Planning agent and model"
-      : setup.fleet.autoAgents
-        ? "Researcher and model"
-        : "Agent and model"}
-    error={setup.modelIssue || setup.errors.model}
-    class="min-w-0"
-  >
-    <ModelPicker
-      options={setup.options}
-      value={model?.key}
-      catalog={setup.models}
-      notice={worker && setup.catalog.errors.get(worker.id)}
-      refreshing={!!worker && setup.catalog.refreshing.has(worker.id)}
-      onrefresh={worker ? (target) => worker && void setup.catalog.refresh(worker.id, target) : undefined}
-      onselect={(option) => (setup.selected = option)}
-    >
-      {#snippet trigger(props)}
-        <PickerTrigger
-          {...props}
-          text={modelLabel}
-          title={modelLabel}
-          disabled={!setup.options.length}
-          icon="chevron-up-down"
-        />
-      {/snippet}
-    </ModelPicker>
-  </Field>
 </div>
 
 {#if requesting && setup.onDemand && setup.project}

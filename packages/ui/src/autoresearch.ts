@@ -117,10 +117,17 @@ export function parameters(trial: ResearchTrial) {
   }
 }
 
+export interface ResearchSetting {
+  name: string;
+  value: string;
+  /** Original instructions for rich display. Keep the one-line value for reports and plain-text clients. */
+  markdown?: string;
+}
+
 export function runSettings(run: ResearchRun, project: string, model: string, started: string) {
   const { config } = run;
 
-  const settings = [
+  const settings: ResearchSetting[] = [
     { name: "Started", value: started },
     { name: "Project", value: project },
     { name: "Worker", value: run.workerName },
@@ -150,7 +157,12 @@ export function runSettings(run: ResearchRun, project: string, model: string, st
   for (const field of planFields) {
     const value = values[field.key];
 
-    if (value) settings.push({ name: field.label, value: value.split("\n").join(" · ") });
+    if (value)
+      settings.push({
+        name: field.label,
+        value: value.split("\n").join(" · "),
+        ...(field.key === "instructions" && { markdown: value }),
+      });
   }
 
   if (config.maxMinutes) settings.push({ name: "Time limit", value: score(config.maxMinutes) + " min" });
