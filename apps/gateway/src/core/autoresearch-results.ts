@@ -21,7 +21,10 @@ export const metricName = /^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/;
 const invalidParent = () => new InvalidError("Choose the starting point or a completed round.");
 
 // Include room for 64 KiB of code in addition to the proposal and its parameters.
-const replyLimit = 128 * 1024;
+const roundReplyLimit = 128 * 1024;
+
+// The first sync page carries the report alongside the run and up to 256 round summaries.
+const inlineReportBytes = 1024 * 1024;
 
 function parentIndex({ optional }: ReturnType<typeof sections>) {
   const value = optional("parent", String(maxResearchRounds).length);
@@ -37,7 +40,7 @@ function parentIndex({ optional }: ReturnType<typeof sections>) {
 export function proposedParent(text: string): number | undefined {
   const reply = text.trim();
 
-  if (reply.length > replyLimit) return;
+  if (reply.length > roundReplyLimit) return;
 
   try {
     return parentIndex(sections(reply));
@@ -83,7 +86,7 @@ function pending(run: ResearchRun, answer: ReturnType<typeof sections>): Researc
   if (run.config.mode === "sources") {
     if (answer.files.length) throw new InvalidError("Source research does not accept file changes.");
 
-    return { ...trial, sources: citations(section("sources", 13000)), candidateJson: "" };
+    return { ...trial, sources: citations(section("sources")), candidateJson: "" };
   }
 
   if (run.config.directed && (answer.files.length || optional("parameters", 20000)))
@@ -159,7 +162,7 @@ function reviewed(state: ResearchState, text: string) {
     (verdict !== "supported" && verdict !== "contradicted" && verdict !== "uncertain")
   )
     throw new InvalidError("Check the verdict in the review thread.");
-  const checked = citations(section("sources", 13000));
+  const checked = citations(section("sources"));
   const sources = [...new Set([...trial.sources, ...checked])];
 
   // Without citations a claim must stay open, even if a model says it was verified.
@@ -168,12 +171,29 @@ function reviewed(state: ResearchState, text: string) {
   return finishTrial(state, { ...trial, sources, decision, evidence: section("evidence") });
 }
 
+function finalReport(text: string) {
+  if (!text) throw new InvalidError("The report was empty. Write the findings in Markdown.");
+
+  if (structuredReply(text))
+    throw new InvalidError("The report contained JSON. Write the findings in Markdown without JSON blocks or records.");
+
+  if (text.length <= inlineReportBytes && Buffer.byteLength(JSON.stringify(text)) <= inlineReportBytes) return text;
+
+  // Even the worst-case JSON escape takes at most six bytes per UTF-16 code unit.
+  const notice = "This preview shows part of the report. Open the research thread for the full text.";
+  const available = inlineReportBytes - Buffer.byteLength(JSON.stringify(notice + "\n\n…"));
+  const excerpt = text.slice(0, Math.floor(available / 6)).replace(/[\uD800-\uDBFF]$/, "");
+
+  return notice + "\n\n" + excerpt + "…";
+}
+
 export function agentResult(state: ResearchState, reply: string) {
   const { run } = state;
   const text = reply.trim();
 
   try {
-    if (text.length > replyLimit) throw new InvalidError("Use a shorter response.");
+    if (run.phase !== "report" && text.length > roundReplyLimit)
+      throw new InvalidError(`Shorten the reply from ${text.length} to at most ${roundReplyLimit} characters.`);
 
     if (/^##[ \t]+Exhausted[ \t]*\r?\n\s*Yes$/i.test(text)) {
       if (run.phase !== "research" || run.implementing || !run.config.stopOnExhaustion)
@@ -189,20 +209,25 @@ export function agentResult(state: ResearchState, reply: string) {
       return nextStep(state, { phase: "report", stopReason: "exhausted" });
     }
 
-    if (run.phase === "report") {
-      if (!text || text.length > 32000 || structuredReply(text))
-        throw new InvalidError("Write a shorter report in plain language.");
-
-      return nextStep(state, { status: "completed", report: text });
-    }
+    if (run.phase === "report") return nextStep(state, { status: "completed", report: finalReport(text) });
 
     if (run.phase === "review") return reviewed(state, text);
 
     return proposalStep(state, sections(text));
-  } catch {
-    if (state.repair) throw new InvalidError("Canopy couldn’t read the agent’s reply. Check the research thread.");
+  } catch (error) {
+    if (state.repair) {
+      if (run.phase === "report")
+        throw new InvalidError("Canopy couldn’t use the revised report. Check the last reply in the research thread.");
 
-    return nextStep(state, {}, true);
+      throw new InvalidError("Canopy couldn’t read the agent’s reply. Check the research thread.");
+    }
+
+    // Only send our own validation messages. Parser errors may contain untrusted reply content.
+    return nextStep(
+      state,
+      {},
+      error instanceof InvalidError ? error.message : "Check the required headings and values.",
+    );
   }
 }
 

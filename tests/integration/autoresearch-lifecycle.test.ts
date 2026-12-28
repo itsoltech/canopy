@@ -56,6 +56,27 @@ async function transcript(gw: ScriptedTestGateway, threadId: string) {
   return answers(updates);
 }
 
+test("a report larger than the sync budget completes and remains in the archived research thread", async () => {
+  const gw = await startScriptedSqliteTestGateway({ worker });
+
+  try {
+    scriptWorker(gw);
+    const { id } = await start(gw, { ...(await config(gw, "sources")), stopOnExhaustion: true });
+    await (await turn(gw, id, 1, "research")).finish("## Exhausted\nYes");
+    const text = "# Findings\n\n" + "測定結果".repeat(90000) + "\n\nEnd of report.";
+    await (await turn(gw, id, 2, "report")).finish(text);
+    const saved = await advance(gw, id, (s) => s.status === "completed");
+    expect(saved.report).toContain("Open the research thread");
+    expect(saved.report).toContain("# Findings");
+    expect(saved.report).not.toContain("End of report.");
+    expect(gw.worker.started.size).toBe(2);
+    await archived(gw, saved.threadId, id, "researcher");
+    expect(await transcript(gw, saved.threadId)).toContain(text);
+  } finally {
+    await gw.close();
+  }
+}, 30_000);
+
 async function checkVisibility(gw: ScriptedTestGateway, saved: ResearchRun, ordinaryId: string) {
   const projectId = saved.config.projectId;
   const projectIds = [projectId];

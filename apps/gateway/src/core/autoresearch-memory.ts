@@ -60,7 +60,7 @@ function exampleText(run: ResearchRun, trial: ResearchTrial, limit: number) {
 export async function researchMemory(core: GatewayCore, { run }: ResearchState): Promise<string> {
   const query = run.memoryQuery ?? "";
 
-  // The reviewer gets the complete proposal and its parent directly. Keep the independent review separate.
+  // The reviewer gets the proposal and parent context directly. Keep the independent review separate.
   if ((run.phase !== "research" && run.phase !== "report") || (run.round <= 10 && !query)) return "";
   const { actions, options } = core[coreState];
   const best = bestMeasurement(run);

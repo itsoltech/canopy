@@ -82,11 +82,12 @@ test("a directed proposal is repaired in the implementation thread, measured ind
     const hypothesis = "## Strategy\nexplore\n## Hypothesis\nCaching helps.\n## Analysis\nReuse computed values.";
     await director.finish(hypothesis);
     const first = await implementer(gw, id, 2);
-    const block = "\n```python\nsize = 2\n```\n## Evidence\nChecked the call site.";
-    await first("## File src/test.py" + block);
+    const review = "Checked the call site. ".repeat(300).trim();
+    const block = "\n```python\nsize = 2\n```\n## Evidence\n";
+    await first("## File src/test.py" + block + "Checked the call site.");
     const repair = await implementer(gw, id, 3);
     expect(measurements(gw)).toHaveLength(2);
-    await repair("## Parameters\n- size: 12\n## File src/x.py" + block);
+    await repair("## Parameters\n- size: 12\n## File src/x.py" + block + review);
     const next = await turn(gw, id, 4, "research");
     expect(next.prompt).toContain("Compare with the optimized variant.");
     await next.finish("## Parent\n1\n" + hypothesis);
@@ -102,7 +103,7 @@ test("a directed proposal is repaired in the implementation thread, measured ind
     expect(result.trials[1]?.files).toBeUndefined();
     const [trial, child] = await loadTrials(client, id, [1, 2]);
     const files = [{ path: "src/x.py", content: "size = 2" }];
-    expect(trial).toMatchObject({ files, review: "Checked the call site.", strategy: "explore" });
+    expect(trial).toMatchObject({ files, review, strategy: "explore" });
     expect(child).toMatchObject({ files, parentIndex: 1 });
     expect(measurements(gw)[2]).toMatchObject({ files, revision, candidateJson: '{"size":2}' });
     const fork = { ...settings, fromRunId: id, fromIndex: 2 };
@@ -196,6 +197,7 @@ test("scenario validation does not start a job and remote controls and paged res
     };
 
     const digest = "b".repeat(64);
+    const report = "Caching helped.\n".repeat(2100);
     const actions: string[] = [];
 
     const baseline = {
@@ -243,7 +245,7 @@ test("scenario validation does not start a job and remote controls and paged res
         status: paused ? "paused" : final ? "completed" : "running",
         more: final && after === 0,
         trials,
-        report: final && after === 64 ? "Caching helped." : "",
+        report: final && after === 64 ? report : "",
         tokens: 900,
         costUsd: 1.2,
       };
@@ -260,7 +262,7 @@ test("scenario validation does not start a job and remote controls and paged res
     await plans.enqueue(id, "Try batching.");
     expect((await run(gw, id, "resume")).status).toBe("running");
     const result = await advance(gw, id, (s) => s.status === "completed");
-    expect(result).toMatchObject({ report: "Caching helped.", round: 65, costUsd: 1.2, tokens: 900, evaluatorMs: 792 });
+    expect(result).toMatchObject({ report, round: 65, costUsd: 1.2, tokens: 900, evaluatorMs: 792 });
     expect(result.trials.map((t) => t.index)).toEqual(Array.from({ length: 66 }, (_, i) => i));
     expect(actions).toEqual(["validate", "start", "pause", "enqueue", "resume", "poll", "poll"]);
     const calls = measurements(gw).slice(1);

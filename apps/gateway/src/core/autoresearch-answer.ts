@@ -7,7 +7,7 @@ export const searchLimit = 120;
 
 // Catch machine responses before storing prose in the run or its exported report.
 export function structuredReply(text: string) {
-  if (/^\s*(?:```|~~~)json\b/im.test(text)) return true;
+  if (/^[^\S\r\n]*(?:```|~~~)json\b/im.test(text)) return true;
 
   const structured = (part: string) => {
     if (!/^\s*(?:\{|\[)/.test(part)) return false;
@@ -16,7 +16,16 @@ export function structuredReply(text: string) {
     return isJsonObject(value) || isJsonArray(value);
   };
 
-  return structured(text) || (text.includes("\n") && text.split("\n").some(structured));
+  if (structured(text)) return true;
+
+  if (!text.includes("\n")) return false;
+
+  // A long report can have many lines. Only materialize possible JSON records.
+  for (const [line] of text.matchAll(/^[^\S\r\n]*[[{].*$/gm)) {
+    if (structured(line)) return true;
+  }
+
+  return false;
 }
 
 function codeBlock(lines: string[], start: number) {
@@ -82,15 +91,20 @@ export function sections(text: string) {
     } else block?.push(line);
   }
 
-  function section(key: string, limit = 6000) {
+  function section(key: string, limit?: number) {
     const value = values.get(key)?.join("\n").trim();
 
-    if (!value || value.length > limit || structuredReply(value)) throw incomplete();
+    if (!value) throw new InvalidError(`Include a nonempty ${key} section.`);
+
+    if (limit !== undefined && value.length > limit)
+      throw new InvalidError(`Shorten the ${key} section from ${value.length} to at most ${limit} characters.`);
+
+    if (structuredReply(value)) throw new InvalidError(`Write the ${key} section in plain language.`);
 
     return value;
   }
 
-  const optional = (key: string, limit: number) => (values.has(key) ? section(key, limit) : undefined);
+  const optional = (key: string, limit?: number) => (values.has(key) ? section(key, limit) : undefined);
 
   return { section, optional, files };
 }
@@ -187,13 +201,13 @@ export function citations(text: string) {
   if (/^none\.?$/i.test(text)) return [];
   const values = text.split("\n").filter((line) => line.trim());
 
-  if (values.length > 8) throw incomplete();
-
   return values.map((value) => {
-    const url = new URL(value.trim().replace(/^[-*]\s+/, ""));
+    const url = URL.parse(value.trim().replace(/^[-*]\s+/, ""));
 
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.href.length > 1500)
-      throw incomplete();
+    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || url.href.length > 1500)
+      throw new InvalidError(
+        "List one HTTP or HTTPS URL per line without credentials. Keep each URL within 1500 characters.",
+      );
 
     return url.href;
   });

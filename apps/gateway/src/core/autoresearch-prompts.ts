@@ -177,7 +177,7 @@ function proposalFormat(run: ResearchRun) {
     "Branch from an earlier trial to challenge a finding or test a competing explanation.",
     "Under Parent write only the number of a completed trial.",
     measured ? "Use 0 for the baseline." : "Use 0 to start from the original question.",
-    "Write one falsifiable hypothesis as a concise headline.",
+    "Write one falsifiable hypothesis as a headline of up to 1000 characters.",
     "Predict a specific observable result. Under Falsification say what outcome would refute the hypothesis.",
     `Keep Prediction and Falsification to one sentence each, up to ${predictionLimit} characters per section.`,
     "Under Analysis explain your choice of parent, the mechanism and the evidence.",
@@ -215,6 +215,35 @@ function implementationFormat(run: ResearchRun) {
     .join("\n");
 }
 
+// Bound the handoff independently of the stored result. Keep source numbers stable
+// and leave at least half the context for the analysis when both are long.
+function trialContext({ analysis, sources }: ResearchTrial) {
+  const budget = 24000;
+  const linkBudget = Math.max(budget / 2, budget - analysis.length);
+  let used = 0;
+  const links: string[] = [];
+
+  for (const url of sources) {
+    if (used + url.length + 1 > linkBudget) break;
+    links.push(url);
+    used += url.length + 1;
+  }
+
+  const remaining = budget - used;
+
+  const excerpt =
+    analysis.length > remaining
+      ? analysis.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, "") + "…\nCanopy shortened this analysis for context."
+      : analysis;
+
+  if (links.length < sources.length)
+    links.push(
+      `Canopy included the first ${links.length} of ${sources.length} links. Treat omitted sources as unverified.`,
+    );
+
+  return [excerpt, ...links].join("\n");
+}
+
 function implementation(run: ResearchRun) {
   const trial = run.trials.at(-1);
 
@@ -225,7 +254,7 @@ function implementation(run: ResearchRun) {
     "Act as the implementer. Keep the director’s parent, strategy, hypothesis, prediction and falsification fixed.",
     "The director’s plan",
     plan(trial, 1000),
-    trial.analysis,
+    trialContext(trial),
     parameters.length ? "Inherited parameters" : "The parent uses the evaluator’s default parameters.",
     ...parameters.map(({ name, value }) => `${name} = ${value}`),
     "Reply in Markdown with the implementation only. Use the English headings below.",
@@ -294,8 +323,7 @@ function sources(run: ResearchRun) {
         : "",
       "Examine the following claim and observations. Parent 0 means the original question.",
       plan(trial, 1000),
-      trial.analysis,
-      ...trial.sources,
+      trialContext(trial),
     ].join("\n");
   }
 
@@ -327,7 +355,7 @@ function researchOptions(run: ResearchRun) {
     .join("\n");
 }
 
-export function researchPrompt({ run, repair, queuedProposal }: ResearchState, memory = "") {
+export function researchPrompt({ run, repair, repairReason, queuedProposal }: ResearchState, memory = "") {
   const { question, rounds, mode, instructions } = run.config;
   const report = run.phase === "report";
   const queued = queuedProposal ? run.queuedHypotheses?.[0] : undefined;
@@ -374,11 +402,10 @@ export function researchPrompt({ run, repair, queuedProposal }: ResearchState, m
       mode === "measure"
         ? "Compare the baseline and best eligible trial. Include measured values, trade-offs and guardrail failures."
         : "Cite verified source URLs. Address the independent reviews. Leave unresolved claims explicitly open.",
-      "Do not present estimates or agent judgments as measurements. Keep the report under 32000 characters.",
+      "Do not present estimates or agent judgments as measurements.",
     );
   } else {
     parts.push(mode === "measure" ? proposal(run) : sources(run));
-    parts.push("Use up to 1000 characters for the hypothesis, 6000 for analysis or evidence and 8 URLs.");
 
     if (run.phase === "research" && !run.implementing) parts.push(researchOptions(run));
   }
@@ -386,6 +413,7 @@ export function researchPrompt({ run, repair, queuedProposal }: ResearchState, m
   if (repair)
     parts.push(
       "Your last reply failed validation. Use readable Markdown and correct the format without repeating the research.",
+      repairReason ?? "",
     );
 
   if (run.trials.length && run.phase !== "review" && !run.implementing) {

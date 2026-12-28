@@ -22,7 +22,7 @@ const response = Schema.Struct({
   costUsd: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
   tokens: researchRun.fields.tokens,
   rounds: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxResearchRounds }))),
-  report: Schema.optional(Schema.String.check(Schema.isMaxLength(32000))),
+  report: Schema.optional(Schema.String),
 });
 
 type Result = typeof response.Type;
