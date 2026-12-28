@@ -137,7 +137,6 @@
       role="tabpanel"
       aria-label="Thread"
       class="absolute inset-0 min-h-0 pl-(--chat-area-start) [--chat-area-start:0px] md:[--chat-area-start:--spacing(9)]"
-      style:--sidebar-width={shell.sidebar?.cssWidth}
       data-chat-placement
       data-chat-card={summary.card || undefined}
     >
@@ -148,6 +147,7 @@
       ></span>
       <VirtualFeed
         bind:this={feed}
+        sidebarWidth={shell.sidebar?.cssWidth}
         {rows}
         {scrollMemory}
         key={(row) => row}

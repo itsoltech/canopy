@@ -153,7 +153,7 @@
   const workHistory = workHistoryReader(
     () => view,
     () => rows,
-    (margin) => feed?.nearbyRows(margin),
+    (margin) => (fileTab ? undefined : feed?.nearbyRows(margin)),
   );
 
   // Queued messages above the composer. The stream delivers the outcome of an admitted steer.

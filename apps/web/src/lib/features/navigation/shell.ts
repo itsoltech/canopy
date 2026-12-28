@@ -8,6 +8,8 @@ export interface Shell {
   readonly openActivity?: (() => void) | undefined;
   readonly openDecisions?: (() => void) | undefined;
   readonly sidebar?: SidebarLayout | undefined;
+  /** The desktop column is collapsed or the narrow navigation drawer is closed. */
+  readonly sidebarHidden?: boolean;
   /** Width available to the workspace once the sidebar reaches its target. */
   readonly workspaceWidth?: number;
   /** The view of the current route, or the last one on routes without a view (Settings, plugins). */

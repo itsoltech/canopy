@@ -5,7 +5,10 @@ w palecie poleceń w tle. Długie podmenu montuje tylko część opcji, a zwini�
 karta Thread details wczytuje zawartość przy pierwszym otwarciu w danej rozmowie.
 Po przełączeniu wątku synchronizacja rusza przed montażem osi rozmowy.
 Przy powrocie do końca historii `VirtualFeed` może pokazać wiadomości już
-po potwierdzeniu zapamiętanych wysokości.
+po potwierdzeniu zapamiętanych wysokości. Przy śledzeniu końca rozmowy klient
+dobiera wielkość partii dodatkowych wierszy do wolnego czasu przeglądarki.
+Zwinięty pasek boczny odkłada uzupełnianie listy wątków i pobieranie archiwum
+na zapas do ponownego otwarcia. Szczegóły w [opisie pomiarów wydajności](client-performance.md).
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok

@@ -9,7 +9,8 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { requestJson } from "#lib/shared/http.ts";
-  import { whenIdle } from "#lib/shared/idle.ts";
+  import { whenVisibleIdle } from "#lib/shared/idle.ts";
+  import { useShell } from "./shell.ts";
   import { decode } from "#lib/shared/wire.ts";
   import { duration, expand, reorder, resizeHeightToContent, rise, stagger } from "#lib/shared/ui/motion.ts";
   import Icon from "#lib/shared/ui/Icon.svelte";
@@ -33,6 +34,7 @@
   }: { current?: ui.Thread | undefined; query: string; workerIds: readonly string[]; class?: ClassValue } = $props();
 
   const overview = useOverview();
+  const shell = useShell();
   const settings = useSettings();
   const projectIds = $derived(expandProjectIds(settings.sidebar.projectIds, overview.projectChoices));
   const includeAutoresearch = $derived(devicePreferences.view.includeAutoresearch);
@@ -152,9 +154,9 @@
   // Opening should find its first page already here: warm it once the sidebar is idle (again after the
   // count changes) and on intent (hover, focus). The pager skips it while its cached page is fresh.
   $effect(() => {
-    if (expanded || !total) return;
+    if (expanded || !total || shell.sidebarHidden) return;
 
-    return whenIdle(() => pager.prefetch(), 2000);
+    return whenVisibleIdle(() => pager.prefetch(), 2000);
   });
 
   const prefetch = () => {

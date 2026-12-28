@@ -287,6 +287,9 @@
     },
     openMenu: () => (menuOpen = true),
     sidebar,
+    get sidebarHidden() {
+      return wide.current ? !shellView.sidebarShown : !menuOpen;
+    },
     get workspaceWidth() {
       return shellView.workspaceWidth;
     },

@@ -2,8 +2,10 @@
 
 Status (2026-12-28, kod źródłowy). Web i Desktop montują zawartość zwiniętej karty
 Thread details po jej otwarciu. Zmiana szerokości przycisku szczegółów aktualizuje
-rezerwę miejsca bezpośrednio na kolumnach rozmowy. Dostępność w kanałach zależy
-od [wydania](release.md).
+rezerwę miejsca bezpośrednio na kolumnach rozmowy. Gdy inna zakładka zasłania
+rozmowę, klient wstrzymuje uzupełnianie zapasu wierszy i automatyczne
+doczytywanie starszej pracy. Nadal odbiera nowe wiadomości i zachowuje
+pozycję czytania. Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-22, kod źródłowy). Na telefonie [pasek pliku](#pasek-pliku)
 zawiera menu **File** i przycisk **Save** dla niezapisanych zmian.

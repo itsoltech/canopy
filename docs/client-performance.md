@@ -4,8 +4,9 @@ Status (2026-12-28, kod źródłowy). Web i Desktop ograniczają koszt obsługi 
 aktualizacji listy wątków i przeliczania stylów podczas nawigacji. Paleta poleceń
 przeszukuje duże listy wątków w Web Workerze i renderuje fragment długiego podmenu.
 Przy powrocie do rozmowy klient sprawdza zapamiętane wysokości wierszy i montuje
-mniej wiadomości poza widokiem. Sonda nawigacji rozdziela widoczność rozmowy
-i gotowość edytora.
+mniej wiadomości poza widokiem. Wielkość kolejnej partii zależy od czasu
+dostępnego w przeglądarce. Zwinięty pasek boczny wstrzymuje uzupełnianie
+listy w tle. Sonda nawigacji rozdziela widoczność rozmowy i gotowość edytora.
 Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-21, kod źródłowy). Telefon uzupełnia historię na liście oraz
@@ -627,11 +628,26 @@ wątku w tle. Czas synchronicznej obsługi `keydown` nie obejmuje rysowania znak
   w danej rozmowie. Zachowuje ją podczas zamykania i ponownego otwarcia. Porównuj
   przełączenia wątków osobno ze zwiniętą i rozwiniętą kartą.
 - Przy śledzeniu końca `VirtualFeed` utrzymuje zapas wierszy tylko nad widokiem.
+  Początkowy zapas wynosi 240 px. Gdy przeglądarka zgłasza co najmniej 4 ms
+  wolnego czasu, zapas nad końcem rośnie o 360 px na wywołanie. Przy krótszej
+  przerwie, po upływie terminu, bez `requestIdleCallback` i przy dopełnianiu
+  obu stron widoku krok wynosi 120 px. Docelowy zapas pozostaje taki sam.
   Porównaj liczbę zamontowanych artykułów po otwarciu i po uzupełnieniu zapasu
   w bezczynności. Przy ruchu w górę sprawdź też pierwszy gest kółka, powrót do
   wpisu z zachowaniem przesunięcia i płynny skok do najnowszej wiadomości.
   Zmiany szerokości paska przewijania trafiają bezpośrednio do nakładek,
   a wysokość widoku wątku ustawia zmienną CSS tylko na odtwarzaczu wideo.
+- Ukryta karta przeglądarki wstrzymuje uzupełnianie zapasu, montowanie
+  kolejnych partii listy wątków i pobieranie pierwszej strony archiwum na zapas.
+  Dwa ostatnie zadania czekają też na otwarcie paska bocznego. Na wąskim
+  ekranie decyduje widoczność szuflady. Zapis historii przy opuszczaniu
+  wątku działa także w tle.
+- Podczas zmiany szerokości paska bocznego tylko jego kolumna i kolumny
+  rozmowy odczytują docelową szerokość i czas przejścia. Te właściwości CSS
+  nie są dziedziczone. `ResizeObserver` odczytuje pozycję listy i szerokość
+  paska przewijania przed korektą przewinięcia. Do następnej klatki trafia
+  ostatni pomiar. W śladzie sprawdź wymuszone przeliczenia układu podczas
+  zwijania, rozwijania i przeciągania paska.
 - Zmiana liczby subagentów może zmienić szerokość przycisku szczegółów. Miejsce
   na przycisk wyliczają tylko kolumny wiadomości, kompozytora i jego akcji.
   Wysokość zarezerwowaną na kompozytor odczytują bezpośrednio kontener przewijania

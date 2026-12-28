@@ -38,7 +38,10 @@
   inert={sidebar.collapsed && !sidebar.dragging}
   out:close
 >
-  <div class="t-sidebar-panel absolute inset-y-0 right-0 w-(--sidebar-width) border-r border-divider bg-panel">
+  <div
+    class="t-sidebar-panel absolute inset-y-0 right-0 border-r border-divider bg-panel"
+    style:width={sidebar.cssWidth}
+  >
     {@render children()}
   </div>
 </aside>
