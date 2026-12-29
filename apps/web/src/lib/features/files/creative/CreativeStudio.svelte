@@ -9,6 +9,8 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { CreativeSession } from "./creative-session.svelte.ts";
+  import { CreativeEditor } from "./creative-editor.svelte.ts";
+  import LayerInspector from "./LayerInspector.svelte";
   import { creativeShortcut, focusStudio } from "./creative-shortcuts.ts";
   import CreativeSplit from "./CreativeSplit.svelte";
   import Player from "./Player.svelte";
@@ -31,6 +33,12 @@
   } = $props();
 
   const session = $derived(new CreativeSession(target));
+  const editor = $derived(new CreativeEditor(session));
+
+  $effect(() => editor.connect());
+
+  $effect(() => editor.watch());
+
   const drafts = useQuoteDrafts();
   let player = $state<Player>();
   let timeline = $state<Timeline>();
@@ -154,7 +162,7 @@
   {#if session.render}
     {@const render = session.render}
     {@const preview = render.preview}
-    <Versions {session} {preview} {onpanel} />
+    <Versions {session} {preview} {editor} {onpanel} />
     <CreativeSplit>
       {#snippet monitor()}
         <Player
@@ -177,6 +185,8 @@
           selection={selected}
           onseek={(frame) => player?.seek(frame)}
           onselect={select}
+          timing={editor.draft?.timing}
+          ontime={(from, to) => editor.draft?.setTime(from, to)}
         />
       {/snippet}
     </CreativeSplit>
@@ -185,12 +195,15 @@
         {session.layerError || "Layer details are unavailable. Select frames on the timeline."}
       </p>
     {/if}
+    <LayerInspector {editor} />
     <div class="flex min-h-11 shrink-0 items-center gap-1 border-t border-divider px-2 py-1 text-sm">
       <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 pl-1">
         {#if selected?.layer}<span class="max-w-full truncate font-medium" title={selected.layer.name}
             >{selected.layer.name}</span
           >{/if}
-        <span class="min-w-0 truncate text-muted tabular-nums sm:text-xs" title={label}>{label}</span>
+        <span class="min-w-0 truncate text-muted tabular-nums sm:text-xs" title={label}
+          >{editor.draft?.timing && editor.draft.dirty ? "In video · " : ""}{label}</span
+        >
       </div>
       {#if selected}<IconButton
           size="sm"

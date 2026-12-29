@@ -8,7 +8,7 @@ import {
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { botsSuite, reply, tool } from "./support/bots.ts";
-import { eventually } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
 
 describe("browser-only bot delegation", () => {
   const { suite, add, send, settled } = botsSuite({
@@ -17,6 +17,10 @@ describe("browser-only bot delegation", () => {
       hello: {
         capabilities: [
           "agent_tools_v1",
+          "thread_files_v1",
+          "thread_exact_file_path_v1",
+          "creative_edit_v1",
+          "full_access",
           AGENT_BROWSER_HANDOFF_CAPABILITY,
           BROWSER_ONLY_CAPABILITY,
           LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
@@ -76,6 +80,21 @@ describe("browser-only bot delegation", () => {
     const { turnId, thread } = start.value;
     const { threadId } = thread;
     expect(chat.previewTurns).toMatchObject([{ threadId, turnId }]);
+
+    const render = gw.api.creativeEdit({
+      threadId,
+      path: "./preview.creative.json",
+      actionJson: JSON.stringify({
+        kind: "start",
+        trusted: true,
+        revision: "a".repeat(32),
+        rootIdentity: "b".repeat(64),
+        recipe: { entry: "./src/index.ts", scale: 1 },
+      }),
+    });
+
+    expect(await failure(render)).toContain("Browser-only sessions cannot run project code");
+    expect(worker.commands.some((command) => command.case === "creativeEdit")).toBe(false);
 
     const created = worker.commands.find((c) => c.case === "createThread" && c.value.thread?.threadId === threadId);
 

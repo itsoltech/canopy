@@ -59,6 +59,12 @@ export function creativeShortcut(
 
   if (!(event.target instanceof Element) || event.target.closest(editing)) return;
 
+  if (
+    event.currentTarget instanceof Element &&
+    event.target.closest("dialog") !== event.currentTarget.closest("dialog")
+  )
+    return;
+
   // Buttons reached by Tab keep their native activation. Pointer clicks return
   // focus to the studio, so Space always controls playback after a mouse edit.
   if (event.key === " " && event.target.closest("button")) return;

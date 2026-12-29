@@ -116,8 +116,11 @@ export async function coreWorkerQuery(
     throw new UnavailableError(`${worker?.name || "the worker"} is offline`);
   }
 
-  if (options?.requiredCapability && !connection.hello.capabilities.includes(options.requiredCapability))
+  if (options?.requiredCapability && !connection.hello.capabilities.includes(options.requiredCapability)) {
+    if (kind.case === "creativeEdit")
+      throw new ConnectError("Update Canopy on the thread’s computer to edit this preview.", Code.Unimplemented);
     throw new InvalidError("Update this worker to use this Git operation.");
+  }
 
   const result = await connection.sendCommand(
     kind,

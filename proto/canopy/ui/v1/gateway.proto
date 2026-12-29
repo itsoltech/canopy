@@ -477,6 +477,8 @@ service GatewayService {
   rpc GetThreadFileHighlight(ThreadFileHighlightRequest) returns (canopy.worker.v1.ThreadFileHighlight);
   rpc WatchThreadFiles(WatchThreadFilesRequest) returns (stream canopy.worker.v1.ThreadFilesUpdate);
   rpc WriteThreadFile(WriteThreadFileRequest) returns (ThreadFile);
+  // Explicit owner action on the thread's home gateway. Never triggered by a file read.
+  rpc CreativeEdit(CreativeEditRequest) returns (CreativeEditResponse);
   rpc DeleteThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   // Otwiera plik w domyślnej aplikacji systemu na komputerze workera.
   rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
@@ -4184,4 +4186,15 @@ message PlayfulShortcut {
   string kind = 3;
   // Effective instruction at send time, including overrides by other shortcuts.
   string hint = 4;
+}
+
+message CreativeEditRequest {
+  string thread_id = 1;
+  // Exact ./ path to the preview manifest. The gateway supplies the workspace.
+  string path = 2;
+  string action_json = 3;
+}
+
+message CreativeEditResponse {
+  string result_json = 1;
 }

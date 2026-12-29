@@ -124,6 +124,8 @@
   Object.defineProperty(window, "__REACT_DEVTOOLS_GLOBAL_HOOK__", { configurable: true, writable: true, value: hook });
 
   return {
+    /** What React shows now. */
+    roots: () => [...roots.keys()],
     /** Hands over what changed since the last call. Doing it once per read keeps large timelines fast. */
     flush() {
       try {

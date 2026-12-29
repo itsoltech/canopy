@@ -19,7 +19,7 @@ const DESKTOP_GRACE_MS = 3_000;
 export function foregroundWork(state: HostState): WorkerForegroundWork {
   const { admitting, running, generations, shellRuns } = state;
   const turns = running.size;
-  const admissions = admitting + shellRuns.size;
+  const admissions = admitting + shellRuns.size + state.creativeRenders.size;
 
   // A native turn may already be bound to a harness before publication reaches the host.
   const publishingTurn =
@@ -51,6 +51,8 @@ export async function shutdownWorkerHost(
   // available for any natural completion before preventing new runtime work.
   while (mode === "binary-update" && hasForegroundUpdateWork(foregroundWork(ctx.state))) await Bun.sleep(250);
   ctx.state.shuttingDown = true;
+  // Start cancelling before provider teardown. WorkerHost.close also waits for the processes to exit.
+  void ctx.state.creativeRenders.close(true);
 
   try {
     await ctx.watchdogs.shutdown(mode === "shutdown" ? "worker_shutdown" : "worker_update");

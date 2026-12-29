@@ -1,0 +1,37 @@
+// Compiles the project's JSX files again with the project's own esbuild, for exact source positions.
+// Remotion's bundle only maps lines.
+const { createRequire } = require("node:module");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const [, , cliPackage, root] = process.argv;
+const cli = createRequire(cliPackage);
+const esbuild = createRequire(cli.resolve("@remotion/bundler/package.json"))("esbuild");
+
+let tsconfigRaw;
+
+try {
+  tsconfigRaw = readFileSync(join(root, "tsconfig.json"), "utf8");
+} catch {}
+
+const compile = async ({ text, loader }) => {
+  try {
+    const { code, map } = await esbuild.transform(text, {
+      // The target Remotion's bundler uses.
+      target: "chrome85",
+      jsx: "automatic",
+      sourcemap: "external",
+      sourcesContent: false,
+      logLevel: "silent",
+      loader,
+      ...(tsconfigRaw && { tsconfigRaw }),
+    });
+
+    return { code, mappings: JSON.parse(map).mappings };
+  } catch {
+    return null;
+  }
+};
+
+const files = JSON.parse(readFileSync(0, "utf8"));
+Promise.all(files.map(compile)).then((compiled) => process.stdout.write(JSON.stringify(compiled)));

@@ -13,17 +13,20 @@ export function browserUnavailable() {
   );
 }
 
+/** Refuse a command stripped of its flag, even after a worker restart. */
+export function requireNonBrowserThread(ctx: HostContext, threadId: string) {
+  if (
+    ctx.state.browserSessions.has(threadId) ||
+    (browserThreadId(threadId) && existsSync(browserHome(ctx.state.options.dataDir, threadId)))
+  )
+    throw browserUnavailable();
+}
+
 export function requireBrowserBinding(ctx: HostContext, spec: ThreadSpec, input?: UserInput) {
   const { threadId } = spec;
+
+  if (!spec.browserOnly) return requireNonBrowserThread(ctx, threadId);
   const previous = ctx.state.browserSessions.get(threadId);
-
-  if (!spec.browserOnly) {
-    // Refuse a command stripped of its flag, even after a worker restart.
-    if (previous || (browserThreadId(threadId) && existsSync(browserHome(ctx.state.options.dataDir, threadId))))
-      throw browserUnavailable();
-
-    return;
-  }
 
   const profileId = spec.providerProfileId || "native";
 

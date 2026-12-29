@@ -368,6 +368,7 @@ export const GATEWAY_RPC_POLICY = {
   getThreadFileHighlight: forwardHome,
   watchThreadFiles: forwardHome,
   writeThreadFile: forwardHome,
+  creativeEdit: localOnly,
   deleteThreadFile: forwardHome,
   openThreadFile: localServiceOnly,
   revealThreadFile: localServiceOnly,

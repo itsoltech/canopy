@@ -56,6 +56,7 @@ export function admittedThread({ kind }: Command) {
       return kind.value.thread?.threadId;
     case "prepareThreadProvider":
       return kind.value.target?.threadId;
+    case "creativeEdit":
     case "steerTurn":
       return kind.value.threadId;
     default:
@@ -126,6 +127,7 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "openFile",
   "revealFile",
   "writeFile",
+  "creativeEdit",
   "deleteFile",
   "scanImportSources",
   "readImportPage",
@@ -152,6 +154,7 @@ export function rememberSuccess(command: Command): boolean {
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
   if (
     command.kind.case === "readFile" ||
+    command.kind.case === "creativeEdit" ||
     command.kind.case === "previewLocalSkill" ||
     command.kind.case === "projectAgentRoles" ||
     command.kind.case === "remoteDevice" ||

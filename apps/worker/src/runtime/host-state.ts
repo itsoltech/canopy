@@ -39,6 +39,7 @@ import { AccountStatuses } from "../providers/account-status.ts";
 import { resolveWorktreeRoots, type WorktreeRoots } from "../git/worktree-roots.ts";
 import { HostVoice } from "./host-voice.ts";
 import { ThreadAdmissions } from "./thread-admissions.ts";
+import { CreativeRenders } from "./creative-renders.ts";
 import { OpenAiPricingCatalog, XaiPricingCatalog } from "../providers/pricing/model-catalog.ts";
 import { AntigravityPricing } from "../providers/antigravity/pricing.ts";
 
@@ -120,6 +121,7 @@ export class HostState {
   readonly rewindingThreads = new Set<string>();
   readonly voice = new HostVoice();
   readonly turnAdmissions = new ThreadAdmissions();
+  readonly creativeRenders = new CreativeRenders();
   updateDraining = false;
   admitting = 0;
 

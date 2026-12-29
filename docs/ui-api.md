@@ -9,8 +9,9 @@ przyjmuje [wybór z kompozytora](#wybory-następnej-tury) w polu `CreateThreadRe
 Odpowiedź na pytanie asynchroniczne przekazuje go w `AnswerInteractionRequest.answer_selection`.
 Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-28, kod źródłowy). [Creative](creative.md) używa strumieni
+Status (2026-12-29, kod źródłowy). [Creative](creative.md) używa strumieni
 plików wątku i przypina rewizję wideo we wszystkich żądaniach odtwarzacza.
+Web i Desktop używają `CreativeEdit` do edycji warstw i uruchamiania renderu.
 Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-28, kod źródłowy). Gateway przekazuje w `Turn.first_item_seq`
@@ -6336,6 +6337,17 @@ przekazuje w `revision` wartość `ETag` bez cudzysłowów. Element `video` nie
 pozwala ustawić nagłówka `If-Match`. Brak lub niezgodność rewizji przy takim
 `GET` daje 412. Zmiana w trakcie przesyłania przerywa strumień. Identyfikator
 wersji kompozycji w manifeście i rewizja odczytu pliku mają osobne znaczenia.
+
+`POST /api/threads/:id/files/creative-edit` przyjmuje `{path, action}`.
+BFF sprawdza pochodzenie, ścieżkę i [kontrakt](../packages/domain/src/creative-edit.ts).
+Wywołuje `CreativeEdit` na [gatewayu wątku](protocol.md). Operacja `inspect`
+zwraca dane kolejnego renderu oraz opcjonalnie edytowalne pola wiersza wskazanego
+przez `row`. Po potwierdzeniu `start` zapisuje opcjonalną zmianę i zwraca
+identyfikator zadania. `status` i `cancel` używają tego identyfikatora.
+Limit czasu odpowiedzi RPC dotyczy pojedynczego wywołania. Render może trwać
+dłużej. Przy konflikcie rewizji (412) odśwież podgląd. Przy braku obsługi (426)
+zaktualizuj Canopy na komputerze wątku. Po utracie odpowiedzi na `start` sprawdź
+plik źródłowy i aktualny podgląd przed kolejną próbą.
 
 Dla [modeli 3D](workspace.md#modele-3d) klient dodaje `omitLargeModelContent=1`
 do odczytu JSON. Do 400 KiB włącznie wykorzystuje otrzymaną treść. Dla większych
