@@ -353,7 +353,7 @@ export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOpt
     broadcastTurn: (threadId, turnId) => coreBroadcastTurn(core, threadId, turnId),
     publishThread: (threadId, update) => core.hub.publishThread(threadId, update),
     pump: (threadId) => core.pump(threadId),
-    detectGitHub: (threadId) => core.github.detection.request(threadId),
+    detectGitHub: (threadId) => core.github.detection.request(threadId, true, true),
     uiThread: (row) => coreUiThread(core, row),
     generateText: (thread, prompt) => coreGenerateText(core, thread, prompt),
     withGenerationVersion: (version, use) => withGenerationVersion(core, version, use),

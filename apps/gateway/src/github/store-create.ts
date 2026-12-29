@@ -78,7 +78,8 @@ export function githubCreateStore(
           const linked =
             yield* sql`INSERT INTO thread_pull_requests(owner_user_id,thread_id,pull_request_id,source,evidence,head_repository_id,head_ref,head_oid)
         VALUES (${r.owner_user_id},${r.thread_id},${ref.id},'auto','product_create',${snapshot.headRepositoryId},${snapshot.headRef},${snapshot.summary?.headSha ?? r.head_sha})
-        ON CONFLICT(owner_user_id,thread_id,pull_request_id) DO UPDATE SET last_seen_at=${databaseNow(sql)}
+        ON CONFLICT(owner_user_id,thread_id,pull_request_id) DO UPDATE SET last_seen_at=${databaseNow(sql)},
+          evidence=CASE WHEN thread_pull_requests.evidence='branch' THEN 'product_create' ELSE thread_pull_requests.evidence END
         WHERE thread_pull_requests.unlinked_at IS NULL RETURNING pull_request_id`;
 
           if (linked.length)

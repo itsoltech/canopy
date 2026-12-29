@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { ui } from "@canopy/contracts";
+import { Provider, ui } from "@canopy/contracts";
+import { GatewayStore } from "@canopy/gateway/store";
 import { dockerAvailable } from "@canopy/db/testing";
 import type { PrChecksNote } from "@canopy/domain";
 import { createRequest } from "@canopy/domain/github-lifecycle";
@@ -455,9 +456,8 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
           );
         }
 
-        const thread = await idle(gw, await githubThread(gw));
-
         if (source === "agent tool") {
+          const thread = await idle(gw, await githubThread(gw));
           await gw.runtime.runPromise(
             Effect.gen(function* () {
               const sql = yield* SqlClient.SqlClient;
@@ -472,19 +472,67 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
           });
 
           expect(link.isError, link.content).toBe(false);
+          expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
+            evidence: "agent_tool",
+            summary: { ref: { number: 42 } },
+          });
+          await pollForNotes(gw, fixture, thread.id, 1);
+          expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
+            { automatic: true, body: { number: 42, counts: { passed: 1 } } },
+          ]);
         } else {
+          const project = (await gw.api.createProject({ name: "GitHub branch fixture" })).project!.id;
+
+          const workspace = (
+            await gw.api.createWorkspace({
+              projectId: project,
+              workerId: gw.workerId,
+              rootPath: "/repo/github-fixture",
+            })
+          ).workspace!.id;
+
+          const worktree = await gw.runtime.runPromise(
+            GatewayStore.use((s) =>
+              s.insertWorktree({
+                id: Bun.randomUUIDv7(),
+                owner_user_id: gw.userId,
+                project_id: project,
+                workspace_id: workspace,
+                worker_id: gw.workerId,
+                repo_root: "/repo/github-fixture",
+                path: "/repo/github-fixture-wt",
+                branch: fixture.discoverBranch(),
+                base_ref: "dev",
+                base_commit: "",
+              }),
+            ),
+          );
+
+          const created = (
+            await gw.api.createThread({
+              projectId: project,
+              workspaceId: workspace,
+              provider: Provider.CODEX,
+              title: "Dedicated worktree branch discovery",
+              workspaceMode: ui.WorkspaceMode.EXISTING_WORKTREE,
+              worktreeId: worktree.id,
+              clientRequestId: Bun.randomUUIDv7(),
+            })
+          ).thread!;
+
+          const thread = await idle(gw, created.id);
           await gw.core.github.accounts.run((s) => s.detectionRequest(gw.userId, thread.id));
           await gw.core.github.detection.tick();
-        }
 
-        expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
-          evidence: source === "agent tool" ? "agent_tool" : "branch",
-          summary: { ref: { number: 42 } },
-        });
-        await pollForNotes(gw, fixture, thread.id, 1);
-        expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
-          { automatic: true, body: { number: 42, counts: { passed: 1 } } },
-        ]);
+          expect((await gw.api.listThreadPullRequests({ threadId: thread.id })).links[0]).toMatchObject({
+            evidence: "branch",
+            summary: { ref: { number: 42 } },
+          });
+          await pollForNotes(gw, fixture, thread.id, 1);
+          expect(await completedNotes(gw, thread.id, 1)).toMatchObject([
+            { automatic: true, body: { number: 42, counts: { passed: 1 } } },
+          ]);
+        }
       } finally {
         await gw.close();
         await fixture.close();

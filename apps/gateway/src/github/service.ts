@@ -57,7 +57,7 @@ export class GitHubService {
     const { prs, run, owner } = this.accounts;
     const { threadId, pageSize, offset } = request;
     const result = await prs.list(threadId, pageSize, offset, true);
-    this.detection.request(threadId, false);
+    this.detection.request(threadId, false, true);
     const detail = (await run((s) => s.detectionDetail(owner, threadId)))[0]?.detail;
 
     if (detail) result.detail = detail;

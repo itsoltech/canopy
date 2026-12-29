@@ -314,8 +314,9 @@ function branchStore(
             const rows = yield* sql<{
               id: string;
             }>`${reported}, worktree AS (${updateTree}), checkout AS (${updateCheckout})
-            SELECT id FROM threads WHERE worktree_id IN (SELECT id FROM worktree)
-             OR (worktree_id IS NULL AND workspace_id IN (SELECT workspace_id FROM checkout))`;
+            SELECT id FROM threads WHERE deleted_at IS NULL AND archived_at IS NULL
+             AND (worktree_id IN (SELECT id FROM worktree)
+              OR (worktree_id IS NULL AND workspace_id IN (SELECT workspace_id FROM checkout)))`;
 
             return rows.map((row) => row.id);
           }
@@ -323,14 +324,19 @@ function branchStore(
           const trees = yield* sql<{ id: string }>`${reported} ${updateTree}`;
           const checkouts = yield* sql<{ workspace_id: string }>`${reported} ${updateCheckout}`;
 
-          const rows = yield* sql<{ id: string }>`SELECT id FROM threads WHERE worktree_id IN (${uuidSet(
+          if (trees.length === 0 && checkouts.length === 0) return [];
+
+          const rows = yield* sql<{
+            id: string;
+          }>`SELECT id FROM threads WHERE deleted_at IS NULL AND archived_at IS NULL
+          AND (worktree_id IN (${uuidSet(
             sql,
             trees.map((row) => row.id),
           )})
           OR (worktree_id IS NULL AND workspace_id IN (${uuidSet(
             sql,
             checkouts.map((row) => row.workspace_id),
-          )}))`;
+          )})))`;
 
           return rows.map((row) => row.id);
         }),
