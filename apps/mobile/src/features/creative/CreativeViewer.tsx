@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { ReactNode } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useIsFocused } from "expo-router";
 import type { ui } from "@canopy/contracts";
 import type { TimelineView } from "@canopy/domain/timeline-view";
@@ -11,6 +11,7 @@ import { styles, useColors } from "../../ui/theme";
 import { usePreview, type Cut, type Position, type Reader } from "./usePreview";
 import { useLayers } from "./useLayers";
 import { Playback, usePlayback } from "./Playback";
+import { PreviewSplit, usePreviewSplit } from "./PreviewSplit";
 import { Timeline } from "./Timeline";
 import { frameLabel, previewCitation } from "./citation";
 
@@ -62,6 +63,7 @@ export function CreativeViewer({ children, onClose, following = false, onFollow,
 
 function Preview({ api, threadId, command, onCite }: Target & { api: Reader }) {
   const session = usePreview(api, threadId, command);
+  const split = usePreviewSplit();
   const c = useColors();
   const { cut, pending, error } = session;
   const preview = cut?.preview;
@@ -84,7 +86,9 @@ function Preview({ api, threadId, command, onCite }: Target & { api: Reader }) {
             disabled={pending || !preview.previous}
             onPress={() => session.change("older")}
           />
-          <Text style={[styles.caption, { color: c.muted }]}>{preview.revision.slice(0, 8)}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.caption, { color: c.muted, maxWidth: "22%" }]}>
+            {preview.revision.slice(0, 8)}
+          </Text>
           <IconButton
             icon="chevron-right"
             label="Show next version"
@@ -114,6 +118,7 @@ function Preview({ api, threadId, command, onCite }: Target & { api: Reader }) {
           threadId={threadId}
           command={command}
           cut={cut}
+          split={split}
           versions={versions}
           remember={session.remember}
           retry={session.reopen}
@@ -129,19 +134,17 @@ function Preview({ api, threadId, command, onCite }: Target & { api: Reader }) {
 interface ReviewProps extends Target {
   api: Reader;
   cut: Cut;
+  split: ReturnType<typeof usePreviewSplit>;
   versions: ReactNode;
   remember: (at: Position) => void;
   retry: () => void;
 }
 
-function Review({ api, threadId, command, cut, remember, retry, onCite, versions }: ReviewProps) {
-  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
-  const wide = width >= 520 && width > height;
+function Review({ api, threadId, command, cut, remember, retry, onCite, versions, split }: ReviewProps) {
   const { preview } = cut;
   const c = useColors();
   const rows = useLayers(api, threadId, command.path, preview);
-  // Bound the inner native scroller independently of its virtual content size.
-  const minimum = (wide ? 0 : 176) + 228 + (rows.failed ? 64 : 0);
+  const notice = rows.failed || preview.layers === "unavailable";
   const video = usePlayback(cut, remember);
   const { selection, frame } = video;
 
@@ -151,65 +154,52 @@ function Review({ api, threadId, command, cut, remember, retry, onCite, versions
   }
 
   return (
-    <ScrollView
-      style={styles.fill}
-      onLayout={({ nativeEvent }) => setSize(nativeEvent.layout)}
-      contentContainerStyle={[{ height: Math.max(minimum, height) }, wide && layout.horizontal]}
-      contentInsetAdjustmentBehavior="never"
-      nestedScrollEnabled
-      bounces={false}
+    <PreviewSplit
+      split={split}
+      aspect={preview.width / preview.height}
+      notice={notice}
+      player={
+        <>
+          {versions}
+          <Playback video={video} cut={cut} retry={retry} />
+        </>
+      }
     >
-      <View
-        style={[
-          wide ? layout.left : layout.top,
-          !wide && { maxHeight: Math.max(176, (width * preview.height) / preview.width + 92) },
-        ]}
-      >
-        {versions}
-        <Playback video={video} cut={cut} retry={retry} />
-      </View>
-      <View style={[layout.editor, !wide && { minHeight: minimum - 176 }]}>
-        <Timeline
-          preview={preview}
-          layers={rows.layers}
-          layerCount={rows.count}
-          frame={frame}
-          selection={selection}
-          onSeek={video.seek}
-          onSelect={video.select}
-        />
-        {rows.failed || preview.layers === "unavailable" ? (
-          <Text style={[styles.caption, layout.notice, { color: c.muted }]}>
-            {rows.failed
-              ? "Some layers could not load. Reload the preview."
-              : "Layer details unavailable. Select frames on the timeline."}
-          </Text>
-        ) : null}
-        <View style={[layout.footer, { borderColor: c.rule }]}>
-          <View style={layout.name}>
-            {selection?.layer ? (
-              <Text style={[styles.meta, { color: c.text }]} numberOfLines={1}>
-                {selection.layer.name}
-              </Text>
-            ) : null}
-            <Text numberOfLines={1} style={[styles.meta, { color: c.muted }]}>
-              {frameLabel(frame, selection)}
+      <Timeline
+        preview={preview}
+        list={rows.list}
+        frame={frame}
+        selection={selection}
+        onSeek={video.seek}
+        onSelect={video.select}
+      />
+      {notice ? (
+        <Text style={[styles.caption, layout.notice, { color: c.muted }]}>
+          {rows.failed
+            ? "Some layers could not load. Reload the preview."
+            : "Layer details unavailable. Select frames on the timeline."}
+        </Text>
+      ) : null}
+      <View style={[layout.footer, { borderColor: c.rule }]}>
+        <View style={layout.name}>
+          {selection?.layer ? (
+            <Text style={[styles.meta, { color: c.text }]} numberOfLines={1}>
+              {selection.layer.name}
             </Text>
-          </View>
-          {rows.loading && <ActivityIndicator accessibilityLabel="Loading layers" color={c.muted} />}
-          {selection && <IconButton icon="x-mark" size="sm" label="Clear selection" onPress={() => video.select()} />}
-          {onCite && <Button size="sm" title={selection ? "Cite selection" : "Cite frame"} onPress={cite} />}
+          ) : null}
+          <Text numberOfLines={1} style={[styles.meta, { color: c.muted }]}>
+            {frameLabel(frame, selection)}
+          </Text>
         </View>
+        {rows.loading && <ActivityIndicator accessibilityLabel="Loading layers" color={c.muted} />}
+        {selection && <IconButton icon="x-mark" size="sm" label="Clear selection" onPress={() => video.select()} />}
+        {onCite && <Button size="sm" title={selection ? "Cite selection" : "Cite frame"} onPress={cite} />}
       </View>
-    </ScrollView>
+    </PreviewSplit>
   );
 }
 
 const layout = StyleSheet.create({
-  horizontal: { flexDirection: "row" },
-  left: { flex: 1, minWidth: 0 },
-  top: { flex: 1, minHeight: 176 },
-  editor: { flex: 1, minWidth: 0 },
   bar: {
     minHeight: 48,
     paddingLeft: 12,

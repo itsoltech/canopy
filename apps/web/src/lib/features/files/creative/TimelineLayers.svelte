@@ -1,10 +1,15 @@
 <script lang="ts">
-  import type { CreativeLayer, CreativePreview, CreativeSelection } from "@canopy/domain/creative-preview";
+  import {
+    CreativeLayerTree,
+    type CreativeLayer,
+    type CreativePreview,
+    type CreativeSelection,
+  } from "@canopy/domain/creative-preview";
   import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
-  import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
+  import { tooltip } from "#lib/shared/ui/tooltip.ts";
   import { clamp, frameLabel, segment, selectLayer } from "./timeline-scale.ts";
 
   let {
@@ -41,42 +46,94 @@
   let cursor = $state(0);
   let written: number | undefined;
 
+  // The array grows in place. A new batch may add children to a previously mounted leaf.
+  const tree = new CreativeLayerTree();
+  let folds = $state(0);
+
+  const projection = $derived.by(() => {
+    tree.sync(layers, layerCount);
+
+    void folds;
+
+    return { tree, count: tree.length };
+  });
+
   // Browsers clamp very tall boxes. Compress only the native scrollbar's travel, keeping
   // a separate logical position so consecutive keyboard steps can share one physical pixel.
-  const extent = $derived(Math.max(0, layerCount * row - height));
+  const extent = $derived(Math.max(0, projection.count * row - height));
   const travel = $derived(Math.min(extent, 2 ** 22));
+  const scale = $derived(extent ? travel / extent : 1);
   const offset = $derived(clamp(top, 0, extent));
   const first = $derived(row ? Math.floor(offset / row) : 0);
   const page = $derived(row ? Math.max(1, Math.floor(height / row)) : 1);
   const start = $derived(Math.max(0, first - 1));
 
-  // Incoming batches append to a raw array. Only replace the visible slice if its bounds change.
-  const end = $derived(Math.min(layerCount, first + page + 3));
-  const visible = $derived(layers.slice(start, end));
   const last = $derived(row ? Math.floor((offset + height) / row) - 1 : 0);
-  const active = $derived(clamp(cursor, first, Math.min(last, layerCount - 1)));
+  const active = $derived(clamp(cursor, first, Math.min(last, projection.count - 1)));
+
+  const activeIndex = $derived(projection.tree.at(active));
+
+  const visible = $derived.by(() => {
+    const end = Math.min(projection.count, first + page + 3);
+    const rows = [];
+
+    for (let at = start; at < end; at++) {
+      const index = tree.at(at);
+      const layer = layers[index];
+
+      if (!layer) continue;
+      rows.push({
+        index,
+        layer,
+        level: tree.level(index),
+        position: tree.position(index),
+        siblings: tree.siblings(index),
+        expanded: tree.expandable(index) ? !tree.collapsed(index) : undefined,
+      });
+    }
+
+    return rows;
+  });
 
   function scroll() {
     if (!list || !travel || list.scrollTop === written) return;
     written = undefined;
-    top = travel === extent ? list.scrollTop : clamp(list.scrollTop / travel, 0, 1) * extent;
+    top = list.scrollTop >= travel ? extent : Math.max(0, list.scrollTop / scale);
   }
 
   function syncScroll() {
-    if (!list || !extent) return;
-    list.scrollTop = (offset / extent) * travel;
+    if (!list) return;
+    list.scrollTop = offset * scale;
     written = list.scrollTop;
   }
 
-  // While the stream grows, keep the same logical row under a compressed scrollbar.
+  // Reapply the logical scroll after the spacer changes, including when a fold
+  // takes the list out of the compressed range.
   $effect(() => {
-    if (extent > travel) untrack(syncScroll);
+    void folds;
+    void scale;
+    void height;
+    void row;
+    untrack(() => {
+      top = offset;
+      syncScroll();
+    });
   });
 
-  function reveal(index: number) {
-    cursor = clamp(index, 0, layerCount - 1);
+  function reveal(at: number) {
+    cursor = clamp(at, 0, projection.count - 1);
     top = clamp(offset, (cursor + 1) * row - Math.max(height, row), cursor * row);
     syncScroll();
+  }
+
+  function toggle(index: number) {
+    const at = tree.row(index);
+
+    if (at < 0) return;
+    tree.toggle(index);
+    folds++;
+    reveal(at);
+    list?.focus({ preventScroll: true });
   }
 
   function choose(index: number) {
@@ -86,7 +143,7 @@
     const selection = selectLayer(preview, layer);
 
     if (!selection) return;
-    reveal(index);
+    reveal(tree.row(index));
     list?.focus({ preventScroll: true });
     onselect(selection);
   }
@@ -95,6 +152,18 @@
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     switch (event.key) {
+      case "ArrowLeft": {
+        const parent = tree.parent(activeIndex);
+
+        if (tree.expandable(activeIndex) && !tree.collapsed(activeIndex)) toggle(activeIndex);
+        else if (parent >= 0) reveal(tree.row(parent));
+        break;
+      }
+
+      case "ArrowRight":
+        if (tree.collapsed(activeIndex)) toggle(activeIndex);
+        else if (tree.expandable(activeIndex)) reveal(active + 1);
+        break;
       case "ArrowUp":
         reveal(active - 1);
         break;
@@ -111,11 +180,10 @@
         reveal(0);
         break;
       case "End":
-        reveal(layerCount - 1);
+        reveal(projection.count - 1);
         break;
       case "Enter":
-      case " ":
-        choose(active);
+        choose(activeIndex);
         break;
       default:
         return;
@@ -133,9 +201,9 @@
   ]}
   bind:this={list}
   bind:clientHeight={height}
-  role="listbox"
+  role="tree"
   aria-label="Detected layers"
-  aria-activedescendant="{id}-{active}"
+  aria-activedescendant="{id}-{activeIndex}"
   tabindex="0"
   onscroll={scroll}
   onkeydown={keydown}
@@ -144,44 +212,66 @@
   <div class="relative [overflow-anchor:none]" style:height="{height + travel}px">
     <div class="sticky top-0 overflow-hidden" style:height="{height}px">
       <div style:transform="translateY({start * row - offset}px)">
-        {#each visible as layer, index (start + index)}
-          {@const i = start + index}
+        {#each visible as { index, layer, level, position, siblings, expanded } (index)}
           {@const type = types[layer.type]}
           {@const selection = selectLayer(preview, layer)}
           {@const clip = segment(view, selection)}
           <button
             type="button"
-            role="option"
+            role="treeitem"
             tabindex="-1"
-            id="{id}-{i}"
-            aria-posinset={i + 1}
-            aria-setsize={layerCount}
+            id="{id}-{index}"
+            aria-level={level}
+            aria-posinset={position}
+            aria-setsize={siblings}
+            aria-expanded={expanded}
             aria-selected={selected === layer}
             aria-disabled={!selection}
             aria-label="{type.name} · {layer.name}"
             class={[
               "group/row grid w-full grid-cols-[var(--gutter)_1fr] items-stretch text-left hover:bg-hover aria-selected:bg-accent/10 aria-selected:font-medium",
-              active === i &&
+              activeIndex === index &&
                 "group-focus-visible/layers:outline-2 group-focus-visible/layers:-outline-offset-2 group-focus-visible/layers:outline-accent",
             ]}
             style:height="{row}px"
             onpointerdown={(event) => event.preventDefault()}
             onclick={(event) => {
               // The timeline handles pointer taps and drags on the track. Keep assistive clicks and label taps.
-              if (!event.detail || !(event.target instanceof Element && event.target.closest("[data-time]"))) choose(i);
+              const target = event.target instanceof Element ? event.target : undefined;
+
+              if (target?.closest("[data-disclosure]")) toggle(index);
+              else if (!event.detail || !target?.closest("[data-time]")) choose(index);
             }}
           >
             <span
-              class={["flex min-w-0 items-center gap-1.5 px-2", selection ? "cursor-pointer" : "text-muted"]}
-              style:padding-left={layer.depth ? `min(20%, ${0.5 + layer.depth * 0.5}rem)` : undefined}
+              class={["@container/gutter flex min-w-0 items-center pr-2", selection ? "cursor-pointer" : "text-muted"]}
+              style:padding-left={level > 1 ? `min(15%, ${(level - 1) * 0.625}rem)` : undefined}
             >
-              <Icon name={type.icon} tone="inherit" class={type.color} />
-              <TruncatedText text={layer.name} hint={type.name} />
+              <span
+                aria-hidden="true"
+                data-disclosure={expanded === undefined ? undefined : ""}
+                class="grid h-full w-6 shrink-0 place-items-center rounded-sm data-disclosure:hover:bg-ink/8 pointer-coarse:w-10"
+                {@attach expanded === undefined
+                  ? undefined
+                  : tooltip(expanded ? "Collapse layer" : "Expand layer", { region: true })}
+              >
+                {#if expanded !== undefined}
+                  <Icon name={expanded ? "chevron-down" : "chevron-right"} size="sm" />
+                {:else}
+                  <Icon name={type.icon} tone="inherit" class={[type.color, "@min-[7rem]/gutter:hidden"]} />
+                {/if}
+              </span>
+              <span class="flex min-w-0 items-center gap-1.5">
+                <Icon name={type.icon} tone="inherit" class={[type.color, "@max-[7rem]/gutter:hidden"]} />
+                <span class="truncate" {@attach tooltip(`${type.name} · ${layer.name}`, { region: true })}
+                  >{layer.name}</span
+                >
+              </span>
             </span>
             <span data-time class="relative min-w-0 cursor-crosshair touch-pan-y overflow-hidden">
               {#if clip}
                 <span
-                  data-clip={i}
+                  data-clip={index}
                   class={[
                     "@container/clip absolute inset-y-1 flex min-w-0.5 cursor-pointer items-center overflow-hidden rounded-sm border-l-2 border-current bg-current/15 group-hover/row:bg-current/25 group-aria-selected/row:inset-ring-2 group-aria-selected/row:inset-ring-current",
                     type.color,

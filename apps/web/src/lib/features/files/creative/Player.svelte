@@ -1,11 +1,14 @@
 <script lang="ts">
   import type { CreativePreview, CreativeSelection } from "@canopy/domain/creative-preview";
   import { videoClock } from "@canopy/ui/video-controls";
+  import { untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { observeActivity } from "#lib/shared/activity.ts";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
   import PlayerVolume from "./PlayerVolume.svelte";
+  import type { TransportKey } from "./creative-shortcuts.ts";
+  import { forwardRate, reversePlayback, shuttleRate } from "./player-shuttle.ts";
   import { clamp } from "./timeline-scale.ts";
 
   let {
@@ -33,7 +36,7 @@
 
   let player = $state<HTMLDivElement>();
   let video = $state<Video>();
-  let playing = $state(false);
+  let rate = $state(0);
   let ready = $state(false);
   let waiting = $state(false);
   let fullscreen = $state(false);
@@ -45,6 +48,7 @@
   const loopStart = $derived(Math.max(preview.from, selection?.from ?? preview.from));
   const loopEnd = $derived(Math.min(preview.to, selection?.to ?? preview.to));
   const canLoop = $derived(!!selection && loopStart < loopEnd);
+  const playing = $derived(rate !== 0);
   const playLabel = $derived(playing ? "Pause" : "Play");
   const frameNumber = new Intl.NumberFormat("en");
   const frameWidth = $derived(frameNumber.format(preview.to - 1).length);
@@ -99,7 +103,7 @@
   }
 
   function pause() {
-    playing = false;
+    rate = 0;
     video?.pause();
   }
 
@@ -109,7 +113,11 @@
   }
 
   export function retry() {
-    if (video?.error) video.load();
+    if (!video?.error) return;
+    pause();
+    ready = false;
+    waiting = false;
+    video.load();
   }
 
   function failed() {
@@ -117,18 +125,26 @@
     onerror("Canopy could not play this video. Check the video file and reopen the preview.");
   }
 
-  function play() {
+  function play(speed = 1) {
     const node = video;
 
-    if (!node || document.hidden) return;
+    if (!node || node.error || document.hidden) return;
 
     if (loop && (frame < loopStart || frame >= loopEnd || node.ended)) move(loopStart);
     else if (node.ended) move(preview.from);
-    playing = true;
+    rate = forwardRate(node, speed);
+
+    if (!node.paused) return;
 
     const source = src;
     void node.play().catch((error) => {
-      if (node !== video || source !== src || (error instanceof DOMException && error.name === "AbortError")) return;
+      if (
+        node !== video ||
+        source !== src ||
+        rate <= 0 ||
+        (error instanceof DOMException && error.name === "AbortError")
+      )
+        return;
 
       // The media error event reports file failures. A blocked A/B resume only needs a new gesture.
       if (node.error || (error instanceof DOMException && error.name === "NotAllowedError")) pause();
@@ -140,20 +156,20 @@
     ready = true;
     move(frame);
 
-    if (playing && video?.paused) play();
+    if (rate > 0) play(rate);
   }
 
   function ended() {
-    if (!ready || !video?.ended) return;
+    if (!ready || !video?.ended || rate <= 0) return;
 
-    if (playing && loop) return play();
-    playing = false;
+    if (loop) return play(rate);
+    rate = 0;
 
     if (frame !== preview.to - 1) onframe(preview.to - 1);
   }
 
   function syncFrame(node: Video) {
-    if (!ready || node.seeking) return;
+    if (!ready || rate < 0 || node.seeking) return;
     const current = preview.from + Math.floor(node.currentTime * preview.fps);
     const next = Math.min(current, preview.to - 1);
 
@@ -166,7 +182,19 @@
   $effect(() => {
     const node = video;
 
-    if (!node || !ready || !playing || waiting) return;
+    if (!node || !ready || !playing) return;
+
+    if (rate < 0)
+      return reversePlayback(node, {
+        frame: untrack(() => frame),
+        framesPerSecond: -rate * preview.fps,
+        range: loop ? { from: loopStart, to: loopEnd } : preview,
+        loop,
+        move,
+        pause,
+      });
+
+    if (waiting) return;
     let request: number;
 
     const tick = () => {
@@ -202,52 +230,56 @@
     else if (ready) video.webkitEnterFullscreen?.();
   }
 
-  function keydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  function fullscreenChanged() {
+    if (!player) return;
+    const active = document.fullscreenElement === player;
 
-    switch (event.key.toLowerCase()) {
-      case "arrowleft":
-        seek(frame - 1);
+    if (active === fullscreen) return;
+    fullscreen = active;
+
+    // Fullscreen removes focus from the timeline. Keep keyboard events inside
+    // this studio while the rest of the page is inert and when returning.
+    if (active || document.activeElement === document.body) player.focus({ preventScroll: true });
+  }
+
+  export function transport(key: TransportKey) {
+    switch (key) {
+      case "Space":
+        toggle();
         break;
-      case "arrowright":
-        seek(frame + 1);
+      case "J":
+        if (!video || video.error || document.hidden) return;
+        video.pause();
+        waiting = false;
+        rate = shuttleRate(rate, -1);
         break;
-      case "home":
-        seek(preview.from);
+      case "K":
+        pause();
         break;
-      case "end":
-        seek(preview.to - 1);
+      case "L":
+        play(shuttleRate(rate, 1));
         break;
-      case "k":
-        if (!event.repeat) toggle();
+      case "Shift+L":
+        if (canLoop) loop = !loop;
         break;
-      case "m":
-        if (!event.repeat) toggleMute();
+      case "M":
+        toggleMute();
         break;
-      case "l":
-        if (canLoop && !event.repeat) loop = !loop;
+      case "F":
+        if (canFullscreen) toggleFullscreen();
         break;
-      case "f":
-        if (canFullscreen && !event.repeat) toggleFullscreen();
-        break;
-      default:
-        return;
     }
-
-    event.preventDefault();
-    event.stopPropagation();
   }
 </script>
 
-<svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === player)} />
+<svelte:document onfullscreenchange={fullscreenChanged} />
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- shortcuts are scoped to focused player controls -->
 <div
   bind:this={player}
+  tabindex="-1"
   role="group"
   aria-label="Video preview"
-  class={["density-chrome @container flex min-h-44 min-w-0 flex-1 flex-col bg-surface", className]}
-  onkeydown={keydown}
+  class={["density-chrome @container flex min-h-44 min-w-0 flex-1 flex-col bg-surface focus:outline-none", className]}
 >
   <div class="relative min-h-0 flex-1 bg-zinc-950">
     <!-- svelte-ignore a11y_media_has_caption -- the composition supplies a rendered video without a separate caption file -->
@@ -260,14 +292,14 @@
       class="absolute inset-0 size-full object-contain"
       onloadedmetadata={loaded}
       onplay={(event) => {
-        if (!event.currentTarget.paused) playing = true;
+        if (!event.currentTarget.paused) rate = event.currentTarget.playbackRate;
       }}
       onplaying={() => (waiting = false)}
       onwaiting={() => (waiting = true)}
       onpause={(event) => {
         const node = event.currentTarget;
-        if (!ready || !node.paused || node.ended) return;
-        playing = false;
+        if (!ready || rate < 0 || !node.paused || node.ended) return;
+        rate = 0;
         syncFrame(node);
       }}
       onseeked={() => {
@@ -283,7 +315,7 @@
       class="absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-400"
       onclick={toggle}
     >
-      {#if playing && (waiting || !ready)}
+      {#if (rate > 0 && waiting) || (playing && !ready)}
         <span class="grid size-10 place-items-center rounded-full bg-black/60 text-white" role="status">
           <Spinner /><span class="sr-only">Loading video…</span>
         </span>
@@ -308,8 +340,8 @@
         variant="secondary"
         label={playLabel}
         icon={playing ? "pause" : "play"}
-        aria-keyshortcuts="K"
-        tooltipOptions={{ hotkey: "K" }}
+        aria-keyshortcuts={playing ? "Space K" : "Space"}
+        tooltipOptions={{ hotkey: "Space" }}
         onclick={toggle}
       />
       <IconButton
@@ -327,21 +359,26 @@
         label="Loop selection"
         disabled={!canLoop}
         aria-pressed={loop}
-        aria-keyshortcuts="L"
+        aria-keyshortcuts="Shift+L"
         class="aria-pressed:bg-brand-500/10 aria-pressed:inset-ring aria-pressed:inset-ring-brand-500/40"
-        tooltipOptions={{ hotkey: "L" }}
+        tooltipOptions={{ hotkey: "Shift+L" }}
         onclick={() => (loop = !loop)}
       />
     </div>
     <div
-      class="col-span-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-3 ps-1 text-sm text-muted tabular-nums sm:text-xs @min-[34rem]:col-span-1 @min-[34rem]:justify-center"
+      class="col-span-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 ps-1 text-sm text-muted tabular-nums sm:text-xs @min-[34rem]:col-span-1 @min-[34rem]:justify-center @min-[42rem]:gap-x-3"
     >
       <span class="font-mono text-ink" style:min-width="{clockWidth}ch">{clock(second)}</span>
       <span class="hidden font-mono @min-[42rem]:inline">/ {clock(Math.ceil(preview.to / preview.fps))}</span>
       <div class="flex gap-1">
         Frame <span class="text-right font-mono" style:min-width="{frameWidth}ch">{frameNumber.format(frame)}</span>
       </div>
-      <span class="whitespace-nowrap">{fps} fps</span>
+      <div class="flex items-center gap-1 whitespace-nowrap">
+        {fps} fps
+        <span class="w-[3ch] shrink-0 text-right font-mono text-ink" role="status" aria-label="Playback speed">
+          {rate < 0 ? "−" : ""}{Math.abs(rate) || 1}×
+        </span>
+      </div>
     </div>
     <PlayerVolume
       class="col-span-2 row-start-2 w-32 max-w-full justify-self-end @min-[34rem]:col-span-1 @min-[34rem]:row-start-1"

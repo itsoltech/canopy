@@ -64,6 +64,12 @@
     </div>
   {/if}
   {#if onpanel}
-    <IconButton size="sm" label="Open timeline in side panel" icon="panel-right" onclick={showPanel} />
+    <IconButton
+      size="sm"
+      label="Open timeline in side panel"
+      icon="panel-right"
+      data-open-creative
+      onclick={showPanel}
+    />
   {/if}
 </div>

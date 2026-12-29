@@ -42,6 +42,8 @@ const savedView = Schema.Struct({
   sidebarWidth: Schema.optionalKey(Schema.Number),
   pullRequestWidth: Schema.optionalKey(Schema.Number),
   filesPanelWidth: Schema.optionalKey(Schema.Number),
+  creativeTimelineRatio: Schema.optionalKey(Schema.Number),
+  creativeLayerWidth: Schema.optionalKey(Schema.Number),
   projectIds: Schema.optionalKey(Schema.Array(Schema.String)),
   workerIds: Schema.optionalKey(Schema.Array(Schema.String)),
   groupByProject: Schema.optionalKey(Schema.Boolean),
@@ -96,6 +98,9 @@ export interface DeviceViewValues extends DeviceSidebarValues {
   sidebarWidth: number;
   pullRequestWidth: number;
   filesPanelWidth: number;
+  /** Fraction of the preview height and label width in pixels. Zero restores the responsive layout. */
+  creativeTimelineRatio: number;
+  creativeLayerWidth: number;
 }
 
 /** Appearance resets these choices without changing sidebar geometry or onboarding progress. */
@@ -135,6 +140,8 @@ export const deviceViewDefaults: DeviceViewValues = {
   sidebarWidth: 0,
   pullRequestWidth: 0,
   filesPanelWidth: FILES_PANEL_WIDTH.default,
+  creativeTimelineRatio: 0,
+  creativeLayerWidth: 0,
   projectIds: [],
   groupByProject: false,
   projectOrder: ui.ProjectOrder.ACTIVITY,

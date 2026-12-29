@@ -1,4 +1,4 @@
-import type { CreativeLayer, CreativePreview, CreativeSelection } from "@canopy/domain/creative-preview";
+import type { CreativePreview, CreativeSelection } from "@canopy/domain/creative-preview";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture, type PanGestureConfig } from "react-native-gesture-handler";
@@ -7,12 +7,12 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useColors, useTypography } from "../../ui/theme";
 import { TimelineHeader, TimelineNavigation } from "./TimelineControls";
 import { TimelineLayers } from "./TimelineLayers";
+import type { LayerList } from "./useLayers";
 import { frameAt, range, reveal, segment, zoom, type Span } from "./timeline-scale";
 
 interface Props {
   preview: CreativePreview;
-  layers: readonly CreativeLayer[];
-  layerCount: number;
+  list: LayerList | undefined;
   frame: number;
   selection: CreativeSelection | undefined;
   onSeek: (frame: number) => void;
@@ -131,7 +131,7 @@ function useRangeDrag(
 }
 
 function TimelineView(props: Props) {
-  const { preview, layers, layerCount, frame, selection, onSeek } = props;
+  const { preview, list, frame, selection, onSeek } = props;
   const c = useColors();
   const type = useTypography();
   const { fontScale } = useWindowDimensions();
@@ -142,15 +142,29 @@ function TimelineView(props: Props) {
     { offset: 0, key: 0 },
   );
 
+  // A replacement stream may publish fewer rows than the current scroll window starts at.
+  if (page.offset && page.offset >= (list?.visible ?? 0)) move(0);
+
+  const revealLayer = list?.reveal;
+
+  const jump = useCallback(
+    (index: number) => {
+      const row = revealLayer?.(index) ?? -1;
+
+      if (row >= 0) move(row);
+    },
+    [revealLayer],
+  );
+
   const [size, setSize] = useState(0);
   const markWidth = 20 + 5.2 * type.small.fontSize * fontScale;
-  const gutter = Math.round(Math.max(108, Math.min(size - 144, Math.max(markWidth, Math.min(232, size * 0.34)))));
+  const gutter = Math.round(Math.max(124, Math.min(size - 144, Math.max(markWidth, Math.min(232, size * 0.34)))));
   const width = Math.max(0, size - gutter);
   const { view, setView, anchor, mark, cancel, adjust, select, setDragging } = useTimeline(props);
   const current = anchor === undefined ? selection : range(anchor, frame);
   const { gesture, highlight } = useRangeDrag(view, gutter, width, current, setDragging, select);
   const head = segment(view, width, frame, frame + 1);
-  const hasLayers = layerCount > 0;
+  const hasLayers = !!list?.visible;
 
   return (
     <View
@@ -160,8 +174,8 @@ function TimelineView(props: Props) {
       <TimelineNavigation
         preview={preview}
         view={view}
-        layerCount={layerCount}
-        onJump={move}
+        layerCount={list?.count ?? 0}
+        onJump={jump}
         anchor={anchor}
         onCancel={cancel}
         onZoom={adjust}
@@ -185,11 +199,10 @@ function TimelineView(props: Props) {
               <TimelineLayers
                 preview={preview}
                 view={view}
-                layers={layers}
+                list={list}
                 key={page.key}
                 offset={page.offset}
                 move={move}
-                layerCount={layerCount}
                 width={width}
                 gutter={gutter}
                 onSelect={select}

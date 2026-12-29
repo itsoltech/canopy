@@ -4,9 +4,11 @@ Status (2026-12-29, kod źródłowy). W webie i Desktopie **Thread details** pok
 [odłączenie od wątku źródłowego](threads.md#odłączanie-wątku).
 Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-28, kod źródłowy). W webie i Desktopie pliki `*.creative.json`
+Status (2026-12-29, kod źródłowy). W webie i Desktopie pliki `*.creative.json`
 otwierają [oś czasu Creative](creative.md) w karcie z przełącznikiem **Source**.
-**Open timeline in side panel** pokazuje podgląd obok wątku. W wąskim oknie
+**Open timeline in side panel** pokazuje podgląd obok wątku. W obu widokach
+można [sterować filmem z klawiatury](creative.md#web-i-desktop), regulować
+wysokość osi, zmieniać szerokość nazw i zwijać grupy warstw. W wąskim oknie
 panel zajmuje cały ekran. Na [telefonie](mobile.md#oś-czasu-creative) wybierz
 **Open timeline** nad treścią zapisanego manifestu. Dostępność zależy od [wydania](release.md).
 

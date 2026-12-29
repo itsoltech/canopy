@@ -1,7 +1,8 @@
 # Creative w Canopy
 
-Status (2026-12-28, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida
-wyświetlają podgląd projektu Remotion z workera. Można odsłuchać miks, wybrać warstwę lub klatki, porównać
+Status (2026-12-29, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida
+wyświetlają podgląd projektu Remotion z workera. Można zmieniać proporcje paneli,
+zwijać grupy warstw, odsłuchać miks, wybrać warstwę lub klatki, porównać
 wersje i dodać uwagę do szkicu wątku. Agent wprowadza zmiany w projekcie
 i uruchamia kolejny render. Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -41,9 +42,16 @@ głowicę. Przeciągnięcie w poziomie zaznacza zakres. Aby ustawić go dokładn
 użyj **Mark start**, przejdź strzałkami odtwarzacza do ostatniej klatki
 i wybierz **Mark end**. Obie klatki należą do zaznaczenia.
 
-Przewijaj warstwy w pionie. Na długiej liście przy widoku całego renderu
-**Go to layer** pozwala przejść do numeru wśród wczytanych wierszy, do początku
-lub na koniec listy. Przy powiększeniu wróć do całego renderu przez **Fit timeline**.
+Przeciągnij uchwyt między filmem i osią. Po puszczeniu uchwytu panele
+zmienią rozmiar. Stuknij dwukrotnie, aby przywrócić domyślny podział.
+W szerokim układzie przeciągaj w lewo i w prawo. Telefon pamięta proporcje
+osobno dla obu układów w trakcie pracy nad otwartym podglądem.
+
+Stuknij strzałkę przy nazwie warstwy, aby ukryć lub pokazać jej zawartość.
+Na długiej liście przy widoku całego renderu **Go to layer** pozwala przejść
+do numeru wśród wczytanych warstw, do początku lub na koniec listy.
+Numeracja obejmuje też ukryte warstwy. Skok rozwija grupy prowadzące
+do wybranej warstwy. Przy powiększeniu wróć do całego renderu przez **Fit timeline**.
 Po wybraniu **Cite selection** albo **Cite frame** wpisz uwagę i wybierz **Add quote**.
 [Obsługa plików na telefonie](mobile.md#oś-czasu-creative) opisuje odczyt i powrót do źródła.
 
@@ -54,12 +62,42 @@ otwiera wersję obok wątku. **Follow agent** jest domyślnie wyłączone.
 Po włączeniu panel przechodzi do ostatniego widocznego żądania i śledzi
 następne. Otwieranie historii wątku nie uruchamia renderu ani odtwarzania.
 
-| Miejsce | Obsługa |
+Przeciągnij poziomy uchwyt w górę, aby zobaczyć więcej warstw. Przeciągnij
+granicę kolumny nazw w prawo, aby zrobić miejsce na dłuższe nazwy.
+Canopy zapamiętuje proporcję wysokości i szerokość kolumny na urządzeniu.
+Podwójne kliknięcie uchwytu przywraca domyślny rozmiar. Po przejściu
+do uchwytu klawiszem Tab użyj strzałek, Shift ze strzałką do większego
+kroku lub Enter do przywrócenia rozmiaru.
+
+Kliknij strzałkę obok nazwy, aby zwinąć lub rozwinąć warstwę. Kliknięcie
+nazwy lub klipu zaznacza zakres. Zwinięcie zachowuje zaznaczenie i stan
+podgrup, także podczas doczytywania warstw. Nowa wersja ma własne drzewo.
+
+Skróty działają w aktywnym podglądzie Creative. Po pisaniu w rozmowie
+kliknij podziałkę lub warstwę, aby wrócić do sterowania filmem. Przycisk
+**Show timeline shortcuts** przy powiększeniu otwiera listę skrótów.
+Przyciski wybrane klawiszem Tab zachowują obsługę spacji.
+
+| Klawisze | Działanie |
 |---|---|
-| Odtwarzacz | Strzałki w lewo i prawo zatrzymują film i zmieniają klatkę. K odtwarza i pauzuje, M wycisza, L zapętla zaznaczenie, F otwiera pełny ekran. |
-| Podziałka | Strzałki przesuwają po jednej klatce. Shift ze strzałką rozszerza zaznaczenie. Home i End przechodzą do skrajnych klatek renderu. |
-| Powiększenie | Przyciski plus i minus lub Ctrl albo Cmd z kółkiem myszy. Po powiększeniu użyj suwaka albo Shift z kółkiem. **Fit timeline** przywraca cały render. |
-| Warstwy | Strzałki w górę i w dół przechodzą między wierszami. Home i End przechodzą do pierwszego i ostatniego wiersza. Enter wybiera warstwę. |
+| Spacja | Odtwarzanie lub pauza, również po wybraniu warstwy. |
+| J / K / L | Wstecz, pauza, do przodu. Kolejne naciśnięcia J lub L przyspieszają odtwarzanie od 1× do 2×, 4× i 8×. Zmiana kierunku wraca do 1×. |
+| ← / → | Pauza i krok o jedną klatkę. Przytrzymaj Shift, aby zaznaczyć zakres. |
+| Home / End | Pierwsza lub ostatnia klatka renderu. |
+| I / O | Ustaw początek lub koniec zaznaczenia w bieżącej klatce. Obie klatki należą do zakresu. |
+| Shift+I / Shift+O | Przejdź do początku lub końca zaznaczenia. |
+| X / Shift+L | X usuwa zaznaczenie. Shift+L włącza lub wyłącza jego zapętlenie. |
+| M / F | Wyciszenie lub pełny ekran. |
+| + lub = / − / 0 | Powiększ, pomniejsz lub pokaż cały render. Działa też Ctrl albo Cmd z kółkiem myszy. Po powiększeniu użyj suwaka albo Shift z kółkiem. |
+
+Na liście warstw ↑ i ↓ zmieniają wiersz, Home i End wybierają skrajny wiersz,
+a Enter zaznacza klip. Strzałka w lewo zwija grupę lub przechodzi do rodzica.
+Strzałka w prawo rozwija grupę lub przechodzi do pierwszej warstwy w środku.
+Na suwakach i uchwytach strzałki sterują wybraną kontrolką.
+
+Odtwarzanie wstecz jest bez dźwięku. Odtwarzacz czeka na zakończenie
+poprzedniego skoku przed pobraniem kolejnej klatki. Przy wolnym połączeniu
+lub dekodowaniu może pomijać klatki.
 
 ## Przygotowanie na workerze
 
@@ -133,6 +171,10 @@ przepustowości, możliwości kodeka, systemu plików i narzędzi projektu.
   widoczne wiersze z małym zapasem. Po zmianie wersji klient
   przerywa poprzedni odczyt. Wskazanie innej klatki tej samej wersji pozwala
   ponownie użyć już wczytanych warstw.
+- [Drzewo warstw](../packages/domain/src/creative-layer-tree.ts) korzysta
+  z kolejności i głębokości `depth` w strumieniu. Indeks rozróżnia numer warstwy
+  w renderze i numer widocznego wiersza. Zwinięcie zmienia widoczność zakresu
+  potomków bez kopiowania całej listy. W płaskim spisie nie ma grup do zwinięcia.
 - [Obwiednia Mix](../apps/worker/src/creative/waveform.ts) powstaje
   strumieniowo w FFmpeg. Łączenie sąsiednich przedziałów zachowuje szczyty
   z całego nagrania przy stałym koszcie pamięci. Przy dużym powiększeniu
