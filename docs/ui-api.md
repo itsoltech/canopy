@@ -215,8 +215,8 @@ Dostępność w kanałach zależy od [wydania](release.md).
 
 Status (2026-12-15, kod źródłowy). [Discord voice](#tryb-głosowy) w webie i Desktopie obsługuje połączenia utrzymywane przez gateway. Po zamknięciu ustawień można wrócić do trwającej rozmowy. Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-15, kod źródłowy). Web i Desktop rozróżniają brak informacji
-o uprawnieniach działającej tury Claude i jawny tryb Ask first.
+Status (2026-12-29, kod źródłowy). W webie i Desktopie kompozytor Claude i panel
+oczekującej zgody pokazują uprawnienia bez osobnego wiersza z trybem domyślnym wątku.
 [Wybory następnej tury](#wybory-następnej-tury) opisują też widok podczas tworzenia wątku.
 Dostępność w kanałach zależy od [wydania](release.md).
 
@@ -6038,10 +6038,9 @@ zdarzenie startu i późniejszy snapshot mogą nie podawać trybu tury.
 Przy braku trybu („Unknown”) picker nie zaznacza żadnej opcji. Wybór Ask first
 nadal wysyła żądanie zmiany tej tury. Full access wymaga potwierdzenia.
 
-W panelu modelu i przy oczekującej zgodzie osobny tekst „Thread default”
-pochodzi z `Thread.permission_mode` również po ponownym otwarciu wątku.
-Zmiana na żywo nie zapisuje tej wartości. Służy do tego polecenie **Permissions…**
-w palecie poleceń. Tura uruchomiona przez gateway bez własnego trybu (np. po wyniku CI)
+Polecenie **Permissions…** w palecie poleceń pozwala sprawdzić i zmienić domyślne
+uprawnienia wątku Claude (`Thread.permission_mode`). Zmiana na żywo dotyczy
+tylko tury i szkicu. Tura uruchomiona przez gateway bez własnego trybu (np. po wyniku CI)
 korzysta z domyślnych uprawnień wątku. „Next” pokazuje tryb następnej wiadomości,
 jeśli różni się od bieżącego albo bieżący jest nieznany, także przed pierwszym
 zapisem przez `UpdateThread`. Po takim zapisie ponowny wybór bieżącego trybu

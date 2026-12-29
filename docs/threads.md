@@ -27,8 +27,9 @@ Status (2026-12-16, kod źródłowy). Po szybkim Stop w Claude można przywróci
 wiadomość do edycji także wtedy, gdy poprzednia tura nie zapisała punktu cofnięcia.
 Wymaga to potwierdzenia granicy przez workera. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-15, kod źródłowy). W webie i Desktopie panel modelu Claude
-pokazuje domyślne uprawnienia wątku niezależnie od trybu bieżącej tury i szkicu. [Szczegóły](ui-api.md#wybory-następnej-tury)
+Status (2026-12-29, kod źródłowy). W webie i Desktopie kompozytor Claude pokazuje
+[uprawnienia tury lub wiadomości](ui-api.md#wybory-następnej-tury) bez osobnego
+wiersza z domyślnymi uprawnieniami wątku. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-13, kod źródłowy). iOS i Android obsługują plan dnia,
 wyszukiwanie wiadomości projektu, rozpoczynanie pracy ze zgłoszenia i PR-u
@@ -489,10 +490,9 @@ zapisany tryb. Tryb widoczny w historii pozostaje trybem tamtej tury. Kompozytor
 wybrać inny tryb pojedynczej wiadomości, a steer korzysta z uprawnień działającej tury.
 
 W otwartym wątku Claude paleta poleceń (domyślnie ⌘K na Macu, Ctrl+K na pozostałych
-komputerach) → **Permissions…** pozwala zapisać tryb dla nowych tur. Wybór **Full access**
+komputerach) → **Permissions…** pozwala sprawdzić i zmienić domyślny tryb dla nowych tur. Wybór **Full access**
 wymaga potwierdzenia **Turn on full access**. Nie zmienia to działającej tury.
-W panelu modelu i przy oczekującej zgodzie „Thread default” pokazuje to ustawienie.
-Wybór trybu w samym panelu modelu dotyczy wiadomości, a przy zmianie na żywo
+Wybór trybu w kompozytorze dotyczy wiadomości, a przy zmianie na żywo
 także działającej tury Claude. „Now” oznacza tę turę, a „Next” następną wiadomość
 do kolejki. „Unknown” przy „Now” oznacza brak informacji o trybie tej tury,
 np. gdy Claude sam wznawia pracę po zadaniu w tle. Prośby o zgodę pozostają aktywne.

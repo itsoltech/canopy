@@ -27,19 +27,24 @@
   } = $props();
 
   const paired = $derived(permissionControl && reviewControl);
+
+  const columns = $derived.by(() => {
+    if (!permissionControl && !reviewControl) return;
+
+    // Existing threads have room beside the computer name for both the current and next modes.
+    if (paired && !projectControl) return "grid-cols-[minmax(0,1fr)_fit-content(70%)]";
+
+    return [
+      stackPlacement || reviewControl
+        ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
+        : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]",
+      paired && "@min-[34rem]/context:grid-cols-[minmax(0,1fr)_min(46%,16.5rem)]",
+    ];
+  });
 </script>
 
 <div class={["composer-context @container/context min-w-0", className]} data-composer-context>
-  <div
-    class={[
-      "grid items-start gap-x-2",
-      (permissionControl || reviewControl) &&
-        (stackPlacement || reviewControl
-          ? "grid-cols-[minmax(0,1fr)_fit-content(min(45%,13.5rem))]"
-          : "grid-cols-[minmax(0,1fr)_minmax(0,min(65%,max(13.5rem,38cqw)))]"),
-      paired && "@min-[34rem]/context:grid-cols-[minmax(0,1fr)_min(46%,16.5rem)]",
-    ]}
-  >
+  <div class={["grid items-start gap-x-2", columns]}>
     <div class="grid min-w-0 items-center gap-x-1 gap-y-1 @min-[44rem]/context:flex pointer-coarse:gap-y-4">
       <div
         class={[
