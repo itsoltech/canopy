@@ -185,6 +185,14 @@ export class CommandHandlers {
 
     if (kind.case === "evaluateResearch") return this.#research.execute(this.ctx, link, kind.value);
 
+    if (kind.case === "startWatchdog") return { watchdogStarted: await this.ctx.watchdogs.start(kind.value) };
+
+    if (kind.case === "stopWatchdog") {
+      await this.ctx.watchdogs.stop(kind.value);
+
+      return {};
+    }
+
     if (kind.case === "remoteDevice") return { remoteDevice: await this.ctx.remoteDevices.execute(kind.value, link) };
 
     if (kind.case === "deviceArtifact") {

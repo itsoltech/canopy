@@ -183,6 +183,14 @@ export async function stopBackgroundTask(threadId: string, itemId: string): Prom
   await post(`${threadPath(threadId)}/background-tasks/stop`, { itemId });
 }
 
+/** Cancels an active process watchdog of this thread. */
+export async function cancelWatchdog(threadId: string, watchdogId: string): Promise<ui.ProcessWatchdog | undefined> {
+  return decode(
+    ui.CancelWatchdogResponseSchema,
+    await post(`${threadPath(threadId)}/watchdogs/${encodeURIComponent(watchdogId)}/cancel`, {}),
+  ).watchdog;
+}
+
 // ---------- the queue (docs/ui-api.md, "Kolejka"); a message that already started is a 409 with the reason
 
 const queuePath = (threadId: string, turnId?: string) =>

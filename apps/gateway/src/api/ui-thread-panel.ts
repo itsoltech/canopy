@@ -16,6 +16,7 @@ export async function threadPanel(core: GatewayCore, user: string, threadId: str
   return create(ui.ThreadPanelSchema, {
     connectors,
     schedules: await core.listSchedules(create(ui.ListSchedulesRequestSchema, { threadId })),
+    watchdogs: await core.watchdogs.listForThread(threadId),
   });
 }
 

@@ -406,6 +406,7 @@ while (!stopping.signal.aborted) {
         homeDirectory: homedir(),
         environmentKind: installKind() === "desktop" ? "desktop" : "server",
         runningTurns: host.runningTurns(),
+        activeWatchdogIds: host.activeWatchdogIds(),
         memoryPressure: host.memoryPressure,
         configVersion: host.config?.version ?? 0n,
         ...(await runtime.runPromise(journalHello())),

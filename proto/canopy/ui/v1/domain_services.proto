@@ -243,6 +243,7 @@ service ThreadService {
   rpc RegenerateTitle(RegenerateTitleRequest) returns (RegenerateTitleResponse);
   rpc SetGoal(SetGoalRequest) returns (SetGoalResponse);
   rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
+  rpc CancelWatchdog(CancelWatchdogRequest) returns (CancelWatchdogResponse);
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
   rpc SetThreadRead(SetThreadReadRequest) returns (MarkThreadSeenResponse);
   rpc SetThreadArchived(SetThreadArchivedRequest) returns (GetThreadResponse);

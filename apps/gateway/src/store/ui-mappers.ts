@@ -15,6 +15,7 @@ import { threadSandbox } from "./thread-sandbox.ts";
 import { threadNotice } from "./thread-notice.ts";
 import { threadTasks } from "./thread-tasks.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
+import { toUiWatchdogNote } from "./process-watchdog-notes.ts";
 import type { InteractionRow, SenderColumns, ThreadRow, TurnRow } from "./rows.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
 
@@ -278,6 +279,7 @@ export function toUiTurn(row: TurnRow & { inherited?: boolean }): ui.Turn {
     questionTool: row.question_tool ?? "",
     backgroundItemIds: row.background_item_ids ?? [],
     prChecks: (row.input?.prChecks ?? []).map(toUiChecksNote),
+    watchdogs: (row.input?.watchdogs ?? []).map(toUiWatchdogNote),
     botId: sender?.botId || row.bot_id || row.answer_bot_id || "",
     sourceKind: row.input?.sourceKind ?? row.source_kind ?? "",
     sourceThreadId: sender?.threadId || row.source_thread_id || "",

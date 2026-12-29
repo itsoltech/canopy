@@ -174,21 +174,24 @@ export function authorizeBusCall(
       return caller.archived ? deny("this thread is archived") : allow;
     case "message_delegating_bot":
     case "ask_user":
-      if (caller.archived) return deny("this thread is archived");
-
-      return hopsDecision(facts, limits, false);
+    case "watch_pr_checks":
+    case "create_watchdog":
+      return caller.archived ? deny("this thread is archived") : hopsDecision(facts, limits, false);
     case "read_provider_history":
     case "get_answers":
+    case SETTINGS_GUIDE_TOOL:
+    case "list_threads":
+    case "list_interactions":
+    case "list_schedules":
+    case "list_pr_watches":
+    case "cancel_pr_watch":
+    case "list_watchdogs":
+    case "cancel_watchdog":
       return allow;
     case "list_agents":
       return facts.callerRestricted && (call.args.project !== undefined || call.args.worker !== undefined)
         ? deny("Placement discovery is unavailable in restricted threads.")
         : allow;
-    case SETTINGS_GUIDE_TOOL:
-    case "list_threads":
-    case "list_interactions":
-    case "list_schedules":
-      return allow;
 
     case "spawn_thread":
       return authorizeSpawn(call, facts, limits);
@@ -272,15 +275,6 @@ export function authorizeBusCall(
 
       return Result.isFailure(target) ? deny(target.failure) : allow;
     }
-
-    // CI watches of the caller's own linked pull requests; the gateway scopes them to the calling thread.
-    case "watch_pr_checks":
-      if (caller.archived) return deny("this thread is archived");
-
-      return hopsDecision(facts, limits, false);
-    case "list_pr_watches":
-    case "cancel_pr_watch":
-      return allow;
 
     case "cancel_schedule": {
       const schedule = facts.schedule;

@@ -2,6 +2,7 @@ import { Result, Schema } from "effect";
 import { browserHandoffProblem, QUESTION_TOOLS, questionsProblem } from "./questions.ts";
 import { BACKGROUND_TASK_TOOLS } from "./background-tasks.ts";
 import { PR_CHECK_TOOLS } from "./pr-checks.ts";
+import { WATCHDOG_TOOLS, createWatchdogProblem } from "./watchdogs.ts";
 import { TASK_TOOLS } from "./tasks.ts";
 import { isEntityId } from "../computers.ts";
 import { MAX_ATTACHMENT_COUNT } from "../attachments/files.ts";
@@ -373,6 +374,7 @@ export const AGENT_BUS_TOOLS = {
   ...BACKGROUND_TASK_TOOLS,
   // CI checks of the thread's linked pull requests (watch, list, cancel): pr-checks.ts.
   ...PR_CHECK_TOOLS,
+  ...WATCHDOG_TOOLS,
 } as const;
 
 export type AgentBusToolName = keyof typeof AGENT_BUS_TOOLS;
@@ -450,7 +452,8 @@ export function decodeAgentBusCall(name: string, argumentsJson: string): Result.
     (call.tool === "ask_user" && (browserHandoffProblem(call.args) || questionsProblem(call.args.questions))) ||
     (call.tool === "request_secret" && requestSecretProblem(call.args)) ||
     (call.tool === "render_visual" && renderVisualProblem(call.args)) ||
-    (call.tool === "render_html" && renderHtmlProblem(call.args));
+    (call.tool === "render_html" && renderHtmlProblem(call.args)) ||
+    (call.tool === "create_watchdog" && createWatchdogProblem(call.args));
 
   if (problem) return Result.fail(`${call.tool}: ${problem}`);
 

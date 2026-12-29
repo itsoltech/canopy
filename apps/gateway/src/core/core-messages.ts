@@ -175,6 +175,7 @@ export async function coreQueueSteer(hostContext: GatewayCore, steerId: string, 
       reason || current.reason || "the turn ended before the note could join it",
     );
     await hostContext.github.checkWatches.release(current.thread_id, steerId);
+    await hostContext.watchdogs.release(current.thread_id, steerId);
 
     if (current.status === "pending" || current.status === "accepted" || current.status === "dropped")
       threadDiagnostic(hostContext, "steer_delivery", {

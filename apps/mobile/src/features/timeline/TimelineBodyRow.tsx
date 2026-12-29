@@ -8,7 +8,7 @@ import { QuoteItem } from "../quotes/QuoteAction";
 import { ItemView } from "./ItemView";
 import { TurnDay } from "./TurnStart";
 import type { StandaloneMessage } from "../threads/timeline-entries";
-import { BackgroundNoteRow, ChecksNoteRow, NoticeRow } from "./NoticeRows";
+import { BackgroundNoteRow, ChecksNoteRow, NoticeRow, WatchdogNoteRow } from "./NoticeRows";
 import type { BodyRow } from "./turn-plan";
 import { deliveredSteerNote } from "@canopy/client-state/steer-note";
 import { UserMessageView } from "./UserMessageView";
@@ -76,6 +76,8 @@ function BodyRowContent({ row, steers, ended }: { row: BodyRow; steers: readonly
     if (steer?.backgroundItemIds.length) return <BackgroundNoteRow itemIds={steer.backgroundItemIds} />;
 
     if (steer?.prChecks.length) return <ChecksNoteRow notes={steer.prChecks} />;
+
+    if (steer?.watchdogs.length) return <WatchdogNoteRow notes={steer.watchdogs} />;
 
     return (
       <QuoteItem.Provider value={row.node.item.itemId}>

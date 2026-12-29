@@ -94,7 +94,8 @@ export function TurnInput({ turn, entries }: { turn: ui.Turn; entries: readonly 
 function TurnInputContent({ turn }: { turn: ui.Turn }) {
   const origin = turnOrigin(turn);
 
-  if (origin.kind === "background_task" || origin.kind === "pr_checks") return <PlatformNoteRow origin={origin} />;
+  if (origin.kind === "background_task" || origin.kind === "pr_checks" || origin.kind === "watchdog")
+    return <PlatformNoteRow origin={origin} />;
 
   if (origin.kind === "user") return <UserTurnInput turn={turn} />;
 

@@ -5,6 +5,7 @@
   import type { TimelineRow } from "../timeline.ts";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
   import ChecksNoteRow from "./ChecksNoteRow.svelte";
+  import WatchdogNoteRow from "./WatchdogNoteRow.svelte";
   import ItemNodeView from "./items/ItemNodeView.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
   import { deliveredSteerNote } from "@canopy/client-state/steer-note";
@@ -53,6 +54,8 @@
   <BackgroundNoteRow itemIds={steer.backgroundItemIds} />
 {:else if row.kind === "item" && row.steer && steer?.prChecks.length}
   <ChecksNoteRow notes={steer.prChecks} />
+{:else if row.kind === "item" && row.steer && steer?.watchdogs.length}
+  <WatchdogNoteRow notes={steer.watchdogs} />
 {:else if row.kind === "item" && row.steer && row.node.entry.item.content.case === "userMessage"}
   {@const message = row.node.entry.item.content.value}
   <!-- An agent's steer: its own text (the agent got it after a platform note naming the sender) and who sent it. -->

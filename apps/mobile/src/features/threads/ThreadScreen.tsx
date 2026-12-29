@@ -23,6 +23,7 @@ import { isFinishedGoal, takesGoals } from "./GoalSheet";
 import { useThreadTray } from "./tray/useThreadTray";
 import { ThreadTray } from "./tray/ThreadTray";
 import { BackgroundTasksChip, runningTasks } from "./tray/BackgroundTasksChip";
+import { WatchdogsChip, activeWatchdogs } from "./tray/WatchdogsChip";
 import { ThreadSheets } from "./ThreadSheets";
 import { ThreadMiniPreview } from "../preview/ThreadMiniPreview";
 import { useComputerHome } from "../computers/presence";
@@ -412,6 +413,12 @@ function ThreadStatus({ state }: { state: ThreadState }) {
       <BackgroundTasksChip
         noticeHeight={noticeHeight}
         tasks={runningTasks(state.snapshot)}
+        threadId={state.thread?.id ?? ""}
+        disabled={home.away || state.stream.connection !== "live"}
+      />
+      <WatchdogsChip
+        noticeHeight={noticeHeight}
+        watchdogs={activeWatchdogs(state.snapshot)}
         threadId={state.thread?.id ?? ""}
         disabled={home.away || state.stream.connection !== "live"}
       />

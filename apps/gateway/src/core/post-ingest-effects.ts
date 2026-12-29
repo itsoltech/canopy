@@ -138,8 +138,14 @@ async function threadEffects(
 
   if (notes) await steps.run(() => core.backgroundTasks.attempt(threadId));
 
-  // CI check notes waiting for a turn (hop limit, a dispatched start) can join one that started.
-  if (started) await steps.run(() => core.github.checkWatches.attempt(threadId));
+  // Process watchdogs on background tasks evaluate output deltas and task completion.
+  await steps.run(() => core.watchdogs.observeEvents(threadId, events));
+
+  // CI check notes and watchdog notes waiting for a turn can join one that started.
+  if (started) {
+    await steps.run(() => core.github.checkWatches.attempt(threadId));
+    await steps.run(() => core.watchdogs.attempt(threadId));
+  }
 }
 
 /** One stored event's own effects; returns whether the thread header or its goal changed. */

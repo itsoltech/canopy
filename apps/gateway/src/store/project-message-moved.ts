@@ -29,7 +29,14 @@ async function speech(reader: StoredThreadFields, key: MovedKey) {
   if (key.kind === "steer" && key.itemId) {
     const s = fromBinary(ui.SteerSchema, await reader.entity(key));
 
-    if (s.shellCommand !== undefined || s.sender?.botId || s.backgroundItemIds.length || s.prChecks.length) return;
+    if (
+      s.shellCommand !== undefined ||
+      s.sender?.botId ||
+      s.backgroundItemIds.length ||
+      s.prChecks.length ||
+      s.watchdogs.length
+    )
+      return;
 
     return { body: s.text, agent: Boolean(s.sender || s.sourceThreadId), item: key.itemId, date: s.createdAt };
   }

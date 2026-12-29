@@ -1,20 +1,11 @@
 import { create, equals } from "@bufbuild/protobuf";
-import {
-  ItemSchema,
-  TurnEndSource,
-  TurnOrigin,
-  TurnOutcome,
-  ui,
-  type TurnFinished,
-  type TurnStarted,
-  type Usage,
-} from "@canopy/contracts";
+import { ItemSchema, TurnOrigin, ui, type TurnFinished, type TurnStarted, type Usage } from "@canopy/contracts";
 import { eventItemId, reduceItem } from "@canopy/domain/items";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { orderThreadTurns } from "@canopy/domain/history-pages";
 import { threadCache } from "./thread-cache.ts";
 import { ThreadHistory } from "./history.svelte.ts";
-import { classifyFailure, safeFailureDetail } from "@canopy/domain";
+import { endFields, OUTCOME_STATUS } from "./thread-state-helpers.ts";
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { isFinished, upsertSchedule } from "#lib/features/schedules/schedules.ts";
 import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
@@ -35,39 +26,6 @@ export type Connection = "connecting" | "syncing" | "live" | "reconnecting" | "e
  * Items are folded with the same reducer the gateway uses for thread_items, so live view and
  * reload show the same thing. A (re)connect starts with a snapshot that replaces everything.
  */
-const OUTCOME_STATUS = new Map([
-  [TurnOutcome.COMPLETED, "completed"],
-  [TurnOutcome.INTERRUPTED, "interrupted"],
-  [TurnOutcome.FAILED, "failed"],
-]);
-
-const END_SOURCE = new Map([
-  [TurnEndSource.USER, "user"],
-  [TurnEndSource.SYSTEM, "system"],
-  [TurnEndSource.PLATFORM, "platform"],
-  [TurnEndSource.HARNESS, "harness"],
-]);
-
-/** Why a finished turn ended, until the gateway's turn update brings the stored values. */
-function endFields(status: string | undefined, finished: TurnFinished) {
-  // Who interrupted it or where its error came from.
-  const source = END_SOURCE.get(finished.source) ?? "";
-
-  switch (status) {
-    case "failed":
-      return {
-        error: safeFailureDetail(finished.reason),
-        errorSource: source || "harness",
-        errorCode: finished.errorCode,
-        errorClass: classifyFailure(finished.reason, finished.errorCode),
-      };
-    case "interrupted":
-      return { interruptReason: finished.reason, interruptSource: source || "user" };
-    default:
-      return {};
-  }
-}
-
 export class ThreadState {
   readonly replySuggestions = new ReplySuggestionsState();
   lockedTurnId = $state("");
@@ -96,6 +54,8 @@ export class ThreadState {
   notices = $state.raw<TimelineNotice[]>([]);
   /** The thread's schedules (the snapshot has the active and paused ones; changes arrive live). */
   schedules = $state.raw<ui.Schedule[]>([]);
+  /** Active and recent process watchdogs of this thread (snapshot, then live). */
+  watchdogs = $state.raw<ui.ProcessWatchdog[]>([]);
   /** Messages steered into running turns, oldest first (the snapshot has all of the thread's; changes arrive live). */
   steers = $state.raw<ui.Steer[]>([]);
   /** Where this thread's spawn_thread / send_message calls went, by call id (snapshot, then live). */
@@ -124,6 +84,7 @@ export class ThreadState {
   // freeze once that screen's effect is destroyed, showing stale turns and running state after a return.
   readonly #pending = lastResult((list: ui.Interaction[]) => list.filter((i) => i.status === "pending"));
   readonly #upcomingSchedules = lastResult((list: ui.Schedule[]) => list.filter((s) => !isFinished(s)));
+  readonly #activeWatchdogs = lastResult((list: ui.ProcessWatchdog[]) => list.filter((w) => w.status === "active"));
   readonly #ownTurns = lastResult((list: ui.Turn[]) => list.filter((t) => !t.inherited));
   readonly #ownEntries = lastResult((list: TimelineEntry[]) => list.filter((e) => !e.inherited));
   readonly #inheritedTurns = lastResult((list: ui.Turn[]) => list.filter((t) => t.inherited));
@@ -143,7 +104,8 @@ export class ThreadState {
           (s.status === "failed" && s.shellCommand !== undefined)) &&
         !echoed.has(s.id) &&
         s.backgroundItemIds.length === 0 &&
-        s.prChecks.length === 0,
+        s.prChecks.length === 0 &&
+        s.watchdogs.length === 0,
     );
   });
 
@@ -152,6 +114,9 @@ export class ThreadState {
   }
   get upcomingSchedules() {
     return this.#upcomingSchedules(this.schedules);
+  }
+  get activeWatchdogs() {
+    return this.#activeWatchdogs(this.watchdogs);
   }
   /** The thread's own turns and items; a fork's inherited history is kept apart. */
   get ownTurns() {
@@ -225,6 +190,7 @@ export class ThreadState {
     if (this.loaded && update.change.case === "controls") {
       this.secrets = this.#snapshot.secrets;
       this.schedules = this.#snapshot.schedules;
+      this.watchdogs = this.#snapshot.watchdogs;
 
       return;
     }
@@ -289,6 +255,7 @@ export class ThreadState {
           n.notice ? [{ seq: n.seq, turnId: n.turnId, notice: n.notice, at: n.occurredAt }] : [],
         );
         this.schedules = snapshot.schedules;
+        this.watchdogs = snapshot.watchdogs;
         this.steers = snapshot.steers;
         this.deliveries = new Map(snapshot.busDeliveries.map((d) => [d.callId, d]));
         this.goal = snapshot.goal;
@@ -322,6 +289,9 @@ export class ThreadState {
 
       case "schedule":
         this.upsertSchedule(change.value);
+        break;
+      case "watchdog":
+        this.upsertWatchdog(change.value);
         break;
       case "steer":
         this.upsertSteer(change.value);
@@ -357,6 +327,12 @@ export class ThreadState {
 
     if (schedule.threadId === this.thread?.id) this.schedules = upsertSchedule(this.schedules, schedule);
     else this.schedules = this.schedules.filter((s) => s.id !== schedule.id);
+  }
+
+  upsertWatchdog(watchdog: ui.ProcessWatchdog): void {
+    const rest = this.watchdogs.filter((w) => w.id !== watchdog.id);
+
+    this.watchdogs = watchdog.threadId === this.thread?.id ? [watchdog, ...rest] : rest;
   }
 
   /** A steer sent here or changed (pending → accepted → delivered or queued). */

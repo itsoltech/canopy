@@ -28,6 +28,7 @@ import {
   createSqliteSchemaV30,
   createSqliteSchemaV31,
   createSqliteSchemaV42,
+  createSqliteSchemaV43,
   SQLITE_SCHEMA_VERSION,
   sqliteV9,
   sqliteV22,
@@ -222,6 +223,7 @@ test.each([
   { version: 5, create: createSqliteSchemaV5 },
   { version: 17, create: createSqliteSchemaV17 },
   { version: 42, create: createSqliteSchemaV42 },
+  { version: 43, create: createSqliteSchemaV43 },
 ])("v$version upgrades preserve bus receipts and enforce the updated tool allowlist", ({ version, create }) => {
   using db = new Database(":memory:");
   create(db);
@@ -246,18 +248,28 @@ test.each([
 
   if (version < 18) expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
   else store("show_model");
-  expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
+
+  if (version < 43) expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
+  else store("show_timeline");
+  expect(() => store("create_watchdog")).toThrow("agent_bus_calls_tool_check");
 
   upgradeSqliteSchema(db);
   store("propose_plugin");
 
   if (version < 18) store("show_model");
-  store("show_timeline");
+
+  if (version < 43) store("show_timeline");
+  store("create_watchdog");
+  store("list_watchdogs");
+  store("cancel_watchdog");
   db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool IN ('show_model', 'show_timeline')");
   expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
   expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
   expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
+    ["cancel_watchdog"],
+    ["create_watchdog"],
     ["list_threads"],
+    ["list_watchdogs"],
     ["propose_plugin"],
     ["show_model"],
     ["show_timeline"],

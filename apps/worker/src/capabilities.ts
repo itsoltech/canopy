@@ -58,6 +58,7 @@ import {
   SKILL_INSTALLER_CAPABILITY,
   PROJECT_AGENT_ROLES_CAPABILITY,
   PROJECT_AGENT_ROLE_DOCUMENTS_CAPABILITY,
+  PROCESS_WATCHDOGS_CAPABILITY,
 } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { PROJECT_LOGINS } from "@canopy/domain/project-logins";
@@ -115,6 +116,7 @@ export function workerCapabilities(options: WorkerCapabilitiesOptions): string[]
     // project_sources: new project directories (git init) and clones (InitRepository, CloneRepository).
     ...diagnosticsCapabilities,
     "shell_input_v1",
+    PROCESS_WATCHDOGS_CAPABILITY,
     "memory_habits_v1",
     "provider_account_status",
     CLAUDE_USER_CONFIGURATION_CAPABILITY,

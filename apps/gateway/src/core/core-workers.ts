@@ -7,7 +7,7 @@ import { isSshPermission, SshPermissionConflict } from "../store/ssh-permission.
 import { Effect } from "effect";
 import { create } from "@bufbuild/protobuf";
 import { ui, type InteractionRequest } from "@canopy/contracts";
-import { WORKER_COLD_START } from "@canopy/domain/release/protocol";
+import { PROCESS_WATCHDOGS_CAPABILITY, WORKER_COLD_START } from "@canopy/domain/release/protocol";
 import { PROJECT_SECRET_LEASES } from "@canopy/domain";
 import { type WorkerConnection, createWorkerLink } from "../worker-link/index.ts";
 import { coreRedeliver } from "./redeliver.ts";
@@ -95,6 +95,14 @@ async function workerConnected(hostContext: GatewayCore, connection: WorkerConne
 
   connection.projectSecretLeasesReady = true;
   await hostContext.secrets.syncProjectLeases(connection);
+
+  if (connection.hello.capabilities.includes(PROCESS_WATCHDOGS_CAPABILITY)) {
+    await hostContext.watchdogs
+      .onWorkerConnected(workerId, connection.hello.activeWatchdogIds)
+      .catch((cause: unknown) =>
+        coreLog(hostContext, `watchdogs of worker ${workerId} not reconciled: ${describeError(cause)}`),
+      );
+  }
 }
 
 export async function coreServe(hostContext: GatewayCore, connection: WorkerConnection): Promise<void> {
@@ -169,6 +177,9 @@ export async function coreServe(hostContext: GatewayCore, connection: WorkerConn
           break;
         case "localAutomationFinished":
           finishLocalAutomation(hostContext, connection, message.payload.value.callId);
+          break;
+        case "watchdogEvent":
+          await hostContext.watchdogs.onWorkerEvent(workerId, message.payload.value);
           break;
 
         case "heartbeat": {

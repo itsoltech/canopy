@@ -53,6 +53,8 @@ export async function shutdownWorkerHost(
   ctx.state.shuttingDown = true;
 
   try {
+    await ctx.watchdogs.shutdown(mode === "shutdown" ? "worker_shutdown" : "worker_update");
+
     const before = await ctx.state.options.runtime.runPromise(
       Journal.use((j) =>
         j.beginShutdown(mode !== "shutdown").pipe(Effect.tap(() => Effect.sync(() => disconnect?.()))),

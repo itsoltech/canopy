@@ -34,6 +34,7 @@ import { applyGoalState } from "./goals.ts";
 import { databaseNow, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
+import { settleTaskExitWatchdogs } from "./process-watchdog-notes.ts";
 import { recordStartedTurn, recordThreadMessage } from "./owner-activity.ts";
 
 export { insertEvent } from "./event-insert.ts";
@@ -186,12 +187,14 @@ export const noteBackgroundEnd = (sql: SqlClient.SqlClient, threadId: string, it
       (item.status === ItemStatus.FAILED && (!task.stopReason || task.stopReason === "error"));
 
     const endedAt = task.endedAt ? timestampDate(task.endedAt) : new Date();
+    const handledByWatchdog = yield* settleTaskExitWatchdogs(sql, threadId, itemId, item);
     yield* sql`
       INSERT INTO background_task_notes (thread_id, item_id, wake, harness_wakes, ended_at, hops, status, reason)
       SELECT ${threadId}, ${itemId}, ${!stoppedByUser(task.stopReason)} AND coalesce(u.hops, 0) + 1 <= ${DEFAULT_BUS_LIMITS.maxHops},
              ${natural} AND t.provider = 'claude', ${endedAt}, coalesce(u.hops, 0) + 1,
-             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'cancelled' ELSE 'waiting' END,
-             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'the thread is closed or rewinding' END
+             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL OR ${handledByWatchdog} THEN 'cancelled' ELSE 'waiting' END,
+             CASE WHEN t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL OR t.rewind_pending_id IS NOT NULL OR u.rewind_id IS NOT NULL THEN 'the thread is closed or rewinding'
+                  WHEN ${handledByWatchdog} THEN 'handled by process watchdog' END
         FROM threads t JOIN thread_items i ON i.thread_id = t.id AND i.item_id = ${itemId} LEFT JOIN turns u ON u.id = i.turn_id
        WHERE t.id = ${threadId}
       ON CONFLICT (thread_id, item_id) DO NOTHING`;
@@ -384,6 +387,10 @@ export const applySteer = (sql: SqlClient.SqlClient, threadId: string, seq: bigi
       `;
       yield* sql`
         UPDATE pr_check_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
+         WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
+      `;
+      yield* sql`
+        UPDATE process_watchdog_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
          WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
       `;
       yield* sql`UPDATE agent_bus_calls AS c SET notify_status = 'delivered'

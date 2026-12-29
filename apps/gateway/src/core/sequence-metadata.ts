@@ -15,6 +15,8 @@ function metadataKey(change: ui.ThreadUpdate["change"]): string | undefined {
       return `secret:${change.value.requestId}`;
     case "schedule":
       return `schedule:${change.value.id}`;
+    case "watchdog":
+      return `watchdog:${change.value.id}`;
     case "event":
       return change.value.event?.body.case === "usageUpdated" ? "usage" : undefined;
     case "lockedDesktopActivity":
@@ -33,8 +35,9 @@ function metadataKey(change: ui.ThreadUpdate["change"]): string | undefined {
 export async function sequenceControls(core: GatewayCore, threadId: string) {
   const schedules = await core.listSchedules(create(ui.ListSchedulesRequestSchema, { threadId }));
   const secrets = await coreRun(core, (store) => store.threadSecrets(core[coreState].options.userId, threadId));
+  const watchdogs = await core.watchdogs.listForThread(threadId);
 
-  return create(ui.ThreadUpdateSchema, { change: { case: "controls", value: { schedules, secrets } } });
+  return create(ui.ThreadUpdateSchema, { change: { case: "controls", value: { schedules, secrets, watchdogs } } });
 }
 
 async function previewAllowed(

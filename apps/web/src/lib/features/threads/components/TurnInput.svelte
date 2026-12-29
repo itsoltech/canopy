@@ -10,6 +10,7 @@
   import { openingAgentMessage, turnOrigin } from "@canopy/domain/turn-origin";
   import BackgroundNoteRow from "./BackgroundNoteRow.svelte";
   import ChecksNoteRow from "./ChecksNoteRow.svelte";
+  import WatchdogNoteRow from "./WatchdogNoteRow.svelte";
   import ThreadLink from "./items/ThreadLink.svelte";
   import UserMessageView from "./items/UserMessageView.svelte";
   import ReceivedAgentMessage from "./items/ReceivedAgentMessage.svelte";
@@ -80,6 +81,9 @@
 {:else if origin.kind === "pr_checks"}
   <!-- The platform's note about a linked pull request's CI checks: a system line, not a message. -->
   <ChecksNoteRow notes={origin.notes} />
+{:else if origin.kind === "watchdog"}
+  <!-- The platform's note about a triggered or ended process watchdog: a system line, not a message. -->
+  <WatchdogNoteRow notes={origin.notes} />
 {:else if opener}
   <CompactAgentMessage
     sender={turn.sender}

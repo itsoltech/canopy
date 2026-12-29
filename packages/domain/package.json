@@ -157,6 +157,7 @@
     "./environment-selectors": "./src/environment-selectors.ts",
     "./environment-library": "./src/environment-library.ts",
     "./background-tasks": "./src/background-tasks/index.ts",
+    "./process-watchdog": "./src/process-watchdog.ts",
     "./goals": "./src/goals/index.ts",
     "./queue": "./src/queue.ts",
     "./model-name": "./src/model-name.ts",

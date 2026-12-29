@@ -26,6 +26,8 @@ import type { WorkerLink } from "../worker-link/index.ts";
 import { DEFAULT_ATTACHMENT_LIMITS, DEFAULT_PUBLICATION_LIMITS, type AttachmentLimits } from "@canopy/domain";
 import type { AgentBus } from "./agent-bus.ts";
 import type { BackgroundTasks } from "./background-tasks.ts";
+import type { ProcessWatchdogs } from "./process-watchdogs.ts";
+import { createCoreWatchdogs } from "./core-watchdogs.ts";
 import { Hub } from "./hub.ts";
 import { OwnerFeeds } from "./owner-feeds.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -268,6 +270,9 @@ export class GatewayCore {
   /** Background tasks for their agents: the tools, and the notes about every end (docs/execution.md, "Pobudka"). */
   readonly backgroundTasks: BackgroundTasks;
 
+  /** Process watchdogs (stdout match/change and process exit wake-ups). */
+  readonly watchdogs: ProcessWatchdogs;
+
   /** Settings → Import: threads of the agent CLIs on the owner's workers (docs/import.md). */
   readonly imports: CliImports;
 
@@ -371,6 +376,7 @@ export class GatewayCore {
     this.worktrees = new WorktreeService(coreWorktreeHost(this, options));
     this.bus = createCoreBus(this);
     this.backgroundTasks = createCoreBackgroundTasks(this, options);
+    this.watchdogs = createCoreWatchdogs(this, options);
     // Ticks only after start() (main.ts); tests drive tick() directly.
     this.scheduler = createCoreScheduler(this, options);
     this.updateCenter = createUpdateCenter(this);

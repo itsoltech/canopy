@@ -467,7 +467,7 @@ export class WorkerHost {
     await this.#ctx.state.accounts.close();
     this.#ctx.ops.wakeRuntimes();
     await this.#ctx.state.runtimeReconcile;
-    await this.cli.close();
+    await Promise.all([this.#ctx.watchdogs.shutdown("worker_shutdown"), this.cli.close()]);
     this.environment.stop();
     this.#ctx.state.heads.close();
 
@@ -533,6 +533,9 @@ export class WorkerHost {
 
     return recovered;
   }
+
+  /** Active command/PID process watchdogs running on this worker (Hello.active_watchdog_ids). */
+  activeWatchdogIds = (): string[] => this.#ctx.watchdogs.activeIds();
 
   /** Turns this process runs now (Hello.running_turns). */
   runningTurns(): { threadId: string; turnId: string }[] {

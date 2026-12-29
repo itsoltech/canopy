@@ -20,6 +20,8 @@ export type TurnOrigin =
   | { readonly kind: "background_task"; readonly itemIds: readonly string[] }
   /** CI checks of a linked pull request moved; the platform told the agent (docs/agent-bus.md, "Checki CI"). */
   | { readonly kind: "pr_checks"; readonly notes: readonly ui.PullRequestChecksNote[] }
+  /** Process watchdogs triggered or ended; the platform woke the agent. */
+  | { readonly kind: "watchdog"; readonly notes: readonly ui.ProcessWatchdogNote[] }
   /** A schedule ran; `setBy` is the thread whose agent set it (empty: you did). */
   | { readonly kind: "schedule"; readonly scheduleId: string; readonly setBy: string }
   /** Another trigger without a known source. */
@@ -41,6 +43,8 @@ export function turnOrigin(turn: ui.Turn): TurnOrigin {
       return { kind: "background_task", itemIds: turn.backgroundItemIds };
     case "pr_checks":
       return { kind: "pr_checks", notes: turn.prChecks };
+    case "watchdog":
+      return { kind: "watchdog", notes: turn.watchdogs };
     default:
       // Imported turns (docs/import.md) are the user's own prompts from an agent CLI.
       return turn.trigger === "user" || turn.trigger === "import" || !turn.trigger

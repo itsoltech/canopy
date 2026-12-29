@@ -205,6 +205,7 @@ appear only as the literal name used by an external tool).
 | linked thread | in Automations, a thread a workflow created for an issue or pull request in the same project | |
 | step | a trigger, condition or action in the workflow editor | node |
 | schedule | a scheduled message or wake-up | cron, job, timer |
+| process watchdog | a background watcher on a command, background task or process ID that wakes a thread on stdout changes, matching output or exit | monitor, poller |
 | custom theme | a named theme with its own light and dark colors, saved on the device | user theme, personal palette |
 | theme editor | the Appearance → Themes view that creates or edits a custom theme | theme builder, style editor, theme generator |
 | Interface density | the Appearance → Interface choice between Standard and Compact | |

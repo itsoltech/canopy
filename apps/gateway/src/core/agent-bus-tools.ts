@@ -142,22 +142,8 @@ export async function busExecute(
 
     case "list_interactions":
       return { interactions: [...(await store((s) => s.parentInteractions(caller.id)))] };
-    case "answer_interaction": {
-      const { request_id: requestId, response } = call.args;
-
-      const interaction = await hostContext[busState].host.answer(
-        { threadId: caller.id },
-        create(ui.AnswerInteractionRequestSchema, {
-          requestId,
-          allow: response === "allow",
-          cancelled: response === "cancel",
-          ...(call.args.message !== undefined && { message: call.args.message }),
-          ...(call.args.answer_json !== undefined && { answerJson: call.args.answer_json }),
-        }),
-      );
-
-      return { request_id: requestId, status: interaction.status };
-    }
+    case "answer_interaction":
+      return answerInteractionCall(hostContext[busState].host, caller, call.args);
 
     case "schedule_wakeup":
     case "schedule_recurring":
@@ -167,13 +153,38 @@ export async function busExecute(
     case "list_background_tasks":
     case "get_background_task":
     case "stop_background_task":
-      return await hostContext[busState].host.backgroundTask(call, caller.id);
+      return hostContext[busState].host.backgroundTask(call, caller.id);
     case "link_pull_request":
     case "watch_pr_checks":
     case "list_pr_watches":
     case "cancel_pr_watch":
-      return await hostContext[busState].host.prChecks(call, source, caller, hops);
+      return hostContext[busState].host.prChecks(call, source, caller, hops);
+    case "create_watchdog":
+    case "list_watchdogs":
+    case "cancel_watchdog":
+      return hostContext[busState].host.watchdog(call, source, caller, hops);
   }
+}
+
+async function answerInteractionCall(
+  host: BusHost,
+  caller: ThreadRow,
+  args: AgentBusArgs["answer_interaction"],
+): Promise<JsonValue> {
+  const { request_id: requestId, response } = args;
+
+  const interaction = await host.answer(
+    { threadId: caller.id },
+    create(ui.AnswerInteractionRequestSchema, {
+      requestId,
+      allow: response === "allow",
+      cancelled: response === "cancel",
+      ...(args.message !== undefined && { message: args.message }),
+      ...(args.answer_json !== undefined && { answerJson: args.answer_json }),
+    }),
+  );
+
+  return { request_id: requestId, status: interaction.status };
 }
 
 function sendAgentMessage(

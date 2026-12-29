@@ -98,6 +98,9 @@ export const AGENT_PREVIEW_STREAM_CAPABILITY = "agent_preview_stream_v1";
 /** Exclusive browser control via the owner’s live Preview. */
 export const AGENT_BROWSER_HANDOFF_CAPABILITY = "agent_browser_handoff_v3";
 
+/** Worker-managed command and PID process watchdogs with stdout/exit wake-ups. */
+export const PROCESS_WATCHDOGS_CAPABILITY = "process_watchdogs_v1";
+
 /** Deliver the mask key to an authorized browser takeover. */
 export const AGENT_BROWSER_MASKS_CAPABILITY = "agent_browser_masks_v1";
 
