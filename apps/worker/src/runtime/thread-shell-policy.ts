@@ -11,7 +11,7 @@ import { systemSsh } from "./ssh-shell-process.ts";
 import type { HostState } from "./host-state.ts";
 import { startThreadShell } from "./thread-shell-process.ts";
 
-interface LocalPolicy {
+export interface LocalPolicy {
   readonly ask: boolean;
   readonly sandbox?: { readonly executable: string; readonly profile: ":read-only" | ":workspace" };
 }
@@ -88,9 +88,20 @@ function localPolicy(state: HostState, spec: ThreadSpec, mode: PermissionMode): 
   };
 }
 
-export function launchThreadShell(cwd: string, state: HostState, { sandbox }: LocalPolicy) {
-  if (!sandbox) return startThreadShell(cwd);
+export interface PreparedSandbox {
+  readonly root: string;
+  readonly workspace: string;
+  readonly launcherCwd: string;
+  readonly prefix: readonly string[];
+  readonly env: NodeJS.ProcessEnv;
+  cleanup(): Promise<void>;
+}
 
+export function prepareSandboxConfig(
+  cwd: string,
+  state: HostState,
+  sandbox: NonNullable<LocalPolicy["sandbox"]>,
+): PreparedSandbox {
   // The writable temporary directory and the read-only policy must both be private to this process.
   const workspace = realpathSync(cwd);
   const data = realpathSync(state.options.dataDir);
@@ -146,22 +157,40 @@ export function launchThreadShell(cwd: string, state: HostState, { sandbox }: Lo
 
     writeFileSync(join(home, "config.toml"), config.join("\n"), { flag: "wx", mode: 0o600 });
 
-    const shell = startThreadShell(workspace, {
-      // Start CLI shims outside the project. Only the confined shell starts inside the workspace.
+    return {
+      root,
+      workspace,
       launcherCwd: root,
       prefix: [sandbox.executable, "sandbox", "--include-managed-config", "-P", name, "-C", workspace, "--"],
       env: { CODEX_HOME: home, TMPDIR: tmp },
+      cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 2 }),
+    };
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export function launchThreadShell(cwd: string, state: HostState, { sandbox }: LocalPolicy) {
+  if (!sandbox) return startThreadShell(cwd);
+  const prepared = prepareSandboxConfig(cwd, state, sandbox);
+
+  try {
+    const shell = startThreadShell(prepared.workspace, {
+      launcherCwd: prepared.launcherCwd,
+      prefix: prepared.prefix,
+      env: prepared.env,
     });
 
     return {
       ...shell,
       close: async () => {
         await shell.close();
-        await rm(root, { recursive: true, force: true, maxRetries: 2 });
+        await prepared.cleanup();
       },
     };
   } catch (error) {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(prepared.root, { recursive: true, force: true });
     throw error;
   }
 }

@@ -1,4 +1,5 @@
 import { ThreadShells } from "./thread-shells.ts";
+import { ProcessWatchdogsRuntime } from "./process-watchdogs.ts";
 import { Advisors } from "./advisors.ts";
 import { HostState } from "./host-state.ts";
 import type { ConfigAppliedInit } from "./host-types.ts";
@@ -90,6 +91,7 @@ export class HostContext {
   readonly remoteDevices: RemoteDeviceExecutor;
   readonly advisors: Advisors;
   readonly shells = new ThreadShells(this);
+  readonly watchdogs = new ProcessWatchdogsRuntime(this);
   constructor(
     readonly state: HostState,
     hooks: HostHooks,

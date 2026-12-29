@@ -404,6 +404,8 @@ service GatewayService {
   rpc SetGoal(SetGoalRequest) returns (SetGoalResponse);
   // Zatrzymanie zadania w tle (proces Codexa, background Bash Claude; docs/execution.md).
   rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
+  // Cancel an active process watchdog of a thread (stops owned command process if any).
+  rpc CancelWatchdog(CancelWatchdogRequest) returns (CancelWatchdogResponse);
 
   // Projekt na workerach (sekcja na końcu pliku): zmiana katalogu workspace'u i usunięcie projektu z workera.
   rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
@@ -1231,6 +1233,8 @@ message Turn {
   // Numery od 480: tura z notatką platformy o checkach CI podlinkowanych PR (trigger pr_checks, source_kind pr_checks;
   // docs/agent-bus.md, „Checki CI”): notatki watchy, które w niej dotarły do agenta.
   repeated PullRequestChecksNote pr_checks = 480;
+  // Process watchdog wake-up notes delivered in this turn (source_kind watchdog).
+  repeated ProcessWatchdogNote watchdogs = 481;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
 }
@@ -1946,6 +1950,7 @@ message ThreadPanel {
   repeated Schedule schedules = 2;
   bool stale = 3;
   bool unavailable = 4;
+  repeated ProcessWatchdog watchdogs = 5;
 }
 message SetThreadConnectorGrantRequest {
   string thread_id = 1;
@@ -1959,6 +1964,8 @@ message SetThreadConnectorGrantRequest {
 message ThreadSnapshot {
   // Client-side supplement for task views. Never a history page or a paging anchor.
   repeated TimelineItem supplemental_tasks = 814;
+  // Active and recent process watchdogs of this thread.
+  repeated ProcessWatchdog watchdogs = 815;
   ThreadSyncCursor sync_cursor = 811;
   // Item keyset paging also covers a single very large turn and unattached items.
   string history_before_item_id = 812;
@@ -2051,6 +2058,7 @@ message ThreadUpdate {
     // Status only. Never opens Preview. Ends with automation_activity_reset.
     ThreadAutomationActivity locked_desktop_activity = 819;
     RunningTaskPage running_tasks = 820;
+    ProcessWatchdog watchdog = 821;
   }
 }
 
@@ -2064,6 +2072,7 @@ message ThreadTasks {
 message ThreadControls {
   repeated Schedule schedules = 1;
   repeated ThreadSecret secrets = 2;
+  repeated ProcessWatchdog watchdogs = 3;
 }
 message ThreadSyncStatus {
   uint64 applied_seq = 1;
@@ -2648,6 +2657,8 @@ message Steer {
 
   // Numery od 480: notatka platformy o checkach CI wstrzyknięta do tury w toku (bez autora).
   repeated PullRequestChecksNote pr_checks = 480;
+  // Process watchdog wake-up notes steered into the running turn.
+  repeated ProcessWatchdogNote watchdogs = 481;
 }
 
 // Katalog modeli jednego workera (z ostatniego raportu workera).
@@ -2785,6 +2796,68 @@ message StopBackgroundTaskRequest {
 }
 
 message StopBackgroundTaskResponse {}
+
+message ProcessWatchdog {
+  string id = 1;
+  string thread_id = 2;
+  // task | command | pid
+  string target_kind = 3;
+  // background_task item_id when target_kind = task
+  string target_task_id = 4;
+  string command = 5;
+  uint32 pid = 6;
+  string label = 7;
+  string prompt = 8;
+  // exit | stdout_match | stdout_change
+  repeated string trigger_on = 9;
+  string pattern = 10;
+  // substring | regex
+  string match_mode = 11;
+  uint32 debounce_ms = 12;
+  uint32 max_triggers = 13;
+  uint32 cooldown_seconds = 14;
+  uint32 trigger_count = 15;
+  // active | ended | cancelled | failed
+  string status = 16;
+  string end_reason = 17;
+  optional int32 exit_code = 18;
+  string last_matched_line = 19;
+  string output_tail = 20;
+  google.protobuf.Timestamp created_at = 21;
+  google.protobuf.Timestamp updated_at = 22;
+  google.protobuf.Timestamp expires_at = 23;
+  google.protobuf.Timestamp last_triggered_at = 24;
+  google.protobuf.Timestamp ended_at = 25;
+}
+
+message ProcessWatchdogNote {
+  string watchdog_id = 1;
+  string label = 2;
+  // task | command | pid
+  string target_kind = 3;
+  string target_task_id = 4;
+  string command = 5;
+  uint32 pid = 6;
+  // stdout_match | stdout_change | exit | timeout | error | worker_restart | worker_shutdown | worker_update | worker_lost
+  string event = 7;
+  string reason = 8;
+  bool watching = 9;
+  optional int32 exit_code = 10;
+  string matched_line = 11;
+  string output_tail = 12;
+  uint32 trigger_count = 13;
+  uint32 max_triggers = 14;
+  string prompt = 15;
+}
+
+message CancelWatchdogRequest {
+  string thread_id = 1;
+  string watchdog_id = 2;
+}
+
+message CancelWatchdogResponse {
+  ProcessWatchdog watchdog = 1;
+}
 
 // ---------- Projekt na workerach ----------
 // Projekt żyje na workerach, na których ma workspace (katalog). Nowy wątek wybiera projekt, potem worker

@@ -100,6 +100,8 @@ message WorkerMessage {
     // Ephemeral pull responses; never journaled or put in a command outbox.
     canopy.ui.v1.DiagnosticsLogSourceReply diagnostics_log_reply = 851;
     canopy.ui.v1.DiagnosticsWorkerTraceReply diagnostics_trace_reply = 852;
+    // Process watchdog lifecycle and stdout trigger events (capability process_watchdogs_v1).
+    WatchdogEvent watchdog_event = 853;
   }
 }
 
@@ -241,6 +243,8 @@ message Hello {
   string worktrees_root = 16;
   // The host is temporarily deferring new agent workloads because of memory pressure.
   optional bool memory_pressure = 17;
+  // Active command/pid process watchdogs still alive on this worker (capability process_watchdogs_v1).
+  repeated string active_watchdog_ids = 18;
 }
 
 message RunningTurn {
@@ -609,6 +613,9 @@ message Command {
     DockerPoolOperation docker_pool = 242;
     // Transient only, autoresearch_v1. Never replay a measurement after losing the link.
     ResearchEvaluation evaluate_research = 243;
+    // Transient only, process_watchdogs_v1. Never persist in outbox or replay after link loss.
+    StartWatchdog start_watchdog = 244;
+    StopWatchdog stop_watchdog = 245;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -1077,6 +1084,7 @@ message CommandResult {
   ProjectAgentRoleDocumentPage project_agent_role_documents = 244;
   DockerPoolResult docker_pool = 245;
   ResearchMeasurement research_evaluation = 246;
+  WatchdogStarted watchdog_started = 247;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -2972,4 +2980,54 @@ message ResearchMeasurement {
   string transfer_json = 7;
   bytes transfer_chunk = 8;
   string assets_json = 9;
+}
+
+// Transient only, capability process_watchdogs_v1. Never persisted in the outbox or worker journal.
+message StartWatchdog {
+  string watchdog_id = 1;
+  string thread_id = 2;
+  string turn_id = 3;
+  // command | pid
+  string target_kind = 4;
+  string command = 5;
+  uint32 pid = 6;
+  // exit | stdout_match | stdout_change
+  repeated string trigger_on = 7;
+  string pattern = 8;
+  // substring | regex
+  string match_mode = 9;
+  uint32 debounce_ms = 10;
+  uint32 max_triggers = 11;
+  uint32 cooldown_seconds = 12;
+  bool include_stderr = 13;
+  // Optional timeout deadline (epoch ms) so the worker cleans up even if disconnected.
+  int64 expires_at_ms = 14;
+}
+
+message StopWatchdog {
+  string watchdog_id = 1;
+  string thread_id = 2;
+  // cancelled | timeout | thread_closed | completed
+  string reason = 3;
+}
+
+message WatchdogStarted {
+  uint32 pid = 1;
+  string process_identity = 2;
+}
+
+message WatchdogEvent {
+  string event_id = 1;
+  string watchdog_id = 2;
+  string thread_id = 3;
+  // triggered | output | ended
+  string kind = 4;
+  // stdout_match | stdout_change | exit | error | cancelled | timeout | worker_shutdown | worker_update
+  string trigger = 5;
+  string matched_line = 6;
+  string output_tail = 7;
+  optional int32 exit_code = 8;
+  string reason = 9;
+  uint32 trigger_count = 10;
+  google.protobuf.Timestamp occurred_at = 11;
 }

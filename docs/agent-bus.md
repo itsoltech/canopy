@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-29, kod źródłowy). Dodano narzędzia [watchdogów procesów](#watchdogi-procesów)
+(`create_watchdog`, `list_watchdogs`, `cancel_watchdog`) do natychmiastowego wybudzania wątku po zmianie
+stdout lub zakończeniu zadania w tle, komendy workera albo procesu PID. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). [Odłączenie wątku](threads.md#odłączanie-wątku)
 wyłącza wspólną archiwizację i zachowuje uprawnienia zleceniodawcy.
 Dostępność zależy od [wydania](release.md).
@@ -332,6 +336,7 @@ Jedna definicja w Effect Schema (`AGENT_BUS_TOOLS`). Z niej powstaje JSON Schema
 | `list_schedules` / `cancel_schedule` | ✓ | ✓ | własne harmonogramy i harmonogramy potomków |
 | `list_background_tasks` / `get_background_task` | ✓ | ✓ | zadania w tle wątku: status, powód słowami, kod wyjścia, czasy, ogon outputu |
 | `stop_background_task` | ✓ | ✓ | zatrzymanie zadania w tle (jak Stop użytkownika) |
+| `create_watchdog` / `list_watchdogs` / `cancel_watchdog` | ✓ | ✓ | watchdog procesu (`task_id`, `command` albo `pid`) wybudzający wątek po `exit`, `stdout_match` lub `stdout_change` |
 | `link_pull_request` | ✓ | ✓ | jawne podlinkowanie PR z repozytorium workspace’u lub zapisanego kontekstu Git wątku, jako awaryjny krok po `gh pr create`; nie zmienia GitHub |
 | `watch_pr_checks` / `list_pr_watches` / `cancel_pr_watch` | ✓ | ✓ | obserwacja checków CI PR podlinkowanego do wątku, z notatką przy porażce lub końcu |
 | `render_visual` | ✓ | ✓ | interaktywny visual w **swoim** wątku: drzewo komponentów kitu Canopy, walidowane i zapisywane wersjami przez gateway; kontrolki działają lokalnie i nie kontaktują agenta ([agent-visuals.md](agent-visuals.md#8-implementacja-visuals)) |
@@ -351,6 +356,10 @@ Narzędzia do sprawdzania własnej pracy w tle ([execution.md](execution.md#4-za
 - Wywołania nie zaczynają tur, więc nie wydłużają łańcucha przeskoków. Notatki o końcach zadań (tury `background_task`) — [execution.md](execution.md#pobudka-agent-dowiaduje-się-o-każdym-końcu-zadania).
 - `stop_reason = stopped_by_user` oznacza Stop użytkownika albo agenta.
 - Codex: wątki utworzone przed tą zmianą nie mają tych narzędzi (zestaw jest ustalany przy `thread/start`); notatki dostają mimo to.
+
+### Watchdogi procesów
+
+Narzędzia `create_watchdog`, `list_watchdogs` i `cancel_watchdog` (definicje: `packages/domain/src/agent-bus/watchdogs.ts`, stan: `process_watchdogs` i `process_watchdog_notes` w SQLite v44, wykonanie: `apps/gateway/src/core/process-watchdogs.ts` oraz `apps/worker/src/runtime/process-watchdogs.ts`) pozwalają agentowi reagować od razu na zdarzenia procesu bez zgadywania czasu w `schedule_wakeup`. Szczegóły wykonania, uprawnień i UI: [execution.md](execution.md#watchdogi-procesów).
 
 ### Lista zadań (update_tasks)
 

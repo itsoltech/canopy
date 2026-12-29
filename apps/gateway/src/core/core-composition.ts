@@ -201,6 +201,7 @@ export function createCoreBus(core: GatewayCore): AgentBus {
     spawnInstances: (thread) => coreSpawnInstances(core, thread.worker_id),
     backgroundTask: (call, callerId) => core.backgroundTasks.tool(call, callerId),
     prChecks: (call, source, caller, hops) => core.github.checkWatches.tool(call, source, caller, hops),
+    watchdog: (call, source, caller, hops) => core.watchdogs.tool(call, source, caller, hops),
     fallbackSteer: async (steerId) => {
       await coreQueueSteer(core, steerId, "the notification could not join its turn");
       await core.pump((await coreSteers(core, (s) => s.steer(steerId))).thread_id);

@@ -13,6 +13,7 @@ import { createSteer } from "./steer-create.ts";
 import { mentionsFromJson, type StoredMentions } from "./mentions.ts";
 import { storedShellResult } from "./shell-input.ts";
 import { toUiChecksNote } from "./pr-check-ui.ts";
+import { toUiWatchdogNote } from "./process-watchdog-notes.ts";
 import { queryMethods } from "../diagnostics/query-context.ts";
 
 /**
@@ -52,6 +53,7 @@ export interface SteerRow {
       | "shellInputId"
       | "shellResult"
       | "prChecks"
+      | "watchdogs"
     >;
   author_user_id: string | null;
   agent_call_id: string | null;
@@ -295,6 +297,7 @@ export function toUiSteer(row: SteerRow & SenderColumns): ui.Steer {
     mentions: mentionsFromJson(row.input.mentions),
     backgroundItemIds: row.background_item_ids ?? [],
     prChecks: (row.input.prChecks ?? []).map(toUiChecksNote),
+    watchdogs: (row.input.watchdogs ?? []).map(toUiWatchdogNote),
     ...(sender && { sender }),
   });
 }

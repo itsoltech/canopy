@@ -151,6 +151,7 @@ export const coreWatchMethods: CoreWatchMethods = {
             s.schedulesFor({ ownerUserId: this[coreState].options.userId, threadId, includeFinished: false }),
           )
         ).map(toUiSchedule),
+        watchdogs: await this.watchdogs.listForThread(threadId),
         steers: [...(moved?.steers ?? []), ...(await coreSteers(this, (s) => s.ofThread(threadId))).map(toUiSteer)],
         busDeliveries: [
           ...(moved?.busDeliveries ?? []),

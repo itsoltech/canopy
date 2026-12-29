@@ -31,6 +31,7 @@
   import { feedRowKey } from "#lib/shared/ui/virtual/feed-keys.ts";
   import { provideModelPreviews } from "./items/message-models.ts";
   import BackgroundTasksChip from "./BackgroundTasksChip.svelte";
+  import WatchdogsChip from "./WatchdogsChip.svelte";
   import type { ComposerFold } from "./composer-fold.svelte.ts";
   import FeedRowView from "./FeedRowView.svelte";
   import ThreadFeedFooter from "./ThreadFeedFooter.svelte";
@@ -298,10 +299,23 @@
           />
         {/snippet}
         {#snippet footerAccessory()}
-          {#if runningBackgroundTasks.length > 0}
-            <GrowIn overlay>
-              <BackgroundTasksChip tasks={runningBackgroundTasks} onjump={(task) => openOutput(task.id)} />
-            </GrowIn>
+          {#if runningBackgroundTasks.length > 0 || view.activeWatchdogs.length > 0}
+            <div class="flex flex-wrap items-center gap-1.5">
+              {#if runningBackgroundTasks.length > 0}
+                <GrowIn overlay>
+                  <BackgroundTasksChip tasks={runningBackgroundTasks} onjump={(task) => openOutput(task.id)} />
+                </GrowIn>
+              {/if}
+              {#if view.activeWatchdogs.length > 0}
+                <GrowIn overlay>
+                  <WatchdogsChip
+                    {threadId}
+                    watchdogs={view.activeWatchdogs}
+                    onupdate={(watchdog) => view.upsertWatchdog(watchdog)}
+                  />
+                </GrowIn>
+              {/if}
+            </div>
           {/if}
         {/snippet}
         {#snippet footer()}
@@ -367,6 +381,8 @@
       schedules={view.upcomingSchedules}
       syncStatus={view.syncStatus}
       {backgroundTasks}
+      watchdogs={view.watchdogs}
+      onwatchdogchange={(watchdog) => view.upsertWatchdog(watchdog)}
       {items}
       onbackground={openOutput}
       onshowartifact={waitForHistory

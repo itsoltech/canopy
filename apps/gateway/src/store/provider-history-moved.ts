@@ -28,7 +28,7 @@ function snapshotInput(input: ui.Turn | ui.Steer, message: string, role: string,
 
 function snapshotSteer(steer: ui.Steer) {
   const role =
-    steer.backgroundItemIds.length || steer.prChecks.length
+    steer.backgroundItemIds.length || steer.prChecks.length || steer.watchdogs.length
       ? "platform"
       : steer.sourceThreadId || steer.sender
         ? "agent"

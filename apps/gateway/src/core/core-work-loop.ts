@@ -404,6 +404,8 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
 
   /** Sweeps now and then periodically (main.ts); tests call sweep() directly. */
   startSweep(this: GatewayCore, intervalMs = SWEEP_INTERVAL_MS): void {
+    this.watchdogs.start();
+
     const run = () =>
       void detachDatabaseScope(() =>
         this.sweep().catch((cause: unknown) => coreLog(this, `sweep failed: ${describeError(cause)}`)),
@@ -447,8 +449,14 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
       // A repair pass delivers notes: repairs stop first, then the note timers, their ticks and deliveries in flight.
       "thread repairs and notes": async () => {
         await threadRepairs(this).stop();
+
         // One failing stop must not skip the other's drain; the first failure still reaches the close log.
-        const stopped = await Promise.allSettled([this.backgroundTasks.stop(), this.github.checkWatches.stop()]);
+        const stopped = await Promise.allSettled([
+          this.backgroundTasks.stop(),
+          this.github.checkWatches.stop(),
+          this.watchdogs.stop(),
+        ]);
+
         const failed = stopped.find((r) => r.status === "rejected");
 
         if (failed) throw failed.reason;

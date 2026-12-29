@@ -317,6 +317,7 @@ export const GATEWAY_RPC_POLICY = {
   regenerateTitle: forwardHome,
   setGoal: forwardHome,
   stopBackgroundTask: forwardHome,
+  cancelWatchdog: forwardHome,
   updateWorkspace: forwardHome,
   removeWorkspace: forwardHome,
   listProviderInstances: localOnly,

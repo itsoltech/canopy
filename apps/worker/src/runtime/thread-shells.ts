@@ -28,6 +28,7 @@ const interrupted = "The shell request was cancelled. No command was sent.";
 interface Turn {
   readonly spec: ThreadSpec;
   readonly turnId: string;
+  readonly mode: PermissionMode;
   readonly current: () => boolean;
   readonly scope: string;
   readonly policy: ShellPolicy;
@@ -99,6 +100,7 @@ export class ThreadShells {
       this.#turns.set(threadId, {
         spec,
         turnId,
+        mode,
         current,
         scope,
         policy,
@@ -110,6 +112,25 @@ export class ThreadShells {
       });
 
     return { ...spec, enableThreadShell: Boolean(policy?.local), enableSshShell: Boolean(policy?.ssh) };
+  }
+
+  /** Active admitted turn access for worker-side tools (e.g., process watchdogs). */
+  turnAccess(threadId: string, turnId: string) {
+    const turn = this.#turns.get(threadId);
+
+    if (!turn || turn.turnId !== turnId || !turn.current() || turn.pendingChanges > 0) return undefined;
+
+    return {
+      spec: turn.spec,
+      mode: turn.mode,
+      policy: turn.policy,
+      signal: turn.cancel.signal,
+      current: () =>
+        this.#turns.get(threadId) === turn &&
+        turn.current() &&
+        turn.pendingChanges === 0 &&
+        !turn.cancel.signal.aborted,
+    };
   }
 
   observe({ threadId, turnId, body }: ThreadEvent): void {

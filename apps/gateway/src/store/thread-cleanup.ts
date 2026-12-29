@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { Invalid, NotFound } from "./store.ts";
 import { closeCheckWatches } from "./pr-check-notes.ts";
+import { closeProcessWatchdogs } from "./process-watchdog-notes.ts";
 
 export type Dispatch<E = SqlError.SqlError | Invalid | NotFound> = (input: {
   workerId: string;
@@ -100,6 +101,7 @@ export const stopThreadResources = (sql: SqlClient.SqlClient, dispatch: Dispatch
     yield* sql`UPDATE background_task_notes SET status = 'cancelled', steer_id = NULL, reason = 'thread closed', updated_at = ${databaseNow(sql)}
       WHERE thread_id IN (${uuidSet(sql, ids)}) AND status IN ('waiting', 'steering')`;
     yield* closeCheckWatches(sql, ids);
+    yield* closeProcessWatchdogs(sql, ids);
 
     return commands;
   });

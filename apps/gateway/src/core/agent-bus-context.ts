@@ -122,6 +122,13 @@ export interface BusHost {
     caller: ThreadRow,
     hops: number,
   ): Promise<JsonValue>;
+  /** Process watchdogs of the calling thread: core/process-watchdogs.ts. */
+  watchdog(
+    call: Extract<AgentBusCall, { tool: "create_watchdog" | "list_watchdogs" | "cancel_watchdog" }>,
+    source: CallSource,
+    caller: ThreadRow,
+    hops: number,
+  ): Promise<JsonValue>;
 }
 
 export const WAIT_POLL_MS = 1_000;

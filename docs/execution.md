@@ -1,5 +1,11 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-29, kod źródłowy). Agenci mogą zakładać [watchdogi procesów](#watchdogi-procesów)
+(`create_watchdog`, `list_watchdogs`, `cancel_watchdog`) dla istniejących zadań w tle (`task_id`),
+uruchamianych komend (`command`) oraz procesów OS (`pid`) z wybudzaniem po zakończeniu procesu,
+dopasowaniu tekstu/regexa lub zmianie stdout. Aktywne watchdogi są widoczne w chipie nad kompozytorem
+oraz w szczegółach wątku na web/Desktop i mobile. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). Nowa tura po [odpowiedzi na pytanie](#6-interakcje-z-użytkownikiem)
 używa modelu z kompozytora lub ostatniej rozpoczętej tury.
 Dostępność zależy od [wydania](release.md).
@@ -374,6 +380,16 @@ Zaimplementowane (2026-11-02). Codex nigdy nie budzi się sam, a Claude tylko po
   zdarzeń, bez zachowania treści ani przywracania wątku.
 - **UI:** tura `background_task` i steer notatki to zwarty wpis systemowy na osi czasu (`BackgroundNoteRow`), nie wiadomość; `ui.Turn.background_item_ids`, `ui.Steer.background_item_ids`. Pierwsza linia podaje status (np. „Background task stopped: worker restarted for a deploy”), druga nazwę zadania. Długa nazwa lub komenda jest ucinana wielokropkiem w jednej linii; komenda bez opisu ma font monospace. Cały wpis otwiera pełny output i komendę w karcie zadania, bez wieloliniowego, podkreślonego linku w historii. Bez dostępnej akcji otwarcia pozostaje zwykłym tekstem. Panel zadań pokazuje powód słowami i czas końca.
 - Testy: `tests/integration/background-task-notes.test.ts` (skryptowany worker), `background-task-notes.live.test.ts` (Codex i Claude przez CLIProxyAPI: restart workera w trakcie zadania, notatka po restarcie, agent odpowiada, co się stało).
+
+### Watchdogi procesów
+
+Agent może zamiast szacować czas działania przez `schedule_wakeup` utworzyć watchdog (`create_watchdog`, [agent-bus.md](agent-bus.md#watchdogi-procesów)):
+
+- **`task_id`** — obserwuje działające zadanie w tle wątku po stronie gatewaya na strumieniu `itemDelta(OUTPUT)` i `itemCompleted`. Aktywny watchdog z warunkiem `exit` przejmuje pobudkę w tej samej transakcji i wycisza duplikat `background_task_notes`.
+- **`command`** — uruchamia polecenie w tle na workerze (`StartWatchdog`, capability `process_watchdogs_v1`) z polityką uprawnień, sandboxem `codex sandbox`, aprobatą właściciela w trybach wymagających zgody, redakcją sekretów i czyszczeniem drzewa procesów przy anulowaniu, archiwizacji lub zamknięciu workera.
+- **`pid`** — obserwuje zakończenie istniejącego procesu OS na workerze (wyłącznie warunek `exit`, z weryfikacją tożsamości startu procesu i rozróżnieniem `EPERM` od `ESRCH`; anulowanie nigdy nie zabija zewnętrznego procesu). Dostępne w Full access albo po jawnej zgodzie właściciela w Ask / Accept edits.
+- **Wyzwalacze:** `exit`, `stdout_match` (podciąg lub bezpieczny regex z obsługą granic chunków), `stdout_change` (z `debounce_ms` i sufitem przy ciągłym wyjściu). Domyślnie jednorazowy (`max_triggers = 1`), z opcjonalnym powtarzaniem dla stdout (`max_triggers` ≤ 50, `cooldown_seconds`).
+- **Dostarczanie i UI:** notatki trafiają jako steer do bieżącej tury albo nowa tura (`source_kind = watchdog`, `ui.Turn.watchdogs`, `ui.Steer.watchdogs`). Aktywne watchdogi pokazują chip „N watching” nad kompozytorem i sekcję „Watchdogs” w szczegółach wątku (Web/Desktop i Mobile) z podglądem ogona wyjścia i akcją `CancelWatchdog`. Po restarcie workera `Hello.active_watchdog_ids` uzgadnia utracone watchdogi jako `worker_restart`.
 
 ## 5. Subagenci
 

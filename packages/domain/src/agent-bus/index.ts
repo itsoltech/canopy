@@ -70,6 +70,15 @@ export { BACKGROUND_TASK_TOOLS, isBackgroundTaskTool, type BackgroundTaskToolNam
 export { PR_CHECK_TOOLS, isPrCheckTool, type PrCheckToolName } from "./pr-checks.ts";
 
 export {
+  WATCHDOG_TOOLS,
+  createWatchdogProblem,
+  isWatchdogTool,
+  resolvedWatchdogTriggers,
+  type CreateWatchdogArgs,
+  type WatchdogToolName,
+} from "./watchdogs.ts";
+
+export {
   PROJECT_SECRET_LEASES,
   PROJECT_SECRET_MAX_BYTES,
   PROJECT_SECRET_NAME_PATTERN,

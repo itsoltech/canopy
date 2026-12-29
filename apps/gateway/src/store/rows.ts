@@ -1,7 +1,7 @@
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { PromptShortcut } from "@canopy/domain/playful-prompts";
 import type { SpawnPermissionMode } from "@canopy/domain";
-import type { PrChecksNote } from "@canopy/domain";
+import type { PrChecksNote, ProcessWatchdogNote } from "@canopy/domain";
 import type { StoredAnswerAttachment } from "./question-attachments.ts";
 import type { StoredAttachment } from "./attachments.ts";
 import type { StoredQuote } from "./quotes.ts";
@@ -254,6 +254,7 @@ export interface TurnRow extends SenderColumns {
     sourceStatus?: string;
     /** sourceKind pr_checks: the CI check notes the turn or steer delivered (store/pr-check-notes.ts). */
     prChecks?: readonly PrChecksNote[];
+    watchdogs?: readonly ProcessWatchdogNote[];
     advisorReview?: { question: string; advice: string };
     advisorReviewOf?: string;
     advisorReviewItemId?: string;

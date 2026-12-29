@@ -63,6 +63,7 @@ export function threadsHandlers(
   | "regenerateTitle"
   | "setGoal"
   | "stopBackgroundTask"
+  | "cancelWatchdog"
   | "markThreadSeen"
   | "setThreadRead"
   | "setThreadArchived"
@@ -153,11 +154,14 @@ export function threadsHandlers(
     setGoal: (request) => guard(async () => create(ui.SetGoalResponseSchema, { goal: await core.setGoal(request) })),
 
     stopBackgroundTask: (request) =>
-      guard(async () => {
-        await core.stopBackgroundTask(request);
+      guard(() => core.stopBackgroundTask(request).then(() => create(ui.StopBackgroundTaskResponseSchema, {}))),
 
-        return create(ui.StopBackgroundTaskResponseSchema, {});
-      }),
+    cancelWatchdog: (request) =>
+      guard(async () =>
+        create(ui.CancelWatchdogResponseSchema, {
+          watchdog: await core.watchdogs.cancel(request.threadId, request.watchdogId, "cancelled_by_user"),
+        }),
+      ),
 
     markThreadSeen: (request) =>
       guard(async () =>

@@ -91,6 +91,8 @@ export const NOT_REMEMBERED: ReadonlySet<Command["kind"]["case"]> = new Set([
   "deviceArtifact",
   "dockerPool",
   "evaluateResearch",
+  "startWatchdog",
+  "stopWatchdog",
   "getProviderAccounts",
   "startLogin",
   "completeLogin",
@@ -156,6 +158,8 @@ export function recordedResult(command: Command, runtime: WorkerHostOptions["run
     command.kind.case === "deviceArtifact" ||
     command.kind.case === "dockerPool" ||
     command.kind.case === "evaluateResearch" ||
+    command.kind.case === "startWatchdog" ||
+    command.kind.case === "stopWatchdog" ||
     ACP_REGISTRY_REQUESTS.has(command.kind.case)
   )
     return;

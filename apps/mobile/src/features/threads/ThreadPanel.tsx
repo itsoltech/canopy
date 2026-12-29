@@ -10,6 +10,7 @@ import { ThreadConnectors } from "./ThreadConnectors";
 import { useThreadPanel } from "./use-thread-panel";
 import { ThreadPlacement } from "./ThreadPlacement";
 import { ThreadBackgroundTasks } from "./ThreadBackgroundTasks";
+import { ThreadWatchdogs } from "./ThreadWatchdogs";
 import { SubagentLineage } from "./SubagentLineage";
 import { SecretGrants } from "./ThreadSecrets";
 import { useComputerHome } from "../computers/presence";
@@ -135,6 +136,17 @@ export function ThreadPanel({
           )}
           {snapshot && (
             <ThreadBackgroundTasks snapshot={snapshot} disabled={home.away || !online || removed} onOpen={onClose} />
+          )}
+          {snapshot && (
+            <ThreadWatchdogs
+              threadId={thread.id}
+              watchdogs={
+                thread.nodeId || stale || !snapshot.watchdogs.length
+                  ? (panel.data?.watchdogs ?? snapshot.watchdogs)
+                  : snapshot.watchdogs
+              }
+              disabled={home.away || !online || removed}
+            />
           )}
           {visible && <SecretGrants secrets={snapshot?.secrets ?? []} disabled={home.away || !online || removed} />}
           {snapshot && (

@@ -133,6 +133,7 @@ export async function repairThread(core: GatewayCore, threadId: string, plan: Th
   await step(() => wakeRecipients(core, threadId, plan));
   await step(() => resendNoteSteers(core, threadId));
   await step(() => core.backgroundTasks.attempt(threadId));
+  await step(() => core.watchdogs.attempt(threadId));
 
   if (plan.started) await step(() => core.github.checkWatches.attempt(threadId));
 
