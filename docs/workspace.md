@@ -1,5 +1,9 @@
 # Zakładki wątku i panel Files/Diff/Preview
 
+Status (2026-12-29, kod źródłowy). W webie i Desktopie **Thread details** pokazuje
+[odłączenie od wątku źródłowego](threads.md#odłączanie-wątku).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). W webie i Desktopie pliki `*.creative.json`
 otwierają [oś czasu Creative](creative.md) w karcie z przełącznikiem **Source**.
 **Open timeline in side panel** pokazuje podgląd obok wątku. W wąskim oknie
@@ -585,8 +589,9 @@ aktywność wątków bocznych po zakończeniu głównej tury. **Completed** opis
 wynik ostatniej tury. Menu wiersza udostępnia m.in. **Archive thread**.
 
 W uruchomionym wątku **Started by** prowadzi do wątku źródłowego, także po jego
-archiwizacji. Każde zlecenie można zarchiwizować osobno. Archiwizacja źródła
-obejmuje też otwarte zlecenia na tym samym gatewayu, w tym dalsze poziomy
+archiwizacji. Po odłączeniu link ma nagłówek **Detached from**, a na liście
+zleceń źródła przy wątku widać **Detached**. Każde zlecenie można zarchiwizować osobno.
+Archiwizacja źródła obejmuje też otwarte, nadal połączone zlecenia na tym samym gatewayu, w tym dalsze poziomy
 `start_thread` i wątki boczne. [Zasady archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
 
 **Artifacts** pojawia się po pierwszej publikacji w bieżącym wątku, nad sekcją

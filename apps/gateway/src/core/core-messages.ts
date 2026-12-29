@@ -1,4 +1,5 @@
 import { inputAttachment } from "../store/attachments.ts";
+import { canDetachFromSource } from "../store/thread-starts.ts";
 import { checkDelegatedPermission } from "./thread-permission-default.ts";
 import { checkAdvisorPlacement } from "./thread-advisor.ts";
 import { storeAdvisor } from "../store/thread-advisor.ts";
@@ -274,6 +275,9 @@ const messageActions: Omit<CoreMessagesMethods, "sendMessage"> = {
     request: ui.UpdateThreadRequest,
     source?: "owner" | "delegated",
   ): Promise<ui.Thread> {
+    if (request.detachedFromSource !== undefined && source !== "owner")
+      throw new InvalidError("Only the owner can detach or reattach a thread.");
+
     const row = await withSandboxUpdate(this, request, source === "owner", (binding) =>
       updateThreadDefaults(this, request, binding, source === "delegated"),
     );
@@ -323,6 +327,9 @@ async function updateThreadDefaults(
   if (thread.owner_user_id !== thisCore[coreState].options.userId || thread.archived_at)
     throw new InvalidError("thread not found");
 
+  if (request.detachedFromSource !== undefined && !canDetachFromSource(thread))
+    throw new InvalidError("Only independent automatic threads can change groups.");
+
   if (request.resetAutoArchiveOnMerge && request.autoArchiveOnMerge !== undefined)
     throw new InvalidError("Choose an override or reset automatic archiving, not both.");
   const title = request.title?.trim();
@@ -365,6 +372,7 @@ async function updateThreadDefaults(
     s.updateThreadSettings(
       request.threadId,
       {
+        ...(request.detachedFromSource !== undefined && { detachedFromSource: request.detachedFromSource }),
         ...(request.model !== undefined && { model: request.model }),
         ...(request.serviceTier !== undefined && { serviceTier: request.serviceTier }),
         ...((request.effort !== undefined || effort !== current) && { effort }),

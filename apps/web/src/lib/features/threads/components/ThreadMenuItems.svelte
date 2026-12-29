@@ -30,6 +30,7 @@
       thread,
       actions.overview.project(thread.projectId)?.name ?? "project",
       actions.settings.sidebar.pinnedThreadIds.includes(thread.id),
+      devicePreferences.view.automaticSection,
       Boolean(away),
       capabilities?.linkedComputers ?? false,
       onThisComputer(thread, actions.overview.worker(thread.workerId), capabilities?.ownGateway ?? false),

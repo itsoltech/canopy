@@ -1,4 +1,17 @@
 import type { SqlClient, Statement } from "effect/sql";
+import type { ThreadRow } from "./rows.ts";
+
+/** Preserve the creation edge for provenance and bus permissions. */
+export const DETACHED_FROM_SOURCE = "coalesce(CAST(t.settings->>'detachedFromSource' AS BOOLEAN),false)";
+
+export function canDetachFromSource(row: ThreadRow) {
+  return (
+    row.kind === "main" &&
+    !row.remote_parent_ref &&
+    row.origin !== "agent" &&
+    Boolean(row.started_automatically || row.started_by_thread_id || row.origin === "schedule" || row.schedule_id)
+  );
+}
 
 // A later message, watch or fork is never a creation edge. Both the list and the
 // archive walk verify the target of the completed call against the creation turn.
@@ -29,7 +42,8 @@ export function archiveRoots(sql: SqlClient.SqlClient, owner: string, root: Stat
     ? sql`JOIN agent_bus_calls c ON c.source_thread_id=f.id
         JOIN turns u ON u.id=c.target_turn_id
         JOIN threads t ON t.id=c.target_thread_id
-        WHERE ${sql.literal(INDEPENDENT)} AND ${sql.literal(LOCAL_START)} AND t.archived_at IS NULL`
+        WHERE ${sql.literal(INDEPENDENT)} AND ${sql.literal(LOCAL_START)} AND t.archived_at IS NULL
+          AND NOT ${sql.literal(DETACHED_FROM_SOURCE)}`
     : sql`JOIN threads t ON t.archived_by_thread_id=f.id AND t.archived_at=f.archived_at
         WHERE t.kind='main' AND t.archived_at IS NOT NULL AND t.archived_by IN ('user','merge','inactivity')
           AND EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND p.archived_at IS NULL)`;

@@ -212,9 +212,12 @@ function currentThreadCommands(context: AppCommandContext, thread: ui.Thread | u
         thread,
         overview.project(thread.projectId)?.name ?? "project",
         settings.sidebar.pinnedThreadIds.includes(thread.id),
+        devicePreferences.view.automaticSection,
         Boolean(thread.nodeId && awayReason(overview.computer(thread.nodeId))),
       )
-        .filter((a) => ["pin", "rename", "archive", "delete", "read", "filter", "snooze", "wake"].includes(a.id))
+        .filter((a) =>
+          ["pin", "grouping", "rename", "archive", "delete", "read", "filter", "snooze", "wake"].includes(a.id),
+        )
         .map((a) => ({
           id: `thread-action:${a.id}`,
           title: a.label,

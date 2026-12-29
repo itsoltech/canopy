@@ -4,6 +4,28 @@ import { compareThreadOrder, type ThreadSortMode } from "@canopy/domain/thread-o
 import { isThreadSnoozed } from "@canopy/domain/thread-snooze";
 import { groupSideThreads, isSide } from "@canopy/domain/thread-tree";
 
+/** An absent flag means this thread or its gateway doesn't support detaching. */
+export function threadGroupingAction(thread: ui.Thread, automaticSection: boolean) {
+  if (thread.detachedFromSource === undefined || thread.deletedAt || thread.status === "archived") return;
+
+  if (thread.startedByThreadId)
+    return thread.detachedFromSource
+      ? { label: "Reattach to thread", icon: "link" as const }
+      : { label: "Detach from thread", icon: "arrow-turn-up-right" as const };
+
+  if (!automaticSection) return;
+
+  return thread.detachedFromSource
+    ? { label: "Restore grouping", icon: "arrow-uturn-left" as const }
+    : { label: "Move to Threads", icon: "chat-bubble-left" as const };
+}
+
+export function threadGroupingResult(thread: ui.Thread) {
+  if (thread.startedByThreadId) return thread.detachedFromSource ? "Thread detached" : "Thread reattached";
+
+  return thread.detachedFromSource ? "Moved to Threads" : "Grouping restored";
+}
+
 export const isArchivedSidebarThread = (thread: ui.Thread | undefined): thread is ui.Thread =>
   !!thread && !thread.spawnedByAgent && !thread.deletedAt && thread.status === "archived";
 

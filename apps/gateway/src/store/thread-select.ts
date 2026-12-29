@@ -1,5 +1,5 @@
 import type { SqlClient } from "effect/sql";
-import { STARTED_BY_THREAD } from "./thread-starts.ts";
+import { DETACHED_FROM_SOURCE, STARTED_BY_THREAD } from "./thread-starts.ts";
 import { botStartedTurn } from "./bot-started-turn.ts";
 import { isSqlite } from "./storage-sql.ts";
 import { DISPATCHED, PENDING_PROVIDER_SWITCH } from "./turn-select.ts";
@@ -82,6 +82,7 @@ function header(sqlite: boolean, metadata: boolean, composer: string) {
           SELECT ${metadata ? LIST_COLUMNS + "," + (sqlite ? SQLITE_LIST_SETTINGS : PG_LIST_SETTINGS) : `t.*, ${STARTED_BY_BOT} AS started_by_bot, ${PROJECT_SECRETS_CONFIGURED} AS project_secrets_configured`}, ${sqlite ? "CAST(t.last_seq AS TEXT) AS last_seq, CAST(t.pull_request_revision AS TEXT) AS pull_request_revision, CAST(t.title_revision AS TEXT) AS title_revision," : ""}
                  ${sqlite ? "t.archived_at" : `to_char(t.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`} AS archived_at_key,
                  ${automaticStart(sqlite)} AS started_automatically,
+                 ${DETACHED_FROM_SOURCE} AS detached_from_source,
                  ${sqlite ? "research.run_id AS autoresearch_id, research.role AS autoresearch_role," : ""}
                  ${STARTED_BY_THREAD} AS started_by_thread_id,
                  (SELECT b.id FROM bot_started_threads s JOIN bots b ON b.id=s.bot_id

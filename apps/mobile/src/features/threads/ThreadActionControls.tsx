@@ -1,6 +1,8 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { View } from "react-native";
 import type { ui } from "@canopy/contracts";
+import { threadGroupingAction } from "@canopy/client-state/sidebar-threads";
+import { useDevicePreferences } from "../settings/device-preferences";
 import { useSession } from "../../state/session";
 import { TodaySheet } from "../today/TodaySheet";
 import { Button, Field } from "../../ui/components";
@@ -89,6 +91,7 @@ export function ThreadActionControls({
   children: (sections: PickerSection<ThreadMenuAction>[], select: (action: ThreadMenuAction) => void) => ReactNode;
 }) {
   const state = useThreadActions(thread);
+  const { view } = useDevicePreferences();
   const priority = useThreadPriority(thread.id);
   const [rename, setRename] = useState(false);
   const [move, setMove] = useState(false);
@@ -104,6 +107,7 @@ export function ThreadActionControls({
     state,
     canSnooze,
     priority.added,
+    threadGroupingAction(thread, view.automaticSection),
   );
 
   function select(action: ThreadMenuAction) {
@@ -159,6 +163,7 @@ function actionSections(
   { archived, pinned, canGenerateTitle }: ReturnType<typeof useThreadActions>,
   canSnooze: boolean,
   inPlan: boolean | undefined,
+  grouping: ReturnType<typeof threadGroupingAction>,
 ): PickerSection<ThreadMenuAction>[] {
   return [
     reorderOptions(!!onReorder),
@@ -195,6 +200,7 @@ function actionSections(
           disabled: archived && !inPlan,
         },
         { value: "pin", label: pinned ? "Unpin thread" : "Pin thread", icon: "star" },
+        ...(grouping ? [{ value: "grouping" as const, ...grouping }] : []),
         { value: "rename", label: "Rename thread", icon: "pencil-square", disabled: archived },
         ...(!thread.nodeId
           ? [{ value: "move" as const, label: "Move to a computer", icon: "arrows-right-left" as const }]

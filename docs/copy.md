@@ -70,6 +70,7 @@ appear only as the literal name used by an external tool).
 | draft | an unsent prompt, including its citations, files and explicit choices; the `Drafts` tab lists prompts from other devices for the current composer | message in progress, synced prompt |
 | suggested reply | an optional user message proposed by the agent; clicking it sends its full text | quick action, command |
 | side thread | a thread branched off another thread | sub-thread, child thread, branch |
+| detach, reattach | separate a thread from the one that started it for grouping and archiving, or restore that link | unpin, fork, take ownership |
 | snooze, wake | move a thread to `Snoozed` and mute its alerts, or bring it back | pause, resume, unarchive |
 | turn | one request and the agent's answer in a thread | run, request, round |
 | Sandbox | the thread permission mode that runs commands within the agent's sandbox | Full auto |

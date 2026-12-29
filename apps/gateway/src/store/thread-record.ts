@@ -53,6 +53,7 @@ export function threadRows(sql: SqlClient.SqlClient) {
                 "project_secrets_configured",
                 "started_by_bot",
                 "started_automatically",
+                "detached_from_source",
                 "remote_parent_detached",
                 "title_requested",
                 "snoozed",

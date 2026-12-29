@@ -13,6 +13,7 @@ const Body = Schema.Struct({
   effort: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
   serviceTier: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
   title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  detachedFromSource: Schema.optionalKey(Schema.Boolean),
   autoArchiveOnMerge: Schema.optionalKey(Schema.Boolean),
   resetAutoArchiveOnMerge: Schema.optionalKey(Schema.Boolean),
   // Enum key; missing = unchanged.

@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-29, kod źródłowy). `UpdateThread` zapisuje [odłączenie wątku](threads.md#odłączanie-wątku)
+w gatewayu. Lista i szczegóły wątku zwracają tę samą decyzję właściciela.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). [Fork od tury](threads.md#fork-od-tury-fork-from-here)
 przyjmuje [wybór z kompozytora](#wybory-następnej-tury) w polu `CreateThreadRequest.fork_selection`.
 Odpowiedź na pytanie asynchroniczne przekazuje go w `AnswerInteractionRequest.answer_selection`.
@@ -3338,6 +3342,15 @@ uruchomienia. Kolejne wiadomości nie zmieniają źródła. Pole nie wpływa na
 `parent_thread_id` ani uprawnienia. Web i Desktop przy wyłączonym
 `automaticSection` grupują tylko wątki z tym polem, a stan rozwinięcia nadal
 przechowują w `automaticThreadsExpanded`.
+
+`Thread.detached_from_source` (1118) jest opcjonalne. Gateway zwraca je dla
+samodzielnych wątków automatycznych. Brak pola, także na starszym gatewayu,
+ukrywa akcję. Tylko właściciel może ustawić `UpdateThreadRequest.detached_from_source`
+(1062) w aktywnym wątku. Wartość `true` wyłącza grupowanie według źródła
+i przechodzenie z niego do tej gałęzi przy archiwizacji. `false` przywraca
+domyślne reguły. Pominięcie pola zachowuje stan. Gateway zapisuje wybór
+w `threads.settings` i rozsyła go w aktualizacji wątku. Dane o utworzeniu,
+uprawnienia i relacje wątków bocznych pozostają bez zmian.
 
 `Thread.started_by_bot_id` (1115) pochodzi z `bot_started_threads`. Gateway sprawdza,
 czy bot należy do tego samego właściciela i czy nie został usunięty. Pole jest

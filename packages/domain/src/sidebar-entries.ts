@@ -47,6 +47,7 @@ export function sidebarEntries(
     if (filtered.pins.has(thread.id)) pinned.push(thread);
     else if (
       grouping.automaticSection &&
+      !thread.detachedFromSource &&
       (threadsOnly ? thread.startedByThreadId : thread.startedAutomatically || thread.scheduleId) &&
       !tree(thread).some(
         (t) =>
