@@ -217,6 +217,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.316",
+        "@babel/parser": "7.29.12",
         "@bufbuild/protobuf": "2.17.0",
         "@canopy/acp": "workspace:*",
         "@canopy/codex-protocol": "workspace:*",

@@ -28,6 +28,7 @@ export class CreativeSession {
   loadingLayers = $state(false);
   layers = $state.raw<CreativeLayer[]>([]);
   layerCount = $state(0);
+  #rows = new WeakMap<CreativeLayer, number>();
   #index?: AbortController;
   #stream?: AbortController;
   retryVersion?: (() => Promise<void>) | undefined;
@@ -39,6 +40,10 @@ export class CreativeSession {
 
   get newer() {
     return this.#newer.at(-1);
+  }
+
+  sourceRow(layer: CreativeLayer) {
+    return this.#rows.get(layer);
   }
 
   invalidate(message = "") {
@@ -149,6 +154,8 @@ export class CreativeSession {
     this.layers = [];
     this.layerError = "";
     this.loadingLayers = preview.layers === "detected";
+    this.#rows = new WeakMap();
+    let row = 0;
 
     try {
       await readCreativeLayers(this.target, preview, signal, (batch) => {
@@ -156,7 +163,13 @@ export class CreativeSession {
 
         // Only the count is reactive. Appending a batch must not copy earlier batches.
         for (const layer of batch) {
-          if (layer.from < preview.to && layer.from + layer.durationInFrames > preview.from) this.layers.push(layer);
+          if (layer.from < preview.to && layer.from + layer.durationInFrames > preview.from) {
+            // Source offsets refer to the unfiltered stream, including scenes outside this cut.
+            this.#rows.set(layer, row);
+            this.layers.push(layer);
+          }
+
+          row++;
         }
 
         this.layerCount = this.layers.length;

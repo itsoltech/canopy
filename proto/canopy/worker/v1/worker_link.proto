@@ -616,6 +616,8 @@ message Command {
     // Transient only, process_watchdogs_v1. Never persist in outbox or replay after link loss.
     StartWatchdog start_watchdog = 244;
     StopWatchdog stop_watchdog = 245;
+    // Transient only, creative_edit_v1. Never enqueue or replay after link loss.
+    CreativeEdit creative_edit = 246;
     // CLI dostawców (sekcja na końcu pliku). Nietrwała: nigdy z outboxa.
     InstallCli install_cli = 800;
     // Transient owner actions against the public registry on this computer.
@@ -1085,6 +1087,7 @@ message CommandResult {
   DockerPoolResult docker_pool = 245;
   ResearchMeasurement research_evaluation = 246;
   WatchdogStarted watchdog_started = 247;
+  CreativeEditResult creative_edit = 248;
   // Normalized identity only; never the raw remote URL or its credentials.
   string workspace_origin = 216;
   // Credential-free clone URL; only requested by GetWorkspaceCloneSource, never persisted.
@@ -3030,4 +3033,15 @@ message WatchdogEvent {
   string reason = 9;
   uint32 trigger_count = 10;
   google.protobuf.Timestamp occurred_at = 11;
+}
+
+message CreativeEdit {
+  string thread_id = 1;
+  string workspace = 2;
+  string path = 3;
+  string action_json = 4;
+}
+
+message CreativeEditResult {
+  string result_json = 1;
 }

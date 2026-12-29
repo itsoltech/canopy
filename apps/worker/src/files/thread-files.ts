@@ -181,7 +181,7 @@ export function readPinnedRange(file: FileMutation, position: number, length: nu
 }
 
 /** Hash of the whole file through the pinned handle, in chunks so a large file is never held in memory. */
-function hashMutation(file: FileMutation): string {
+export function hashMutation(file: FileMutation): string {
   const hash = createHash("sha256");
   const buffer = new Uint8Array(1024 * 1024);
 

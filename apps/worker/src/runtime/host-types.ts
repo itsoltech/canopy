@@ -79,6 +79,7 @@ export interface CommandOutput {
   readonly importSecret?: MessageInitShape<typeof CommandResultSchema>["importSecret"];
   readonly skillInstaller?: MessageInitShape<typeof CommandResultSchema>["skillInstaller"];
   readonly file?: MessageInitShape<typeof CommandResultSchema>["file"];
+  readonly creativeEdit?: CommandResultInit["creativeEdit"];
   readonly threadDiff?: MessageInitShape<typeof CommandResultSchema>["threadDiff"];
   readonly threadDiffPage?: MessageInitShape<typeof CommandResultSchema>["threadDiffPage"];
   readonly threadDirectory?: MessageInitShape<typeof CommandResultSchema>["threadDirectory"];
@@ -136,6 +137,7 @@ export function successResult(commandId: string, output: CommandOutput): Command
     ...(output.importSecret && { importSecret: output.importSecret }),
     ...(output.skillInstaller && { skillInstaller: output.skillInstaller }),
     ...(output.file && { file: output.file }),
+    ...(output.creativeEdit && { creativeEdit: output.creativeEdit }),
     ...(output.threadDiff && { threadDiff: output.threadDiff }),
     ...(output.threadDiffPage && { threadDiffPage: output.threadDiffPage }),
     ...(output.threadDirectory && { threadDirectory: output.threadDirectory }),

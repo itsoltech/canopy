@@ -1,0 +1,139 @@
+() => {
+  // The layer reader's copy of the bundle calls canopyElement(number, jsx, type, props) for JSX in the project's files.
+  // React keeps the props object of an element on what it mounts, so it leads back to that number.
+  const numbers = new WeakMap();
+  // The element each element was written inside. A component around an element did not necessarily render it.
+  const outer = new WeakMap();
+  let current;
+
+  const nest = (children, props) => {
+    if (Array.isArray(children)) for (const child of children) nest(child, props);
+    else if (children?.props) outer.set(children.props, props);
+  };
+
+  window.canopyElement = (number, create, ...args) => {
+    current = number;
+
+    try {
+      const element = create(...args);
+
+      if (element?.props) {
+        numbers.set(element.props, number);
+        nest(element.props.children, element.props);
+      }
+
+      return element;
+    } finally {
+      current = undefined;
+    }
+  };
+
+  // Remotion keeps a stack for its own components, even those it clones or only reads. Give it the number instead.
+  window.canopySource = () => (current === undefined ? undefined : { stack: `canopy:${current}` });
+
+  let enable;
+  Object.defineProperty(window, "remotion_enableSequenceStackTraces", {
+    configurable: true,
+    get: () => enable,
+    set(value) {
+      enable = value;
+      value();
+    },
+  });
+
+  const propsOf = (fiber) => (typeof fiber.memoizedProps === "object" ? fiber.memoizedProps : null);
+  const numberOf = (fiber) => numbers.get(propsOf(fiber) ?? numbers);
+
+  /** The use of the component this element was written in. Its props can hold the element's text or timing. */
+  const ownerOf = (fiber) => {
+    const around = new Set();
+
+    for (let props = outer.get(propsOf(fiber)); props; props = outer.get(props)) around.add(props);
+
+    for (let above = fiber.return; above; above = above.return)
+      if (typeof above.type !== "string" && numberOf(above) !== undefined && !around.has(propsOf(above)))
+        return numberOf(above);
+
+    return null;
+  };
+
+  const silent = new Set(["style", "script", "noscript", "title"]);
+
+  /** Every fiber, parents first, with the sequence, project element and page element it is in. */
+  function* fibers(root) {
+    const stack = [{ fiber: root, sequence: null, source: null, host: null }];
+
+    for (let entry = stack.pop(); entry; entry = stack.pop()) {
+      const { fiber } = entry;
+
+      if (fiber.sibling) stack.push({ ...entry, fiber: fiber.sibling });
+      const metadata = propsOf(fiber)?._remotionCommitMetadata;
+      const found = {
+        fiber,
+        sequence: metadata?.type === "sequence" ? { id: metadata.id, parent: entry.sequence } : entry.sequence,
+        source: numberOf(fiber) === undefined ? entry.source : fiber,
+        host: typeof fiber.type === "string" ? fiber : entry.host,
+      };
+
+      yield found;
+
+      if (fiber.child && !silent.has(fiber.type)) stack.push({ ...found, fiber: fiber.child });
+    }
+  }
+
+  const ownText = (fiber) => {
+    if (fiber.tag === 6) return fiber.memoizedProps;
+    const text = typeof fiber.type === "string" && !silent.has(fiber.type) ? propsOf(fiber)?.children : "";
+
+    return typeof text === "string" || typeof text === "number" ? `${text}` : "";
+  };
+
+  const holds = (children, text) =>
+    Array.isArray(children) ? children.some((child) => holds(child, text)) : `${children}` === text;
+
+  /** The element with this text in the project's code. A library or a call without JSX can render it too. */
+  const writtenIn = (host, source, text) => {
+    if (host && numberOf(host) !== undefined) return host;
+
+    return holds(propsOf(source).children, text) ? source : null;
+  };
+
+  return {
+    /** Where the mounted sequences come from, and the text the project shows in them. */
+    read(roots) {
+      const sequences = new Map();
+      const texts = new Map();
+
+      for (const root of roots)
+        for (const { fiber, sequence, source, host } of fibers(root.current)) {
+          if (sequence && !sequences.has(sequence.id)) sequences.set(sequence.id, source);
+          const text = source && ownText(fiber);
+
+          if (!text) continue;
+          const element = writtenIn(host, source, text);
+          // One row for one place in the code. Animated titles often split into an element for each letter.
+          const key = `${sequence?.id}:${numberOf(source)}:${element !== null}`;
+          const row = texts.get(key) ?? { sequence, element, parts: new Map() };
+          texts.set(key, row);
+          row.parts.set(host, (row.parts.get(host) ?? "") + text);
+        }
+
+      return {
+        sequence(id, stack) {
+          const number = /^canopy:(\d+)$/.exec(stack ?? "");
+          const source = sequences.get(id);
+
+          return number ? [Number(number[1]), source ? ownerOf(source) : null] : [null, null];
+        },
+        texts: [...texts.values()].flatMap(({ sequence, element, parts }) => {
+          const words = [...parts.values()].filter((part) => part.trim());
+
+          if (!words.length) return [];
+          const separator = words.length > 1 && words.every((word) => [...word].length === 1) ? "" : " ";
+
+          return [{ sequence, name: words.join(separator), source: element ? [numberOf(element), ownerOf(element)] : [null, null] }];
+        }),
+      };
+    },
+  };
+}

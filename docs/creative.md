@@ -3,8 +3,9 @@
 Status (2026-12-29, kod źródłowy). Web, Desktop i aplikacja na iOS i Androida
 wyświetlają podgląd projektu Remotion z workera. Można zmieniać proporcje paneli,
 zwijać grupy warstw, odsłuchać miks, wybrać warstwę lub klatki, porównać
-wersje i dodać uwagę do szkicu wątku. Agent wprowadza zmiany w projekcie
-i uruchamia kolejny render. Dostępność w kanałach zależy od [wydania](release.md).
+wersje i dodać uwagę do szkicu wątku. W webie i Desktopie można też
+[edytować warstwy](#edycja-warstw) bez wysyłania wiadomości do agenta.
+Dostępność w kanałach zależy od [wydania](release.md).
 
 ## Pierwszy podgląd
 
@@ -25,7 +26,8 @@ Zaznacz moment wejścia tytułu”.
    do szkicu cytat z wersją, kompozycją, klatkami, fps i nazwą wybranej
    warstwy. Wpisz uwagę i zapisz ją. Wiadomość wyślesz samodzielnie.
    **Jump to source** otwiera plik cytowanej wersji, także po następnym renderze.
-4. Po zmianie poproś o render tej samej kompozycji do tego samego pliku.
+4. Po zmianie kodu użyj **Render** lub poproś agenta o render
+   tej samej kompozycji do tego samego pliku.
    W panelu **Load latest version** wczytuje bieżącą wersję. Strzałki obok
    identyfikatora wersji przełączają poprzedni i nowszy montaż w tym samym
    odtwarzaczu. Po zmianie fps klient przelicza czas. Przy różnej długości
@@ -99,6 +101,46 @@ Odtwarzanie wstecz jest bez dźwięku. Odtwarzacz czeka na zakończenie
 poprzedniego skoku przed pobraniem kolejnej klatki. Przy wolnym połączeniu
 lub dekodowaniu może pomijać klatki.
 
+## Edycja warstw
+
+W webie i Desktopie otwórz bieżący plik podglądu, np. `main.creative.json`.
+Archiwalne pliki wersji służą do porównania. Jeżeli podgląd powstał przed
+aktualizacją workera, wybierz **Render** i podaj plik wejściowy
+Remotion oraz ewentualny plik JSON z danymi. Kolejny render korzysta
+z tego samego odcinka kompozycji. W aplikacji Expo można oglądać nowe
+wersje i wskazywać napisy, a zapis zmian jest dostępny w webie i Desktopie.
+
+1. Kliknij nazwę lub pasek warstwy na osi. Pod osią pojawią się pola dostępne
+   dla tego elementu. Dla napisów można zmieniać treść, rozmiar czcionki
+   oraz położenie w pikselach kompozycji. **Left** i **Top** odpowiadają
+   właściwościom CSS względem kontenera. Przy braku pozycjonowania edytor
+   może dodać `position: "relative"`. Jeśli tekst pochodzi z wywołania
+   komponentu, wybierz **Text** albo **Style** i zapisz każdą zmianę osobno.
+2. Napis dziedziczy czas po scenie. **Select parent layer** przechodzi
+   do rodzica. Przeciągnij zaznaczoną sekwencję, żeby ją przesunąć.
+   Prawa krawędź zmienia koniec, lewa zmienia początek przy zachowaniu końca.
+   Shift z przeciągnięciem nadal zaznacza zakres. Escape przerywa gest.
+   **Local start** liczy klatki względem początku rodzica, **Duration**
+   to liczba klatek. Zmiana czasu sekwencji obejmuje jej zawartość.
+   W `Series.Sequence` można zmienić długość, co przesuwa kolejne sceny.
+3. **Reset** przywraca wartości z pliku. **Apply changes** pokazuje
+   zmiany i pliki, których użyje worker. Sprawdź liczbę wystąpień.
+   Zmiana wspólnego fragmentu JSX wpływa na wszystkie jego użycia.
+   Szkice dotyczą otwartej wersji. Zapis obejmuje jeden wybrany element.
+   Załadowanie nowej wersji usuwa pozostałe szkice.
+4. Wybierz **Save and render** tylko w zaufanym projekcie. Worker zapisze
+   zmianę w kodzie i uruchomi projekt z uprawnieniami swojego konta.
+   W czasie renderu możesz oglądać poprzedni film. Po zakończeniu Canopy
+   otworzy nową wersję. **Stop render** zatrzymuje renderowanie.
+   Anulowanie lub błąd pozostawia zapisaną zmianę w źródle. Użyj
+   **Render**, żeby ponowić render bez kolejnego zapisu kodu.
+
+Uprawnienia sprawdza [gateway wątku i worker](protocol.md). Edycja wymaga
+połączenia właściciela z tym gatewayem. Może on korzystać ze zdalnego
+workera. Połączenie przez inny gateway pozwala oglądać podgląd.
+Uruchamianie kodu wymaga `full_access` na workerze i zwykłego wątku
+bez profilu sandboxa. Otwarcie pliku i wybór warstwy nie wykonują kodu.
+
 ## Przygotowanie na workerze
 
 W projekcie muszą być zainstalowane zgodne wersje `remotion` i `@remotion/cli`.
@@ -148,6 +190,7 @@ to 32 małe znaki szesnastkowe. Klient sam wyznacza nazwy plików obok manifestu
 | `creative-<id>.creative.json` | Kopia manifestu wersji używana przy powrocie do wcześniejszego montażu i w cytatach. |
 | `creative-<id>.mp4` | H.264 z dźwiękiem kompozycji, o ile zawiera ona dźwięk. |
 | `creative-<id>.layers.jsonl` | Po jednym rekordzie na wykrytą warstwę. Przy stanie `unavailable` plik jest zbędny. |
+| `creative-<id>.sources.jsonl` | Opcjonalne powiązania z JSX. Nagłówek zawiera katalog, wejście, opcjonalne dane, skalę i skróty plików. Kolejne wiersze odpowiadają pełnej liście warstw. |
 
 [Publikacja](../apps/worker/src/creative/publish.ts) przenosi ukończone pliki
 z katalogu roboczego na tym samym dysku. Podmienia bieżący manifest na końcu.
@@ -190,21 +233,29 @@ czytnikowi rozwija zagnieżdżone sceny i korzysta z
 [WebMCP](https://www.remotion.dev/docs/agents/webmcp). Render korzysta
 z oryginału. API i organizacja paczki mogą się zmienić między wersjami.
 
-Oś pokazuje wykryte sekwencje i media. Zwykłe elementy React, zawartość
+Oś pokazuje wykryte sekwencje, media i napisy. Inne elementy React, zawartość
 ukryta przez `showInTimeline`, elementy montowane warunkowo według
 `useCurrentFrame()` lub dane doczytane zbyt późno mogą występować tylko
 w filmie. Błąd czytnika pozwala nadal opublikować wideo i wybrać klatki.
-Montaż odbywa się w kodzie projektu. Wskazanie klipu nie modyfikuje źródeł.
+
+Czytnik wiąże elementy JSX z pozycjami w źródłach kompilacji. Przy niejednoznacznym
+dopasowaniu wiersz pozostaje bez powiązania. [Inspektor](../apps/worker/src/creative/edit-sources.ts)
+korzysta z numeru wiersza sprzed filtrowania materiału i zwijania grup. Czyta
+indeks porcjami. Edytuje literały i wybrane właściwości stylu zapisanego
+bezpośrednio w JSX. Wyrażenia obliczane przez kod, tekst w zewnętrznym JSON
+i część niestandardowych komponentów wymagają zmiany w projekcie.
+
+Przed zapisem worker ponownie sprawdza katalog, wersję, element JSX, skrót
+SHA-256 pliku i dozwolone pola. Zmiana pliku od czasu renderu wymaga nowego
+podglądu. Przed uruchomieniem Remotion i przy publikacji ponownie sprawdza
+wejścia, zapisane źródło i katalogi. Film odpowiada zakończonemu renderowi.
+Podczas przeciągania od razu zmienia się pasek wybranej sekwencji.
 
 ## Plan kolejnych etapów
 
 Poniższe etapy opisują plan rozwoju. Nie są częścią obecnego podglądu.
 
-1. **Edycja na osi.** Powiązać sekwencję z miejscem w źródle i rewizją pliku.
-   Zacząć od przesunięcia, przycięcia i głośności przy wartościach statycznych.
-   Pokazywać zmianę w kodzie, sprawdzać rewizję przed zapisem i umożliwić
-   cofnięcie. Dla wyrażeń i pętli przekazać agentowi zakres oraz intencję.
-   Warunkiem zapisu jest jednoznaczne przypisanie zmiany do elementu.
+1. **Dalsza edycja na osi.** Dodać cofanie zapisanych zmian i regulację głośności.
 2. **Szybkie iteracje.** Indeksować warstwy według czasu na workerze, pobierać
    dla bieżącego okna także wielopoziomową obwiednię audio. Nadać pierwszeństwo
    klatkom przy głowicy, anulować zbędne zadania i zachować spójną wersję

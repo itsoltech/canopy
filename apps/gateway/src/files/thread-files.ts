@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ui, type CommandResult } from "@canopy/contracts";
+import { PermissionMode, ui, type CommandResult } from "@canopy/contracts";
+import { isCreativePath, parseCreativeAction, type CreativeAction } from "@canopy/domain/creative-preview";
 import {
+  CREATIVE_EDIT_CAPABILITY,
   THREAD_EXACT_FILE_PATH_CAPABILITY,
   THREAD_FILES_CAPABILITY,
   THREAD_FILE_DOWNLOAD_CAPABILITY,
@@ -13,6 +15,8 @@ import type { GatewayCore } from "../core/core.ts";
 import { coreRun } from "../core/core-broadcast.ts";
 import { coreState, InvalidError, UnavailableError } from "../core/core-context.ts";
 import { coreWorkerQuery } from "../core/core-mentions.ts";
+import { coreCheckFullAccess } from "../core/full-access.ts";
+import { SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
 import { referencePaths } from "./reference-paths.ts";
 
 const TIMEOUT_MS = 30_000;
@@ -88,6 +92,7 @@ export class ThreadFiles {
     }
 
     return {
+      thread,
       workerId: thread.worker_id,
       cwd: thread.cwd,
       preview: connection.hello.capabilities.includes(THREAD_FILE_PREVIEW_CAPABILITY),
@@ -191,6 +196,47 @@ export class ThreadFiles {
         }),
       ),
     );
+  }
+
+  async creativeEdit({ threadId, path, actionJson }: ui.CreativeEditRequest): Promise<ui.CreativeEditResponse> {
+    if (!isExactThreadFilePath(path) || !isCreativePath(path))
+      throw new InvalidError("Open a .creative.json preview in this thread’s workspace.");
+    const target = await this.#target(threadId, path);
+    let action: CreativeAction;
+
+    try {
+      action = parseCreativeAction(actionJson);
+    } catch (error) {
+      throw new InvalidError(error instanceof Error ? error.message : "Check the preview settings and try again.");
+    }
+
+    const send = () => {
+      // Check the live worker after write admission. A render runs project code outside a harness.
+      if (action.kind === "start") coreCheckFullAccess(this.core, target.workerId, PermissionMode.FULL_ACCESS);
+
+      return this.#query(
+        target.workerId,
+        { case: "creativeEdit", value: { threadId: target.thread.id, workspace: target.cwd, path, actionJson } },
+        CREATIVE_EDIT_CAPABILITY,
+      );
+    };
+
+    if (action.kind === "start" && threadSandbox(target.thread))
+      throw new ConnectError(SANDBOX_DERIVATION_UNAVAILABLE, Code.FailedPrecondition);
+
+    if (action.kind === "start" && target.thread.settings.browserOnly)
+      throw new ConnectError("Browser-only sessions cannot run project code.", Code.FailedPrecondition);
+
+    // The source and output can be in different directories. Fence the checkout until the start reply.
+    const result =
+      action.kind === "start"
+        ? await this.core.threadTransfers.writes.admit(target.workerId, target.cwd, send)
+        : await send();
+
+    if (!result.creativeEdit?.resultJson)
+      throw new ConnectError("The computer sent no edit result. Check the preview before retrying.", Code.DataLoss);
+
+    return create(ui.CreativeEditResponseSchema, { resultJson: result.creativeEdit.resultJson });
   }
 
   async delete(request: ui.ThreadFileRequest): Promise<void> {

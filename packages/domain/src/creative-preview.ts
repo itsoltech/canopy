@@ -4,6 +4,8 @@ import { validExactThreadFilePath } from "./thread-files.ts";
 
 export { CreativeLayerTree } from "./creative-layer-tree.ts";
 
+export * from "./creative-edit.ts";
+
 const frame = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 const revision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/));

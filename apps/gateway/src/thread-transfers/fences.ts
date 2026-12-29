@@ -96,15 +96,17 @@ export function checkoutMoving(owner: string, workerId: string, path: string, os
 
     const at = canonicalPath(path, os);
 
-    if (rows.some(({ root }) => within(at, canonicalPath(root, os))))
+    if (rows.some(({ root }) => overlaps(at, canonicalPath(root, os))))
       return yield* Effect.fail(new Invalid(TRANSFER_BUSY));
   });
 }
 
-/** `path` is `root` or inside it, for either separator. */
 /** `path` is `root` or inside it; both canonical (`canonicalPath`). */
 const within = (path: string, root: string) =>
   path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}\\`);
+
+// A checkout-wide write also covers nested transfers, including those recovered after a restart.
+const overlaps = (a: string, b: string) => within(a, b) || within(b, a);
 
 const WAIT_MS = 30_000;
 
@@ -130,7 +132,7 @@ export class CheckoutWrites {
     this.#writes.add(write);
 
     try {
-      if ([...this.#moves].some((m) => m.workerId === workerId && (within(path, m.root) || within(m.root, path))))
+      if ([...this.#moves].some((m) => m.workerId === workerId && overlaps(path, m.root)))
         throw new Invalid(TRANSFER_BUSY);
       await this.moving(workerId, at, os);
 
@@ -148,7 +150,7 @@ export class CheckoutWrites {
     const release = () => void this.#moves.delete(move);
     const deadline = Date.now() + WAIT_MS;
 
-    while ([...this.#writes].some((w) => w.workerId === workerId && (within(w.path, root) || within(root, w.path)))) {
+    while ([...this.#writes].some((w) => w.workerId === workerId && overlaps(w.path, root))) {
       if (Date.now() > deadline) {
         release();
         throw new Invalid("Canopy is still saving files in this thread's folder. Try again in a moment.");

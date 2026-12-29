@@ -10,6 +10,7 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import type { IconName } from "#lib/shared/ui/icons.ts";
   import { tooltip } from "#lib/shared/ui/tooltip.ts";
+  import type { ClipTiming } from "./clip-time.ts";
   import { clamp, frameLabel, segment, selectLayer } from "./timeline-scale.ts";
 
   let {
@@ -18,6 +19,8 @@
     layerCount,
     view,
     selected,
+    timing,
+    editable,
     onselect,
     class: className,
   }: {
@@ -26,6 +29,8 @@
     layerCount: number;
     view: CreativeSelection;
     selected: CreativeLayer | undefined;
+    timing: ClipTiming | undefined;
+    editable: boolean;
     onselect: (selection: CreativeSelection) => void;
     class?: ClassValue;
   } = $props();
@@ -72,6 +77,7 @@
   const active = $derived(clamp(cursor, first, Math.min(last, projection.count - 1)));
 
   const activeIndex = $derived(projection.tree.at(active));
+  const selectedIndex = $derived(selected ? layers.indexOf(selected) : -1);
 
   const visible = $derived.by(() => {
     const end = Math.min(projection.count, first + page + 3);
@@ -126,6 +132,24 @@
     syncScroll();
   }
 
+  // The inspector can take space from the bottom of the list after an asynchronous lookup.
+  // Keep the selected row on screen only if it was in view before the resize.
+  let priorHeight = 0;
+
+  $effect(() => {
+    const next = height;
+    untrack(() => {
+      if (next && next < priorHeight && selected && row) {
+        const at = tree.row(selectedIndex);
+
+        if (at >= 0 && at * row >= offset && at * row < offset + priorHeight && (at + 1) * row > offset + next)
+          reveal(at);
+      }
+
+      priorHeight = next;
+    });
+  });
+
   function toggle(index: number) {
     const at = tree.row(index);
 
@@ -146,6 +170,22 @@
     reveal(tree.row(index));
     list?.focus({ preventScroll: true });
     onselect(selection);
+  }
+
+  export function selectParent() {
+    if (!selected) return;
+    const parent = tree.parent(selectedIndex);
+
+    if (parent < 0) return;
+
+    for (let i = tree.parent(parent); i >= 0; i = tree.parent(i)) {
+      if (tree.collapsed(i)) {
+        tree.toggle(i);
+        folds++;
+      }
+    }
+
+    choose(parent);
   }
 
   function keydown(event: KeyboardEvent) {
@@ -194,6 +234,21 @@
   }
 </script>
 
+{#snippet handle(side: "from" | "to")}
+  <span
+    data-trim={side}
+    class={[
+      "group/trim absolute inset-y-0 flex w-(--grip) cursor-ew-resize [--grip:0.75rem] pointer-coarse:[--grip:1.25rem]",
+      side === "from" ? "left-[min(0px,30%-var(--grip))]" : "right-[min(0px,30%-var(--grip))] justify-end",
+    ]}
+    {@attach tooltip(side === "from" ? "Trim start" : "Trim end", { region: true })}
+  >
+    <span class="grid w-1.5 place-items-center rounded-sm bg-current group-hover/trim:bg-accent">
+      <span class="h-1/2 w-0.5 rounded-full bg-surface"></span>
+    </span>
+  </span>
+{/snippet}
+
 <div
   class={[
     "group/layers relative min-h-0 scroll-stable overflow-x-hidden overflow-y-auto overscroll-contain outline-none",
@@ -214,7 +269,8 @@
       <div style:transform="translateY({start * row - offset}px)">
         {#each visible as { index, layer, level, position, siblings, expanded } (index)}
           {@const type = types[layer.type]}
-          {@const selection = selectLayer(preview, layer)}
+          {@const time = layer === selected && timing?.layer === layer ? timing : undefined}
+          {@const selection = time ?? selectLayer(preview, layer)}
           {@const clip = segment(view, selection)}
           <button
             type="button"
@@ -273,14 +329,16 @@
                 <span
                   data-clip={index}
                   class={[
-                    "@container/clip absolute inset-y-1 flex min-w-0.5 cursor-pointer items-center overflow-hidden rounded-sm border-l-2 border-current bg-current/15 group-hover/row:bg-current/25 group-aria-selected/row:inset-ring-2 group-aria-selected/row:inset-ring-current",
+                    "@container/clip absolute inset-y-1 flex min-w-0.5 items-center rounded-sm bg-current/15 group-hover/row:bg-current/25 group-aria-selected/row:inset-ring-2 group-aria-selected/row:inset-ring-current",
+                    editable && time?.move ? "cursor-move" : "cursor-pointer",
+                    !(editable && time?.trim) && "overflow-hidden border-l-2 border-current",
                     type.color,
                   ]}
                   style:left="min({clip.left}%, 100% - 2px)"
                   style:width="{clip.width}%"
                   aria-hidden="true"
                 >
-                  <span class="truncate px-1.5 text-ink @max-[3rem]/clip:hidden">
+                  <span class="truncate px-2 text-ink @max-[3rem]/clip:hidden">
                     {#if selection}
                       <span class="@max-[7rem]/clip:hidden">
                         {frameLabel(selection)}
@@ -288,6 +346,10 @@
                       <span class="@min-[7rem]/clip:hidden">{layer.name}</span>
                     {/if}
                   </span>
+                  {#if editable && time?.trim}
+                    {#if time.move && time.from >= view.from}{@render handle("from")}{/if}
+                    {#if time.to <= view.to}{@render handle("to")}{/if}
+                  {/if}
                 </span>
               {/if}
             </span>

@@ -271,6 +271,7 @@ service ThreadService {
   rpc GetThreadFileHighlight(ThreadFileHighlightRequest) returns (canopy.worker.v1.ThreadFileHighlight);
   rpc WatchThreadFiles(WatchThreadFilesRequest) returns (stream canopy.worker.v1.ThreadFilesUpdate);
   rpc WriteThreadFile(WriteThreadFileRequest) returns (ThreadFile);
+  rpc CreativeEdit(CreativeEditRequest) returns (CreativeEditResponse);
   rpc DeleteThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   rpc OpenThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);
   rpc RevealThreadFile(ThreadFileRequest) returns (google.protobuf.Empty);

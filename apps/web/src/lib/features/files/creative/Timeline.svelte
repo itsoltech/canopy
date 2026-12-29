@@ -8,6 +8,7 @@
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import ResizeHandle from "#lib/shared/ui/ResizeHandle.svelte";
   import { clampSize } from "#lib/shared/ui/resize-handle.ts";
+  import { clipDrag, draggedTime, sameTiming, type ClipTiming, type TimelineDrag } from "./clip-time.ts";
   import TimelineShortcuts from "./TimelineShortcuts.svelte";
   import TimelineLayers from "./TimelineLayers.svelte";
   import TimelinePan from "./TimelinePan.svelte";
@@ -30,6 +31,8 @@
     layerCount,
     frame,
     selection,
+    timing,
+    ontime,
     onseek,
     onselect,
     class: className,
@@ -39,6 +42,8 @@
     layerCount: number;
     frame: number;
     selection: CreativeSelection | undefined;
+    timing?: ClipTiming | undefined;
+    ontime?: ((from: number, to: number) => void) | undefined;
     onseek: (frame: number) => void;
     onselect: (selection: CreativeSelection) => void;
     class?: ClassValue;
@@ -47,6 +52,7 @@
   const help = $props.id();
   const numbers = new Intl.NumberFormat("en");
   let track = $state<HTMLDivElement>();
+  let list = $state<TimelineLayers>();
   let width = $state(0);
   let spacing = $state(0);
   let view = $derived({ from: preview.from, to: preview.to });
@@ -103,10 +109,13 @@
     event.preventDefault();
   }
 
-  let drag: { id: number; x: number; anchor: number; clip: CreativeLayer | undefined } | undefined;
+  let drag = $state.raw<TimelineDrag>();
+  let adjusted = $state.raw<ClipTiming>();
+  const clipTime = $derived(timing?.layer === selection?.layer ? timing : undefined);
   let draft = $state.raw<CreativeSelection>();
   let keys: { anchor: number; cursor: number } | undefined;
-  const highlight = $derived(segment(view, draft ?? selection));
+  const feedback = $derived(draft ?? adjusted);
+  const highlight = $derived(segment(view, feedback ?? clipTime ?? selection));
 
   function seek(target: number) {
     keys = undefined;
@@ -124,6 +133,14 @@
   }
 
   export function navigate(event: KeyboardEvent) {
+    if (drag && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+
+      return;
+    }
+
     if (drag || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const origin = event.shiftKey && keys ? keys.cursor : frame;
     let target: number | undefined;
@@ -186,6 +203,8 @@
 
     if (!event.target.closest("[data-time]")) return;
     const index = event.target.closest<HTMLElement>("[data-clip]")?.dataset["clip"];
+    const clip = index === undefined ? undefined : layers[Number(index)];
+    const edge = event.target.closest<HTMLElement>("[data-trim]")?.dataset["trim"];
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     track?.focus({ preventScroll: true });
@@ -194,7 +213,11 @@
       id: event.pointerId,
       x: event.clientX,
       anchor: event.shiftKey ? frame : pointerFrame(event),
-      clip: index === undefined ? undefined : layers[Number(index)],
+      clip,
+      edit:
+        !event.shiftKey && width && ontime && clipTime && clipTime.layer === clip
+          ? clipDrag(clipTime, edge, span / width)
+          : undefined,
     };
 
     if (event.shiftKey) draft = range(frame, pointerFrame(event));
@@ -203,18 +226,35 @@
   function move(event: PointerEvent) {
     if (!drag || drag.id !== event.pointerId) return;
 
-    if (draft || Math.abs(drag.x - event.clientX) >= 3) draft = range(drag.anchor, pointerFrame(event));
+    const pixels = event.clientX - drag.x;
+
+    if (!feedback && Math.abs(pixels) < 3) return;
+
+    if (drag.edit) adjusted = draggedTime(drag.edit, pixels, preview.durationInFrames);
+    else draft = range(drag.anchor, pointerFrame(event));
   }
 
   function cancel(event?: PointerEvent) {
     if (event && event.pointerId !== drag?.id) return;
     drag = undefined;
+    adjusted = undefined;
     draft = undefined;
   }
 
   function finish(event: PointerEvent) {
     if (!drag || drag.id !== event.pointerId) return;
     move(event);
+
+    if (drag.edit && (adjusted || drag.edit.action !== "move")) {
+      const result = adjusted;
+      const original = drag.edit.start;
+      cancel();
+
+      if (result && sameTiming(original, clipTime) && !sameTiming(original, result)) ontime?.(result.from, result.to);
+
+      return;
+    }
+
     const next = draft ?? (drag.clip && selectLayer(preview, drag.clip));
     const target = drag.anchor;
     cancel();
@@ -240,18 +280,29 @@
   onwheel={wheel}
 >
   <div class="flex min-h-10 shrink-0 items-center gap-2 border-b border-divider px-2 pointer-coarse:min-h-12">
-    {#if draft}
+    {#if feedback}
       <div class="min-w-0 flex-1 truncate text-sm sm:text-xs">
-        {frameLabel(draft)}
+        {frameLabel(feedback)}
       </div>
     {:else if zoomed}
       <TimelinePan {preview} {view} onpan={pan} class="min-w-0 flex-1" />
     {:else}
       <div class="min-w-0 flex-1 text-sm text-muted sm:text-xs">
-        <TruncatedText text="Drag to select a range." />
+        <TruncatedText
+          text={clipTime?.move
+            ? clipTime.trim
+              ? "Drag the clip to move it or drag an edge to trim."
+              : "Drag the clip to move it."
+            : clipTime?.trim
+              ? "Drag the right edge to trim."
+              : "Drag to select a range."}
+        />
       </div>
     {/if}
     <div class="flex shrink-0 items-center pointer-coarse:gap-4">
+      {#if selection?.layer?.depth}
+        <IconButton size="sm" label="Select parent layer" icon="arrow-up" onclick={() => list?.selectParent()} />
+      {/if}
       <TimelineShortcuts />
       <IconButton icon="minus" size="sm" label="Zoom out" disabled={!zoomed} onclick={() => zoom(2)} />
       <IconButton icon="plus" size="sm" label="Zoom in" disabled={span <= 1} onclick={() => zoom(0.5)} />
@@ -268,6 +319,7 @@
   <div
     role="presentation"
     class="relative isolate flex min-h-0 flex-1 flex-col"
+    style:cursor={drag?.edit && (drag.edit.action === "move" ? "move" : "ew-resize")}
     onpointerdown={start}
     onpointermove={move}
     onpointercancel={cancel}
@@ -346,11 +398,14 @@
     {#if hasLayers}
       {#key preview.revision}
         <TimelineLayers
+          bind:this={list}
           {preview}
           {layers}
           {layerCount}
           {view}
           selected={draft ? undefined : selection?.layer}
+          timing={adjusted ?? clipTime}
+          editable={!!ontime}
           onselect={select}
           class="flex-1"
         />

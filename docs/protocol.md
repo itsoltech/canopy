@@ -1,5 +1,10 @@
 # Protokół gateway ↔ worker
 
+Status (2026-12-29, kod źródłowy). [Creative](./creative.md) dodaje metodę UI
+`CreativeEdit` oraz polecenie `creative_edit` (246) z wynikiem `CommandResult.creative_edit`
+(248). Wymaga `creative_edit_v1` na bieżącym połączeniu. Wersja `WORKER_LINK_PROTOCOL`
+pozostaje bez zmian. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-27, kod źródłowy). Pole `playful_mode` (931) w żądaniach UI
 `CreateThreadRequest`, `SendMessageRequest` i `EditQueuedTurnRequest` włącza
 [wskazówki dla agenta](ui-api.md#wskazówki-dla-agenta) dla danej wiadomości.
@@ -2183,6 +2188,29 @@ Odświeżanie takiego pliku jest ręczne; natywny mobile pokazuje go bez tokeniz
 Pusty `sha256` nie uprawnia do edycji ani usunięcia. Zapis i usunięcie wymagają `expected_sha256` z odczytu; inna treść na
 dysku daje `FILE_CHANGED`, więc edycja nie nadpisze cudzej zmiany. `OpenFile` używa `open`,
 `explorer.exe` albo `xdg-open`. Połączone komputery przekazują do domu wątku odczyt, zapis i usunięcie, ale nie `OpenThreadFile`: plik otworzyłby się na innym komputerze.
+
+`CreativeEdit(thread_id, path, action_json)` zwraca `result_json`. Tylko uwierzytelniony
+właściciel może wywołać tę metodę w gatewayu wątku. Gateway nie przyjmuje jej przez
+łącze między komputerami ani od agenta. Sam wybiera workera (także zdalnego)
+i ustawia `workspace` na `threads.cwd`. Wymaga `thread_files_v1`, `thread_exact_file_path_v1`
+i dokładnej ścieżki manifestu `./…creative.json` w tym katalogu.
+
+Odczyt pliku i `inspect` nie uruchamiają kodu projektu. Każde `start` wymaga potwierdzenia
+uruchomienia zaufanego projektu, pliku wejściowego i ewentualnej zmiany wskazanego
+pliku źródłowego (`trusted: true`). Gateway odrzuca start w wątku z profilem sandboxa.
+Gateway i worker wymagają zgody workera na `full_access` i wykluczają sesje
+`browserOnly`. `status` i `cancel` wymagają ID zadania, tego samego wątku, katalogu
+i manifestu. Wynik pozostaje w pamięci workera przez 30 minut po zakończeniu.
+Polecenia nie tworzą tury, nie trafiają do trwałej kolejki ani do dziennika workera
+i nie są ponawiane po utracie odpowiedzi.
+
+Gateway chroni cały katalog wątku przed transferem do odpowiedzi na `start`.
+Worker śledzi zadanie od sprawdzania źródeł do zamknięcia procesu CLI i kanału IPC.
+Utrata połączenia z gatewayem, zmiana katalogu, `unloadThread` i zatrzymanie workera
+anulują render. Worker potwierdza `unloadThread` dopiero po zakończeniu procesu.
+Render w innym wątku w tym samym lub zagnieżdżonym katalogu blokuje eksport.
+Zwykła aktualizacja czeka na zakończenie renderu bez limitu czasu. Podczas
+przygotowania do restartu worker odrzuca nowe uruchomienia.
 
 Addytywne `thread_file_preview_v1` dodaje do `FileRequest` `workspace`, `preferred_paths` oraz
 `include_binary`. Gateway przekazuje surową ścieżkę i rzeczywiste `threads.cwd`; worker rozstrzyga

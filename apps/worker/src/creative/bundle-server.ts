@@ -24,8 +24,15 @@ const TIMELINE_CHANGES = [
   ["(activityEnabled ? renderActivity : contentVisible)", "(!activityEnabled || renderActivity)"],
 ] as const;
 
+// Remotion records where its own components were written with an error stack. Take the element's number instead.
+const RECORDED_STACK = ["capturedError = new Error", "capturedError = window.canopySource?.() ?? new Error"] as const;
+
 /** Serves Remotion's bundle on loopback for the time of one read. Its public folder is a link to the project's. */
-export async function serveBundle(bundle: string, onRequest: () => void) {
+export async function serveBundle(
+  bundle: string,
+  onRequest: () => void,
+  numberElements: (script: string, code: string) => Promise<string>,
+) {
   const root = await realpath(bundle);
   const assets = await realpath(join(root, "public")).catch(() => root);
   const unknown = new Set<string>(TIMELINE_CHANGES.map(([line]) => line));
@@ -63,7 +70,9 @@ export async function serveBundle(bundle: string, onRequest: () => void) {
 
       // Remotion's code is in the scripts next to the page. The project's own files are in the public folder.
       if (dirname(path) === root && extname(path) === ".js")
-        return new Response(everyScene(await file.text()), { headers: { "content-type": file.type } });
+        return new Response(everyScene(await numberElements(path, await file.text())).replaceAll(...RECORDED_STACK), {
+          headers: { "content-type": file.type },
+        });
 
       const range = byteRange(request.headers.get("range"), file.size);
       const headers = { "accept-ranges": "bytes", "content-type": file.type };

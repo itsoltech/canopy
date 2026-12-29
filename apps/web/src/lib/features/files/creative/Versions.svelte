@@ -2,15 +2,19 @@
   import type { CreativePreview } from "@canopy/domain/creative-preview";
   import type { TimelineView } from "@canopy/domain/timeline-view";
   import type { CreativeSession } from "./creative-session.svelte.ts";
+  import type { CreativeEditor } from "./creative-editor.svelte.ts";
+  import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import Spinner from "#lib/shared/ui/Spinner.svelte";
 
   let {
     session,
+    editor,
     preview,
     onpanel,
   }: {
     session: CreativeSession;
+    editor: CreativeEditor;
     preview: CreativePreview;
     onpanel?: ((view: TimelineView) => void) | undefined;
   } = $props();
@@ -38,10 +42,27 @@
     {#if preview.caption}<p class="truncate text-xs text-muted" title={preview.caption}>{preview.caption}</p>{/if}
   </div>
   <div class="grid size-4 shrink-0 place-items-center">
-    {#if session.pending || session.loadingLayers}
-      <span role="status" aria-label={session.pending ? "Opening version" : "Loading layers"}><Spinner /></span>
+    {#if session.pending || session.loadingLayers || editor.preparing}
+      <span
+        role="status"
+        aria-label={editor.preparing
+          ? "Checking render settings"
+          : session.pending
+            ? "Opening version"
+            : "Loading layers"}><Spinner /></span
+      >
     {/if}
   </div>
+  {#if !editor.archive}
+    <Button
+      size="sm"
+      aria-label="Render a new version"
+      title="Render a new version"
+      variant="ghost"
+      disabled={editor.busy}
+      onclick={() => editor.prepare()}>Render</Button
+    >
+  {/if}
   {#if preview.previous || session.newer}
     <div role="group" aria-label="Preview version" class="flex shrink-0 items-center">
       <IconButton

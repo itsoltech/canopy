@@ -242,6 +242,7 @@ export class WorkerHost {
     this.#ctx.state.cancelLinkRequests();
     this.previews.detach(link);
     this.#ctx.state.imageExports.close();
+    void this.#ctx.state.creativeRenders.close();
     void this.#ctx.ops.closeClones();
     void this.#ctx.ops.closeDirectories();
   }
@@ -447,7 +448,7 @@ export class WorkerHost {
   async close(): Promise<void> {
     this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
-    await this.#ctx.state.voice.drain();
+    await Promise.all([this.#ctx.state.voice.drain(), this.#ctx.state.creativeRenders.close(true)]);
     await Promise.all([this.#ctx.advisors.close(), this.#ctx.shells.close()]);
     await this.#ctx.remoteDevices.close();
     await this.#previewCleanup.stop();

@@ -172,6 +172,9 @@ export const THREAD_FILE_PREVIEW_CAPABILITY = "thread_file_preview_v1";
 
 export const THREAD_EXACT_FILE_PATH_CAPABILITY = "thread_exact_file_path_v1";
 
+/** Explicit Creative edits on the live link, separate from preview reads. */
+export const CREATIVE_EDIT_CAPABILITY = "creative_edit_v1";
+
 export const THREAD_FILE_DOWNLOAD_CAPABILITY = "thread_file_download_v1";
 
 /** Bounded, nonrecursive cwd/worktree enumeration; additive to WorkerLink protocol 1. */

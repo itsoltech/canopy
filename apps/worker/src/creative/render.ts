@@ -46,6 +46,7 @@ export interface RenderRequest {
   readonly range?: { readonly from: number; readonly to?: number };
   readonly props?: string;
   readonly browser?: string;
+  readonly beforeSpawn?: () => void;
 }
 
 function renderArgs(request: RenderRequest): string[] {
@@ -95,8 +96,11 @@ export async function renderVideo(
   await writeFile(script, driver, { mode: 0o600, flag: "wx" });
   const { command, env } = request.runtime;
 
-  const child = governNodeSpawn("harness", () =>
-    spawn(command, [script, request.project.cliPackage, ...renderArgs(request)], {
+  const child = governNodeSpawn("harness", () => {
+    signal.throwIfAborted();
+    request.beforeSpawn?.();
+
+    return spawn(command, [script, request.project.cliPackage, ...renderArgs(request)], {
       cwd: request.project.root,
       // Bundles, frames and browser profiles stay in one folder that is always deleted.
       env: {
@@ -111,8 +115,8 @@ export async function renderVideo(
       detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe", "ipc"],
-    }),
-  );
+    });
+  });
 
   const closed = exited(child);
   const output = new OutputTail();

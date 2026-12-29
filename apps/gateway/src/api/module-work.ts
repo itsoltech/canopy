@@ -74,6 +74,7 @@ const threadWork = new Set<string>([
   "getNewThreadSuggestion",
   "listMentionCatalog",
   "writeThreadFile",
+  "creativeEdit",
   "deleteThreadFile",
   "openThreadFile",
   "watchPullRequest",

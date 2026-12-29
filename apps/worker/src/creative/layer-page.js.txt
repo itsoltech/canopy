@@ -1,7 +1,8 @@
-(config, observe) => {
+(config, observe, trace) => {
   // The document start script also runs in embedded pages. Those must not see the project's environment.
   if (window !== window.top || location.origin !== config.origin) return;
   const commits = observe();
+  const sources = trace();
 
   const tools = new Map();
 
@@ -31,14 +32,40 @@
   let rows = [];
 
   // Timing is clipped to the composition. Open-ended sequences run to its last frame.
-  const layerRows = (sequences, total) =>
-    sequences.flatMap(({ name, type, depth, startFrame, durationInFrames }) => {
+  const layerRows = (sequences, total) => {
+    const mounted = sources.read(commits.roots());
+    const shown = new Map();
+
+    for (const { sequenceId, name, type, depth, startFrame, durationInFrames, stack } of sequences) {
       const from = Math.max(0, Math.floor(startFrame));
       const end = Number.isFinite(durationInFrames) ? Math.ceil(startFrame + durationInFrames) : total;
       const to = Math.min(total, end);
 
-      return to > from ? [[name ?? "", type, from, to - from, depth]] : [];
-    });
+      if (to <= from) continue;
+      const row = [name ?? "", type, from, to - from, depth, ...mounted.sequence(sequenceId, stack)];
+      shown.set(sequenceId, [row]);
+    }
+
+    const loose = [];
+
+    // Text has no timing of its own. It lasts as long as the closest sequence on the timeline.
+    for (const { sequence, name, source } of mounted.texts) {
+      let parent = sequence;
+
+      while (parent && !shown.has(parent.id)) parent = parent.parent;
+
+      if (!parent) {
+        loose.push([name, "title", 0, total, 0, ...source]);
+        continue;
+      }
+
+      const group = shown.get(parent.id);
+      const [, , from, duration, depth] = group[0];
+      group.push([name, "title", from, duration, (depth ?? 0) + 1, ...source]);
+    }
+
+    return [...[...shown.values()].flat(), ...loose];
+  };
 
   const signature = () => {
     let hash = 0;
