@@ -4,6 +4,7 @@ import type { PermissionModeKey } from "./labels.ts";
 import { requestJson, HttpError, type JsonBody } from "#lib/shared/http.ts";
 import { isJsonObject } from "#lib/shared/json.ts";
 import { resolvePendingSend } from "@canopy/client-state/pending-send";
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import { decode, encode } from "#lib/shared/wire.ts";
 import type { Mention } from "@canopy/contracts";
 import { mentionsToWire } from "#lib/features/mentions/wire.ts";
@@ -127,8 +128,13 @@ export async function regenerateTitle(threadId: string): Promise<void> {
 }
 
 /** A new main thread with the history of `threadId` up to and including the ended turn `turnId` ("Fork from here"). */
-export async function forkThread(threadId: string, turnId: string): Promise<ui.Thread | undefined> {
-  return decode(ui.CreateThreadResponseSchema, await post(`${threadPath(threadId)}/fork`, { turnId })).thread;
+export async function forkThread(
+  threadId: string,
+  turnId: string,
+  forkSelection: ComposerModelSelection,
+): Promise<ui.Thread | undefined> {
+  return decode(ui.CreateThreadResponseSchema, await post(`${threadPath(threadId)}/fork`, { turnId, forkSelection }))
+    .thread;
 }
 
 /** Opens the thread's directory in the file manager of its worker's computer. */
@@ -163,6 +169,7 @@ export async function answerInteraction(
     desktopInputScope?: ui.DesktopInputScope;
     message?: string;
     answerJson?: string;
+    answerSelection?: ComposerModelSelection;
     attachments?: Pick<ui.AnswerAttachment, "attachmentId" | "questionIndex" | "start">[];
     cancelled?: boolean;
   },

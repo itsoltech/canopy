@@ -15,6 +15,8 @@ import { coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { coreWorkers } from "./core-providers.ts";
+import { coreProfileModels } from "./core-models.ts";
+import { modelProblem, serviceTierProblem } from "../store/models.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
@@ -86,11 +88,41 @@ export async function coreCheckProvider(
     );
 }
 
-/**
- * "Fork from here" (fork_at_turn_id without a parent): a new main thread placed and set up like the thread it
- * forks from (same project, workspace, directory, provider instance, model, effort, mode and instructions).
- * The store checks the turn (store.createThread).
- */
+/** The native session pins the account. Only model settings from that account can travel with it. */
+async function forkModel(
+  core: GatewayCore,
+  source: ui.Thread,
+  provider: Provider,
+  profileId: string,
+  selection: ui.ThreadProviderSelection | undefined,
+) {
+  const profile = profileId || "native";
+
+  const matches = (choice: ui.ThreadProviderSelection | ui.Thread) =>
+    choice.provider === provider && (choice.providerProfileId || "native") === profile;
+
+  // An explicit choice goes through normal creation validation, including a reset to the profile default.
+  if (selection && matches(selection)) return selection;
+
+  if (matches(source)) {
+    const { models } = await coreProfileModels(core, { workspaceId: source.workspaceId, provider, profileId });
+
+    // Older clients and views without a composer inherit valid thread defaults. A retired default
+    // must not prevent a fork when the owner has since used another model.
+    for (const choice of [source, source.pendingProviderSelection ? undefined : source.lastUserTurnChoices]) {
+      if (
+        choice &&
+        !modelProblem(models, provider, profile, choice.model, choice.effort) &&
+        !serviceTierProblem(models, choice.model, choice.serviceTier)
+      )
+        return choice;
+    }
+  }
+
+  return { model: "", effort: "", serviceTier: "" };
+}
+
+/** "Fork from here" creates a main thread in the source directory. The store checks the turn again at insert. */
 export async function coreForkRequest(
   hostContext: GatewayCore,
   request: ui.CreateThreadRequest,
@@ -113,16 +145,25 @@ export async function coreForkRequest(
   // The source workspace can be archived and absent from the provider check's project list.
   if (!automated) coreCheckFullAccess(hostContext, from.worker_id, permissionMode);
 
+  const provider = point.switched ? providerOf(point.provider) : source.provider;
+  const providerProfileId = point.switched ? point.fork_profile : source.providerProfileId;
+
+  const settings = automated
+    ? point.switched
+      ? { model: point.model ?? "", effort: point.effort ?? "", serviceTier: point.service_tier ?? "" }
+      : source
+    : await forkModel(hostContext, source, provider, providerProfileId, request.forkSelection);
+
   return create(ui.CreateThreadRequestSchema, {
     ...request,
     projectId: from.project_id,
     workspaceId: from.workspace_id,
     cwd: from.cwd ?? "",
-    provider: point.switched ? providerOf(point.provider) : source.provider,
-    providerProfileId: point.switched ? point.fork_profile : source.providerProfileId,
-    model: point.switched ? (point.model ?? "") : source.model,
-    effort: point.switched ? (point.effort ?? "") : source.effort,
-    serviceTier: point.switched ? (point.service_tier ?? "") : source.serviceTier,
+    provider,
+    providerProfileId,
+    model: settings.model,
+    effort: settings.effort,
+    serviceTier: settings.serviceTier,
     permissionMode,
     instructions: from.settings.instructions ?? "",
     fork: false,

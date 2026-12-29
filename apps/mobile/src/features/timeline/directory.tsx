@@ -1,5 +1,6 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import type { Item, ui } from "@canopy/contracts";
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import { router } from "expo-router";
 
 /**
@@ -8,6 +9,7 @@ import { router } from "expo-router";
  */
 export interface TimelineDirectory {
   readonly currentId: string;
+  readonly forkSelection?: () => ComposerModelSelection;
   readonly sourceId?: string;
   readonly quote?: (quote: ui.Quote) => void;
   /** Archived, deleted or inherited history: nothing can be stopped or sent from here. */

@@ -14,6 +14,7 @@ import { browserHandoffAnswer, isBrowserHandoff } from "./browser-handoff.ts";
 import { writeInteractionTimeline } from "./interaction-timeline.ts";
 import { BOT_THREADS_DISCONNECTED, lockedBotThreadConnection } from "./module-access.ts";
 import { storedQuestions } from "./questions.ts";
+import { answerModels } from "./answer-models.ts";
 import type { InteractionRow } from "./rows.ts";
 import { interactionKind, toInteraction } from "./ui-mappers.ts";
 import { desktopConsent, ownerDesktopPermission, type DesktopConsentContext } from "./desktop-consent.ts";
@@ -364,6 +365,7 @@ export function interactionStore(sql: SqlClient.SqlClient): InteractionStore {
             const bot = "bot" in by && !answer.cancelled ? by.bot : undefined;
 
             const response = {
+              answerModels: yield* answerModels(sql, current, by, answer),
               allow: answer.allow,
               ...("turnPermission" in by && by.turnPermission && { automatic: true }),
               allowForSession: answer.allowForSession,

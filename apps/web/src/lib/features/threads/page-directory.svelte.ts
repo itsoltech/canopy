@@ -2,7 +2,7 @@ import { Provider, type ui } from "@canopy/contracts";
 import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
 import { turnQuoteTime } from "#lib/features/quotes/inline.ts";
 import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
-import { provideThreadDirectory, type ComposerSelection } from "./thread-directory.ts";
+import { provideThreadDirectory, type ComposerReaders } from "./thread-directory.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
 import { isTerminal } from "./timeline.ts";
 import { replyDirectory } from "./reply-directory.ts";
@@ -21,7 +21,7 @@ export function providePageDirectory(
 ) {
   const overview = useOverview();
 
-  let readSelection = $state<(threadId: string) => ComposerSelection | undefined>();
+  let readSelection = $state.raw<ComposerReaders>();
 
   function sendBlockedReason() {
     const thread = source().view.thread;
@@ -40,7 +40,10 @@ export function providePageDirectory(
       return sendBlockedReason();
     },
     get composerSelection() {
-      return readSelection?.(source().id);
+      return readSelection?.message(source().id);
+    },
+    get modelSelection() {
+      return readSelection?.model(source().id);
     },
     bindComposerSelection(read) {
       readSelection = read;

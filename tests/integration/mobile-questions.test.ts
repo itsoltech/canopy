@@ -363,15 +363,23 @@ describe.skipIf(!dockerAvailable)("mobile answers over paired Network access", (
       ).attachment!;
 
       const answer = currentAnswer(lateForm[0]!, [], reply)!;
-      await answerQuestions(phone, late, [answer], false, {
-        [answer.id]: { text: reply, mentions: [], quotes: [], attachments: [file] },
-      });
+      await answerQuestions(
+        phone,
+        late,
+        [answer],
+        false,
+        {
+          [answer.id]: { text: reply, mentions: [], quotes: [], attachments: [file] },
+        },
+        { provider: Provider.CODEX, providerProfileId: "", model: "gpt-5.5", effort: "high", serviceTier: "" },
+      );
       await view.until(
         (s) => !s.interactions.length && s.turns.some((turn) => turn.id !== turnId && turn.status === "completed"),
       );
       expect(view.state.turns).toHaveLength(2);
       const next = view.state.turns.find((turn) => turn.id !== turnId)!;
       expect(next.sourceKind).toBe("answer");
+      expect(gw.worker.turnSettings.get(next.id)).toEqual({ model: "gpt-5.5", effort: "high" });
       const input = gw.worker.started.get(next.id);
       expect(input?.text).toContain(`${notes}\n${reply}`);
       expect(input?.attachments.map((upload) => upload.attachmentId)).toEqual([file.id]);

@@ -2,7 +2,11 @@ import { usePickerAnchor } from "../../ui/PickerPopover";
 import { useMemo, useState } from "react";
 import { PermissionMode, type ui } from "@canopy/contracts";
 import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
-import { composerChoices, composerMessagePermission } from "@canopy/client-state/composer-choices";
+import {
+  composerChoices,
+  composerMessagePermission,
+  composerModelSettings,
+} from "@canopy/client-state/composer-choices";
 import { availablePermission } from "./permissions";
 import { findChoice, useModelCatalog, type ModelChoice } from "../models/catalog";
 import type { ComposerChoices } from "../composer/draft-snapshot";
@@ -54,6 +58,7 @@ export function useComposerSettings(
     ? inheritedEffort
     : (selected.option?.defaultEffort ?? "");
 
+  const current = unavailable ? undefined : selected.option;
   const permissionProvider = section?.provider ?? thread?.provider;
 
   const permissionOverride = availablePermission(
@@ -110,7 +115,8 @@ export function useComposerSettings(
     sections,
     section,
     pickModel,
-    current: unavailable ? undefined : selected.option,
+    current,
+    modelSelection: current && composerModelSettings(current, selected),
     target: switching ? instance : undefined,
     canSteer,
     queueOnly: Boolean(switching || queued || !canSteer),

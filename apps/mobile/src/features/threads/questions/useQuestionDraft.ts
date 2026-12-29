@@ -1,3 +1,4 @@
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -71,7 +72,7 @@ function answerError({ code, rawMessage }: ConnectError): Pick<Draft, "ended" | 
 export function useQuestionDraft(
   interaction: ui.Interaction | undefined,
   pendingIds: string[],
-  sendInteraction?: SubmitInteraction,
+  { sendInteraction, modelSelection }: { sendInteraction?: SubmitInteraction; modelSelection?: ComposerModelSelection },
 ) {
   const { client, online, expired } = useSession();
   const pending = pendingIds.join(",");
@@ -147,7 +148,14 @@ export function useQuestionDraft(
 
     try {
       const send = () =>
-        answerQuestions(client.api, interaction, answers, dismissed, dismissed ? {} : composers.content(answers));
+        answerQuestions(
+          client.api,
+          interaction,
+          answers,
+          dismissed,
+          dismissed ? {} : composers.content(answers),
+          modelSelection,
+        );
 
       await (sendInteraction ? sendInteraction(send) : send());
       patch({ done: true, dismissed });

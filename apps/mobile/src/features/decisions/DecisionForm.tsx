@@ -12,7 +12,7 @@ import type { Decision } from "./decision";
 export type Outcome = "resolved" | "expired" | "closed";
 
 function Questions({ interaction, submit }: { interaction: ui.Interaction; submit: SubmitInteraction }) {
-  const draft = useQuestionDraft(interaction, [interaction.requestId], submit);
+  const draft = useQuestionDraft(interaction, [interaction.requestId], { sendInteraction: submit });
 
   return <QuestionForm interaction={interaction} draft={draft} />;
 }

@@ -110,7 +110,13 @@ export function ThreadTray({ state }: { state: ThreadState }) {
             }
           />
         )}
-        <QuestionPanel requests={requests} items={snapshot?.items} disabled={disabled} />
+        <QuestionPanel
+          threadId={thread?.id}
+          modelSelection={state.settings.modelSelection}
+          requests={requests}
+          items={snapshot?.items}
+          disabled={disabled}
+        />
       </ComposerTray>
       {queued.menu}
       {subagents.menu}

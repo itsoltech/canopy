@@ -1,3 +1,4 @@
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import type { Client } from "@connectrpc/connect";
 import { composeQuestionAnswers, type QuestionContent } from "@canopy/client-state/question-answers";
 import { InteractionKind, type ui } from "@canopy/contracts";
@@ -22,12 +23,14 @@ export function answerQuestions(
   answers: readonly UserAnswer[],
   dismissed = false,
   content: Readonly<Record<string, QuestionContent>> = {},
+  selection?: ComposerModelSelection,
 ) {
   if (browserQuestion(interaction) && !dismissed) throw new Error("Return control in Browser Preview.");
 
   return api.answerInteraction(
     {
       requestId: interaction.requestId,
+      answerSelection: interaction.asynchronous && !dismissed ? selection : undefined,
       ...(dismissed
         ? { cancelled: true }
         : composeQuestionAnswers(interaction, mobileQuestions(interaction), answers, content)),

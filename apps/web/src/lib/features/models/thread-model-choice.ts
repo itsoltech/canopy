@@ -1,5 +1,5 @@
 import { Provider, type ui } from "@canopy/contracts";
-import { composerChoices } from "@canopy/client-state/composer-choices";
+import { composerChoices, composerModelSettings } from "@canopy/client-state/composer-choices";
 import { modelOption, type ModelOption } from "./catalog.ts";
 import { instanceLabel, instanceOf, profileIdValue, providerKeyOf } from "#lib/features/threads/providers.ts";
 import type { DraftChoices } from "#lib/features/drafts/draft-content.ts";
@@ -66,6 +66,13 @@ export function threadModelChoice(
   );
 
   return { ...selected, switching, unavailable };
+}
+
+export function modelSettings(option: ModelOption, settings: { effort: string; serviceTier: string }) {
+  return composerModelSettings(
+    { provider: Provider[option.provider], profileId: option.profileId, model: option.model },
+    settings,
+  );
 }
 
 export function switchTarget(thread: ui.Thread, option: ModelOption, continueTurnId = "") {

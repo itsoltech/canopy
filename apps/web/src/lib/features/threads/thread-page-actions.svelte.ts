@@ -7,6 +7,7 @@ import { isFinishedGoal, takesGoals } from "#lib/features/goals/goals.ts";
 import type { ThreadSchedulePreset } from "#lib/features/schedules/schedules.ts";
 import type { ThreadWorkspace } from "#lib/features/workspace/thread-workspace.svelte.ts";
 import { forkFrom, lastForkPoint } from "./fork.svelte.ts";
+import { useThreadDirectory } from "./thread-directory.ts";
 import { canGenerateTitle } from "./title-actions.ts";
 import { requestThreadInterrupt, type ThreadCommandContext } from "./thread-commands.ts";
 import type { ThreadState } from "./thread-state.svelte.ts";
@@ -36,6 +37,7 @@ export interface ThreadPageActionsHost {
  */
 export class ThreadPageActions {
   readonly #host: ThreadPageActionsHost;
+  readonly #directory = useThreadDirectory();
 
   worktreeDialog = $state(false);
   scheduling = $state<{ threadId: string; preset: ThreadSchedulePreset | undefined }>();
@@ -136,7 +138,7 @@ export class ThreadPageActions {
     void goto(`/threads/${encodeURIComponent(tree.main.id)}/new-side-thread`);
   };
 
-  forkThread = () => this.forkPoint && forkFrom(this.#host.threadId(), this.forkPoint.id);
+  forkThread = () => this.forkPoint && forkFrom(this.#directory, this.forkPoint.id);
   toggleFiles = () => this.#host.workspace.showPanel("files");
   stop = () => requestThreadInterrupt(this.#host.thread()?.id);
 

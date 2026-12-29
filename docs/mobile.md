@@ -1,5 +1,11 @@
 # Canopy na iOS i Android
 
+Status (2026-12-29, kod źródłowy). [Fork from here](threads.md#fork-od-tury-fork-from-here)
+i [odpowiedzi na pytania asynchroniczne](agent-bus.md#pytania-platformy-ask_user-i-get_answers)
+przekazują wybór modelu z kompozytora. Formularz pytania wątku bocznego
+otwarty z wątku głównego pomija wybór rodzica.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). [Oś czasu Creative](#oś-czasu-creative)
 obsługuje podglądy Remotion z workera, przełączanie wersji, wybór warstw i klatek,
 cytaty w szkicu oraz śledzenie wskazań agenta. Dostępność zależy od [wydania](release.md).

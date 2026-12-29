@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { PermissionMode, ui } from "@canopy/contracts";
+import { PermissionMode, type Provider, ui } from "@canopy/contracts";
 import { SPAWN_PERMISSION_MODES } from "@canopy/domain";
 
 const permissionRank = (mode: PermissionMode) =>
@@ -40,6 +40,16 @@ export interface ComposerPick {
   serviceTier?: string;
   permissionMode?: PermissionMode;
 }
+
+/** Model settings shared by draft picks, forks and answers. Keep empty strings for explicit resets. */
+export function composerModelSettings(
+  choice: { provider: Provider; profileId: string; model: string },
+  { effort, serviceTier }: { effort: string; serviceTier: string },
+) {
+  return { provider: choice.provider, providerProfileId: choice.profileId, model: choice.model, effort, serviceTier };
+}
+
+export type ComposerModelSelection = ReturnType<typeof composerModelSettings> | undefined;
 
 /** A suggestion uses the composer's resolved turn settings without submitting any draft content. */
 export function suggestedReplyMessage(

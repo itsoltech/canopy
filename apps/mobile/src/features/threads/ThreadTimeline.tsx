@@ -69,10 +69,12 @@ function useTimelineData(state: ThreadState) {
   const quoteAction = useRef(addQuote);
   const quote = useCallback((value: ui.Quote) => quoteAction.current?.(value), []);
   const editAction = useRef(state.rewind.open);
+  const composer = useRef(state.settings);
   useLayoutEffect(() => {
     quoteAction.current = addQuote;
     editAction.current = state.rewind.open;
-  }, [addQuote, state.rewind.open]);
+    composer.current = state.settings;
+  }, [addQuote, state.rewind.open, state.settings]);
   const editFrom = useCallback((turn: ui.Turn) => editAction.current(turn), []);
   const away = state.home.away;
   const { foldChoices, groupChoices } = state.view;
@@ -101,6 +103,7 @@ function useTimelineData(state: ThreadState) {
   const directory = useMemo<TimelineDirectory>(
     () => ({
       currentId,
+      forkSelection: () => composer.current.modelSelection,
       quote: canQuote ? quote : undefined,
       editFrom: canEdit ? editFrom : undefined,
       readOnly,

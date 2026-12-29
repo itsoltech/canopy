@@ -235,6 +235,9 @@ export function questionStore(sql: SqlClient.SqlClient): QuestionStore {
                 ? browserHandoffInput(row, questions[0]!.question)
                 : questionDeliveryInput(row, questions);
 
+              // A refused or dropped steer carries this same input into its fallback turn.
+              if (row.response?.answerModels) input.answerModels = row.response.answerModels;
+
               const running = yield* sql<{
                 id: string;
               }>`SELECT id FROM turns WHERE thread_id = ${row.thread_id} AND status = 'running' LIMIT 1`;
