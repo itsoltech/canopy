@@ -51,10 +51,8 @@ export class ComposerPermissionsState {
   get sandboxProfile() {
     return this.#thread.sandboxProfile?.profile;
   }
-  get claudeDefault() {
-    const thread = this.#thread;
-
-    return thread.provider === Provider.CLAUDE ? observedPermission(thread.permissionMode) : undefined;
+  get #isClaude() {
+    return this.#thread.provider === Provider.CLAUDE;
   }
   get #codexDefault() {
     const thread = this.#thread;
@@ -122,7 +120,7 @@ export class ComposerPermissionsState {
     )
       return "message";
 
-    if (this.claudeDefault && !this.sandboxProfile) return "next";
+    if (this.#isClaude && !this.sandboxProfile) return "next";
 
     if (running && (!this.#codexDefault || runningTurn?.permissionMode !== PermissionMode[this.#messageValue]))
       return "next";
@@ -132,7 +130,7 @@ export class ComposerPermissionsState {
   get explanation() {
     const hint = this.#scopeHint;
 
-    return hint && this.claudeDefault && !this.sandboxProfile
+    return hint && this.#isClaude && !this.sandboxProfile
       ? `${hint} To change the thread default, open “Permissions…” in the command palette.`
       : hint;
   }
@@ -165,7 +163,7 @@ export class ComposerPermissionsState {
       return `${action} ${approvals}`;
     }
 
-    if (this.claudeDefault && !this.context().running) return "Choose permissions for your next message.";
+    if (this.#isClaude && !this.context().running) return "Choose permissions for your next message.";
 
     if (this.scope === "message")
       return this.context().running
