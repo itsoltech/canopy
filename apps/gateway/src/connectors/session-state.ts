@@ -4,6 +4,7 @@ import { ConnectorSessionCatalog, connectorSessionCatalog } from "@canopy/domain
 import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { connectorLabel } from "./catalog.ts";
+import { selectScopedConnectorTools } from "./catalog-limits.ts";
 
 /**
  * Durable worker reports are read only after the caller has authorized this thread. A session's first
@@ -38,7 +39,7 @@ export function connectorSessionState(
     const sameCatalog = (a: ConnectorSessionCatalog, b: ConnectorSessionCatalog) =>
       JSON.stringify(a) === JSON.stringify(b);
 
-    const desired = connectorSessionCatalog(tools.slice(0, 256));
+    const desired = connectorSessionCatalog(selectScopedConnectorTools(tools));
 
     // Deleted accounts remain visible only until the session confirms their removal.
     for (const account of before)

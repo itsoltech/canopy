@@ -8,6 +8,7 @@ import { connectorToolCatalog } from "./slack-post-tool.ts";
 import { supportsSlackDownload } from "./slack-download-tool.ts";
 import { canDownloadSlackOnWorker } from "./slack-download.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
+import { selectScopedConnectorTools } from "./catalog-limits.ts";
 
 export type ConnectorToolScope = { projectId: string; workerId: string } | { botId: string };
 
@@ -63,6 +64,5 @@ export async function scopedConnectorCatalog(
     tools.push(...connectorToolCatalog(row, catalog, post, download, "botId" in scope && includeSlackFiles));
   }
 
-  // A bounded prompt; account catalog pages are separately capped at 256.
-  return { tools: tools.slice(0, 256), accountRevisions, repositoryRevisions };
+  return { tools: selectScopedConnectorTools(tools), accountRevisions, repositoryRevisions };
 }

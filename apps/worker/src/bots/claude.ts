@@ -18,6 +18,7 @@ import { claudeFastMode } from "../providers/claude/service-tier.ts";
 import { admitClaudeBotInput, botClaudePrompts, consumedBotInput, nextBotMessage } from "./claude-input.ts";
 import { ClaudeBotReply } from "./claude-reply.ts";
 import { claudeBotTools } from "./claude-tool-results.ts";
+import { claudeConnectorLoading } from "../providers/claude/connector-loading.ts";
 
 async function observeUsage(ctx: BotHarnessContext, usage: ClaudeUsage, message: SDKMessage) {
   if (usage.observe(message))
@@ -63,7 +64,7 @@ async function openClaudeSession(ctx: BotHarnessContext) {
   };
 }
 
-function botClaudeProfile(ctx: BotHarnessContext) {
+function botClaudeProfile(ctx: BotHarnessContext, deferLargeConnectors: boolean) {
   const profile = claudeProfileOptions(ctx.profile, process.env);
   const questionWait = roomQuestionTimeout(ctx.input);
 
@@ -73,7 +74,7 @@ function botClaudeProfile(ctx: BotHarnessContext) {
       ...profile.env,
       CLAUDE_CONFIG_DIR: ctx.session.home,
       CLAUDE_SECURESTORAGE_CONFIG_DIR: ctx.session.secureStorageDir,
-      ENABLE_TOOL_SEARCH: "false",
+      ...(!deferLargeConnectors && { ENABLE_TOOL_SEARCH: "false" }),
       ...(questionWait && { MCP_TOOL_TIMEOUT: String(questionWait) }),
     },
   };
@@ -105,9 +106,11 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
   const native = await openClaudeSession(ctx);
   const { resumed, id } = native;
   const webTools = input.webAccess ? ["WebSearch", "WebFetch"] : [];
+  const deferLargeConnectors = claudeConnectorLoading(input.tools).hasDeferred;
+  const builtInTools = deferLargeConnectors ? [...webTools, "ToolSearch"] : webTools;
   ctx.media?.configure(["text", "image"]);
   const tools = [...claudeBotTools(input.tools), ...(ctx.media?.tools() ?? [])];
-  const allowedTools = [...webTools, ...tools.map((t) => `mcp__canopy__${t.name}`)];
+  const allowedTools = [...builtInTools, ...tools.map((t) => `mcp__canopy__${t.name}`)];
   const content = await ctx.content(resumed);
   signal.throwIfAborted();
   const harness = botClaudeProcess();
@@ -123,7 +126,7 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
     q = query({
       prompt: prompts,
       options: {
-        ...botClaudeProfile(ctx),
+        ...botClaudeProfile(ctx, deferLargeConnectors),
         pathToClaudeCodeExecutable: claudeExecutable(ctx.executable),
         cwd: session.cwd,
         model: input.model,
@@ -131,10 +134,12 @@ export async function runClaudeBot(ctx: BotHarnessContext): Promise<void> {
         ...(resumed ? { resume: id } : { sessionId: id }),
         persistSession: true,
         settingSources: [],
-        tools: webTools,
+        tools: builtInTools,
         allowedTools,
         strictMcpConfig: true,
-        mcpServers: input.tools.length ? { canopy: { type: "http", ...ctx.mcp, alwaysLoad: true } } : {},
+        mcpServers: input.tools.length
+          ? { canopy: { type: "http", ...ctx.mcp, ...(!deferLargeConnectors && { alwaysLoad: true }) } }
+          : {},
         plugins: [],
         settings: { ...ctx.profile.runtime.claudeSettings, disableAllHooks: true, fastMode: fast },
         systemPrompt: input.instructions,

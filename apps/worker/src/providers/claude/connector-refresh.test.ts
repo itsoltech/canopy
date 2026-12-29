@@ -252,3 +252,161 @@ test("Claude SDK receives video frames without audio and forwards the original i
     await server.instance.close();
   }
 });
+
+test("Claude keeps platform and small connector tools eager while deferring large connector catalogs", async () => {
+  const smallAccount = crypto.randomUUID();
+  const largeAccount = crypto.randomUUID();
+
+  const smallTool = create(ConnectorToolSchema, {
+    accountId: smallAccount,
+    connectorType: "slack",
+    accountName: "work",
+    name: "slack_work_12345678__list_channels",
+    remoteName: "list_channels",
+    description: "Slack · work: List channels",
+    inputSchemaJson: '{"type":"object","properties":{}}',
+    readOnly: true,
+  });
+
+  const heavySchema = JSON.stringify({
+    type: "object",
+    properties: Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [
+        `param_${index}`,
+        { type: "string", description: `Detailed parameter description ${index} `.repeat(6) },
+      ]),
+    ),
+    required: ["param_0"],
+  });
+
+  const largeTools = Array.from({ length: 292 }, (_, index) =>
+    create(ConnectorToolSchema, {
+      accountId: largeAccount,
+      connectorType: "custom",
+      accountName: "elevenlabs",
+      name: `custom_elevenlabs_12345678__tool_${index}`,
+      remoteName: `tool_${index}`,
+      description: `Custom MCP server · elevenlabs: Tool ${index} `.repeat(5),
+      inputSchemaJson: heavySchema,
+      readOnly: true,
+    }),
+  );
+
+  const server = claudeBusServer({
+    threadId: "large-connector-thread",
+    depth: 0,
+    agentBus: true,
+    connectorTools: [smallTool, ...largeTools],
+    turnId: () => "turn-1",
+    toolUseId: () => undefined,
+    callTool: async () => create(AgentToolResultSchema, { content: "ok" }),
+  });
+
+  const client = new Client({ name: "canopy-test", version: "1" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+
+  try {
+    await server.instance.connect(serverSide);
+    await client.connect(clientSide);
+    const listed = (await client.listTools()).tools;
+
+    expect(listed.find(({ name }) => name === "list_threads")?._meta).toEqual({ "anthropic/alwaysLoad": true });
+    expect(listed.find(({ name }) => name === smallTool.name)?._meta).toEqual({ "anthropic/alwaysLoad": true });
+    expect(listed.find(({ name }) => name === largeTools[0]!.name)?._meta).toBeUndefined();
+    expect(listed.find(({ name }) => name === largeTools[291]!.name)?._meta).toBeUndefined();
+  } finally {
+    await client.close();
+    await server.instance.close();
+  }
+
+  if (!executable) return;
+
+  const root = temp("canopy-claude-large-connector-");
+  const input = new AsyncChannel<SDKUserMessage>();
+
+  const spec = create(ThreadSpecSchema, {
+    threadId: crypto.randomUUID(),
+    cwd: root,
+    enableAgentBus: true,
+    connectorTools: [smallTool, ...largeTools],
+  });
+
+  const mcp = claudeSessionMcp(
+    { callTool: async () => create(AgentToolResultSchema) },
+    spec,
+    () => "turn-1",
+    new Map(),
+  );
+
+  const model = startFakeModel();
+  const abort = new AbortController();
+
+  const q = query({
+    prompt: input,
+    options: {
+      cwd: root,
+      pathToClaudeCodeExecutable: executable,
+      spawnClaudeCodeProcess: spawnClaude,
+      env: {
+        PATH: process.env["PATH"],
+        HOME: root,
+        CLAUDE_CONFIG_DIR: join(root, "claude"),
+        ANTHROPIC_BASE_URL: model.url,
+        ANTHROPIC_API_KEY: "fixture",
+      },
+      settingSources: [],
+      strictMcpConfig: true,
+      mcpServers: mcp.servers(spec.connectorTools),
+      allowedTools: mcp.allowedTools,
+      abortController: abort,
+    },
+  });
+
+  try {
+    let connectedTools = 0;
+
+    const done = (async () => {
+      for await (const message of q) {
+        if (message.type === "system" && message.subtype === "init") {
+          const status = (await q.mcpServerStatus()).find((entry) => entry.name === "canopy");
+          connectedTools = status?.tools?.length ?? 0;
+        }
+
+        if (message.type === "result") return message;
+      }
+
+      return undefined;
+    })();
+
+    input.push(userMessage("FIXTURE_LARGE_CONNECTOR"));
+    expect((await done)?.subtype).toBe("success");
+    expect(connectedTools).toBeGreaterThanOrEqual(293);
+
+    const request = model.requests.find((raw) => {
+      if (!raw.includes("FIXTURE_LARGE_CONNECTOR")) return false;
+      const parsed = decodeJsonObject(JSON.parse(raw));
+
+      return Array.isArray(parsed["tools"]) && parsed["tools"].length > 0;
+    })!;
+
+    const body = decodeJsonObject(JSON.parse(request));
+    const tools = Array.isArray(body["tools"]) ? body["tools"].map((entry) => decodeJsonObject(entry)) : [];
+
+    const eagerNames = new Set(
+      tools.flatMap((entry) => (entry["defer_loading"] === true ? [] : [String(entry["name"])])),
+    );
+
+    expect(eagerNames.has("ToolSearch")).toBe(true);
+    expect(eagerNames.has("mcp__canopy__list_threads")).toBe(true);
+    expect(eagerNames.has(`mcp__canopy__${smallTool.name}`)).toBe(true);
+    expect([...eagerNames].some((name) => name.includes("custom_elevenlabs_12345678"))).toBe(false);
+    expect(request).toContain(`mcp__canopy__${largeTools[291]!.name}`);
+    expect(request.length).toBeLessThan(300_000);
+  } finally {
+    input.close();
+    abort.abort();
+    q.close();
+    await mcp.close();
+    await model.stop();
+  }
+}, 30_000);

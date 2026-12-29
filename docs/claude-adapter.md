@@ -1,5 +1,10 @@
 # Adapter Claude (Agent SDK)
 
+Status (2026-12-29, kod źródłowy). W serwerze MCP `canopy` narzędzia platformy i małe
+konta konektorów (do 64 KiB łącznie) zachowują `alwaysLoad`, a większe konta są ładowane
+z opóźnieniem przez `ToolSearch` ([Szyna agentów](#szyna-agentów)). Dostępność zależy od
+[wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Adapter sprawdza uprawnienia
 [stałych powłok wątku](execution.md#stała-powłoka-wątku) w sesji Claude.
 Dostępność zależy od [wydania](release.md).
@@ -178,7 +183,7 @@ transkrypt sprawdzanej sesji oraz wznowienie na Claude Code 2.1.331.
 ## Szyna agentów
 
 - Serwer MCP `canopy` w procesie workera (`createSdkMcpServer`), narzędzia `mcp__canopy__<nazwa>` z tych samych definicji co `dynamicTools` Codexa (`packages/domain`, Effect Schema → JSON Schema → `z.fromJSONSchema`).
-- `alwaysLoad`: bez tego Claude Code chowa narzędzia MCP za wyszukiwaniem narzędzi i model musi je najpierw znaleźć (zaobserwowane na żywo).
+- `alwaysLoad`: narzędzia platformy (`media_info`, `view_image`, szyna agentów) oraz małe konta konektorów mieszczące się łącznie w budżecie 64 KiB dostają `_meta: { "anthropic/alwaysLoad": true }`, żeby Claude Code ładował je od razu bez wyszukiwania (zaobserwowane na żywo). Większe konta konektorów pomijają tę flagę, więc Claude Code odracza je za `ToolSearch` i nie przeciąża żądania dużymi schematami.
 - `show_images` ma limit 15 min; pozostałe wywołania do gatewaya zachowują 330 s, dłużej niż najdłuższe `wait_threads` (300 s). SDK ma wspólny limit serwera 15 min, a worker przekazuje termin konkretnego narzędzia do gatewaya i anuluje oczekiwanie po jego przekroczeniu.
 - `call_id` z id `tool_use` (z `_meta` wywołania albo dopasowany po nazwie i argumentach ze strumienia), więc ponowione wywołanie po ponownym połączeniu dostaje zapisany wynik.
 - Narzędzia szyny są dozwolone w każdym trybie uprawnień (`allowedTools`); autoryzuje je gateway.

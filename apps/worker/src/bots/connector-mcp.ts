@@ -6,6 +6,7 @@ import { inlineAudioMime } from "../attachments/inline.ts";
 import { verifyAttachment } from "../attachments/files.ts";
 import { forModel, MAX_SOURCE_BYTES } from "../images/normalize.ts";
 import { platformMcp, type McpAttachmentResult } from "../providers/mcp-bus.ts";
+import { claudeConnectorLoading } from "../providers/claude/connector-loading.ts";
 import type { HostOperations } from "../runtime/host-context.ts";
 import { ATTACHMENT_TRUNCATION, BOT_ATTACHMENT_TEXT_LIMIT, botAttachmentText } from "./images.ts";
 import { claudeBotTools, claudeToolResults, readClaudeToolResult } from "./claude-tool-results.ts";
@@ -17,6 +18,15 @@ export function botConnectorMcp(
   usedTool?: (name: string, attachments: boolean) => void,
 ) {
   const results = input.provider === Provider.CLAUDE && input.tools.length ? claudeToolResults() : undefined;
+  const claudeLoading = input.provider === Provider.CLAUDE ? claudeConnectorLoading(input.tools) : undefined;
+
+  const deferredTools = claudeLoading?.hasDeferred
+    ? new Set(
+        input.tools.flatMap((tool) =>
+          tool.accountId && !claudeLoading.eagerAccounts.has(tool.accountId) ? [tool.name] : [],
+        ),
+      )
+    : undefined;
 
   const media = botMedia(input, turnSignal);
 
@@ -29,6 +39,9 @@ export function botConnectorMcp(
     threadId: input.botId,
     depth: 0,
     agentBus: false,
+    ...(deferredTools && {
+      toolMeta: (name) => (deferredTools.has(name) ? undefined : { "anthropic/alwaysLoad": true }),
+    }),
     connectorTools: results ? claudeBotTools(input.tools) : input.tools,
     turnId: () => input.turnId,
     callTool: async (call, signal) => {
