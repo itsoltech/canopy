@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
-import { Provider, RunBotTurnSchema } from "@canopy/contracts";
+import { AgentToolResultSchema, ConnectorToolSchema, Provider, RunBotTurnSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { Schema } from "effect";
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { grokBus } from "../providers/grok/bus.ts";
 import { resolveProfiles } from "../providers/profiles.ts";
 import { grokLaunch } from "../providers/grok/launch.ts";
+import { botConnectorMcp } from "./connector-mcp.ts";
 import { runClaudeBot } from "./claude.ts";
 import { runCodexBot } from "./codex.ts";
 import { runGrokBot } from "./grok.ts";
@@ -19,6 +20,7 @@ const temp = tempDirs();
 const Tool = Schema.Struct({
   type: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
+  defer_loading: Schema.optionalKey(Schema.Boolean),
   tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
   function: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
 });
@@ -423,3 +425,150 @@ for (const provider of [Provider.CODEX, Provider.GROK]) {
     25_000,
   );
 }
+
+test.skipIf(!Bun.which("claude"))(
+  "Claude bot defers large connector catalogs behind ToolSearch without exposing host tools",
+  async () => {
+    const dir = temp("canopy-bot-large-connector-");
+    const smallAccount = crypto.randomUUID();
+    const largeAccount = crypto.randomUUID();
+    const seen = Promise.withResolvers<{ parsed: typeof Inference.Type; raw: string }>();
+    const abort = new AbortController();
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/messages")) {
+          const body = await request.json();
+          const raw = JSON.stringify(body);
+          const parsed = Schema.decodeUnknownSync(Inference)(body);
+
+          if (raw.includes("Use the audio connector") && parsed.tools?.length) seen.resolve({ parsed, raw });
+        }
+
+        return Response.json(
+          { type: "error", error: { type: "invalid_request_error", message: "fixture refuses inference" } },
+          { status: 400 },
+        );
+      },
+    });
+
+    const heavySchema = JSON.stringify({
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: 12 }, (_, index) => [
+          `param_${index}`,
+          { type: "string", description: `Detailed parameter description ${index} `.repeat(6) },
+        ]),
+      ),
+      required: ["param_0"],
+    });
+
+    const input = create(RunBotTurnSchema, {
+      botId: crypto.randomUUID(),
+      turnId: crypto.randomUUID(),
+      provider: Provider.CLAUDE,
+      profileId: "fixture",
+      webAccess: false,
+      model: "claude-haiku-5-5",
+      effort: "low",
+      instructions: "Use only Canopy tools.",
+      historyJson: "[]",
+      input: "Use the audio connector.",
+      tools: [
+        create(ConnectorToolSchema, {
+          name: "fixture_platform",
+          description: "Platform bot tool",
+          inputSchemaJson: '{"type":"object","properties":{}}',
+        }),
+        create(ConnectorToolSchema, {
+          accountId: smallAccount,
+          connectorType: "slack",
+          accountName: "work",
+          name: "slack_work_12345678__list_channels",
+          remoteName: "list_channels",
+          description: "Slack · work: List channels",
+          inputSchemaJson: '{"type":"object","properties":{}}',
+          readOnly: true,
+        }),
+        ...Array.from({ length: 292 }, (_, index) =>
+          create(ConnectorToolSchema, {
+            accountId: largeAccount,
+            connectorType: "custom",
+            accountName: "elevenlabs",
+            name: `custom_elevenlabs_12345678__tool_${index}`,
+            remoteName: `tool_${index}`,
+            description: `Custom MCP server · elevenlabs: Tool ${index} `.repeat(5),
+            inputSchemaJson: heavySchema,
+            readOnly: true,
+          }),
+        ),
+      ],
+    });
+
+    const profile = resolveProfiles([
+      { kind: "cliproxyapi", id: "fixture", baseUrl: server.url.href, apiKey: "fixture", providers: ["claude"] },
+    ]).find((p) => p.config.id === "fixture")!.resolved!;
+
+    const bus = botConnectorMcp(
+      {
+        callTool: async () => create(AgentToolResultSchema, { content: "ok" }),
+        fetchBlob: async () => new Uint8Array(),
+      },
+      input,
+      abort.signal,
+    );
+
+    const context = {
+      input,
+      profile,
+      executable: "claude",
+      signal: abort.signal,
+      clientVersion: "test",
+      session: botSession(input, { dataDir: dir, sourceHome: dir, linkLogin: false }),
+      mcp: { url: bus.server.url, headers: Object.fromEntries(bus.server.headers.map((h) => [h.name, h.value])) },
+      record: async () => {},
+      noteHarness: async () => {},
+      content: async () => ({ text: input.input, images: [], documents: [] }),
+    };
+
+    const done = runClaudeBot(context).catch(() => undefined);
+
+    const timer = setTimeout(() => {
+      abort.abort();
+      seen.reject(new Error("Claude bot did not send inference"));
+    }, 20_000);
+
+    try {
+      const { parsed, raw } = await seen.promise;
+      abort.abort();
+      await done;
+
+      const eager = (parsed.tools ?? [])
+        .flatMap((entry) => (!entry.defer_loading && entry.name ? [entry.name] : []))
+        .sort();
+
+      const deferred = (parsed.tools ?? []).flatMap((entry) => (entry.defer_loading && entry.name ? [entry.name] : []));
+
+      expect(eager).toEqual([
+        "ToolSearch",
+        "mcp__canopy__fixture_platform",
+        "mcp__canopy__read_tool_result",
+        "mcp__canopy__slack_work_12345678__list_channels",
+      ]);
+      expect(deferred.every((name) => name === "DeferredToolPlaceholder" || name.startsWith("mcp__canopy__"))).toBe(
+        true,
+      );
+      expect(raw).toContain("mcp__canopy__custom_elevenlabs_12345678__tool_291");
+      expect(raw.length).toBeLessThan(200_000);
+    } finally {
+      clearTimeout(timer);
+      abort.abort();
+      await done;
+      bus.close();
+      await server.stop(true);
+    }
+  },
+  25_000,
+);

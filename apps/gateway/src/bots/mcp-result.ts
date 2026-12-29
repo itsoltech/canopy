@@ -103,17 +103,20 @@ export function limitMcpResult(result: JsonObject): JsonObject {
 }
 
 /** Bound the bytes read before the SDK parses a response, including streamed responses. */
-export function limitMcpResponse(response: Response, onLimit: () => void): Response {
+export function limitMcpResponse(
+  response: Response,
+  onLimit: () => void,
+  maxBytes = RESPONSE_BYTES,
+  counter = { bytes: 0 },
+): Response {
   if (!response.body) return response;
-
-  let bytes = 0;
 
   const body = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        bytes += chunk.byteLength;
+        counter.bytes += chunk.byteLength;
 
-        if (bytes <= RESPONSE_BYTES) controller.enqueue(chunk);
+        if (counter.bytes <= maxBytes) controller.enqueue(chunk);
         else {
           onLimit();
           controller.error(new Error("MCP response exceeded its byte limit"));

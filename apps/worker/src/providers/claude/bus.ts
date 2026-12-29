@@ -23,6 +23,7 @@ import type { JsonValue } from "@canopy/domain";
 import { Schema } from "effect";
 import { decodeJsonObject, isString } from "../json.ts";
 import { threadSecretOutputGuard } from "../../runtime/thread-secrets.ts";
+import { claudeConnectorLoading } from "./connector-loading.ts";
 
 const decodeExtra = Schema.decodeUnknownSync(
   Schema.Struct({ _meta: Schema.optionalKey(Schema.UndefinedOr(Schema.JsonObject)) }),
@@ -31,6 +32,7 @@ const decodeExtra = Schema.decodeUnknownSync(
 interface BusTool extends Omit<SdkMcpToolDefinition, "inputSchema"> {
   inputSchema: Tool["inputSchema"];
   argumentSchema: z.ZodType;
+  alwaysLoad?: boolean;
 }
 
 export interface ClaudeToolFlags {
@@ -98,8 +100,9 @@ export const CLAUDE_VIEW_IMAGE_TOOL = `mcp__${BUS_SERVER}__${VIEW_IMAGE_TOOL}`;
 
 export function claudeBusServer(options: ClaudeBusOptions): McpSdkServerConfigWithInstance {
   const { readMedia } = options;
+  const { eagerAccounts } = claudeConnectorLoading(options.connectorTools ?? []);
 
-  const tools = [
+  const tools: BusTool[] = [
     ...busTools(options),
     ...(readMedia
       ? mediaSpecs(false).map((spec) =>
@@ -122,6 +125,7 @@ export function claudeBusServer(options: ClaudeBusOptions): McpSdkServerConfigWi
       inputSchema: ToolSchema.shape.inputSchema.parse(JSON.parse(spec.inputSchemaJson)),
       // The remote server validates its own arguments. Retain every field for approval and forwarding.
       argumentSchema: z.looseObject({}),
+      alwaysLoad: !spec.accountId || eagerAccounts.has(spec.accountId),
       handler: remoteToolHandler(options, spec.name, spec.accountId),
     })),
     ...(options.viewImage ? [viewImageTool(options.viewImage, threadSecretOutputGuard(options.threadId).redact)] : []),
@@ -141,12 +145,12 @@ export function claudeBusServer(options: ClaudeBusOptions): McpSdkServerConfigWi
 
   // Advertise the source JSON Schemas directly so keywords such as if/then/else survive the SDK transport.
   server.instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema }) => ({
+    tools: tools.map(({ name, description, inputSchema, alwaysLoad }) => ({
       name,
       description,
       inputSchema,
-      // Always in the prompt: deferred behind tool search, models do not find them (seen live).
-      _meta: { "anthropic/alwaysLoad": true },
+      // Keep platform tools and small connector accounts eager; large connector accounts defer to ToolSearch.
+      ...(alwaysLoad !== false && { _meta: { "anthropic/alwaysLoad": true } }),
     })),
   }));
 

@@ -29,7 +29,7 @@ import { SSH_SHELL, sshShellLabel, sshShellTool } from "./ssh-shell-tool.ts";
 import { THREAD_SHELL, threadShellTool } from "./thread-shell-tool.ts";
 import { toolCallId } from "./tool-call-id.ts";
 import { Schema } from "effect";
-import type { JsonValue } from "@canopy/domain";
+import type { JsonObject, JsonValue } from "@canopy/domain";
 import { decodeJsonObject, jsonObject, jsonString } from "./json.ts";
 import { connectorImages } from "./mcp-connector-result.ts";
 import { threadSecretOutputGuard } from "../runtime/thread-secrets.ts";
@@ -65,6 +65,7 @@ export interface PlatformMcpOptions extends McpMediaOptions {
   enableSshShell?: boolean;
   enableAdvisor?: boolean;
   toolsListed?: McpToolsListed;
+  toolMeta?: (name: string) => JsonObject | undefined;
   connectorTools?: readonly ConnectorTool[];
   record?(event: ThreadEventInit): Promise<ThreadEvent | void>;
   mediaAudio?: boolean;
@@ -125,8 +126,9 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
         return new Response(null, { status: 202 });
       }
 
-      const reply = (result: JsonValue | { tools: ReturnType<typeof tools> }) =>
-        Response.json({ jsonrpc: "2.0", id: rpc.id, result });
+      const reply = (
+        result: JsonValue | { tools: readonly (ReturnType<typeof tools>[number] & { _meta?: JsonObject })[] },
+      ) => Response.json({ jsonrpc: "2.0", id: rpc.id, result });
 
       if (rpc.method === "initialize")
         return reply({
@@ -141,7 +143,15 @@ export function platformMcp(options: PlatformMcpOptions): PlatformMcp {
         const catalog = tools();
         options.toolsListed?.(PLATFORM_SERVER, catalog);
 
-        return reply({ tools: catalog });
+        return reply({
+          tools: options.toolMeta
+            ? catalog.map((item) => {
+                const meta = options.toolMeta!(item.name);
+
+                return meta ? { ...item, _meta: meta } : item;
+              })
+            : catalog,
+        });
       }
 
       if (rpc.method !== "tools/call" || !tools().some((t) => t.name === rpc.params?.name))

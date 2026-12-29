@@ -49,6 +49,9 @@ function explanation(error: McpFailure, service: string, slack: boolean): string
 
   if (error.kind === "timeout") return "The server took too long to respond. Test again.";
 
+  if (error.kind === "protocol" && error.serverCode === "catalog_too_large")
+    return "This server lists more tools than Canopy can load. Use a narrower endpoint, then reconnect.";
+
   if (error.kind === "protocol") return "The server sent an unexpected response. Check the endpoint, then test again.";
 
   return `The server rejected the request (${error.status}). Check the endpoint and account permissions, then test again.`;

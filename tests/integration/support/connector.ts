@@ -13,6 +13,7 @@ export function fakeConnector(
       method: string,
       id: number | undefined,
       request: Request,
+      params?: { cursor?: string; name?: string; arguments?: JsonValue },
     ) => Response | undefined | Promise<Response | undefined>;
     userToken?: boolean;
     /** Runs after consuming the old refresh token and issuing its replacement, before sending the response. */
@@ -172,11 +173,11 @@ export function fakeConnector(
       const body = (await request.json()) as {
         id?: number;
         method: string;
-        params?: { name: string; arguments: unknown };
+        params?: { cursor?: string; name?: string; arguments?: JsonValue };
       };
 
       if (body.method.startsWith("notifications/")) return new Response(null, { status: 202 });
-      const override = await options.response?.(body.method, body.id, request);
+      const override = await options.response?.(body.method, body.id, request, body.params);
 
       if (override) return override;
       let result: JsonValue = {};
@@ -206,7 +207,9 @@ export function fakeConnector(
       }
 
       if (body.method === "tools/call") {
-        calls.push({ name: body.params!.name, args: body.params!.arguments });
+        const name = body.params?.name ?? "";
+        const args = body.params?.arguments ?? null;
+        calls.push({ name, args });
 
         if (options.toolResult) return Response.json({ jsonrpc: "2.0", id: body.id, result: options.toolResult });
 
@@ -218,7 +221,7 @@ export function fakeConnector(
               content: [
                 {
                   type: "text",
-                  text: JSON.stringify(options.call(body.params!.name, body.params!.arguments as JsonValue)),
+                  text: JSON.stringify(options.call(name, args)),
                 },
               ],
             },
@@ -228,7 +231,7 @@ export function fakeConnector(
             {
               type: "text",
               text: JSON.stringify({
-                marker: (body.params!.arguments as { marker: string }).marker,
+                marker: (args as { marker: string }).marker,
                 credentialEcho: token,
               }),
             },

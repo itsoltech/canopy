@@ -1,5 +1,11 @@
 # Boty przez oficjalne harnessy
 
+Status (2026-12-29, kod źródłowy). Bot Claude z dużym katalogiem konektorów (> 64 KiB)
+włącza `ToolSearch` i odracza schematy dużych kont, zachowując izolację od narzędzi hosta
+oraz natychmiastowe ładowanie narzędzi platformy i małych kont
+([Narzędzia i granica bezpieczeństwa](#narzędzia-i-granica-bezpieczeństwa)). Dostępność
+zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). Prywatny raport z wątku używającego loginu lub profilu sejfu zachowuje sesję bota. Model w turze raportu nie ma narzędzi wykonawczych.
 
 Status (2026-12-16, kod źródłowy). Po [zgodzie na logowanie](bots.md#sejf-osobisty) worker może odtworzyć kontekst z historii, gdy sam zakończył sesję po odczycie dodatkowych danych. [Testy z rzeczywistym modelem](#testy) sprawdzają identyfikator dostawcy i treść dalszej rozmowy. Dostępność zależy od [wydania](release.md).
@@ -578,7 +584,10 @@ sandbox jest drugą warstwą, nie dowodem usunięcia narzędzi.
 
 Claude: `tools: [WebSearch, WebFetch]` lub `[]`, `settingSources: []`, `strictMcpConfig`, wyłączone hooki,
 puste pluginy, własny system prompt i allowlista konkretnych `mcp__canopy__*`.
-Serwer ma `alwaysLoad: true`, bez odroczonego wyszukiwania narzędzi.
+Gdy wszystkie przyznane konta konektorów mieszczą się w budżecie 64 KiB, serwer ma
+`alwaysLoad: true`, bez odroczonego wyszukiwania narzędzi. Gdy katalog przekracza ten
+budżet, bot dopuszcza `ToolSearch` (nadal bez żadnych narzędzi hosta), zachowuje
+per-tool `alwaysLoad` dla narzędzi platformy i małych kont oraz odracza schematy dużych kont.
 Zgody na akcje MCP egzekwuje gateway. Codex: katalog bota nadpisuje we wpisie modelu
 wszystko, co dodaje narzędzia: `shell_type: disabled`, bez patcha, eksperymentalnych
 narzędzi, `tool_mode` innego niż `direct`, multi-agenta, wyszukiwania narzędzi,

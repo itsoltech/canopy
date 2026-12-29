@@ -1,5 +1,13 @@
 # Konektory Canopy
 
+Status (2026-12-29, kod źródłowy). Odczyt zdalnego katalogu MCP przyjmuje do 512 narzędzi,
+64 stron paginacji i 4 MiB łącznej odpowiedzi oraz odrzuca powtarzający się kursor;
+zbyt duży katalog zwraca osobną diagnozę (`catalog_too_large`). Zbiorczy katalog zakresu
+przyjmuje do 1024 narzędzi i 8 MiB z równomiernym doborem między kontami, wspólnym dla
+katalogu tury i stanu sesji panelu. Wątki i boty Claude ładują małe konta konektorów od razu
+(budżet 64 KiB), a większe odraczają za `ToolSearch`. Dostępność w nightly, beta i stable
+zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). W webie i Desktopie widok Connectors rozróżnia
 [Slack User i Slack Bot](#ui-i-audyt) przed konfiguracją. Z widoku można wrócić
 do przykładu w Explore Canopy lub [planowania przeglądu wiadomości](onboarding.md#poranny-przegląd-wiadomości)
@@ -235,8 +243,12 @@ Zapisuje zredagowaną diagnozę z fazą (`initialize` / `tools/list`), statusem 
 i kodem/komunikatem serwera w `connector_accounts.error` (migracja `0079_connector_errors`).
 Gateway zapisuje jedną linię ostrzeżenia, bez surowej przyczyny, nagłówków i URL.
 Znane sekrety redaguje `redactConnector`; adresy i typowe formaty poświadczeń
-usuwa dodatkowy filtr. Odczyt obejmuje najwyżej 16 KiB odpowiedzi i tylko pola
-błędu JSON; HTML i inne pola są pomijane. UI pokazuje przyczynę i działanie,
+usuwa dodatkowy filtr. Odczyt błędu obejmuje najwyżej 16 KiB odpowiedzi i tylko pola
+błędu JSON; HTML i inne pola są pomijane. Pobieranie listy narzędzi (`tools/list`)
+przyjmuje do 512 narzędzi, 64 stron paginacji i 4 MiB łącznej odpowiedzi strumieniowej;
+powtarzający się kursor kończy pobieranie błędem `invalid_pagination`, a przekroczenie
+limitów zapisuje diagnozę `catalog_too_large` z komunikatem wskazującym użycie węższego
+endpointu. UI pokazuje przyczynę i działanie,
 a diagnozę za „Show details” z kopiowaniem. Widok jest owner-scoped.
 Negatywny wynik Test wraca jako konto ze stanem `error` i pustą listą narzędzi;
 błędy samego żądania lub zapisu nadal są błędami RPC.
@@ -652,12 +664,20 @@ Worker otrzymuje wyłącznie deskryptory: ID konta, nazwę, schemat i opis narz�
 Claude Agent SDK **0.3.316** / Claude Code **2.1.316**: narzędzia w serwerze MCP
 w procesie workera (`mcp__canopy__…`). Katalog zachowuje oryginalny JSON Schema
 konektora, łącznie z regułami `if`/`then`/`else`. Adapter przekazuje pełne argumenty
-do gatewaya. Za walidację schematu odpowiada serwer narzędzia.
+do gatewaya. Za walidację schematu odpowiada serwer narzędzia. Narzędzia platformy i małe
+konta konektorów (do 64 KiB zserializowanych definicji łącznie) zachowują `alwaysLoad`,
+natomiast większe konta pomijają tę flagę, więc Claude Code odracza je za `ToolSearch`
+zamiast wysyłać wszystkie schematy w pierwszym żądaniu (tak samo w botach Claude, przy
+zachowaniu izolacji narzędzi hosta).
 Codex **0.164.0**: prywatny lokalny HTTP MCP
 `canopy_connectors`. Grok: lokalny HTTP MCP przekazany przez ACP.
 Nazwy są stabilne i rozdzielone per konto (`github_work_<id>__create_issue`),
 także gdy nazwy dwóch kont są identyczne po normalizacji. Opisy podają typ i konto.
 Rename unieważnia cache opisów; techniczna nazwa narzędzia pozostaje stabilna.
+Zbiorczy katalog dla projektu, zakresu No project lub bota mieści do 1024 narzędzi
+i 8 MiB zserializowanych definicji; po przekroczeniu tych limitów dobiera narzędzia
+równomiernie między kontami (round-robin), żeby jeden duży serwer nie zagłodził
+kolejnych kont. Tę samą selekcję stosuje obliczanie stanu sesji w panelu wątku.
 Wywołanie `AgentToolCall` wraca istniejącym linkiem gRPC do gateway. Gateway
 sprawdza workera, właściciela wątku, bieżącą turę, grant projektu lub No project
 i bieżący katalog konta. Katalog narzędzi wątku stosuje tę samą regułę zakresu.
@@ -986,7 +1006,10 @@ dodanie/usunięcie podczas pracy, brak przerwania, identyfikator sesji, panel i 
 po restarcie. Codex `connector-refresh.test.ts` używa prawdziwego app-servera i sztucznego
 modelu, sprawdzając natywny katalog oraz pełną historię. Claude `connector-refresh.test.ts`
 sprawdza dodanie i usunięcie w tym samym query prawdziwego SDK/CLI, wraz z oczekiwaniem
-na gotowość katalogu. Opt-in
+na gotowość katalogu oraz odroczonym ładowaniem dużego konta za `ToolSearch`.
+`connector-errors.test.ts` sprawdza paginowany katalog 292 narzędzi, wykonanie i parytet
+stanu sesji powyżej dawnego limitu 256 oraz diagnozy limitów (`catalog_too_large`,
+`invalid_pagination`) i równomierną selekcję między kontami. Opt-in
 `connector-refresh.live.test.ts` (`CANOPY_LIVE=1`) odkrywa i wywołuje nowo dodane
 narzędzie w rzeczywistym modelu Codexa.
 
