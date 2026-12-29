@@ -1,6 +1,5 @@
 import { lockThreadRow } from "../store/thread-lock.ts";
 import { forkHistoryContext } from "../store/provider-history.ts";
-import { readForkPoint } from "../store/thread-creation-admission.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -15,13 +14,10 @@ import { coreState, InvalidError, TTL } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 import { coreCheckFullAccess } from "./full-access.ts";
 import { coreWorkers } from "./core-providers.ts";
-import { coreProfileModels } from "./core-models.ts";
-import { modelProblem, serviceTierProblem } from "../store/models.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
-import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { providerOf } from "../store/instance-config.ts";
+import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import type { ArchiveReason, ArchiveScope, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
@@ -86,92 +82,6 @@ export async function coreCheckProvider(
     throw new InvalidError(
       `${name} · ${instance.label || profileId} is not available on ${worker.name}${profile.detail ? `: ${profile.detail}` : ""}`,
     );
-}
-
-/** The native session pins the account. Only model settings from that account can travel with it. */
-async function forkModel(
-  core: GatewayCore,
-  source: ui.Thread,
-  provider: Provider,
-  profileId: string,
-  selection: ui.ThreadProviderSelection | undefined,
-) {
-  const profile = profileId || "native";
-
-  const matches = (choice: ui.ThreadProviderSelection | ui.Thread) =>
-    choice.provider === provider && (choice.providerProfileId || "native") === profile;
-
-  // An explicit choice goes through normal creation validation, including a reset to the profile default.
-  if (selection && matches(selection)) return selection;
-
-  if (matches(source)) {
-    const { models } = await coreProfileModels(core, { workspaceId: source.workspaceId, provider, profileId });
-
-    // Older clients and views without a composer inherit valid thread defaults. A retired default
-    // must not prevent a fork when the owner has since used another model.
-    for (const choice of [source, source.pendingProviderSelection ? undefined : source.lastUserTurnChoices]) {
-      if (
-        choice &&
-        !modelProblem(models, provider, profile, choice.model, choice.effort) &&
-        !serviceTierProblem(models, choice.model, choice.serviceTier)
-      )
-        return choice;
-    }
-  }
-
-  return { model: "", effort: "", serviceTier: "" };
-}
-
-/** "Fork from here" creates a main thread in the source directory. The store checks the turn again at insert. */
-export async function coreForkRequest(
-  hostContext: GatewayCore,
-  request: ui.CreateThreadRequest,
-  automated: boolean,
-): Promise<ui.CreateThreadRequest> {
-  if (!request.forkThreadId) throw new InvalidError("fork_at_turn_id needs the thread to fork from (fork_thread_id)");
-  const from = await coreRun(hostContext, (s) => s.thread(request.forkThreadId));
-
-  if (from.owner_user_id !== hostContext[coreState].options.userId) throw new InvalidError("thread not found");
-
-  if (from.runtime !== "worker" || !from.workspace_id) throw new InvalidError("only threads on a worker can be forked");
-
-  if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
-  const source = coreUiThread(hostContext, from);
-
-  const point = await hostContext[coreState].actions.run(readForkPoint(from.owner_user_id, request));
-
-  const permissionMode = automated ? request.permissionMode : source.permissionMode;
-
-  // The source workspace can be archived and absent from the provider check's project list.
-  if (!automated) coreCheckFullAccess(hostContext, from.worker_id, permissionMode);
-
-  const provider = point.switched ? providerOf(point.provider) : source.provider;
-  const providerProfileId = point.switched ? point.fork_profile : source.providerProfileId;
-
-  const settings = automated
-    ? point.switched
-      ? { model: point.model ?? "", effort: point.effort ?? "", serviceTier: point.service_tier ?? "" }
-      : source
-    : await forkModel(hostContext, source, provider, providerProfileId, request.forkSelection);
-
-  return create(ui.CreateThreadRequestSchema, {
-    ...request,
-    projectId: from.project_id,
-    workspaceId: from.workspace_id,
-    cwd: from.cwd ?? "",
-    provider,
-    providerProfileId,
-    model: settings.model,
-    effort: settings.effort,
-    serviceTier: settings.serviceTier,
-    permissionMode,
-    instructions: from.settings.instructions ?? "",
-    fork: false,
-    title: request.title.trim() || `Fork of ${from.title}`,
-    // The fork works in the source's worktree (docs/worktrees.md).
-    workspaceMode: from.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
-    worktreeId: from.worktree_id ?? "",
-  });
 }
 
 /** CreateThread to the worker (with the fork point of a forked thread), then announce the thread. */
