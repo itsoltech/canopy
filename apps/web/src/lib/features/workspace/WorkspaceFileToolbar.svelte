@@ -76,7 +76,7 @@
   {#if markdown || model || creative}
     <SegmentedChoice
       label="View"
-      class="shrink-0"
+      class={["shrink-0", creative && "creative-view-switch"]}
       disabled={!model && state.text === undefined}
       bind:value={() => (rendered ? "rendered" : "source"), (value) => (rendered = value === "rendered")}
       options={[

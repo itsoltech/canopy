@@ -100,7 +100,7 @@
 {:else if timeline && creative && directory.item?.(item.itemId) === item}
   {@const command = timeline}
   <div class="my-1 flex min-w-0 items-center gap-2">
-    <Button size="sm" icon="play" onclick={() => creative().open(command)}>Open timeline</Button>
+    <Button size="sm" icon="play" data-open-creative onclick={() => creative().open(command)}>Open timeline</Button>
     <span class="truncate text-sm text-muted sm:text-xs" title={timeline.path}>{timeline.path}</span>
   </div>
 {:else if content.case === "agentBusCall"}

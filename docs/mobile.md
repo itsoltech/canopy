@@ -10,9 +10,10 @@ przekazują wybór modelu z kompozytora. Formularz pytania wątku bocznego
 otwarty z wątku głównego pomija wybór rodzica.
 Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-28, kod źródłowy). [Oś czasu Creative](#oś-czasu-creative)
-obsługuje podglądy Remotion z workera, przełączanie wersji, wybór warstw i klatek,
-cytaty w szkicu oraz śledzenie wskazań agenta. Dostępność zależy od [wydania](release.md).
+Status (2026-12-29, kod źródłowy). [Oś czasu Creative](#oś-czasu-creative)
+obsługuje podglądy Remotion z workera, zmianę rozmiaru paneli, zwijanie warstw,
+przełączanie wersji, wybór klatek, cytaty w szkicu i śledzenie wskazań agenta.
+Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-27, kod źródłowy). Na iOS podczas [pierwszej tury nowego wątku](#przygotowanie-nowego-wątku)
 wiadomości pozostają pod nagłówkiem przy otwieraniu i chowaniu klawiatury,
@@ -5145,6 +5146,12 @@ na kolejne. Samo otwarcie rozmowy nie pobiera materiałów ani nie uruchamia
 kodu projektu. Kroki zaznaczania, porównywania i cytowania opisuje
 [przewodnik Creative](creative.md#telefon).
 
+Gdy jest miejsce na regulację, [uchwyt między panelami](../apps/mobile/src/features/creative/PreviewSplit.tsx)
+pozwala oddać więcej miejsca osi lub filmowi. Prowadnica przesuwa się pod
+palcem, a układ zmienia się po zwolnieniu uchwytu. Dwukrotne stuknięcie
+przywraca domyślne proporcje. Podgląd pamięta osobno podział w pionie
+i w poziomie przy porównywaniu wersji.
+
 **Jump to source** otwiera zapisaną wersję z cytatu. Jeśli cytat zachował
 początkowy opis klatek, telefon przechodzi do wskazanego miejsca.
 Ścieżka i wersja pochodzą z metadanych źródła. Edycja tekstu cytatu
@@ -5160,7 +5167,9 @@ ani kluczy urządzenia. Zamknięcie podglądu przerywa odczyty.
 Plik warstw jest strumieniem JSONL. Telefon zachowuje w pamięci warstwy
 przecinające render i tworzy widoki tylko dla okolicy widocznych wierszy.
 Przy dużych listach dzieli obszar przewijania na strony, żeby zachować
-precyzję położenia. Można dotrzeć do każdej warstwy. Liczba rekordów
+precyzję położenia. Strzałka obok nazwy zwija lub rozwija grupę.
+**Go to layer** korzysta z numeracji sprzed zwinięcia i odsłania
+wskazaną warstwę wraz z grupami nadrzędnymi. Liczba rekordów
 wpływa na zużycie pamięci i czas wczytywania. Brak danych warstw
 nadal pozwala obejrzeć film i wybrać klatki.
 

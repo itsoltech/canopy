@@ -5,6 +5,10 @@
   import Icon from "#lib/shared/ui/Icon.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
+  import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
+  import ResizeHandle from "#lib/shared/ui/ResizeHandle.svelte";
+  import { clampSize } from "#lib/shared/ui/resize-handle.ts";
+  import TimelineShortcuts from "./TimelineShortcuts.svelte";
   import TimelineLayers from "./TimelineLayers.svelte";
   import TimelinePan from "./TimelinePan.svelte";
   import {
@@ -53,6 +57,12 @@
   const ticks = $derived(ruler(view, preview.fps, width, spacing || width || 1));
   const mix = $derived(waveform(preview, view, width));
   const hasLayers = $derived(preview.layers === "detected" && layerCount > 0);
+  let available = $state(0);
+  let unit = $state(16);
+  const max = $derived(Math.max(0, available - 8 * unit));
+  const min = $derived(Math.min(6 * unit, max));
+  const reset = $derived(clampSize(clamp(available * 0.26, 8 * unit, 14 * unit), { min, max }));
+  let gutter = $derived(clampSize(devicePreferences.view.creativeLayerWidth || reset, { min, max }));
 
   function pan(start: number) {
     view = viewport(preview, start, span);
@@ -109,8 +119,12 @@
     onselect(next);
   }
 
-  function keydown(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+  export function release() {
+    keys = undefined;
+  }
+
+  export function navigate(event: KeyboardEvent) {
+    if (drag || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const origin = event.shiftKey && keys ? keys.cursor : frame;
     let target: number | undefined;
 
@@ -219,10 +233,10 @@
 <section
   aria-label="Timeline"
   class={[
-    "density-chrome flex min-h-[10rem] min-w-0 flex-col overflow-hidden border-t border-divider bg-surface text-base text-ink tabular-nums select-none [--gutter:clamp(6rem,26%,14rem)] [--track-height:var(--control-chrome)] sm:text-sm pointer-coarse:[--track-height:var(--control-touch)]",
-    hasLayers && "h-[clamp(10rem,28dvh,21rem)] pointer-coarse:min-h-[11rem]",
+    "density-chrome flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-divider bg-surface text-base text-ink tabular-nums select-none [--track-height:var(--control-chrome)] sm:text-sm pointer-coarse:[--track-height:var(--control-touch)]",
     className,
   ]}
+  style:--gutter="{gutter}px"
   onwheel={wheel}
 >
   <div class="flex min-h-10 shrink-0 items-center gap-2 border-b border-divider px-2 pointer-coarse:min-h-12">
@@ -238,6 +252,7 @@
       </div>
     {/if}
     <div class="flex shrink-0 items-center pointer-coarse:gap-4">
+      <TimelineShortcuts />
       <IconButton icon="minus" size="sm" label="Zoom out" disabled={!zoomed} onclick={() => zoom(2)} />
       <IconButton icon="plus" size="sm" label="Zoom in" disabled={span <= 1} onclick={() => zoom(0.5)} />
       <IconButton
@@ -261,7 +276,9 @@
   >
     <div
       class="flex h-(--track-height) shrink-0 scroll-stable items-center overflow-hidden border-b border-divider text-sm text-muted sm:text-xs"
+      bind:clientWidth={available}
     >
+      <span class="invisible absolute w-[1rem]" bind:clientWidth={unit}></span>
       <div class="w-(--gutter) shrink-0 px-2">
         <TruncatedText
           text={hasLayers ? (layerCount === 1 ? "1 layer" : `${numbers.format(layerCount)} layers`) : "Timeline"}
@@ -281,11 +298,7 @@
         aria-valuetext="Frame {numbers.format(frame)}"
         bind:this={track}
         bind:clientWidth={width}
-        onkeydown={keydown}
-        onblur={() => (keys = undefined)}
-        onkeyup={(event) => {
-          if (event.key === "Shift") keys = undefined;
-        }}
+        onkeydown={navigate}
         class="relative h-full min-w-0 flex-1 cursor-crosshair touch-pan-y overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
         <div class="invisible absolute w-[12ch]" aria-hidden="true" bind:clientWidth={spacing}></div>
@@ -344,6 +357,23 @@
       {/key}
     {/if}
 
+    {#if hasLayers && max > min}
+      <div class="absolute inset-y-0 left-(--gutter) z-10 -ml-1 pointer-coarse:-ml-2">
+        <span class="pointer-events-none absolute top-0 left-0 flex h-(--track-height) items-center">
+          <span class="h-4 w-0.5 rounded-full bg-muted/50"></span>
+        </span>
+        <ResizeHandle
+          label="Resize layer names"
+          value={gutter}
+          {min}
+          {max}
+          {reset}
+          onresize={(size) => (gutter = size)}
+          onchange={({ size, reason }) =>
+            devicePreferences.setView({ creativeLayerWidth: reason === "reset" ? 0 : size })}
+        />
+      </div>
+    {/if}
     <div class="pointer-events-none absolute inset-0 scroll-stable overflow-hidden" aria-hidden="true">
       <div class="relative ml-(--gutter) h-full before:absolute before:inset-y-0 before:w-px before:bg-divider">
         {#each ticks as tick (tick.at)}

@@ -432,6 +432,10 @@ html[data-motion="off"] ::backdrop {
     cursor: col-resize !important;
     user-select: none !important;
   }
+  :root[data-resizing="y"],
+  :root[data-resizing="y"] * {
+    cursor: row-resize !important;
+  }
   /* Native disclosure triangles are replaced by our own chevrons. */
   summary::-webkit-details-marker {
     display: none;

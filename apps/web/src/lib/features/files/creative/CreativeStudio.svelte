@@ -9,6 +9,8 @@
   import Button from "#lib/shared/ui/Button.svelte";
   import IconButton from "#lib/shared/ui/IconButton.svelte";
   import { CreativeSession } from "./creative-session.svelte.ts";
+  import { creativeShortcut, focusStudio } from "./creative-shortcuts.ts";
+  import CreativeSplit from "./CreativeSplit.svelte";
   import Player from "./Player.svelte";
   import Timeline from "./Timeline.svelte";
   import Versions from "./Versions.svelte";
@@ -31,6 +33,7 @@
   const session = $derived(new CreativeSession(target));
   const drafts = useQuoteDrafts();
   let player = $state<Player>();
+  let timeline = $state<Timeline>();
   const selected = $derived(session.selection);
   const label = $derived(frameLabel(selected ?? { from: session.frame, to: session.frame + 1 }));
 
@@ -106,9 +109,37 @@
   }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- Scoped editor keys, with native controls taking precedence. -->
 <section
-  class="@container/studio flex h-full min-h-0 min-w-0 flex-col overflow-auto bg-surface text-ink"
+  class="@container/studio flex h-full min-h-0 min-w-0 flex-col overflow-auto bg-surface text-ink focus:outline-none"
   aria-label="Creative preview"
+  tabindex="-1"
+  {@attach (node) => {
+    void command;
+    focusStudio(node);
+  }}
+  onkeydown={(event) => creativeShortcut(event, session, player, timeline)}
+  onkeyup={(event) => {
+    if (event.key === "Shift") timeline?.release();
+  }}
+  onfocusout={() => timeline?.release()}
+  onpointerdowncapture={(event) => {
+    if (event.target instanceof Element)
+      event.target.closest<HTMLElement>('[role="separator"]')?.focus({ preventScroll: true });
+  }}
+  onclick={(event) => {
+    if (!event.detail || !(event.target instanceof Element)) return;
+    const active = document.activeElement;
+    if (
+      active === document.body ||
+      (active === event.target.closest("button") && !active?.closest("[aria-haspopup], [data-open-creative]"))
+    ) {
+      const screen = document.fullscreenElement;
+      const target =
+        screen instanceof HTMLElement && event.currentTarget.contains(screen) ? screen : event.currentTarget;
+      target.focus({ preventScroll: true });
+    }
+  }}
 >
   {#if session.error}
     <div role="alert" class="flex shrink-0 items-center gap-2 border-b border-divider p-2 text-sm text-muted">
@@ -124,24 +155,31 @@
     {@const render = session.render}
     {@const preview = render.preview}
     <Versions {session} {preview} {onpanel} />
-    <Player
-      bind:this={player}
-      src={render.src}
-      {preview}
-      frame={session.frame}
-      selection={selected}
-      onframe={(frame) => (session.frame = frame)}
-      onerror={(message) => (session.error = message)}
-    />
-    <Timeline
-      {preview}
-      layers={session.layers}
-      layerCount={session.layerCount}
-      frame={session.frame}
-      selection={selected}
-      onseek={(frame) => player?.seek(frame)}
-      onselect={select}
-    />
+    <CreativeSplit>
+      {#snippet monitor()}
+        <Player
+          bind:this={player}
+          src={render.src}
+          {preview}
+          frame={session.frame}
+          selection={selected}
+          onframe={(frame) => (session.frame = frame)}
+          onerror={(message) => (session.error = message)}
+        />
+      {/snippet}
+      {#snippet tracks()}
+        <Timeline
+          bind:this={timeline}
+          {preview}
+          layers={session.layers}
+          layerCount={session.layerCount}
+          frame={session.frame}
+          selection={selected}
+          onseek={(frame) => player?.seek(frame)}
+          onselect={select}
+        />
+      {/snippet}
+    </CreativeSplit>
     {#if session.layerError || preview.layers === "unavailable"}
       <p class="px-3 pt-1 text-sm text-muted sm:text-xs" role="status">
         {session.layerError || "Layer details are unavailable. Select frames on the timeline."}

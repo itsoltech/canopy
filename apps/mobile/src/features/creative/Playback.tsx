@@ -204,7 +204,7 @@ export function Playback({ video, cut, retry }: { video: PlaybackState; cut: Cut
           disabled={!ready || frame >= to - 1}
           onPress={() => seek(frame + 1)}
         />
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.meta, layout.time, { color: c.text }]}>
+        <Text numberOfLines={2} adjustsFontSizeToFit style={[styles.meta, layout.time, { color: c.text }]}>
           {videoClock(frame / fps)} / {videoClock(to / fps)}
         </Text>
         <IconButton
@@ -222,7 +222,7 @@ export function Playback({ video, cut, retry }: { video: PlaybackState; cut: Cut
 const layout = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   controls: { flexDirection: "row", alignItems: "center", paddingHorizontal: 6, minHeight: 44 },
-  time: { flex: 1, textAlign: "center", fontVariant: ["tabular-nums"] },
+  time: { flex: 1, maxHeight: 44, textAlign: "center", fontVariant: ["tabular-nums"] },
   sound: {
     position: "absolute",
     bottom: 8,

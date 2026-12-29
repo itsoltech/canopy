@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ThreadDirectoryKind as Kind, type ThreadDirectoryEntry } from "@canopy/contracts";
   import type { DirectoryRow } from "@canopy/domain/workspace-directory";
+  import { isCreativePath } from "@canopy/domain/creative-preview";
   import FileIcon from "#lib/shared/ui/FileIcon.svelte";
   import Icon from "#lib/shared/ui/Icon.svelte";
   import Skeleton from "#lib/shared/ui/Skeleton.svelte";
@@ -62,6 +63,7 @@
 <button
   type="button"
   role="treeitem"
+  data-open-creative={(selected && entry && !directory && isCreativePath(entry.path)) || undefined}
   aria-level={row.depth + 1}
   aria-expanded={directory ? expanded : undefined}
   aria-selected={entry ? selected : undefined}
