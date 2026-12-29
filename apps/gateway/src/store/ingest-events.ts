@@ -31,7 +31,7 @@ import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { enqueueInitialGoal } from "./initial-codex-goal.ts";
 import { applyGoalState } from "./goals.ts";
-import { databaseNow, rowLock } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 import { claimPreviews, type PreviewSource } from "./preview-uploads.ts";
 import { recordBackgroundFollowup } from "./background-followup.ts";
 import { settleTaskExitWatchdogs } from "./process-watchdog-notes.ts";
@@ -389,10 +389,12 @@ export const applySteer = (sql: SqlClient.SqlClient, threadId: string, seq: bigi
         UPDATE pr_check_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
          WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
       `;
-      yield* sql`
-        UPDATE process_watchdog_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
-         WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
-      `;
+
+      if (isSqlite(sql))
+        yield* sql`
+          UPDATE process_watchdog_notes SET status = 'delivered', updated_at = ${databaseNow(sql)}
+           WHERE thread_id = ${threadId} AND steer_id = ${steerId} AND status = 'steering'
+        `;
       yield* sql`UPDATE agent_bus_calls AS c SET notify_status = 'delivered'
         FROM turn_steers s WHERE s.id = ${steerId} AND s.thread_id = ${threadId}
           AND s.status = 'delivered' AND s.notification_call_id = c.id AND c.notify_status = 'steering'`;

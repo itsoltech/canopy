@@ -27,7 +27,7 @@ import {
   type ProcessWatchdogRow,
   type WatchdogNoteDelivery,
 } from "./process-watchdog-notes.ts";
-import { databaseNow, rowLock } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 
 export interface NewProcessWatchdog {
   readonly id: string;
@@ -67,6 +67,8 @@ export interface WatchdogTriggerRecord {
 type Fx<A> = Effect.Effect<A, SqlError.SqlError | Invalid | NotFound>;
 
 function createWatchdogRow(sql: SqlClient.SqlClient, input: NewProcessWatchdog): Fx<ProcessWatchdogRow> {
+  if (!isSqlite(sql)) return Effect.fail(new Invalid("Process watchdogs require SQLite storage."));
+
   return sql.withTransaction(
     Effect.gen(function* () {
       if (!(yield* lockedOwnerModule(sql, input.ownerUserId, "threads")))
@@ -112,6 +114,8 @@ function createWatchdogRow(sql: SqlClient.SqlClient, input: NewProcessWatchdog):
 }
 
 function recordWatchdogTrigger(sql: SqlClient.SqlClient, input: WatchdogTriggerRecord) {
+  if (!isSqlite(sql)) return Effect.succeed({ noteQueued: false });
+
   return sql.withTransaction(
     Effect.gen(function* () {
       const existing = (yield* sql<RawWatchdogRow>`
@@ -175,6 +179,8 @@ function cancelWatchdogRow(
   watchdogId: string,
   reason: string,
 ): Fx<ProcessWatchdogRow> {
+  if (!isSqlite(sql)) return Effect.fail(new NotFound(`Watchdog ${watchdogId} not found.`));
+
   return sql.withTransaction(
     Effect.gen(function* () {
       const existing = (yield* sql<RawWatchdogRow>`
@@ -251,52 +257,64 @@ export class ProcessWatchdogStore extends Context.Service<
         create: (input) => createWatchdogRow(sql, input),
 
         setStarted: (owner, watchdogId, started) =>
-          sql<RawWatchdogRow>`
-            UPDATE process_watchdogs
-               SET pid = COALESCE(${started.pid ?? null}, pid),
-                   process_identity = COALESCE(${started.processIdentity ?? null}, process_identity),
-                   updated_at = ${databaseNow(sql)}
-             WHERE id = ${watchdogId} AND owner_user_id = ${owner} AND status = 'active'
-            RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
+          !isSqlite(sql)
+            ? Effect.succeed(undefined)
+            : sql<RawWatchdogRow>`
+                UPDATE process_watchdogs
+                   SET pid = COALESCE(${started.pid ?? null}, pid),
+                       process_identity = COALESCE(${started.processIdentity ?? null}, process_identity),
+                       updated_at = ${databaseNow(sql)}
+                 WHERE id = ${watchdogId} AND owner_user_id = ${owner} AND status = 'active'
+                RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
 
         listForThread: (owner, threadId, status = "all") =>
-          sql<RawWatchdogRow>`
-            SELECT * FROM process_watchdogs
-             WHERE owner_user_id = ${owner} AND thread_id = ${threadId}
-               ${status === "active" ? sql`AND status = 'active'` : sql``}
-             ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, created_at DESC
-             LIMIT 30`.pipe(Effect.map((rows) => rows.map(parseWatchdogRow))),
+          !isSqlite(sql)
+            ? Effect.succeed([])
+            : sql<RawWatchdogRow>`
+                SELECT * FROM process_watchdogs
+                 WHERE owner_user_id = ${owner} AND thread_id = ${threadId}
+                   ${status === "active" ? sql`AND status = 'active'` : sql``}
+                 ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, created_at DESC
+                 LIMIT 30`.pipe(Effect.map((rows) => rows.map(parseWatchdogRow))),
 
         get: (owner, watchdogId) =>
-          sql<RawWatchdogRow>`
-            SELECT * FROM process_watchdogs WHERE owner_user_id = ${owner} AND id = ${watchdogId} LIMIT 1`.pipe(
-            Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined)),
-          ),
+          !isSqlite(sql)
+            ? Effect.succeed(undefined)
+            : sql<RawWatchdogRow>`
+                SELECT * FROM process_watchdogs WHERE owner_user_id = ${owner} AND id = ${watchdogId} LIMIT 1`.pipe(
+                Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined)),
+              ),
 
         activeTaskWatchdogs: (threadId, taskId) =>
-          sql<RawWatchdogRow>`
-            SELECT * FROM process_watchdogs
-             WHERE thread_id = ${threadId} AND target_kind = 'task' AND target_task_id = ${taskId} AND status = 'active'
-             ORDER BY created_at ASC`.pipe(Effect.map((rows) => rows.map(parseWatchdogRow))),
+          !isSqlite(sql)
+            ? Effect.succeed([])
+            : sql<RawWatchdogRow>`
+                SELECT * FROM process_watchdogs
+                 WHERE thread_id = ${threadId} AND target_kind = 'task' AND target_task_id = ${taskId} AND status = 'active'
+                 ORDER BY created_at ASC`.pipe(Effect.map((rows) => rows.map(parseWatchdogRow))),
 
         recordTrigger: (input) => recordWatchdogTrigger(sql, input),
 
         updateOutputTail: (watchdogId, outputTail) =>
-          sql<RawWatchdogRow>`
-            UPDATE process_watchdogs
-               SET output_tail = ${clipOutputTail(outputTail)}, updated_at = ${databaseNow(sql)}
-             WHERE id = ${watchdogId} AND status = 'active'
-            RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
+          !isSqlite(sql)
+            ? Effect.succeed(undefined)
+            : sql<RawWatchdogRow>`
+                UPDATE process_watchdogs
+                   SET output_tail = ${clipOutputTail(outputTail)}, updated_at = ${databaseNow(sql)}
+                 WHERE id = ${watchdogId} AND status = 'active'
+                RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
 
         cancel: (owner, threadId, watchdogId, reason = "cancelled") =>
           cancelWatchdogRow(sql, owner, threadId, watchdogId, reason),
 
         failStart: (owner, watchdogId, reason) =>
-          sql<RawWatchdogRow>`
-            UPDATE process_watchdogs
-               SET status = 'failed', end_reason = ${reason.slice(0, 200)}, ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
-             WHERE id = ${watchdogId} AND owner_user_id = ${owner} AND status = 'active'
-            RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
+          !isSqlite(sql)
+            ? Effect.succeed(undefined)
+            : sql<RawWatchdogRow>`
+                UPDATE process_watchdogs
+                   SET status = 'failed', end_reason = ${reason.slice(0, 200)}, ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
+                 WHERE id = ${watchdogId} AND owner_user_id = ${owner} AND status = 'active'
+                RETURNING *`.pipe(Effect.map((rows) => (rows[0] ? parseWatchdogRow(rows[0]) : undefined))),
 
         expireDue: (owner, now) => expireDueWatchdogs(sql, owner, now),
         reconcileWorker: (owner, workerId, activeIds) => reconcileWorkerWatchdogs(sql, owner, workerId, activeIds),

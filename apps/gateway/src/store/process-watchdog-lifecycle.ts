@@ -2,7 +2,7 @@ import { clipLine, clipOutputTail, DEFAULT_BUS_LIMITS, watchdogTitle, type Proce
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { ProcessWatchdogRow } from "./process-watchdog-notes.ts";
-import { databaseNow, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, uuidSet } from "./storage-sql.ts";
 import type { WatchdogTriggerRecord } from "./process-watchdogs.ts";
 
 export interface RawWatchdogRow {
@@ -85,52 +85,54 @@ export function buildWatchdogNote(
 }
 
 export const expireDueWatchdogs = (sql: SqlClient.SqlClient, owner: string, now = new Date()) =>
-  sql.withTransaction(
-    Effect.gen(function* () {
-      const due = yield* sql<RawWatchdogRow>`
+  !isSqlite(sql)
+    ? Effect.succeed<ProcessWatchdogRow[]>([])
+    : sql.withTransaction(
+        Effect.gen(function* () {
+          const due = yield* sql<RawWatchdogRow>`
         SELECT * FROM process_watchdogs
          WHERE owner_user_id = ${owner} AND status = 'active' AND expires_at <= ${now}
          ORDER BY expires_at ASC LIMIT 50`;
 
-      const expired: ProcessWatchdogRow[] = [];
+          const expired: ProcessWatchdogRow[] = [];
 
-      for (const raw of due) {
-        const row = parseWatchdogRow(raw);
+          for (const raw of due) {
+            const row = parseWatchdogRow(raw);
 
-        const [updated] = yield* sql<RawWatchdogRow>`
+            const [updated] = yield* sql<RawWatchdogRow>`
           UPDATE process_watchdogs
              SET status = 'ended', end_reason = 'timeout', ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
            WHERE id = ${row.id} AND status = 'active'
           RETURNING *`;
 
-        if (!updated) continue;
-        const parsed = parseWatchdogRow(updated);
-        const eventId = `timeout:${row.id}`;
+            if (!updated) continue;
+            const parsed = parseWatchdogRow(updated);
+            const eventId = `timeout:${row.id}`;
 
-        const noteBody = buildWatchdogNote(
-          parsed,
-          {
-            watchdogId: row.id,
-            eventId,
-            event: "timeout",
-            ...(row.output_tail && { outputTail: row.output_tail }),
-            reason: "Watchdog reached its timeout without matching.",
-          },
-          row.trigger_count,
-          false,
-        );
+            const noteBody = buildWatchdogNote(
+              parsed,
+              {
+                watchdogId: row.id,
+                eventId,
+                event: "timeout",
+                ...(row.output_tail && { outputTail: row.output_tail }),
+                reason: "Watchdog reached its timeout without matching.",
+              },
+              row.trigger_count,
+              false,
+            );
 
-        const wake = row.hops <= DEFAULT_BUS_LIMITS.maxHops ? 1 : 0;
-        yield* sql`
+            const wake = row.hops <= DEFAULT_BUS_LIMITS.maxHops ? 1 : 0;
+            yield* sql`
           INSERT INTO process_watchdog_notes (id, watchdog_id, thread_id, event_id, body, wake, hops)
           VALUES (${Bun.randomUUIDv7()}, ${row.id}, ${row.thread_id}, ${eventId}, ${JSON.stringify(noteBody)}, ${wake}, ${Math.max(1, row.hops)})
           ON CONFLICT (event_id) DO NOTHING`;
-        expired.push(parsed);
-      }
+            expired.push(parsed);
+          }
 
-      return expired;
-    }),
-  );
+          return expired;
+        }),
+      );
 
 export const reconcileWorkerWatchdogs = (
   sql: SqlClient.SqlClient,
@@ -138,51 +140,53 @@ export const reconcileWorkerWatchdogs = (
   workerId: string,
   activeWatchdogIds: readonly string[],
 ) =>
-  sql.withTransaction(
-    Effect.gen(function* () {
-      const candidates = yield* sql<RawWatchdogRow>`
+  !isSqlite(sql)
+    ? Effect.succeed<ProcessWatchdogRow[]>([])
+    : sql.withTransaction(
+        Effect.gen(function* () {
+          const candidates = yield* sql<RawWatchdogRow>`
         SELECT w.* FROM process_watchdogs w
         JOIN threads t ON t.id = w.thread_id
          WHERE w.owner_user_id = ${owner} AND t.worker_id = ${workerId}
            AND w.status = 'active' AND w.target_kind IN ('command', 'pid')
            ${activeWatchdogIds.length > 0 ? sql`AND w.id NOT IN (${uuidSet(sql, activeWatchdogIds)})` : sql``}`;
 
-      const ended: ProcessWatchdogRow[] = [];
+          const ended: ProcessWatchdogRow[] = [];
 
-      for (const raw of candidates) {
-        const row = parseWatchdogRow(raw);
+          for (const raw of candidates) {
+            const row = parseWatchdogRow(raw);
 
-        const [updated] = yield* sql<RawWatchdogRow>`
+            const [updated] = yield* sql<RawWatchdogRow>`
           UPDATE process_watchdogs
              SET status = 'ended', end_reason = 'worker_restart', ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
            WHERE id = ${row.id} AND status = 'active'
           RETURNING *`;
 
-        if (!updated) continue;
-        const parsed = parseWatchdogRow(updated);
-        const eventId = `worker_restart:${row.id}`;
+            if (!updated) continue;
+            const parsed = parseWatchdogRow(updated);
+            const eventId = `worker_restart:${row.id}`;
 
-        const noteBody = buildWatchdogNote(
-          parsed,
-          {
-            watchdogId: row.id,
-            eventId,
-            event: "worker_restart",
-            ...(row.output_tail && { outputTail: row.output_tail }),
-            reason: "The worker reconnected without this watchdog process running.",
-          },
-          row.trigger_count,
-          false,
-        );
+            const noteBody = buildWatchdogNote(
+              parsed,
+              {
+                watchdogId: row.id,
+                eventId,
+                event: "worker_restart",
+                ...(row.output_tail && { outputTail: row.output_tail }),
+                reason: "The worker reconnected without this watchdog process running.",
+              },
+              row.trigger_count,
+              false,
+            );
 
-        const wake = row.hops <= DEFAULT_BUS_LIMITS.maxHops ? 1 : 0;
-        yield* sql`
+            const wake = row.hops <= DEFAULT_BUS_LIMITS.maxHops ? 1 : 0;
+            yield* sql`
           INSERT INTO process_watchdog_notes (id, watchdog_id, thread_id, event_id, body, wake, hops)
           VALUES (${Bun.randomUUIDv7()}, ${row.id}, ${row.thread_id}, ${eventId}, ${JSON.stringify(noteBody)}, ${wake}, ${Math.max(1, row.hops)})
           ON CONFLICT (event_id) DO NOTHING`;
-        ended.push(parsed);
-      }
+            ended.push(parsed);
+          }
 
-      return ended;
-    }),
-  );
+          return ended;
+        }),
+      );

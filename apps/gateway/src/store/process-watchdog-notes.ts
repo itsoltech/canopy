@@ -13,7 +13,7 @@ import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { lockedOwnerModule, ownerModule } from "./module-access.ts";
 import type { TurnRow } from "./rows.ts";
-import { databaseNow, rowLock, uuidSet } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock, uuidSet } from "./storage-sql.ts";
 import { insertTurn } from "./turn-record.ts";
 import { DISPATCHED, steerTarget } from "./turn-select.ts";
 
@@ -125,81 +125,86 @@ export function toUiWatchdog(row: ProcessWatchdogRow): ui.ProcessWatchdog {
 }
 
 export const deliverWatchdogNotes = (sql: SqlClient.SqlClient, owner: string, threadId: string) =>
-  sql.withTransaction(
-    Effect.gen(function* () {
-      if (
-        !(yield* sql`SELECT 1 FROM process_watchdog_notes WHERE thread_id = ${threadId} AND status = 'waiting' LIMIT 1`)
-          .length ||
-        !(yield* lockedOwnerModule(sql, owner, "threads"))
-      )
-        return { cancelled: 0 } satisfies WatchdogNoteDelivery;
+  !isSqlite(sql)
+    ? Effect.succeed({ cancelled: 0 } satisfies WatchdogNoteDelivery)
+    : sql.withTransaction(
+        Effect.gen(function* () {
+          if (
+            !(yield* sql`SELECT 1 FROM process_watchdog_notes WHERE thread_id = ${threadId} AND status = 'waiting' LIMIT 1`)
+              .length ||
+            !(yield* lockedOwnerModule(sql, owner, "threads"))
+          )
+            return { cancelled: 0 } satisfies WatchdogNoteDelivery;
 
-      const thread = (yield* sql<{ closed: boolean | number; sandbox: boolean | number }>`
+          const thread = (yield* sql<{ closed: boolean | number; sandbox: boolean | number }>`
         SELECT (archived_at IS NOT NULL OR deleted_at IS NOT NULL) AS closed,
                (settings->>'sandboxProfile' IS NOT NULL) AS sandbox
           FROM threads WHERE id = ${threadId} AND owner_user_id = ${owner} ${rowLock(sql)}`)[0];
 
-      if (!thread) return { cancelled: 0 } satisfies WatchdogNoteDelivery;
+          if (!thread) return { cancelled: 0 } satisfies WatchdogNoteDelivery;
 
-      const notes = yield* sql<NoteRow>`
+          const notes = yield* sql<NoteRow>`
         SELECT id, CAST(body AS TEXT) AS body, wake, hops, turn_id FROM process_watchdog_notes
          WHERE thread_id = ${threadId} AND status = 'waiting'
          ORDER BY created_at, id
            ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`;
 
-      if (notes.length === 0) return { cancelled: 0 } satisfies WatchdogNoteDelivery;
+          if (notes.length === 0) return { cancelled: 0 } satisfies WatchdogNoteDelivery;
 
-      if (thread.closed) {
-        yield* sql`UPDATE process_watchdog_notes SET status = 'cancelled', reason = 'the thread is archived or deleted', updated_at = ${databaseNow(sql)}
+          if (thread.closed) {
+            yield* sql`UPDATE process_watchdog_notes SET status = 'cancelled', reason = 'the thread is archived or deleted', updated_at = ${databaseNow(sql)}
                     WHERE id IN (${uuidSet(
                       sql,
                       notes.map((n) => n.id),
                     )})`;
 
-        return { cancelled: notes.length } satisfies WatchdogNoteDelivery;
-      }
+            return { cancelled: notes.length } satisfies WatchdogNoteDelivery;
+          }
 
-      const running = yield* steerTarget(sql, threadId);
-      const ready = notes.filter((note) => (running ? note.turn_id !== running.id : Boolean(note.wake)));
+          const running = yield* steerTarget(sql, threadId);
+          const ready = notes.filter((note) => (running ? note.turn_id !== running.id : Boolean(note.wake)));
 
-      if (ready.length === 0 || running?.status === "queued") return { cancelled: 0 } satisfies WatchdogNoteDelivery;
+          if (ready.length === 0 || running?.status === "queued")
+            return { cancelled: 0 } satisfies WatchdogNoteDelivery;
 
-      const bodies = ready.map((note) => decodeNote(note.body));
-      const note = watchdogNoteText(bodies);
-      const input = JSON.stringify({ text: note, note, message: "", sourceKind: "watchdog", watchdogs: bodies });
-      const ids = ready.map((n) => n.id);
-      const hops = Math.max(...ready.map((n) => n.hops));
+          const bodies = ready.map((note) => decodeNote(note.body));
+          const note = watchdogNoteText(bodies);
+          const input = JSON.stringify({ text: note, note, message: "", sourceKind: "watchdog", watchdogs: bodies });
+          const ids = ready.map((n) => n.id);
+          const hops = Math.max(...ready.map((n) => n.hops));
 
-      if (running && !thread.sandbox) {
-        const steerId = Bun.randomUUIDv7();
-        yield* sql`
+          if (running && !thread.sandbox) {
+            const steerId = Bun.randomUUIDv7();
+            yield* sql`
           INSERT INTO turn_steers (id, thread_id, turn_id, input, hops, background_note)
           VALUES (${steerId}, ${threadId}, ${running.id}, ${input}, ${hops}, true)`;
-        yield* sql`
+            yield* sql`
           UPDATE process_watchdog_notes SET status = 'steering', steer_id = ${steerId}, turn_id = NULL, updated_at = ${databaseNow(sql)}
            WHERE id IN (${uuidSet(sql, ids)})`;
 
-        return { steerId, cancelled: 0 } satisfies WatchdogNoteDelivery;
-      }
+            return { steerId, cancelled: 0 } satisfies WatchdogNoteDelivery;
+          }
 
-      const turn = (yield* insertTurn(
-        sql,
-        sql`
+          const turn = (yield* insertTurn(
+            sql,
+            sql`
         INSERT INTO turns (id, thread_id, ordinal, trigger, hops, input)
         SELECT ${Bun.randomUUIDv7()}, ${threadId}, coalesce(max(ordinal), 0) + 1, 'background_task', ${hops}, ${input}
           FROM turns WHERE thread_id = ${threadId}`,
-      ))[0]!;
+          ))[0]!;
 
-      yield* sql`
+          yield* sql`
         UPDATE process_watchdog_notes SET status = 'delivered', turn_id = ${turn.id}, updated_at = ${databaseNow(sql)}
          WHERE id IN (${uuidSet(sql, ids)})`;
 
-      return { turn, cancelled: 0 } satisfies WatchdogNoteDelivery;
-    }),
-  );
+          return { turn, cancelled: 0 } satisfies WatchdogNoteDelivery;
+        }),
+      );
 
 export const pendingWatchdogNoteThreads = (sql: SqlClient.SqlClient, owner: string) =>
-  sql<{ thread_id: string }>`
+  !isSqlite(sql)
+    ? Effect.succeed<string[]>([])
+    : sql<{ thread_id: string }>`
       SELECT DISTINCT n.thread_id FROM process_watchdog_notes n JOIN threads t ON t.id = n.thread_id
        WHERE t.owner_user_id = ${owner} AND ${ownerModule(sql, owner, "threads")} AND n.status = 'waiting'
          AND (n.wake = 1 OR EXISTS (SELECT 1 FROM turns r WHERE r.thread_id = n.thread_id AND r.status = 'running'))
@@ -210,11 +215,12 @@ export const pendingWatchdogNoteThreads = (sql: SqlClient.SqlClient, owner: stri
          AND u.trigger = 'background_task' AND u.status = 'queued'
          AND u.input->>'sourceKind' = 'watchdog'
          AND t.archived_at IS NULL AND t.deleted_at IS NULL AND NOT ${sql.literal(DISPATCHED)}`.pipe(
-    Effect.map((rows) => rows.map((r) => r.thread_id)),
-  );
+        Effect.map((rows) => rows.map((r) => r.thread_id)),
+      );
 
 export const closeProcessWatchdogs = (sql: SqlClient.SqlClient, threadIds: readonly string[]) =>
   Effect.gen(function* () {
+    if (!isSqlite(sql) || threadIds.length === 0) return;
     yield* sql`UPDATE process_watchdog_notes SET status = 'cancelled', steer_id = NULL, reason = 'thread closed', updated_at = ${databaseNow(sql)}
       WHERE thread_id IN (${uuidSet(sql, threadIds)}) AND status IN ('waiting', 'steering')`;
     yield* sql`UPDATE process_watchdogs SET status = 'ended', end_reason = 'thread_closed', ended_at = ${databaseNow(sql)}, updated_at = ${databaseNow(sql)}
@@ -222,7 +228,9 @@ export const closeProcessWatchdogs = (sql: SqlClient.SqlClient, threadIds: reado
   });
 
 export const releaseWatchdogNotes = (sql: SqlClient.SqlClient, steerId: string) =>
-  sql<{ id: string }>`
+  !isSqlite(sql)
+    ? Effect.succeed(false)
+    : sql<{ id: string }>`
     UPDATE process_watchdog_notes SET status = 'waiting', steer_id = NULL, turn_id = s.turn_id,
       updated_at = ${databaseNow(sql)}
      FROM turn_steers s WHERE s.id = ${steerId} AND process_watchdog_notes.steer_id = s.id AND process_watchdog_notes.status = 'steering'
@@ -234,7 +242,7 @@ export const releaseWatchdogNotes = (sql: SqlClient.SqlClient, steerId: string) 
  */
 export const settleTaskExitWatchdogs = (sql: SqlClient.SqlClient, threadId: string, itemId: string, item: Item) =>
   Effect.gen(function* () {
-    if (item.content.case !== "backgroundTask") return false;
+    if (!isSqlite(sql) || item.content.case !== "backgroundTask") return false;
     const task = item.content.value;
 
     const active = yield* sql<{

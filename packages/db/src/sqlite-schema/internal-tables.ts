@@ -47,6 +47,9 @@ const internal = new Set([
   "personal_vault_entries",
   "personal_vault_grants",
   "personal_vault_requests",
+  // Process watchdogs and their pending wake-up notes are local to the SQLite gateway.
+  "process_watchdogs",
+  "process_watchdog_notes",
 ]);
 
 export function isSqliteSchemaInternalTable(name: string) {
