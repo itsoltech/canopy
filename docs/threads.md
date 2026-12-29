@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-29, kod źródłowy). [Fork od tury](#fork-od-tury-fork-from-here)
+korzysta z modelu wybranego w kompozytorze, także przed wysłaniem wiadomości.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). W webie i Desktopie oraz na iOS i Androidzie
 [Use again](#ponowne-użycie-polecenia) pozwala połączyć instrukcje z kilku tur.
 [Lista wątków i wyszukiwanie](#filtr-menu-i-archiwum) domyślnie pomijają wątki Autoresearch.
@@ -1313,9 +1317,11 @@ Wspólny mianownik i reguła platformy: **fork zawsze na granicy zakończonej tu
 
 ### Fork od tury („Fork from here”)
 
-Przycisk pod zakończoną turą (obok „Copy answer”) albo „Fork thread” w menu wątku i palecie (od ostatniej zakończonej tury) tworzy **nowy wątek główny** z historią do tej tury włącznie i od razu go otwiera.
+Przycisk pod zakończoną turą (obok „Copy answer”) albo „Fork thread” w palecie poleceń (od ostatniej zakończonej tury) tworzy **nowy wątek główny** z historią do tej tury włącznie i od razu go otwiera.
 
-- **Ustawienia forka:** ten sam projekt, workspace i katalog, ten sam dostawca, instancja, model, wysiłek, zapisany tryb uprawnień i instrukcje co wątek, z którego forkujemy. Tryb wynika z ustawień źródła w chwili tworzenia forka. Full access wymaga workera z capability `full_access`.
+- **Model.** Web, Desktop, iOS i Android przekazują aktualny model, wysiłek i szybkość z kompozytora. Można więc wybrać nowy model i od razu utworzyć fork, nawet jeśli model z dawnej tury zniknął z katalogu. Tekst i załączniki szkicu zostają w źródle.
+- **Profil.** Natywny fork zachowuje dostawcę i profil sesji wybranej tury. Gateway stosuje wybór z kompozytora tylko dla tego profilu. Gdy wybór dotyczy innego konta lub klient go nie przesłał, gateway sprawdza ustawienia wątku źródłowego na tym samym profilu. Jeśli są nieaktualne, sprawdza ostatni wybór użytkownika. W razie braku zgodnych ustawień używa wartości domyślnych profilu.
+- **Pozostałe ustawienia.** Fork zachowuje projekt, workspace, katalog, instrukcje i zapisany tryb uprawnień wątku źródłowego z chwili tworzenia forka. Full access wymaga workera z capability `full_access`.
 - **Typ wątku:** fork użytkownika tworzy wątek główny z osobną pozycją w skrzynce i własnymi wątkami bocznymi. API obsługuje też wątek boczny z forkiem do wybranej tury (`parent_thread_id` + `fork` + `fork_at_turn_id`).
 - **Drzewo:** forkowany wątek główny zaczyna własne drzewo (`root_thread_id` = on sam). Baza (migracja 0020) wymaga od niego tego samego projektu, właściciela i workera co źródło (historia dostawcy leży na tym workerze); wątek boczny z forkiem nadal musi być w drzewie źródła.
 - **Punkt:** `CreateThread.fork_at_turn_id` to tura z widocznej historii wątku `fork_thread_id`: jego własna albo odziedziczona do jego punktu forka. Tura odziedziczona należy do innego wątku; źródłem forka (`fork_source_thread_id`) staje się wtedy wątek, do którego tura należy — jego historia do tej tury jest dokładnie tym, co widać. Tura musi być zakończona i mieć punkt u dostawcy (`provider_turn_ref`); tura, której dostawca nie zaczął (np. worker odrzucił `StartTurn`), nie ma go, więc gateway odmawia („fork from an earlier turn”). Worker też odmawia (`FORK_POINT_UNKNOWN`), gdy `ForkSpec.after_turn_id` nie ma `after_provider_turn_ref` — nigdy nie kopiuje wtedy całej historii po cichu.

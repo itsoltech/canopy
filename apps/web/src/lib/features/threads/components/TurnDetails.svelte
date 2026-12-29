@@ -152,7 +152,7 @@
   {#if turn.status === "completed"}<span class="sr-only">Completed</span>{/if}
   <MessageActionRow class="-ml-2 sm:-ml-1.5">
     {#if answer}<CopyButton text={answer} label="Copy answer" showLabel={firstAnswer} />{/if}
-    {#if canFork}<ForkButton threadId={directory.currentId} turnId={turn.id} />{/if}
+    {#if canFork}<ForkButton turnId={turn.id} />{/if}
     {#if review}
       <ReviewThreadSkill {answer} />
     {:else}

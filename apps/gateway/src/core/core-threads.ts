@@ -1,6 +1,5 @@
 import { lockThreadRow } from "../store/thread-lock.ts";
 import { forkHistoryContext } from "../store/provider-history.ts";
-import { readForkPoint } from "../store/thread-creation-admission.ts";
 import { harnessUpdateRequired } from "../worker-link/harness-commands.ts";
 import { permissionGuidance, harnessName, supportsThreadPermission } from "@canopy/domain/harnesses";
 import { requireThreadModule } from "./thread-module-runtime.ts";
@@ -18,8 +17,7 @@ import { coreWorkers } from "./core-providers.ts";
 import { coreUiThread } from "./core-titles.ts";
 import { coreBroadcastThread, coreRun } from "./core-broadcast.ts";
 import { coreAnnounceSchedule } from "./core-schedules.ts";
-import { sandboxCommandThread, SANDBOX_DERIVATION_UNAVAILABLE, threadSandbox } from "../store/thread-sandbox.ts";
-import { providerOf } from "../store/instance-config.ts";
+import { sandboxCommandThread } from "../store/thread-sandbox.ts";
 import type { AutomatedAccess } from "../store/automated-permissions.ts";
 import type { ArchiveReason, ArchiveScope, AuthorizeArchive } from "../store/thread-lifecycle.ts";
 
@@ -84,53 +82,6 @@ export async function coreCheckProvider(
     throw new InvalidError(
       `${name} · ${instance.label || profileId} is not available on ${worker.name}${profile.detail ? `: ${profile.detail}` : ""}`,
     );
-}
-
-/**
- * "Fork from here" (fork_at_turn_id without a parent): a new main thread placed and set up like the thread it
- * forks from (same project, workspace, directory, provider instance, model, effort, mode and instructions).
- * The store checks the turn (store.createThread).
- */
-export async function coreForkRequest(
-  hostContext: GatewayCore,
-  request: ui.CreateThreadRequest,
-  automated: boolean,
-): Promise<ui.CreateThreadRequest> {
-  if (!request.forkThreadId) throw new InvalidError("fork_at_turn_id needs the thread to fork from (fork_thread_id)");
-  const from = await coreRun(hostContext, (s) => s.thread(request.forkThreadId));
-
-  if (from.owner_user_id !== hostContext[coreState].options.userId) throw new InvalidError("thread not found");
-
-  if (from.runtime !== "worker" || !from.workspace_id) throw new InvalidError("only threads on a worker can be forked");
-
-  if (threadSandbox(from)) throw new InvalidError(SANDBOX_DERIVATION_UNAVAILABLE);
-  const source = coreUiThread(hostContext, from);
-
-  const point = await hostContext[coreState].actions.run(readForkPoint(from.owner_user_id, request));
-
-  const permissionMode = automated ? request.permissionMode : source.permissionMode;
-
-  // The source workspace can be archived and absent from the provider check's project list.
-  if (!automated) coreCheckFullAccess(hostContext, from.worker_id, permissionMode);
-
-  return create(ui.CreateThreadRequestSchema, {
-    ...request,
-    projectId: from.project_id,
-    workspaceId: from.workspace_id,
-    cwd: from.cwd ?? "",
-    provider: point.switched ? providerOf(point.provider) : source.provider,
-    providerProfileId: point.switched ? point.fork_profile : source.providerProfileId,
-    model: point.switched ? (point.model ?? "") : source.model,
-    effort: point.switched ? (point.effort ?? "") : source.effort,
-    serviceTier: point.switched ? (point.service_tier ?? "") : source.serviceTier,
-    permissionMode,
-    instructions: from.settings.instructions ?? "",
-    fork: false,
-    title: request.title.trim() || `Fork of ${from.title}`,
-    // The fork works in the source's worktree (docs/worktrees.md).
-    workspaceMode: from.worktree_id ? ui.WorkspaceMode.EXISTING_WORKTREE : ui.WorkspaceMode.CHECKOUT,
-    worktreeId: from.worktree_id ?? "",
-  });
 }
 
 /** CreateThread to the worker (with the fork point of a forked thread), then announce the thread. */

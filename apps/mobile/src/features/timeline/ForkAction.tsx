@@ -33,7 +33,11 @@ export function ForkAction({ turn, style }: { turn: ui.Turn; style?: StyleProp<V
     setBusy(true);
 
     try {
-      const result = await client.api.createThread({ forkThreadId: directory.currentId, forkAtTurnId: turn.id });
+      const result = await client.api.createThread({
+        forkThreadId: directory.currentId,
+        forkAtTurnId: turn.id,
+        forkSelection: directory.forkSelection?.(),
+      });
 
       if (!result.thread) throw new Error("Missing fork");
       layout.openThread(result.thread.id);

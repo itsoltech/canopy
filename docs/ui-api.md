@@ -1,5 +1,10 @@
 # API dla UI i architektura frontendu
 
+Status (2026-12-29, kod źródłowy). [Fork od tury](threads.md#fork-od-tury-fork-from-here)
+przyjmuje [wybór z kompozytora](#wybory-następnej-tury) w polu `CreateThreadRequest.fork_selection`.
+Odpowiedź na pytanie asynchroniczne przekazuje go w `AnswerInteractionRequest.answer_selection`.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). [Creative](creative.md) używa strumieni
 plików wątku i przypina rewizję wideo we wszystkich żądaniach odtwarzacza.
 Dostępność zależy od [wydania](release.md).
@@ -3520,7 +3525,7 @@ Wywołującego opisuje `ActorContext`, który interceptor listenera ustawia raz 
 | `CreateProject`, `CreateWorkspace` | projekt; workspace = katalog na workerze |
 | `AddProject` | katalog na workerze (istniejący, nowy z `git init` albo klon) jako workspace: dołącza do jedynego projektu z tym samym git origin albo tworzy projekt o nazwie katalogu; trasowane do domu workera ([linked-computers.md](linked-computers.md#dodawanie-projektu-na-dowolnym-komputerze)) |
 | `UpdateWorkspace`, `RemoveWorkspace` | projekt żyje na workerach, na których ma workspace. `UpdateWorkspace` zmienia katalog na tym samym workerze (`optional root_path`, `label`; jak `CreateWorkspace`: dowolna ścieżka bezwzględna, istniejący katalog potwierdzony przez połączonego workera, bez duplikatu w projekcie na tym workerze). Istniejące wątki zachowują cwd. `RemoveWorkspace` archiwizuje workspace: znika z `Project.workspaces` i nowych wątków głównych; istniejące wątki, ich boczne i forki działają dalej. Obie zmiany idą w `OverviewUpdate.project`; nieznany albo usunięty workspace = `NotFound` |
-| `ListThreads`, `GetThread`, `CreateThread` | wątki projektu (pusty projekt = wszystkie wątki użytkownika); jeden wątek; nowy wątek (główny albo boczny, opcjonalnie fork) z opcjonalną pierwszą wiadomością. Gateway sprawdza według ostatniego raportu workera, że dostawca jest dostępny, a profil istnieje, jest dostępny i obsługuje tego dostawcę; fork zachowuje dostawcę rodzica. Fork od tury („Fork from here”, [threads.md](threads.md#fork-od-tury-fork-from-here)): `fork_at_turn_id` (zakończona tura z widocznej historii wątku `fork_thread_id`, także odziedziczona) bez `parent_thread_id` tworzy nowy wątek główny z miejscem i ustawieniami tamtego wątku (pola miejsca, dostawcy i modelu z żądania są pomijane; pusty tytuł = „Fork of ‹tytuł›”); tura w toku, spoza historii albo bez punktu u dostawcy = `InvalidArgument`. `Thread.fork_after_turn_id` i `fork_after_turn_ordinal` mówią, od której tury (numer w wątku źródłowym). `model` i `effort` to domyślne wątku (`Thread.model`, `Thread.effort`), sprawdzane z katalogiem profilu, gdy worker go zgłosił i jest kompletny (model po `id` albo `resolved_model`; wysiłek z `efforts` modelu, a bez modelu z modelu `is_default`). Model z katalogu bez `efforts` nie ma wysiłku: `Thread.effort` zostaje pusty ([reguła wysiłku](protocol.md#modele-effort-i-steer)) |
+| `ListThreads`, `GetThread`, `CreateThread` | wątki projektu (pusty projekt = wszystkie wątki użytkownika); jeden wątek; nowy wątek (główny albo boczny, opcjonalnie fork) z opcjonalną pierwszą wiadomością. Gateway sprawdza według ostatniego raportu workera, że dostawca jest dostępny, a profil istnieje, jest dostępny i obsługuje tego dostawcę; fork zachowuje dostawcę rodzica. Fork od tury („Fork from here”, [threads.md](threads.md#fork-od-tury-fork-from-here)): `fork_at_turn_id` (zakończona tura z widocznej historii wątku `fork_thread_id`, także odziedziczona) bez `parent_thread_id` tworzy nowy wątek główny w tym samym miejscu, z profilem sesji i [modelem z kompozytora](#wybory-następnej-tury) (pusty tytuł = „Fork of ‹tytuł›”); tura w toku, spoza historii albo bez punktu u dostawcy = `InvalidArgument`. `Thread.fork_after_turn_id` i `fork_after_turn_ordinal` mówią, od której tury (numer w wątku źródłowym). `model` i `effort` to domyślne wątku (`Thread.model`, `Thread.effort`), sprawdzane z katalogiem profilu, gdy worker go zgłosił i jest kompletny (model po `id` albo `resolved_model`; wysiłek z `efforts` modelu, a bez modelu z modelu `is_default`). Model z katalogu bez `efforts` nie ma wysiłku: `Thread.effort` zostaje pusty ([reguła wysiłku](protocol.md#modele-effort-i-steer)) |
 | `SwitchThreadProvider` | `POST /api/threads/[threadId]/messages` z polem `providerSwitch`. BFF przekazuje pełną wiadomość z identyfikatorem próby, wyborem docelowego modelu, wysiłku i prędkości, oczekiwanym dostawcą, profilem, sesją źródłową i identyfikatorem jej przypisania (`expectedProviderBindingId`). Ponowienie wysyła wartości zapisane w szkicu przed pierwszą próbą. Po limicie `continueTurnId` wskazuje oryginalną turę. Odpowiedź ma ten sam typ co przy zwykłej wiadomości. |
 | `SendMessage` | wiadomość; idempotentne po `client_request_id` (także między kolejką a steerem). `model` i `effort` nadpisują domyślne wątku tylko dla tej tury. Z katalogiem sprawdzany jest model i wysiłek podany w wiadomości; domyślny wysiłek wątku nie blokuje wyboru modelu: przy starcie tury model bez `efforts` nie dostaje wysiłku, a wysiłek, którego model nie oferuje, zamienia się na `default_effort` modelu albo pusty (`Turn.effort` = to, z czym tura ruszyła; [reguła wysiłku](protocol.md#modele-effort-i-steer)). `delivery`: `QUEUE` (domyślnie, następna tura → `response.turn`) albo `STEER` (do tury w toku → `response.steer`; bez tury w toku działa jak `QUEUE`). Steer ma statusy `pending` → `accepted` → `delivered` albo `queued` (nie wszedł: tura skończyła się wcześniej albo dostawca odmówił; jest następną turą `queued_turn_id`, powód w `reason`); model i wysiłek z wiadomości obowiązują dopiero w tej turze. `permission_mode` nadpisuje tryb uprawnień wątku tylko dla tej tury (`UNSPECIFIED` = domyślny wątku); steer zostaje przy trybie tury, do której wchodzi, a nadpisanie obowiązuje, gdy wraca do kolejki ([tryb uprawnień tury](protocol.md#modele-effort-i-steer)); nieznana wartość = błąd. W transkrypcie steer to item `user_message` z `client_id = steer.id` w turze, do której wszedł, w miejscu, w którym wszedł. Zmiany na żywo: `ThreadUpdate.steer`, snapshot ma `steers` |
 | `UpdateThread` | domyślny model, wysiłek i tryb uprawnień wątku (`permission_mode`: nieustawiony albo `UNSPECIFIED` = bez zmian; pełny wybór należy do właściciela; zewnętrzne MCP używa osobnego `SetDelegatedThreadPermissions`; `FULL_ACCESS` tylko na workerze z capability `full_access`, inaczej czytelna odmowa, [protocol.md](protocol.md#modele-effort-i-steer)) (`optional`: nieustawione = bez zmian, pusty = domyślny profilu); dotyczy tur bez nadpisania. Podany wysiłek jest sprawdzany z katalogiem; przy samej zmianie modelu dotychczasowy wysiłek idzie za modelem według tej samej reguły (model bez `efforts`: pusty, wysiłek spoza listy: `default_effort` albo pusty). Zmiana idzie w `ThreadUpdate.thread` |
@@ -5946,6 +5951,21 @@ bez zapisanych pozycji, w tym wysłane przez starszy gateway, pozostają bez wyr
   profilu. Przy braku dostępu do pamięci przeglądarki limity działają w pamięci karty.
 
 ## Wybory następnej tury
+
+**Fork from here** i **Fork thread** odczytują wybór przy kliknięciu.
+Web i Desktop wysyłają do `POST /api/threads/[threadId]/fork` identyfikator
+`turnId` i opcjonalne `forkSelection` z dostawcą, profilem, modelem, wysiłkiem
+i szybkością. BFF przekazuje je w `CreateThreadRequest.fork_selection` (192).
+Gateway sprawdza model dla profilu sesji, z której tworzy [fork](threads.md#fork-od-tury-fork-from-here).
+Zwykłe pola modelu w `CreateThreadRequest` pozostają pomijane dla forka głównego.
+Starszy gateway pomija nowe pole.
+
+Przy wysyłaniu odpowiedzi na pytanie asynchroniczne w wątku web i Desktop
+odczytują bieżący wybór z kompozytora tego wątku. Pole `answerSelection` w
+`POST /api/interactions/[requestId]` ma ten sam format co `forkSelection`.
+BFF przekazuje je w `AnswerInteractionRequest.answer_selection` (10).
+[Gateway stosuje wybór](agent-bus.md#pytania-platformy-ask_user-i-get_answers)
+tylko wtedy, gdy odpowiedź rozpoczyna nową turę. Szkic wiadomości pozostaje w kompozytorze.
 
 Podczas tworzenia wątku web i Desktop pokazują tryb z wysłanego formularza
 (na czas ponowienia z jego zapisanej kopii). Obejmuje on także tryb odziedziczony,

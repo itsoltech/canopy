@@ -40,6 +40,7 @@ export interface SteerRow {
     Pick<
       TurnRow["input"],
       | "attachments"
+      | "answerModels"
       | "humanAuthored"
       | "playfulHint"
       | "playfulShortcuts"

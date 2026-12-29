@@ -326,7 +326,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.finish(parent.threadId, parent.turnId);
   });
 
-  test("async answer after the turn ends starts a new turn; skipped answers remain explicit", async () => {
+  test("a late async answer inherits the last used model and keeps skipped answers explicit", async () => {
     const source = await start();
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
     gw.worker.finish(source.threadId, source.turnId);
@@ -339,6 +339,20 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     // The agent stopped: its open async question now waits for the user (Input required).
     expect((await gw.api.getThread({ threadId: source.threadId })).thread?.pendingInteractions).toBe(1);
     gw.worker.holdTurns = false;
+    await gw.api.sendMessage({
+      threadId: source.threadId,
+      clientRequestId: crypto.randomUUID(),
+      text: "Continue on another model",
+      model: "gpt-5.5",
+      effort: "high",
+    });
+
+    const continued = await eventually(
+      () => turns(source.threadId),
+      (r) => r[1]?.status === "completed",
+    );
+
+    expect(continued[1]?.status).toBe("completed");
     await gw.api.answerInteraction({
       requestId: result.question_set_id,
       answerJson: JSON.stringify({ answers: [{ id: "auth", kind: "skipped" }] }),
@@ -346,15 +360,16 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
 
     const next = await eventually(
       () => turns(source.threadId),
-      (r) => r.length === 2 && r[1]?.status === "completed",
+      (r) => r.length === 3 && r[2]?.status === "completed",
     );
 
-    expect(next[1]).toMatchObject({ trigger: "agent_bus", hops: 1, text: expect.stringContaining('"kind":"skipped"') });
+    expect(next[2]).toMatchObject({ trigger: "agent_bus", hops: 1, text: expect.stringContaining('"kind":"skipped"') });
+    expect(gw.worker.turnSettings.get(next[2]!.id)).toEqual({ model: "gpt-5.5", effort: "high" });
     // The UI shows it as your answer, not as a message from the asking thread itself.
-    const answerTurn = await uiTurn(source.threadId, next[1]!.id);
+    const answerTurn = await uiTurn(source.threadId, next[2]!.id);
     expect(answerTurn).toMatchObject({ sourceKind: "answer", sourceThreadId: "", botId: "" });
     await gw.core.bus.deliverAnswers();
-    expect(await turns(source.threadId)).toHaveLength(2);
+    expect(await turns(source.threadId)).toHaveLength(3);
   });
 
   test("a bot answering on the user's behalf is named on the answer turn", async () => {
@@ -394,7 +409,11 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     const source = await start();
     gw.worker.steerMode = "not_running";
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
-    await gw.api.answerInteraction({ requestId: result.question_set_id, answerJson });
+    await gw.api.answerInteraction({
+      requestId: result.question_set_id,
+      answerJson,
+      answerSelection: { provider: Provider.CODEX, providerProfileId: "native", model: "gpt-5.5", effort: "high" },
+    });
 
     const next = await eventually(
       () => turns(source.threadId),
@@ -410,17 +429,30 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.steerMode = "accept";
     gw.worker.holdTurns = false;
     gw.worker.finish(source.threadId, source.turnId);
-    await eventually(
+
+    const finished = await eventually(
       () => turns(source.threadId),
       (r) => r.every((t) => t.status === "completed"),
     );
+
+    expect(finished[1]?.status).toBe("completed");
+    expect(gw.worker.turnSettings.get(next[1]!.id)).toEqual({ model: "gpt-5.5", effort: "high" });
   });
 
   test("an accepted async steer dropped by the harness is delivered as a new turn", async () => {
     const source = await start();
     gw.worker.steerMode = "drop";
     const result = json(await gw.worker.callTool({ ...source, tool: "ask_user", args: { questions, wait: false } }));
-    await gw.api.answerInteraction({ requestId: result.question_set_id, answerJson });
+    await gw.api.answerInteraction({
+      requestId: result.question_set_id,
+      answerJson,
+      answerSelection: {
+        provider: Provider.CODEX,
+        providerProfileId: "another-profile",
+        model: "gpt-5.5",
+        effort: "high",
+      },
+    });
 
     const next = await eventually(
       () => turns(source.threadId),
@@ -436,10 +468,14 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     gw.worker.steerMode = "accept";
     gw.worker.holdTurns = false;
     gw.worker.finish(source.threadId, source.turnId);
-    await eventually(
+
+    const finished = await eventually(
       () => turns(source.threadId),
       (r) => r.every((t) => t.status === "completed"),
     );
+
+    expect(finished[1]?.status).toBe("completed");
+    expect(gw.worker.turnSettings.get(next[1]!.id)).toEqual(gw.worker.turnSettings.get(source.turnId));
   });
 
   test("an unanswered sync request expires at turn end; an accepted answer survives a crash during delivery", async () => {

@@ -7,6 +7,7 @@ import type { StoredAttachment } from "./attachments.ts";
 import type { StoredQuote } from "./quotes.ts";
 import type { StoredMentions } from "./mentions.ts";
 import type { ComposerChoiceColumns } from "./composer-choice-select.ts";
+import type { AnswerModel } from "./answer-models.ts";
 
 export function hasDelegatingBot(
   row: Pick<ThreadRow, "started_by_bot" | "remote_parent_ref" | "remote_parent_kind" | "remote_parent_detached">,
@@ -234,6 +235,7 @@ export interface TurnRow extends SenderColumns {
     /** A gateway-resolved use_desktop task. Restricts platform tools even after the bot's history is cleared. */
     desktopTask?: boolean;
     providerSelection?: { provider: string; profileId: string; bindingId: string };
+    answerModels?: AnswerModel[];
     /** Highest mode granted to the agent that queued its own continuation. */
     permissionCeiling?: SpawnPermissionMode;
     shellCommand?: string;
@@ -304,6 +306,7 @@ export interface OutboxRow {
 
 /** jsonb written when an interaction is answered (`answerInteraction`). */
 export interface InteractionResponse {
+  answerModels?: AnswerModel[];
   attachments?: StoredAnswerAttachment[];
   automatic?: boolean;
   answeredByBotId?: string;

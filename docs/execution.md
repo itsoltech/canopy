@@ -1,5 +1,9 @@
 # Wykonanie wątku: tury, praca w tle, subagenci, interakcje
 
+Status (2026-12-29, kod źródłowy). Nowa tura po [odpowiedzi na pytanie](#6-interakcje-z-użytkownikiem)
+używa modelu z kompozytora lub ostatniej rozpoczętej tury.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). [`thread_shell`](#stała-powłoka-wątku)
 i [`ssh_shell`](#stała-sesja-ssh) zachowują osobne katalogi i zmienne między
 poleceniami i turami wątku. W Codexie hooki ochrony sekretów Canopy
@@ -400,6 +404,7 @@ Domyślnie wyłączeni w obu harnessach; delegowanie idzie przez szynę agentów
 - **Sync (`wait: true`)** czeka na odpowiedź. Nieodpowiedziany zestaw wygasa po 120 s, anulowaniu wywołania lub zakończeniu pytającej tury. Natywne `AskUserQuestion` i Codex `request_user_input` również są dostępne. [Limity oczekiwania](agent-bus.md#pytania-platformy-ask_user-i-get_answers).
 - **Async (`wait: false`):** model dostaje od razu id zestawu i pracuje dalej. Odpowiedź jest steerem do trwającej tury lub nową turą, gdy poprzednia się skończyła; `hops` tury pytającej + 1. Trwały outbox i fallback steera chronią odpowiedź przed restartem. `get_answers` pozwala sprawdzić stan we własnym wątku.
 - Ten sam formularz obsługuje `request_user_input_async` Codexa. Użytkownik może wybrać sugerowaną odpowiedź, wpisać własną lub pominąć pytanie. W aplikacji mobilnej otwiera formularz przez **Answer questions** nad polem wiadomości. Gateway wiąże go z identyfikatorem wiadomości i tury, a odpowiedź dostarcza tak samo jak dla `ask_user(wait: false)`.
+- Gdy odpowiedź właściciela rozpoczyna nową turę, [gateway wybiera model](agent-bus.md#pytania-platformy-ask_user-i-get_answers) z kompozytora pytającego wątku. Bez tego wyboru, np. w **Open decisions**, korzysta z ostatniej rozpoczętej tury tego wątku. Odpowiedź nie przełącza konta ani uprawnień.
 - Własną odpowiedź można złożyć z tekstu, cytatów i plików. Pliki trafiają do pytającego wątku wraz z odpowiedzią. Pominięte kroki nie wysyłają swoich szkiców. [Dostarczanie plików](protocol.md#pliki-w-odpowiedziach-na-pytania)
 - UI ma wspólny panel pytań nad kompozytorem (także dla pytań natywnych). Sync włącza „Needs input”, async wyświetla informację o dalszej pracy i przełącznik między odpowiedzią a zwykłą wiadomością. Oś czasu zachowuje pytania, odpowiedzi i ich autora.
 

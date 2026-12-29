@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-29, kod źródłowy). Gdy odpowiedź właściciela na
+[pytanie asynchroniczne](#pytania-platformy-ask_user-i-get_answers) rozpoczyna nową turę,
+gateway uwzględnia model wybrany w kompozytorze. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Agent może wskazać wersję, klatkę lub zakres klatek
 w [podglądzie Creative](./creative.md) przez [`show_timeline`](#oś-czasu-show_timeline).
 Żądanie można otworzyć w webie, Desktopie i [na telefonie](mobile.md#oś-czasu-creative).
@@ -914,6 +918,14 @@ Pytania opcjonalne (`wait: false`) pozostają aktywne po zakończeniu tury.
 **Limity transportu:** przypięty Claude Agent SDK **0.3.316** definiuje `createSdkMcpServer.timeout` jako twardy limit wall-clock, którego progress nie przedłuża. Serwer szyny ma 900000 ms (15 min), aby objąć publikację `show_images`. Worker przekazuje i egzekwuje ten sam termin dla `show_images`; pozostałe wywołania do gatewaya zachowują 330000 ms, więcej niż pojedyncze oczekiwanie `get_answers` lub `wait_threads`. W Codex **0.164.0** [`request_dynamic_tool`](https://github.com/openai/codex/blob/rust-v0.164.0/codex-rs/core/src/tools/handlers/dynamic.rs) czeka na `rx_response.or_cancel(...)` bez lokalnego timera. Nie zakładamy bezterminowości pozostałych warstw transportu.
 
 **Asynchronicznie:** zapis odpowiedzi tworzy trwały outbox. Gdy trwa tura, gateway zapisuje `turn_steers` i komendę workera w jednej transakcji. Odmowa lub upuszczenie steera uruchamia istniejący fallback kolejki. Gdy tury już nie ma, odpowiedź zaczyna nową turę `agent_bus`. W obu przypadkach `hops` = `hops` tury pytającej + 1; odpowiedź człowieka nie zeruje tego łańcucha.
+
+Przy zapisie odpowiedzi właściciela na `ask_user(wait: false)` lub
+`request_user_input_async` gateway zapamiętuje wybór z kompozytora oraz ustawienia
+ostatniej rozpoczętej tury modelu w tym wątku. Pomija wycofane tury, import i polecenia
+powłoki. Wiadomość czekająca w kolejce nie liczy się jako uruchomiona tura.
+Przy starcie nowej tury gateway sprawdza kolejno oba wybory dla aktywnego dostawcy
+i profilu. Jeśli żaden nie pasuje, stosuje ustawienia wątku. Ta sama reguła obowiązuje
+po odmowie lub upuszczeniu steera. Steer przyjęty przez działającą turę zachowuje jej model.
 
 Migracja **0025** rozszerza `interaction_requests` o powiązanie z wywołaniem szyny, tryb oczekiwania i stan dostarczenia (`pending`, `consumed`, `delivered`, `cancelled`). Ponowione `call_id` dołącza do tego samego zestawu. Zapis odpowiedzi i rekordu osi czasu jest atomowy. Po przerwaniu/awarii tury synchronicznej również odpowiedź oznaczona jako `consumed` zostaje dostarczona w nowej turze: transport wyniku nie ma osobnego potwierdzenia, więc w tym wąskim wyścigu dopuszczamy powtórne dostarczenie zamiast utraty. Po poprawnym zakończeniu tury nie ma powtórzenia.
 

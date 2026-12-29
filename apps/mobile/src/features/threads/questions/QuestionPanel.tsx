@@ -1,3 +1,4 @@
+import type { ComposerModelSelection } from "@canopy/client-state/composer-choices";
 import { browserQuestion } from "../../../api/questions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -159,10 +160,14 @@ export type ThreadRequests = ReturnType<typeof useThreadRequests>;
  * questions and reviews approvals one request at a time.
  */
 export function QuestionPanel({
+  threadId,
+  modelSelection,
   requests: { requests, subagents, items: childItems, quoting, quotePending, setQuoteTarget, returnToAnswer },
   disabled,
   items = [],
 }: {
+  threadId: string | undefined;
+  modelSelection: ComposerModelSelection;
   requests: ThreadRequests;
   disabled: boolean;
   items?: readonly ui.TimelineItem[];
@@ -176,6 +181,7 @@ export function QuestionPanel({
   const draft = useQuestionDraft(
     active,
     requests.map((q) => q.requestId),
+    { modelSelection: active?.threadId === threadId ? modelSelection : undefined },
   );
 
   const index = requests.findIndex((q) => q.requestId === active?.requestId);

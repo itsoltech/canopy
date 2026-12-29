@@ -3,7 +3,7 @@
   import { commitCommand } from "@canopy/client-state/playful";
   import { modelPickerAside, showAside } from "#lib/features/playful/aside.svelte.ts";
   import { clone, create, equals } from "@bufbuild/protobuf";
-  import { type PermissionMode, Provider, ui } from "@canopy/contracts";
+  import { type PermissionMode, ui } from "@canopy/contracts";
   import { canSendDuringVoice } from "@canopy/client-state/composer-voice";
   import type { VoiceSession } from "#lib/features/voice/voice-session.svelte.ts";
   import DraftPersistence from "#lib/features/drafts/DraftPersistence.svelte";
@@ -18,7 +18,12 @@
   import { useSettings } from "#lib/features/settings/settings-state.svelte.ts";
   import { agentRolesEnabled, hasRoleMentions, ROLE_MENTIONS_OFF } from "#lib/features/agent-roles/enabled.ts";
   import { type ModelOption } from "#lib/features/models/catalog.ts";
-  import { composerModelThread, switchTarget, threadModelChoice } from "#lib/features/models/thread-model-choice.ts";
+  import {
+    composerModelThread,
+    modelSettings,
+    switchTarget,
+    threadModelChoice,
+  } from "#lib/features/models/thread-model-choice.ts";
   import { profileSteerSupport, supportsThreadSteer } from "@canopy/domain/harnesses";
   import { useModelCatalog, useThreadModels } from "#lib/features/models/model-catalog.svelte.ts";
   import ModelControls from "#lib/features/models/ModelControls.svelte";
@@ -150,14 +155,7 @@
     if (!next) return;
 
     modelPicker.select(next.key);
-    saved.choices = {
-      ...mine,
-      provider: Provider[next.provider],
-      providerProfileId: next.profileId,
-      model: next.model,
-      effort: selected.effort,
-      serviceTier: selected.serviceTier,
-    };
+    saved.choices = { ...mine, ...modelSettings(next, selected) };
   }
 
   let box = $state<ComposerBox>();
@@ -275,23 +273,27 @@
   const lifetime = $derived({ threadId: scopeId, controller: new AbortController() });
 
   $effect(() =>
-    directory.bindComposerSelection?.((id) => {
-      if (
-        id !== thread.id ||
-        editing ||
-        disabled ||
-        !composerAvailable ||
-        saved.locked ||
-        sending ||
-        savingPermissions ||
-        savingAdvisor ||
-        selected.unavailable ||
-        sandboxRefusal ||
-        (selected.switching && !target)
-      )
-        return undefined;
+    directory.bindComposerSelection?.({
+      model: (id) =>
+        id === thread.id && option && !selected.unavailable ? modelSettings(option, selected) : undefined,
+      message(id) {
+        if (
+          id !== thread.id ||
+          editing ||
+          disabled ||
+          !composerAvailable ||
+          saved.locked ||
+          sending ||
+          savingPermissions ||
+          savingAdvisor ||
+          selected.unavailable ||
+          sandboxRefusal ||
+          (selected.switching && !target)
+        )
+          return undefined;
 
-      return { override, target };
+        return { override, target };
+      },
     }),
   );
 

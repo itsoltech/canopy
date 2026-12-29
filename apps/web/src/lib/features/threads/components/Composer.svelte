@@ -24,6 +24,7 @@
   import { useModelCatalog } from "#lib/features/models/model-catalog.svelte.ts";
   import { composerModelThread } from "#lib/features/models/thread-model-choice.ts";
   import QuestionForm from "./interactions/QuestionForm.svelte";
+  import { answerInteraction } from "../api.ts";
   import { QuestionSession } from "./interactions/question-session.svelte.ts";
   import { create } from "@bufbuild/protobuf";
   import { webDrafts } from "#lib/features/drafts/local.svelte.ts";
@@ -92,6 +93,7 @@
     onfocuschange?: (focused: boolean) => void;
   } = $props();
 
+  const directory = useThreadDirectory();
   const settings = useSettings();
   const catalogs = useModelCatalog();
 
@@ -139,7 +141,16 @@
     let value = sessions.get(active.requestId);
 
     if (!value) {
-      value = new QuestionSession(active, draftLimits(settings));
+      const question = active;
+      value = new QuestionSession(question, draftLimits(settings), (id, body) =>
+        answerInteraction(id, {
+          ...body,
+          answerSelection:
+            question.asynchronous && !body.cancelled && question.threadId === directory.currentId
+              ? directory.modelSelection
+              : undefined,
+        }),
+      );
       sessions.set(active.requestId, value);
     }
 
@@ -213,7 +224,6 @@
   const reports = useReportDraft();
   const followUps = useTurnFollowUps();
   const gateway = useGatewayCapabilities();
-  const directory = useThreadDirectory();
   let message = $state<MessageComposer>();
 
   $effect(() => {
