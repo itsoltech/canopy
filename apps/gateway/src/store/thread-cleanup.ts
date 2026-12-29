@@ -102,6 +102,8 @@ export const stopThreadResources = (sql: SqlClient.SqlClient, dispatch: Dispatch
       WHERE thread_id IN (${uuidSet(sql, ids)}) AND status IN ('waiting', 'steering')`;
     yield* closeCheckWatches(sql, ids);
     yield* closeProcessWatchdogs(sql, ids);
+    yield* sql`UPDATE github_detection_jobs SET next_at = 'infinity', active_until = ${databaseNow(sql)},
+      lease_id = NULL, lease_until = NULL WHERE thread_id IN (${uuidSet(sql, ids)})`;
 
     return commands;
   });

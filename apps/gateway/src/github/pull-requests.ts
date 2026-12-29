@@ -129,7 +129,9 @@ export class GitHubPullRequests {
           Code.FailedPrecondition,
         );
 
-      if (existing) return { summary, alreadyLinked: true, headRef: snapshot.headRef };
+      const upgradingBranch = existing?.source === "auto" && existing.evidence === "branch";
+
+      if (existing && !upgradingBranch) return { summary, alreadyLinked: true, headRef: snapshot.headRef };
 
       try {
         const saved = await run((s) =>
@@ -146,7 +148,7 @@ export class GitHubPullRequests {
       await run((s) => s.audit(owner, "agent_link", id));
       await this.publish([threadId]);
 
-      return { summary, alreadyLinked: false, headRef: snapshot.headRef };
+      return { summary, alreadyLinked: Boolean(existing), headRef: snapshot.headRef };
     }
 
     throw new ConnectError("Pull request changed. Refresh, then retry.", Code.Aborted);

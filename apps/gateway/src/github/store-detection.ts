@@ -1,6 +1,7 @@
 import { githubRows } from "./storage.ts";
 import { isSqlite, rowLock, databaseNow, secondsFromNow } from "../store/storage-sql.ts";
 import { ownerModule } from "../store/module-access.ts";
+import { branchDiscoveryOwnerSql } from "../store/pr-branch-ownership.ts";
 import { fromJsonString, toJson } from "@bufbuild/protobuf";
 import { GitPrContextSchema, type GitPrContext } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -17,6 +18,7 @@ export interface DetectionThread {
   requested: bigint;
   active_until: Date;
   cursors: Schema.JsonObject;
+  branch_discovery: boolean;
 }
 
 export interface ContextRow {
@@ -41,22 +43,23 @@ export function githubDetectionStore(sql: SqlClient.SqlClient) {
       AND a.connector_type='github' AND a.status='connected' AND a.revision=CAST(${revision} AS BIGINT)
       AND ${projectConnectorAccess(sql, owner, projectId, { id: sql`a.id`, allProjects: sql`a.all_projects` })}`,
     detectionSeed: (owner: string) => sql`INSERT INTO github_detection_jobs(owner_user_id,thread_id)
-      SELECT owner_user_id,id FROM threads WHERE owner_user_id=${owner} AND worker_id IS NOT NULL
-      AND deleted_at IS NULL AND archived_at IS NULL
+      SELECT t.owner_user_id,t.id FROM threads t WHERE t.owner_user_id=${owner} AND t.worker_id IS NOT NULL
+      AND ${sql.literal(branchDiscoveryOwnerSql("t"))}
       ON CONFLICT DO NOTHING`,
-    detectionRequest: (
-      owner: string,
-      id: string,
-    ) => sql`INSERT INTO github_detection_jobs(owner_user_id,thread_id,active_until)
-      SELECT owner_user_id,id,${secondsFromNow(sql, 900)} FROM threads
-      WHERE owner_user_id=${owner} AND id=${id} AND deleted_at IS NULL AND archived_at IS NULL
+    detectionRequest: (owner: string, id: string, branchOnly = false) =>
+      sql<{ thread_id: string }>`INSERT INTO github_detection_jobs(owner_user_id,thread_id,active_until)
+      SELECT t.owner_user_id,t.id,${secondsFromNow(sql, 900)} FROM threads t
+      WHERE t.owner_user_id=${owner} AND t.id=${id} AND t.deleted_at IS NULL AND t.archived_at IS NULL
+        ${branchOnly ? sql`AND ${sql.literal(branchDiscoveryOwnerSql("t"))}` : sql``}
       ON CONFLICT(owner_user_id,thread_id) DO UPDATE SET next_at=${isSqlite(sql) ? sql`min` : sql`least`}(github_detection_jobs.next_at,${databaseNow(sql)}),
-      active_until=excluded.active_until,requested=github_detection_jobs.requested+1`,
+      active_until=excluded.active_until,requested=github_detection_jobs.requested+1
+      RETURNING thread_id`,
     detectionClaim: (owner: string, lease: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
           const job =
-            (yield* sql<DetectionThread>`SELECT j.thread_id,t.worker_id,t.cwd,w.git_origin,j.event_seq,j.requested,j.active_until,j.cursors
+            (yield* sql<DetectionThread>`SELECT j.thread_id,t.worker_id,t.cwd,w.git_origin,j.event_seq,j.requested,j.active_until,j.cursors,
+        ${sql.literal(branchDiscoveryOwnerSql("t"))} AS branch_discovery
         FROM github_detection_jobs j JOIN threads t ON t.owner_user_id=j.owner_user_id AND t.id=j.thread_id
         JOIN project_workspaces w ON w.id=t.workspace_id
         WHERE j.owner_user_id=${owner} AND ${ownerModule(sql, owner, "threads")} AND j.next_at<=${databaseNow(sql)}
@@ -81,10 +84,13 @@ export function githubDetectionStore(sql: SqlClient.SqlClient) {
       cursors: Readonly<Record<string, number>>,
       requested: bigint,
       more: boolean,
+      branchDiscovery = false,
     ) =>
       sql`UPDATE github_detection_jobs AS j SET event_seq=${isSqlite(sql) ? sql`max` : sql`greatest`}(event_seq,CAST(${seq} AS BIGINT)),detail=${detail},cursors=${JSON.stringify(cursors)},lease_id=NULL,lease_until=NULL,
-      next_at=CASE WHEN requested<>CAST(${requested} AS BIGINT) OR ${more} THEN ${secondsFromNow(sql, 1)}
-        WHEN active_until>${databaseNow(sql)} OR EXISTS(SELECT 1 FROM turns u WHERE u.thread_id=j.thread_id AND u.status IN ('running','queued'))
+      next_at=CASE
+        WHEN EXISTS(SELECT 1 FROM threads t WHERE t.owner_user_id=j.owner_user_id AND t.id=j.thread_id AND (t.archived_at IS NOT NULL OR t.deleted_at IS NOT NULL)) THEN 'infinity'
+        WHEN requested<>CAST(${requested} AS BIGINT) OR ${more} THEN ${secondsFromNow(sql, 1)}
+        WHEN (${branchDiscovery} AND active_until>${databaseNow(sql)}) OR EXISTS(SELECT 1 FROM turns u WHERE u.thread_id=j.thread_id AND u.status IN ('running','queued'))
         THEN ${secondsFromNow(sql, 240 + Math.random() * 120)} ELSE 'infinity'  END
       WHERE owner_user_id=${owner} AND thread_id=${id} AND lease_id=${lease}
         AND ${ownerModule(sql, owner, "threads")}`,
@@ -99,17 +105,27 @@ export function githubDetectionStore(sql: SqlClient.SqlClient) {
     detectionSaveContext: (owner: string, id: string, cwd: string, context: GitPrContext, lease?: string) =>
       sql.withTransaction(
         Effect.gen(function* () {
-          const [current] = yield* sql<{ id: string }>`SELECT id FROM threads WHERE owner_user_id=${owner}
-            AND id=${id} AND cwd=${cwd} AND deleted_at IS NULL
-            AND (CAST(${lease ?? null} AS TEXT) IS NULL OR EXISTS (
-              SELECT 1 FROM github_detection_jobs WHERE owner_user_id=${owner} AND thread_id=${id}
-                AND lease_id=${lease ?? null} AND lease_until>${databaseNow(sql)}))
-            ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`;
+          const [current] = yield* sql<{ id: string; archived_at: Date | null }>`SELECT id, archived_at FROM threads
+            WHERE owner_user_id=${owner} AND id=${id} AND cwd=${cwd} AND deleted_at IS NULL
+            ${rowLock(sql, sql`FOR NO KEY UPDATE`)}`.pipe(githubRows(sql));
 
           if (!current)
             return yield* Effect.fail(
               new ConnectError("The thread’s checkout changed. Refresh and retry.", Code.Aborted),
             );
+
+          if (current.archived_at) return undefined;
+
+          if (lease) {
+            const valid =
+              yield* sql`SELECT 1 FROM github_detection_jobs WHERE owner_user_id=${owner} AND thread_id=${id}
+              AND lease_id=${lease} AND lease_until>${databaseNow(sql)}`;
+
+            if (!valid.length)
+              return yield* Effect.fail(
+                new ConnectError("The thread’s checkout changed. Refresh and retry.", Code.Aborted),
+              );
+          }
 
           const previous = (yield* sql<ContextRow>`SELECT id,context FROM github_git_contexts
         WHERE owner_user_id=${owner} AND thread_id=${id} ORDER BY id DESC LIMIT 1`.pipe(githubRows(sql)))[0];

@@ -1,5 +1,13 @@
 # Konto GitHub i pull requesty
 
+Status (2026-12-29, kod źródłowy). [Wykrywanie PR-ów z gałęzi](#5-wykrywanie-i-reguły-powiązań)
+działa wyłącznie dla jednoznacznego aktywnego właściciela dedykowanego worktree zarządzanego przez Canopy.
+Współdzielony checkout workspace’u, zewnętrzne worktree oraz worktree używane przez kilka aktywnych
+rodzin wątków nadal obsługują powiązania z wyniku narzędzia, tworzenia PR z wątku, `link_pull_request`
+i ręcznego **Link pull request**. Istniejące automatyczne obserwacje powiązań wyłącznie z gałęzi
+w niejednoznacznych checkoutach kończą się bez budzenia agenta, zachowując powiązania i tombstone’y.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-20, kod źródłowy). [Automatyczne powiadomienia o PR-ach](#10-powiązania-z-istniejącymi-funkcjami)
 trafiają raz do głównego agenta, także gdy PR wykryto u subagenta.
 Dostępność w kanałach zależy od [wydania](release.md).
@@ -991,19 +999,31 @@ zmiana pełnego HEAD rozpoczyna nowy przebieg, bez ponownego użycia cache puste
 Brak dopasowań cache'ujemy 5 min. Dla forków pytamy bazowe repo o head właściciela forka,
 nie o gałąź właściciela bazy; niedostępny/usunięty fork nie usuwa istniejących powiązań.
 
-Wyzwalacze: otwarcie wątku/panelu, zmiana `GitHeads`, potwierdzone SwitchThreadBranch,
-wynik rozpoznanego push/utworzenia PR, koniec tury i polling aktywnych repo.
+Wyzwalacze wykrywania z gałęzi: otwarcie wątku/panelu, zmiana `GitHeads`, potwierdzone
+SwitchThreadBranch, przeniesienie wątku, start gatewaya, koniec tury i okresowy odczyt
+aktywnego worktree. Wykrywanie z gałęzi (`evidence=branch`) działa **wyłącznie** dla
+jednoznacznego aktywnego właściciela dedykowanego worktree zarządzanego przez Canopy
+(`worktree_id` bez flagi `external`, nieusuniętego): gdy w tym samym worktree działa wątek
+główny wraz z jego wątkami bocznymi lub subagentami, PR z gałęzi podpina się wyłącznie do
+wątku głównego; samodzielny wątek boczny we własnym dedykowanym worktree jest jego właścicielem;
+gdy worktree współdzieli kilka aktywnych rodzin wątków, żaden z nich nie podpina PR z gałęzi.
+Współdzielony checkout workspace’u (`worktree_id IS NULL`) oraz zewnętrzne worktree nie uruchamiają
+automatycznego podpinania z gałęzi; aktywne tury nadal zapisują kontekst Git na potrzeby
+wykrywania z wyniku narzędzia (`tool_output`), a tworzenie PR z wątku (`product_create`),
+`link_pull_request` (`agent_tool`) i ręczne **Link pull request** działają bez ograniczeń.
+Archiwizacja wątku kończy zaplanowaną detekcję, unieważnia jej dzierżawę i blokuje spóźniony
+zapis kontekstu lub powiązania; `saveGitHead` pomija wątki zarchiwizowane i usunięte.
 Obecnie nie ma niezawodnego zdarzenia push; wynik narzędzia jest wskazówką, a okresowy
-odczyt kontekstu aktywnego checkoutu wykrywa zmianę SHA również poza agentem.
-Nie parsujemy polecenia powłoki jako dowodu udanego push. Jeden checkout z wieloma wątkami
-współdzieli wykrycie, ale każdy link i tombstone należą do konkretnego wątku.
+odczyt kontekstu dedykowanego worktree wykrywa zmianę SHA również poza agentem.
+Nie parsujemy polecenia powłoki jako dowodu udanego push.
 
-Zmiana gałęzi zachowuje wcześniejsze PR w sekcji historycznej i wykrywa nowe dla bieżącej.
-Ponowne użycie nazwy gałęzi nie przyciąga dawnych merged PR bez dowodu SHA/epizodu.
-Wiele PR z tego samego head do różnych baz można powiązać równocześnie.
+Zmiana gałęzi zachowuje wcześniejsze PR w sekcji historycznej i wykrywa nowe dla bieżącej
+w dedykowanym worktree. Ponowne użycie nazwy gałęzi nie przyciąga dawnych merged PR bez dowodu
+SHA/epizodu. Wiele PR z tego samego head do różnych baz można powiązać równocześnie.
 Stos z różnymi head refs wymaga ręcznego linku albo dowodu utworzenia PR w tym wątku;
 nie dołączamy wszystkich PR bazowej gałęzi. Fork/side thread nie kopiuje ręcznych linków
-ani tombstone'ów, ale może niezależnie wykryć PR wspólnego checkoutu.
+ani tombstone'ów; jeśli dzieli worktree z wątkiem głównym, wykrywanie z gałęzi pozostaje
+po stronie wątku głównego.
 Przeniesienie wątku zachowuje tożsamości linków/tombstone'y, wymaga mapowania konta w nowym domu
 i nie przenosi tokenu; domy bez capability nie przyjmują migracji zawierającej te dane.
 
@@ -1833,11 +1853,16 @@ Testy obejmują również echo tokenu w odpowiedzi serwera i redakcję przed cac
 ## 10. Powiązania z istniejącymi funkcjami
 
 **Automatyczne powiadomienia GitHub** domyślnie obejmują nowe powiązania utworzone w panelu,
-przez `link_pull_request`, przez wykrycie z gałęzi lub podczas tworzenia PR. Włącznik
+przez `link_pull_request`, z wyniku narzędzia, podczas tworzenia PR oraz przez wykrycie z gałęzi
+u jednoznacznego właściciela dedykowanego worktree (§5). Włącznik
 **Notify agent about pull requests** znajduje się w **Settings → Threads → Conversation**
 w web/desktopie oraz w **Settings → Threads** na telefonie. Zakładka **Threads** w ustawieniach
 projektu w web/desktopie lub szczegóły projektu na telefonie pozwalają dziedziczyć wybór globalny
 albo wymusić **On** lub **Off**. Wyłączenie zatrzymuje automatyczną obserwację w tym zakresie.
+Starsze automatyczne obserwacje oparte wyłącznie na powiązaniu `evidence=branch` w niejednoznacznym
+checkoucie (np. współdzielonym checkoucie workspace’u) kończą się i anulują czekające notatki
+bez usuwania samego linku; ręczne ponowne podlinkowanie lub `link_pull_request` potwierdza
+powiązanie i wznawia obserwację.
 
 Wątek główny i jego lokalni subagenci (`spawn_thread`) mają jedną automatyczną obserwację
 danego PR-a. Nawet jeśli PR jest podlinkowany tylko u subagenta, powiadomienie dostaje

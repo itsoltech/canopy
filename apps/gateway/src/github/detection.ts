@@ -15,7 +15,7 @@ import type { DetectionEvidence } from "./store-pull-requests.ts";
 /** Checkout discovery and replay run independently of thread locks, turn dispatch and worker ACK. */
 export class GitHubDetection {
   readonly discovery;
-  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #timers = new Map<string, { timer: ReturnType<typeof setTimeout>; branchOnly: boolean }>();
   readonly #contexts = new Map<string, { at: number; value: Promise<GitPrContext | undefined> }>();
   readonly #pending = new Set<Promise<void>>();
   #timer?: ReturnType<typeof setInterval>;
@@ -30,33 +30,44 @@ export class GitHubDetection {
     this.discovery = new GitHubDiscovery(accounts.prs);
   }
 
-  request(id: string, fresh = true) {
-    if (this.#stopped || this.#timers.has(id)) return;
+  request(id: string, fresh = true, branchOnly = false) {
+    if (this.#stopped) return;
 
     if (fresh) this.#contexts.clear();
+    const existing = this.#timers.get(id);
 
-    const timer = setTimeout(() => {
-      this.#timers.delete(id);
-      this.track(
-        detachDatabaseScope(() =>
-          this.record(id).catch((cause: unknown) => {
-            // The thread's targeted repair retries the failed write.
-            this.#host.log(`GitHub detection request of thread ${id} not stored: ${describeError(cause)}`);
-            this.#host.scheduleDetectionRepair(id);
-          }),
-        ),
-      );
-    }, 1_000);
+    if (existing) {
+      if (!branchOnly) existing.branchOnly = false;
 
-    timer.unref?.();
-    this.#timers.set(id, timer);
+      return;
+    }
+
+    const entry = {
+      branchOnly,
+      timer: setTimeout(() => {
+        this.#timers.delete(id);
+        this.track(
+          detachDatabaseScope(() =>
+            this.record(id, entry.branchOnly).catch((cause: unknown) => {
+              // The thread's targeted repair retries the failed write.
+              this.#host.log(`GitHub detection request of thread ${id} not stored: ${describeError(cause)}`);
+              this.#host.scheduleDetectionRepair(id);
+            }),
+          ),
+        );
+      }, 1_000),
+    };
+
+    entry.timer.unref?.();
+    this.#timers.set(id, entry);
   }
 
   /** Stores a detection request now and checks it in the background; a failed write reaches the caller. */
-  async record(id: string): Promise<void> {
+  async record(id: string, branchOnly = false): Promise<void> {
     if (this.#stopped) return;
-    await this.accounts.run((s) => s.detectionRequest(this.accounts.owner, id));
-    this.track(this.tick());
+    const queued = await this.accounts.run((s) => s.detectionRequest(this.accounts.owner, id, branchOnly));
+
+    if (queued.length) this.track(this.tick());
   }
   start() {
     if (this.#timer || this.#stopped) return;
@@ -70,7 +81,7 @@ export class GitHubDetection {
     this.#stopped = true;
     clearInterval(this.#timer);
 
-    for (const timer of this.#timers.values()) clearTimeout(timer);
+    for (const entry of this.#timers.values()) clearTimeout(entry.timer);
     this.#timers.clear();
     await Promise.allSettled(this.#pending);
     await this.#flight;
@@ -125,51 +136,56 @@ export class GitHubDetection {
 
       if (!context?.headOid || !(await this.accounts.threadsEnabled())) return;
       const saved = await run((s) => s.detectionSaveContext(owner, thread.thread_id, thread.cwd, context, lease));
-      const targets = await this.discovery.targets(context, thread.git_origin);
 
-      if (targets) {
-        for (const { mapping, row } of targets.bases) {
-          if (!(await this.accounts.threadsEnabled())) return;
-          const key = `${mapping.repository_id}:${targets.head.id}:${targets.head.ref}:${context.headOid}`;
+      if (!saved) return;
 
-          const page = await this.discovery.page(
-            row.id,
-            mapping.repository_id,
-            mapping.repository_name,
-            targets.head.name.split("/")[0]!,
-            targets.head.ref,
-            Math.floor((cursors[key] || 0) / 100) + 1,
-            context.headOid,
-          );
+      if (thread.branch_discovery) {
+        const targets = await this.discovery.targets(context, thread.git_origin);
 
-          const offset = (cursors[key] || 0) % 100;
-          const deadline = Date.now() + 40_000;
-          let verified = 0;
-          let index = offset;
+        if (targets) {
+          for (const { mapping, row } of targets.bases) {
+            if (!(await this.accounts.threadsEnabled())) return;
+            const key = `${mapping.repository_id}:${targets.head.id}:${targets.head.ref}:${context.headOid}`;
 
-          for (; index < page.items.length; index++) {
-            if (verified >= 10 || Date.now() >= deadline) break;
-            const pull = page.items[index]!;
+            const page = await this.discovery.page(
+              row.id,
+              mapping.repository_id,
+              mapping.repository_name,
+              targets.head.name.split("/")[0]!,
+              targets.head.ref,
+              Math.floor((cursors[key] || 0) / 100) + 1,
+              context.headOid,
+            );
 
-            if (
-              String(pull.base.repo.id) !== mapping.repository_id ||
-              String(pull.head.repo?.id) !== targets.head.id ||
-              pull.head.ref !== targets.head.ref ||
-              (pull.state !== "open" && pull.head.sha !== context.headOid)
-            )
-              continue;
-            verified++;
-            await this.link(thread, context, saved, pull, lease, "branch");
+            const offset = (cursors[key] || 0) % 100;
+            const deadline = Date.now() + 40_000;
+            let verified = 0;
+            let index = offset;
+
+            for (; index < page.items.length; index++) {
+              if (verified >= 10 || Date.now() >= deadline) break;
+              const pull = page.items[index]!;
+
+              if (
+                String(pull.base.repo.id) !== mapping.repository_id ||
+                String(pull.head.repo?.id) !== targets.head.id ||
+                pull.head.ref !== targets.head.ref ||
+                (pull.state !== "open" && pull.head.sha !== context.headOid)
+              )
+                continue;
+              verified++;
+              await this.link(thread, context, saved, pull, lease, "branch");
+            }
+
+            cursors[key] =
+              index < page.items.length
+                ? Math.floor((cursors[key] || 0) / 100) * 100 + index
+                : page.nextPage
+                  ? (page.nextPage - 1) * 100
+                  : 0;
+
+            if (cursors[key]) detail = "More results available. Refresh to continue discovery.";
           }
-
-          cursors[key] =
-            index < page.items.length
-              ? Math.floor((cursors[key] || 0) / 100) * 100 + index
-              : page.nextPage
-                ? (page.nextPage - 1) * 100
-                : 0;
-
-          if (cursors[key]) detail = "More results available. Refresh to continue discovery.";
         }
       }
 
@@ -193,7 +209,19 @@ export class GitHubDetection {
     } catch (cause) {
       detail = githubFailure(cause).rawMessage;
     } finally {
-      await run((s) => s.detectionFinish(owner, thread.thread_id, lease, seq, detail, cursors, thread.requested, more));
+      await run((s) =>
+        s.detectionFinish(
+          owner,
+          thread.thread_id,
+          lease,
+          seq,
+          detail,
+          cursors,
+          thread.requested,
+          more,
+          thread.branch_discovery,
+        ),
+      );
       await this.accounts.prs.publish([thread.thread_id]);
     }
   }
@@ -230,7 +258,12 @@ export class GitHubDetection {
     if (snapshot.headRepositoryId !== String(pull.head.repo.id)) return;
     const current = await prs.list(thread.thread_id);
 
-    if (current.links.some((l) => l.summary?.ref?.id === ref.id)) return;
+    if (
+      current.links.some(
+        (l) => l.summary?.ref?.id === ref.id && (kind === "branch" || l.source === "manual" || l.evidence !== "branch"),
+      )
+    )
+      return;
     await run((s) =>
       s.prLink(owner, thread.thread_id, ref.id, current.revision, "auto", snapshot, {
         repository: String(pull.head.repo!.id),

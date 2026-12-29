@@ -493,8 +493,10 @@ tabele `pr_check_watches` i `pr_check_notes` (migracje `0148` i `0216`).
   jest potwierdzany po co najmniej 30 s, żeby checki zdążyły się zarejestrować. Jeśli PR zdążył się scalić,
   pełny końcowy odczyt checków wystarcza. Notatka zawiera liczniki i do pięciu nieudanych checków wraz
   z identyfikatorami przebiegów. Zapisany wynik zapobiega ponownym powiadomieniom po restarcie. Jawny
-  watch tego samego PR ma pierwszeństwo. Obserwacja kończy się po scaleniu, zamknięciu, odlinkowaniu
-  lub archiwizacji wątku. Starsze powiązanie może zacząć obserwację po ponownym wykryciu lub podlinkowaniu PR.
+  watch tego samego PR ma pierwszeństwo. Obserwacja kończy się po scaleniu, zamknięciu, odlinkowaniu,
+  archiwizacji wątku albo gdy jedynym dowodem powiązania pozostaje niejednoznaczne wykrycie z gałęzi
+  poza dedykowanym worktree. Ręczne podlinkowanie lub `link_pull_request` potwierdza takie powiązanie
+  i wznawia obserwację.
 
 | Narzędzie | Argumenty | Wynik |
 |---|---|---|

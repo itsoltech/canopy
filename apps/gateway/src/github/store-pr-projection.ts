@@ -14,7 +14,8 @@ export function projectionStore(sql: SqlClient.SqlClient) {
       const rows = yield* sql<{
         id: string;
         pull_request_revision: bigint;
-      }>`SELECT id,pull_request_revision FROM threads WHERE owner_user_id=${owner} AND id=${id} AND deleted_at IS NULL ${lock ? rowLock(sql) : sql``}`.pipe(
+        archived_at: Date | null;
+      }>`SELECT id,pull_request_revision,archived_at FROM threads WHERE owner_user_id=${owner} AND id=${id} AND deleted_at IS NULL ${lock ? rowLock(sql) : sql``}`.pipe(
         githubRows(sql),
       );
 
