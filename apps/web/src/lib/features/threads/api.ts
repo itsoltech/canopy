@@ -94,6 +94,7 @@ export async function updateThread(
     permissionMode?: PermissionModeKey;
     title?: string;
     sandboxProfileId?: string;
+    detachedFromSource?: boolean;
     autoArchiveOnMerge?: boolean;
     resetAutoArchiveOnMerge?: boolean;
     /** Missing = unchanged; an empty model turns the advisor off. */

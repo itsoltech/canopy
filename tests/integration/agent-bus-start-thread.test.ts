@@ -207,6 +207,60 @@ test("the starter can wait across workers for a message and then the independent
   }
 }, 30_000);
 
+test("detaching a running thread protects it from source archival until the owner reattaches it", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
+  const { api, worker, runtime } = gateway;
+
+  try {
+    const projectId = (await api.createProject({ name: "Planning" })).project!.id;
+
+    const workspaceId = (await api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo" }))
+      .workspace!.id;
+
+    const source = (await api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!;
+    worker.holdTurns = true;
+
+    const started = result<{ thread_id: string; turn_id: string }>(
+      await worker.callTool({
+        threadId: source.id,
+        tool: "start_thread",
+        args: { workspace: workspaceId, title: "Build check", prompt: "Check the build", notify: false },
+      }),
+    );
+
+    const threadId = started.thread_id;
+    const turns = () => runtime.runPromise(GatewayStore.use((store) => store.turnsOf(threadId)));
+    const running = await eventually(turns, (rows) => rows[0]?.status === "running");
+    expect(running[0]?.id).toBe(started.turn_id);
+    expect(running[0]?.status).toBe("running");
+
+    await expect(api.updateThread({ threadId: source.id, detachedFromSource: true })).rejects.toThrow(
+      "Only independent automatic threads",
+    );
+    await api.updateThread({ threadId, detachedFromSource: true });
+    await api.setThreadArchived({ threadId: source.id, archived: true });
+    const listed = (await api.listThreads({})).threads.find((t) => t.id === threadId);
+    expect(listed).toMatchObject({
+      startedByThreadId: source.id,
+      startedAutomatically: true,
+      detachedFromSource: true,
+      status: "running",
+    });
+    expect((await turns())[0]?.status).toBe("running");
+
+    await api.setThreadArchived({ threadId: source.id, archived: false });
+    await api.updateThread({ threadId, detachedFromSource: false });
+    await api.setThreadArchived({ threadId: source.id, archived: true });
+    expect((await api.getThread({ threadId })).thread).toMatchObject({
+      detachedFromSource: false,
+      status: "archived",
+      archivedByThreadId: source.id,
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 30_000);
+
 describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + scripted workers)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();

@@ -69,6 +69,7 @@ export interface ThreadStore {
   updateThreadSettings(
     threadId: string,
     settings: {
+      detachedFromSource?: boolean;
       model?: string;
       effort?: string;
       serviceTier?: string;

@@ -1,5 +1,9 @@
 # Szyna agentów: delegowanie, interakcje, harmonogram
 
+Status (2026-12-29, kod źródłowy). [Odłączenie wątku](threads.md#odłączanie-wątku)
+wyłącza wspólną archiwizację i zachowuje uprawnienia zleceniodawcy.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). Gdy odpowiedź właściciela na
 [pytanie asynchroniczne](#pytania-platformy-ask_user-i-get_answers) rozpoczyna nową turę,
 gateway uwzględnia model wybrany w kompozytorze. Dostępność zależy od [wydania](release.md).
@@ -729,7 +733,8 @@ i w kolejnych turach samodzielnego wątku. Instrukcje workera zalecają używać
 Powiązanie pierwszej tury z zakończonym wywołaniem `start_thread` służy do grupowania
 według źródła, [wspólnej archiwizacji](threads.md#archiwizacja-i-przywracanie-powiązanych-wątków)
 i sprawdzenia, czy wywołujący może czekać na wynik. Gateway sprawdza właściciela,
-grupę odbiorców, ID wątku i ID tury docelowej. Czekać może bezpośredni zleceniodawca.
+grupę odbiorców, ID wątku i ID tury docelowej. Czekać może bezpośredni zleceniodawca,
+również po [odłączeniu wątku](threads.md#odłączanie-wątku) przez właściciela.
 Samo wysłanie wiadomości do innego drzewa nie daje tej możliwości. Na osobnym
 połączonym komputerze powiązanie służy wyłącznie do pokazania źródła.
 

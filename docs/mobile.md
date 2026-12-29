@@ -1,5 +1,9 @@
 # Canopy na iOS i Android
 
+Status (2026-12-29, kod źródłowy). Menu wątku na liście i w rozmowie pozwala
+[odłączyć wątek](threads.md#odłączanie-wątku) lub ponownie połączyć go ze źródłem.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). [Fork from here](threads.md#fork-od-tury-fork-from-here)
 i [odpowiedzi na pytania asynchroniczne](agent-bus.md#pytania-platformy-ask_user-i-get_answers)
 przekazują wybór modelu z kompozytora. Formularz pytania wątku bocznego
@@ -4311,6 +4315,9 @@ położenia Working. Każdy bot i każdy wątek źródłowy ma własną zwijaną
 Harmonogramy i pozostałe automatyzacje mają osobne grupy. Przypięcia i wątki czekające
 na odpowiedź użytkownika pozostają widoczne. Wyszukiwanie rozwija pasujące wyniki.
 Telefon zachowuje ustawienie oraz stan sekcji i grup dla danego parowania.
+Przytrzymaj wątek i wybierz **Detach from thread**, aby przenieść go między własne
+wątki i wyłączyć wspólną archiwizację ze źródłem. **Reattach to thread** cofa tę zmianę.
+Gateway zapamiętuje wybór dla wszystkich urządzeń.
 [Reguły grupowania](threads.md#not-started-by-you)
 
 Threads → Thread list → Confirmations zapisuje na koncie preferencje potwierdzania odpinania,

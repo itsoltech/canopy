@@ -1,3 +1,4 @@
+import { canDetachFromSource } from "./thread-starts.ts";
 import { storedAdvisor } from "./thread-advisor.ts";
 import { create, type JsonValue } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -82,6 +83,7 @@ function threadOrigin(row: ThreadRow) {
     autoresearchId: row.autoresearch_id ?? "",
     autoresearchRole: row.autoresearch_role ?? "",
     startedByThreadId: row.started_by_thread_id ?? "",
+    detachedFromSource: canDetachFromSource(row) ? row.detached_from_source : undefined,
     startedByBotId: row.started_by_bot_id ?? "",
   };
 }

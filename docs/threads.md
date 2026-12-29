@@ -1,5 +1,9 @@
 # Projekty, wątki i wątki boczne
 
+Status (2026-12-29, kod źródłowy). W webie, Desktopie, na iOS i Androidzie można
+[odłączyć wątek od źródła](#odłączanie-wątku) i ponownie go połączyć.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). [Fork od tury](#fork-od-tury-fork-from-here)
 korzysta z modelu wybranego w kompozytorze, także przed wysłaniem wiadomości.
 Dostępność zależy od [wydania](release.md).
@@ -1021,11 +1025,27 @@ Pozostałe wątki trafiają do **Scheduled threads** albo **Other automatic thre
 Kolejność grup wynika z pozycji ich pierwszego widocznego wątku. Wewnątrz grupy
 obowiązuje wybrane sortowanie.
 
-Decyduje pochodzenie wątku głównego. Odpowiedź użytkownika w wątku bota ani wiadomość
+Domyślnie decyduje pochodzenie wątku głównego. Odpowiedź użytkownika w wątku bota ani wiadomość
 bota w wątku użytkownika nie zmieniają przypisania. Przypięte wątki pozostają w Pinned.
 Jeśli wątek lub jego aktywny wątek boczny czeka na decyzję użytkownika, całe drzewo
 wraca na zwykłą listę, a przy grupowaniu projektów do Needs attention. Po odpowiedzi
 wraca do Not started by you. Today, Snoozed i archiwum zachowują własne reguły.
+
+### Odłączanie wątku
+
+W menu samodzielnego wątku uruchomionego przez inny wątek wybierz **Detach from thread**.
+Wątek pojawi się obok Twoich rozmów na wszystkich urządzeniach, także gdy pasek
+grupuje tylko **Started by threads**. Podlega tym samym filtrom, sortowaniu oraz
+regułom Pinned, Working i Snoozed. Historia, projekt, praca agenta i informacja
+o źródle pozostają bez zmian. Archiwizacja źródła pomija całą odłączoną gałąź.
+
+**Reattach to thread** przywraca powiązanie z pierwotnym wątkiem. Kolejna archiwizacja
+źródła na tym samym gatewayu znów obejmie tę gałąź. Na osobnych połączonych
+komputerach zmienia się tylko grupowanie. Wątki boczne pozostają przy rodzicu.
+
+W sekcji **Not started by you** wątki bez wątku źródłowego, np. utworzone przez
+bota lub harmonogram, mają polecenia **Move to Threads** i **Restore grouping**.
+Zmiana dotyczy tylko miejsca na liście. Po każdej z tych operacji można wybrać **Undo**.
 
 ### Wątki uruchomione przez inne wątki
 
@@ -1104,7 +1124,7 @@ Funkcja jest domyślnie wyłączona. Obejmuje istniejące i nowe wątki po co na
 pełnym okresie od włączenia lub zmiany liczby dni. Wyjęcie wątku z archiwum rozpoczyna dla niego nowy okres.
 
 Gateway liczy czas od ostatniej aktywności w całej otwartej rodzinie, łącznie
-z samodzielnymi wątkami uruchomionymi przez `start_thread` i ich wątkami bocznymi.
+z nadal połączonymi wątkami uruchomionymi przez `start_thread` i ich wątkami bocznymi.
 Uwzględnia utworzenie wątku, dodanie tury do kolejki, jej rozpoczęcie lub zakończenie
 oraz zapis zdarzenia rozmowy. Jako początek rodziny kwalifikuje lokalne wątki główne
 użytkownika. Pomija w tej roli wątki utworzone przez boty, agentów i harmonogramy.
@@ -1178,7 +1198,7 @@ Gdy właściciel archiwizuje wątek główny, gateway przechodzi przez kolejne p
 `start_thread` aż do końca każdej otwartej gałęzi. Obejmuje też aktywne wątki boczne
 każdego z tych wątków. Działa to między projektami i workerami tego samego gatewaya,
 niezależnie od ustawień listy. Wątki na osobnych połączonych komputerach pozostają
-bez zmian. Wcześniejsza archiwizacja lub usunięcie wątku kończy przejście daną gałęzią.
+bez zmian. Gateway pomija gałęzie [odłączone](#odłączanie-wątku), wcześniej zarchiwizowane lub usunięte.
 Samo wysłanie wiadomości, obserwowanie i fork nie tworzą takiego powiązania.
 
 Gateway w jednej transakcji przerywa działające tury, anuluje kolejkę, harmonogramy

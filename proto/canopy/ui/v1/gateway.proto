@@ -1019,6 +1019,8 @@ message Thread {
   // Gateway-owned research membership. Planning conversations have no run ID.
   string autoresearch_role = 1116;
   string autoresearch_id = 1117;
+  // Present for independent automatic threads. Detaching skips source grouping and archive cascades.
+  optional bool detached_from_source = 1118;
   // Puste = dziedziczenie/domyślne profilu; default = jawny standard.
   string service_tier = 43;
   canopy.worker.v1.SandboxProfileBinding sandbox_profile = 44;
@@ -2675,6 +2677,8 @@ message ListModelsResponse {
 }
 
 message UpdateThreadRequest {
+  // Owner only. False restores the original grouping and archive relationship.
+  optional bool detached_from_source = 1062;
   canopy.worker.v1.AdvisorConfig advisor = 45;
   string thread_id = 1;
   // Nieustawione = bez zmian; pusty = domyślny profilu / modelu.

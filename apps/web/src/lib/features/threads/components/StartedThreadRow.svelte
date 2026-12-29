@@ -20,6 +20,7 @@
 
   const place = $derived(
     [
+      ...(!origin && thread.detachedFromSource ? ["Detached"] : []),
       overview.project(thread.projectId)?.name ?? "Unknown project",
       overview.worker(thread.workerId)?.name ?? "Unknown worker",
     ].join(" · "),

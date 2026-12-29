@@ -52,7 +52,9 @@
 </script>
 
 {#if sourceId}
-  <h2 class="px-2 py-0.5 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">Started by</h2>
+  <h2 class="px-2 py-0.5 text-sm/5 text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
+    {thread.detachedFromSource ? "Detached from" : "Started by"}
+  </h2>
   {#if source}
     <StartedThreadRow thread={source} origin />
   {:else}
@@ -88,6 +90,6 @@
 {/if}
 {#if sourceId || started.length}
   <p class="px-2 py-1 text-sm/5 text-pretty text-zinc-500 sm:text-xs/5 dark:text-zinc-400">
-    Archiving a thread also archives the threads it started on the same gateway.
+    Archiving a thread also archives the threads it started on the same gateway. Detached threads stay open.
   </p>
 {/if}
