@@ -10,6 +10,7 @@ const text = (limit: number) => Schema.String.check(Schema.isMaxLength(limit));
 const integer = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 const direction = Schema.Literals(["min", "max"]);
 export const researchPageSize = 256;
+export const researchTextLimit = 4000;
 export const maxResearchRounds = 2_147_483_647;
 const roundIndex = integer(0, maxResearchRounds);
 const positive = Schema.Finite.check(Schema.isGreaterThan(0));
@@ -57,7 +58,7 @@ export const researchConfig = Schema.Struct({
   implementerEffort: Schema.optional(text(64)),
   reviewerModel: Schema.optional(text(256)),
   reviewerEffort: Schema.optional(text(64)),
-  instructions: Schema.optional(text(4000)),
+  instructions: Schema.optional(text(researchTextLimit)),
   strategy: Schema.optional(Schema.Literals(researchStrategies)),
   directed: Schema.optional(Schema.Boolean),
   mutablePaths: Schema.optional(paths),
@@ -81,7 +82,7 @@ export const researchConfig = Schema.Struct({
   scenarioDigest: Schema.optional(text(64)),
   validatedRevision: Schema.optional(text(64)),
   mode: Schema.Literals(["sources", "measure"]),
-  question: text(4000),
+  question: text(researchTextLimit),
   projectId: text(64),
   workspaceId: text(64),
   provider: Schema.Literals([Provider.CLAUDE, Provider.CODEX, Provider.GROK, Provider.ANTIGRAVITY, Provider.ACP]),
@@ -291,6 +292,7 @@ export const researchPlanReply = Schema.Struct({
   threadId: Schema.String,
   status: Schema.Literals(["running", "ready", "failed"]),
   message: Schema.String,
+  suggestedReply: Schema.optional(text(researchTextLimit)),
   config: Schema.optional(researchConfig),
 });
 

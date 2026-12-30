@@ -30,13 +30,14 @@ Zwinięty pasek boczny odkłada uzupełnianie listy wątków i pobieranie archiw
 na zapas do ponownego otwarcia. Szczegóły w [opisie pomiarów wydajności](client-performance.md).
 Dostępność w kanałach zależy od [wydania](release.md).
 
-Status (2026-12-27, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
+Status (2026-12-30, kod źródłowy). Web, Desktop i aplikacje na iOS i Androida mają osobny widok
 [Autoresearch](#autoresearch) z planowaniem w rozmowie, szablonami, walidacją,
 wyborem [uprawnień agentów](autoresearch.md#uprawnienia-agentów),
 scenariuszami v2, mapą grupującą gałęzie, listą hipotez, porównaniami,
 synchronizacją przyrostową i eksportem raportu partiami. Wspierają dobór agentów, podgląd ich pracy na żywo,
 [równoległe próby](autoresearch.md#badanie-rozproszone), widok infrastruktury
 i ponowne użycie wersji plików. Wątki badania mają osobny filtr.
+Po odrzuceniu propozycji planu gateway podpowiada, o jaką poprawkę poprosić agenta.
 Właściciel może [usunąć zakończony przebieg](autoresearch.md#usuwanie-badania).
 Dostępność zależy od [wydania](release.md).
 
@@ -3045,7 +3046,7 @@ i start są odrębnymi krokami. Modyfikacja szkicu unieważnia podgląd.
 
 | Akcja | Zachowanie |
 | --- | --- |
-| `plan`, `proposal` | Każda wiadomość ma nowy UUID ponowienia. Pierwsza tworzy wątek, następne wymagają jego zgodnej tożsamości i ustawień. Odczyt wskazuje odpowiedź na konkretną wiadomość. Zwraca stan, tekst oraz opcjonalną propozycję konfiguracji. |
+| `plan`, `proposal` | Każda wiadomość ma nowy UUID ponowienia. Pierwsza tworzy wątek, następne wymagają jego zgodnej tożsamości i ustawień. Odczyt wskazuje odpowiedź na konkretną wiadomość. Zwraca stan, tekst oraz opcjonalną propozycję konfiguracji. Po odrzuceniu propozycji stan `failed` może zawierać `suggestedReply` z prośbą o poprawkę. Klient podpowiada ją tylko w pustym polu i czeka na decyzję właściciela. |
 | `templates`, `saveTemplate`, `removeTemplate` | Lista do 50 konfiguracji właściciela. Zapis i usunięcie wskazują UUID szablonu. Zapis usuwa potwierdzenie wersji, wyliczone przydziały agentów, wersje wejść i wycenę puli. |
 | `validate` | Sprawdza ustawienia i zwraca konfigurację z podsumowaniem. Przy pomiarach wskazuje commit, przy scenariuszach skrót pliku oraz odczytane kryterium i limit rund. Przy `autoAgents` wylicza `assignments`. Przy `fleet` sprawdza workery, zapisuje wskazane wejścia na głównym workerze i wycenia wybraną pulę. |
 | `restore` | `index` równy −1 wskazuje wejścia, a numer próby jej wyjścia. Zwraca `path` nowego katalogu w głównym workspace. Każde wywołanie tworzy osobny katalog. |

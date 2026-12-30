@@ -2,7 +2,7 @@
   import { beforeNavigate } from "$app/navigation";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import type { ClassValue } from "svelte/elements";
-  import type { ResearchConfig } from "@canopy/domain/autoresearch";
+  import { researchTextLimit, type ResearchConfig } from "@canopy/domain/autoresearch";
   import { permissionLabel } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
@@ -44,7 +44,8 @@
   const waiting = $derived(threadId && setup.overview.threads.get(threadId)?.status === "waiting_input");
   const running = $derived(turn?.reply.status === "running");
   const config = $derived(setup.draft.config);
-  const outgoing = $derived(input.trim() || (turn ? "" : setup.question.trim()));
+  const messageText = $derived(input || (turn?.reply.status === "failed" && turn.reply.suggestedReply) || "");
+  const outgoing = $derived(messageText.trim() || (turn ? "" : setup.question.trim()));
   const proposal = $derived(turn?.reply.status === "ready" && turn.reply.config);
   const stale = $derived(!!proposal && JSON.stringify(config) !== JSON.stringify(turn?.draft));
   const changes = $derived(turn && proposal ? proposalChanges(turn.draft, proposal) : []);
@@ -116,6 +117,13 @@
       poll.abort();
     };
   });
+
+  // Keep the suggestion on its own turn. Even clearing the field counts as an edit.
+  function editMessage(value: string) {
+    input = value;
+
+    if (turn?.reply.suggestedReply) turn = { ...turn, reply: { ...turn.reply, suggestedReply: undefined } };
+  }
 
   async function send() {
     const message = outgoing;
@@ -247,12 +255,12 @@
     {#snippet messageField()}
       <Textarea
         name="message"
-        maxlength={4000}
+        maxlength={researchTextLimit}
         rows={turn ? 3 : 2}
         readonly={sending}
         placeholder="Keep the budget under $5."
         aria-label={turn ? undefined : "Message to the agent"}
-        bind:value={input}
+        bind:value={() => messageText, editMessage}
       />
     {/snippet}
     {#if turn}

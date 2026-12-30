@@ -27,11 +27,12 @@ Status (2026-12-27, kod źródłowy). Przy [doczytywaniu historii](#wyświetlani
 telefon czeka na treść wcześniejszych tur celu, także gdy agent wznowił pracę
 bez nowego pytania. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-27, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
+Status (2026-12-30, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
 i Androidzie obsługuje rozmowę o planie, walidację, szablony, scenariusze v2,
 wybór uprawnień agentów, tysiące rund, warunki zakończenia, mapę z grupami,
 przypięcia i porównania hipotez oraz eksport wyników partiami. Obsługuje
 automatyczny dobór agentów, podgląd ich pracy na żywo, workery z puli, mapę maszyn i wersje plików.
+Jeśli propozycja planu wymaga poprawy, aplikacja podpowiada treść odpowiedzi.
 Wątki badań mają osobny filtr. W szczegółach badania można usunąć zakończony przebieg.
 Wymaga gatewaya z metodą `Autoresearch`. Dostępność zależy od [wydania](release.md).
 
@@ -1122,7 +1123,9 @@ przygotowaniu maszyny wybrać **Use worker**. Kopia pomija lokalne zmiany poza c
 
 **Plan with an agent** otwiera rozmowę w osobnym wątku. Możesz odpowiedzieć agentowi,
 zastosować propozycję przez **Apply proposal** albo od razu wpisać ustawienia
-pod rozmową. **Templates** przechowuje konfiguracje na gatewayu.
+pod rozmową. Gdy Canopy odrzuci propozycję, w pustym polu **Reply to the agent**
+może pojawić się prośba o poprawkę. Możesz ją edytować lub usunąć. Wiadomość
+wyślesz przyciskiem **Send reply**. **Templates** przechowuje konfiguracje na gatewayu.
 **Clone run** kopiuje ustawienia, a **Branch from trial** tworzy eksperyment
 od wybranej zakończonej próby. Każdy nowy przebieg wymaga **Validate setup**
 i osobnego startu z ekranu **Review setup**.

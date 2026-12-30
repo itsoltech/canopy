@@ -1,14 +1,16 @@
 # Autoresearch
 
-Status (2026-12-28, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
+Status (2026-12-30, kod źródłowy). Web, Desktop i [aplikacje na iOS i Androida](mobile.md#autoresearch)
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
 Web i Desktop dzielą widok badania na **Overview**, **Hypotheses** i **Setup**.
 W szerokim oknie historia badań pozostaje obok otwartego badania i formularza.
 Przed startem można zmienić [uprawnienia agentów](#uprawnienia-agentów).
 Wątki badań mają osobny filtr, a zakończone przebiegi można
 [usunąć wraz z wynikami](#usuwanie-badania). Plan można ułożyć w rozmowie, wpisać ręcznie
-albo odtworzyć z szablonu lub historii. Gateway zapisuje w SQLite każdą próbę osobno.
-Gateway przechowuje pełne analizy i recenzje oraz [raport końcowy](#raport-końcowy) lub jego podgląd.
+albo odtworzyć z szablonu lub historii. Planista obsługuje podnagłówki Markdown.
+Jeśli propozycja wymaga poprawy, Canopy podpowiada treść odpowiedzi.
+Gateway zapisuje w SQLite każdą próbę osobno.
+Przechowuje pełne analizy i recenzje oraz [raport końcowy](#raport-końcowy) lub jego podgląd.
 Widoki obsługują tysiące rund, grupowanie gałęzi, porównania, przypinanie i synchronizację
 zmian. [Eksperymenty rozproszone](#badanie-rozproszone) obsługują do ośmiu workerów,
 przydział maszyn z puli i wersje plików. W obu metodach natywnych można włączyć
@@ -58,6 +60,13 @@ Jej koszt nie wchodzi do budżetu przebiegu. W projekcie agent dostaje nowy work
 Planista może zaproponować pytanie, instrukcje, strategię, bardziej restrykcyjne
 limity, kryteria oceny, serię parametrów, etapy i dodatkową ochronę plików.
 Wybór workera, dostępu, cache i plików do zmiany pozostaje przy właścicielu.
+
+Każda sekcja propozycji może mieć do 4000 znaków łącznie ze składnią Markdown.
+Podnagłówki od `###` do `######` pozostają częścią tekstu. Jeśli agent przekroczy
+limit sekcji, Canopy podaje jej nazwę i długość. Gdy propozycja jest za długa,
+ma błędny format lub zawiera niedozwolone ustawienia, formularz podpowiada
+prośbę o poprawkę w pustym polu **Reply to the agent**. Możesz ją zmienić lub
+usunąć. Dopiero **Send reply** wysyła wiadomość do tego samego wątku.
 
 W webie i Desktopie propozycja agenta i podsumowanie przed startem pokazują
 dosłowną treść instrukcji. Długie wiersze zawijają się w obrębie formularza.

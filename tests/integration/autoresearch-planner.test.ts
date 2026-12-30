@@ -163,6 +163,48 @@ test("a draft experiment uses one planning worktree without evaluator access and
   }
 }, 15000);
 
+test("the planner keeps Markdown subheadings and accepts a shorter revision in the same thread", async () => {
+  const gw = await startScriptedSqliteTestGateway();
+
+  try {
+    gw.worker.holdTurns = true;
+    const draft = await scratch(gw);
+    const first = crypto.randomUUID();
+    const { threadId } = await plan(gw, first, draft, "Compare the available evidence.");
+    const initial = await started(gw, threadId, 0);
+    expect(initial.text).toContain("4000 characters");
+
+    const instructions =
+      "### Sources\nCompare independent studies.\n\n#### Limitations\nCheck for selection bias.".padEnd(4000, "x");
+
+    const reply = (body: string) =>
+      `## Message\nCompare the evidence.\n## Instructions\n${body}\n## Settings\n- strategy: explore`;
+
+    await initial.finish(reply(instructions.padEnd(4450, "x")));
+    const rejected = await proposal(gw, first, threadId);
+    expect(rejected.status).toBe("failed");
+    expect(rejected.config).toBeUndefined();
+    expect(rejected.message).toMatch(/instructions.*4,450.*4,000/);
+
+    if (!rejected.suggestedReply) throw new Error("Missing request to shorten the proposal");
+    expect(rejected.suggestedReply).toMatch(/shorten the instructions/i);
+    expect(gw.worker.started.size).toBe(1);
+
+    const second = crypto.randomUUID();
+    await plan(gw, second, draft, rejected.suggestedReply, threadId);
+    const revision = await started(gw, threadId, 1);
+    await revision.finish(reply(instructions));
+    expect(await proposal(gw, second, threadId)).toEqual({
+      threadId,
+      status: "ready",
+      message: "Compare the evidence.",
+      config: { ...draft, instructions, strategy: "explore" },
+    });
+  } finally {
+    await gw.close();
+  }
+}, 15000);
+
 test("planner rejects untrusted settings and malformed replies without exposing them or weakening limits", async () => {
   const gw = await startScriptedSqliteTestGateway({ worker });
 
@@ -183,6 +225,9 @@ test("planner rejects untrusted settings and malformed replies without exposing 
     const invalid = [
       '## Message\nSuggested value {"private": 1}',
       '## Message\nCheck the evidence.\n## Question\n["private"]',
+      "## Message\nCheck the evidence.\n## Unexpected\nprivate",
+      "## Message\nCheck the evidence.\n## Message\nprivate",
+      "## Message\nCheck the evidence.\n## Settings\n### private\n- rounds: 1",
       ...[
         "rounds: 0",
         "budgetUsd: 5",
@@ -212,6 +257,7 @@ test("planner rejects untrusted settings and malformed replies without exposing 
       expect(reply.status).toBe("failed");
       expect(reply.config).toBeUndefined();
       expect(reply.message).not.toContain("private");
+      expect(reply.suggestedReply).not.toContain("private");
     }
 
     expect(parseResearchList((await gw.api.autoresearch({ action: "list" })).dataJson)).toEqual([]);
@@ -273,6 +319,7 @@ test("a worker that cannot create the planning thread ends the pending proposal 
 
     expect(result.status).toBe("failed");
     expect(result.message).not.toContain("private");
+    expect(result.suggestedReply).toBeUndefined();
     expect(result.config).toBeUndefined();
   } finally {
     await gw.close();
