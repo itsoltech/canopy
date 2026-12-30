@@ -1,5 +1,7 @@
 # Zmiana profilu lub dostawcy w wątku
 
+Status (2026-12-30, kod źródłowy). Po przekroczeniu [łącznego limitu audio w Codexie](#łączny-limit-audio-w-codexie) gateway przygotowuje nową sesję na tym samym profilu. Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-16, kod źródłowy). [Zmiana worktree lub projektu](worktrees.md#zmiana-worktree-przez-agenta) w Groku, Antigravity i profilach ACP korzysta z przekazywania historii na tym samym profilu. Gateway przygotowuje nową sesję, gdy do kolejki wykonania trafia pierwsza tura po zmianie katalogu. Dostępność zależy od [wydania](release.md).
 
 Status (2026-11-28). Web, desktop i mobile umożliwiają zmianę wykonawcy w istniejącym wątku. Dostępność w danym wydaniu zależy od wersji klienta, gatewaya i workera. [Kanały wydań](release.md)
@@ -36,6 +38,14 @@ Gateway ustala granicę na podstawie przyjętych zdarzeń workera. Przy forku uw
 - Krótka historia mieści się w pierwszym wejściu w kolejności rozmowy. Dla dłuższej gateway wybiera między innymi pierwotne zadanie, ostatnią korektę, zapisany cel, plan i końcowe wyniki. Połowę podanego przez cel okna rezerwuje na instrukcje, narzędzia i odpowiedź. Pozostały budżet szacuje zachowawczo jako jeden bajt UTF-8 na token, odejmuje bieżące polecenie i stosuje górną granicę 256 KiB. Przy nieznanym oknie pierwsza porcja ma do 16 KiB przed odjęciem polecenia.
 - Model może doczytać historię przez `read_provider_history`, wyszukać frazę lub ścieżkę, wskazać turę albo item i przejść do kolejnej strony. Przy rzadkiej frazie pusta strona z kursorem oznacza dalszą część rozmowy do przeszukania. Każda strona podlega kontroli właściciela, wątku, granicy przekazania i widoczności. Odczyt pozostawia oczekujące wiadomości i raporty do zwykłego doręczenia.
 - Załączniki zachowują referencje i dostępne metadane. Historia jest odrębna od aktualnego polecenia, instrukcji platformy i bieżących uprawnień. Projekcja pomija prywatne rozumowanie, surowe dane CLI i dostawę sekretów. [Narzędzia szyny agentów](agent-bus.md) · [Załączniki](protocol.md#załączniki)
+
+## Łączny limit audio w Codexie
+
+Po odrzuceniu nagrań przez [Codexa](codex-adapter.md#załączniki-i-obrazy) wyślij wiadomość tekstową albo wybierz **Retry** w webie lub na desktopie. Wątek, widoczna historia, katalog roboczy i pliki pozostają na miejscu. Model dostaje cytowany kontekst tekstowy w granicach opisanego wyżej budżetu. Zamiast danych nagrań z narzędzi widzi oznaczenia audio. Można poprosić go o odsłuchanie krótszego fragmentu.
+
+Gateway sprawdza ostatni widoczny wynik sesji przed uruchomieniem kolejnej tury, również tej, która już czeka w kolejce. Rozpoznaje też błąd zapisany przed aktualizacją. Nie ponawia samodzielnie nieudanej tury. Przy wybraniu innego profilu lub powrocie do Codexa pomija sesję z odrzuconym dźwiękiem.
+
+Przygotowanie sesji podlega tym samym ograniczeniom co zmiana profilu. Jeśli worker nie obsługuje tej operacji, gateway zatrzymuje próbę przed wysłaniem wiadomości do Codexa. Zaktualizuj wtedy workera i ponów próbę. Izolowane sesje przeglądarki przyjmują wyłącznie tekst i pozostają poza tym mechanizmem.
 
 ## Kontynuacja po limicie
 

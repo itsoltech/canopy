@@ -1,7 +1,6 @@
-import { queueWorktreeSession } from "../store/worktree-session.ts";
 import { resumePolicyQueue } from "../store/policy-pause.ts";
 import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
-import { withProviderSwitchStart } from "../store/provider-switch-admission.ts";
+import { queueFreshSession, withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { closeGatewaySteps } from "../shutdown.ts";
 import { create } from "@bufbuild/protobuf";
@@ -277,7 +276,7 @@ async function coreStartTurn(hostContext: GatewayCore, thread: ThreadRow, turn: 
                 return;
               }
 
-              if (yield* queueWorktreeSession(current, turn, permissionMode)) return;
+              if (yield* queueFreshSession(current, turn, permissionMode)) return;
               const resumed = current.policy_paused_turn_id ? yield* resumePolicyQueue(inputTurn) : undefined;
               consumedReports = resumed?.ids ?? [];
               const admitted = resumed?.turn ?? inputTurn;

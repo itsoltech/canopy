@@ -146,6 +146,47 @@ async function turn(
   await releaseProbe(text);
 
   if (interrupted.delete(turnId)) return;
+  const rejectedAudio = join(home, "sessions", `${threadId}.audio-limit`);
+
+  if (text.startsWith("FAIL:audio-limit")) {
+    notify("item/completed", {
+      threadId,
+      turnId,
+      item: {
+        id: `listen-${turnId}`,
+        type: "mcpToolCall",
+        server: "studio",
+        tool: "extract_clip",
+        arguments: { path: "vocals.wav", start: 5, end: 15 },
+        status: "completed",
+        result: {
+          content: [
+            { type: "text", text: "Vocal excerpt" },
+            { type: "audio", mimeType: "audio/wav", data: "UklGRkZJWFQ=" },
+          ],
+        },
+        error: null,
+      },
+    });
+    writeFileSync(rejectedAudio, "");
+  }
+
+  // Resuming this session submits the same rejected tool output, even for text-only inputs.
+  const audioLimit = existsSync(rejectedAudio);
+
+  if (audioLimit || text === "FAIL:bad-request") {
+    const message = audioLimit
+      ? "The combined audio input is too large. Please shorten the recordings or send fewer recordings together."
+      : "This request contains an invalid parameter.";
+
+    notify("turn/completed", {
+      threadId,
+      turn: { id: turnId, status: "failed", items: [], error: { message, codexErrorInfo: "badRequest" } },
+    });
+
+    return;
+  }
+
   const generated = process.env["FIXTURE_GENERATION_RESPONSE"];
 
   if (generated && ephemeral.has(threadId)) {

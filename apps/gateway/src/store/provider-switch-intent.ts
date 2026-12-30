@@ -9,8 +9,9 @@ import type { ThreadRow, TurnRow } from "./rows.ts";
 import { queuePositions, DISPATCHED, PENDING_PROVIDER_SWITCH, PREPARED_SWITCH } from "./turn-select.ts";
 
 export type ProviderSwitchIntent = (
-  | { requestDigest: string; worktreeSwitch?: never }
-  | { worktreeSwitch: { permissionMode: string }; requestDigest?: never }
+  | { requestDigest: string; worktreeSwitch?: never; audioRecovery?: never }
+  | { worktreeSwitch: { permissionMode: string }; requestDigest?: never; audioRecovery?: never }
+  | { audioRecovery: { permissionMode: string }; requestDigest?: never; worktreeSwitch?: never }
 ) & {
   provider: Harness;
   profileId: string;
@@ -64,6 +65,37 @@ export function queuedProviderSwitch(threadId: string) {
       ),
     ),
   );
+}
+
+/** A new session on the same profile changes only the binding of already queued messages. */
+export function rebindQueuedProvider(
+  sql: SqlClient.SqlClient,
+  thread: ThreadRow,
+  intent: ProviderSwitchIntent,
+  bindingId: string,
+  sessionId: string,
+) {
+  return Effect.gen(function* () {
+    const input = isSqlite(sql)
+      ? sql`json_set(input,'$.providerSelection.bindingId',${bindingId})`
+      : sql`jsonb_set(input,'{providerSelection,bindingId}',to_jsonb(${bindingId}::text))`;
+
+    yield* sql`UPDATE turns SET input=${input},revision=revision+1
+      WHERE thread_id=${thread.id} AND status='queued' AND rewind_id IS NULL
+        AND input->'providerSelection'->>'bindingId'=${intent.sourceBindingId}
+        AND input->'providerSelection'->>'provider'=${intent.provider}
+        AND input->'providerSelection'->>'profileId'=${intent.profileId}`;
+
+    // A profile change queued behind this message still expects the original session.
+    // Advance only its matching source, keeping the owner's target and request digest.
+    const pending = yield* queuedProviderSwitch(thread.id);
+
+    if (!pending?.provider_switch?.requestDigest || !sameSource(thread, pending.provider_switch)) return;
+    const updated = { ...pending.provider_switch, sourceBindingId: bindingId, sourceSessionId: sessionId };
+
+    yield* sql`UPDATE turns SET provider_switch=${JSON.stringify(updated)},revision=revision+1
+      WHERE thread_id=${thread.id} AND id=${pending.id}`;
+  });
 }
 
 /** A continuation can reuse only an input already delivered in this owner's current, visible thread. */

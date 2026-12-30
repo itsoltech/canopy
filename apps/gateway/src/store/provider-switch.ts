@@ -7,7 +7,8 @@ import { safeFailureDetail } from "@canopy/domain/failures";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "./store.ts";
-import { sameSource, switchTarget, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
+import { rejectedAudioSession } from "./provider-switch-admission.ts";
+import { rebindQueuedProvider, sameSource, switchTarget, type ProviderSwitchIntent } from "./provider-switch-intent.ts";
 import type { ThreadRow, TurnRow } from "./rows.ts";
 import { switchNativeGoal, settleFailedGoalSwitch } from "./goal-provider-switch.ts";
 import { changedWorktree } from "./worktree-session.ts";
@@ -94,9 +95,11 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
       return { error } as const;
     }
 
+    const refresh = intent.worktreeSwitch ?? intent.audioRecovery;
+
     // Different ACP profiles can run unrelated programs with independent session ID namespaces.
     const fresh =
-      intent.worktreeSwitch ||
+      refresh ||
       intent.provider === "acp" ||
       intent.provider === "antigravity" ||
       (intent.provider === "grok" &&
@@ -110,19 +113,25 @@ export function prepareProviderSwitch(thread: ThreadRow, turn: TurnRow, intent: 
     const source = store.threadSpec(thread);
 
     // A same-provider switch prefers the current full session, including work done since the earlier profile was left.
-    const reusable =
+    const candidate =
       previous?.source_session_id ??
       (currentSession && !(yield* sourceContextPending(sql, thread.id)) ? source.providerThreadId : "");
 
+    // An explicit profile change or a return to Codex must not reintroduce the rejected input.
+    const reusable =
+      candidate && intent.provider === "codex" && (yield* rejectedAudioSession(sql, thread.id, candidate))
+        ? ""
+        : candidate;
+
     const target = store.threadSpec(
-      intent.worktreeSwitch
+      refresh
         ? {
             ...thread,
             provider_thread_id: null,
             settings: {
               ...thread.settings,
               model: turn.model || thread.settings.model || "",
-              permissionMode: intent.worktreeSwitch.permissionMode,
+              permissionMode: refresh.permissionMode,
             },
           }
         : switchTarget(thread, intent, turn.model ?? "", turn.effort ?? "", turn.service_tier ?? ""),
@@ -218,8 +227,10 @@ export function completeProviderSwitch(
         through_seq=(SELECT last_seq FROM threads WHERE id=${thread.id}),context_after_seq=CASE WHEN ${ready.resumed} THEN context_after_seq ELSE 0 END,
         context_delivered=${ready.resumed && row.source_provider === row.target_provider} WHERE id=${row.id}`;
 
+      const refresh = intent?.worktreeSwitch ?? intent?.audioRecovery;
+
       const settings = JSON.stringify(
-        intent?.worktreeSwitch
+        refresh
           ? {}
           : {
               model: turn.model ?? "",
@@ -238,14 +249,9 @@ export function completeProviderSwitch(
         yield* update;
       }
 
-      if (intent?.worktreeSwitch) {
-        // Follow-ups queued during an earlier profile change can still name that same profile's old binding.
-        yield* sql`UPDATE turns SET input=json_set(input,'$.providerSelection.bindingId',${row.id}),revision=revision+1
-          WHERE thread_id=${thread.id} AND status='queued' AND rewind_id IS NULL
-            AND input->>'$.providerSelection.bindingId'=${intent.sourceBindingId}
-            AND input->>'$.providerSelection.provider'=${intent.provider}
-            AND input->>'$.providerSelection.profileId'=${intent.profileId}`;
-      } else yield* switchNativeGoal(sql, thread, row, ready.providerThreadId);
+      if (intent && refresh) yield* rebindQueuedProvider(sql, thread, intent, row.id, ready.providerThreadId);
+
+      if (!intent?.worktreeSwitch) yield* switchNativeGoal(sql, thread, row, ready.providerThreadId);
     } else {
       yield* settleFailedGoalSwitch(sql, thread.id);
       yield* store.failTurn(row.id, error, "platform", result.errorCode || "PROVIDER_SWITCH_FAILED");

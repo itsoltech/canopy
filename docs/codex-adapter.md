@@ -1,5 +1,9 @@
 # Adapter Codex (app-server)
 
+Status (2026-12-30, kod źródłowy). Po przekroczeniu łącznego limitu audio
+można [kontynuować pracę w tym samym wątku](thread-provider-switching.md#łączny-limit-audio-w-codexie).
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-28, kod źródłowy). Jeśli Codex sam rozpocznie turę podczas
 przygotowywania wiadomości, worker zachowuje jej identyfikator i odracza
 wysłanie wiadomości. Dostępność zależy od [wydania](release.md).
@@ -498,7 +502,9 @@ Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
   MCP `canopy_connectors` przy tworzeniu, wznowieniu i forku wątku. Przed turą
   sprawdza ich obecność w katalogu Codexa. Jeśli sesja zachowała wcześniejsze
   narzędzia dynamiczne `canopy`, model widzi obie wersje i worker obsługuje
-  obie. Opis `listen_audio` w MCP zaleca bezpośredni odsłuch, zgłoszenie
+  obie. Opisy narzędzi zalecają krótkie fragmenty i unikanie powtórzeń, bo
+  model może otrzymać także dźwięk z wcześniejszych wywołań.
+  Opis `listen_audio` w MCP zaleca bezpośredni odsłuch, zgłoszenie
   problemów z odczytem i transkrypcję tylko na życzenie użytkownika.
 - Dłuższe nagrania, w tym załączniki Opus, model może odsłuchać bez transkrypcji
   w odcinkach do 60 s. [Odczyt nagrań](agent-bus.md#odczyt-nagrań) wymaga FFmpeg
@@ -509,6 +515,11 @@ Zestawy z polami poufnymi, zgody i formularze MCP pozostają w interfejsie.
   i `image(block)` według typu. W rolloucie Codex zapisuje bloki `input_audio`
   z `audio_url` lub `file_id`.
   Tekst wyniku zawiera znacznik zamiast danych nagrania.
+- Limit łącznego wejścia audio obejmuje też nagrania z historii sesji.
+  Po błędzie `The combined audio input is too large` samo wznowienie tej
+  sesji może ponownie wysłać te same nagrania nawet przy wiadomości tekstowej.
+  Gateway rozpoznaje ten komunikat w końcowym błędzie tury Codexa. Sam kod
+  `badRequest` nie wystarcza do zmiany sesji.
 
 ## Wzmianki
 
