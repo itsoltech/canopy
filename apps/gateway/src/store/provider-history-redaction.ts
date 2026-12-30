@@ -15,8 +15,9 @@ export function cleanHistoryText(text: string) {
 const privateFields = new Set(["rawJson", "raw_json", "encrypted_content", "encryptedContent"]);
 const privateBlocks = new Set(["reasoning", "thinking", "redacted_thinking"]);
 const imageBlocks = new Set(["image", "input_image", "inputImage"]);
+const audioBlocks = new Set(["audio", "input_audio", "inputAudio"]);
 
-/** MCP results can wrap text alongside native thinking blocks or inline image data. */
+/** MCP results can wrap text alongside native thinking blocks and inline media. */
 function publicValue(value: JsonValue, depth: number): JsonValue {
   if (depth > 64) return "[nested content omitted]";
 
@@ -29,6 +30,8 @@ function publicValue(value: JsonValue, depth: number): JsonValue {
 
   if (isString(type) && imageBlocks.has(type)) return "[image]";
 
+  if (isString(type) && audioBlocks.has(type)) return "[audio]";
+
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => !privateFields.has(key) && !privateBlocks.has(key))
@@ -38,7 +41,7 @@ function publicValue(value: JsonValue, depth: number): JsonValue {
 
 export function publicToolText(text: string) {
   if (
-    !/"(?:rawJson|raw_json|encrypted_content|encryptedContent|reasoning|thinking|redacted_thinking|image|input_image|inputImage)"/.test(
+    !/"(?:rawJson|raw_json|encrypted_content|encryptedContent|reasoning|thinking|redacted_thinking|image|input_image|inputImage|audio|input_audio|inputAudio)"/.test(
       text,
     )
   )

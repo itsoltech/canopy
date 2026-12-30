@@ -27,7 +27,9 @@ const recordingTools = mediaSpecs(true).map((tool) => {
       ? "When asked to listen, use this tool first. If listening fails, explain why. Only transcribe on request. In code mode, pass each audio block in result.content to audio(block)."
       : "In code mode, forward blocks in result.content with image(block), audio(block) or text(block.text) according to type.";
 
-  return { ...tool, description: `${tool.description} ${usage}` };
+  const limit = "Audio from earlier calls counts toward the limit. Use short clips and avoid repeating them.";
+
+  return { ...tool, description: `${tool.description} ${limit} ${usage}` };
 });
 
 // Codex inherits dynamic tools in forks. Conditional tools use the current platform thread’s MCP catalog.

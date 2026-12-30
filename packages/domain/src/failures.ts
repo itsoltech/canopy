@@ -7,6 +7,8 @@ export const FAILURE_CODES = [
   "cli_missing",
   "model_unavailable",
   "usage_limit",
+  "combined_audio_limit",
+  "worker_update_required",
   "network",
   "stream_cut_off",
   "process_exit",
@@ -21,11 +23,18 @@ export const FAILURE_CODES = [
 
 export type FailureCode = (typeof FAILURE_CODES)[number];
 
+// Codex reports badRequest for both aggregate audio limits and unrelated validation errors.
+export function combinedAudioLimit(message: string): boolean {
+  return /^The combined audio input is too large(?:\.| and automatic compaction is disabled\.|$)/i.test(message.trim());
+}
+
 /** Native codes are retained for diagnostics; classification also handles older workers' prose. */
 export function classifyFailure(message: string, code = ""): FailureCode {
   const explicit = FAILURE_CODES.find((value) => value === code);
 
   if (explicit) return explicit;
+
+  if (code === "PROVIDER_SWITCH_UNSUPPORTED") return "worker_update_required";
 
   if (code === "PROVIDER_UNAVAILABLE" && (message === "disabled" || message === "disabled in configuration"))
     return "provider_disabled";
@@ -40,6 +49,8 @@ export function classifyFailure(message: string, code = ""): FailureCode {
     return "policy_rejection";
 
   if (codexLoginProblem(message)) return "configuration";
+
+  if (combinedAudioLimit(message)) return "combined_audio_limit";
   const text = `${code.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)} ${message}`;
 
   if (

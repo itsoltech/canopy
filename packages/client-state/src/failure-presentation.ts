@@ -15,6 +15,9 @@ const explanations: Record<FailureCode, string> = {
     "The agent CLI is missing or does not start on this worker. Install it, or fix its path in provider settings.",
   model_unavailable: "This model is not available for this provider. Choose a different model.",
   usage_limit: "A usage or turn limit was reached. Wait for it to reset or check your plan, then retry.",
+  combined_audio_limit:
+    "The recordings exceeded the audio limit. Send a text message to continue without the earlier audio.",
+  worker_update_required: "This worker can’t resume the thread. Update the worker, then retry.",
   network: "Canopy could not reach the provider, or the request timed out. Check the connection, then retry.",
   stream_cut_off:
     "The reply stopped before it was complete, possibly at its length limit. Retry with a shorter request, or change the model or reasoning effort.",
