@@ -67,7 +67,10 @@ test("local MCP lazily starts exact argv with isolated env and preserves image c
     },
   });
 
-  const client = new Client({ name: "Canopy fixture", version: "1" });
+  const client = new Client(
+    { name: "Canopy fixture", version: "1" },
+    { capabilities: { roots: { listChanged: true } } },
+  );
 
   try {
     expect(events(path)).toEqual([]);
@@ -79,6 +82,8 @@ test("local MCP lazily starts exact argv with isolated env and preserves image c
       }),
     );
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["image", "echo", "wait", "oversized"]);
+    // ACP clients can announce workspace roots after discovery, before the first tool call.
+    await client.sendRootsListChanged();
     expect(await client.callTool({ name: "image", arguments: { caption: "visible" } })).toEqual({
       content: [
         { type: "image", data: "aW1hZ2U=", mimeType: "image/png" },

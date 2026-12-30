@@ -4,7 +4,7 @@ import { Option, Schema } from "effect";
 import type { ThreadEventInit } from "../../journal/index.ts";
 import { AcpEventMapper } from "../acp/mapping.ts";
 import { emptyUsage } from "../token-usage.ts";
-import { antigravityToolName } from "./permissions.ts";
+import { antigravityMcpDispatch, antigravityToolName } from "./permissions.ts";
 import type { AntigravityPricing } from "./pricing.ts";
 
 const Input = Schema.decodeUnknownOption(Schema.JsonObject);
@@ -21,6 +21,9 @@ const Totals = Schema.decodeUnknownOption(
 );
 
 export function antigravityPlatformUse(tool: ToolCall) {
+  const dispatch = antigravityMcpDispatch(tool);
+
+  if (dispatch?.ServerName === PLATFORM_SERVER) return { name: dispatch.ToolName, args: dispatch.Arguments };
   const name = antigravityToolName(tool);
   const prefix = `mcp_${PLATFORM_SERVER}_`;
 
