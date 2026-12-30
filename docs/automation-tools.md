@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2026-12-30, kod źródłowy). [Most MCP workera](#wspólny-bridge-mcp-na-workerze)
+przyjmuje powiadomienia o zmianie katalogów roboczych. Dzięki temu Antigravity
+zachowuje przyznane narzędzia automatyzacji na liście przekazywanej modelowi.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-23, kod źródłowy). Po restarcie workera agent może
 [odzyskać dostęp do przeglądarki](#przejęcie-przeglądarki-przez-właściciela)
 bez ponownego przejmowania sterowania przez właściciela. Dostępność zależy od [wydania](release.md).
@@ -894,6 +899,11 @@ Worker udostępnia narzędzia automatyzacji wątkom Claude, Codexa, Groka i Anti
    uruchamia serwer MCP narzędzia przez stdio.
 4. Przy każdym wywołaniu narzędzia bridge kieruje autoryzację do gatewaya,
    a dopiero potem przekazuje wywołanie przez stdio.
+
+Po pobraniu katalogu klient MCP może wysłać `notifications/roots/list_changed`.
+Most potwierdza to powiadomienie odpowiedzią HTTP 202 bez treści. Katalogi
+klienta nie zmieniają zakresu sesji ani uprawnień wątku. Odrzucenie powiadomienia
+przez most powodowało rozłączenie klienta [Antigravity](antigravity-adapter.md#sesje-i-narzędzia).
 
 Browser i Desktop używają procesów stdio tylko do komunikacji z narzędziami.
 Po samej inicjalizacji lub pobraniu katalogu worker zamyka taki proces po 5 s

@@ -182,7 +182,9 @@ async function handle(
   requestSignal: AbortSignal,
 ): Promise<Response> {
   if (rpc.id === undefined) {
-    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    // Automation uses the worker's fixed scope. Rejecting a roots update disconnects ACP clients.
+    if (rpc.method === "notifications/initialized" || rpc.method === "notifications/roots/list_changed")
+      return new Response(null, { status: 202 });
 
     if (rpc.method !== "notifications/cancelled") return new Response(null, { status: 400 });
     const cancellation = Cancellation.safeParse(rpc.params);

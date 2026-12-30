@@ -8,9 +8,20 @@ import { workspaceEdit } from "../edit-scope.ts";
 const NativeName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
 const FileInput = Schema.decodeUnknownOption(Schema.Struct({ Path: Schema.String }));
 
+const McpInput = Schema.decodeUnknownOption(
+  Schema.Struct({ ServerName: Schema.String, ToolName: Schema.String, Arguments: Schema.JsonObject }),
+);
+
 /** The native tool name is an Antigravity extension on ACP tool calls; title is only a presentation label. */
 export function antigravityToolName(tool: ToolCall): string | undefined {
   return Option.getOrUndefined(NativeName(tool))?.name;
+}
+
+/** agy reports lazy MCP calls as executions of its dispatcher, with the target in rawInput. */
+export function antigravityMcpDispatch(tool: ToolCall) {
+  if (tool.kind !== "execute" || antigravityToolName(tool) !== "call_mcp_tool") return;
+
+  return Option.getOrUndefined(McpInput(tool.rawInput));
 }
 
 function editable(cwd: string, call: ToolCall): boolean {
@@ -38,6 +49,11 @@ export async function antigravityPermission(
 
   // The private agent inherits no MCP servers. Only delegate an exact tool actually listed by a
   // worker-owned endpoint; the bridge authorizes the call and its arguments at execution time.
+  const dispatch = antigravityMcpDispatch(request.toolCall);
+
+  if (dispatch && entry.mcpTools.get(dispatch.ServerName)?.has(dispatch.ToolName))
+    return selectPermission(request, true);
+
   const name = antigravityToolName(request.toolCall);
 
   if (name && request.toolCall.kind === "other") {

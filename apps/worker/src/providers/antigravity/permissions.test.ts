@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { InteractionResponseSchema, PermissionMode, ThreadSpecSchema } from "@canopy/contracts";
 import type { PermissionRequest } from "@canopy/acp";
+import type { JsonObject } from "@canopy/domain";
 import { tempDir } from "@canopy/testing";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -92,13 +93,13 @@ test("Read only delegates only exact tool identities advertised by this session'
     ]),
   };
 
-  const decide = (name: string) => {
+  const decide = (name: string, kind: "other" | "execute" = "other", rawInput: JsonObject = {}) => {
     const toolCall = {
       name,
       title: "Run mcp_canopy_list_threads",
-      kind: "other" as const,
+      kind,
       toolCallId: "call",
-      rawInput: {},
+      rawInput,
     };
 
     return antigravityPermission(
@@ -122,4 +123,16 @@ test("Read only delegates only exact tool identities advertised by this session'
     "run_command",
   ])
     expect(await decide(name)).toMatchObject({ outcome: { optionId: "no" } });
+
+  const input = { ServerName: "canopy", ToolName: "list_threads", Arguments: { scope: "all" } };
+  expect(await decide("call_mcp_tool", "execute", input)).toMatchObject({ outcome: { optionId: "once" } });
+  expect(await decide("call_mcp_tool", "other", input)).toMatchObject({ outcome: { optionId: "no" } });
+  expect(await decide("run_command", "execute", input)).toMatchObject({ outcome: { optionId: "no" } });
+
+  for (const invalid of [
+    { ...input, ServerName: "unregistered" },
+    { ...input, ToolName: "open" },
+    { ...input, Arguments: "invalid" },
+  ])
+    expect(await decide("call_mcp_tool", "execute", invalid)).toMatchObject({ outcome: { optionId: "no" } });
 });
