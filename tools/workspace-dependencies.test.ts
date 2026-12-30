@@ -6,7 +6,7 @@ const root = resolve(import.meta.dir, "..");
 
 /** Client-only packages and the workspaces allowed to reach them, directly or through other workspaces. */
 const clientOnly = new Map([
-  ["@canopy/ui", new Set(["@canopy/web", "@canopy/mobile", "@canopy/desktop"])],
+  ["@canopy/ui", new Set(["@canopy/web", "@canopy/mobile", "@canopy/desktop", "@canopy/stream-deck"])],
   ["@canopy/client-state", new Set(["@canopy/web", "@canopy/mobile", "@canopy/desktop"])],
 ]);
 
