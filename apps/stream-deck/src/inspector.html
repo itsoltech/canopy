@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Canopy</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        color: #eee;
+      }
+      body {
+        margin: 10px 12px;
+      }
+      [role="radiogroup"] {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+        gap: 4px;
+      }
+      button {
+        position: relative;
+        color: inherit;
+        background: #414141;
+        border: 0;
+        border-radius: 4px;
+        padding: 6px 16px;
+        font: inherit;
+      }
+      button:hover {
+        background: #535353;
+      }
+      button:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 1px;
+      }
+      button[aria-checked="true"] {
+        background: #295841;
+        color: #cfffe3;
+        box-shadow: inset 0 0 0 1px #83ebba;
+      }
+      button[aria-checked="true"]::before {
+        position: absolute;
+        left: 7px;
+        content: "✓";
+      }
+      p {
+        margin: 10px 0 0;
+        text-wrap: pretty;
+      }
+      aside {
+        color: #c9c9c9;
+        margin-top: 12px;
+        border-top: 1px solid #ffffff25;
+        padding-top: 9px;
+      }
+    </style>
+    <script defer src="inspector.js"></script>
+  </head>
+  <body>
+    <div role="radiogroup" aria-label="Key function"></div>
+    <p role="status"></p>
+    <aside>
+      Open Canopy Desktop. In the system tray or menu bar, choose <strong>Enable Stream Deck</strong> from the Canopy
+      menu.
+    </aside>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "@canopy/stream-deck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "bun scripts/build.ts",
+    "marketplace": "bun scripts/marketplace.ts",
+    "validate": "bun run build && streamdeck validate dist/tech.itsol.canopy.sdPlugin",
+    "pack": "bun run validate && streamdeck pack dist/tech.itsol.canopy.sdPlugin --output dist --force"
+  },
+  "dependencies": {
+    "@canopy/domain": "workspace:*",
+    "@canopy/ui": "workspace:*",
+    "@elgato/streamdeck": "3.0.8"
+  },
+  "devDependencies": {
+    "@elgato/cli": "1.10.7",
+    "sharp": "0.35.5"
+  }
+}

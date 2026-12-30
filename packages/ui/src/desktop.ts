@@ -1,4 +1,5 @@
 /** Optional, capability-limited Electron bridge. No filesystem, secrets or generic IPC. */
+import type { DeckCommand, DeckReply } from "./stream-deck.ts";
 import type { ProviderKey } from "./providers.ts";
 import type { ThemeAccent, ThemeName } from "./themes.ts";
 import type { DesktopHtmlMount, DesktopHtmlCommand, DesktopHtmlEvent } from "./desktop-html.ts";
@@ -312,6 +313,7 @@ export interface DesktopBridge {
   }): Promise<boolean>;
   /** Sets the app icon's notification count. Zero clears it. */
   setNotificationBadge?: (count: number) => Promise<void>;
+  onStreamDeck?(listener: (command: DeckCommand) => Promise<DeckReply>): () => void;
   /** Replaces the desktop activity list with statuses and internal routes only. */
   setActivityNotch?: (items: readonly ActivityNotchItem[]) => Promise<void>;
   /** This computer's overlay placement. Dragging the overlay changes it too, and main reports each change. */

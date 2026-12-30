@@ -108,7 +108,7 @@ function botActivity(bot: bots.Bot, executing: boolean, now: number): Activity |
   return bot.unreadCount > 0 ? { state: "completed", at } : undefined;
 }
 
-function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting, now }: ActivitySources) {
+export function collectActivity({ threads, bots, computers, staleBotHomes, botExecuting, now }: ActivitySources) {
   const activities: ActivityEntry[] = [];
   let expiresAt = Infinity;
 
