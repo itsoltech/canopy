@@ -4,6 +4,11 @@ const delivered = { icon: "arrow-turn-down-right", text: "Steered into this turn
 const ownAnswer = { answer: true, icon: "chat-bubble-left-right", text: "Your answer" } as const;
 const agentAnswer = { answer: true, icon: "chat-bubble-left-right", text: "Answer from" } as const;
 
+/** These steers appear as system rows once the corresponding transcript item arrives. */
+export function isPlatformNote(steer: ui.Steer): boolean {
+  return steer.backgroundItemIds.length > 0 || steer.prChecks.length > 0 || steer.watchdogs.length > 0;
+}
+
 /** The transcript item can arrive before its steer record. Only the gateway identifies an answer. */
 export function deliveredSteerNote(steer: ui.Steer | undefined) {
   if (steer?.sourceKind !== "answer") return delivered;

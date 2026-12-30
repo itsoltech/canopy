@@ -10,6 +10,7 @@ import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { isFinished, upsertSchedule } from "#lib/features/schedules/schedules.ts";
 import { LockedDesktopActivity } from "@canopy/client-state/locked-desktop-activity";
 import { ComposerConnection } from "@canopy/client-state/composer-connection";
+import { isPlatformNote } from "@canopy/client-state/steer-note";
 import { lastResult } from "#lib/shared/last-result.ts";
 import { ReplySuggestionsState } from "./reply-suggestions.svelte.ts";
 import { ThreadPreviewActivity, type PreviewActivity } from "@canopy/client-state/thread-preview-activity";
@@ -103,9 +104,7 @@ export class ThreadState {
           s.status === "accepted" ||
           (s.status === "failed" && s.shellCommand !== undefined)) &&
         !echoed.has(s.id) &&
-        s.backgroundItemIds.length === 0 &&
-        s.prChecks.length === 0 &&
-        s.watchdogs.length === 0,
+        !isPlatformNote(s),
     );
   });
 

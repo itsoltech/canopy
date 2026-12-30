@@ -3,6 +3,7 @@ import type { ChatErrorView } from "@canopy/domain/bot-chat";
 import { ownMessage, waitingTurn } from "@canopy/domain/queue";
 import { classifyFailure, type FailureCode } from "@canopy/domain/failures";
 import { codexLoginProblem } from "@canopy/domain/codex-login-problems";
+import { isPlatformNote } from "./steer-note.ts";
 
 export const policyPauseExplanation =
   "The provider flagged a request under its usage policy. Your work is saved. Review your request and send a new message to continue.";
@@ -101,8 +102,7 @@ export function policyReviewText(turns: readonly ui.Turn[], steers: readonly ui.
       steer.status === "delivered" &&
       !steer.sourceThreadId &&
       !steer.sender &&
-      !steer.backgroundItemIds.length &&
-      !steer.prChecks.length &&
+      !isPlatformNote(steer) &&
       steer.shellCommand === undefined
     )
       delivered.set(steer.turnId, steer);

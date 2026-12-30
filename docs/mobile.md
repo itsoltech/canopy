@@ -1,5 +1,10 @@
 # Canopy na iOS i Android
 
+Status (2026-12-30, kod źródłowy). Oś wątku pokazuje [zdarzenia watchdogów procesów](execution.md#watchdogi-procesów)
+jako wpisy systemowe na początku nowej tury lub między grupami pracy trwającej tury.
+Podczas dostarczania tych zdarzeń aplikacja pomija status wysyłania wiadomości użytkownika.
+Dostępność zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). Menu wątku na liście i w rozmowie pozwala
 [odłączyć wątek](threads.md#odłączanie-wątku) lub ponownie połączyć go ze źródłem.
 Dostępność zależy od [wydania](release.md).
@@ -319,7 +324,8 @@ nadawców i treść raportów. Tekst można zaznaczyć i skopiować.
 
 **Review request** rozwija ostatnią własną wiadomość użytkownika do tej tury
 włącznie. Uwzględnia wiadomości dostarczone przez **Steer**, pomija raporty
-i w razie potrzeby doczytuje wcześniejszą historię. Podgląd nie zmienia szkicu
+i wpisy systemowe, w tym zdarzenia watchdogów. W razie potrzeby aplikacja
+doczytuje wcześniejszą historię. Podgląd nie zmienia szkicu
 ani niczego nie wysyła. **Show details** odsłania szczegóły błędu. Aby wznowić
 pracę, użytkownik wysyła nową wiadomość w kompozytorze, także gdy w kolejce
 czekają raporty. Po wznowieniu przy odrzuconej turze zostaje przyczyna błędu
@@ -4291,7 +4297,7 @@ dotknięcie wiersza otwiera pełny wynik. To zmiana wyłącznie JS.
 Arkusz `Thread details` zachowuje gęstość chrome także na telefonie: ma kompaktowy
 nagłówek, sekcje bez kart z obramowaniem i jednoliniowy wiersz workera ze stanem
 po prawej. Kolejność sekcji odpowiada web/desktop: położenie, pull requesty,
-zadania w tle, aktywne sekrety, harmonogramy, connectory i powiązane wątki.
+zadania w tle, watchdogi, aktywne sekrety, harmonogramy, connectory i powiązane wątki.
 Puste zadania w tle i lineage nie zajmują miejsca. Linkowanie i tworzenie PR są
 małymi akcjami nagłówka z pełnymi etykietami dostępności; zarządzanie harmonogramami
 pozostaje akcją wiersza. Opis źródła i warunków automatycznej archiwizacji rozwija
@@ -4302,6 +4308,13 @@ Przy otwieraniu wątku i po wznowieniu połączenia gateway dosyła aktywne zada
 w tle niezależnie od historii. Można je zatrzymać od razu. Doładowanie starszych
 wiadomości nie powiela wierszy. Starszy gateway pokazuje tylko zadania z wczytanej historii.
 „Show full output” korzysta ze wspólnego `TextViewer`, także dla wyniku zapisanego jako blob.
+
+Przycisk **N watching** nad kompozytorem otwiera listę aktywnych watchdogów.
+Sekcja **Watchdogs** w szczegółach wątku pokazuje także ostatnio zakończone obserwacje.
+Po rozwinięciu wiersza widać pełną nazwę i warunek obserwacji. Jeśli są dostępne,
+poniżej pojawiają się polecenie, dopasowana linia i końcówka wyjścia.
+Zatrzymanie watchdoga uruchamiającego polecenie kończy też to polecenie.
+Przy obserwacji istniejącego zadania lub procesu kończy się tylko obserwacja.
 
 Settings → Threads → Thread list → Sidebar ma jedno pole „Group by”: „None”, „Project”
 i „Project & worktree”. Wybór zapisuje oba istniejące pola preferencji lokalnych
