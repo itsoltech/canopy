@@ -1,4 +1,4 @@
-import type { ResearchConfig, ResearchPlanReply } from "@canopy/domain/autoresearch";
+import { researchTextLimit, type ResearchConfig, type ResearchPlanReply } from "@canopy/domain/autoresearch";
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -47,6 +47,7 @@ function usePlanner({ draft, read, message, setMessage }: ComposerProps) {
   const retry = useRef<{ id: string; draft: RunDraft; message: string } | null>(null);
   const running = turn?.reply.status === "running";
   const threadId = turn?.reply.threadId;
+  const messageText = message || (turn?.reply.status === "failed" && turn.reply.suggestedReply) || "";
   useEffect(() => () => pending.current?.abort(), []);
 
   // The thread continues while covered. Resume reading the same turn when the screen returns.
@@ -80,8 +81,14 @@ function usePlanner({ draft, read, message, setMessage }: ComposerProps) {
     };
   }, [active, error, focused, online, plans, running, turn]);
 
+  function editMessage(value: string) {
+    setMessage(value);
+
+    if (turn?.reply.suggestedReply) setTurn({ ...turn, reply: { ...turn.reply, suggestedReply: undefined } });
+  }
+
   async function send() {
-    const text = message.trim();
+    const text = messageText.trim();
 
     if (!text || !online || running || pending.current) return;
     const config = read();
@@ -133,6 +140,8 @@ function usePlanner({ draft, read, message, setMessage }: ComposerProps) {
     sending,
     error,
     online,
+    messageText,
+    editMessage,
     send,
     reset,
     retry: () => setError(""),
@@ -210,10 +219,10 @@ export function Planner(props: Props) {
 }
 
 function Composer(props: ComposerProps) {
-  const { draft, onApply, message, setMessage } = props;
+  const { draft, onApply } = props;
   const plan = usePlanner(props);
   const ready = !!draft.agent?.model.trim() && (draft.mode !== "scenario" || !!draft.scenarioPath.trim());
-  const canSend = ready && plan.online && !plan.running && !!message.trim();
+  const canSend = ready && plan.online && !plan.running && !!plan.messageText.trim();
 
   return (
     <View style={layout.group}>
@@ -239,8 +248,8 @@ function Composer(props: ComposerProps) {
       )}
       <AutoGrowingField
         label={plan.threadId ? "Reply to the agent" : "Plan with an agent"}
-        value={message}
-        onChangeText={setMessage}
+        value={plan.messageText}
+        onChangeText={plan.editMessage}
         placeholder={
           plan.threadId
             ? "Message"
@@ -248,7 +257,7 @@ function Composer(props: ComposerProps) {
               ? "What evidence would show that flexible hours reduce turnover?"
               : "Help me plan a faster search without losing accuracy."
         }
-        maxLength={4000}
+        maxLength={researchTextLimit}
         editable={!plan.sending}
         returnKeyType="default"
         submitBehavior="newline"
@@ -260,7 +269,7 @@ function Composer(props: ComposerProps) {
             : "Describe your goal or enter the setup yourself. Planning uses your selected model and can incur costs."}
         </Notice>
       )}
-      {!ready && !!message.trim() && (
+      {!ready && !!plan.messageText.trim() && (
         <Notice>
           {!draft.agent?.model.trim()
             ? "Choose a project, worker and model to send a message."

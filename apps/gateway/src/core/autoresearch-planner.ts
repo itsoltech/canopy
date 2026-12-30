@@ -1,6 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, ui } from "@canopy/contracts";
-import { researchConfig, type ResearchConfig, type ResearchPlanReply } from "@canopy/domain/autoresearch";
+import {
+  researchConfig,
+  researchTextLimit,
+  type ResearchConfig,
+  type ResearchPlanReply,
+} from "@canopy/domain/autoresearch";
 import { providerOf } from "@canopy/domain/harnesses";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Schema } from "effect";
@@ -23,7 +28,7 @@ const validId = Schema.is(uuid);
 
 const draft = Schema.Struct({
   config: researchConfig,
-  message: Schema.String.check(Schema.isMaxLength(4000)),
+  message: Schema.String.check(Schema.isMaxLength(researchTextLimit)),
   threadId: Schema.optional(uuid),
 });
 
