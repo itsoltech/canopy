@@ -1,4 +1,5 @@
 import { policyReports, policyReviewText } from "@canopy/client-state/failure-presentation";
+import { isPlatformNote } from "@canopy/client-state/steer-note";
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
@@ -296,9 +297,9 @@ function useTimelineListModel(state: ThreadState, composer: ReturnType<typeof us
   const rowKeys = useMemo(() => latestFirst.map(timelineRowKey), [latestFirst]);
   const arrival = useArrivals(rowKeys, Boolean(snapshot), { newestFirst: true });
 
-  // Platform notes about CI checks are not messages waiting to join the turn.
   const steering = useMemo(
-    () => snapshot?.steers.filter((s) => ["pending", "accepted"].includes(s.status) && s.prChecks.length === 0) ?? [],
+    () =>
+      snapshot?.steers.filter((s) => (s.status === "pending" || s.status === "accepted") && !isPlatformNote(s)) ?? [],
     [snapshot?.steers],
   );
 

@@ -63,10 +63,13 @@ export function WatchdogRow({
             <Icon name={watchdog.status === "failed" ? "exclamation-circle" : "eye-slash"} size={14} color={c.muted} />
           )}
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={[styles.body, { color: c.text, fontFamily: font.medium }]}>
+            <Text
+              numberOfLines={expanded && watchdog.label.trim() ? undefined : 1}
+              style={[styles.body, { color: c.text, fontFamily: font.medium }]}
+            >
               {title}
             </Text>
-            <Text numberOfLines={1} style={[styles.meta, { color: c.muted }]}>
+            <Text numberOfLines={expanded ? undefined : 1} style={[styles.meta, { color: c.muted }]}>
               {triggerText}
               {!active
                 ? ` · ${watchdogStatusLabel(watchdog)}`
