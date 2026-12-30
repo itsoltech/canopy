@@ -1,5 +1,10 @@
 # Canopy Desktop
 
+Status (2026-12-30, kod źródłowy). Na Windows i macOS można włączyć
+[sterowanie z klawiszy Stream Deck](#stream-deck) w trybie Local i Remote.
+Dostępność Desktopu zależy od [wydania](release.md). Publikacja wtyczki
+w Elgato Marketplace jest osobnym krokiem.
+
 Status (2026-12-28, kod źródłowy). Renderer ogranicza przeliczanie stylów
 [pasków okna](#paski-okna-macos) podczas zmian w rozmowie. Dostępność
 w kanałach zależy od [wydania](release.md).
@@ -714,6 +719,46 @@ platformie desktop pasek tytułu 48 px, więc jego treść zaczyna się pod
 kontrolkami. Otwarty modal przykrywa kontrolki backdropem jak resztę okna; na
 Windows 11 nie ma menu Snap Layouts przy maximize (Win+Z działa). Zmiana schematu
 ustawia nativeTheme; System reaguje na preferencję systemu.
+
+### Stream Deck
+
+W domyślnym profilu na Windows i macOS **Enable Stream Deck** w menu Canopy
+lub w menu ikony w zasobniku włącza integrację na tym komputerze. Ustawienie
+jest domyślnie wyłączone. Profil wskazany przez `CANOPY_USER_DATA` nie publikuje
+połączenia. W trybie Remote nadal tylko Desktop nawiązuje połączenie z gatewayem.
+Sam web nie obsługuje wtyczki. [Instrukcja, wymagania i budowa paczki](../apps/stream-deck/README.md)
+
+Klawisze można konfigurować niezależnie. **Open Canopy** pokazuje okno, otwiera
+formularz wątku w bieżącym projekcie, paletę poleceń, Decisions, Activity
+lub Automations. **Track work** liczy wątki i boty według reguł
+[Activity notch](#activity-notch), przed ograniczeniem liczby wierszy i niezależnie
+od włączenia nakładki. Naciśnięcie otwiera kolejną pozycję z wybranego stanu.
+Przejście do prośby o zgodę pozostawia decyzję właścicielowi w aplikacji.
+Przy braku dopasowań lub niedostępnej funkcji wtyczka pokazuje ostrzeżenie.
+
+**Check workers** pokazuje stosunek liczby workerów online do wszystkich,
+**Check provider limit** procent pozostałego limitu według wskaźnika w szynie,
+a **Check today’s usage** sumę tokenów wejścia i wyjścia albo koszt w USD
+od północy UTC. Naciśnięcie otwiera odpowiednie ustawienia lub raport
+[Usage](usage.md). Brak danych, niepełny raport lub niepełny koszt oznacza kreskę
+w miejscu niedostępnej wartości. Koszt może obejmować szacunki.
+Widoczne klawisze współdzielą odczyt co około dwie sekundy. Tylko przy widocznym
+klawiszu Usage renderer pobiera raport dobowy, najwyżej raz na minutę w obrębie
+bieżącego dnia i zakresu klienta. Po utracie podglądu na żywo klawisze pokazują
+**Offline**. Okno główne może być zminimalizowane.
+
+Po włączeniu Electron nasłuchuje na losowym porcie TCP wyłącznie na `127.0.0.1`.
+Plik `stream-deck-v1.json` w katalogu danych Canopy zawiera port i losowy klucz
+bieżącego połączenia. Na macOS plik ma tryb `0600`, na Windows dziedziczy
+uprawnienia katalogu profilu. Procesy z dostępem do tego pliku mogą korzystać
+z integracji. Wyłączenie lub zamknięcie aplikacji zamyka połączenia i usuwa
+plik. Ponowne uruchomienie wymienia klucz. Każde połączenie przyjmuje jedną
+uwierzytelnioną komendę z zamkniętej listy, bez dowolnych argumentów i adresów.
+Poza przywołaniem okna polecenie trafia przez jednorazowy port IPC do głównej
+ramki aplikacji na aktywnym originie BFF. Renderer wybiera cel nawigacji.
+Do wtyczki wracają wyłącznie zweryfikowane liczniki, wartości limitów i użycia
+lub wynik operacji. Tytuły, identyfikatory rozmów i poświadczenia gatewaya
+pozostają w Canopy.
 
 ### Activity notch
 

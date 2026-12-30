@@ -83,7 +83,7 @@ const history = desktopHistory();
 const configurationLock = new ConfigurationLock();
 const quitSettings = new QuitSettings(app.getPath("userData"));
 const notificationBadge = new NotificationBadge();
-const overlays = new DesktopOverlays(openRoute, app.getPath("userData"));
+const overlays = new DesktopOverlays(openRoute, app.getPath("userData"), showMain, broadcast);
 const quitLog = (decision: string) => logs.write("desktop", `quit-guard ${decision}`);
 const quitKey = quitKeyEvent(quitLog);
 
@@ -125,6 +125,7 @@ function broadcast() {
   sendWindowsMessage([window, settingsWindow], (contents) => contents.send("canopy:updates", updates.status()));
 
   updateDesktopMenus({
+    deckItems: overlays.deck.menu(),
     status,
     tray,
     productName: identity.displayName,
@@ -247,9 +248,7 @@ function enrollment(link: string) {
   }
 
   openSettings();
-  const target = settingsWindow ?? window;
-
-  sendWindowMessage(target, (contents) => {
+  sendWindowMessage(settingsWindow ?? window, (contents) => {
     if (!enrollmentReady.has(contents.id)) return;
     pendingLink = undefined;
     contents.send("canopy:enrollment", parsed.enrollment);

@@ -64,6 +64,7 @@ appear only as the literal name used by an external tool).
 
 | Term | Meaning | Don't write |
 |---|---|---|
+| Stream Deck | the device and app that show Canopy actions on keys | StreamDeck, Streamdeck |
 | Decisions | open questions, forms and approvals for the owner | inbox, notifications |
 | module | Threads or Bots, which the owner can turn on or off | mode, product |
 | thread | a conversation with an agent in a project directory | chat, conversation (those are bot words), session |

@@ -58,6 +58,7 @@
   import { devicePreferences } from "#lib/features/settings/device-preferences.svelte.ts";
   import { keybindings } from "#lib/features/commands/keybindings.svelte.ts";
   import { watchNotifications } from "#lib/features/notifications/watch.svelte.ts";
+  import { connectStreamDeck } from "#lib/features/desktop/stream-deck.ts";
   import { watchActivityNotch } from "#lib/features/desktop/activity-notch.svelte.ts";
   import WhatsNewHost from "#lib/features/updates/WhatsNewHost.svelte";
   import { threadWarmSet } from "@canopy/client-state/thread-warm-set";
@@ -346,6 +347,24 @@
     return loaded["id"] === threadId ? str(loaded["projectId"]) || undefined : undefined;
   });
 
+  const selectedProject = () =>
+    currentProjectId ??
+    (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
+    undefined;
+
+  onMount(() =>
+    connectStreamDeck({
+      overview,
+      settings,
+      gateway: capabilities,
+      project: selectedProject,
+      commands: () => palette.show(),
+      calendar: () => activity?.show,
+      decisions: () => decisions?.show,
+      usage: openUsage,
+    }),
+  );
+
   commands.add(
     appCommands({
       overview,
@@ -357,10 +376,7 @@
       addProject,
       openMenu: () => (menuOpen = true),
       currentThreadId: () => page.params.threadId,
-      currentProjectId: () =>
-        currentProjectId ??
-        (page.url.pathname === "/threads/new" ? page.url.searchParams.get("project") : undefined) ??
-        undefined,
+      currentProjectId: selectedProject,
     }),
   );
 

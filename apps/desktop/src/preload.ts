@@ -1,3 +1,4 @@
+import type { DeckCommand } from "@canopy/ui/stream-deck";
 import { contextBridge, ipcRenderer } from "electron";
 import { appIdentity, type AppChannel } from "@canopy/domain/release/identity";
 import type {
@@ -86,6 +87,22 @@ const bridge: DesktopBridge = {
   showNotification: (notice) => ipcRenderer.invoke("canopy:notification", notice),
   setNotificationBadge: (count) => ipcRenderer.invoke("canopy:notification-badge", count),
   ...((process.platform === "darwin" || process.platform === "win32") && {
+    onStreamDeck: (listener) => {
+      const receive = (event: Electron.IpcRendererEvent, command: DeckCommand) => {
+        const port = event.ports[0];
+
+        if (!port) return;
+        void Promise.resolve()
+          .then(() => listener(command))
+          .then((value) => port.postMessage(value))
+          .catch(() => port.postMessage(null))
+          .finally(() => port.close());
+      };
+
+      ipcRenderer.on("canopy:stream-deck", receive);
+
+      return () => ipcRenderer.removeListener("canopy:stream-deck", receive);
+    },
     setActivityNotch: (items) => ipcRenderer.invoke("canopy:activity-notch", items),
     activityNotchPlacement: () => ipcRenderer.invoke("canopy:activity-notch-placement"),
     setActivityNotchPlacement: (placement) => ipcRenderer.invoke("canopy:set-activity-notch-placement", placement),

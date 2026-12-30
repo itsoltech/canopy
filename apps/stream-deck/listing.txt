@@ -1,0 +1,5 @@
+Follow your AI agents on Stream Deck while you work in another app. See how many threads and bots are working or waiting for you. Press a key to open the next question, review an approval request or read a result in Canopy Desktop.
+
+Open a new thread in your current project, jump to Decisions or bring up the command palette. Check how many workers are online, how much of a provider limit remains, or how many tokens you’ve used today. Daily cost in USD can include estimates. Usage resets at midnight UTC.
+
+Requires Stream Deck 7.1 or later and Canopy Desktop with Stream Deck support on the same computer. Supports Windows 10 or later and macOS 14 or later. Choose Enable Stream Deck in the Canopy menu and keep the main window open. Both Local and Remote modes work through Desktop. Only counts, usage figures and action outcomes reach the plugin.
