@@ -3,7 +3,6 @@ import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ItemSchema, Provider, type AgentToolResult, type Item } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink, resendPending, type GatewayLink } from "@canopy/worker/gateway-link";
@@ -19,7 +18,7 @@ import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 
 const temp = tempDirs();
 
-describe.skipIf(!dockerAvailable)("image replies through the real WorkerHost and gateway", () => {
+describe("image replies through the real WorkerHost and gateway", () => {
   const dir = temp("canopy-image-messages-");
   const repo = join(dir, "repo");
   const data = join(dir, "worker");
@@ -30,6 +29,7 @@ describe.skipIf(!dockerAvailable)("image replies through the real WorkerHost and
   );
 
   let gw: TestGateway;
+  const logs: string[] = [];
   let runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   let host: WorkerHost;
   let link: GatewayLink;
@@ -66,7 +66,7 @@ describe.skipIf(!dockerAvailable)("image replies through the real WorkerHost and
     mkdirSync(repo);
     mkdirSync(data);
     writeFileSync(join(repo, "screen.png"), png);
-    gw = await startTestGateway();
+    gw = await startTestGateway({ log: (message) => logs.push(message) });
     const added = await gw.addWorker("Image worker");
     workerId = added.workerId;
     credential = added.credential;
@@ -155,24 +155,25 @@ describe.skipIf(!dockerAvailable)("image replies through the real WorkerHost and
 
   test("waits for its completed message when transient ingestion retries release the worker stream", async () => {
     const query = (text: string) => gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe(text)));
-    await query("CREATE SEQUENCE image_completion_retry");
-    await query(`CREATE FUNCTION delay_image_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.kind='item_completed' AND nextval('image_completion_retry') <= 2 THEN
-        RAISE EXCEPTION 'transient image completion failure' USING ERRCODE='40001';
-      END IF;
-      RETURN NEW;
-    END $$`);
-    await query(
-      "CREATE TRIGGER delay_image_completion BEFORE INSERT ON thread_events FOR EACH ROW EXECUTE FUNCTION delay_image_completion()",
-    );
+    const before = logs.length;
+    await query(`CREATE TRIGGER delay_image_completion BEFORE INSERT ON thread_events
+      FOR EACH ROW WHEN NEW.kind='item_completed'
+      BEGIN SELECT json('{'); END`);
 
     try {
-      const result = await reply("![After ingestion recovery](screen.png)");
+      const pending = reply("![After ingestion recovery](screen.png)");
+      expect(
+        await eventually(
+          async () => logs.slice(before).filter((message) => message.startsWith("worker events not stored:")).length,
+          (count) => count >= 2,
+          10_000,
+        ),
+      ).toBeGreaterThanOrEqual(2);
+      await query("DROP TRIGGER IF EXISTS delay_image_completion");
+      const result = await pending;
       expect(images(result.item)).toHaveLength(1);
     } finally {
-      await query("DROP TRIGGER delay_image_completion ON thread_events");
-      await query("DROP FUNCTION delay_image_completion()");
-      await query("DROP SEQUENCE image_completion_retry");
+      await query("DROP TRIGGER IF EXISTS delay_image_completion");
     }
   }, 30_000);
 
@@ -197,14 +198,14 @@ describe.skipIf(!dockerAvailable)("image replies through the real WorkerHost and
     await serving;
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
     };
 
     await gw.close(true);
-    gw = await startTestGateway({ storage });
+    gw = await startTestGateway({ storage, log: (message) => logs.push(message) });
     await connect();
     expect((await gw.api.getAttachment({ attachmentId: saved[0]!.attachmentId })).data).toEqual(first.data);
     const snapshot = await gw.runtime.runPromise(GatewayStore.use((s) => s.snapshot(result.threadId)));

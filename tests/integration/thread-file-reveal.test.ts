@@ -6,7 +6,6 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { THREAD_FILE_REVEAL_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { deviceTokenAuth, remoteServe, uiHandlers, uiRoutes } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { startGrpcServer } from "@canopy/transport";
@@ -28,7 +27,7 @@ async function makeThread(gw: TestGateway) {
   return (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!;
 }
 
-describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over gRPC", () => {
+describe("local desktop file reveal authorization over gRPC", () => {
   let home: TestGateway;
   let caller: TestGateway;
   let a: LinkedComputers;
@@ -169,7 +168,7 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
           SqlClient.SqlClient,
           (sql) => sql`INSERT INTO mobile_devices
           (id, owner_user_id, name, platform, token_hash, pairing_version, client_kind)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${home.userId}::uuid, 'Reveal client',
+          VALUES (${Bun.randomUUIDv7()}, ${home.userId}, 'Reveal client',
             ${kind === "mobile" ? "ios" : "linux"}, ${digest}, 2, ${kind})`,
         ),
       );
@@ -200,11 +199,11 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         Effect.gen(function* () {
           yield* sql`INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, first_seq, last_seq)
-          SELECT ${turnId}::uuid, ${thread.id}::uuid, COALESCE(MAX(ordinal), 0) + 1,
-            'completed', 'provider', '{}'::jsonb, 100, 100 FROM turns WHERE thread_id=${thread.id}::uuid`;
+          SELECT ${turnId}, ${thread.id}, COALESCE(MAX(ordinal), 0) + 1,
+            'completed', 'provider', '{}', 100, 100 FROM turns WHERE thread_id=${thread.id}`;
           yield* sql`INSERT INTO thread_items (thread_id, item_id, turn_id, type, status, content, first_seq, last_seq)
-          VALUES (${thread.id}::uuid, ${itemId}, ${turnId}::uuid, 'agentMessage', 'completed',
-            '{"text":"nested/report.txt"}'::jsonb, 100, 100)`;
+          VALUES (${thread.id}, ${itemId}, ${turnId}, 'agentMessage', 'completed',
+            '{"text":"nested/report.txt"}', 100, 100)`;
         }),
       ),
     );
@@ -289,9 +288,9 @@ describe.skipIf(!dockerAvailable)("local desktop file reveal authorization over 
         SqlClient.SqlClient,
         (sql) => sql`INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth,
         runtime, provider, worker_id, workspace_id, cwd, title, status)
-        SELECT ${id}::uuid, project_id, ${owner}::uuid, 'main', ${id}::uuid, 0,
+        SELECT ${id}, project_id, ${owner}, 'main', ${id}, 0,
           runtime, provider, worker_id, workspace_id, cwd, 'Foreign file', 'idle'
-        FROM threads WHERE id=${thread.id}::uuid`,
+        FROM threads WHERE id=${thread.id}`,
       ),
     );
     await expect(home.api.revealThreadFile({ ...request(), threadId: id })).rejects.toMatchObject({

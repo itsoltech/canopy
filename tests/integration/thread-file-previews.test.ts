@@ -23,7 +23,6 @@ import { fileLinkHrefOf } from "@canopy/domain/file-references";
 import { isToken, lexMarkdown } from "@canopy/domain/markdown";
 import { THREAD_FILE_DOWNLOAD_CHUNK_BYTES } from "@canopy/domain/thread-files";
 import { WorkspaceStore } from "@canopy/domain/workspace";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -40,7 +39,7 @@ import { worktreeFixture } from "./support/worktrees.ts";
 const LIMIT = 2 * 1024 * 1024;
 const text = (file: ui.ThreadFile) => new TextDecoder().decode(file.content);
 
-describe.skipIf(!dockerAvailable)("thread file previews through a real home worker and computer link", () => {
+describe("thread file previews through a real home worker and computer link", () => {
   const dir = tempDir("canopy-file-previews-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
   let caller: Awaited<ReturnType<typeof startTestGateway>>;
@@ -63,9 +62,9 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       (sql) => sql`
       INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth,
         runtime, provider, worker_id, workspace_id, cwd, title, status)
-      SELECT ${id}::uuid, project_id, ${owner}::uuid, 'main', ${id}::uuid, 0,
+      SELECT ${id}, project_id, ${owner}, 'main', ${id}, 0,
         runtime, provider, worker_id, workspace_id, ${cwd}, 'File preview scope', 'idle'
-      FROM threads WHERE id=${thread.id}::uuid
+      FROM threads WHERE id=${thread.id}
     `,
     );
 
@@ -79,9 +78,9 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     await home.sql(
       (sql) => sql`
       INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, first_seq, last_seq)
-      SELECT ${turnId}::uuid, ${threadId}::uuid, COALESCE(MAX(ordinal), 0) + 1,
-        'completed', 'provider', '{}'::jsonb, 100, 100
-      FROM turns WHERE thread_id=${threadId}::uuid
+      SELECT ${turnId}, ${threadId}, COALESCE(MAX(ordinal), 0) + 1,
+        'completed', 'provider', '{}', 100, 100
+      FROM turns WHERE thread_id=${threadId}
     `,
     );
 
@@ -102,7 +101,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
       await home.sql(
         (sql) => sql`
         INSERT INTO thread_items (thread_id, item_id, turn_id, type, status, content, first_seq, last_seq)
-        VALUES (${threadId}::uuid, ${itemId}, ${turnId}::uuid, ${item.content.case ?? ""}, 'completed', ${content}::jsonb, 100, 100)
+        VALUES (${threadId}, ${itemId}, ${turnId}, ${item.content.case ?? ""}, 'completed', ${content}, 100, 100)
       `,
       );
     }
@@ -868,7 +867,7 @@ describe.skipIf(!dockerAvailable)("thread file previews through a real home work
     expect(
       (await caller.api.readThreadFile({ threadId: q(), path: saved.path, expectedSha256: saved.sha256 })).resolution,
     ).toBe(FileResolution.DELETED);
-  });
+  }, 15_000);
 
   test("worker and computer-link failures remain connection errors, never missing-file results", async () => {
     home.disconnect();

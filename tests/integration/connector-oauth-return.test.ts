@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { pastedCode } from "@canopy/domain/oauth-return";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -7,7 +6,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { fakeConnector } from "./support/connector.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("connector OAuth returns", () => {
+describe("connector OAuth returns", () => {
   let gw: TestGateway;
   let fake: ReturnType<typeof fakeConnector>;
   let rejectExchange = false;
@@ -135,7 +134,7 @@ describe.skipIf(!dockerAvailable)("connector OAuth returns", () => {
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE connector_oauth_states SET expires_at=now()-interval '1 second' WHERE account_id=${pending.account.id}::uuid`;
+          yield* sql`UPDATE connector_oauth_states SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE account_id=${pending.account.id}`;
         }),
       );
       const result = await gw.api.completeConnectorOAuth({ pastedCode: pending.pastedCode, browserBinding: binding });

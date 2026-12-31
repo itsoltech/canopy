@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { toJsonString } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { parseObject } from "@canopy/domain/json";
 import { tempDir } from "@canopy/testing";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { prepareClaudeHome } from "../../apps/worker/src/providers/claude/home.ts";
@@ -13,7 +13,7 @@ import { eventually } from "./support/gateway.ts";
 const wait = async (predicate: () => Promise<boolean> | boolean) =>
   expect(await eventually(async () => predicate(), Boolean, 20_000)).toBe(true);
 
-describe.skipIf(!dockerAvailable)("first-link provider ownership", () => {
+describe("first-link provider ownership", () => {
   for (const freshFirst of [false, true]) {
     for (const inviteFromA of [false, true]) {
       test(`configured Claude survives: fresh first=${freshFirst}, invitation from A=${inviteFromA}`, async () => {
@@ -69,15 +69,15 @@ describe.skipIf(!dockerAvailable)("first-link provider ownership", () => {
           expect(onB.runtime?.homePath).toBe("");
           expect(onB.runtime?.shadowHomePath).toBe("");
 
-          const localOverrides = await a.store.query<{ overrides: object }>(
-            "SELECT overrides FROM provider_instance_workers WHERE worker_id=$1::uuid AND harness='claude' AND instance_id='native'",
+          const localOverrides = await a.store.query<{ overrides: string }>(
+            "SELECT overrides FROM provider_instance_workers WHERE worker_id=$1 AND harness='claude' AND instance_id='native'",
             [a.gateway.workerId],
           );
 
-          expect(localOverrides[0]?.overrides).toMatchObject({ launchArgs: ["--local-only"] });
+          expect(parseObject(localOverrides[0]!.overrides)).toMatchObject({ launchArgs: ["--local-only"] });
 
           const freshOverrides = await b.store.query(
-            "SELECT 1 FROM provider_instance_workers WHERE worker_id=$1::uuid AND harness='claude' AND instance_id='native'",
+            "SELECT 1 FROM provider_instance_workers WHERE worker_id=$1 AND harness='claude' AND instance_id='native'",
             [b.gateway.workerId],
           );
 

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { computerLink, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
@@ -40,7 +39,7 @@ async function upload(c: ConfigComputer, skill: ui.LibrarySkill, content: string
   });
 }
 
-describe.skipIf(!dockerAvailable)("agent environment library across separate linked databases", () => {
+describe("agent environment library across separate linked databases", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let worker: Awaited<ReturnType<typeof skillMachine>>;
@@ -305,7 +304,7 @@ describe.skipIf(!dockerAvailable)("agent environment library across separate lin
 
     const hash = (
       await b.store.query<{ content_hash: string }>(
-        "SELECT content_hash FROM agent_skill_versions WHERE owner_user_id=$1::uuid AND skill_id=$2::uuid AND version=$3::bigint",
+        "SELECT content_hash FROM agent_skill_versions WHERE owner_user_id=$1 AND skill_id=$2 AND version=$3",
         [b.gateway.userId, (await skillNamed(b, "Code review"))!.id, saved.version.toString()],
       )
     )[0]!.content_hash;
@@ -349,7 +348,12 @@ describe.skipIf(!dockerAvailable)("agent environment library across separate lin
     await wait(async () => !(await skillNamed(b, "Code review")));
 
     const tombstone = (
-      await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='skill' AND global_id=$1", [skill.id])
+      await b.store.query<ConfigRow>(
+        "SELECT * FROM config_items WHERE kind='skill' AND global_id=$1",
+        [skill.id],
+        undefined,
+        { json: ["fields", "deleted"] },
+      )
     )[0]!;
 
     expect(tombstone.deleted.value).toBe(true);
@@ -385,31 +389,35 @@ describe.skipIf(!dockerAvailable)("agent environment library across separate lin
   test("content must match its hash; another owner's library is never recorded, served or changed", async () => {
     const owner = crypto.randomUUID();
     const foreign = crypto.randomUUID();
-    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@example.test`,
     ]);
     const artifact = JSON.stringify({ name: "secret-skill", description: "x", checksum: "c", files: [] });
     await a.store.query(
-      `INSERT INTO agent_skills(id,owner_user_id,definition) VALUES($1::uuid,$2::uuid,'{"name":"Foreign","version":"1"}')`,
+      `INSERT INTO agent_skills(id,owner_user_id,definition) VALUES($1,$2,'{"name":"Foreign","version":"1"}')`,
       [foreign, owner],
     );
     await a.store.query(
-      "INSERT INTO agent_skill_versions(skill_id,owner_user_id,version,artifact) VALUES($1::uuid,$2::uuid,1,$3::jsonb)",
+      "INSERT INTO agent_skill_versions(skill_id,owner_user_id,version,artifact) VALUES($1,$2,1,$3)",
       [foreign, owner, artifact],
     );
 
     const [foreignHash] = (
-      await a.store.query<{ content_hash: string }>(
-        "SELECT content_hash FROM agent_skill_versions WHERE skill_id=$1::uuid",
-        [foreign],
-      )
+      await a.store.query<{ content_hash: string }>("SELECT content_hash FROM agent_skill_versions WHERE skill_id=$1", [
+        foreign,
+      ])
     ).map((r) => r.content_hash);
 
     expect(await failure(b.links.config!.fetchBlob!(a.node, foreignHash!))).toContain("not found");
 
     // A record that names another owner's row is kept but changes nothing.
-    const source = (await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='skill'"))[0]!;
+    const source = (
+      await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='skill'", [], undefined, {
+        json: ["fields", "deleted"],
+      })
+    )[0]!;
+
     const incoming = structuredClone(source);
     incoming.global_id = foreign;
     incoming.fields["name"]!.value = "Foreign probe";
@@ -420,9 +428,12 @@ describe.skipIf(!dockerAvailable)("agent environment library across separate lin
     );
     expect(
       (
-        await a.store.query<{ definition: { name: string } }>("SELECT definition FROM agent_skills WHERE id=$1::uuid", [
-          foreign,
-        ])
+        await a.store.query<{ definition: { name: string } }>(
+          "SELECT definition FROM agent_skills WHERE id=$1",
+          [foreign],
+          undefined,
+          { json: ["definition"] },
+        )
       )[0]?.definition.name,
     ).toBe("Foreign");
 
@@ -464,8 +475,8 @@ describe.skipIf(!dockerAvailable)("agent environment library across separate lin
   test("a source waits for a connected account that has not arrived yet", async () => {
     const market = (await library(b)).marketplaces[0]!;
     await b.store.query(
-      `UPDATE agent_marketplaces SET marketplace=jsonb_set(marketplace,'{source,credentialAccountId}',to_jsonb($2::text))
-      WHERE id=$1::uuid`,
+      `UPDATE agent_marketplaces SET marketplace=json_set(marketplace,'$.source.credentialAccountId',$2)
+      WHERE id=$1`,
       [market.id, crypto.randomUUID()],
     );
     expect(await failure(b.gateway.api.previewMarketplace({ id: market.id }))).toContain(

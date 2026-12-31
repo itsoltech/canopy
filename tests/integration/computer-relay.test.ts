@@ -11,7 +11,6 @@ import {
   ui,
 } from "@canopy/contracts";
 import { qualifyId, RELAY, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { AsyncChannel } from "@canopy/transport";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -23,7 +22,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 
 const id = () => crypto.randomUUID();
 
-describe.skipIf(!dockerAvailable)("Share onward: three real gateways and independent databases", () => {
+describe("Share onward: three real gateways and independent databases", () => {
   let w: TestGateway;
   let p1: TestGateway;
   let p2: TestGateway;
@@ -399,7 +398,7 @@ describe.skipIf(!dockerAvailable)("Share onward: three real gateways and indepen
     ).toBe(true);
 
     const rows = await l2.store.query<{ peer_node_id: string; call_id: string }>(
-      "SELECT peer_node_id,call_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid AND target_id=$2::uuid",
+      "SELECT peer_node_id,call_id FROM computer_agent_calls WHERE owner_user_id=$1 AND target_id=$2",
       [p2.userId, child],
     );
 

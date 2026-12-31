@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -105,9 +104,7 @@ function localModel(data: string, value: string) {
   return { server, observed };
 }
 
-test.skipIf(
-  process.env["CANOPY_LIVE"] !== "1" || !dockerAvailable || !Bun.which("claude") || process.platform === "win32",
-)(
+test.skipIf(process.env["CANOPY_LIVE"] !== "1" || !Bun.which("claude") || process.platform === "win32")(
   "project grant reaches the requesting CLI and its first Bash read is masked before inference",
   async () => {
     const gateway = await startTestGateway();
@@ -184,14 +181,14 @@ test.skipIf(
               Effect.gen(function* () {
                 const sql = yield* SqlClient.SqlClient;
 
-                return yield* sql<{ id: string; exposes_path: boolean }>`SELECT id,
-                  strpos(request::text, ${observed.file}) > 0 AS exposes_path FROM interaction_requests
-                  WHERE thread_id=${thread.id}::uuid AND kind='permission' AND status='pending'`;
+                return yield* sql<{ id: string; exposes_path: 0 | 1 }>`SELECT id,
+                  instr(request, ${observed.file}) > 0 AS exposes_path FROM interaction_requests
+                  WHERE thread_id=${thread.id} AND kind='permission' AND status='pending'`;
               }),
             );
 
             for (const approval of approvals) {
-              expect(approval.exposes_path).toBe(false);
+              expect(approval.exposes_path).toBe(0);
               await gateway.api.answerInteraction({ requestId: approval.id, allow: true });
             }
           }
@@ -207,7 +204,7 @@ test.skipIf(
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
 
-            return yield* sql<{ error: string | null }>`SELECT error FROM turns WHERE thread_id = ${thread.id}::uuid`;
+            return yield* sql<{ error: string | null }>`SELECT error FROM turns WHERE thread_id = ${thread.id}`;
           }),
         );
 

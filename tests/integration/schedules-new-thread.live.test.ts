@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -15,7 +14,7 @@ import { liveProxyReady, useLiveProxy } from "./support/live.ts";
 const proxyUrl = process.env["CANOPY_LIVE_CLIPROXYAPI_URL"];
 const proxyKey = process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"];
 
-describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || !dockerAvailable)(
+describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey)(
   "a scheduled new thread through CLIProxyAPI",
   () => {
     const makeTemp = tempDirs();

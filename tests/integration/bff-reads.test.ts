@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, github, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { QueryCacheDisposed } from "@canopy/domain/shared-query";
 import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { BffReads, type BffReadProjection } from "../../apps/web/src/lib/server/bff-reads.ts";
@@ -58,7 +57,7 @@ test.each(["close", "revocation"])("BFF %s cancels a shared panel refresh at the
   }
 });
 
-describe.skipIf(!dockerAvailable)("BFF shared reads", () => {
+describe("BFF shared reads", () => {
   let gateway: TestGateway;
   let threadId = "";
 

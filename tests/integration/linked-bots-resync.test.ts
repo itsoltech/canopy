@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -11,7 +10,7 @@ import { setModules } from "./support/module-settings.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked bots survive home restarts and updates", () => {
+describe("linked bots survive home restarts and updates", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: LinkedComputers;

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MentionKind, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { Schema } from "effect";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { inputRecords } from "./fixtures/instance-probe.ts";
 
-describe.skipIf(!dockerAvailable)("inline citations (gateway, real worker and fake CLIs)", () => {
+describe("inline citations (gateway, real worker and fake CLIs)", () => {
   let fixture: Awaited<ReturnType<typeof startInstanceFixture>>;
   beforeAll(async () => {
     fixture = await startInstanceFixture();
@@ -109,12 +109,18 @@ describe.skipIf(!dockerAvailable)("inline citations (gateway, real worker and fa
     const turn = await fixture.finished(thread.id, sent.turn!.id);
     expect(turn.status).toBe("completed");
 
-    const [stored] = await fixture.query<{ input: { text: string; delivered: { start: number; end: number }[] } }>(
-      "SELECT input FROM turns WHERE id=$1::uuid",
-      [turn.id],
-    );
+    const [stored] = await fixture.query<{ input: string }>("SELECT input FROM turns WHERE id=$1", [turn.id]);
 
-    expect(stored!.input.delivered.map((m) => stored!.input.text.slice(m.start, m.end))).toEqual(["@README.md"]);
+    const input = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          text: Schema.String,
+          delivered: Schema.Array(Schema.Struct({ start: Schema.Number, end: Schema.Number })),
+        }),
+      ),
+    )(stored!.input);
+
+    expect(input.delivered.map((m) => input.text.slice(m.start, m.end))).toEqual(["@README.md"]);
 
     const textPart = inputRecords(fixture.trace)
       .at(-1)!
@@ -187,13 +193,13 @@ describe.skipIf(!dockerAvailable)("inline citations (gateway, real worker and fa
     const thread = await fixture.thread(Provider.CODEX);
     const foreign = Bun.randomUUIDv7();
     const foreignThread = Bun.randomUUIDv7();
-    await fixture.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')", [
+    await fixture.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);
     await fixture.query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title)
-      SELECT $1::uuid,$1::uuid,$2::uuid,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title FROM threads WHERE id=$3::uuid`,
+      SELECT $1,$1,$2,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title FROM threads WHERE id=$3`,
       [foreignThread, foreign, thread.id],
     );
     const before = inputRecords(fixture.trace).length;
@@ -211,7 +217,7 @@ describe.skipIf(!dockerAvailable)("inline citations (gateway, real worker and fa
       ).toContain("citation source not found");
     }
 
-    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1::uuid", [thread.id])).toHaveLength(0);
+    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1", [thread.id])).toHaveLength(0);
     expect(inputRecords(fixture.trace)).toHaveLength(before);
   });
 

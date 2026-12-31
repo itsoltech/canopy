@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Schema } from "effect";
 import { decodeInfo, syncProcess } from "./support/sync-process.ts";
 
@@ -48,7 +47,7 @@ function assertPlateau(samples: readonly Sample[], baseline: Sample) {
 }
 
 /** Opt-in retention correctness check, with separate home/viewer GC heaps. No timing thresholds. */
-test.skipIf(!dockerAvailable || process.env["CANOPY_SYNC_MEMORY"] !== "1")(
+test.skipIf(process.env["CANOPY_SYNC_MEMORY"] !== "1")(
   "thread sync releases payloads across thread sizes, reconnects and real decode failures",
   async () => {
     const home = syncProcess("home", true);

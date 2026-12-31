@@ -1,7 +1,6 @@
 import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import { github } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { createRequest } from "@canopy/domain/github-lifecycle";
@@ -15,7 +14,7 @@ const code = (p: Promise<object>) =>
     (e) => ConnectError.from(e).code,
   );
 
-describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
+describe("Create PR from the thread checkout", () => {
   const fixture = lifecycleFixture(),
     state = fixture.state,
     browser = githubBrowser();
@@ -190,16 +189,17 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
     const r = await prepare(await request());
     // Fail only the local link, after the upstream ID was saved durably.
     await sql(
-      "CREATE FUNCTION reject_create_link() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''fixture interrupted local link''; END'",
+      "CREATE TRIGGER reject_create_link BEFORE INSERT ON thread_pull_requests FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'fixture interrupted local link'); END",
     );
-    await sql(
-      "CREATE TRIGGER reject_create_link BEFORE INSERT ON thread_pull_requests FOR EACH ROW EXECUTE FUNCTION reject_create_link()",
-    );
-    const receipt = await gw.api.createPullRequest(r, browser);
-    expect(receipt.state).toBe("accepted");
-    expect(receipt.upstreamId).toBe("PR_fixture_101");
-    await sql("DROP TRIGGER reject_create_link ON thread_pull_requests");
-    await sql("DROP FUNCTION reject_create_link()");
+
+    try {
+      const receipt = await gw.api.createPullRequest(r, browser);
+      expect(receipt.state).toBe("accepted");
+      expect(receipt.upstreamId).toBe("PR_fixture_101");
+    } finally {
+      await sql("DROP TRIGGER IF EXISTS reject_create_link");
+    }
+
     // A manual unlink on another client must survive the resumed automatic link.
     const current = await gw.api.listThreadPullRequests({ threadId: thread });
 
@@ -213,7 +213,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
     await gw.api.unlinkThreadPullRequest({ threadId: thread, pullRequestId: ref.id, expectedRevision: list.revision });
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -327,9 +327,10 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
       expect(await code(gw.api.createPullRequest({ ...r, ...changed }, browser))).toBe(Code.AlreadyExists);
     expect(await code(gw.api.createPullRequest(r, githubBrowser()))).toBe(Code.AlreadyExists);
     expect(await code(gw.api.createPullRequest({ ...r, confirmationId: "" }, browser))).toBe(Code.FailedPrecondition);
-    await sql("UPDATE github_mutation_receipts SET expires_at=now()-interval '1 second' WHERE request_id=$1::uuid", [
-      r.clientRequestId,
-    ]);
+    await sql(
+      "UPDATE github_mutation_receipts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
+      [r.clientRequestId],
+    );
     expect(await code(gw.api.createPullRequest(r, browser))).toBe(Code.FailedPrecondition);
     expect(state.creates).toBe(before);
     const lost = await prepare(await request());
@@ -338,7 +339,7 @@ describe.skipIf(!dockerAvailable)("Create PR from the thread checkout", () => {
     expect((await gw.api.createPullRequest(lost, browser)).state).toBe("uncertain");
     expect(state.creates).toBe(before + 1);
     expect(await code(gw.api.getPullRequestCreateContext({ threadId: crypto.randomUUID() }))).toBe(Code.NotFound);
-    const audit = await sql("SELECT details::text AS details FROM audit_log WHERE action LIKE 'github.%'");
+    const audit = await sql("SELECT details AS details FROM audit_log WHERE action LIKE 'github.%'");
     expect(JSON.stringify(audit)).not.toContain("User-edited Markdown");
     expect(JSON.stringify(audit)).not.toContain("feat: reviewed title");
   }, 30_000);

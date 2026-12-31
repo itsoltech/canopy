@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { startConnectHttpServer } from "@canopy/transport";
 import { Code, ConnectError, createClient, type HandlerContext } from "@connectrpc/connect";
@@ -14,7 +13,7 @@ import { git, worktreeFixture } from "./support/worktrees.ts";
 
 type StreamMode = "forward" | "legacy" | "unavailable" | "unimplemented" | "unfinished";
 
-describe.skipIf(!dockerAvailable)("native thread creation over Connect and real worker links", () => {
+describe("native thread creation over Connect and real worker links", () => {
   const dir = tempDir("canopy-mobile-thread-progress-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
 
@@ -202,16 +201,12 @@ describe.skipIf(!dockerAvailable)("native thread creation over Connect and real 
     const events: ui.CreateThreadProgress[] = [];
     const before = await f.gw.api.listThreads({ projectId: input.projectId });
     await f.sql(
-      (sql) => sql`CREATE FUNCTION reject_mobile_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'Synthetic receipt write failure'; END; $$`,
+      (sql) => sql`CREATE TRIGGER reject_mobile_settlement BEFORE UPDATE ON composer_drafts
+        FOR EACH ROW WHEN NEW.sent = 1
+        BEGIN SELECT RAISE(ABORT, 'Synthetic receipt write failure'); END`,
     );
 
     try {
-      await f.sql(
-        (sql) => sql`CREATE TRIGGER reject_mobile_settlement BEFORE UPDATE ON composer_drafts
-        FOR EACH ROW WHEN (NEW.sent) EXECUTE FUNCTION reject_mobile_settlement()`,
-      );
-
       try {
         const error = await streamThreadCreation(
           transport.api,
@@ -229,7 +224,7 @@ describe.skipIf(!dockerAvailable)("native thread creation over Connect and real 
         expect(events.some((event) => event.thread)).toBe(false);
         expect(transport.calls).toEqual({ stream: 1, unary: 0 });
       } finally {
-        await f.sql((sql) => sql`DROP TRIGGER reject_mobile_settlement ON composer_drafts`);
+        await f.sql((sql) => sql`DROP TRIGGER IF EXISTS reject_mobile_settlement`);
       }
 
       const recovered = await delivery(input);
@@ -243,7 +238,7 @@ describe.skipIf(!dockerAvailable)("native thread creation over Connect and real 
       expect(threads.filter((entry) => entry.id === thread.id)).toHaveLength(1);
       expect(transport.calls).toEqual({ stream: 1, unary: 0 });
     } finally {
-      await f.sql((sql) => sql`DROP FUNCTION reject_mobile_settlement()`);
+      await f.sql((sql) => sql`DROP TRIGGER IF EXISTS reject_mobile_settlement`);
       await transport.close();
     }
   }, 20_000);

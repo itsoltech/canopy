@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { awayReason, formatPresenceTime } from "@canopy/domain/computer-presence";
 import {
@@ -12,7 +11,7 @@ import {
 import { eventually, failure } from "./support/gateway.ts";
 import { linkedTimeouts } from "./support/linked-timeouts.ts";
 
-describe.skipIf(!dockerAvailable)("merged lists keep a linked computer's committed mirror", () => {
+describe("merged lists keep a linked computer's committed mirror", () => {
   let f: Awaited<ReturnType<typeof linkedTimeouts>>;
   let remoteBotId: string;
 

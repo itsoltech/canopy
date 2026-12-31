@@ -3,7 +3,6 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { ConfigAppliedSchema, Provider, ProviderProfileKind, ui, type WorkerConfig } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -37,7 +36,7 @@ async function latest(): Promise<WorkerConfig> {
   );
 }
 
-describe.skipIf(!dockerAvailable)("reusable proxies across the gateway and worker link", () => {
+describe("reusable proxies across the gateway and worker link", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ worker: { claude: true } });
     await gw.runtime.runPromise(
@@ -226,13 +225,13 @@ describe.skipIf(!dockerAvailable)("reusable proxies across the gateway and worke
       await failure(gw.api.saveProxy({ id: proxy.id, name: proxy.name, kind: "anthropic", baseUrl: proxy.baseUrl })),
     ).toContain("does not support");
 
-    const audit = await query<{ action: string; details: object }>(
+    const audit = await query<{ action: string; details: string }>(
       "SELECT action, details FROM audit_log WHERE target_id=$1 ORDER BY created_at",
       [proxy.id],
     );
 
     expect(audit.map((a) => a.action)).toEqual(["proxy.created", "proxy.updated", "proxy.secret_replaced"]);
-    expect(audit.every((a) => JSON.stringify(a.details) === "{}")).toBe(true);
+    expect(audit.every((a) => a.details === "{}")).toBe(true);
     proxy = updated;
   });
 
@@ -307,13 +306,13 @@ describe.skipIf(!dockerAvailable)("reusable proxies across the gateway and worke
         [secretId, gw.userId, `instance-${secretId}`, encryptSecret(gw.secretsKey, "fixture-migrated-key")],
       );
       await query(
-        "INSERT INTO provider_instances(harness,id,label,kind,base_url,api_key,created_by,all_workers) VALUES($1,'legacy','Legacy','endpoint',$2,jsonb_build_object('secretRef',$3::text),$4,true)",
+        "INSERT INTO provider_instances(harness,id,label,kind,base_url,api_key,created_by,all_workers) VALUES($1,'legacy','Legacy','endpoint',$2,json_object('secretRef',$3),$4,1)",
         [harness, `https://legacy.example${suffix}`, secretId, gw.userId],
       );
     }
 
     await query(
-      "INSERT INTO provider_instance_workers(harness,instance_id,worker_id,enabled,overrides) VALUES('codex','legacy',$1,true,jsonb_build_object('baseUrl','https://override.example/v1','binaryPath','/fixture/codex'))",
+      "INSERT INTO provider_instance_workers(harness,instance_id,worker_id,enabled,overrides) VALUES('codex','legacy',$1,1,json_object('baseUrl','https://override.example/v1','binaryPath','/fixture/codex'))",
       [gw.workerId],
     );
 
@@ -469,10 +468,7 @@ describe.skipIf(!dockerAvailable)("reusable proxies across the gateway and worke
 
   test("unexpected database failures never expose credential-bearing causes in UI errors or logs", async () => {
     await query(
-      "CREATE FUNCTION fixture_proxy_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture-sensitive-database-cause'; END $$",
-    );
-    await query(
-      "CREATE TRIGGER fixture_proxy_failure BEFORE INSERT ON proxies FOR EACH ROW EXECUTE FUNCTION fixture_proxy_failure()",
+      "CREATE TRIGGER fixture_proxy_failure BEFORE INSERT ON proxies FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'fixture-sensitive-database-cause'); END",
     );
     const logged = spyOn(console, "error").mockImplementation(() => {});
 
@@ -487,8 +483,7 @@ describe.skipIf(!dockerAvailable)("reusable proxies across the gateway and worke
       expect(logged).not.toHaveBeenCalled();
     } finally {
       logged.mockRestore();
-      await query("DROP TRIGGER fixture_proxy_failure ON proxies");
-      await query("DROP FUNCTION fixture_proxy_failure()");
+      await query("DROP TRIGGER IF EXISTS fixture_proxy_failure");
     }
   });
 

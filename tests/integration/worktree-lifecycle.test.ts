@@ -7,13 +7,12 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
 import { Journal } from "@canopy/worker/journal";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
+describe("worktree lifecycle over gRPC", () => {
   const dir = tempDir("canopy-worktree-lifecycle-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -62,13 +61,16 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       await f.settings({ cleanupUnchanged: true });
       await f.sql(
         (sql) => sql`INSERT INTO interaction_requests (id, thread_id, kind, request, routed_to)
-          VALUES (${Bun.randomUUIDv7()}::uuid, ${thread.id}::uuid, 'permission', '{}'::jsonb, 'human')`,
+          VALUES (${Bun.randomUUIDv7()}, ${thread.id}, 'permission', '{}', 'human')`,
       );
       await expectSkipped("A thread is still using this worktree");
       await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
       await expectSkipped("Kept: archived less than 24 hours ago");
 
-      await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${thread.id}::uuid`);
+      await f.sql(
+        (sql) =>
+          sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${thread.id}`,
+      );
       await f.gw.core.worktrees.cleanup.tick(f.workerId);
       expect(existsSync(thread.cwd)).toBe(false);
     } finally {
@@ -94,8 +96,8 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
 
       if (rule === "inactive") {
         const old = new Date(Date.now() - 10 * 86_400_000);
-        await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}::uuid`);
-        await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}::uuid`);
+        await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}`);
+        await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}`);
 
         for (const path of [
           t.cwd,
@@ -128,12 +130,18 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
         expect((await f.entry(t.worktree!.id)).removed).toBe(false);
       }
 
-      await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '23 hours' WHERE id=${t.id}::uuid`);
+      await f.sql(
+        (sql) =>
+          sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-23 hours') WHERE id=${t.id}`,
+      );
       expect((await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)).toMatchObject({
         wouldRemove: false,
         detail: "Kept: archived less than 24 hours ago",
       });
-      await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '24 hours' WHERE id=${t.id}::uuid`);
+      await f.sql(
+        (sql) =>
+          sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-24 hours') WHERE id=${t.id}`,
+      );
       expect((await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)?.wouldRemove).toBe(true);
       expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
       expect(existsSync(t.cwd)).toBe(false);
@@ -161,7 +169,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       wouldRemove: false,
       detail: "Kept: archived less than 24 hours ago",
     });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     expect(await f.entry(t.worktree!.id)).toMatchObject({
       wouldRemove: true,
       detail: "Branch merged into the default or base branch",
@@ -171,7 +182,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
       wouldRemove: false,
       detail: "Kept: archived less than 24 hours ago",
     });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${shared.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${shared.id}`,
+    );
     expect((await f.entry(t.worktree!.id)).wouldRemove).toBe(true);
     await f.gw.api.setThreadArchived({ threadId: shared.id, archived: false });
     expect(await f.entry(t.worktree!.id)).toMatchObject({
@@ -223,7 +237,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     await f.cleanup(false);
 
     const audits = await f.sql(
-      (sql) => sql`SELECT id FROM audit_log WHERE action = 'worktree.removed' AND target_id = ${t.worktree!.id}::uuid`,
+      (sql) => sql`SELECT id FROM audit_log WHERE action = 'worktree.removed' AND target_id = ${t.worktree!.id}`,
     );
 
     expect(audits).toHaveLength(1);
@@ -285,7 +299,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     const t = await f.tree();
     await f.settings({ cleanupSettled: true, deleteLocalBranch: true });
     await f.gw.api.setThreadArchived({ threadId: t.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     const handle = f.host.handleCommand.bind(f.host);
     let checked = false;
     f.host.handleCommand = async (command) => {
@@ -316,8 +333,8 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     await f.settings({ cleanupInactiveDays: 7 });
     expect((await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)?.wouldRemove).toBe(false);
     const old = new Date(Date.now() - 10 * 86_400_000);
-    await f.sql((sql) => sql`UPDATE threads SET created_at = ${old} WHERE id = ${t.id}::uuid`);
-    await f.sql((sql) => sql`UPDATE worktrees SET last_used_at = ${old} WHERE id = ${t.worktree!.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE threads SET created_at = ${old} WHERE id = ${t.id}`);
+    await f.sql((sql) => sql`UPDATE worktrees SET last_used_at = ${old} WHERE id = ${t.worktree!.id}`);
 
     for (const path of [
       t.cwd,
@@ -333,12 +350,15 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     await f.sql(
       (sql) => sql`INSERT INTO turns (id, thread_id, ordinal, status, trigger, author_user_id, input,
       first_seq, last_seq, completed_at) VALUES
-      (${Bun.randomUUIDv7()}::uuid, ${t.id}::uuid, 1, 'completed', 'user', ${f.gw.userId}::uuid, '{}', 1, 1, now())`,
+      (${Bun.randomUUIDv7()}, ${t.id}, 1, 'completed', 'user', ${f.gw.userId}, '{}', 1, 1, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
     );
     await f.settings({ cleanupSettled: true });
     expect((await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)?.wouldRemove).toBe(false);
     await f.gw.api.setThreadArchived({ threadId: t.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
   });
 
@@ -347,13 +367,13 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     const old = new Date(Date.now() - 20 * 86_400_000);
     const recent = new Date(Date.now() - 86_400_000);
     await f.settings({ cleanupInactiveDays: 7 });
-    await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}::uuid`);
-    await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE threads SET created_at=${old} WHERE id=${t.id}`);
+    await f.sql((sql) => sql`UPDATE worktrees SET last_used_at=${old} WHERE id=${t.worktree!.id}`);
     await f.sql(
       (sql) => sql`INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,status,first_seq,last_seq,
       queued_at,started_at,completed_at) VALUES
-      (${crypto.randomUUID()}::uuid,${t.id}::uuid,1,'user',${f.gw.userId}::uuid,'{}','completed',1,1,${old},NULL,${recent}),
-      (${crypto.randomUUID()}::uuid,${t.id}::uuid,2,'user',${f.gw.userId}::uuid,'{}','completed',2,2,${old},NULL,NULL)`,
+      (${crypto.randomUUID()},${t.id},1,'user',${f.gw.userId},'{}','completed',1,1,${old},NULL,${recent}),
+      (${crypto.randomUUID()},${t.id},2,'user',${f.gw.userId},'{}','completed',2,2,${old},NULL,NULL)`,
     );
 
     const inventory = await f.gw.runtime.runPromise(
@@ -369,7 +389,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     writeFileSync(join(t.cwd, "local.txt"), "do not lose");
     await f.settings({ cleanupMerged: true, keepLocalChanges: false, deleteLocalBranch: true });
     await f.gw.api.setThreadArchived({ threadId: t.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     const preview = (await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)!;
     expect(preview).toMatchObject({ confirmationRequired: true, wouldRemove: false });
     expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(false);
@@ -384,7 +407,10 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     const head = commit(t.cwd, "unpushed.txt");
     await f.settings({ cleanupMerged: true, deleteLocalBranch: true });
     await f.gw.api.setThreadArchived({ threadId: t.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     expect((await f.entry(t.worktree!.id)).status?.unpushed).toBe(true);
     expect((await f.cleanup()).entries.find((e) => e.worktree?.id === t.worktree!.id)?.wouldRemove).toBe(false);
     expect(await failure(f.remove(t.worktree!.id))).toContain("explicit confirmation");
@@ -466,25 +492,28 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
     await f.settings({ cleanupSettled: true });
     await f.sql(
       (sql) => sql`INSERT INTO turns (id, thread_id, ordinal, status, trigger, author_user_id, input)
-      VALUES (${Bun.randomUUIDv7()}::uuid, ${t.id}::uuid, 1, 'queued', 'user', ${f.gw.userId}::uuid, '{}'::jsonb)`,
+      VALUES (${Bun.randomUUIDv7()}, ${t.id}, 1, 'queued', 'user', ${f.gw.userId}, '{}')`,
     );
     expect((await f.entry(t.worktree!.id)).busy).toBe(true);
     expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(false);
     expect(await failure(f.remove(t.worktree!.id, true))).toContain("still using");
-    await f.sql((sql) => sql`UPDATE turns SET status = 'completed', last_seq = 1 WHERE thread_id = ${t.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE turns SET status = 'completed', last_seq = 1 WHERE thread_id = ${t.id}`);
     await f.sql(
       (sql) => sql`INSERT INTO interaction_requests (id, thread_id, kind, request, routed_to)
-      VALUES (${Bun.randomUUIDv7()}::uuid, ${t.id}::uuid, 'permission', '{}'::jsonb, 'human')`,
+      VALUES (${Bun.randomUUIDv7()}, ${t.id}, 'permission', '{}', 'human')`,
     );
     expect((await f.entry(t.worktree!.id)).busy).toBe(true);
     expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(false);
     expect(await failure(f.remove(t.worktree!.id, true))).toContain("still using");
     await f.sql(
       (sql) =>
-        sql`UPDATE interaction_requests SET status = 'expired', answered_at = now() WHERE thread_id = ${t.id}::uuid`,
+        sql`UPDATE interaction_requests SET status = 'expired', answered_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE thread_id = ${t.id}`,
     );
     await f.gw.api.setThreadArchived({ threadId: t.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${t.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${t.id}`,
+    );
     expect((await f.cleanup(false)).entries.find((e) => e.worktree?.id === t.worktree!.id)?.removed).toBe(true);
   });
 
@@ -637,7 +666,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
           (sql) =>
             sql<{
               removal_token: string | null;
-            }>`SELECT removal_token FROM worktrees WHERE id = ${t.worktree!.id}::uuid`,
+            }>`SELECT removal_token FROM worktrees WHERE id = ${t.worktree!.id}`,
         );
 
         expect(pending[0]?.removal_token).toBeTruthy();
@@ -648,9 +677,7 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
           () => f.gw.api.listWorktrees({}),
           (r) => !r.entries.some((e) => e.worktree?.id === t.worktree!.id),
         );
-        expect(
-          await f.sql((sql) => sql`SELECT id FROM audit_log WHERE target_id = ${t.worktree!.id}::uuid`),
-        ).toHaveLength(1);
+        expect(await f.sql((sql) => sql`SELECT id FROM audit_log WHERE target_id = ${t.worktree!.id}`)).toHaveLength(1);
       } finally {
         f.host.handleCommand = handle;
       }
@@ -716,8 +743,8 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
 
     const removal = () =>
       f.sql(
-        (sql) => sql<{ finished: boolean }>`SELECT removed_at IS NOT NULL AS finished
-      FROM worktrees WHERE id=${tree.worktree!.id}::uuid`,
+        (sql) => sql<{ finished: number }>`SELECT removed_at IS NOT NULL AS finished
+      FROM worktrees WHERE id=${tree.worktree!.id}`,
       );
 
     try {
@@ -728,9 +755,9 @@ describe.skipIf(!dockerAvailable)("worktree lifecycle over gRPC", () => {
         }),
       ]);
       const shutdown = schedule.stop().then(removal);
-      expect(await removal()).toEqual([{ finished: false }]);
+      expect(await removal()).toEqual([{ finished: 0 }]);
       release.resolve();
-      expect(await shutdown).toEqual([{ finished: true }]);
+      expect(await shutdown).toEqual([{ finished: 1 }]);
     } finally {
       release.resolve();
       await cleanup;

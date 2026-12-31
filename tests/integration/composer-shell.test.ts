@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { Provider, ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
 import { GatewayCore } from "@canopy/gateway/core";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SHELL_INPUT_OUTPUT_BYTES, shellInputText } from "@canopy/domain";
 import { waitForProcessStopped } from "@canopy/testing";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
@@ -22,7 +21,7 @@ const snapshot = async (id: string) => {
   return first.change.value;
 };
 
-describe.skipIf(!dockerAvailable)("composer shell input over gRPC and scripted harnesses", () => {
+describe("composer shell input over gRPC and scripted harnesses", () => {
   beforeAll(async () => {
     fixture = await startInstanceFixture();
 
@@ -438,7 +437,7 @@ describe.skipIf(!dockerAvailable)("composer shell input over gRPC and scripted h
   }, 10_000);
 });
 
-describe.skipIf(!dockerAvailable)("shell capability negotiation", () => {
+describe("shell capability negotiation", () => {
   test("an older worker rejects shell input with an actionable error and never sees raw text", async () => {
     const legacy = await startInstanceFixture(false, {}, {}, false);
 

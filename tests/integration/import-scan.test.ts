@@ -5,14 +5,13 @@ import { join, relative } from "node:path";
 import { toJsonString } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
 /** Settings → Import, stage 1 (docs/import.md): scan and preview over the worker link, owner-scoped and read-only. */
-describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
+describe("CLI import: discovery and preview", () => {
   const dir = tempDir("canopy-import-scan-");
   const CANARY = "xai-CANARYcanaryCANARYcanaryCANARYcanary12";
   let f: Awaited<ReturnType<typeof importFixture>>;
@@ -96,7 +95,7 @@ describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
     );
 
     const foreign = await f.gw.addWorker("Someone else's laptop");
-    await f.sql((sql) => sql`UPDATE workers SET owner_user_id = ${other}::uuid WHERE id = ${foreign.workerId}::uuid`);
+    await f.sql((sql) => sql`UPDATE workers SET owner_user_id = ${other} WHERE id = ${foreign.workerId}`);
     expect(
       await failure(
         f.gw.api.scanImport({
@@ -228,7 +227,15 @@ describe.skipIf(!dockerAvailable)("CLI import: discovery and preview", () => {
 
   test("an offline worker cannot be scanned", async () => {
     f.disconnect();
-    expect(await failure(f.gw.api.scanImport({ workerId: f.workerId }))).toContain("offline");
-    await f.connect();
+
+    try {
+      await eventually(
+        () => f.gw.api.getOverview({}),
+        (overview) => overview.workers.some((worker) => worker.id === f.workerId && !worker.online),
+      );
+      expect(await failure(f.gw.api.scanImport({ workerId: f.workerId }))).toContain("offline");
+    } finally {
+      await f.connect();
+    }
   });
 });

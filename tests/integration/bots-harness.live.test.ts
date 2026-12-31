@@ -86,7 +86,7 @@ for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
             const sql = yield* SqlClient.SqlClient;
 
             return yield* sql`SELECT c.id FROM bot_tool_calls c JOIN bot_turns t ON t.id = c.turn_id
-            WHERE t.bot_id = ${bot.id}::uuid AND c.tool ->> 'name' = 'list_projects' AND c.status = 'completed'`;
+            WHERE t.bot_id = ${bot.id} AND c.tool ->> 'name' = 'list_projects' AND c.status = 'completed'`;
           }),
         );
 

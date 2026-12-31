@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { InteractionKind, MentionKind, MentionSchema, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
 import { QUESTION_ATTACHMENTS_CAPABILITY, STEER_ATTACHMENTS_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -222,46 +221,42 @@ test("a quoted marker cannot redirect files into a different or private native a
   }
 }, 20_000);
 
-test.skipIf(!dockerAvailable)(
-  "a linked answer uploads its file to the question's home before the new turn starts",
-  async () => {
-    const home = await configComputer("Question home");
-    const viewer = await configComputer("Answering computer");
+test("a linked answer uploads its file to the question's home before the new turn starts", async () => {
+  const home = await configComputer("Question home");
+  const viewer = await configComputer("Answering computer");
 
-    try {
-      await pairConfig(home, viewer);
-      expect(await eventually(async () => viewer.links.reachable().includes(home.node), Boolean, 15_000)).toBe(true);
-      const gw = home.gateway;
-      const source = await start(gw);
-      const callId = Bun.randomUUIDv7();
-      await gw.worker.callTool({ ...source, callId, tool: "ask_user", args: { questions, wait: false } });
-      const request = await pending(gw, source.threadId, callId);
-      const { api } = viewer.gateway;
-      const file = (await api.uploadAttachment({ name: "transfer.txt", data })).attachment!;
-      gw.worker.steerMode = "not_running";
-      await answerQuestions(
-        api,
-        { ...request, requestId: qualifyId(callId, home.node) },
-        [
-          { id: "code", kind: "text", text: "" },
-          { id: "extra", kind: "skipped" },
-        ],
-        false,
-        { code: { text: "", mentions: [], quotes: [], attachments: [file] } },
-      );
-      const turns = () => gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(source.threadId)));
-      const queued = (await eventually(turns, (rows) => rows.length === 2))[1];
-      expect(queued?.status).toBe("queued");
-      gw.worker.finish(source.threadId, source.turnId);
-      const input = await eventually(async () => gw.worker.started.get(queued!.id), Boolean);
-      const transferred = input!.attachments[0]!;
-      expect(transferred.attachmentId).not.toBe(file.id);
-      expect(input?.mentions[0]?.name).toBe(transferred.attachmentId);
-      expect((await gw.worker.fetchBlob(source.threadId, transferred.sha256)).data).toEqual(data);
-    } finally {
-      await viewer.close();
-      await home.close();
-    }
-  },
-  30_000,
-);
+  try {
+    await pairConfig(home, viewer);
+    expect(await eventually(async () => viewer.links.reachable().includes(home.node), Boolean, 15_000)).toBe(true);
+    const gw = home.gateway;
+    const source = await start(gw);
+    const callId = Bun.randomUUIDv7();
+    await gw.worker.callTool({ ...source, callId, tool: "ask_user", args: { questions, wait: false } });
+    const request = await pending(gw, source.threadId, callId);
+    const { api } = viewer.gateway;
+    const file = (await api.uploadAttachment({ name: "transfer.txt", data })).attachment!;
+    gw.worker.steerMode = "not_running";
+    await answerQuestions(
+      api,
+      { ...request, requestId: qualifyId(callId, home.node) },
+      [
+        { id: "code", kind: "text", text: "" },
+        { id: "extra", kind: "skipped" },
+      ],
+      false,
+      { code: { text: "", mentions: [], quotes: [], attachments: [file] } },
+    );
+    const turns = () => gw.runtime.runPromise(GatewayStore.use((s) => s.turnsOf(source.threadId)));
+    const queued = (await eventually(turns, (rows) => rows.length === 2))[1];
+    expect(queued?.status).toBe("queued");
+    gw.worker.finish(source.threadId, source.turnId);
+    const input = await eventually(async () => gw.worker.started.get(queued!.id), Boolean);
+    const transferred = input!.attachments[0]!;
+    expect(transferred.attachmentId).not.toBe(file.id);
+    expect(input?.mentions[0]?.name).toBe(transferred.attachmentId);
+    expect((await gw.worker.fetchBlob(source.threadId, transferred.sha256)).data).toEqual(data);
+  } finally {
+    await viewer.close();
+    await home.close();
+  }
+}, 30_000);

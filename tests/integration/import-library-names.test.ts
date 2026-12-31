@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { eventually } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
-describe.skipIf(!dockerAvailable)("CLI import: generated library names", () => {
+describe("CLI import: generated library names", () => {
   const dir = tempDir("canopy-import-names-");
   let f: Awaited<ReturnType<typeof importFixture>>;
 
@@ -205,7 +204,7 @@ describe.skipIf(!dockerAvailable)("CLI import: generated library names", () => {
     }
 
     const legacy = `Codex AGENTS.md (${workerName})`;
-    await f.sql((sql) => sql`UPDATE import_library_items SET label = ${legacy} WHERE run_id = ${runId}::uuid`);
+    await f.sql((sql) => sql`UPDATE import_library_items SET label = ${legacy} WHERE run_id = ${runId}`);
     await f.gw.api.resumeImportRun({ runId });
     const retried = await finished(runId);
     expect(retried.library[0]?.status).toBe("done");

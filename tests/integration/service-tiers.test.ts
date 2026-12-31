@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ModelInfoSchema, ProfileModelsSchema, Provider, ServiceTierSchema, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("execution speed durability and worker dispatch", () => {
+describe("execution speed durability and worker dispatch", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -55,7 +54,7 @@ describe.skipIf(!dockerAvailable)("execution speed durability and worker dispatc
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{ id: string; status: string; service_tier: string; error_code: string | null }>`
-      SELECT id,status,service_tier,error_code FROM turns WHERE thread_id=${threadId}::uuid ORDER BY ordinal`;
+      SELECT id,status,service_tier,error_code FROM turns WHERE thread_id=${threadId} ORDER BY ordinal`;
       }),
     );
 

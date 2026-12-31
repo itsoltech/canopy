@@ -6,26 +6,33 @@ import { eventually, failure, type TestGateway } from "./gateway.ts";
 
 /** A stalled linked home must not delay an ordinary, local owner decision. */
 export async function answerWithoutWaitingForPeer(a: TestGateway, card: bots.BotApproval) {
-  const linked = Promise.withResolvers<"linked">();
   const release = Promise.withResolvers<void>();
+  const originalSnapshot = a.core.linkedAgents.snapshot.bind(a.core.linkedAgents);
+  const originalUi = a.core.linkedAgents.ui.bind(a.core.linkedAgents);
 
-  const slow = async () => {
-    linked.resolve("linked");
+  const snapshot = spyOn(a.core.linkedAgents, "snapshot").mockImplementation(async (...args) => {
     await release.promise;
-    throw new Error("Slow linked home");
-  };
 
-  const snapshot = spyOn(a.core.linkedAgents, "snapshot").mockImplementation(slow);
-  const ui = spyOn(a.core.linkedAgents, "ui").mockImplementation(slow);
-  const answer = a.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
+    return originalSnapshot(...args);
+  });
+
+  const ui = spyOn(a.core.linkedAgents, "ui").mockImplementation(async (...args) => {
+    await release.promise;
+
+    return originalUi(...args);
+  });
 
   try {
-    expect(await Promise.race([answer.then(() => "answered"), linked.promise])).toBe("answered");
+    const response = await a.api.answerBotApproval(
+      { approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id },
+      { timeoutMs: 5_000 },
+    );
+
+    expect(response.approval?.status).toBe("approved");
   } finally {
     snapshot.mockRestore();
     ui.mockRestore();
     release.resolve();
-    await answer.catch(() => undefined);
   }
 }
 
@@ -101,7 +108,7 @@ export async function checkLinkedBotApproval(
     expect((await b.api.getThread({ threadId: child })).thread?.permissionMode).toBe(PermissionMode.ASK);
 
     const turns = await b.core.linkedAgents.query<{ id: string; linked_call_id: string }>(
-      "SELECT id,linked_call_id FROM turns WHERE thread_id=$1::uuid",
+      "SELECT id,linked_call_id FROM turns WHERE thread_id=$1",
       [child],
     );
 
@@ -186,19 +193,18 @@ export async function checkLinkedBotApproval(
     b.worker.finish(child, turns[0]!.id, "Finished");
 
     const finished = await eventually(
-      () => b.core.linkedAgents.query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turns[0]!.id]),
+      () => b.core.linkedAgents.query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turns[0]!.id]),
       (rows) => rows[0]?.status === "completed",
     );
 
     expect(finished[0]?.status).toBe("completed");
     // Even a stale pending row from a finished turn must not be fetched by the chat.
-    await b.core.linkedAgents.query(
-      "UPDATE interaction_requests SET status='pending', answered_at=NULL WHERE id=$1::uuid",
-      [requestId],
-    );
+    await b.core.linkedAgents.query("UPDATE interaction_requests SET status='pending', answered_at=NULL WHERE id=$1", [
+      requestId,
+    ]);
     expect((await b.api.listThreadApprovals(request)).approvals).toHaveLength(0);
     await b.core.linkedAgents.query(
-      "UPDATE interaction_requests SET status='expired', answered_at=now() WHERE id=$1::uuid",
+      "UPDATE interaction_requests SET status='expired', answered_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now') WHERE id=$1",
       [requestId],
     );
   } finally {

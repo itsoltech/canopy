@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { AgentTool, Provider } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { configAllowed } from "../../../apps/gateway/src/computers/runtime-config.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./config-sync.ts";
 import { eventually, type ScriptedWorker } from "./gateway.ts";
 
@@ -14,6 +15,12 @@ export async function expectLinkedAgentToolRouting(): Promise<void> {
     viewer = await configComputer("Automation viewer");
     home = await configComputer("Automation home");
     await pairConfig(viewer, home);
+    await eventually(
+      async () =>
+        Boolean(viewer && home && configAllowed(viewer.links, home.node) && configAllowed(home.links, viewer.node)),
+      Boolean,
+      20_000,
+    );
     const registered = await home.gateway.addWorker("Linked automation worker");
 
     const worker = await home.gateway.connect(registered.workerId, registered.credential, undefined, {

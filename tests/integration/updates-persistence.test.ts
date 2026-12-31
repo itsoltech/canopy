@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -14,7 +13,7 @@ import { UpdatePersistence } from "../../apps/gateway/src/updates/persistence.ts
 import { WorkerUpdates } from "../../apps/worker/src/update-link.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable update metadata and administrator authorization", () => {
+describe("durable update metadata and administrator authorization", () => {
   let gateway: TestGateway;
   let store: UpdatePersistence;
   beforeAll(async () => {
@@ -28,14 +27,14 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE users SET role = 'user' WHERE id = ${gateway.userId}::uuid`;
+        yield* sql`UPDATE users SET role = 'user' WHERE id = ${gateway.userId}`;
       }),
     );
     expect(await store.admin()).toBe(false);
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE users SET role = 'admin' WHERE id = ${gateway.userId}::uuid`;
+        yield* sql`UPDATE users SET role = 'admin' WHERE id = ${gateway.userId}`;
       }),
     );
     expect(await store.admin()).toBe(true);
@@ -159,7 +158,7 @@ describe.skipIf(!dockerAvailable)("durable update metadata and administrator aut
 
           const rows = yield* sql<{
             epoch: number;
-          }>`SELECT epoch::int AS epoch FROM worker_connections WHERE worker_id = ${gateway.workerId}::uuid`;
+          }>`SELECT epoch AS epoch FROM worker_connections WHERE worker_id = ${gateway.workerId}`;
 
           return rows[0]?.epoch ?? 0;
         }),

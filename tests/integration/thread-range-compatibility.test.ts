@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { REMOTE_THREADS, THREAD_MIRROR, THREAD_MIRROR_DELTA, THREAD_RANGES } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 
-test.skipIf(!dockerAvailable).each(["home", "subscriber"])(
+test.each(["home", "subscriber"])(
   "sequence mirror interoperates with a legacy %s",
   async (legacySide) => {
     const a = await startTestGateway({ role: "desktop" });
@@ -59,7 +58,7 @@ test.skipIf(!dockerAvailable).each(["home", "subscriber"])(
 
       await sb.query(
         `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      VALUES($1::uuid,'future-item','agent_message','completed',$2::jsonb,1,1)`,
+      VALUES($1,'future-item','agent_message','completed',$2,1,1)`,
         [
           thread,
           JSON.stringify({

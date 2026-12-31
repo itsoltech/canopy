@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code } from "@connectrpc/connect";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { SqlClient } from "effect/sql";
 import { parseObject, str } from "@canopy/domain/json";
@@ -16,7 +15,7 @@ import { eventually, startTestGateway, watchUntil, type TestGateway } from "./su
 
 const tempDir = tempDirs();
 
-describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
+describe("paired phone thread secrets", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -42,7 +41,7 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     ).thread!;
 
     const turns = await eventually(
-      () => query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1::uuid", thread.id),
+      () => query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1", thread.id),
       (rows) => rows.some((t) => t.status === "running"),
     );
 
@@ -62,7 +61,7 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     });
 
     await eventually(
-      () => query("SELECT id FROM thread_secrets WHERE id=$1::uuid", requestId),
+      () => query("SELECT id FROM thread_secrets WHERE id=$1", requestId),
       (rows) => rows.length === 1,
     );
 
@@ -126,7 +125,7 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     const source = await request();
     const otherOwner = crypto.randomUUID();
     await query(
-      "INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')",
       otherOwner,
       `${otherOwner}@example.test`,
     );
@@ -134,14 +133,14 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     const foreignRequest = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-      SELECT $1::uuid,$1::uuid,$2::uuid,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle' FROM threads WHERE id=$3::uuid`,
+      SELECT $1,$1,$2,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle' FROM threads WHERE id=$3`,
       foreignThread,
       otherOwner,
       source.threadId,
     );
     await query(
       `INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description)
-      SELECT $1::uuid,$2::uuid,turn_id,$1::uuid,label,description FROM thread_secrets WHERE id=$3::uuid`,
+      SELECT $1,$2,turn_id,$1,label,description FROM thread_secrets WHERE id=$3`,
       foreignRequest,
       foreignThread,
       source.requestId,
@@ -158,15 +157,11 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     };
 
     await expect(denied()).rejects.toBeDefined();
-    expect(await query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1::uuid", foreignRequest)).toEqual([
+    expect(await query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1", foreignRequest)).toEqual([
       { status: "pending", ciphertext: null },
     ]);
     const foreignPhone = await pair();
-    await query(
-      "UPDATE mobile_devices SET owner_user_id=$1::uuid WHERE id=$2::uuid",
-      otherOwner,
-      foreignPhone.device!.id,
-    );
+    await query("UPDATE mobile_devices SET owner_user_id=$1 WHERE id=$2", otherOwner, foreignPhone.device!.id);
     await expect(
       phone(foreignPhone.deviceToken).api.answerThreadSecret({ requestId: source.requestId, decline: true }),
     ).rejects.toMatchObject({ code: Code.Unauthenticated });
@@ -177,7 +172,7 @@ describe.skipIf(!dockerAvailable)("paired phone thread secrets", () => {
     await expect(api.revokeThreadSecret({ requestId: source.requestId })).rejects.toMatchObject({
       code: Code.Unauthenticated,
     });
-    expect(await query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1::uuid", source.requestId)).toEqual([
+    expect(await query("SELECT status,ciphertext FROM thread_secrets WHERE id=$1", source.requestId)).toEqual([
       { status: "pending", ciphertext: null },
     ]);
     const independent = phone((await pair()).deviceToken).api;

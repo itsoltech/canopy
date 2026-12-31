@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inspect } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { github, GitPrContextSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -10,7 +9,7 @@ import { connectGitHub, githubThread } from "./support/github-pr.ts";
 import { githubPickerFixture } from "./support/github-picker.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRPC and GitHub fixtures", () => {
+describe("repository PR picker through owner-scoped gRPC and GitHub fixtures", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubPickerFixture>;
   let account: string;
@@ -51,7 +50,7 @@ describe.skipIf(!dockerAvailable)("repository PR picker through owner-scoped gRP
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE project_workspaces SET git_origin=${value} WHERE id=(SELECT workspace_id FROM threads WHERE id=${id}::uuid)`;
+        yield* sql`UPDATE project_workspaces SET git_origin=${value} WHERE id=(SELECT workspace_id FROM threads WHERE id=${id})`;
       }),
     );
   }

@@ -4,7 +4,6 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
@@ -33,7 +32,7 @@ const turns = (threadId: string) =>
         thread_permission_mode: string;
       }>`
         SELECT id, status, permission_mode, thread_permission_mode
-          FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`;
+          FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`;
     }),
   );
 
@@ -43,7 +42,7 @@ const turnSettings = (turnId: string) =>
       const sql = yield* SqlClient.SqlClient;
 
       return (yield* sql<{ permission_mode: string; thread_permission_mode: string }>`
-        SELECT permission_mode, thread_permission_mode FROM turns WHERE id = ${turnId}::uuid`)[0];
+        SELECT permission_mode, thread_permission_mode FROM turns WHERE id = ${turnId}`)[0];
     }),
   );
 
@@ -114,7 +113,7 @@ async function settleParent(parentId: string, turnId: string) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("subagent permission inheritance (gateway + scripted worker)", () => {
+describe("subagent permission inheritance (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ worker: { hello: { capabilities: ["full_access"] } } });
     worker = gw.worker;
@@ -232,7 +231,7 @@ describe.skipIf(!dockerAvailable)("subagent permission inheritance (gateway + sc
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE turns SET thread_permission_mode = '' WHERE id = ${turnId}::uuid`;
+        yield* sql`UPDATE turns SET thread_permission_mode = '' WHERE id = ${turnId}`;
       }),
     );
     const legacyChild = await spawn(parent.id, turnId, "legacy snapshot child");

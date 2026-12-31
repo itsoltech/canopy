@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJsonString } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -9,7 +8,7 @@ import { configComputer, pairConfig, type ConfigComputer } from "./support/confi
 import { eventually, failure } from "./support/gateway.ts";
 import { fakeConnector } from "./support/connector.ts";
 
-describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home", () => {
+describe("remote thread panel at its authoritative home", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let fake: ReturnType<typeof fakeConnector>;
@@ -67,30 +66,33 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
     foreignThread = crypto.randomUUID();
     foreignAccount = crypto.randomUUID();
     foreignSchedule = crypto.randomUUID();
-    await b.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await b.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@test`,
     ]);
-    await b.store.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Private','private-panel')",
-      [privateProject, owner],
-    );
+    await b.store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Private','private-panel')", [
+      privateProject,
+      owner,
+    ]);
     await b.store.query(
       `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,title)
-      VALUES($1::uuid,$1::uuid,$2::uuid,$3::uuid,'main','gateway','openai','idle','Private thread')`,
+      VALUES($1,$1,$2,$3,'main','gateway','openai','idle','Private thread')`,
       [foreignThread, privateProject, owner],
     );
     await b.store.query(
       `INSERT INTO connector_accounts(id,owner_user_id,connector_type,name,namespace,url,transport,auth_kind,status)
-      VALUES($1::uuid,$2::uuid,'custom','private account',$1::text,'https://example.test','http','headers','connected')`,
+      VALUES($1,$2,'custom','private account',$1,'https://example.test','http','headers','connected')`,
       [foreignAccount, owner],
     );
     await b.store.query(
       `INSERT INTO schedules(id,project_id,created_by_user_id,thread_id,kind,prompt,status,run_at,next_run_at)
-      VALUES($1::uuid,$4::uuid,$2::uuid,$3::uuid,'once','private prompt','active',now()+interval '1 day',now()+interval '1 day')`,
+      VALUES($1,$4,$2,$3,'once','private prompt','active',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'),strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'))`,
       [foreignSchedule, owner, foreignThread, privateProject],
     );
-    await b.store.query("UPDATE threads SET status='archived',archived_at=now() WHERE id=$1::uuid", [foreignThread]);
+    await b.store.query(
+      "UPDATE threads SET status='archived',archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1",
+      [foreignThread],
+    );
   }, 90_000);
 
   afterAll(async () => {
@@ -123,9 +125,9 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
       "private account",
     ])
       expect(wire).not.toContain(forbidden);
-    expect(
-      (await a.store.query<{ count: number }>("SELECT count(*)::int AS count FROM connector_accounts"))[0]!.count,
-    ).toBe(0);
+    expect((await a.store.query<{ count: number }>("SELECT count(*) AS count FROM connector_accounts"))[0]!.count).toBe(
+      0,
+    );
   });
 
   test("create, list, edit and cancel a schedule remotely, storing and executing it only at home", async () => {
@@ -165,15 +167,14 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
     expect((await b.gateway.api.listSchedules({ threadId: thread, includeFinished: true })).schedules[0]!.status).toBe(
       "cancelled",
     );
-    expect((await a.store.query<{ count: number }>("SELECT count(*)::int AS count FROM schedules"))[0]!.count).toBe(0);
+    expect((await a.store.query<{ count: number }>("SELECT count(*) AS count FROM schedules"))[0]!.count).toBe(0);
   });
 
   test("remote grant changes are immediately enforced by the home worker bridge", async () => {
     const gw = b.gateway;
 
     const turns = await eventually(
-      () =>
-        b.store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1::uuid", [thread]),
+      () => b.store.query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1", [thread]),
       (rows) => rows.some((row) => row.status === "running"),
     );
 
@@ -304,7 +305,7 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
         await computer.store.query(
           `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,title,
             worker_id,workspace_id,cwd)
-          VALUES($1::uuid,$1::uuid,$2::uuid,$3::uuid,'main','worker','codex','idle',$4,$5::uuid,$6::uuid,$7)`,
+          VALUES($1,$1,$2,$3,'main','worker','codex','idle',$4,$5,$6,$7)`,
           [
             id,
             projectId,
@@ -320,15 +321,14 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
           await computer.store.query(
             `INSERT INTO threads(id,root_thread_id,parent_thread_id,depth,project_id,owner_user_id,kind,runtime,
               provider,status,title,archived_at,worker_id,workspace_id,cwd)
-            VALUES($1::uuid,$2::uuid,$2::uuid,1,$3::uuid,$4::uuid,'side','worker','codex','archived','Archive child match',
-              '2026-01-01T00:00:00Z'::timestamptz,$5::uuid,$6::uuid,$7)`,
+            VALUES($1,$2,$2,1,$3,$4,'side','worker','codex','archived','Archive child match',
+              '2026-01-01T00:00:00.000000Z',$5,$6,$7)`,
             [crypto.randomUUID(), id, projectId, computer.gateway.userId, workerId, workspace.id, workspace.rootPath],
           );
-        await computer.store.query(
-          `UPDATE threads SET status='archived',archived_at=
-            '2026-01-01T00:00:00Z'::timestamptz+($2::int*interval '1 microsecond') WHERE id=$1::uuid`,
-          [id, index % 3],
-        );
+        await computer.store.query("UPDATE threads SET status='archived',archived_at=$2 WHERE id=$1", [
+          id,
+          `2026-01-01T00:00:00.00000${index % 3}Z`,
+        ]);
       }
     }
 
@@ -445,7 +445,7 @@ describe.skipIf(!dockerAvailable)("remote thread panel at its authoritative home
     expect((await panel()).connectors).toEqual(cached.connectors);
     await a.gateway.api.manageComputer({ action: "unlink", nodeId: b.node });
     expect(
-      (await a.store.query<{ count: number }>("SELECT count(*)::int AS count FROM computer_thread_panels"))[0]!.count,
+      (await a.store.query<{ count: number }>("SELECT count(*) AS count FROM computer_thread_panels"))[0]!.count,
     ).toBe(0);
   }, 45_000);
 });

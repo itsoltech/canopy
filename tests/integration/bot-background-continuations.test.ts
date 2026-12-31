@@ -10,7 +10,6 @@ import {
   TurnOrigin,
   TurnOutcome,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
@@ -31,7 +30,7 @@ const frames = readFileSync(
   .split("\n")
   .map((line) => JSON.parse(line) as Parameters<ClaudeEventMapper["map"]>[0]);
 
-describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread", () => {
+describe("a bot watches its work in a persistent thread", () => {
   const { suite, add } = botsSuite();
   const botIds: string[] = [];
   let worker: ScriptedWorker;
@@ -239,7 +238,10 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     const disconnected = await eventually(async () => !suite.gw.core.online.has(machine.workerId), Boolean);
 
     expect(disconnected).toBe(true);
-    await query("UPDATE background_task_notes SET created_at=now()-interval '1 minute' WHERE thread_id=$1", [thread]);
+    await query(
+      "UPDATE background_task_notes SET created_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE thread_id=$1",
+      [thread],
+    );
     await deliver();
     expect(await work.reports()).toEqual([]);
     worker = await suite.gw.connect(machine.workerId, machine.credential, undefined, {
@@ -424,7 +426,7 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     expect(await work.reports()).toEqual([]);
 
     const [cursor] = await query<{ seq: string }>(
-      "SELECT max(acked_seq)::text AS seq FROM worker_journal_cursors WHERE thread_id=$1",
+      "SELECT CAST(max(acked_seq) AS TEXT) AS seq FROM worker_journal_cursors WHERE thread_id=$1",
       [thread],
     );
 
@@ -441,7 +443,10 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
     });
     await expectStatus(wake, "interrupted");
     // Also force a re-evaluation before replay, when the durable thread sequence has not advanced.
-    await query("UPDATE bot_thread_watches SET continuation_check_at=now() WHERE call_id=$1", [work.callId]);
+    await query(
+      "UPDATE bot_thread_watches SET continuation_check_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE call_id=$1",
+      [work.callId],
+    );
     await deliver();
     expect(await work.reports()).toEqual([]);
 
@@ -496,12 +501,12 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
       const different = Bun.randomUUIDv7();
       await query(
         `INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until)
-          VALUES ($1,$3,'CPRODUCT','100.1',now()),($2,$3,'CPRODUCT','200.1',now())`,
+          VALUES ($1,$3,'CPRODUCT','100.1',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')),($2,$3,'CPRODUCT','200.1',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
         [original, different, route.id],
       );
 
       const [scope] = await query<{ epoch: string }>(
-        "SELECT epoch::text FROM slack_channel_contexts WHERE route_id=$1 AND channel_id='CPRODUCT'",
+        "SELECT CAST(epoch AS TEXT) AS epoch FROM slack_channel_contexts WHERE route_id=$1 AND channel_id='CPRODUCT'",
         [route.id],
       );
 
@@ -632,8 +637,13 @@ describe.skipIf(!dockerAvailable)("a bot watches its work in a persistent thread
             (rows) => rows[0]?.status === "interrupted",
           );
         } else {
-          await query("UPDATE turns SET completed_at=now()-interval '1 hour' WHERE id=$1", [work.turn]);
-          await query("UPDATE bot_thread_watches SET continuation_check_at=now() WHERE call_id=$1", [work.callId]);
+          await query("UPDATE turns SET completed_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 hour') WHERE id=$1", [
+            work.turn,
+          ]);
+          await query(
+            "UPDATE bot_thread_watches SET continuation_check_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE call_id=$1",
+            [work.callId],
+          );
         }
 
         await deliver();

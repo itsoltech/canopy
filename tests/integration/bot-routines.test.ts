@@ -7,7 +7,6 @@ import { DEFAULT_BUS_LIMITS, type JsonObject } from "@canopy/domain";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { bots, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -39,7 +38,7 @@ const definition = {
   timezone: "Europe/Warsaw",
 };
 
-describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden tool loop", () => {
+describe("bot routines: durable scheduling and hidden tool loop", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let clock: Date;
@@ -648,9 +647,9 @@ describe.skipIf(!dockerAvailable)("bot routines: durable scheduling and hidden t
     for (let n = 1; n < 20; n++) await send(id, "Add another requested routine");
     const limited = await send(id, "Add a 21st routine");
     expect(limited.routines).toHaveLength(20);
-    expect(
-      JSON.stringify(await query("SELECT result FROM bot_tool_calls WHERE result::text LIKE '%at most 20%'")),
-    ).toContain("at most 20");
+    expect(JSON.stringify(await query("SELECT result FROM bot_tool_calls WHERE result LIKE '%at most 20%'"))).toContain(
+      "at most 20",
+    );
     const other = await add();
 
     const turnId = await core.bots.run((s) =>

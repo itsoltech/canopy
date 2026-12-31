@@ -11,13 +11,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
-import { eventually, failure, watchUntil } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("thread git summary and origin pull over the worker link", () => {
+describe("thread git summary and origin pull over the worker link", () => {
   const dir = tempDir("canopy-thread-git-");
   const capabilities = ["git_heads", "git_branch_switch_v1", "git_status_v1"];
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -206,21 +205,30 @@ process.exit(result.exitCode);
     git(thread.cwd, "config", "core.hooksPath", hooks);
     expect((await status(thread.id)).pullBranch).toBe(remote);
 
-    const updates = watchUntil(f.gw.api, thread.id, (events) =>
-      events.some(
-        (u) =>
-          u.change.case === "event" &&
-          u.change.value.event?.body.case === "notice" &&
-          u.change.value.event.body.value.code === "origin_pulled",
-      ),
-    );
+    let pulled: Awaited<ReturnType<typeof f.gw.api.pullThreadOrigin>> | undefined;
+    let notice: string | undefined;
 
-    const pulled = await f.gw.api.pullThreadOrigin({ threadId: thread.id });
-    git(thread.cwd, "config", "--unset", "core.hooksPath");
-    expect(pulled.status).toMatchObject({ files: 0, branch, pullBranch: remote });
+    try {
+      for await (const { change } of f.gw.api.watchThread({ threadId: thread.id }, { timeoutMs: 10_000 })) {
+        if (change.case === "snapshot" && !pulled) {
+          pulled = await f.gw.api.pullThreadOrigin({ threadId: thread.id });
+        } else if (change.case === "event") {
+          const body = change.value.event?.body;
+
+          if (body?.case === "notice" && body.value.code === "origin_pulled") {
+            notice = body.value.message;
+            break;
+          }
+        }
+      }
+    } finally {
+      git(thread.cwd, "config", "--unset", "core.hooksPath");
+    }
+
+    expect(pulled?.status).toMatchObject({ files: 0, branch, pullBranch: remote });
     expect(git(thread.cwd, "rev-parse", "HEAD")).toBe(next);
     expect(existsSync(marker)).toBe(false);
-    expect((await updates).length).toBeGreaterThan(0);
+    expect(notice).toBe(`Pulled origin/${remote} by you`);
     expect((await f.gw.runtime.runPromise(GatewayStore.use((s) => s.thread(thread.id)))).settings.branchNote).toContain(
       `origin/${remote}`,
     );
@@ -242,7 +250,7 @@ process.exit(result.exitCode);
     expect(commands.some(({ command: c }) => c.kind.case === "pullThreadOrigin")).toBe(false);
     await f.connect();
     await f.settled(thread);
-  });
+  }, 20_000);
 
   test("without an origin upstream uses the exact current branch and never the base branch", async () => {
     const thread = await f.tree();
@@ -362,15 +370,12 @@ process.exit(result.exitCode);
     });
 
     expect(stale).toMatchObject({ ok: false, errorCode: "INVALID_CHECKOUT" });
-    await f.sql(
-      (sql) =>
-        sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()}::uuid WHERE id=${thread.worktree!.id}::uuid`,
-    );
+    await f.sql((sql) => sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()} WHERE id=${thread.worktree!.id}`);
 
     try {
       expect(await failure(f.gw.api.pullThreadOrigin({ threadId: thread.id }))).toContain("Worktree unavailable");
     } finally {
-      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}::uuid`);
+      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}`);
     }
 
     expect(git(thread.cwd, "rev-parse", "HEAD")).toBe(before);

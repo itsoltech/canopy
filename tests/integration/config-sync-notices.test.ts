@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import { emptyRecord, type ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
 import {
@@ -17,7 +16,7 @@ import { eventually } from "./support/gateway.ts";
 const wait = async (predicate: () => Promise<boolean>) =>
   expect(await eventually(predicate, Boolean, 20_000)).toBe(true);
 
-describe.skipIf(!dockerAvailable)("configuration notices, recovery, and agent-tool defaults", () => {
+describe("configuration notices, recovery, and agent-tool defaults", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
 
@@ -86,14 +85,21 @@ describe.skipIf(!dockerAvailable)("configuration notices, recovery, and agent-to
     await a.links.config!.receive(b.node, create(link.ConfigUpdateSchema, { items: [wireItem(row)] }), () => true);
     row.fields["choice"] = { value: { second: 2, first: 1 }, hlc: `${wall}.0.${nodes[1]}`, prev: "" };
     await a.links.config!.receive(b.node, create(link.ConfigUpdateSchema, { items: [wireItem(row)] }), () => true);
-    const stored = (await a.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='future_kind'"))[0]!;
+
+    const stored = (
+      await a.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='future_kind'", [], undefined, {
+        json: ["fields", "deleted"],
+      })
+    )[0]!;
+
     expect(stored.schema_version).toBe(2);
     expect(stored.unsupported).toBe("Not supported on this computer");
     expect(stored.fields["choice"]?.value).toEqual({ first: 1, second: 2 });
     expect(await a.store.query("SELECT id FROM config_history WHERE kind='future_kind'")).toEqual([]);
-    await a.store.query(`UPDATE computer_routes SET last_success=now(),latency_ms=12 WHERE owner_user_id=$1::uuid`, [
-      a.gateway.userId,
-    ]);
+    await a.store.query(
+      `UPDATE computer_routes SET last_success=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),latency_ms=12 WHERE owner_user_id=$1`,
+      [a.gateway.userId],
+    );
     expect(await a.store.query("SELECT * FROM config_items WHERE kind='computer_route'")).toEqual([]);
     expect((await a.links.snapshot()).configNotices).toEqual([]);
   }, 30_000);
@@ -178,9 +184,9 @@ describe.skipIf(!dockerAvailable)("configuration notices, recovery, and agent-to
   test("equal notices left by older releases clear automatically and remain handled after restart", async () => {
     await a.store.query(
       `INSERT INTO config_history(owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id,reason)
-      SELECT owner_user_id,kind,global_id,f.key,f.value->'value',f.value->>'hlc',$2,$2,'merged'
-      FROM config_items CROSS JOIN LATERAL jsonb_each(fields) f
-      WHERE owner_user_id=$1::uuid AND kind='settings' ON CONFLICT DO NOTHING`,
+      SELECT config_items.owner_user_id,config_items.kind,config_items.global_id,f.key,f.value->'value',f.value->>'hlc',$2,$2,'merged'
+      FROM config_items, json_each(config_items.fields) AS f
+      WHERE config_items.owner_user_id=$1 AND config_items.kind='settings' ON CONFLICT DO NOTHING`,
       [a.gateway.userId, b.node],
     );
     expect((await a.links.snapshot()).configNotices).toEqual([]);

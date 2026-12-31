@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:net";
 import type { AddressInfo } from "node:net";
 import * as dns from "dns-packet";
-import { dockerAvailable } from "@canopy/db/testing";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { computersState } from "../../apps/gateway/src/computers/runtime-context.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -50,7 +49,7 @@ const SUBNET = { address: "127.0.0.1", netmask: "255.255.255.0" };
 // pinned handshakes and database work when the integration suites run together.
 const HEARTBEAT_MS = 1000;
 
-describe.skipIf(!dockerAvailable)("routes and local network discovery between two linked gateways", () => {
+describe("routes and local network discovery between two linked gateways", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -137,7 +136,7 @@ describe.skipIf(!dockerAvailable)("routes and local network discovery between tw
 
   test("a linked computer in the same subnet is discovered and its route saved after a pinned handshake", async () => {
     // A no longer knows any address of B: discovery alone has to find it.
-    await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1::uuid", [a.userId]);
+    await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1", [a.userId]);
     await eventually(async () =>
       (await routesOf(a)).some(
         (r) => r.address === `https://127.0.0.1:${portB}` && r.source === "lan" && r.lastSuccessMs > 0n,
@@ -306,17 +305,17 @@ describe.skipIf(!dockerAvailable)("routes and local network discovery between tw
     await a.api.updateNetworkAccess({ action: "set_enabled", enabled: false });
     await restartA(async () => {
       await sa.query(
-        "UPDATE computer_routes SET last_success=now()-interval '1 hour',last_failure=NULL WHERE owner_user_id=$1::uuid",
+        "UPDATE computer_routes SET last_success=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 hour'),last_failure=NULL WHERE owner_user_id=$1",
         [a.userId],
       );
       await sa.query(
-        "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) VALUES ($1::uuid,$2,$3,'manual',now())",
+        "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) VALUES ($1,$2,$3,'manual',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))",
         [a.userId, nodeB, deadAddress],
       );
       expect(
         (
           await sa.query<{ address: string }>(
-            `SELECT address FROM computer_routes WHERE owner_user_id=$1::uuid ORDER BY ${ROUTE_ORDER}`,
+            `SELECT address FROM computer_routes WHERE owner_user_id=$1 ORDER BY ${ROUTE_ORDER}`,
             [a.userId],
           )
         )[0]!.address,
@@ -374,7 +373,7 @@ describe.skipIf(!dockerAvailable)("routes and local network discovery between tw
   test("with discovery off a computer announces nothing, answers nothing and forgets LAN routes", async () => {
     const nodeA = la.hello().nodeId;
     await sb.query(
-      "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) VALUES ($1::uuid,$2,'https://127.0.0.3:1','lan',now())",
+      "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) VALUES ($1,$2,'https://127.0.0.3:1','lan',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))",
       [b.userId, nodeA],
     );
     const snapshot = await b.api.manageComputer({ action: "lan_discovery", enabled: false });
@@ -384,7 +383,7 @@ describe.skipIf(!dockerAvailable)("routes and local network discovery between tw
     const sent = lan.from("b").length;
     // Drain A's checks of packets received before B switched off, then test fresh discovery traffic.
     await restartA(async () => {
-      await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1::uuid AND source='lan'", [a.userId]);
+      await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1 AND source='lan'", [a.userId]);
     });
     const queries = () => lan.from("a").filter(({ packet }) => dns.decode(packet).type === "query").length;
     const before = queries();
@@ -402,7 +401,7 @@ describe.skipIf(!dockerAvailable)("routes and local network discovery between tw
     await online();
     await a.api.manageComputer({ action: "unlink", nodeId: lb.hello().nodeId });
     await eventually(async () => !(await sb.peers()).length);
-    expect(await sa.query("SELECT 1 FROM computer_routes WHERE owner_user_id=$1::uuid", [a.userId])).toHaveLength(0);
-    expect(await sb.query("SELECT 1 FROM computer_routes WHERE owner_user_id=$1::uuid", [b.userId])).toHaveLength(0);
+    expect(await sa.query("SELECT 1 FROM computer_routes WHERE owner_user_id=$1", [a.userId])).toHaveLength(0);
+    expect(await sb.query("SELECT 1 FROM computer_routes WHERE owner_user_id=$1", [b.userId])).toHaveLength(0);
   }, 30_000);
 });

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { notificationEvent } from "@canopy/domain/thread-notification";
 import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -12,7 +11,7 @@ import { SqlClient } from "effect/sql";
 import { eventually } from "./support/gateway.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 
-describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gateway", () => {
+describe("owner-scoped bot approval rules through gateway", () => {
   const { suite, add, read, settled, send, restart } = botsSuite();
 
   const pending = async (id: string) =>
@@ -160,7 +159,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO bot_approval_rules(id,bot_id,owner_user_id,kind,label,source)
-        SELECT ${Bun.randomUUIDv7()}::uuid,id,owner_user_id,'update_self','Updating this bot','approval_card' FROM bots WHERE id=${bot.id}::uuid`;
+        SELECT ${Bun.randomUUIDv7()},id,owner_user_id,'update_self','Updating this bot','approval_card' FROM bots WHERE id=${bot.id}`;
       }),
     );
     useTool("update_self", { model: "gpt-6.1-sol" });
@@ -280,7 +279,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped bot approval rules through gatew
   }, 25_000);
 });
 
-describe.skipIf(!dockerAvailable)("bot-started thread approvals", () => {
+describe("bot-started thread approvals", () => {
   const { suite, add, read, settled, send } = botsSuite();
   test("owner defaults and bot overrides reach the worker, with a visible computer ceiling", async () => {
     const settings = (await suite.gw.api.getSettings({})).user!;

@@ -15,37 +15,17 @@ import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ComputerStore } from "../../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./computers.ts";
 import { openScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
-import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./gateway.ts";
 
-export async function scenarioComputer(
-  legacy = false,
-  watchProbeMs?: number,
-  database: "sqlite" | "postgres" = "sqlite",
-) {
+export async function scenarioComputer(legacy = false, watchProbeMs?: number) {
   const options = { role: "desktop", ...(watchProbeMs !== undefined && { watchProbeMs }) } as const;
-  const directory = database === "sqlite" ? await mkdtemp(join(tmpdir(), "canopy-sync-scenario-")) : undefined;
-  const sqliteFile = directory ? join(directory, "gateway.sqlite") : undefined;
-
-  let pgGateway: TestGateway | undefined;
+  const directory = await mkdtemp(join(tmpdir(), "canopy-sync-scenario-"));
+  const sqliteFile = join(directory, "gateway.sqlite");
 
   async function open(previous?: ScriptedTestGateway): Promise<ScriptedTestGateway> {
-    if (sqliteFile) {
-      await previous?.close();
+    await previous?.close();
 
-      return openScriptedSqliteTestGateway(sqliteFile, previous?.secretsKey ?? randomBytes(32), options, previous);
-    }
-
-    if (!pgGateway) {
-      pgGateway = await startTestGateway(options);
-
-      return pgGateway;
-    }
-
-    const { pg, secretsKey, workerId, workerCredential } = pgGateway;
-    await pgGateway.close(true);
-    pgGateway = await startTestGateway({ ...options, storage: { pg, secretsKey, workerId, workerCredential } });
-
-    return pgGateway;
+    return openScriptedSqliteTestGateway(sqliteFile, previous?.secretsKey ?? randomBytes(32), options, previous);
   }
 
   let gateway: ScriptedTestGateway;
@@ -53,7 +33,7 @@ export async function scenarioComputer(
   try {
     gateway = await open();
   } catch (error) {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
     throw error;
   }
 
@@ -120,15 +100,14 @@ export async function scenarioComputer(
           await links.close();
           await gateway.close();
         } finally {
-          if (directory) await rm(directory, { recursive: true, force: true });
+          await rm(directory, { recursive: true, force: true });
         }
       },
     };
   } catch (error) {
     await links.close();
     await gateway.close();
-
-    if (directory) await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
     throw error;
   }
 }

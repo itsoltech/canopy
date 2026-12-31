@@ -2,15 +2,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
 import { Layer, ManagedRuntime } from "effect";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { Redirects } from "../../apps/gateway/src/computers/redirects.ts";
 import type { CoreRuntime } from "../../apps/gateway/src/core/core.ts";
 import { gatewayServices } from "../../apps/gateway/src/runtime.ts";
+import { startTestDatabase, type TestDatabase } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable move redirects", () => {
-  let pg: TestPostgres;
+describe("durable move redirects", () => {
+  let db: TestDatabase;
   let runtime: CoreRuntime;
   let store: ComputerStore;
   let redirects: Redirects;
@@ -28,39 +28,39 @@ describe.skipIf(!dockerAvailable)("durable move redirects", () => {
     create(link.MovedItemSchema, { itemId, kind, movedAtMs, homeNodeId, fromNodeId: former, homeName: "Synthetic" });
 
   beforeAll(async () => {
-    pg = await startPostgres({ migrated: true });
-    runtime = ManagedRuntime.make(gatewayServices(Buffer.alloc(32, 1)).pipe(Layer.provideMerge(pg.layer)));
+    db = await startTestDatabase();
+    runtime = ManagedRuntime.make(gatewayServices(Buffer.alloc(32, 1)).pipe(Layer.provideMerge(db.layer)));
     store = new ComputerStore(runtime, owner, Buffer.alloc(32, 1));
     redirects = new Redirects(store, () => self);
     await store.query(
-      "INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,'redirect-owner@example.test','Owner','user'),($2::uuid,'redirect-other@example.test','Other','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,'redirect-owner@example.test','Owner','user'),($2,'redirect-other@example.test','Other','user')",
       [owner, other],
     );
     await store.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$1::uuid,'Owner','owner'),($2::uuid,$2::uuid,'Other','other')",
+      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$1,'Owner','owner'),($2,$2,'Other','other')",
       [owner, other],
     );
     await store.query(
       `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status)
-      VALUES($1::uuid,$1::uuid,$2::uuid,$2::uuid,'main','gateway','anthropic','idle'),
-      ($3::uuid,$3::uuid,$4::uuid,$4::uuid,'main','gateway','anthropic','idle')`,
+      VALUES($1,$1,$2,$2,'main','gateway','anthropic','idle'),
+      ($3,$3,$4,$4,'main','gateway','anthropic','idle')`,
       [local, owner, foreign, other],
     );
     await store.query(
-      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1::uuid,$2::uuid,'local','{}','codex','native')",
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1,$2,'local','{}','codex','native')",
       [bot, owner],
     );
     await store.query(
       `INSERT INTO computer_agent_calls(owner_user_id,peer_node_id,call_id,direction,actor_id,actor_kind,target_id,target_kind,operation,hops,result)
-      SELECT id,$3,$4::uuid,'outgoing',$4::uuid,'thread',$5::uuid,'thread','send',0,'{}'::jsonb
-      FROM users WHERE id IN($1::uuid,$2::uuid)`,
+      SELECT id,$3,$4,'outgoing',$4,'thread',$5,'thread','send',0,'{}'
+      FROM users WHERE id IN($1,$2)`,
       [owner, other, former, local, moved],
     );
   }, 60_000);
 
   afterAll(async () => {
     await runtime?.dispose();
-    await pg?.stop();
+    await db?.stop();
   });
 
   test("a former home confirms only its typed references and the receiving owner's calls", async () => {
@@ -74,11 +74,11 @@ describe.skipIf(!dockerAvailable)("durable move redirects", () => {
     expect(await redirects.learn(former, learned)).toEqual([]);
     expect(await redirects.learn(former, [item(moved, "thread", 1_000_001n, self)])).toEqual([]);
     expect(
-      await store.query("SELECT peer_node_id,detached FROM computer_agent_calls WHERE owner_user_id=$1::uuid", [owner]),
-    ).toEqual([{ peer_node_id: home, detached: true }]);
-    expect(
-      await store.query("SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1::uuid", [other]),
-    ).toEqual([{ peer_node_id: former }]);
+      await store.query("SELECT peer_node_id,detached FROM computer_agent_calls WHERE owner_user_id=$1", [owner]),
+    ).toEqual([{ peer_node_id: home, detached: 1 }]);
+    expect(await store.query("SELECT peer_node_id FROM computer_agent_calls WHERE owner_user_id=$1", [other])).toEqual([
+      { peer_node_id: former },
+    ]);
     const foreignRedirects = new Redirects(new ComputerStore(runtime, other, Buffer.alloc(32, 1)), () => self);
     await foreignRedirects.load();
     expect(foreignRedirects.size).toBe(0);

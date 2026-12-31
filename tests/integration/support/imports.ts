@@ -20,7 +20,7 @@ import {
 import { eventually, startTestGateway, watchUntil, type TestGateway } from "./gateway.ts";
 
 /**
- * CLI import end to end (docs/import.md): PostgreSQL, the gateway and a real WorkerHost whose device CLI homes are
+ * CLI import end to end (docs/import.md): SQLite, the gateway and a real WorkerHost whose device CLI homes are
  * the generated fixtures in a temporary HOME. No model provider is contacted.
  */
 export async function importFixture(

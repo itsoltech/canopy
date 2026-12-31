@@ -10,7 +10,6 @@ import {
   ui,
   type AgentToolResult,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { startGrpcServer } from "@canopy/transport";
 import { openGatewayLink } from "@canopy/worker/gateway-link";
@@ -38,7 +37,7 @@ const args = {
 
 const result = (r: AgentToolResult) => JSON.parse(r.content) as { status: string; request_id: string; file?: string };
 
-describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, real private files)", () => {
+describe("thread secrets (gateway ↔ scripted worker, real private files)", () => {
   let gw: TestGateway;
   let worker: ScriptedWorker;
   let dataDir = "";
@@ -68,7 +67,7 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     ).thread!;
 
     const turns = await eventually(
-      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1::uuid", thread.id),
+      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1", thread.id),
       (r) => r[0]?.status === "running",
     );
 
@@ -79,7 +78,7 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     const callId = Bun.randomUUIDv7();
     const waiting = worker.callTool({ ...source, callId, tool: "request_secret", args: { ...args, label } });
     await eventually(
-      () => query("SELECT id FROM thread_secrets WHERE id = $1::uuid", callId),
+      () => query("SELECT id FROM thread_secrets WHERE id = $1", callId),
       (r) => r.length === 1,
     );
 
@@ -92,17 +91,21 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
       "turn_steers",
       "thread_items",
       "thread_events",
+      "thread_event_storage",
       "agent_bus_calls",
       "worker_commands",
       "interaction_requests",
       "audit_log",
     ]) {
-      const found = await query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM ${table} r WHERE row_to_json(r)::text LIKE $1`,
-        `%${secret}%`,
+      const rows = await query<Record<string, string | number | bigint | Uint8Array | null>>(`SELECT * FROM ${table}`);
+
+      const leaked = rows.some((row) =>
+        Object.values(row).some((cell) =>
+          (cell instanceof Uint8Array ? Buffer.from(cell).toString("utf8") : String(cell)).includes(secret),
+        ),
       );
 
-      expect(found[0]?.n, table).toBe(0);
+      expect(leaked, table).toBe(false);
     }
   };
 
@@ -136,7 +139,7 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     expect(readFileSync(file, "utf8")).toBe(value);
 
     const rows = await query<{ ciphertext: Uint8Array; key_id: string }>(
-      "SELECT ciphertext, key_id FROM thread_secrets WHERE id = $1::uuid",
+      "SELECT ciphertext, key_id FROM thread_secrets WHERE id = $1",
       callId,
     );
 
@@ -199,7 +202,7 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
       await eventually(
         () =>
           query<{ n: number }>(
-            "SELECT count(*)::int AS n FROM thread_items WHERE thread_id = $1::uuid AND item_id = 'echo'",
+            "SELECT count(*) AS n FROM thread_items WHERE thread_id = $1 AND item_id = 'echo'",
             source.threadId,
           ),
         (r) => r[0]?.n === 1,
@@ -215,7 +218,7 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
       () => Promise.resolve(existsSync(file)),
       (present) => !present,
     );
-    expect(await query("SELECT ciphertext, status FROM thread_secrets WHERE id = $1::uuid", callId)).toEqual([
+    expect(await query("SELECT ciphertext, status FROM thread_secrets WHERE id = $1", callId)).toEqual([
       { ciphertext: null, status: "revoked" },
     ]);
 
@@ -258,13 +261,13 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     const file = result(await waiting).file!;
     // Deliver the shortened deadline as a new revision before disconnecting.
     await query(
-      "UPDATE thread_secrets SET expires_at = now() + interval '1 second', revision = revision + 1 WHERE id = $1::uuid",
+      "UPDATE thread_secrets SET expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 second'), revision = revision + 1 WHERE id = $1",
       callId,
     );
     await gw.core.secrets.sync(gw.workerId);
 
     const receipt = await eventually(
-      () => query<{ n: number }>("SELECT applied_revision AS n FROM thread_secrets WHERE id = $1::uuid", callId),
+      () => query<{ n: number }>("SELECT applied_revision AS n FROM thread_secrets WHERE id = $1", callId),
       (r) => r[0]?.n === 2,
     );
 
@@ -284,14 +287,14 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
       // The gateway sweeps expired rows independently of the worker's file timer.
       const expired = await eventually(
         () =>
-          query<{ status: string; cleared: boolean }>(
-            "SELECT status, ciphertext IS NULL AS cleared FROM thread_secrets WHERE id = $1::uuid",
+          query<{ status: string; cleared: 0 | 1 }>(
+            "SELECT status, ciphertext IS NULL AS cleared FROM thread_secrets WHERE id = $1",
             callId,
           ),
-        ([row]) => row?.status === "expired" && row.cleared,
+        ([row]) => row?.status === "expired" && row.cleared === 1,
       );
 
-      expect(expired).toEqual([{ status: "expired", cleared: true }]);
+      expect(expired).toEqual([{ status: "expired", cleared: 1 }]);
     } finally {
       worker = await gw.connect(gw.workerId, gw.workerCredential, undefined, { secretsDataDir: dataDir });
     }
@@ -328,10 +331,10 @@ describe.skipIf(!dockerAvailable)("thread secrets (gateway ↔ scripted worker, 
     // The old gateway waiter is detached with its old link, but its durable request was the same.
     void pending.waiting;
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id = $1::uuid", pending.callId),
+      () => query("SELECT id FROM agent_bus_calls WHERE id = $1", pending.callId),
       (r) => r.length === 1,
     );
-    expect((await query("SELECT id FROM thread_secrets WHERE id = $1::uuid", pending.callId)).length).toBe(1);
+    expect((await query("SELECT id FROM thread_secrets WHERE id = $1", pending.callId)).length).toBe(1);
     await gw.api.revokeThreadSecret({ requestId: live.callId });
     await eventually(
       () => Promise.resolve(existsSync(file)),

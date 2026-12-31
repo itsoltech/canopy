@@ -7,7 +7,6 @@ import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { toJsonString } from "@bufbuild/protobuf";
 import { Provider, ui, WorkerEnrollmentService } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
@@ -32,7 +31,7 @@ async function query(statement: string, params: unknown[]) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("worker enrollment and credential lifecycle over gRPC", () => {
+describe("worker enrollment and credential lifecycle over gRPC", () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "canopy-enrollment-"));
     gw = await startTestGateway();
@@ -276,7 +275,7 @@ describe.skipIf(!dockerAvailable)("worker enrollment and credential lifecycle ov
     if (winner.status !== "fulfilled") throw new Error("no winner");
     const expired = await gw.api.createWorkerEnrollment({ name: "Expired" });
     await query(
-      "UPDATE worker_enrollments SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE id = $1",
+      "UPDATE worker_enrollments SET created_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-2 hours'), expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 hour') WHERE id = $1",
       [expired.enrollment!.id],
     );
     expect(await failure(client.enroll({ enrollmentToken: expired.token, host }))).toContain("expired");

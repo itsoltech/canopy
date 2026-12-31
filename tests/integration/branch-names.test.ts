@@ -16,14 +16,13 @@ import {
   type GenerateText,
   type Mention,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Journal } from "@canopy/worker/journal";
 import sharp from "sharp";
 import { eventually } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("generated branch names over the worker link", () => {
+describe("generated branch names over the worker link", () => {
   const dir = tempDir("canopy-branch-names-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   const prompts: string[] = [];
@@ -244,7 +243,7 @@ describe.skipIf(!dockerAvailable)("generated branch names over the worker link",
     expect(prompts.at(-1)).toContain("User: Move the background jobs badge closer to the composer");
     expect(git(created.cwd, "symbolic-ref", "--short", "HEAD")).toBe("fix/composer-badge-spacing");
     expect(
-      await f.sql((sql) => sql`SELECT branch_attempts FROM worktrees WHERE id=${created.worktree!.id}::uuid`),
+      await f.sql((sql) => sql`SELECT branch_attempts FROM worktrees WHERE id=${created.worktree!.id}`),
     ).toMatchObject([{ branch_attempts: 2 }]);
   }, 30_000);
 

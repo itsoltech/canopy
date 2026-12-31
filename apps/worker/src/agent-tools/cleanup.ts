@@ -138,7 +138,13 @@ export async function closeBrowserSession(probe: AgentToolProbe, session: string
       z.object({ closed: z.literal(true) }).parse(await command(["--json", "--session", session, "close"]));
   });
 
-  if (await running()) throw new Error("Agent Browser did not close the session.");
+  // Closing a browser daemon on Windows can return `{ closed: true }` before its handle disappears from `list`.
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if (!(await running())) return;
+    await Bun.sleep(100);
+  }
+
+  throw new Error("Agent Browser did not close the session.");
 }
 
 /** Each tool gets one inventory per batch. Requests that drain later start a fresh inventory. */

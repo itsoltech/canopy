@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import { MentionKind, MentionSchema, Provider, ui, type Mention } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { mentionPlaceholder, quotesNote } from "@canopy/domain";
 import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
 
@@ -41,7 +40,7 @@ function message(...parts: Part[]) {
 
 const slices = (text: string, mentions: readonly Mention[]) => mentions.map((m) => text.slice(m.start, m.end));
 
-describe.skipIf(!dockerAvailable)("mentions", () => {
+describe("mentions", () => {
   let projectId = "";
   let workspaceId = "";
   let claudeWorkspaceId = "";
@@ -182,21 +181,21 @@ describe.skipIf(!dockerAvailable)("mentions", () => {
       const foreign = Bun.randomUUIDv7();
       const foreignThread = Bun.randomUUIDv7();
       const query = (text: string, params: unknown[] = []) => gw.core.linkedAgents.query(text, params);
-      await query(`INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')`, [
+      await query(`INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')`, [
         foreign,
         `${foreign}@example.test`,
       ]);
       await query(
         `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title)
-        SELECT $1::uuid,$1::uuid,$2::uuid,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title
-        FROM threads WHERE id=$3::uuid`,
+        SELECT $1,$1,$2,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status,title
+        FROM threads WHERE id=$3`,
         [foreignThread, foreign, first.id],
       );
-      await query(`UPDATE threads SET archived_at=now() WHERE id=$1::uuid`, [archived.id]);
+      await query(`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1`, [archived.id]);
       // Stable equal-score ordering follows activity, including the queue, without reading transcript payloads.
       await query(
         `INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,queued_at)
-        VALUES($1::uuid,$2::uuid,1,'user',$3::uuid,'{}','2030-01-01')`,
+        VALUES($1,$2,1,'user',$3,'{}','2030-01-01T00:00:00.000000Z')`,
         [Bun.randomUUIDv7(), second.id, gw.userId],
       );
       const found = await api.searchThreads({ query: "Database search candidate", limit: 1 });

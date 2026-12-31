@@ -9,7 +9,6 @@ import { threadBlocker } from "../../apps/gateway/src/computers/move-source.ts";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import {
@@ -188,7 +187,7 @@ function legacyClient() {
   };
 }
 
-describe.skipIf(!dockerAvailable)("queue dispatch visibility (gateway + scripted worker)", () => {
+describe("queue dispatch visibility (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     projectId = (await gw.api.createProject({ name: "Dispatch" })).project!.id;
@@ -324,8 +323,8 @@ describe.skipIf(!dockerAvailable)("queue dispatch visibility (gateway + scripted
     try {
       await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
-        WHERE turn_id=${first.id}::uuid AND kind='prepareThreadProvider'`,
+          (sql) => sql`UPDATE worker_commands SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second')
+        WHERE turn_id=${first.id} AND kind='prepareThreadProvider'`,
         ),
       );
       await gw.core.sweep();

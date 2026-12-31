@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test, type Mock } from "b
 import { Code } from "@connectrpc/connect";
 import { join, resolve } from "node:path";
 import { PermissionMode, Provider, ui, type InteractionRequest } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, Ingest } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { journalHello, openGatewayLink, resendPending, type GatewayLink } from "@canopy/worker/gateway-link";
@@ -129,11 +128,11 @@ async function pending(threadId: string) {
 async function timeline(request: InteractionRequest | ui.Interaction, answered = false) {
   const counts = await query<{ requests: number; items: number; starts: number; ends: number }>(
     `SELECT
-       (SELECT count(*)::int FROM interaction_requests WHERE id = $1::uuid) AS requests,
-       (SELECT count(*)::int FROM thread_items WHERE thread_id = $2::uuid AND item_id = 'interaction-' || $1) AS items,
-       count(*) FILTER (WHERE kind = 'item_started')::int AS starts,
-       count(*) FILTER (WHERE kind = 'item_completed')::int AS ends
-     FROM thread_events WHERE thread_id = $2::uuid AND item_id = 'interaction-' || $1`,
+       (SELECT count(*) FROM interaction_requests WHERE id = $1) AS requests,
+       (SELECT count(*) FROM thread_items WHERE thread_id = $2 AND item_id = 'interaction-' || $1) AS items,
+       count(*) FILTER (WHERE kind = 'item_started') AS starts,
+       count(*) FILTER (WHERE kind = 'item_completed') AS ends
+     FROM thread_events WHERE thread_id = $2 AND item_id = 'interaction-' || $1`,
     request.requestId,
     request.threadId,
   );
@@ -155,7 +154,7 @@ async function continued(request: ui.Interaction) {
   await timeline(request, true);
 }
 
-describe.skipIf(!dockerAvailable)("native interactions across worker reconnects (real WorkerHost + fake ACP)", () => {
+describe("native interactions across worker reconnects (real WorkerHost + fake ACP)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     edge = await gw.runtime.runPromise(
@@ -332,10 +331,16 @@ describe.skipIf(!dockerAvailable)("native interactions across worker reconnects 
     const interaction = await pending(threadId);
     await disconnect();
     // Simulate a day without traffic, far beyond sweep's stale threshold, without a wall-clock sleep.
-    await query("UPDATE threads SET updated_at = now() - interval '1 day' WHERE id = $1::uuid", threadId);
-    await query("UPDATE turns SET started_at = now() - interval '1 day' WHERE id = $1::uuid", interaction.turnId);
     await query(
-      "UPDATE interaction_requests SET created_at = now() - interval '1 day' WHERE id = $1::uuid",
+      "UPDATE threads SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
+      threadId,
+    );
+    await query(
+      "UPDATE turns SET started_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
+      interaction.turnId,
+    );
+    await query(
+      "UPDATE interaction_requests SET created_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
       interaction.requestId,
     );
     expect(await gw.core.sweep()).not.toContain(threadId);
@@ -358,7 +363,7 @@ describe.skipIf(!dockerAvailable)("native interactions across worker reconnects 
     const interaction = await pending(threadId);
     // Exercise the gap between storing the terminal worker event and settlement/broadcast.
     await query(
-      "UPDATE turns SET status = 'interrupted', completed_at = now() WHERE id = $1::uuid",
+      "UPDATE turns SET status = 'interrupted', completed_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1",
       interaction.turnId,
     );
     await expect(gw.api.answerInteraction({ requestId: interaction.requestId, allow: true })).rejects.toMatchObject({
@@ -367,7 +372,7 @@ describe.skipIf(!dockerAvailable)("native interactions across worker reconnects 
     });
     expect(
       await query(
-        "SELECT status, response, answered_by FROM interaction_requests WHERE id = $1::uuid",
+        "SELECT status, response, answered_by FROM interaction_requests WHERE id = $1",
         interaction.requestId,
       ),
     ).toEqual([{ status: "expired", response: null, answered_by: null }]);
@@ -387,11 +392,7 @@ describe.skipIf(!dockerAvailable)("native interactions across worker reconnects 
       await connect();
 
       const expired = await eventually(
-        () =>
-          query<{ status: string }>(
-            "SELECT status FROM interaction_requests WHERE id = $1::uuid",
-            interaction.requestId,
-          ),
+        () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", interaction.requestId),
         (rows) => rows[0]?.status === "expired",
       );
 

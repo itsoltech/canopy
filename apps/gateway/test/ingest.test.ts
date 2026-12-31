@@ -10,12 +10,10 @@ import {
   TurnOutcome,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { migrate } from "@canopy/db";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { tempDir } from "@canopy/testing";
 import { join } from "node:path";
-import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { randomBytes } from "node:crypto";
@@ -23,7 +21,6 @@ import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { GatewayStore, Ingest, QueueStore } from "../src/store/index.ts";
 import { storeHooksLayer } from "../src/store-hooks.ts";
 
-let pg: TestPostgres;
 let runtime: ManagedRuntime.ManagedRuntime<Ingest | GatewayStore | SqlClient.SqlClient, unknown>;
 const id = () => Bun.randomUUIDv7();
 
@@ -61,20 +58,20 @@ const event = (threadId: string, journalSeq: number, turnId: string, body?: Body
     rawJson: '{"method":"x"}',
   });
 
-describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
+describe("Ingest on SQLite", () => {
+  const ingestFile = join(tempDir("canopy-ingest-core-"), "gateway.sqlite");
+
   beforeAll(async () => {
-    pg = await startPostgres({ migrated: true });
+    await bootstrapSqlite({ sqlitePath: ingestFile });
     runtime = ManagedRuntime.make(
       Layer.mergeAll(Ingest.layer, GatewayStore.layer(randomBytes(32))).pipe(
         Layer.provide(storeHooksLayer),
-        Layer.provideMerge(pg.layer),
+        Layer.provideMerge(sqliteLayer(ingestFile)),
       ),
     );
-    await runtime.runPromise(migrate);
-  }, 60_000);
+  });
   afterAll(async () => {
     await runtime?.dispose();
-    await pg?.stop();
   });
 
   test("a full turn: provider thread id, turn lifecycle, items projected, thread idle again, cursor stored", async () => {
@@ -109,26 +106,26 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
     expect(result.acks.get(ids.thread)).toBe(7n);
     expect(result.stored.map((s) => Number(s.seq))).toEqual([1, 2, 3, 4, 5, 6, 7]);
 
-    const [thread] = await query<{ provider_thread_id: string; status: string; last_seq: bigint }>(
-      `SELECT provider_thread_id, status, last_seq FROM threads WHERE id = $1`,
+    const [thread] = await query<{ provider_thread_id: string; status: string; last_seq: number }>(
+      `SELECT provider_thread_id, status, last_seq FROM threads WHERE id = ?`,
       [ids.thread],
     );
 
-    expect(thread).toEqual({ provider_thread_id: "codex-1", status: "idle", last_seq: 7n });
+    expect(thread).toEqual({ provider_thread_id: "codex-1", status: "idle", last_seq: 7 });
 
     const [turn] = await query<{
       status: string;
       provider_turn_ref: string;
-      first_seq: bigint;
-      last_seq: bigint;
-      usage: { inputTokens: string };
-    }>(`SELECT status, provider_turn_ref, first_seq, last_seq, usage FROM turns WHERE id = $1`, [ids.turn]);
+      first_seq: number;
+      last_seq: number;
+      usage: string;
+    }>(`SELECT status, provider_turn_ref, first_seq, last_seq, usage FROM turns WHERE id = ?`, [ids.turn]);
 
-    expect(turn).toMatchObject({
+    expect({ ...turn, usage: JSON.parse(turn!.usage) }).toMatchObject({
       status: "completed",
       provider_turn_ref: "ct-1",
-      first_seq: 2n,
-      last_seq: 6n,
+      first_seq: 2,
+      last_seq: 6,
       usage: { inputTokens: "10" },
     });
 
@@ -136,26 +133,26 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
       item_id: string;
       type: string;
       status: string;
-      content: { agentMessage: { text: string } };
-      first_seq: bigint;
-      last_seq: bigint;
-    }>(`SELECT item_id, type, status, content, first_seq, last_seq FROM thread_items WHERE thread_id = $1`, [
+      content: string;
+      first_seq: number;
+      last_seq: number;
+    }>(`SELECT item_id, type, status, content, first_seq, last_seq FROM thread_items WHERE thread_id = ?`, [
       ids.thread,
     ]);
 
-    expect(items).toEqual([
+    expect(items.map((item) => ({ ...item, content: JSON.parse(item.content) }))).toEqual([
       {
         item_id: "m1",
         type: "agent_message",
         status: "in_progress",
         content: expect.objectContaining({ agentMessage: { text: "Hello" } }),
-        first_seq: 3n,
-        last_seq: 5n,
+        first_seq: 3,
+        last_seq: 5,
       },
     ]);
 
-    const kinds = await query<{ kind: string; raw: unknown }>(
-      `SELECT kind, raw FROM thread_events WHERE thread_id = $1 ORDER BY seq`,
+    const kinds = await query<{ kind: string; raw: string | null }>(
+      `SELECT kind, raw FROM thread_events WHERE thread_id = ? ORDER BY seq`,
       [ids.thread],
     );
 
@@ -170,12 +167,12 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
     ]);
     expect(kinds.every((k) => k.raw !== null)).toBe(true);
 
-    const [cursor] = await query<{ acked_seq: bigint }>(
-      `SELECT acked_seq FROM worker_journal_cursors WHERE worker_id = $1 AND journal_id = 'journal-1'`,
+    const [cursor] = await query<{ acked_seq: number }>(
+      `SELECT acked_seq FROM worker_journal_cursors WHERE worker_id = ? AND journal_id = 'journal-1'`,
       [ids.worker],
     );
 
-    expect(cursor?.acked_seq).toBe(7n);
+    expect(cursor?.acked_seq).toBe(7);
   });
 
   test("snapshot: a completed agent message brings its end (a shown answer's segment boundary), items in order", async () => {
@@ -251,12 +248,12 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
       ordinal: number;
       error: string;
       error_source: string;
-    }>(`SELECT trigger, status, ordinal, error, error_source FROM turns WHERE id = $1`, [providerTurn]);
+    }>(`SELECT trigger, status, ordinal, error, error_source FROM turns WHERE id = ?`, [providerTurn]);
 
     // A worker without sources: its errors are its harness's.
     expect(turn).toEqual({ trigger: "provider", status: "failed", ordinal: 2, error: "boom", error_source: "harness" });
     // A failed turn does not make the thread unusable.
-    const [thread] = await query<{ status: string }>(`SELECT status FROM threads WHERE id = $1`, [ids.thread]);
+    const [thread] = await query<{ status: string }>(`SELECT status FROM threads WHERE id = ?`, [ids.thread]);
     expect(thread?.status).toBe("idle");
   });
 
@@ -286,10 +283,9 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
         error_source: string | null;
         error_code: string | null;
         error: string | null;
-      }>(
-        `SELECT status, interrupt_source, interrupt_reason, error_source, error_code, error FROM turns WHERE id = $1`,
-        [ids.turn],
-      );
+      }>(`SELECT status, interrupt_source, interrupt_reason, error_source, error_code, error FROM turns WHERE id = ?`, [
+        ids.turn,
+      ]);
 
     expect((await read())[0]).toEqual({
       status: "interrupted",
@@ -379,7 +375,7 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
     ).toEqual([["itemCompleted", "cmd"]]);
 
     const items = await query<{ item_id: string; status: string; output: string | null }>(
-      `SELECT item_id, status, content->'commandExecution'->>'output' AS output FROM thread_items WHERE thread_id = $1 ORDER BY first_seq`,
+      `SELECT item_id, status, content->'commandExecution'->>'output' AS output FROM thread_items WHERE thread_id = ? ORDER BY first_seq`,
       [ids.thread],
     );
 
@@ -390,14 +386,14 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
       { item_id: "bg:bgcmd", status: "in_progress", output: null },
     ]);
 
-    const [audit] = await query<{ origin: string; raw: { reason?: string } }>(
-      `SELECT origin, raw FROM thread_events WHERE thread_id = $1 AND origin = 'gateway'`,
+    const [audit] = await query<{ origin: string; raw: string }>(
+      `SELECT origin, raw FROM thread_events WHERE thread_id = ? AND origin = 'gateway'`,
       [ids.thread],
     );
 
-    expect(audit).toEqual({
+    expect({ origin: audit?.origin, raw: JSON.parse(audit!.raw) }).toEqual({
       origin: "gateway",
-      raw: { settled_by: "gateway", reason: "the turn ended while the item was still open" } as never,
+      raw: { settled_by: "gateway", reason: "the turn ended while the item was still open" },
     });
     // Idempotent: nothing more to do.
     expect((await runtime.runPromise(Ingest.use((i) => i.settle(ids.thread, "again")))).stored).toEqual([]);
@@ -407,10 +403,10 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
   test("settle: a thread that looks busy or broken without a running turn is idle again", async () => {
     const stuck = async (status: string, providerThread: string | null) => {
       const ids = await seed();
-      await query(`UPDATE threads SET status = $2, provider_thread_id = $3 WHERE id = $1`, [
-        ids.thread,
+      await query(`UPDATE threads SET status = ?, provider_thread_id = ? WHERE id = ?`, [
         status,
         providerThread,
+        ids.thread,
       ]);
 
       return ids.thread;
@@ -432,8 +428,8 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
       await runtime.runPromise(Ingest.use((i) => i.settle(thread, "sweep")));
 
     const statuses = await query<{ id: string; status: string }>(
-      `SELECT id, status FROM threads WHERE id = ANY($1::uuid[])`,
-      [[running, interrupted, failedTurn, neverCreated]],
+      `SELECT id, status FROM threads WHERE id IN (?, ?, ?, ?)`,
+      [running, interrupted, failedTurn, neverCreated],
     );
 
     expect(Object.fromEntries(statuses.map((r) => [r.id, r.status]))).toEqual({
@@ -455,7 +451,7 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
     const ids = await seed();
     const goal = id();
     await query(
-      `INSERT INTO goals (id, thread_id, objective, status, created_by, created_by_user_id, token_budget) VALUES ($1, $2, 'Count to 3', 'active', 'user', $3, 80000)`,
+      `INSERT INTO goals (id, thread_id, objective, status, created_by, created_by_user_id, token_budget) VALUES (?, ?, 'Count to 3', 'active', 'user', ?, 80000)`,
       [goal, ids.thread, ids.user],
     );
 
@@ -464,8 +460,8 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
 
     const row = async () =>
       (
-        await query<{ status: string; native_status: string; finished_at: Date | null }>(
-          `SELECT status, native_status, finished_at FROM goals WHERE id = $1`,
+        await query<{ status: string; native_status: string; finished_at: string | null }>(
+          `SELECT status, native_status, finished_at FROM goals WHERE id = ?`,
           [goal],
         )
       )[0];
@@ -475,19 +471,22 @@ describe.skipIf(!dockerAvailable)("Ingest on PostgreSQL", () => {
       value: { nativeStatus: "active", objective: "Count to 3", tokenBudget: 80000n },
     });
     expect(await row()).toMatchObject({ status: "active", native_status: "active" });
-    await query(`UPDATE goals SET status = 'paused' WHERE id = $1`, [goal]); // the user's pause (core)
+    await query(`UPDATE goals SET status = 'paused' WHERE id = ?`, [goal]); // the user's pause (core)
     await ingest(2, {
       case: "goalState",
       value: { nativeStatus: "paused", objective: "Count to 3", tokenBudget: 80000n },
     });
     expect(await row()).toMatchObject({ status: "paused", native_status: "paused" });
-    await query(`UPDATE goals SET status = 'active' WHERE id = $1`, [goal]);
+    await query(`UPDATE goals SET status = 'active' WHERE id = ?`, [goal]);
     await ingest(3, {
       case: "goalState",
       value: { nativeStatus: "active", objective: "Count to 3", tokenBudget: 80000n },
     });
     expect(await row()).toMatchObject({ status: "active", native_status: "active" });
-    await query(`UPDATE goals SET status = 'cancelled', finished_at = now() WHERE id = $1`, [goal]); // the user's clear
+    await query(
+      `UPDATE goals SET status = 'cancelled', finished_at = strftime('%Y-%m-%dT%H:%M:%f000Z','now') WHERE id = ?`,
+      [goal],
+    ); // the user's clear
     await ingest(4, { case: "goalState", value: { cleared: true } });
     expect(await row()).toMatchObject({ status: "cancelled", native_status: "cleared" });
   });

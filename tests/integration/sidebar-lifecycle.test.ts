@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { MentionKind, PermissionMode, Provider, TurnOutcome } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { isCalm } from "@canopy/domain/thread-activity";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () => {
+describe("sidebar settings and thread lifecycle", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -295,14 +294,14 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const steerId = Bun.randomUUIDv7();
-          yield* sql`UPDATE interaction_requests SET status = 'answered', answered_at = now(), answered_by = ${gw.userId}::uuid, answer_delivery = 'consumed'
-          WHERE id = ${questionId}::uuid`;
+          yield* sql`UPDATE interaction_requests SET status = 'answered', answered_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'), answered_by = ${gw.userId}, answer_delivery = 'consumed'
+          WHERE id = ${questionId}`;
           yield* sql`INSERT INTO turn_steers (id, thread_id, turn_id, input, background_note, hops)
-          VALUES (${steerId}::uuid, ${thread.id}::uuid, ${turn.id}::uuid, '{}'::jsonb, true, 1)`;
+          VALUES (${steerId}, ${thread.id}, ${turn.id}, '{}', true, 1)`;
           yield* sql`INSERT INTO thread_items (thread_id, item_id, type, status, content, first_seq, last_seq)
-          VALUES (${thread.id}::uuid, 'bg:pending', 'background_task', 'completed', '{}'::jsonb, 0, 0)`;
+          VALUES (${thread.id}, 'bg:pending', 'background_task', 'completed', '{}', 0, 0)`;
           yield* sql`INSERT INTO background_task_notes (thread_id, item_id, status, wake, ended_at, hops, steer_id)
-          VALUES (${thread.id}::uuid, 'bg:pending', 'steering', true, now(), 1, ${steerId}::uuid)`;
+          VALUES (${thread.id}, 'bg:pending', 'steering', true, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'), 1, ${steerId})`;
         }),
       );
 
@@ -318,9 +317,8 @@ describe.skipIf(!dockerAvailable)("sidebar settings and thread lifecycle", () =>
             const sql = yield* SqlClient.SqlClient;
 
             return {
-              answers: yield* sql`SELECT answer_delivery FROM interaction_requests WHERE id = ${questionId}::uuid`,
-              notes:
-                yield* sql`SELECT status, steer_id FROM background_task_notes WHERE thread_id = ${thread.id}::uuid`,
+              answers: yield* sql`SELECT answer_delivery FROM interaction_requests WHERE id = ${questionId}`,
+              notes: yield* sql`SELECT status, steer_id FROM background_task_notes WHERE thread_id = ${thread.id}`,
             };
           }),
         ),

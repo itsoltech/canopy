@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -13,7 +12,7 @@ import { idleTransactions, lockedWrite, pauseChecks } from "./support/message-ad
  */
 const refusals = { archive: /archived/, delete: /not found/, rewind: /rewinding/ };
 
-describe.skipIf(!dockerAvailable)("message admission outside the thread lock", () => {
+describe("message admission outside the thread lock", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -49,7 +48,7 @@ describe.skipIf(!dockerAvailable)("message admission outside the thread lock", (
   const turns = (threadId: string) =>
     query(
       (sql) => sql<{ id: string; ordinal: number; status: string; client_request_id: string | null }>`
-      SELECT id,ordinal,status,client_request_id FROM turns WHERE thread_id=${threadId}::uuid ORDER BY ordinal`,
+      SELECT id,ordinal,status,client_request_id FROM turns WHERE thread_id=${threadId} ORDER BY ordinal`,
     );
 
   const startedTurns = (threadId: string) =>
@@ -182,10 +181,10 @@ describe.skipIf(!dockerAvailable)("message admission outside the thread lock", (
 
     const results = await Promise.all(Array.from({ length: 4 }, () => gw.api.sendMessage(request)));
     expect(new Set(results.map((r) => r.goal?.id))).toEqual(new Set([results[0]!.goal!.id]));
-    expect(await query((sql) => sql`SELECT id FROM goals WHERE thread_id=${threadId}::uuid`)).toHaveLength(1);
+    expect(await query((sql) => sql`SELECT id FROM goals WHERE thread_id=${threadId}`)).toHaveLength(1);
     expect(
       await query(
-        (sql) => sql`SELECT response FROM thread_message_receipts WHERE thread_id=${threadId}::uuid
+        (sql) => sql`SELECT response FROM thread_message_receipts WHERE thread_id=${threadId}
           AND client_request_id=${request.clientRequestId}`,
       ),
     ).toHaveLength(1);
@@ -194,31 +193,21 @@ describe.skipIf(!dockerAvailable)("message admission outside the thread lock", (
   test("an admission whose receipt fails leaves no turn or command, and a retry admits once", async () => {
     const threadId = await thread();
     const request = { threadId, text: "Receipt fails once", clientRequestId: crypto.randomUUID() };
-    await query((sql) =>
-      Effect.gen(function* () {
-        yield* sql`CREATE FUNCTION reject_message_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN RAISE EXCEPTION 'Synthetic receipt failure'; END; $$`;
-
-        return yield* sql`CREATE TRIGGER reject_message_receipt BEFORE INSERT ON thread_message_receipts
-          FOR EACH ROW EXECUTE FUNCTION reject_message_receipt()`;
-      }),
+    await query(
+      (sql) =>
+        sql`CREATE TRIGGER reject_message_receipt BEFORE INSERT ON thread_message_receipts
+          FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'Synthetic receipt failure'); END`,
     );
 
     try {
       expect(await failure(gw.api.sendMessage(request))).toBeTruthy();
     } finally {
-      await query((sql) =>
-        Effect.gen(function* () {
-          yield* sql`DROP TRIGGER reject_message_receipt ON thread_message_receipts`;
-
-          return yield* sql`DROP FUNCTION reject_message_receipt()`;
-        }),
-      );
+      await query((sql) => sql`DROP TRIGGER IF EXISTS reject_message_receipt`);
     }
 
     expect(await turns(threadId)).toEqual([]);
     expect(
-      await query((sql) => sql`SELECT id FROM worker_commands WHERE thread_id=${threadId}::uuid AND kind='startTurn'`),
+      await query((sql) => sql`SELECT id FROM worker_commands WHERE thread_id=${threadId} AND kind='startTurn'`),
     ).toEqual([]);
 
     const sent = await gw.api.sendMessage(request);
@@ -240,9 +229,9 @@ describe.skipIf(!dockerAvailable)("message admission outside the thread lock", (
 
     const request = { threadId, text: "Admitted while the worker is away", clientRequestId: crypto.randomUUID() };
     const admitted = await gw.api.sendMessage(request);
-    const { pg, secretsKey, workerId, workerCredential } = gw;
+    const { db, secretsKey, workerId, workerCredential } = gw;
     await gw.close(true);
-    gw = await startTestGateway({ storage: { pg, secretsKey, workerId, workerCredential } });
+    gw = await startTestGateway({ storage: { db, secretsKey, workerId, workerCredential } });
 
     expect((await gw.api.sendMessage(request)).turn?.id).toBe(admitted.turn!.id);
     await eventually(

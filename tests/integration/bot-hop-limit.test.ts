@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { DEFAULT_BUS_LIMITS, type JsonObject } from "@canopy/domain";
-import { dockerAvailable } from "@canopy/db/testing";
+import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
+import { isJsonObject, parseJson, type JsonObject } from "@canopy/domain/json";
 import { Effect } from "effect";
 import { botThreadAudience } from "../../apps/gateway/src/core/bot-thread-audience.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
@@ -10,15 +10,15 @@ import { SqlClient } from "effect/sql";
 import { eventually } from "./support/gateway.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 
-describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", () => {
+describe("bot message guard and approval boundaries", () => {
   const { suite, add, read, send, settled } = botsSuite();
 
   const query = <A extends object>(statement: string, values: string[] = []) =>
     suite.gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe<A>(statement, values)));
 
   const noEffects = async (callId: string) => {
-    expect(await query("SELECT id FROM turns WHERE bot_call_id=$1::uuid", [callId])).toHaveLength(0);
-    expect(await query("SELECT call_id FROM bot_thread_watches WHERE call_id=$1::uuid", [callId])).toHaveLength(0);
+    expect(await query("SELECT id FROM turns WHERE bot_call_id=$1", [callId])).toHaveLength(0);
+    expect(await query("SELECT call_id FROM bot_thread_watches WHERE call_id=$1", [callId])).toHaveLength(0);
     expect(await query("SELECT id FROM bot_turns WHERE client_request_id=$1", [`bot:${callId}`])).toHaveLength(0);
   };
 
@@ -47,12 +47,17 @@ describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", (
       }),
     );
 
-  const call = async (turnId: string) =>
-    (
-      await query<{ id: string; result: JsonObject }>("SELECT id,result FROM bot_tool_calls WHERE turn_id=$1::uuid", [
-        turnId,
-      ])
-    )[0]!;
+  const call = async (turnId: string) => {
+    const [row] = await query<{ id: string; result: string }>("SELECT id,result FROM bot_tool_calls WHERE turn_id=$1", [
+      turnId,
+    ]);
+
+    const result = parseJson(row!.result);
+
+    if (!isJsonObject(result)) throw new Error(`Invalid stored result for bot tool call ${row!.id}`);
+
+    return { id: row!.id, result };
+  };
 
   for (const name of ["start_thread", "send_message", "send_bot_message"]) {
     test(`${name} permits long chains and refuses exhausted chains before approval`, async () => {
@@ -116,7 +121,7 @@ describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", (
 
         if (name === "send_bot_message") {
           const exchange = await query<{ hops: number }>(
-            "SELECT hops FROM bot_turns WHERE exchange_id=$1::uuid ORDER BY hops",
+            "SELECT hops FROM bot_turns WHERE exchange_id=$1 ORDER BY hops",
             [saved.id],
           );
 
@@ -124,14 +129,14 @@ describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", (
         } else {
           const watches = await eventually(
             () =>
-              query<{ hops: number; delivered: boolean; target_hops: number }>(
-                "SELECT w.hops,w.delivered,t.hops AS target_hops FROM bot_thread_watches w JOIN turns t ON t.id=w.target_turn_id WHERE w.call_id=$1::uuid",
+              query<{ hops: number; delivered: number; target_hops: number }>(
+                "SELECT w.hops,w.delivered,t.hops AS target_hops FROM bot_thread_watches w JOIN turns t ON t.id=w.target_turn_id WHERE w.call_id=$1",
                 [saved.id],
               ),
-            (rows) => rows[0]?.delivered === true,
+            (rows) => rows[0]?.delivered === 1,
           );
 
-          expect(watches[0]).toEqual({ hops: hops + 2, delivered: true, target_hops: hops + 1 });
+          expect(watches[0]).toEqual({ hops: hops + 2, delivered: 1, target_hops: hops + 1 });
         }
       }
 
@@ -142,7 +147,7 @@ describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", (
         expect(saved.result).toEqual({
           error: `This automated conversation reached its limit (${DEFAULT_BUS_LIMITS.maxHops} steps). Send a new message to continue.`,
         });
-        expect(await query("SELECT id FROM bot_approvals WHERE turn_id=$1::uuid", [turnId])).toHaveLength(0);
+        expect(await query("SELECT id FROM bot_approvals WHERE turn_id=$1", [turnId])).toHaveLength(0);
         await noEffects(saved.id);
       }
 
@@ -153,9 +158,7 @@ describe.skipIf(!dockerAvailable)("bot message guard and approval boundaries", (
         () => read(sender.id),
         (s) => !s.working && s.messages.filter((m) => m.text === "Response received").length > responses,
       );
-      expect(
-        (await query<{ hops: number }>("SELECT hops FROM bot_turns WHERE id=$1::uuid", [humanTurn]))[0]?.hops,
-      ).toBe(0);
+      expect((await query<{ hops: number }>("SELECT hops FROM bot_turns WHERE id=$1", [humanTurn]))[0]?.hops).toBe(0);
       expect((await call(humanTurn)).result["error"]).toBeUndefined();
     }, 30_000);
   }

@@ -10,7 +10,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -52,7 +51,7 @@ const CASES = [
   },
 ] as const;
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)(
   "subagents on any provider and messages between threads (live)",
   () => {
     let gw: TestGateway;
@@ -72,7 +71,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
 
     const agentText = (threadId: string) =>
       query<{ text: string }>(
-        "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1::uuid AND type = 'agent_message' ORDER BY first_seq",
+        "SELECT json_extract(content, '$.agentMessage.text') AS text FROM thread_items WHERE thread_id = $1 AND type = 'agent_message' ORDER BY first_seq",
         threadId,
       );
 
@@ -81,8 +80,8 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
       eventually(
         () =>
           query<{ n: number }>(
-            "SELECT count(*)::int AS n FROM turns u JOIN threads t ON t.id = u.thread_id WHERE t.root_thread_id = ANY($1::uuid[]) AND u.status IN ('queued', 'running')",
-            `{${rootIds.join(",")}}`,
+            "SELECT count(*) AS n FROM turns u JOIN threads t ON t.id = u.thread_id WHERE t.root_thread_id IN (SELECT value FROM json_each($1)) AND u.status IN ('queued', 'running')",
+            JSON.stringify(rootIds),
           ),
         (rows) => rows[0]?.n === 0,
         300_000,
@@ -154,7 +153,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
         const spawn = await eventually(
           () =>
             query<{ status: string; target_thread_id: string | null; error: string | null }>(
-              "SELECT status, target_thread_id, error FROM agent_bus_calls WHERE source_thread_id = $1::uuid AND tool = 'spawn_thread' ORDER BY created_at",
+              "SELECT status, target_thread_id, error FROM agent_bus_calls WHERE source_thread_id = $1 AND tool = 'spawn_thread' ORDER BY created_at",
               main.id,
             ),
           (rows) => rows.some((r) => r.status === "completed" && r.target_thread_id),
@@ -222,7 +221,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
       const sent = await eventually(
         () =>
           query<{ status: string; target_thread_id: string | null }>(
-            "SELECT status, target_thread_id FROM agent_bus_calls WHERE source_thread_id = $1::uuid AND tool = 'send_message' ORDER BY created_at",
+            "SELECT status, target_thread_id FROM agent_bus_calls WHERE source_thread_id = $1 AND tool = 'send_message' ORDER BY created_at",
             sender.id,
           ),
         (rows) => rows.some((r) => r.status === "completed" && r.target_thread_id === target.id),
@@ -236,7 +235,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
         async () =>
           (
             await query<{ id: string; status: string; hops: number }>(
-              "SELECT u.id, u.status, u.hops FROM turns u JOIN turn_sources s ON s.turn_id = u.id WHERE u.thread_id = $1::uuid AND s.source_kind = 'message' AND s.source_thread_id = $2::uuid",
+              "SELECT u.id, u.status, u.hops FROM turns u JOIN turn_sources s ON s.turn_id = u.id WHERE u.thread_id = $1 AND s.source_kind = 'message' AND s.source_thread_id = $2",
               target.id,
               sender.id,
             )
@@ -248,7 +247,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)(
       expect(turn?.hops).toBe(1);
 
       const senderOf = await query<{ source_provider: string; source_title: string }>(
-        "SELECT source_provider, source_title FROM turn_sources WHERE turn_id = $1::uuid",
+        "SELECT source_provider, source_title FROM turn_sources WHERE turn_id = $1",
         turn!.id,
       );
 

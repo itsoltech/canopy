@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Provider, ThreadStatus, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { SqlClient } from "effect/sql";
@@ -97,108 +96,102 @@ async function throughProject(overview: AsyncGenerator<ui.OverviewUpdate>, proje
   }
 }
 
-test.skipIf(!dockerAvailable)(
-  "a stalled overview preserves thread transitions and barriers while worker history stays ordered and resumable",
-  async () => {
-    const gw = await startTestGateway();
-    gw.worker.holdTurns = true;
-    const abort = new AbortController();
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60_000)]);
-    // Hold the actual gateway generator at its snapshot so HTTP/2 buffering cannot drain the subscriber.
-    const overview = gw.core.watchOverview(signal, true);
+test("a stalled overview preserves thread transitions and barriers while worker history stays ordered and resumable", async () => {
+  const gw = await startTestGateway();
+  gw.worker.holdTurns = true;
+  const abort = new AbortController();
+  const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(60_000)]);
+  // Hold the actual gateway generator at its snapshot so HTTP/2 buffering cannot drain the subscriber.
+  const overview = gw.core.watchOverview(signal, true);
 
-    const threads: Awaited<ReturnType<typeof runningThread>>[] = [];
+  const threads: Awaited<ReturnType<typeof runningThread>>[] = [];
 
-    try {
-      const projectId = (await gw.api.createProject({ name: "Burst" })).project!.id;
+  try {
+    const projectId = (await gw.api.createProject({ name: "Burst" })).project!.id;
 
-      const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo" }))
-        .workspace!.id;
+    const workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo" }))
+      .workspace!.id;
 
-      for (const name of ["First", "Second"])
-        threads.push(await runningThread(gw, projectId, workspaceId, name, signal));
-      expect((await overview.next()).value?.change.case).toBe("mobileSnapshot");
+    for (const name of ["First", "Second"]) threads.push(await runningThread(gw, projectId, workspaceId, name, signal));
+    expect((await overview.next()).value?.change.case).toBe("mobileSnapshot");
 
-      await activityBurst(gw, threads, 1, 120);
-      await gw.api.renameProject({ projectId, name: "Between bursts" });
-      const flagged = threads[0]!.threadId;
-      await gw.api.setThreadRead({ threadId: flagged, unread: true });
-      await gw.api.setThreadRead({ threadId: flagged, unread: false });
-      await activityBurst(gw, threads, 121, 150);
+    await activityBurst(gw, threads, 1, 120);
+    await gw.api.renameProject({ projectId, name: "Between bursts" });
+    const flagged = threads[0]!.threadId;
+    await gw.api.setThreadRead({ threadId: flagged, unread: true });
+    await gw.api.setThreadRead({ threadId: flagged, unread: false });
+    await activityBurst(gw, threads, 121, 150);
 
-      for (const t of threads) gw.worker.finish(t.threadId, t.turnId, `Answer for ${t.threadId}`);
+    for (const t of threads) gw.worker.finish(t.threadId, t.turnId, `Answer for ${t.threadId}`);
 
-      for (const t of threads) {
-        const completed = await t.untilThread((row) => row.unseenResult === "completed");
-        await gw.api.markThreadSeen({ threadId: t.threadId, upToSeq: completed.lastSeq });
-      }
-
-      await gw.api.renameProject({ projectId, name: "After both turns" });
-
-      const before = await throughProject(overview, projectId, "Between bursts");
-      const after = await throughProject(overview, projectId, "After both turns");
-      await overview.return(undefined);
-      const reconnect = await firstUpdate(gw.api.watchOverview({ includeSnapshot: true }, { signal }));
-
-      if (reconnect.change.case !== "mobileSnapshot") throw new Error("Missing overview snapshot after reconnect");
-
-      for (const t of threads) {
-        expect(before.get(t.threadId)?.at(-1)).toMatchObject({ status: "running", lastSeq: t.snapshot.lastSeq + 120n });
-        const delivered = after.get(t.threadId) ?? [];
-        const marked = delivered.findIndex((row) => row.markedUnread);
-
-        if (t.threadId === flagged) expect(marked).toBeGreaterThanOrEqual(0);
-
-        const progressed = delivered.findIndex(
-          (row) => !row.markedUnread && row.status === "running" && row.lastSeq === t.snapshot.lastSeq + 150n,
-        );
-
-        expect(progressed).toBeGreaterThan(marked);
-        expect(delivered.findIndex((row) => row.unseenResult === "completed")).toBeGreaterThan(progressed);
-        const current = reconnect.change.value.threads.find((row) => row.id === t.threadId)!;
-        expect(current).toMatchObject({ status: "idle", markedUnread: false, unseenResult: "" });
-        expect(delivered.at(-1)).toEqual(current);
-
-        const expected = Array.from({ length: 150 }, (_, i) => t.snapshot.lastSeq + BigInt(i + 1));
-        expect(t.activity).toEqual(expected);
-
-        const stored = await gw.runtime.runPromise(
-          SqlClient.SqlClient.use(
-            (sql) => sql<{ seq: string; ordinal: number }>`
-              SELECT seq::text, (raw->>'ordinal')::int AS ordinal FROM thread_events
-              WHERE thread_id = ${t.threadId}::uuid AND kind = 'activity'
-              ORDER BY thread_events.seq`,
-          ),
-        );
-
-        expect(stored.map((row) => BigInt(row.seq))).toEqual(expected);
-        expect(stored.map((row) => row.ordinal)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
-
-        // A fresh RPC from the pre-burst checkpoint returns the persisted answer and final turn.
-        const update = await firstUpdate(
-          gw.api.watchThread({ threadId: t.threadId, incremental: true, cursor: t.snapshot.cursor }, { signal }),
-        );
-
-        expect(update.change.case).toBe("delta");
-        const state = applyThreadUpdate(t.snapshot, update);
-        expect(state.turns.find((turn) => turn.id === t.turnId)?.status).toBe("completed");
-        expect(
-          state.items.some(
-            ({ item }) =>
-              item?.content.case === "agentMessage" && item.content.value.text === `Answer for ${t.threadId}`,
-          ),
-        ).toBe(true);
-        expect(state.lastSeq).toBe(current.lastSeq);
-      }
-    } finally {
-      abort.abort();
-      await overview.return(undefined);
-      await Promise.all(threads.map((thread) => thread.close()));
-      await gw.close();
+    for (const t of threads) {
+      const completed = await t.untilThread((row) => row.unseenResult === "completed");
+      await gw.api.markThreadSeen({ threadId: t.threadId, upToSeq: completed.lastSeq });
     }
-  },
-  90_000,
-);
+
+    await gw.api.renameProject({ projectId, name: "After both turns" });
+
+    const before = await throughProject(overview, projectId, "Between bursts");
+    const after = await throughProject(overview, projectId, "After both turns");
+    await overview.return(undefined);
+    const reconnect = await firstUpdate(gw.api.watchOverview({ includeSnapshot: true }, { signal }));
+
+    if (reconnect.change.case !== "mobileSnapshot") throw new Error("Missing overview snapshot after reconnect");
+
+    for (const t of threads) {
+      expect(before.get(t.threadId)?.at(-1)).toMatchObject({ status: "running", lastSeq: t.snapshot.lastSeq + 120n });
+      const delivered = after.get(t.threadId) ?? [];
+      const marked = delivered.findIndex((row) => row.markedUnread);
+
+      if (t.threadId === flagged) expect(marked).toBeGreaterThanOrEqual(0);
+
+      const progressed = delivered.findIndex(
+        (row) => !row.markedUnread && row.status === "running" && row.lastSeq === t.snapshot.lastSeq + 150n,
+      );
+
+      expect(progressed).toBeGreaterThan(marked);
+      expect(delivered.findIndex((row) => row.unseenResult === "completed")).toBeGreaterThan(progressed);
+      const current = reconnect.change.value.threads.find((row) => row.id === t.threadId)!;
+      expect(current).toMatchObject({ status: "idle", markedUnread: false, unseenResult: "" });
+      expect(delivered.at(-1)).toEqual(current);
+
+      const expected = Array.from({ length: 150 }, (_, i) => t.snapshot.lastSeq + BigInt(i + 1));
+      expect(t.activity).toEqual(expected);
+
+      const stored = await gw.runtime.runPromise(
+        SqlClient.SqlClient.use(
+          (sql) => sql<{ seq: string; ordinal: number }>`
+              SELECT CAST(seq AS TEXT) AS seq, (raw->>'ordinal') AS ordinal FROM thread_events
+              WHERE thread_id = ${t.threadId} AND kind = 'activity'
+              ORDER BY thread_events.seq`,
+        ),
+      );
+
+      expect(stored.map((row) => BigInt(row.seq))).toEqual(expected);
+      expect(stored.map((row) => row.ordinal)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
+
+      // A fresh RPC from the pre-burst checkpoint returns the persisted answer and final turn.
+      const update = await firstUpdate(
+        gw.api.watchThread({ threadId: t.threadId, incremental: true, cursor: t.snapshot.cursor }, { signal }),
+      );
+
+      expect(update.change.case).toBe("delta");
+      const state = applyThreadUpdate(t.snapshot, update);
+      expect(state.turns.find((turn) => turn.id === t.turnId)?.status).toBe("completed");
+      expect(
+        state.items.some(
+          ({ item }) => item?.content.case === "agentMessage" && item.content.value.text === `Answer for ${t.threadId}`,
+        ),
+      ).toBe(true);
+      expect(state.lastSeq).toBe(current.lastSeq);
+    }
+  } finally {
+    abort.abort();
+    await overview.return(undefined);
+    await Promise.all(threads.map((thread) => thread.close()));
+    await gw.close();
+  }
+}, 90_000);
 
 test.each([
   { limit: "item count", count: 257, previewBytes: 0 },

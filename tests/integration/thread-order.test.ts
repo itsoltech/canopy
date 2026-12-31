@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { compareThreadOrder } from "@canopy/domain/thread-order";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable manual thread order", () => {
+describe("durable manual thread order", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -90,10 +89,10 @@ describe.skipIf(!dockerAvailable)("durable manual thread order", () => {
         const sql = yield* SqlClient.SqlClient;
 
         const edges = yield* sql<{ count: number; size: number }>`WITH RECURSIVE ranks(n, lo, hi) AS (
-        VALUES (0, 'a0'::text, 'a0'::text)
+        VALUES (0, 'a0', 'a0')
         UNION ALL SELECT n + 1, thread_order_between(NULL, lo), thread_order_between(hi, NULL)
           FROM ranks WHERE n < 10000
-      ) SELECT count(*)::int AS count, greatest(max(length(lo)), max(length(hi)))::int AS size FROM ranks`;
+      ) SELECT count(*) AS count, max(max(length(lo)), max(length(hi))) AS size FROM ranks`;
 
         const gaps = yield* sql<{ key: string }>`WITH RECURSIVE ranks(n, key) AS (
         VALUES (0, thread_order_between('a0', 'a1'))
@@ -116,8 +115,8 @@ describe.skipIf(!dockerAvailable)("durable manual thread order", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE threads SET sidebar_order_key = NULL, created_at = '2026-01-01T00:00:00Z'::timestamptz
-          WHERE id = ANY(${[a.id, b.id]}::uuid[])`;
+        yield* sql`UPDATE threads SET sidebar_order_key = NULL, created_at = '2026-01-01T00:00:00.000000Z'
+          WHERE id IN (SELECT value FROM json_each(${JSON.stringify([a.id, b.id])}))`;
       }),
     );
     const old = (await list()).filter((t) => t.id === a.id || t.id === b.id);

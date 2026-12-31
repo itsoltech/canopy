@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ThreadFileChangeKind as Kind, type ThreadFilesUpdate } from "@canopy/contracts";
-import { qualifyId } from "@canopy/domain/computers";
+import { qualifyId, RELAY } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -47,7 +47,9 @@ describe("file invalidations through a supported onward route", () => {
     await eventually(
       async () =>
         links[0]!.reachable().includes(links[1]!.hello().nodeId) &&
-        links[2]!.reachable().includes(links[1]!.hello().nodeId),
+        links[2]!.reachable().includes(links[1]!.hello().nodeId) &&
+        links[1]!.capabilities(links[0]!.hello().nodeId).includes(RELAY) &&
+        links[1]!.capabilities(links[2]!.hello().nodeId).includes(RELAY),
       Boolean,
     );
     await relay.api.manageComputer({

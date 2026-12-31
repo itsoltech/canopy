@@ -11,7 +11,6 @@ import {
   type AgentToolCall,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { coalesceDeltas } from "@canopy/domain/coalesce";
 import type { JsonObject } from "@canopy/domain";
@@ -39,7 +38,7 @@ interface StreamFixtureEvent {
   delta?: { type: string; text?: string; partial_json?: string };
 }
 
-describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, PostgreSQL and gRPC", () => {
+describe("agent bus whitespace through harnesses, SQLite and gRPC", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -69,7 +68,7 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
     ).thread!;
 
     const [turn] = await eventually(
-      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1::uuid", parent.id),
+      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1", parent.id),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -83,7 +82,7 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
     expect(spawned.isError).toBe(false);
     const child: { thread_id: string; turn_id: string } = JSON.parse(spawned.resultJson);
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1::uuid", child.thread_id),
+      () => query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1", child.thread_id),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -327,26 +326,26 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
         expect(JSON.parse(calls[0]!.argumentsJson).prompt).toBe(prompt);
         const callId = calls[0]!.callId;
 
-        const [stored] = await query<{ arguments: { prompt: string }; hops: number }>(
-          "SELECT arguments, hops FROM agent_bus_calls WHERE id = $1::uuid",
+        const [stored] = await query<{ prompt: string; hops: number }>(
+          "SELECT arguments->>'prompt' AS prompt, hops FROM agent_bus_calls WHERE id = $1",
           callId,
         );
 
-        expect(Buffer.from(stored!.arguments.prompt)).toEqual(Buffer.from(prompt));
+        expect(Buffer.from(stored!.prompt)).toEqual(Buffer.from(prompt));
         expect(stored!.hops).toBe(2); // Parent → child task, then child → parent message.
 
-        const [input] = await query<{ input: { message: string; text: string; note: string }; id: string }>(
+        const [input] = await query<{ message: string; note: string; id: string }>(
           delivery === "steer"
-            ? "SELECT id, input FROM turn_steers WHERE agent_call_id = $1::uuid"
-            : "SELECT id, input FROM turns WHERE agent_call_id = $1::uuid",
+            ? "SELECT id, input->>'message' AS message, input->>'note' AS note FROM turn_steers WHERE agent_call_id = $1"
+            : "SELECT id, input->>'message' AS message, input->>'note' AS note FROM turns WHERE agent_call_id = $1",
           callId,
         );
 
-        expect(Buffer.from(input!.input.message)).toEqual(Buffer.from(prompt));
+        expect(Buffer.from(input!.message)).toEqual(Buffer.from(prompt));
 
         if (delivery === "queue") gw.worker.finish(pair.parentId, pair.parentTurn);
         await eventually(async () => gw.worker.started.has(input!.id), Boolean);
-        expect(gw.worker.started.get(input!.id)?.text).toBe(`${input!.input.note}\n\n${prompt}`);
+        expect(gw.worker.started.get(input!.id)?.text).toBe(`${input!.note}\n\n${prompt}`);
         const view = await snapshot(pair.parentId);
 
         const displayed =

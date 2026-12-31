@@ -5,7 +5,6 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceLogin, PermissionMode, Provider } from "@canopy/contracts";
 import { THREAD_REWIND_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -31,7 +30,6 @@ const cases = [
 for (const harness of cases)
   describe.skipIf(
     process.env["CANOPY_LIVE"] !== "1" ||
-      !dockerAvailable ||
       !existsSync(join(homedir(), harness.login)) ||
       Boolean(process.env["CANOPY_LIVE_HARNESS"] && process.env["CANOPY_LIVE_HARNESS"] !== harness.name),
   )(`native ${harness.name}: in-place rewind (live)`, () => {

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { projectChoices } from "@canopy/domain/projects";
 import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
@@ -122,7 +121,7 @@ function imageError(call: ReturnType<TestGateway["api"]["setProjectImage"]>) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("project image", () => {
+describe("project image", () => {
   let gateway: TestGateway | undefined;
 
   beforeAll(async () => {
@@ -132,7 +131,7 @@ describe.skipIf(!dockerAvailable)("project image", () => {
 
   test("publishes a bounded transparent PNG, persists it across restart and publishes removal", async () => {
     const previous = gateway!;
-    const { api, pg, secretsKey, workerId, workerCredential } = previous;
+    const { api, db, secretsKey, workerId, workerCredential } = previous;
     const { project } = await api.createProject({ name: "Project with a custom image" });
     const projectId = project!.id;
     await api.setProjectColor({ projectId, color: "#abc" });
@@ -153,9 +152,9 @@ describe.skipIf(!dockerAvailable)("project image", () => {
     gateway = undefined;
 
     try {
-      gateway = await startTestGateway({ storage: { pg, secretsKey, workerId, workerCredential } });
+      gateway = await startTestGateway({ storage: { db, secretsKey, workerId, workerCredential } });
     } finally {
-      if (!gateway) await pg.stop();
+      if (!gateway) await db.stop();
     }
 
     expect(await setAndWatchImage(gateway.api, projectId, new Uint8Array(), base64)).toBe("");

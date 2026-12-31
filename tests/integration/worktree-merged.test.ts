@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { eventually } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRPC", () => {
+describe("squash/rebase cleanup over gateway-worker gRPC", () => {
   const dir = tempDir("canopy-worktree-merged-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -59,7 +58,7 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
 
       const rows = await f.sql(
         (sql) => sql`SELECT removed_at, removal_token, removal_started_at, removal_command
-          FROM worktrees WHERE id=${rejectedId}::uuid`,
+          FROM worktrees WHERE id=${rejectedId}`,
       );
 
       expect(rows).toEqual([
@@ -85,7 +84,10 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     expect(entry.wouldRemove).toBe(true);
     await f.settings({ deleteLocalBranch: true });
     await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${thread.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${thread.id}`,
+    );
     const removed = (await f.cleanup(false)).entries.find((e) => e.worktree?.id === thread.worktree!.id);
     expect(removed).toMatchObject({ removed: true, branchDeleted: true });
     expect(existsSync(thread.cwd)).toBe(false);
@@ -100,7 +102,10 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     git(thread.cwd, "push", "-qu", "origin", branch);
     expect(await f.remove(thread.worktree!.id)).toMatchObject({ removed: true, branchDeleted: false });
     await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${thread.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${thread.id}`,
+    );
     await f.cleanup(false);
     expect(git(f.repo, "rev-parse", branch)).toBe(head);
     git(f.repo, "merge", "--ff-only", branch);
@@ -129,12 +134,15 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     const head = git(thread.cwd, "rev-parse", "HEAD");
     expect(await f.remove(id)).toMatchObject({ removed: true, branchDeleted: false });
     await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
-    await f.sql((sql) => sql`UPDATE threads SET archived_at=now()-interval '25 hours' WHERE id=${thread.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-25 hours') WHERE id=${thread.id}`,
+    );
 
     const reservation = () =>
       f.sql(
-        (sql) => sql<{ removal_token: string | null; candidate: boolean }>`
-      SELECT removal_token, branch_cleanup_source IS NOT NULL AS candidate FROM worktrees WHERE id=${id}::uuid`,
+        (sql) => sql<{ removal_token: string | null; candidate: number }>`
+      SELECT removal_token, branch_cleanup_source IS NOT NULL AS candidate FROM worktrees WHERE id=${id}`,
       );
 
     const handle = f.host.handleCommand.bind(f.host);
@@ -158,11 +166,11 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     try {
       await f.cleanup(false);
       expect(attempt).not.toBe("");
-      expect(await reservation()).toEqual([{ removal_token: attempt, candidate: true }]);
+      expect(await reservation()).toEqual([{ removal_token: attempt, candidate: 1 }]);
       await f.settings({ deleteLocalBranch: false });
       await f.connect();
       const rows = await eventually(reservation, (rows) => rows[0]?.removal_token === null);
-      expect(rows).toEqual([{ removal_token: null, candidate: true }]);
+      expect(rows).toEqual([{ removal_token: null, candidate: 1 }]);
       expect(reconciled).toBe(attempt);
       expect(git(f.repo, "rev-parse", branch)).toBe(head);
     } finally {
@@ -210,7 +218,8 @@ describe.skipIf(!dockerAvailable)("squash/rebase cleanup over gateway-worker gRP
     await f.settings({ cleanupSettled: true, deleteLocalBranch: true });
     await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
     await f.sql(
-      (sql) => sql`UPDATE threads SET archived_at = now() - interval '24 hours' WHERE id = ${thread.id}::uuid`,
+      (sql) =>
+        sql`UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-24 hours') WHERE id = ${thread.id}`,
     );
 
     try {

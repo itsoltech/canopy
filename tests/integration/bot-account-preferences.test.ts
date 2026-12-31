@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ui, type bots } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { decodeThemeBuilderPatch } from "@canopy/ui/theme-builder";
 import { join } from "node:path";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -39,7 +38,7 @@ test("preference paths require matching client evidence and include control visi
   ).not.toHaveProperty("path");
 });
 
-describe.skipIf(!dockerAvailable)("Canopy account preferences through private bot chat", () => {
+describe("Canopy account preferences through private bot chat", () => {
   let f: HarnessBots;
   let botId: string;
 

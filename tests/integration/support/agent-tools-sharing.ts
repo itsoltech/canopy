@@ -153,13 +153,16 @@ export async function expectDeviceSharing(gateway: TestGateway) {
       SqlClient.SqlClient.use(
         (sql) =>
           sql<{
-            inventory: boolean;
-          }>`SELECT jsonb_path_exists(capabilities->'agentTools', '$.tools[*].deviceInventory') AS inventory
-        FROM workers WHERE id=${target.workerId}::uuid`,
+            inventory: number;
+          }>`SELECT EXISTS(
+            SELECT 1 FROM json_each(COALESCE(json_extract(capabilities, '$.agentTools.tools'), '[]'))
+            WHERE json_type(value, '$.deviceInventory') IS NOT NULL
+          ) AS inventory
+        FROM workers WHERE id=${target.workerId}`,
       ),
     );
 
-    expect(durable?.inventory).toBe(false);
+    expect(Boolean(durable?.inventory)).toBe(false);
     worker.link.close();
 
     const offline = await eventually(

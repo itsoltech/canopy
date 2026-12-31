@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -79,7 +78,7 @@ function phoneProof(token: string, challenge: string) {
   return `test-proof.${digest}`;
 }
 
-describe.skipIf(!dockerAvailable)("mobile push from durable gateway events", () => {
+describe("mobile push from durable gateway events", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -274,7 +273,10 @@ describe.skipIf(!dockerAvailable)("mobile push from durable gateway events", () 
       await gw.api.markBotRead({ botId, throughSeq: seq });
       expect((await android.listDismissibleMobilePush(receipts)).receiptIds).toEqual([message]);
 
-      await gw.core.linkedAgents.query("UPDATE bot_approvals SET expires_at = now() WHERE id = $1::uuid", [approvalId]);
+      await gw.core.linkedAgents.query(
+        "UPDATE bot_approvals SET expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = $1",
+        [approvalId],
+      );
       expect(new Set((await android.listDismissibleMobilePush(receipts)).receiptIds)).toEqual(
         new Set([message, approval]),
       );
@@ -338,7 +340,7 @@ async function desktopNetwork(gateway: TestGateway) {
   };
 }
 
-describe.skipIf(!dockerAvailable)("local Desktop relay configuration", () => {
+describe("local Desktop relay configuration", () => {
   test("the local BFF configures push without restarting and keeps the settings across a restart", async () => {
     const input = await relayFixture();
     let gateway = await startTestGateway({ role: "desktop" });
@@ -401,7 +403,7 @@ describe.skipIf(!dockerAvailable)("local Desktop relay configuration", () => {
       try {
         gateway = await startTestGateway({ role: "desktop", storage: prior });
       } catch (error) {
-        await prior.pg.stop();
+        await prior.db.stop();
         throw error;
       }
 
@@ -425,7 +427,7 @@ describe.skipIf(!dockerAvailable)("local Desktop relay configuration", () => {
   }, 60_000);
 });
 
-describe.skipIf(!dockerAvailable)("server relay configuration", () => {
+describe("server relay configuration", () => {
   test("a saved override and its removal both take precedence over deployment defaults after restart", async () => {
     const defaults = { origin: "https://default-relay.example", bearer: randomBytes(32).toString("base64url") };
     const managed = { origin: "https://canopy-relay.example" };
@@ -518,7 +520,7 @@ describe.skipIf(!dockerAvailable)("server relay configuration", () => {
   }, 60_000);
 });
 
-describe.skipIf(!dockerAvailable)("attested Desktop relay enrollment", () => {
+describe("attested Desktop relay enrollment", () => {
   test("reattestation keeps the current subscription and unpairing revokes the grant after restart", async () => {
     const directory = mkdtempSync(join(tmpdir(), "canopy-managed-push-"));
     const path = join(directory, "enrollment.sqlite");
@@ -560,7 +562,7 @@ describe.skipIf(!dockerAvailable)("attested Desktop relay enrollment", () => {
       await previous.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE mobile_push_grants SET expires_at = now() + interval '6 days'`;
+          yield* sql`UPDATE mobile_push_grants SET expires_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+6 days')`;
         }),
       );
 
@@ -590,7 +592,7 @@ describe.skipIf(!dockerAvailable)("attested Desktop relay enrollment", () => {
       try {
         gateway = await startTestGateway({ role: "desktop", storage: previous, managedMobilePush: input.options });
       } catch (error) {
-        await previous.pg.stop();
+        await previous.db.stop();
         throw error;
       }
 

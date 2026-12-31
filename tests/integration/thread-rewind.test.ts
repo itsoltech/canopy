@@ -11,7 +11,6 @@ import {
   ui,
   type RewindThread,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, AgentBusStore } from "@canopy/gateway/store";
 import { coreDeliver } from "../../apps/gateway/src/core/core-commands.ts";
 import { Effect } from "effect";
@@ -19,7 +18,7 @@ import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { mp4 } from "./support/video-fixtures.ts";
 
-describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
+describe("in-place durable thread rewind", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -168,7 +167,7 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql`INSERT INTO agent_bus_calls(id,source_thread_id,source_turn_id,tool,arguments,status)
-        VALUES(${Bun.randomUUIDv7()}::uuid,${thread.id}::uuid,${target.id}::uuid,'send_message','{}'::jsonb,'completed')`;
+        VALUES(${Bun.randomUUIDv7()},${thread.id},${target.id},'send_message','{}','completed')`;
       }).pipe(Effect.exit),
     );
 
@@ -479,15 +478,15 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE worker_commands SET expires_at=now()-interval '1 second'
-          WHERE id=${started.operation.command_id}::uuid`;
+        yield* sql`UPDATE worker_commands SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second')
+          WHERE id=${started.operation.command_id}`;
         // A pending rewind created before per-provider receipts still completes and can be undone after upgrade.
-        yield* sql`UPDATE thread_rewinds SET source_binding=NULL,replacement_binding=NULL WHERE id=${started.operation.id}::uuid`;
+        yield* sql`UPDATE thread_rewinds SET source_binding=NULL,replacement_binding=NULL WHERE id=${started.operation.id}`;
       }),
     );
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -723,19 +722,20 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
 
       const changes = await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`SELECT content->'modelChange' AS change FROM thread_items
-      WHERE thread_id=${thread.id}::uuid AND turn_id=${switched.turn!.id}::uuid AND type='model_change'`,
+          (sql) => sql`SELECT content->>'$.modelChange.previousProvider' AS previousProvider,
+            content->>'$.modelChange.provider' AS provider,
+            content->>'$.modelChange.previousProfileId' AS previousProfileId,
+            content->>'$.modelChange.profileId' AS profileId FROM thread_items
+            WHERE thread_id=${thread.id} AND turn_id=${switched.turn!.id} AND type='model_change'`,
         ),
       );
 
-      expect(changes).toMatchObject([
+      expect(changes).toEqual([
         {
-          change: {
-            previousProvider: `PROVIDER_${source.toUpperCase()}`,
-            provider: `PROVIDER_${target.toUpperCase()}`,
-            previousProfileId: "native",
-            profileId: "native",
-          },
+          previousProvider: `PROVIDER_${source.toUpperCase()}`,
+          provider: `PROVIDER_${target.toUpperCase()}`,
+          previousProfileId: "native",
+          profileId: "native",
         },
       ]);
       const preview = await gw.api.prepareThreadRewind({ threadId: thread.id, turnId: old.id });
@@ -790,7 +790,7 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
               (sql) =>
                 sql<{
                   provider: string;
-                }>`SELECT provider FROM usage_counters WHERE thread_turn_id=${old.id}::uuid AND model='old-observation'`,
+                }>`SELECT provider FROM usage_counters WHERE thread_turn_id=${old.id} AND model='old-observation'`,
             ),
           ),
         (rows) => rows.length === 1,
@@ -801,7 +801,7 @@ describe.skipIf(!dockerAvailable)("in-place durable thread rewind", () => {
       const evidence = await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql`SELECT kind FROM thread_events
-        WHERE thread_id=${thread.id}::uuid AND turn_id=${old.id}::uuid AND raw#>>'{turnFinished,reason}'='late old end'`,
+        WHERE thread_id=${thread.id} AND turn_id=${old.id} AND raw->>'$.turnFinished.reason'='late old end'`,
         ),
       );
 

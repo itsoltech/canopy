@@ -9,7 +9,6 @@ import { createHash } from "node:crypto";
 import type { Client } from "@connectrpc/connect";
 import { create } from "@bufbuild/protobuf";
 import { ItemStatus, MentionKind, MentionSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore, SteerStore } from "@canopy/gateway/store";
 import sharp from "sharp";
 import { ATTACHMENT_PREVIEW_BYTES, attachmentPreviewKind } from "@canopy/domain/attachment-preview";
@@ -40,7 +39,7 @@ async function photoWithExif(): Promise<Uint8Array> {
   return new Uint8Array(await sharp(data).withMetadata({ orientation: 6 }).toBuffer());
 }
 
-describe.skipIf(!dockerAvailable)("attachments", () => {
+describe("attachments", () => {
   let projectId = "";
   let workspaceId = "";
   let workerId = "";
@@ -509,9 +508,7 @@ describe.skipIf(!dockerAvailable)("attachments", () => {
       });
       await eventually(
         () =>
-          gw.core.linkedAgents.query("SELECT 1 FROM thread_items WHERE thread_id=$1::uuid AND item_id='img-2'", [
-            thread.id,
-          ]),
+          gw.core.linkedAgents.query("SELECT 1 FROM thread_items WHERE thread_id=$1 AND item_id='img-2'", [thread.id]),
         (rows) => rows.length === 1,
       );
       expect(await failure(api.getThreadBlob({ threadId: thread.id, sha256: forged }))).toContain("not found");

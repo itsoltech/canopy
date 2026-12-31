@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
-import { dockerAvailable, startPostgres } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Effect, Layer } from "effect";
 import { storeHooksLayer } from "../store-hooks.ts";
@@ -207,16 +206,3 @@ test("SQLite handoffs and thread reports follow the active audience across two m
 
   await Effect.runPromise(checkVisibility.pipe(Effect.provide(sqliteLayer(file, { existing: true }))));
 });
-
-test.skipIf(!dockerAvailable)(
-  "PostgreSQL handoffs and thread reports follow the same audience across conversations",
-  async () => {
-    const pg = await startPostgres({ migrated: true });
-
-    try {
-      await Effect.runPromise(checkVisibility.pipe(Effect.provide(pg.layer)));
-    } finally {
-      await pg.stop();
-    }
-  },
-);

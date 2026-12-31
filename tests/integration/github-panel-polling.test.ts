@@ -1,7 +1,6 @@
 import { describe, expect, test, spyOn } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SqlClient } from "effect/sql";
 import { followPullRequestAfterChecks, watchPullRequest } from "../../apps/gateway/src/github/watch.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
@@ -55,7 +54,7 @@ test("the thread PR list refreshes pending checks after merge and publishes thei
   }
 }, 15_000);
 
-describe.skipIf(!dockerAvailable)("visible PR polling request budget", () => {
+describe("visible PR polling request budget", () => {
   for (const state of ["running", "completed", "merged", "closed"])
     test(`${state}: conditional budget includes renewals and the maintenance sweep`, async () => {
       const fixture = pollingFixture();

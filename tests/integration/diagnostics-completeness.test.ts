@@ -4,7 +4,6 @@ import { ThreadEventSchema, HelloSchema, ui } from "@canopy/contracts";
 import { AsyncChannel } from "@canopy/transport";
 import { WorkerConnection } from "../../apps/gateway/src/worker-link/connection.ts";
 import { IngestDiagnostics } from "../../apps/gateway/src/diagnostics/ingest.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   DATABASE_FAMILIES,
   DATABASE_PHASES,
@@ -29,7 +28,7 @@ const host = {
   processes: () => [],
 };
 
-describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway restarts", () => {
+describe("diagnostics completeness across gateway restarts", () => {
   test("reads saved coverage before a short restart and keeps the selected range sufficient", async () => {
     let gateway = await startTestGateway({ diagnostics: true });
 
@@ -69,7 +68,7 @@ describe.skipIf(!dockerAvailable)("diagnostics completeness across gateway resta
       await writer.stop();
 
       const storage = {
-        pg: gateway.pg,
+        db: gateway.db,
         secretsKey: gateway.secretsKey,
         workerId: gateway.workerId,
         workerCredential: gateway.workerCredential,

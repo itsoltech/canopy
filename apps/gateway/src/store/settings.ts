@@ -95,7 +95,7 @@ export function unpinBot(sql: SqlClient.SqlClient, config: ConfigJournal, owner:
     const [after] = yield* sql<Row>`UPDATE user_settings SET settings = ${
       isSqlite(sql)
         ? sql`json_set(settings,'$.sidebar.pinnedBotIds',
-      (SELECT json_group_array(value ORDER BY key) FROM json_each(settings,'$.sidebar.pinnedBotIds') WHERE value<>${botId}))`
+      json(COALESCE((SELECT json_group_array(value ORDER BY key) FROM json_each(settings,'$.sidebar.pinnedBotIds') WHERE value<>${botId}), '[]')))`
         : sql`jsonb_set(settings, '{sidebar,pinnedBotIds}',
       coalesce((SELECT jsonb_agg(pin.value ORDER BY pin.position)
         FROM jsonb_array_elements_text(settings #> '{sidebar,pinnedBotIds}') WITH ORDINALITY AS pin(value, position)

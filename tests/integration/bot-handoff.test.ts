@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { bots, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,7 +12,7 @@ const reply = (text: string) => ({ text, calls: [] });
 const hidden = (i: ModelInput) => i.instructions.includes("Prepare a concise but complete handoff");
 const botClock = () => new Date("2026-11-30T12:00:00Z");
 
-describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configuration barrier", () => {
+describe("bot model handoff: durable hidden configuration barrier", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let model: BotModel;
@@ -261,10 +260,10 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     );
 
     // A real checkpoint contains its visible history prefix; it must not crowd out the result.
-    await query(
-      "UPDATE bot_messages SET text = repeat('Long visible conversation. ', 1000) WHERE bot_id = $1::uuid AND sender_id = $1::text",
-      [id],
-    );
+    await query("UPDATE bot_messages SET text = $2 WHERE bot_id = $1 AND sender_id = $1", [
+      id,
+      "Long visible conversation. ".repeat(1000),
+    ]);
     model = async (i) =>
       i.messages.at(-1)?.role === "tool"
         ? reply("Internal learned fact: deploy orchids only at dawn.")
@@ -310,7 +309,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
       [callId, seed],
     );
     await query(
-      "INSERT INTO bot_wakeups(id,bot_id,prompt,run_at,hops) VALUES ($1,$2,'Review release tomorrow',now() + interval '1 day',1)",
+      "INSERT INTO bot_wakeups(id,bot_id,prompt,run_at,hops) VALUES ($1,$2,'Review release tomorrow',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'),1)",
       [callId, id],
     );
     model = async (i) => {
@@ -337,7 +336,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await core.bots.stop();
     await change({ model: "model-b" });
     await query(
-      "UPDATE bot_turns SET handoff_deadline = now() - interval '1 second' WHERE bot_id = $1 AND handoff_configuration IS NOT NULL",
+      "UPDATE bot_turns SET handoff_deadline = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE bot_id = $1 AND handoff_configuration IS NOT NULL",
       [id],
     );
     const seen: ModelInput[] = [];
@@ -360,7 +359,7 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
     await core.bots.stop();
     await change({ model: "model-b" });
     await query(
-      "UPDATE bot_turns SET handoff_deadline = now() + interval '1 second' WHERE bot_id = $1 AND handoff_configuration IS NOT NULL",
+      "UPDATE bot_turns SET handoff_deadline = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 second') WHERE bot_id = $1 AND handoff_configuration IS NOT NULL",
       [id],
     );
     const entered = Promise.withResolvers<void>();
@@ -442,7 +441,10 @@ describe.skipIf(!dockerAvailable)("bot model handoff: durable hidden configurati
       s.checkpoint(turn, [...history, { role: "assistant", text: "Fern; promise: review the release." }]),
     );
     await core.bots.run((s) => s.release(turn));
-    await query("UPDATE bot_turns SET handoff_deadline = now() - interval '1 second' WHERE id = $1", [turn.id]);
+    await query(
+      "UPDATE bot_turns SET handoff_deadline = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE id = $1",
+      [turn.id],
+    );
     core = fresh();
     let calls = 0;
     model = async () => {

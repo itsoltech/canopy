@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { AgentTool, InteractionKind, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   DESKTOP_LOCKED_USE_CAPABILITY,
   LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
@@ -33,7 +32,7 @@ const models = [
   { provider: Provider.CODEX, profileId: "native", models: [{ id: "codex-test", isDefault: true }] },
 ];
 
-describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and scripted worker", () => {
+describe("live Claude permissions through gateway and scripted worker", () => {
   let gw: TestGateway;
   let connector: ReturnType<typeof fakeConnector>;
   let projectId = "";
@@ -151,8 +150,8 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
     const foreignId = crypto.randomUUID();
     await query(
       `INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,depth,runtime,provider,worker_id,workspace_id,cwd,title,status)
-       SELECT $1::uuid,project_id,$2::uuid,'main',$1::uuid,0,runtime,provider,worker_id,workspace_id,cwd,'Private thread','idle'
-         FROM threads WHERE id=$3::uuid`,
+       SELECT $1,project_id,$2,'main',$1,0,runtime,provider,worker_id,workspace_id,cwd,'Private thread','idle'
+         FROM threads WHERE id=$3`,
       [foreignId, owner, scope.threadId],
     );
     expect(await failure(change({ ...scope, threadId: foreignId }, PermissionMode.FULL_ACCESS))).toContain("not found");
@@ -207,7 +206,10 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
   test("Full access durably answers permissions present before and during the switch; questions and denials stay intact", async () => {
     const scope = await running();
     const expired = await ask(scope);
-    await query("UPDATE interaction_requests SET expires_at=now()-interval '1 second' WHERE id=$1::uuid", [expired]);
+    await query(
+      "UPDATE interaction_requests SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE id=$1",
+      [expired],
+    );
     const permission = await ask(scope);
     const denied = await ask(scope);
     const question = await ask(scope, InteractionKind.QUESTION);
@@ -223,9 +225,10 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
       expect((await switching).turn?.permissionMode).toBe(PermissionMode.FULL_ACCESS);
       expect((await pending(scope)).map((r) => r.requestId).sort()).toEqual([question, elicitation].sort());
       expect(
-        await query("SELECT id,status,answered_by FROM interaction_requests WHERE id=ANY($1::uuid[]) ORDER BY id", [
-          `{${[expired, permission, arriving, denied].join(",")}}`,
-        ]),
+        await query(
+          "SELECT id,status,answered_by FROM interaction_requests WHERE id IN (SELECT value FROM json_each($1)) ORDER BY id",
+          [JSON.stringify([expired, permission, arriving, denied])],
+        ),
       ).toEqual(
         [expired, permission, arriving, denied].sort().map((id) => ({
           id,
@@ -234,12 +237,13 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
         })),
       );
 
-      const counts = await query<{ ends: number }>(
-        "SELECT count(*)::int AS ends FROM thread_events WHERE thread_id=$1::uuid AND kind='item_completed' AND item_id=ANY($2::text[])",
-        [scope.threadId, `{interaction-${expired},interaction-${permission},interaction-${arriving}}`],
-      );
-
-      expect(counts).toEqual([{ ends: 3 }]);
+      const items = [expired, permission, arriving].map((id) => `interaction-${id}`);
+      expect(
+        await query<{ ends: number }>(
+          "SELECT count(*) AS ends FROM thread_events WHERE thread_id=$1 AND kind='item_completed' AND item_id IN (SELECT value FROM json_each($2))",
+          [scope.threadId, JSON.stringify(items)],
+        ),
+      ).toEqual([{ ends: 3 }]);
       expect((await gw.api.getThread({ threadId: scope.threadId })).thread?.permissionMode).toBe(PermissionMode.ASK);
     } finally {
       gate.complete();
@@ -391,9 +395,9 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
       await change(asking, mode);
       expect((await call).isError).toBe(false);
       expect(await pending(asking)).toEqual([]);
-      expect(
-        await query("SELECT status FROM interaction_requests WHERE thread_id=$1::uuid", [asking.threadId]),
-      ).toEqual([{ status: "allowed" }]);
+      expect(await query("SELECT status FROM interaction_requests WHERE thread_id=$1", [asking.threadId])).toEqual([
+        { status: "allowed" },
+      ]);
     }
   }, 30_000);
 
@@ -879,12 +883,12 @@ describe.skipIf(!dockerAvailable)("live Claude permissions through gateway and s
 
     try {
       await entered.promise;
-      expect(await query("SELECT id FROM threads WHERE parent_thread_id=$1::uuid", [scope.threadId])).toEqual([]);
+      expect(await query("SELECT id FROM threads WHERE parent_thread_id=$1", [scope.threadId])).toEqual([]);
       gate.complete();
       await switching;
       expect((await spawning).isError).toBe(false);
       expect(
-        await query("SELECT settings->>'permissionMode' AS mode FROM threads WHERE parent_thread_id=$1::uuid", [
+        await query("SELECT settings->>'permissionMode' AS mode FROM threads WHERE parent_thread_id=$1", [
           scope.threadId,
         ]),
       ).toEqual([{ mode: "READ_ONLY" }]);

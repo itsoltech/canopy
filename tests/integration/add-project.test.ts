@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -10,7 +9,7 @@ import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { commit, git } from "./support/worktrees.ts";
 
 /** Adding projects on a linked computer's worker: listing, folders, clones, git init, origin attach, refusals. */
-describe.skipIf(!dockerAvailable)("add projects on a linked computer", () => {
+describe("add projects on a linked computer", () => {
   const dir = tempDir("canopy-add-project-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
   let remoteWorker = "";

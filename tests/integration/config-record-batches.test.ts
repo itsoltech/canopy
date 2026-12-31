@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
 import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { saveRecords } from "../../apps/gateway/src/config-sync/record-batches.ts";
 import { configLock, emptyRecord, type ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
+import { startTestDatabase, type TestDatabase } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("durable configuration record batches", () => {
-  let pg: TestPostgres;
+describe("durable configuration record batches", () => {
+  let db: TestDatabase;
   let runtime: ManagedRuntime.ManagedRuntime<SqlClient.SqlClient, unknown>;
   const owner = Bun.randomUUIDv7();
   const other = Bun.randomUUIDv7();
@@ -21,25 +21,22 @@ describe.skipIf(!dockerAvailable)("durable configuration record batches", () => 
       ),
     );
 
-  const query = <A extends object>(text: string, params: readonly string[] = []) =>
+  const query = <A extends object>(text: string, params: readonly (string | bigint)[] = []) =>
     runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<A>(text, [...params])));
 
   beforeAll(async () => {
-    pg = await startPostgres({ migrated: true });
-    runtime = ManagedRuntime.make(pg.layer);
+    db = await startTestDatabase();
+    runtime = ManagedRuntime.make(db.layer);
     await query(
-      "INSERT INTO users(id,email,role,display_name) VALUES($1::uuid,'batch-owner@example.test','user','Owner'),($2::uuid,'batch-other@example.test','user','Other')",
+      "INSERT INTO users(id,email,role,display_name) VALUES($1,'batch-owner@example.test','user','Owner'),($2,'batch-other@example.test','user','Other')",
       [owner, other],
     );
-    await query("INSERT INTO config_clock(owner_user_id,revision) VALUES($1::uuid,$2::bigint)", [
-      owner,
-      initial.toString(),
-    ]);
+    await query("INSERT INTO config_clock(owner_user_id,revision) VALUES($1,$2)", [owner, initial]);
   }, 60_000);
 
   afterAll(async () => {
     await runtime?.dispose();
-    await pg?.stop();
+    await db?.stop();
   });
 
   const rows = (prefix: string, count: number) =>
@@ -63,24 +60,24 @@ describe.skipIf(!dockerAvailable)("durable configuration record batches", () => 
     await write(records);
     await write(rows("foreign", 1), other);
     await runtime.dispose();
-    runtime = ManagedRuntime.make(pg.layer);
+    runtime = ManagedRuntime.make(db.layer);
 
-    const persisted = await query<{ global_id: string; revision: string; fields: ConfigRow["fields"] }>(
-      "SELECT global_id,revision::text,fields FROM config_items WHERE owner_user_id=$1::uuid ORDER BY revision",
+    const persisted = await query<{ global_id: string; revision: string; fields: string }>(
+      "SELECT global_id,CAST(revision AS TEXT) AS revision,fields FROM config_items WHERE owner_user_id=$1 ORDER BY revision",
       [owner],
     );
 
     expect(persisted.map((row) => row.global_id)).toEqual(records.map((row) => row.global_id));
     expect(persisted.map((row) => row.revision)).toEqual(records.map((_, n) => (initial + BigInt(n) + 1n).toString()));
-    expect(persisted.map((row) => row.fields)).toEqual(records.map((row) => row.fields));
+    expect(persisted.map((row) => JSON.parse(row.fields))).toEqual(records.map((row) => row.fields));
 
     const clock = await query<{ revision: string; hlc: string }>(
-      "SELECT revision::text,hlc FROM config_clock WHERE owner_user_id=$1::uuid",
+      "SELECT CAST(revision AS TEXT) AS revision,hlc FROM config_clock WHERE owner_user_id=$1",
       [owner],
     );
 
     expect(clock).toEqual([{ revision: (initial + 300n).toString(), hlc }]);
-    expect(await query("SELECT global_id FROM config_items WHERE owner_user_id=$1::uuid", [other])).toEqual([
+    expect(await query("SELECT global_id FROM config_items WHERE owner_user_id=$1", [other])).toEqual([
       { global_id: "foreign-0" },
     ]);
   });
@@ -91,20 +88,18 @@ describe.skipIf(!dockerAvailable)("durable configuration record batches", () => 
     await expect(write(records)).rejects.toThrow();
 
     expect(
-      await query("SELECT global_id FROM config_items WHERE owner_user_id=$1::uuid AND global_id LIKE 'rollback-%'", [
-        owner,
-      ]),
+      await query("SELECT global_id FROM config_items WHERE owner_user_id=$1 AND global_id LIKE 'rollback-%'", [owner]),
     ).toEqual([]);
-    expect(await query("SELECT revision::text FROM config_clock WHERE owner_user_id=$1::uuid", [owner])).toEqual([
-      { revision: (initial + 300n).toString() },
-    ]);
+    expect(
+      await query("SELECT CAST(revision AS TEXT) AS revision FROM config_clock WHERE owner_user_id=$1", [owner]),
+    ).toEqual([{ revision: (initial + 300n).toString() }]);
   });
 
   test("upsert retains the original home while persisting tombstones and unsupported fields", async () => {
     await write([emptyRecord("worker", "home-preserved", node)]);
 
     const persistedRows = await query<ConfigRow>(
-      "SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND global_id='home-preserved'",
+      "SELECT * FROM config_items WHERE owner_user_id=$1 AND global_id='home-preserved'",
       [owner],
     );
 
@@ -117,14 +112,24 @@ describe.skipIf(!dockerAvailable)("durable configuration record batches", () => 
     row.schema_version = 2;
     await write([row]);
 
-    const persisted = await query<
-      Pick<ConfigRow, "home_node_id" | "fields" | "deleted" | "unsupported" | "schema_version">
-    >(
-      "SELECT home_node_id,fields,deleted,unsupported,schema_version FROM config_items WHERE owner_user_id=$1::uuid AND global_id='home-preserved'",
+    const persisted = await query<{
+      home_node_id: string;
+      fields: string;
+      deleted: string;
+      unsupported: string;
+      schema_version: number;
+    }>(
+      "SELECT home_node_id,fields,deleted,unsupported,schema_version FROM config_items WHERE owner_user_id=$1 AND global_id='home-preserved'",
       [owner],
     );
 
-    expect(persisted).toEqual([
+    expect(
+      persisted.map((entry) => ({
+        ...entry,
+        fields: JSON.parse(entry.fields),
+        deleted: JSON.parse(entry.deleted),
+      })),
+    ).toEqual([
       { home_node_id: node, fields: row.fields, deleted: row.deleted, unsupported: row.unsupported, schema_version: 2 },
     ]);
   });

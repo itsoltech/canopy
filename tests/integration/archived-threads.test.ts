@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("paged archived sidebar threads", () => {
+describe("paged archived sidebar threads", () => {
   let gw: TestGateway;
   let alpha: string;
   let beta: string;
@@ -39,20 +38,20 @@ describe.skipIf(!dockerAvailable)("paged archived sidebar threads", () => {
           const placement = i < 50 ? placements[i % 3] : undefined;
           yield* sql`INSERT INTO threads (id, root_thread_id, project_id, owner_user_id, kind, runtime, provider,
             worker_id, workspace_id, cwd, title, status, archived_at)
-          VALUES (${id}::uuid, ${id}::uuid, ${i < 50 ? alpha : beta}::uuid, ${gw.userId}::uuid, 'main',
+          VALUES (${id}, ${id}, ${i < 50 ? alpha : beta}, ${gw.userId}, 'main',
             ${placement ? "worker" : "gateway"}, ${placement ? "codex" : "openai"},
-            ${placement?.workerId ?? null}::uuid, ${placement?.workspaceId ?? null}::uuid, ${placement ? "/repo" : null},
-            ${`Archived ${i} ${i % 2 === 0 ? "needle" : "ordinary"}`}, 'archived', '2026-01-01T00:00:00Z'::timestamptz + (${i % 3} * interval '1 microsecond'))`;
+            ${placement?.workerId ?? null}, ${placement?.workspaceId ?? null}, ${placement ? "/repo" : null},
+            ${`Archived ${i} ${i % 2 === 0 ? "needle" : "ordinary"}`}, 'archived', ${`2026-01-01T00:00:00.00000${i % 3}Z`})`;
         }
 
         yield* sql`INSERT INTO threads (id, root_thread_id, project_id, owner_user_id, kind, runtime, provider,
           worker_id, workspace_id, cwd, title, status)
-        VALUES (${active}::uuid, ${active}::uuid, ${alpha}::uuid, ${gw.userId}::uuid, 'main', 'worker', 'codex',
-          ${primary.workerId}::uuid, ${primary.workspaceId}::uuid, '/repo', 'Active parent', 'idle')`;
+        VALUES (${active}, ${active}, ${alpha}, ${gw.userId}, 'main', 'worker', 'codex',
+          ${primary.workerId}, ${primary.workspaceId}, '/repo', 'Active parent', 'idle')`;
         yield* sql`INSERT INTO threads (id, root_thread_id, parent_thread_id, depth, project_id, owner_user_id,
           kind, runtime, provider, worker_id, workspace_id, cwd, title, status, archived_at)
-        VALUES (${child}::uuid, ${active}::uuid, ${active}::uuid, 1, ${alpha}::uuid, ${gw.userId}::uuid, 'side', 'worker',
-          'codex', ${primary.workerId}::uuid, ${primary.workspaceId}::uuid, '/repo', 'Previous helper', 'archived', now())`;
+        VALUES (${child}, ${active}, ${active}, 1, ${alpha}, ${gw.userId}, 'side', 'worker',
+          'codex', ${primary.workerId}, ${primary.workspaceId}, '/repo', 'Previous helper', 'archived', strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`;
       }),
     );
   }, 60_000);

@@ -2,7 +2,6 @@ import { setModules } from "./support/module-settings.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { copySelectable } from "@canopy/domain/workspace-copy";
 import { tempDir } from "@canopy/testing";
@@ -25,7 +24,7 @@ import { copyWorker } from "./support/copy-workers.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { git } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("background workspace copies over real workers", () => {
+describe("background workspace copies over real workers", () => {
   const dir = tempDir("canopy-copy-jobs-");
   let gw: TestGateway;
   let source: Awaited<ReturnType<typeof copyWorker>>;
@@ -247,7 +246,7 @@ describe.skipIf(!dockerAvailable)("background workspace copies over real workers
     await pause.reached;
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -355,7 +354,7 @@ describe.skipIf(!dockerAvailable)("background workspace copies over real workers
         SqlClient.SqlClient,
         (sql) => sql`
       INSERT INTO workspace_copy_jobs (id, owner_user_id, source_ref, target_ref, project_ref, parent_path, name, status)
-      VALUES (${id}::uuid, ${foreign}::uuid, ${workspaceId}, ${target.workerId}, ${projectId}, ${target.dir}, 'foreign', 'failed')`,
+      VALUES (${id}, ${foreign}, ${workspaceId}, ${target.workerId}, ${projectId}, ${target.dir}, 'foreign', 'failed')`,
       ),
     );
     expect(await job(id)).toBeUndefined();

@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("thread sandbox profiles", () => {
+describe("thread sandbox profiles", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -192,7 +191,7 @@ describe.skipIf(!dockerAvailable)("thread sandbox profiles", () => {
                 sql<{
                   status: string;
                   error_code: string;
-                }>`SELECT status,error_code FROM turns WHERE id=${turn.id}::uuid`,
+                }>`SELECT status,error_code FROM turns WHERE id=${turn.id}`,
             ),
           ),
         (rows) => rows[0]?.status === "failed",

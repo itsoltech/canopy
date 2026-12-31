@@ -1,6 +1,5 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,7 +12,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { repositoryAccessFixture } from "./support/github-repository-access.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-scoped gRPC", () => {
+describe("automatic repository accounts through owner-scoped gRPC", () => {
   const fixture = repositoryAccessFixture();
   let gw: TestGateway;
   let first = "";
@@ -32,7 +31,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
     gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${gw.userId}::uuid AND repository_id='777'`;
+        yield* sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${gw.userId} AND repository_id='777'`;
       }),
     );
 
@@ -72,12 +71,18 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
     expect(granted).toMatchObject({ projectIds: [project], allowWrites: false, revision: 1n });
     const mappings = await gw.core.github.accounts.run((s) => s.repositoryAccount(gw.userId, repo.repositoryName));
     expect(mappings).toEqual([]);
-    await expect(gw.api.setGitHubAgentAccess({ ...repo, allowWrites: true })).rejects.toMatchObject({
-      code: Code.Aborted,
-    });
-    await expect(
-      gw.api.setGitHubAgentAccess({ ...repo, expectedRevision: 1n, botIds: [Bun.randomUUIDv7()] }),
-    ).rejects.toMatchObject({ code: Code.InvalidArgument });
+    expect(
+      await gw.api.setGitHubAgentAccess({ ...repo, allowWrites: true }).then(
+        () => 0,
+        (e) => ConnectError.from(e).code,
+      ),
+    ).toBe(Code.Aborted);
+    expect(
+      await gw.api.setGitHubAgentAccess({ ...repo, expectedRevision: 1n, botIds: [Bun.randomUUIDv7()] }).then(
+        () => 0,
+        (e) => ConnectError.from(e).code,
+      ),
+    ).toBe(Code.InvalidArgument);
 
     const account = (
       await gw.core.connectors.run((s) => s.list(gw.userId, { projectId: project, connectorType: "github_repository" }))
@@ -100,8 +105,15 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
       () => gw.api.setConnectorAccess({ accountId: account.id, allProjects: true, expectedRevision: 1n }),
       () => gw.api.disconnectConnector({ accountId: account.id }),
       () => gw.api.deleteConnectorAccount({ accountId: account.id }),
-    ])
-      await expect(call()).rejects.toThrow("Open GitHub in Canopy to manage agent access");
+    ]) {
+      const error = await call().then(
+        () => undefined,
+        (e) => ConnectError.from(e),
+      );
+
+      expect(error?.rawMessage).toContain("Open GitHub in Canopy to manage agent access");
+    }
+
     const computer = await new ComputerStore(gw.runtime, gw.userId, gw.secretsKey).identity();
 
     const shared = (

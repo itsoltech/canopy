@@ -9,7 +9,6 @@ import {
   ThreadEventSchema,
   TurnOutcome,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { applyAck, journalHello, openGatewayLink, resendPending } from "@canopy/worker/gateway-link";
 import { Journal } from "@canopy/worker/journal";
@@ -48,8 +47,7 @@ async function fixture() {
     ).thread!;
 
     const turns = await eventually(
-      () =>
-        query<{ id: string; status: string }>(gw, "SELECT id,status FROM turns WHERE thread_id=$1::uuid", [thread.id]),
+      () => query<{ id: string; status: string }>(gw, "SELECT id,status FROM turns WHERE thread_id=$1", [thread.id]),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -147,7 +145,7 @@ async function empty(runtime: JournalRuntime) {
   ).toEqual([]);
 }
 
-describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () => {
+describe("worker poison event recovery over gRPC", () => {
   test("old worker replays a task completion and native follow-up after archive without starting a turn or draining", async () => {
     const { gw, target, healthy } = await fixture();
     const runtime = journalRuntime(join(directory, "background.db"));
@@ -190,7 +188,7 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
       expect(
         await query(
           gw,
-          "SELECT 1 FROM thread_items WHERE thread_id=$1::uuid AND item_id='bg:app-server' AND status='in_progress'",
+          "SELECT 1 FROM thread_items WHERE thread_id=$1 AND item_id='bg:app-server' AND status='in_progress'",
           [target.threadId],
         ),
       ).toHaveLength(1);
@@ -228,39 +226,31 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
       await empty(runtime);
       await gw.core.backgroundTasks.tick();
       expect(
-        await query(gw, "SELECT 1 FROM turns WHERE thread_id=$1::uuid AND id<>$2::uuid", [
-          target.threadId,
-          target.turnId,
-        ]),
+        await query(gw, "SELECT 1 FROM turns WHERE thread_id=$1 AND id<>$2", [target.threadId, target.turnId]),
       ).toHaveLength(0);
       expect(
-        await query(gw, "SELECT 1 FROM background_task_notes WHERE thread_id=$1::uuid AND status='cancelled'", [
+        await query(gw, "SELECT 1 FROM background_task_notes WHERE thread_id=$1 AND status='cancelled'", [
           target.threadId,
         ]),
       ).toHaveLength(1);
       expect(
         await query(
           gw,
-          "SELECT 1 FROM thread_items WHERE thread_id=$1::uuid AND item_id='bg:app-server' AND status='completed'",
+          "SELECT 1 FROM thread_items WHERE thread_id=$1 AND item_id='bg:app-server' AND status='completed'",
           [target.threadId],
         ),
       ).toHaveLength(1);
       expect(
-        await query(gw, "SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", [target.threadId]),
+        await query(gw, "SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", [target.threadId]),
       ).toHaveLength(3);
-      expect(
-        await query(gw, "SELECT 1 FROM turns WHERE id=$1::uuid AND status='running'", [healthy.turnId]),
-      ).toHaveLength(1);
+      expect(await query(gw, "SELECT 1 FROM turns WHERE id=$1 AND status='running'", [healthy.turnId])).toHaveLength(1);
       expect(connected.drains()).toBe(0);
       expect(gw.core.online.has(gw.workerId)).toBe(true);
-      expect(await query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [start.eventId])).toHaveLength(1);
+      expect(await query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1", [start.eventId])).toHaveLength(1);
       await gw.api.setThreadArchived({ threadId: target.threadId, archived: false });
       await gw.core.backgroundTasks.tick();
       expect(
-        await query(gw, "SELECT 1 FROM turns WHERE thread_id=$1::uuid AND id<>$2::uuid", [
-          target.threadId,
-          target.turnId,
-        ]),
+        await query(gw, "SELECT 1 FROM turns WHERE thread_id=$1 AND id<>$2", [target.threadId, target.turnId]),
       ).toHaveLength(0);
     } finally {
       await connected?.close();
@@ -303,7 +293,7 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
       });
 
       const rows = await eventually(
-        () => query<{ turn_id: string }>(gw, "SELECT turn_id FROM interaction_requests WHERE id=$1::uuid", [requestId]),
+        () => query<{ turn_id: string }>(gw, "SELECT turn_id FROM interaction_requests WHERE id=$1", [requestId]),
         (rows) => rows.length === 1,
       );
 
@@ -375,15 +365,15 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
 
         const cursor = await eventually(
           () =>
-            query<{ acked_seq: bigint }>(
+            query<{ acked_seq: string }>(
               gw,
-              "SELECT acked_seq FROM worker_journal_cursors WHERE journal_id=$1 AND thread_id=$2::uuid",
+              "SELECT CAST(acked_seq AS TEXT) AS acked_seq FROM worker_journal_cursors WHERE journal_id=$1 AND thread_id=$2",
               [hello.journalId, f.target.threadId],
             ),
-          (rows) => rows[0]?.acked_seq === end.journalSeq,
+          (rows) => rows[0]?.acked_seq === String(end.journalSeq),
         );
 
-        expect(cursor[0]?.acked_seq).toBe(end.journalSeq);
+        expect(cursor[0]?.acked_seq).toBe(String(end.journalSeq));
         const diagnostics = await gw.api.getComputerDiagnostics({});
         expect(
           diagnostics.gatewayMeasures.find((row) => row.metricId === (action === "archive" ? 43 : 42))?.events,
@@ -391,8 +381,8 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
 
         const events = await query<{ event_id: string; kind: string }>(
           gw,
-          "SELECT event_id,kind FROM thread_events WHERE event_id=ANY($1::uuid[]) ORDER BY seq",
-          [`{${[poison, output, tool, end].map((event) => event.eventId).join(",")}}`],
+          "SELECT event_id,kind FROM thread_events WHERE event_id IN (SELECT value FROM json_each($1)) ORDER BY seq",
+          [JSON.stringify([poison, output, tool, end].map((event) => event.eventId))],
         );
 
         if (action === "archive") {
@@ -405,17 +395,17 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
 
           const [record] = await query<{ payload: Uint8Array; reason: string }>(
             gw,
-            "SELECT payload,reason FROM worker_event_quarantine WHERE event_id=$1::uuid",
+            "SELECT payload,reason FROM worker_event_quarantine WHERE event_id=$1",
             [poison.eventId],
           );
 
           expect(record?.reason).toBe("archived_thread");
           expect(fromBinary(ThreadEventSchema, record!.payload)).toEqual(poison);
-          expect(await query(gw, "SELECT 1 FROM turns WHERE id=$1::uuid", [poison.turnId])).toEqual([]);
+          expect(await query(gw, "SELECT 1 FROM turns WHERE id=$1", [poison.turnId])).toEqual([]);
         } else {
           expect(events).toEqual([]);
           expect(
-            await query(gw, "SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", [f.target.threadId]),
+            await query(gw, "SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", [f.target.threadId]),
           ).toEqual([]);
         }
 
@@ -425,21 +415,21 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
         connected.link.send({ case: "threadEvent", value: progress });
         expect(
           await eventually(
-            () => query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [progress.eventId]),
+            () => query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1", [progress.eventId]),
             (rows) => rows.length === 1,
           ),
         ).toHaveLength(1);
         expect(connected.drains()).toBe(0);
         expect(gw.core.online.has(gw.workerId)).toBe(true);
         expect(
-          await query(gw, "SELECT 1 FROM turns WHERE id=$1::uuid AND status='running'", [f.healthy.turnId]),
+          await query(gw, "SELECT 1 FROM turns WHERE id=$1 AND status='running'", [f.healthy.turnId]),
         ).toHaveLength(1);
 
         await connected.close();
         connected = undefined;
 
         const storage = {
-          pg: gw.pg,
+          db: gw.db,
           secretsKey: gw.secretsKey,
           workerId: gw.workerId,
           workerCredential: gw.workerCredential,
@@ -462,7 +452,7 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
         expect(
           await query(
             gw,
-            `SELECT 1 FROM threads WHERE id=$1::uuid AND ${action === "archive" ? "archived_at IS NOT NULL AND deleted_at IS NULL" : "deleted_at IS NOT NULL"}`,
+            `SELECT 1 FROM threads WHERE id=$1 AND ${action === "archive" ? "archived_at IS NOT NULL AND deleted_at IS NULL" : "deleted_at IS NOT NULL"}`,
             [f.target.threadId],
           ),
         ).toHaveLength(1);
@@ -484,16 +474,9 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
     try {
       await query(
         gw,
-        `CREATE FUNCTION reject_retry_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-        IF NEW.payload->'notice'->>'code' = 'retry_test' THEN
-          RAISE EXCEPTION 'serialization failure' USING ERRCODE='40001';
-        END IF;
-        RETURN NEW;
-      END $$`,
-      );
-      await query(
-        gw,
-        "CREATE TRIGGER reject_retry_event BEFORE INSERT ON thread_events FOR EACH ROW EXECUTE FUNCTION reject_retry_event()",
+        `CREATE TRIGGER reject_retry_event BEFORE INSERT ON thread_events
+        FOR EACH ROW WHEN json_extract(NEW.payload, '$.notice.code') = 'retry_test'
+        BEGIN SELECT json('{'); END`,
       );
 
       const poison = await runtime.runPromise(
@@ -510,11 +493,11 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
       connected = await session(gw, runtime, [f.target, f.healthy]);
       expect(
         await eventually(
-          () => query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [healthy.eventId]),
+          () => query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1", [healthy.eventId]),
           (rows) => rows.length === 1,
         ),
       ).toHaveLength(1);
-      expect(await query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [later.eventId])).toHaveLength(0);
+      expect(await query(gw, "SELECT 1 FROM thread_events WHERE event_id=$1", [later.eventId])).toHaveLength(0);
       expect((await runtime.runPromise(journalHello())).threads.some((row) => row.threadId === f.target.threadId)).toBe(
         true,
       );
@@ -523,7 +506,7 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
         () =>
           query<{ payload: Uint8Array; reason: string }>(
             gw,
-            "SELECT payload,reason FROM worker_event_quarantine WHERE event_id=$1::uuid",
+            "SELECT payload,reason FROM worker_event_quarantine WHERE event_id=$1",
             [poison.eventId],
           ),
         (rows) => rows.length === 1,
@@ -536,15 +519,15 @@ describe.skipIf(!dockerAvailable)("worker poison event recovery over gRPC", () =
 
       const rows = await query<{ event_id: string }>(
         gw,
-        "SELECT event_id FROM thread_events WHERE event_id=ANY($1::uuid[]) ORDER BY seq",
-        [`{${poison.eventId},${later.eventId}}`],
+        "SELECT event_id FROM thread_events WHERE event_id IN (SELECT value FROM json_each($1)) ORDER BY seq",
+        [JSON.stringify([poison.eventId, later.eventId])],
       );
 
       expect(rows.map((row) => row.event_id)).toEqual([poison.eventId, later.eventId]);
       expect(connected.drains()).toBe(0);
-      expect(
-        await query(gw, "SELECT 1 FROM turns WHERE id=$1::uuid AND status='running'", [f.healthy.turnId]),
-      ).toHaveLength(1);
+      expect(await query(gw, "SELECT 1 FROM turns WHERE id=$1 AND status='running'", [f.healthy.turnId])).toHaveLength(
+        1,
+      );
     } finally {
       await connected?.close();
       await runtime.dispose();

@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -21,7 +20,7 @@ const tempDir = tempDirs();
 const url = process.env["CANOPY_LIVE_CLIPROXYAPI_URL"];
 const key = process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"];
 
-describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !url || !key || !dockerAvailable)(
+describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !url || !key)(
   "a wizard-made Claude bot with the default model replies through live CLIProxyAPI",
   () => {
     let gw: TestGateway;
@@ -125,7 +124,7 @@ describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !url || !key || !dockerAva
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE bots SET configuration = jsonb_set(configuration, '{model}', '"default"') WHERE id = ${bot.id}::uuid`;
+          yield* sql`UPDATE bots SET configuration = json_set(configuration, '$.model', 'default') WHERE id = ${bot.id}`;
         }),
       );
       const legacy = await ask("Reply with exactly LEGACY_ALIAS_OK");

@@ -7,7 +7,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJson } from "@bufbuild/protobuf";
 import { DeviceLogin, PermissionMode, Provider, ProviderProfileKind, type WorkerConfig, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
 import {
   ACP_THREADS_CAPABILITY,
@@ -58,7 +57,7 @@ const visible = (workers: ui.WorkerModels[], profileId: string) =>
     .models.filter((m) => !m.hidden)
     .map((m) => m.id);
 
-describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scripted workers)", () => {
+describe("global provider instances (gateway + two scripted workers)", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ worker: settingsWorker });
     const added = await gw.addWorker("desktop", ["/srv"]);
@@ -166,9 +165,9 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
     expect(uiJson).not.toContain(KEY);
     expect(uiJson).not.toContain(TOKEN);
     // At rest: references only, also in the configuration history.
-    const history = await query<{ config: unknown }>("SELECT config FROM worker_config_history");
+    const history = await query<{ config: string }>("SELECT config FROM worker_config_history");
     expect(JSON.stringify(history)).not.toContain(KEY);
-    expect(JSON.stringify(await query("SELECT env::text, api_key::text FROM provider_instances"))).not.toContain(TOKEN);
+    expect(JSON.stringify(await query("SELECT env, api_key FROM provider_instances"))).not.toContain(TOKEN);
   });
 
   test("enabled on B with overrides: B runs global ⊕ its own endpoint, key and variables", async () => {
@@ -361,9 +360,7 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
     );
 
     const count = async () =>
-      Number(
-        (await query<{ n: string }>("SELECT count(*)::text AS n FROM secrets WHERE name LIKE 'instance-%'"))[0]!.n,
-      );
+      (await query<{ n: number }>("SELECT count(*) AS n FROM secrets WHERE name LIKE 'instance-%'"))[0]!.n;
 
     const foreign = await gw.runtime.runPromise(
       GatewayStore.use((store) => store.ensureUser("spare@localhost", "Other")),
@@ -655,7 +652,7 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
     });
 
     expect(spawned.isError).toBe(false);
-    const [child] = await query<{ id: string }>("SELECT id FROM threads WHERE parent_thread_id=$1::uuid", thread.id);
+    const [child] = await query<{ id: string }>("SELECT id FROM threads WHERE parent_thread_id=$1", thread.id);
     expect(await studio.createdThread(child!.id)).toMatchObject({
       provider,
       providerProfileId: "",
@@ -684,7 +681,7 @@ describe.skipIf(!dockerAvailable)("global provider instances (gateway + two scri
         GatewayStore.use((s) => s.addWorker({ name: "Additional worker", ownerUserId: ownerUserId ?? gw.userId })),
       );
 
-      if (ownerUserId === null) await query("UPDATE workers SET owner_user_id=NULL WHERE id=$1::uuid", host.workerId);
+      if (ownerUserId === null) await query("UPDATE workers SET owner_user_id=NULL WHERE id=$1", host.workerId);
       await gw.runtime.runPromise(
         GatewayStore.use((s) =>
           s.setWorkerConfig(host.workerId, { codex: { enabled: true } }, ownerUserId ?? gw.userId),

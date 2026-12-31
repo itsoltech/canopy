@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { ReleaseCatalog, RELEASE_INDEX_URL } from "@canopy/domain/release/catalog";
 import { ReleaseHttp, ReleaseRateLimit } from "@canopy/domain/release/http";
 import { githubReleaseFetch } from "../../apps/gateway/src/github/release-fetch.ts";
@@ -7,7 +6,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { readFixture } from "./support/github-read.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("authenticated release lookup after the static index", () => {
+describe("authenticated release lookup after the static index", () => {
   const fixture = readFixture();
   let gw: TestGateway;
   let account = "";

@@ -11,7 +11,6 @@ import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { prependThreadPage } from "@canopy/domain/history-pages";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -35,7 +34,7 @@ async function first(
   }
 }
 
-describe.skipIf(!dockerAvailable)("independent turn and item windows over gRPC", () => {
+describe("independent turn and item windows over gRPC", () => {
   let a: Awaited<ReturnType<typeof startTestGateway>>;
   let b: Awaited<ReturnType<typeof startTestGateway>>;
   let local: ReturnType<typeof linkedComputers>;
@@ -47,7 +46,6 @@ describe.skipIf(!dockerAvailable)("independent turn and item windows over gRPC",
   beforeAll(async () => {
     a = await startTestGateway({ role: "desktop" });
     b = await startTestGateway({ role: "desktop" });
-    const source = new ComputerStore(b.runtime, b.userId, b.secretsKey);
     const project = (await b.api.createProject({ name: "Independent history windows" })).project!.id;
 
     const workspace = (
@@ -56,18 +54,26 @@ describe.skipIf(!dockerAvailable)("independent turn and item windows over gRPC",
 
     thread = (await b.api.createThread({ projectId: project, workspaceId: workspace, provider: Provider.CODEX }))
       .thread!.id;
-    await source.query(
-      `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
-      SELECT md5($1 || ':' || n)::uuid,$1::uuid,n,'completed','user',$2::uuid,'{}',n*2-1,n*2
-      FROM generate_series(1,80) n`,
-      [thread, b.userId],
-    );
-    await source.query(
-      `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-' || n,md5($1 || ':' || ((n+1)/2))::uuid,'agentMessage','completed',
-        jsonb_build_object('itemId','item-' || n,'agentMessage',jsonb_build_object('text','Saved message')),n,n
-      FROM generate_series(1,160) n`,
-      [thread],
+    const turnIds = Array.from({ length: 80 }, () => crypto.randomUUID());
+    await b.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 80; n++) {
+              yield* sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
+                VALUES(${turnIds[n - 1]!},${thread},${n},'completed','user',${b.userId},'{}',${n * 2 - 1},${n * 2})`;
+            }
+
+            for (let n = 1; n <= 160; n++) {
+              const itemId = `item-${n}`;
+              const turnId = turnIds[Math.floor((n - 1) / 2)]!;
+              const content = JSON.stringify({ itemId, agentMessage: { text: "Saved message" } });
+              yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+                VALUES(${thread},${itemId},${turnId},'agentMessage','completed',${content},${n},${n})`;
+            }
+          }),
+        ),
+      ),
     );
 
     const options = (gateway: typeof a) => ({
@@ -91,8 +97,8 @@ describe.skipIf(!dockerAvailable)("independent turn and item windows over gRPC",
         async () =>
           (
             await local.store.query<{ count: number }>(
-              `SELECT count(*)::integer AS count FROM thread_range_entities
-              WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid AND kind IN ('turn','item')`,
+              `SELECT count(*) AS count FROM thread_range_entities
+              WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3 AND kind IN ('turn','item')`,
               [a.userId, node, thread],
             )
           )[0]!.count,

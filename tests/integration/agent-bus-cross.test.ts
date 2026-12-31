@@ -11,7 +11,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -59,7 +58,7 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; ordinal: number; status: string; trigger: string; hops: number; text: string }>(
-    "SELECT id, ordinal, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
@@ -99,7 +98,7 @@ async function mainThread(
   return thread;
 }
 
-describe.skipIf(!dockerAvailable)("agent bus across providers and trees (gateway + scripted workers)", () => {
+describe("agent bus across providers and trees (gateway + scripted workers)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     const added = await gw.addWorker("studio", ["/studio"]);
@@ -292,7 +291,7 @@ describe.skipIf(!dockerAvailable)("agent bus across providers and trees (gateway
 
     // Refusals start nothing.
     const children = await query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM threads WHERE parent_thread_id = $1::uuid",
+      "SELECT count(*) AS n FROM threads WHERE parent_thread_id = $1",
       lead.id,
     );
 
@@ -469,7 +468,7 @@ describe.skipIf(!dockerAvailable)("agent bus across providers and trees (gateway
       )
     )[1];
 
-    await query("UPDATE turns SET hops = 100 WHERE id = $1::uuid", aTurn!.id);
+    await query("UPDATE turns SET hops = 100 WHERE id = $1", aTurn!.id);
 
     const notified = await studio.callTool({
       threadId: a.id,
@@ -556,7 +555,7 @@ describe.skipIf(!dockerAvailable)("agent bus across providers and trees (gateway
 
     const source = (await settled(a.id)).at(-1)!;
     await query(
-      "UPDATE turns SET hops = 255, trigger = 'background_task', agent_call_id = NULL WHERE id = $1::uuid",
+      "UPDATE turns SET hops = 255, trigger = 'background_task', agent_call_id = NULL WHERE id = $1",
       source.id,
     );
 

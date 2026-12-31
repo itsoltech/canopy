@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { authorizeBusCall } from "@canopy/domain";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore, InstanceStore, truncate } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { watchTexts } from "../../apps/gateway/src/bots/store-wakeups.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bounded history and notification reads", () => {
+describe("bounded history and notification reads", () => {
   let gateway: TestGateway;
   let thread: string;
   const query = (sql: string, args: unknown[] = []) => gateway.core.linkedAgents.query(sql, args);
@@ -37,15 +36,15 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     const own = crypto.randomUUID();
     const foreign = crypto.randomUUID();
     const other = crypto.randomUUID();
-    await query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')", [
+    await query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')", [
       other,
       `${other}@example.test`,
     ]);
-    await query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$1::uuid,'Other','other')", [other]);
+    await query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$1,'Other','other')", [other]);
     await query(
       `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status)
-      SELECT $1::uuid,$1::uuid,project_id,owner_user_id,'main','gateway','anthropic','idle' FROM threads WHERE id=$2::uuid
-      UNION ALL SELECT $3::uuid,$3::uuid,$4::uuid,$4::uuid,'main','gateway','anthropic','idle'`,
+      SELECT $1,$1,project_id,owner_user_id,'main','gateway','anthropic','idle' FROM threads WHERE id=$2
+      UNION ALL SELECT $3,$3,$4,$4,'main','gateway','anthropic','idle'`,
       [own, thread, foreign, other],
     );
     const ids = [own, own.toUpperCase(), foreign.toUpperCase()];
@@ -74,7 +73,7 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
   const turn = async (ordinal: number) => {
     const id = crypto.randomUUID();
     await query(
-      "INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,status,first_seq,last_seq,completed_at) VALUES($1::uuid,$2::uuid,$3,'user',$4::uuid,'{}','completed',$3,$3,now())",
+      "INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,status,first_seq,last_seq,completed_at) VALUES($1,$2,$3,'user',$4,'{}','completed',$3,$3,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))",
       [id, thread, ordinal, gateway.userId],
     );
 
@@ -88,14 +87,14 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     for (let ordinal = 1; ordinal <= 7; ordinal++) {
       const id = await turn(ordinal);
       const text = `request-${ordinal}`;
-      await query("UPDATE turns SET input=jsonb_build_object('text',$2::text) WHERE id=$1::uuid", [id, text]);
+      await query("UPDATE turns SET input=json_object('text',$2) WHERE id=$1", [id, text]);
       all.push(text);
       const result = await gateway.runtime.runPromise(GatewayStore.use((s) => s.branchContext(thread)));
       expect(result.requests).toEqual([...all.slice(0, 1), ...all.slice(1).slice(-3)]);
     }
 
     const empty = await turn(8);
-    await query("UPDATE turns SET input='{}'::jsonb WHERE id=$1::uuid", [empty]);
+    await query("UPDATE turns SET input='{}' WHERE id=$1", [empty]);
     expect((await gateway.runtime.runPromise(GatewayStore.use((s) => s.branchContext(thread)))).requests).toEqual([
       "request-1",
       "request-5",
@@ -108,10 +107,10 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     const id = await turn(9);
     await query(
       `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      VALUES($1::uuid,'large-tool',$2::uuid,'tool_call','completed',jsonb_build_object('toolCall',jsonb_build_object('output',repeat('x',1000000))),100,100),
-      ($1::uuid,'first-answer',$2::uuid,'agent_message','completed',jsonb_build_object('agentMessage',jsonb_build_object('text',repeat('a',79999))),101,101),
-      ($1::uuid,'next-answer',$2::uuid,'agent_message','completed','{"agentMessage":{"text":"next"}}',102,102)`,
-      [thread, id],
+      VALUES($1,'large-tool',$2,'tool_call','completed',json_object('toolCall',json_object('output',$3)),100,100),
+      ($1,'first-answer',$2,'agent_message','completed',json_object('agentMessage',json_object('text',$4)),101,101),
+      ($1,'next-answer',$2,'agent_message','completed','{"agentMessage":{"text":"next"}}',102,102)`,
+      [thread, id, "x".repeat(1000000), "a".repeat(79999)],
     );
 
     const read = () =>
@@ -126,7 +125,7 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     expect(await read()).toBe("a".repeat(79999) + "\n");
     const unicode = "😀".repeat(39999) + "a";
     await query(
-      "UPDATE thread_items SET content=jsonb_build_object('agentMessage',jsonb_build_object('text',$3::text)) WHERE thread_id=$1::uuid AND item_id=$2",
+      "UPDATE thread_items SET content=json_object('agentMessage',json_object('text',$3)) WHERE thread_id=$1 AND item_id=$2",
       [thread, "first-answer", unicode],
     );
     expect(await read()).toBe((unicode + "\nnext").slice(0, 80000));
@@ -136,14 +135,21 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     const id = await turn(10);
     await query(
       `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      VALUES($1::uuid,'notification-answer',$2::uuid,'agent_message','completed',jsonb_build_object('agentMessage',jsonb_build_object('text',repeat('a',30000))),103,103)`,
-      [thread, id],
+      VALUES($1,'notification-answer',$2,'agent_message','completed',json_object('agentMessage',json_object('text',$3)),103,103)`,
+      [thread, id, "a".repeat(30000)],
     );
-    await query(
-      `INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,target_thread_id,target_turn_id,hops,notify,notify_status,completed_at)
-      SELECT md5('bounded-notification-'||n)::uuid,$1::uuid,'send_message',jsonb_build_object('large',repeat('x',10000)),
-      'completed',$1::uuid,$2::uuid,1,true,'pending',now() FROM generate_series(1,150)n`,
-      [thread, id],
+    const largeArguments = JSON.stringify({ large: "x".repeat(10000) });
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 150; n++) {
+              yield* sql`INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,target_thread_id,target_turn_id,hops,notify,notify_status,completed_at)
+                VALUES(${crypto.randomUUID()},${thread},'send_message',${largeArguments},'completed',${thread},${id},1,1,'pending',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`;
+            }
+          }),
+        ),
+      ),
     );
 
     const page = (after?: string) =>
@@ -154,14 +160,14 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     expect(first[0]?.lastMessage).toHaveLength(20001);
     expect(first[0]?.lastMessageLength).toBe(30000);
     expect(first[0]?.call).not.toHaveProperty("arguments");
-    await query("UPDATE agent_bus_calls SET notify_status='superseded' WHERE id=$1::uuid", [first.at(-1)!.call.id]);
+    await query("UPDATE agent_bus_calls SET notify_status='superseded' WHERE id=$1", [first.at(-1)!.call.id]);
     const second = await page(first.at(-1)!.call.id);
     const third = await page(second.at(-1)!.call.id);
     expect(new Set([...first, ...second, ...third].map((n) => n.call.id)).size).toBe(150);
     expect(await page(third.at(-1)!.call.id)).toEqual([]);
     await query(
-      "UPDATE thread_items SET content=jsonb_build_object('agentMessage',jsonb_build_object('text',repeat('😀',30000))) WHERE thread_id=$1::uuid AND item_id='notification-answer'",
-      [thread],
+      "UPDATE thread_items SET content=json_object('agentMessage',json_object('text',$2)) WHERE thread_id=$1 AND item_id='notification-answer'",
+      [thread, "😀".repeat(30000)],
     );
     const unicode = (await page())[0]!;
     expect(unicode.lastMessageLength).toBe(60000);
@@ -196,10 +202,10 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     );
     const config = await gateway.runtime.runPromise(GatewayStore.use((s) => s.workerConfig(gateway.workerId)));
     expect(config?.profiles.map((p) => p.apiKey)).toEqual(["synthetic-value", "synthetic-value"]);
-    const stored = await query("SELECT config::text FROM worker_configs WHERE worker_id=$1::uuid", [gateway.workerId]);
+    const stored = await query("SELECT config FROM worker_configs WHERE worker_id=$1", [gateway.workerId]);
     expect(JSON.stringify(stored)).not.toContain("synthetic-value");
     expect(
-      (await query("SELECT secret_id FROM worker_config_secrets WHERE worker_id=$1::uuid", [gateway.workerId])).length,
+      (await query("SELECT secret_id FROM worker_config_secrets WHERE worker_id=$1", [gateway.workerId])).length,
     ).toBe(1);
   });
 
@@ -207,22 +213,22 @@ describe.skipIf(!dockerAvailable)("bounded history and notification reads", () =
     const other = crypto.randomUUID();
     const worker = crypto.randomUUID();
     await query(
-      "INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,'settings-other@example.invalid','Other','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,'settings-other@example.invalid','Other','user')",
       [other],
     );
     await query(
-      "INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES($1::uuid,'private-worker','synthetic-settings-hash',$2::uuid)",
+      "INSERT INTO workers(id,name,credential_hash,owner_user_id) VALUES($1,'private-worker','synthetic-settings-hash',$2)",
       [worker, other],
     );
     await query(
       `INSERT INTO provider_instances(harness,id,kind,label,created_by,env)
-      VALUES('codex','private-settings','native','Private',$1::uuid,
-        jsonb_build_array(jsonb_build_object('name','PRIVATE_SETTING','value',repeat('x',65536))))`,
-      [other],
+      VALUES('codex','private-settings','native','Private',$1,
+        json_array(json_object('name','PRIVATE_SETTING','value',$2)))`,
+      [other, "x".repeat(65536)],
     );
     await query(
       `INSERT INTO provider_instance_workers(harness,instance_id,worker_id,enabled)
-      VALUES('codex','native',$1::uuid,true),('codex','private-settings',$1::uuid,true)`,
+      VALUES('codex','native',$1,true),('codex','private-settings',$1,true)`,
       [worker],
     );
 

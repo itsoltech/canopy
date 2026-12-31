@@ -4,7 +4,6 @@ import { Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-node";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { PersistentThreadCache, clearPairingCache } from "../../apps/mobile/src/storage/thread-cache.ts";
@@ -461,7 +460,7 @@ describe("durable bounded thread snapshots", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => {
+describe("paired device cache and real gateway", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -538,12 +537,12 @@ describe.skipIf(!dockerAvailable)("paired device cache and real gateway", () => 
     const turn = crypto.randomUUID();
     await store.query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq,completed_at)
-      VALUES($1::uuid,$2::uuid,1,'completed','user',$3::uuid,'{}'::jsonb,1,1,now())`,
+      VALUES($1,$2,1,'completed','user',$3,'{}',1,1,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       [turn, id, gw.userId],
     );
     await store.query(
       `INSERT INTO thread_secrets(id,thread_id,turn_id,call_id,label,description,placeholder,name,status,ciphertext,key_id,expires_at,revision)
-      VALUES($1::uuid,$2::uuid,$5::uuid,$1::uuid,'Private token','Test','','TOKEN','saved',$3,$4,now()+interval '1 hour',1)`,
+      VALUES($1,$2,$5,$1,'Private token','Test','','TOKEN','saved',$3,$4,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),1)`,
       [request, id, encryptSecret(gw.secretsKey, secret), SECRETS_KEY_ID, turn],
     );
     const delta = await open(state.cursor);

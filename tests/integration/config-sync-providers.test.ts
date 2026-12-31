@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { isBigInt } from "@canopy/testing";
 import { computerLink, Provider, ProviderConfigurationMode, ProviderProfileKind, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { decryptSecret } from "@canopy/db/secrets";
@@ -52,7 +51,7 @@ async function profile(computer: ConfigComputer, id: string) {
   ))!;
 }
 
-describe.skipIf(!dockerAvailable)("provider instances, models and proxies across linked gateways", () => {
+describe("provider instances, models and proxies across linked gateways", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   const printed: string[] = [];
@@ -394,16 +393,16 @@ describe.skipIf(!dockerAvailable)("provider instances, models and proxies across
 
   test("another owner's instances, proxies and records never leave the gateway", async () => {
     const owner = crypto.randomUUID();
-    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@example.test`,
     ]);
     await a.store.query(
-      "INSERT INTO provider_instances(harness,id,label,kind,created_by) VALUES('claude','foreign','Foreign instance','native',$1::uuid)",
+      "INSERT INTO provider_instances(harness,id,label,kind,created_by) VALUES('claude','foreign','Foreign instance','native',$1)",
       [owner],
     );
     await a.store.query(
-      `INSERT INTO proxies(id,owner_user_id,name,kind,base_url,fingerprint) VALUES($1::uuid,$2::uuid,'Foreign proxy','openai','http://127.0.0.1:9',
+      `INSERT INTO proxies(id,owner_user_id,name,kind,base_url,fingerprint) VALUES($1,$2,'Foreign proxy','openai','http://127.0.0.1:9',
       'x')`,
       [crypto.randomUUID(), owner],
     );
@@ -411,7 +410,7 @@ describe.skipIf(!dockerAvailable)("provider instances, models and proxies across
     await wait(async () => (await instanceOf(b, Provider.CLAUDE, "private"))?.label === "Private endpoint renamed");
     const records = json(await b.store.query("SELECT * FROM config_items"));
     expect(records).not.toContain("Foreign");
-    expect(json(await a.store.query("SELECT * FROM config_items WHERE owner_user_id=$1::uuid", [owner]))).toBe("[]");
+    expect(json(await a.store.query("SELECT * FROM config_items WHERE owner_user_id=$1", [owner]))).toBe("[]");
     expect(printed.join("\n")).not.toMatch(new RegExp(SECRETS.join("|")));
   }, 30_000);
 
@@ -443,11 +442,15 @@ describe.skipIf(!dockerAvailable)("provider instances, models and proxies across
     await wait(async () => (await instanceOf(a, Provider.ANTIGRAVITY, id))?.label === "Studio");
 
     // The previous gateway retained the shared record and its encrypted field without a local instance.
+    const removed = await b.store.query<{ id: string }>(
+      "DELETE FROM provider_instances WHERE harness='antigravity' AND id=$1 RETURNING id",
+      [id],
+    );
+
     await b.store.query(
-      `WITH removed AS (DELETE FROM provider_instances WHERE harness='antigravity' AND id=$1 RETURNING id)
-       UPDATE config_items SET unsupported='Not supported on this computer' WHERE kind='instance'
-       AND global_id=$2 AND local_id IN (SELECT id FROM removed) AND owner_user_id=$3::uuid`,
-      [id, globalId, b.gateway.userId],
+      `UPDATE config_items SET unsupported='Not supported on this computer' WHERE kind='instance'
+       AND global_id=$1 AND local_id IN (SELECT value FROM json_each($2)) AND owner_user_id=$3`,
+      [globalId, JSON.stringify(removed.map((r) => r.id)), b.gateway.userId],
     );
     expect(await get()).toBeUndefined();
     await b.restart();

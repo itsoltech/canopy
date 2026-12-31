@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -156,7 +155,7 @@ async function exerciseSwitches(gw: TestGateway, projectId: string, workspaceId:
   }
 }
 
-describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !dockerAvailable || !proxyUrl || !proxyKey)(
+describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey)(
   "real CLIProxyAPI provider switching",
   () => {
     const temp = tempDirs();

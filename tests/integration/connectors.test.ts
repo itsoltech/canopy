@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, connectors, MentionKind, PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts";
 import type { ModelInput } from "../../apps/gateway/src/bots/types.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import type { JsonObject } from "@canopy/domain";
 import { Effect } from "effect";
@@ -15,7 +14,7 @@ import { SLACK_USER_SCOPES } from "../../apps/gateway/src/connectors/slack-app.t
 import { fakeConnector } from "./support/connector.ts";
 import { eventually, startTestGateway, type TestGateway, type ScriptedWorker } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker bridge", () => {
+describe("connectors: OAuth, gateway grants and worker bridge", () => {
   let gw: TestGateway;
   let fake: ReturnType<typeof fakeConnector>;
 
@@ -75,7 +74,7 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     ).thread!;
 
     const turns = await eventually(
-      () => query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1::uuid", t.id),
+      () => query<{ id: string; status: string }>("SELECT id,status FROM turns WHERE thread_id=$1", t.id),
       (r) => r[0]?.status === "running",
     );
 
@@ -185,8 +184,8 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     expect(JSON.stringify(gw.worker.commands)).toContain(read.name);
     expect(JSON.stringify(gw.worker.commands)).not.toContain(fake.secret);
 
-    const audit = await query<{ tool: string; outcome: string; payload: string }>(
-      "SELECT tool,outcome,row_to_json(a)::text AS payload FROM connector_audit a WHERE thread_id=$1::uuid",
+    const audit = await query<{ tool: string; outcome: string }>(
+      "SELECT * FROM connector_audit WHERE thread_id=$1",
       t.id,
     );
 
@@ -201,14 +200,11 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
 
     const interaction = await eventually(
       () =>
-        query<{ id: string; request: unknown }>(
-          "SELECT id,request FROM interaction_requests WHERE id=$1::uuid",
-          pendingId,
-        ),
+        query<{ id: string; request: string }>("SELECT id,request FROM interaction_requests WHERE id=$1", pendingId),
       (r) => !!r.length,
     );
 
-    expect(JSON.stringify(interaction[0]!.request)).toContain("CANOPY_CONNECTOR_OK");
+    expect(interaction[0]?.request).toContain("CANOPY_CONNECTOR_OK");
     expect(fake.calls.length).toBe(before + 1);
     await gw.api.answerInteraction({ requestId: pendingId, allow: true });
     expect((await waiting).isError).toBe(false);
@@ -246,7 +242,7 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     await expect(gw.core.connectors.run((s) => s.owned(otherUser, account.id))).rejects.toThrow();
 
     const cipher = await query<{ credentials: Uint8Array }>(
-      "SELECT credentials FROM connector_accounts WHERE id=$1::uuid",
+      "SELECT credentials FROM connector_accounts WHERE id=$1",
       account.id,
     );
 
@@ -256,8 +252,8 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     account = await grant(account);
     await gw.api.deleteConnectorAccount({ accountId: account.id });
     expect((await gw.api.listConnectors({})).accounts.some((a) => a.id === account.id)).toBe(false);
-    expect(await query("SELECT 1 FROM connector_project_grants WHERE account_id=$1::uuid", account.id)).toHaveLength(0);
-    expect(await query("SELECT 1 FROM connector_audit WHERE thread_id=$1::uuid", t.id)).not.toHaveLength(0);
+    expect(await query("SELECT 1 FROM connector_project_grants WHERE account_id=$1", account.id)).toHaveLength(0);
+    expect(await query("SELECT 1 FROM connector_audit WHERE thread_id=$1", t.id)).not.toHaveLength(0);
     expect((await call(t, account.id, read.name)).isError).toBe(true);
   }, 30_000);
 
@@ -572,7 +568,7 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
 
     const expired = await pending();
     await query(
-      "UPDATE connector_oauth_states SET expires_at=now()-interval '1 second' WHERE account_id=$1::uuid",
+      "UPDATE connector_oauth_states SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE account_id=$1",
       account.id,
     );
     expect((await gw.api.completeConnectorOAuth(expired)).error).not.toBe("");
@@ -726,8 +722,8 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     expect((await call(t, account.id, tools[0]!.name)).isError).toBe(true);
     expect(
       (
-        await query<{ credentials: unknown }>(
-          "SELECT credentials FROM connector_accounts WHERE id=$1::uuid",
+        await query<{ credentials: Uint8Array | null }>(
+          "SELECT credentials FROM connector_accounts WHERE id=$1",
           account.id,
         )
       )[0]!.credentials,
@@ -803,7 +799,7 @@ describe.skipIf(!dockerAvailable)("connectors: OAuth, gateway grants and worker 
     expect((await gw.api.testConnector({ accountId: account.id })).tools).toHaveLength(2);
 
     const stored = await query<{ credentials: Uint8Array }>(
-      "SELECT credentials FROM connector_oauth_apps WHERE owner_user_id=$1::uuid",
+      "SELECT credentials FROM connector_oauth_apps WHERE owner_user_id=$1",
       gw.userId,
     );
 

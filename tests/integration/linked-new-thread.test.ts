@@ -9,7 +9,6 @@ import {
   ProviderProfileKind,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { nodeRef, splitId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
@@ -112,7 +111,7 @@ async function expectMirroredChanges(viewer: ConfigComputer, threadId: string, r
   ]);
 }
 
-describe.skipIf(!dockerAvailable)("new thread on a shared project that lives only on a linked computer", () => {
+describe("new thread on a shared project that lives only on a linked computer", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let projectB: ui.Project;

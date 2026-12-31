@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ThreadCache } from "@canopy/domain/thread-cache";
@@ -23,7 +22,7 @@ import { longThreadSnapshot } from "../../apps/web/src/lib/features/threads/dev/
 
 const directory = tempDirs();
 
-describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
+describe("background thread sequence reads", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let store: ComputerStore;
   let id: string;
@@ -54,15 +53,15 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
   test("overview multiplexes owner-scoped heads and detects changes without a thread watch", async () => {
     const foreign = crypto.randomUUID();
-    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);
     const hidden = crypto.randomUUID();
     await store.query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-        SELECT $1::uuid,$1::uuid,$2::uuid,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
-        FROM threads WHERE id=$3::uuid`,
+        SELECT $1,$1,$2,project_id,'main',runtime,provider,worker_id,workspace_id,cwd,'idle'
+        FROM threads WHERE id=$3`,
       [hidden, foreign, id],
     );
     const abort = new AbortController();
@@ -131,9 +130,10 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
   test("a distant cache gets only the latest bounded tail with older history pageable", async () => {
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'warm-' || n,'agentMessage','completed',jsonb_build_object('itemId','warm-' || n,'agentMessage',jsonb_build_object('text','message ' || n)),n,n
-      FROM generate_series(1,2000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 2000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'warm-' || n,'agentMessage','completed',json_object('itemId','warm-' || n,'agentMessage',json_object('text','message ' || n)),n,n
+      FROM s`,
       [id],
     );
     const updates = await warm(base);
@@ -441,9 +441,10 @@ describe.skipIf(!dockerAvailable)("background thread sequence reads", () => {
 
       const insert = (from: number, to: number) =>
         store.query(
-          `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-        SELECT $1::uuid,'far-' || n,'agentMessage','completed',jsonb_build_object('itemId','far-' || n,'agentMessage',jsonb_build_object('text','message ' || n)),n,n
-        FROM generate_series($2::int,$3::int) n`,
+          `WITH RECURSIVE s(n) AS (SELECT $2 UNION ALL SELECT n + 1 FROM s WHERE n < $3)
+        INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+        SELECT $1,'far-' || n,'agentMessage','completed',json_object('itemId','far-' || n,'agentMessage',json_object('text','message ' || n)),n,n
+        FROM s`,
           [far, from, to],
         );
 

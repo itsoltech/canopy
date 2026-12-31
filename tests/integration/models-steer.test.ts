@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { JsonObject } from "@canopy/domain";
 import { ItemStatus, PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
@@ -27,13 +26,13 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; ordinal: number; status: string; trigger: string; model: string; effort: string; text: string }>(
-    "SELECT id, ordinal, status, trigger, model, effort, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, ordinal, status, trigger, model, effort, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
 const steers = (threadId: string) =>
   query<{ id: string; status: string; reason: string | null; queued_turn_id: string | null }>(
-    "SELECT id, status, reason, queued_turn_id FROM turn_steers WHERE thread_id = $1::uuid ORDER BY created_at",
+    "SELECT id, status, reason, queued_turn_id FROM turn_steers WHERE thread_id = $1 ORDER BY created_at",
     threadId,
   );
 
@@ -111,7 +110,7 @@ test("refreshing an instance updates its saved models and preserves sibling cata
   }
 }, 30_000);
 
-describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + scripted worker)", () => {
+describe("models, effort and steering (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     projectId = (await gw.api.createProject({ name: "Models" })).project!.id;
@@ -502,7 +501,7 @@ describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + script
       },
     });
     await eventually(
-      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", thread.id),
+      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", thread.id),
       (rows) => rows.length === 2,
     );
     const [update] = await watchUntil(gw.api, thread.id, (updates) => updates.length > 0);
@@ -618,7 +617,7 @@ describe.skipIf(!dockerAvailable)("models, effort and steering (gateway + script
 
     const modes = (threadId: string) =>
       query<{ id: string; status: string; permission_mode: string }>(
-        "SELECT id, status, permission_mode FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+        "SELECT id, status, permission_mode FROM turns WHERE thread_id = $1 ORDER BY ordinal",
         threadId,
       );
 

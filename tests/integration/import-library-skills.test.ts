@@ -4,7 +4,6 @@ import { join, relative } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { URL_BOUNDARIES } from "../../apps/worker/src/import/fixtures/url-boundaries.ts";
@@ -19,7 +18,7 @@ import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
  * CLI import, stack B stage 7 (docs/import.md, "Skille i pluginy"): skills of every CLI and of ~/.agents into the
  * library, commands and prompts as skills on request, marketplaces from their repositories, plugins listed only.
  */
-describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces", () => {
+describe("CLI import: skills, commands and marketplaces", () => {
   const dir = tempDir("canopy-import-skills-");
   let f: Awaited<ReturnType<typeof importFixture>>;
 
@@ -453,9 +452,7 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     expect(replaced.version).toBe(2n);
     expect(replaced.harnesses).toEqual(["claude"]);
 
-    const [row] = await f.sql(
-      (sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}::uuid`,
-    );
+    const [row] = await f.sql((sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}`);
 
     expect(
       await undoSkill(f.gw.core, { ...row!, id: crypto.randomUUID() }).then(
@@ -487,7 +484,7 @@ describe.skipIf(!dockerAvailable)("CLI import: skills, commands and marketplaces
     expect((await environment()).skills.some((s) => s.name === "binary-canary")).toBe(false);
 
     const rows = await f.sql(
-      (sql) => sql`SELECT 1 FROM agent_skill_versions WHERE artifact::text LIKE '%synthetic-binary-CANARY%'`,
+      (sql) => sql`SELECT 1 FROM agent_skill_versions WHERE artifact LIKE '%synthetic-binary-CANARY%'`,
     );
 
     expect(rows).toHaveLength(0);

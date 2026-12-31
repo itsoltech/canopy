@@ -8,7 +8,6 @@ import {
   ProviderUserConfigurationSchema,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { CLAUDE_USER_CONFIGURATION_CAPABILITY, CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
@@ -40,7 +39,7 @@ const instance = {
 
 const capableWorker = { hello: { capabilities: [CLAUDE_USER_CONFIGURATION_CAPABILITY, CODEX_CLI_HOME_CAPABILITY] } };
 
-describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and WorkerLink", () => {
+describe("Provider configuration policy persistence and WorkerLink", () => {
   let gateway: TestGateway;
   let workerB: ScriptedWorker;
   let workerBId: string;
@@ -75,7 +74,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
     );
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -105,22 +104,23 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
       SqlClient.SqlClient.use(
         (sql) =>
           sql<{
-            runtime: { userConfiguration: typeof local };
-          }>`SELECT runtime FROM provider_instances WHERE harness='claude' AND id=${instance.id}`,
+            policy: string;
+          }>`SELECT json_extract(runtime, '$.userConfiguration') AS policy FROM provider_instances WHERE harness='claude' AND id=${instance.id}`,
       ),
     );
 
-    expect(stored[0]?.runtime.userConfiguration).toEqual(local);
+    expect(JSON.parse(stored[0]!.policy)).toEqual(local);
 
     const modes = await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql<{ policy: { mode: string } }>`
-      SELECT p->'userConfiguration' AS policy FROM worker_configs c, jsonb_array_elements(c.config->'profiles') p
-      WHERE c.worker_id=${gateway.workerId}::uuid AND p->>'id'=${instance.id}`,
+        (sql) => sql<{ mode: string }>`
+      SELECT json_extract(p.value, '$.userConfiguration.mode') AS mode
+      FROM worker_configs c, json_each(c.config, '$.profiles') p
+      WHERE c.worker_id=${gateway.workerId} AND json_extract(p.value, '$.id')=${instance.id}`,
       ),
     );
 
-    expect(modes[0]?.policy.mode).toBe("PROVIDER_CONFIGURATION_MODE_LOCAL");
+    expect(modes[0]?.mode).toBe("PROVIDER_CONFIGURATION_MODE_LOCAL");
   });
 
   test("a worker replaces the entire policy, including false switches, and absence restores inheritance", async () => {
@@ -154,7 +154,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
 
   test("restart preserves a saved policy and restores its worker delivery", async () => {
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -275,14 +275,16 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
 
     const stored = await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql<{ definition: boolean; override: boolean }>`
-        SELECT i.runtime ? 'userConfiguration' AS definition, w.overrides ? 'userConfiguration' AS override
+        (sql) => sql<{ definition: number; override: number }>`
+        SELECT
+          json_type(i.runtime, '$.userConfiguration') IS NOT NULL AS definition,
+          json_type(w.overrides, '$.userConfiguration') IS NOT NULL AS override
         FROM provider_instances i JOIN provider_instance_workers w ON w.harness = i.harness AND w.instance_id = i.id
-        WHERE i.harness = 'codex' AND i.id = 'native' AND w.worker_id = ${target.workerId}::uuid`,
+        WHERE i.harness = 'codex' AND i.id = 'native' AND w.worker_id = ${target.workerId}`,
       ),
     );
 
-    expect(stored).toEqual([{ definition: false, override: false }]);
+    expect(stored).toEqual([{ definition: 0, override: 0 }]);
   });
 
   test("old isolated Codex records discard unused Claude fields when read and sent to a worker", async () => {
@@ -299,7 +301,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) =>
-          sql`UPDATE provider_instances SET runtime = ${JSON.stringify(legacy)}::jsonb WHERE harness='codex' AND id=${codex.id}`,
+          sql`UPDATE provider_instances SET runtime = ${JSON.stringify(legacy)} WHERE harness='codex' AND id=${codex.id}`,
       ),
     );
     const record = (await gateway.api.listProviderInstances({})).instances.find((i) => i.id === codex.id);
@@ -402,7 +404,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
       const runtime = await gateway.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql<{ source: string }>`
-      SELECT runtime->'userConfiguration'->>'sourcePath' AS source FROM provider_instances
+      SELECT json_extract(runtime, '$.userConfiguration.sourcePath') AS source FROM provider_instances
       WHERE harness='claude' AND id=${instance.id}`,
         ),
       );
@@ -503,13 +505,13 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`
-      INSERT INTO users (id,email,display_name,role) VALUES (${owner}::uuid,${`${owner}@example.test`},'Other owner','user')`,
+      INSERT INTO users (id,email,display_name,role) VALUES (${owner},${`${owner}@example.test`},'Other owner','user')`,
       ),
     );
     await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`
-      INSERT INTO workers (id,owner_user_id,name,credential_hash) VALUES (${worker}::uuid,${owner}::uuid,'Other worker','fixture')`,
+      INSERT INTO workers (id,owner_user_id,name,credential_hash) VALUES (${worker},${owner},'Other worker','fixture')`,
       ),
     );
 
@@ -533,7 +535,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
       SqlClient.SqlClient.use(
         (sql) => sql`
       INSERT INTO worker_configs (worker_id,version,config,updated_by,apply_report)
-      VALUES (${worker}::uuid,1,'{}'::jsonb,${owner}::uuid,${JSON.stringify(foreignReport)}::jsonb)`,
+      VALUES (${worker},1,'{}',${owner},${JSON.stringify(foreignReport)})`,
       ),
     );
     const visible = await gateway.api.listProviderInstances({});
@@ -550,7 +552,7 @@ describe.skipIf(!dockerAvailable)("Provider configuration policy persistence and
     const assignments = await gateway.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`
-      SELECT 1 FROM provider_instance_workers WHERE worker_id=${worker}::uuid`,
+      SELECT 1 FROM provider_instance_workers WHERE worker_id=${worker}`,
       ),
     );
 

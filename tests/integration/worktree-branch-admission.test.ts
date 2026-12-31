@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure } from "./support/gateway.ts";
 import { git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("branch admission during managed worktree removal", () => {
+describe("branch admission during managed worktree removal", () => {
   const dir = tempDir("canopy-worktree-admission-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -85,8 +84,10 @@ describe.skipIf(!dockerAvailable)("branch admission during managed worktree remo
     });
 
     await f.sql(
-      (sql) => sql`UPDATE worktrees SET removal_token=${legacy.commandId}::uuid, removal_started_at=now(),
-      removal_command=${toBinary(CommandSchema, legacy)} WHERE id=${tree.id}::uuid`,
+      (
+        sql,
+      ) => sql`UPDATE worktrees SET removal_token=${legacy.commandId}, removal_started_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),
+      removal_command=${toBinary(CommandSchema, legacy)} WHERE id=${tree.id}`,
     );
 
     const handle = f.host.handleCommand.bind(f.host);

@@ -5,7 +5,6 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { quotesNote } from "@canopy/domain";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -26,13 +25,13 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; status: string; text: string }>(
-    "SELECT id, status, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, status, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
 const steers = (threadId: string) =>
   query<{ id: string; status: string; queued_turn_id: string | null }>(
-    "SELECT id, status, queued_turn_id FROM turn_steers WHERE thread_id = $1::uuid ORDER BY created_at",
+    "SELECT id, status, queued_turn_id FROM turn_steers WHERE thread_id = $1 ORDER BY created_at",
     threadId,
   );
 
@@ -72,7 +71,7 @@ const answer = {
 const output = { text: "FAIL src/a.test.ts", sourceItemId: "item-b", sourceKind: "command_output" };
 const expectedNote = quotesNote([answer, output]);
 
-describe.skipIf(!dockerAvailable)("quotes (gateway + scripted worker)", () => {
+describe("quotes (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     projectId = (await gw.api.createProject({ name: "Quotes" })).project!.id;

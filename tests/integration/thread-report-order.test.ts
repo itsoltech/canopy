@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { prependThreadPage } from "@canopy/domain/history-pages";
 import { DesktopHistoryCache } from "../../apps/desktop/src/history-cache.ts";
@@ -37,7 +36,7 @@ const webOrder = (state: ui.ThreadSnapshot) =>
     new Map(),
   ).flatMap((row) => (row.kind === "turn-start" ? [row.turn.id] : []));
 
-describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", () => {
+describe("report delivery and timeline convergence", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -157,7 +156,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
 
     await eventually(
       () =>
-        query("SELECT id FROM agent_bus_calls WHERE source_thread_id=$1::uuid AND target_turn_id=$2::uuid", [
+        query("SELECT id FROM agent_bus_calls WHERE source_thread_id=$1 AND target_turn_id=$2", [
           pair.parentId,
           pair.child.turn_id,
         ]),
@@ -170,10 +169,9 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
     await gw.core.sweep();
     await gw.core.sweep();
 
-    const reports = await query(
-      "SELECT id FROM turn_steers WHERE thread_id=$1::uuid AND notification_call_id IS NOT NULL",
-      [pair.parentId],
-    );
+    const reports = await query("SELECT id FROM turn_steers WHERE thread_id=$1 AND notification_call_id IS NOT NULL", [
+      pair.parentId,
+    ]);
 
     expect(reports).toHaveLength(1);
     expect([...gw.worker.started.values()].filter((input) => input.text.includes("Base confirmed"))).toHaveLength(1);
@@ -206,7 +204,10 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
       await gw.api.sendMessage({ threadId: pair.parentId, text: "Cancel this", clientRequestId: crypto.randomUUID() })
     ).turn!;
 
-    await query("UPDATE turns SET status='cancelled', completed_at=now() WHERE id=$1::uuid", [cancelled.id]);
+    await query(
+      "UPDATE turns SET status='cancelled', completed_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1",
+      [cancelled.id],
+    );
     gw.worker.holdTurns = false;
     gw.worker.finish(pair.parentId, pair.turnId);
 
@@ -302,7 +303,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
     });
 
     await eventually(
-      () => query("SELECT id FROM agent_bus_calls WHERE id=$1::uuid AND status='requested'", [waitId]),
+      () => query("SELECT id FROM agent_bus_calls WHERE id=$1 AND status='requested'", [waitId]),
       (rows) => rows.length === 1,
     );
 
@@ -329,7 +330,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
     await network.close();
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -352,7 +353,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
     expect(webOrder(web.state)).toEqual(visibleTurns(phoneResume.state).map((turn) => turn.id));
     expect(webOrder(web.state)).toEqual([pair.turnId]);
     expect(
-      await query("SELECT id FROM turn_steers WHERE thread_id=$1::uuid AND notification_call_id IS NOT NULL", [
+      await query("SELECT id FROM turn_steers WHERE thread_id=$1 AND notification_call_id IS NOT NULL", [
         pair.parentId,
       ]),
     ).toHaveLength(1);
@@ -390,7 +391,7 @@ describe.skipIf(!dockerAvailable)("report delivery and timeline convergence", ()
     await gw.core.sweep();
 
     const reports = await query(
-      "SELECT id FROM agent_bus_calls WHERE source_thread_id=$1::uuid AND notify_status='delivered'",
+      "SELECT id FROM agent_bus_calls WHERE source_thread_id=$1 AND notify_status='delivered'",
       [pair.parentId],
     );
 

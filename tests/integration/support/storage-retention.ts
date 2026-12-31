@@ -13,14 +13,15 @@ export const ageSettledThread = (gateway: TestGateway, threadId: string) =>
       const sql = yield* SqlClient.SqlClient;
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`SET LOCAL session_replication_role='replica'`;
-          yield* sql`UPDATE threads SET updated_at=now()-interval '2 hours' WHERE id=${threadId}::uuid`;
+          yield* sql`INSERT INTO canopy_replication_adjustments VALUES('threads',${threadId},'threads_initial_order')`;
+          yield* sql`UPDATE threads SET updated_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now','-2 hours') WHERE id=${threadId}`;
+          yield* sql`DELETE FROM canopy_replication_adjustments WHERE table_name='threads' AND entity_id=${threadId} AND reason='threads_initial_order'`;
         }),
       );
     }),
   );
 
-/** Row/JSON bytes belong to this thread. Whole-table relation bytes include indexes, TOAST and dead space. */
+/** Row counts and stored byte measurements for this thread. */
 export async function storageSizes(gateway: TestGateway, threadId: string) {
   const tables = [
     "thread_events",
@@ -30,38 +31,35 @@ export async function storageSizes(gateway: TestGateway, threadId: string) {
     "worker_commands",
   ];
 
-  const sizes = [];
+  type SizeRow =
+    | { table: string; rows?: number }
+    | { table: string; rows?: number; logical_data_bytes?: number }
+    | {
+        table: string;
+        raw_stored_bytes?: number;
+        raw_json_bytes?: number;
+        raw_refs_json_bytes?: number;
+        payload_json_bytes?: number;
+      };
+
+  const sizes: SizeRow[] = [];
 
   for (const table of tables) {
-    const [row] = await storageQuery<{
-      rows: number;
-      row_bytes: number;
-      logical_json_bytes: number;
-      relation_bytes: number;
-    }>(
+    const [row] = await storageQuery<{ rows: number }>(
       gateway,
-      `SELECT count(*)::int AS rows, coalesce(sum(pg_column_size(t)),0)::float8 AS row_bytes,
-      coalesce(sum(octet_length(to_jsonb(t)::text)),0)::float8 AS logical_json_bytes,
-      pg_total_relation_size($2::regclass)::float8 AS relation_bytes FROM ${table} t WHERE thread_id=$1::uuid`,
-      [threadId, table],
+      `SELECT count(*) AS rows FROM ${table} WHERE thread_id=$1`,
+      [threadId],
     );
 
     sizes.push({ table, ...row });
   }
 
-  const [blobs] = await storageQuery<{
-    rows: number;
-    row_bytes: number;
-    logical_data_bytes: number;
-    relation_bytes: number;
-  }>(
+  const [blobs] = await storageQuery<{ rows: number; logical_data_bytes: number }>(
     gateway,
-    `SELECT count(*)::int AS rows,coalesce(sum(pg_column_size(b)),0)::float8 AS row_bytes,
-    coalesce(sum(octet_length(data)),0)::float8 AS logical_data_bytes,
-    pg_total_relation_size('blobs')::float8 AS relation_bytes FROM blobs b WHERE sha256 IN (
-      SELECT sha256 FROM thread_blobs WHERE thread_id=$1::uuid
-      UNION SELECT sha256 FROM attachments WHERE thread_id=$1::uuid
-      UNION SELECT thumb_sha256 FROM attachments WHERE thread_id=$1::uuid)`,
+    `SELECT count(*) AS rows, coalesce(sum(octet_length(data)),0) AS logical_data_bytes FROM blobs WHERE sha256 IN (
+      SELECT sha256 FROM thread_blobs WHERE thread_id=$1
+      UNION SELECT sha256 FROM attachments WHERE thread_id=$1
+      UNION SELECT thumb_sha256 FROM attachments WHERE thread_id=$1)`,
     [threadId],
   );
 
@@ -70,19 +68,15 @@ export async function storageSizes(gateway: TestGateway, threadId: string) {
   const [eventColumns] = await storageQuery<{
     raw_stored_bytes: number;
     raw_json_bytes: number;
-    raw_refs_stored_bytes: number;
     raw_refs_json_bytes: number;
-    payload_stored_bytes: number;
     payload_json_bytes: number;
   }>(
     gateway,
-    `SELECT coalesce(sum(pg_column_size(raw)),0)::float8 AS raw_stored_bytes,
-    coalesce(sum(octet_length(raw::text)),0)::float8 AS raw_json_bytes,
-    coalesce(sum(pg_column_size(raw_payload_refs)),0)::float8 AS raw_refs_stored_bytes,
-    coalesce(sum(octet_length(raw_payload_refs::text)),0)::float8 AS raw_refs_json_bytes,
-    coalesce(sum(pg_column_size(payload)),0)::float8 AS payload_stored_bytes,
-    coalesce(sum(octet_length(payload::text)),0)::float8 AS payload_json_bytes
-    FROM thread_events WHERE thread_id=$1::uuid`,
+    `SELECT coalesce(sum(coalesce(octet_length(raw_storage), octet_length(raw), 0)),0) AS raw_stored_bytes,
+    coalesce(sum(coalesce(octet_length(raw), 0)),0) AS raw_json_bytes,
+    coalesce(sum(coalesce(octet_length(raw_payload_refs), 0)),0) AS raw_refs_json_bytes,
+    coalesce(sum(coalesce(octet_length(payload), 0)),0) AS payload_json_bytes
+    FROM thread_events WHERE thread_id=$1`,
     [threadId],
   );
 
@@ -92,29 +86,37 @@ export async function storageSizes(gateway: TestGateway, threadId: string) {
 }
 
 export async function projectedDigest(gateway: TestGateway, threadId: string) {
-  const rows = await storageQuery<{ item_id: string; type: string; status: string; content: object }>(
+  const rows = await storageQuery<{ item_id: string; type: string; status: string; content: string }>(
     gateway,
-    "SELECT item_id,type,status,content FROM thread_items WHERE thread_id=$1::uuid ORDER BY first_seq,item_id",
+    "SELECT item_id,type,status,content FROM thread_items WHERE thread_id=$1 ORDER BY first_seq,item_id",
     [threadId],
   );
 
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 }
 
-/** Compute in PostgreSQL so provider envelopes never appear in test output. */
+/** Hash reconstructed raw events so provider envelopes never appear in test output. */
 export async function rawContents(gateway: TestGateway, threadId: string, throughSeq: string | null = null) {
-  const [result] = await storageQuery<{ digest: string; reconstructed_json_bytes: number; through_seq: string }>(
+  const rows = await storageQuery<{ seq: number | bigint; raw: string | null }>(
     gateway,
-    `WITH restored AS (
-      SELECT seq,thread_event_raw(raw,payload,raw_payload_refs) AS raw FROM thread_events
-      WHERE thread_id=$1::uuid AND ($2::bigint IS NULL OR seq<=$2::bigint)
-    ) SELECT md5(coalesce(string_agg(jsonb_build_array(seq,raw)::text,E'\\n' ORDER BY seq),'')) AS digest,
-      coalesce(max(seq),0)::text AS through_seq,
-      coalesce(sum(octet_length(raw::text)),0)::float8 AS reconstructed_json_bytes FROM restored`,
-    [threadId, throughSeq],
+    `SELECT seq, raw FROM thread_event_sources
+      WHERE thread_id=$1 AND ($2 IS NULL OR seq<=$2)
+      ORDER BY seq`,
+    [threadId, throughSeq === null ? null : BigInt(throughSeq)],
   );
 
-  if (!result) throw new Error("Missing raw transcript digest");
+  const hash = createHash("sha256");
+  let reconstructedJsonBytes = 0;
 
-  return result;
+  for (const row of rows) {
+    const raw = row.raw ?? "";
+    reconstructedJsonBytes += Buffer.byteLength(raw);
+    hash.update(`${row.seq}:${raw}\n`);
+  }
+
+  return {
+    digest: hash.digest("hex"),
+    through_seq: String(rows.at(-1)?.seq ?? 0),
+    reconstructed_json_bytes: reconstructedJsonBytes,
+  };
 }

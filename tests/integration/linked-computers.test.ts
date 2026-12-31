@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { presenceLabel } from "@canopy/domain/computer-presence";
 import { computersTick } from "../../apps/gateway/src/computers/runtime-connection.ts";
@@ -18,7 +17,7 @@ async function eventually(predicate: () => Promise<boolean>, timeoutMs = 5000) {
   expect(await poll(predicate, Boolean, timeoutMs)).toBe(true);
 }
 
-describe.skipIf(!dockerAvailable)("two independent gateways with pinned computer links", () => {
+describe("two independent gateways with pinned computer links", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -91,7 +90,7 @@ describe.skipIf(!dockerAvailable)("two independent gateways with pinned computer
 
     const stored = (
       await sa.query<{ secret_hash: string; used_at: Date }>(
-        "SELECT secret_hash,used_at FROM computer_pairings WHERE owner_user_id=$1::uuid",
+        "SELECT secret_hash,used_at FROM computer_pairings WHERE owner_user_id=$1",
         [a.userId],
       )
     )[0]!;
@@ -109,7 +108,7 @@ describe.skipIf(!dockerAvailable)("two independent gateways with pinned computer
     let invite = await a.api.createComputerPairing({});
     const wrong = invite.code.slice(0, -1) + (invite.code.endsWith("0") ? "1" : "0");
     expect(await failure(b.api.linkComputer({ address: la.addresses[0]!, code: wrong }))).toContain("invalid");
-    await sa.query("UPDATE computer_pairings SET expires_at=now()-interval '1 second'");
+    await sa.query("UPDATE computer_pairings SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second')");
     expect(await failure(b.api.linkComputer({ address: la.addresses[0]!, code: invite.code }))).toContain("expired");
     invite = await a.api.createComputerPairing({});
     await a.api.manageComputer({ action: "revoke_pairing" });
@@ -356,14 +355,14 @@ describe.skipIf(!dockerAvailable)("two independent gateways with pinned computer
     });
 
     try {
-      await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1::uuid", [a.userId]);
+      await sa.query("DELETE FROM computer_routes WHERE owner_user_id=$1", [a.userId]);
       // The false route succeeded most recently, so it is tried first.
       await sb.query(
-        "UPDATE computer_routes SET last_success=now()-interval '1 hour',last_failure=NULL WHERE owner_user_id=$1::uuid",
+        "UPDATE computer_routes SET last_success=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 hour'),last_failure=NULL WHERE owner_user_id=$1",
         [b.userId],
       );
       await sb.query(
-        "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) SELECT owner_user_id,node_id,$2,'announced',now() FROM computer_peers WHERE owner_user_id=$1::uuid",
+        "INSERT INTO computer_routes (owner_user_id,node_id,address,source,last_success) SELECT owner_user_id,node_id,$2,'announced',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') FROM computer_peers WHERE owner_user_id=$1",
         [b.userId, `https://127.0.0.1:${falseRoute.port}`],
       );
       await restartB();
@@ -378,13 +377,17 @@ describe.skipIf(!dockerAvailable)("two independent gateways with pinned computer
   test("failed attempts exhaust invitations and the persistent global rate budget", async () => {
     const invitation = await a.api.createComputerPairing({});
     const client = linkClient(la.addresses[0]!, la.identity.certificate, lb.identity);
-    await sa.query("UPDATE computer_pairing_budget SET attempts=0,window_start=now()");
+    await sa.query(
+      "UPDATE computer_pairing_budget SET attempts=0,window_start=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')",
+    );
 
     for (let i = 0; i < 10; i++) await client.pair({ secret: "wrong", hello: lb.hello() }).catch(() => {});
     expect(await failure(b.api.linkComputer({ address: la.addresses[0]!, code: invitation.code }))).toContain(
       "exhausted",
     );
-    await sa.query("UPDATE computer_pairing_budget SET attempts=30,window_start=now()");
+    await sa.query(
+      "UPDATE computer_pairing_budget SET attempts=30,window_start=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')",
+    );
     expect(await failure(client.pair({ secret: "wrong", hello: lb.hello() }))).toContain("Too many");
   }, 20_000);
 });

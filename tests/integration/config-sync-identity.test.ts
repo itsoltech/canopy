@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts";
 import { nodeRef } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { decryptSecret } from "@canopy/db/secrets";
 import {
@@ -31,7 +30,7 @@ const own = async (computer: ConfigComputer) =>
 const proxy = (computer: ConfigComputer, name: string, secret: string, url = "http://127.0.0.1:8400") =>
   computer.gateway.api.saveProxy({ name, kind: "cliproxyapi", baseUrl: url, secret }).then((r) => r.proxy!);
 
-describe.skipIf(!dockerAvailable)("identity merge, aliases and routed instance ids", () => {
+describe("identity merge, aliases and routed instance ids", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let c: ConfigComputer;
@@ -161,7 +160,7 @@ describe.skipIf(!dockerAvailable)("identity merge, aliases and routed instance i
     expect(created.providerProfileId).toBe("work");
 
     const stored = await b.store.query<{ provider_profile_id: string }>(
-      "SELECT provider_profile_id FROM threads WHERE id=$1::uuid",
+      "SELECT provider_profile_id FROM threads WHERE id=$1",
       [created.id.split("~")[0]],
     );
 

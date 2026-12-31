@@ -1,6 +1,5 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
@@ -9,9 +8,8 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { GitHubStore } from "../../apps/gateway/src/github/store.ts";
 
-describe.skipIf(!dockerAvailable)("linked pull requests keep their last known summary", () => {
+describe("linked pull requests keep their last known summary", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubPrFixture>;
   let account: string;
@@ -39,8 +37,8 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
 
   /** Token rotation moves the access revision; retention then drops the cached reads of the old one. */
   const loseCurrentReads = async () => {
-    await sql("UPDATE github_accounts SET revision=revision+1 WHERE owner_user_id=$1::uuid", [gw.userId]);
-    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await sql("UPDATE github_accounts SET revision=revision+1 WHERE owner_user_id=$1", [gw.userId]);
+    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1", [gw.userId]);
   };
 
   test("a claimed refresh stays stale until its new summary commits", async () => {
@@ -56,35 +54,25 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
     const key = `summary:${previous.ref!.repositoryId}:42`;
     const lease = crypto.randomUUID();
 
-    await gw.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (db) =>
-        db.withTransaction(
-          Effect.gen(function* () {
-            // READ COMMITTED sees a later claim, but now() remains the reader's transaction start.
-            yield* db`SELECT now()`;
-            yield* Effect.promise(() => gw.core.github.accounts.run((s) => s.cacheClaim(row, key, lease)));
-            const claimed = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
-            expect(claimed.links[0]!.summary!.title).toBe(previous.title);
-            expect(claimed.links[0]!.stale).toBe(true);
+    const { accounts } = gw.core.github;
+    const read = () => accounts.run((s) => s.prList(gw.userId, thread));
+    expect(await accounts.run((s) => s.cacheClaim(row, key, lease))).toHaveLength(1);
+    const claimed = await read();
+    expect(claimed.links[0]!.summary!.title).toBe(previous.title);
+    expect(claimed.links[0]!.stale).toBe(true);
 
-            // The writer publishes the payload and expiry in one committed update.
-            yield* Effect.promise(() =>
-              gw.core.github.accounts.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000)),
-            );
-            const finished = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
-            expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
-            expect(finished.links[0]!.stale).toBe(false);
-          }),
-        ),
-      ),
-    );
+    // The writer publishes the payload and expiry in one committed update.
+    expect(await accounts.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000))).toHaveLength(1);
+    const finished = await read();
+    expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
+    expect(finished.links[0]!.stale).toBe(false);
   });
 
   test("after a restart the summary is available before GitHub answers, then refreshes in the background", async () => {
     await loseCurrentReads();
-    const { pg, secretsKey, workerId, workerCredential } = gw;
+    const { db, secretsKey, workerId, workerCredential } = gw;
     await gw.close(true);
-    gw = await startTestGateway({ github: fixture.options, storage: { pg, secretsKey, workerId, workerCredential } });
+    gw = await startTestGateway({ github: fixture.options, storage: { db, secretsKey, workerId, workerCredential } });
     let release = () => {};
 
     fixture.gate(
@@ -136,7 +124,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
 
   test("a transient failure keeps the summary and gives its reason until Retry succeeds", async () => {
     await loseCurrentReads();
-    await sql("UPDATE github_pull_requests SET refreshed_at=NULL WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await sql("UPDATE github_pull_requests SET refreshed_at=NULL WHERE owner_user_id=$1", [gw.userId]);
     fixture.status(429);
 
     const failed = (await eventually(list, (r) => r.links[0]?.detail !== "")).links[0]!;
@@ -160,7 +148,7 @@ describe.skipIf(!dockerAvailable)("linked pull requests keep their last known su
   }, 60_000);
 
   test("lost access drops the private summary and names the repository to check", async () => {
-    await sql("UPDATE github_pull_requests SET refreshed_at=NULL WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await sql("UPDATE github_pull_requests SET refreshed_at=NULL WHERE owner_user_id=$1", [gw.userId]);
     fixture.status(404);
     const retry = await gw.api.refreshPullRequest({ pullRequestId: pr }).catch(ConnectError.from);
     expect(ConnectError.from(retry).code).toBe(Code.PermissionDenied);

@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, Provider, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId, STEER_ATTACHMENTS, THREAD_WATCH_LIVENESS } from "@canopy/domain/computers";
 import { ATTACHMENT_PREVIEW_BYTES } from "@canopy/domain/attachment-preview";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -93,7 +92,7 @@ async function imageReads(home: ConfigComputer, viewer: ConfigComputer) {
   }
 
   // Stale mirrored metadata can advertise a thumbnail that its home no longer has.
-  await home.store.query("UPDATE attachments SET thumb_sha256=NULL WHERE id=$1::uuid", [localId]);
+  await home.store.query("UPDATE attachments SET thumb_sha256=NULL WHERE id=$1", [localId]);
   expect((await viewer.gateway.api.getAttachment({ attachmentId: attached.id, thumbnail: true })).data).toEqual(png);
   expect((await bff(viewer, attached.id, "?thumbnail")).status).toBe(200);
   // A plain id is local, never guessed from metadata or searched across other owners/homes.
@@ -102,84 +101,80 @@ async function imageReads(home: ConfigComputer, viewer: ConfigComputer) {
   return attached;
 }
 
-test.skipIf(!dockerAvailable)(
-  "linked attachment bytes, old homes, ownership and availability reach the BFF",
-  async () => {
-    const a = await configComputer("Preview A");
-    const b = await configComputer("Preview B");
+test("linked attachment bytes, old homes, ownership and availability reach the BFF", async () => {
+  const a = await configComputer("Preview A");
+  const b = await configComputer("Preview B");
 
-    // Image processing can block longer than the fixture's 450 ms heartbeat budget.
-    // Availability below is driven by explicit listener shutdown, not heartbeat timing.
-    a.links.options.heartbeatMs = 1500;
-    b.links.options.heartbeatMs = 1500;
+  // Image processing can block longer than the fixture's 450 ms heartbeat budget.
+  // Availability below is driven by explicit listener shutdown, not heartbeat timing.
+  a.links.options.heartbeatMs = 1500;
+  b.links.options.heartbeatMs = 1500;
 
-    try {
-      // The older home predates the additive watch/steer capabilities as well as bounded previews.
-      a.links.options.capabilities = a.links
-        .hello()
-        .capabilities.filter((capability) => ![STEER_ATTACHMENTS, THREAD_WATCH_LIVENESS].includes(capability));
-      await pairConfig(a, b);
-      expect(await eventually(async () => a.links.reachable().includes(b.node), Boolean, 15_000)).toBe(true);
-      const image = await imageReads(a, b);
-      await imageReads(b, a);
+  try {
+    // The older home predates the additive watch/steer capabilities as well as bounded previews.
+    a.links.options.capabilities = a.links
+      .hello()
+      .capabilities.filter((capability) => ![STEER_ATTACHMENTS, THREAD_WATCH_LIVENESS].includes(capability));
+    await pairConfig(a, b);
+    expect(await eventually(async () => a.links.reachable().includes(b.node), Boolean, 15_000)).toBe(true);
+    const image = await imageReads(a, b);
+    await imageReads(b, a);
 
-      // Before #398 the home ignored the additive preview field and returned the complete blob.
-      const original = a.gateway.core.getAttachment.bind(a.gateway.core);
-      a.gateway.core.getAttachment = (id, thumbnail) => original(id, thumbnail, false);
-      const data = new TextEncoder().encode("linked log entry\n".repeat(10_000));
-      const file = (await a.gateway.api.uploadAttachment({ name: "remote.log", data })).attachment!;
-      const attachmentId = qualifyId(file.id, a.node);
-      const preview = await b.gateway.api.getAttachment({ attachmentId, preview: true });
-      expect(preview.data).toEqual(data.subarray(0, ATTACHMENT_PREVIEW_BYTES));
-      expect(preview.truncated).toBe(true);
-      expect(preview.attachment?.id).toBe(attachmentId);
-      const http = await bff(b, attachmentId, "?preview");
-      expect(http.headers.get("x-canopy-preview-truncated")).toBe("true");
-      expect(new Uint8Array(await http.arrayBuffer())).toEqual(new Uint8Array(preview.data));
-      expect((await b.gateway.api.getAttachment({ attachmentId })).data).toEqual(data);
-      await imageReads(a, b);
-      a.gateway.core.getAttachment = original;
+    // Before #398 the home ignored the additive preview field and returned the complete blob.
+    const original = a.gateway.core.getAttachment.bind(a.gateway.core);
+    a.gateway.core.getAttachment = (id, thumbnail) => original(id, thumbnail, false);
+    const data = new TextEncoder().encode("linked log entry\n".repeat(10_000));
+    const file = (await a.gateway.api.uploadAttachment({ name: "remote.log", data })).attachment!;
+    const attachmentId = qualifyId(file.id, a.node);
+    const preview = await b.gateway.api.getAttachment({ attachmentId, preview: true });
+    expect(preview.data).toEqual(data.subarray(0, ATTACHMENT_PREVIEW_BYTES));
+    expect(preview.truncated).toBe(true);
+    expect(preview.attachment?.id).toBe(attachmentId);
+    const http = await bff(b, attachmentId, "?preview");
+    expect(http.headers.get("x-canopy-preview-truncated")).toBe("true");
+    expect(new Uint8Array(await http.arrayBuffer())).toEqual(new Uint8Array(preview.data));
+    expect((await b.gateway.api.getAttachment({ attachmentId })).data).toEqual(data);
+    await imageReads(a, b);
+    a.gateway.core.getAttachment = original;
 
-      const stranger = await a.gateway.runtime.runPromise(GatewayStore.use((s) => s.ensureUser("other@test", "Other")));
-      await a.store.query("UPDATE attachments SET owner_user_id=$1::uuid WHERE id=$2::uuid", [stranger, file.id]);
-      expect(await failure(b.gateway.api.getAttachment({ attachmentId, preview: true }))).toContain("not found");
-      const denied = await bff(b, attachmentId, "?preview", http.headers.get("etag"));
-      expect(denied.status).toBe(404);
-      expect(denied.headers.get("cache-control")).toBe("no-store");
-      expect(denied.headers.get("etag")).toBeNull();
-      const available = await bff(b, image.id, "?thumbnail");
+    const stranger = await a.gateway.runtime.runPromise(GatewayStore.use((s) => s.ensureUser("other@test", "Other")));
+    await a.store.query("UPDATE attachments SET owner_user_id=$1 WHERE id=$2", [stranger, file.id]);
+    expect(await failure(b.gateway.api.getAttachment({ attachmentId, preview: true }))).toContain("not found");
+    const denied = await bff(b, attachmentId, "?preview", http.headers.get("etag"));
+    expect(denied.status).toBe(404);
+    expect(denied.headers.get("cache-control")).toBe("no-store");
+    expect(denied.headers.get("etag")).toBeNull();
+    const available = await bff(b, image.id, "?thumbnail");
 
-      await a.links.options.network.update(
-        create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
-      );
-      await b.links.options.network.update(
-        create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
-      );
-      expect(await eventually(async () => !b.links.reachable().length, Boolean)).toBe(true);
-      const cause = await b.gateway.api.getAttachment({ attachmentId: image.id }).catch((cause: unknown) => cause);
-      expect(cause).toBeInstanceOf(ConnectError);
+    await a.links.options.network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
+    );
+    await b.links.options.network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: false }),
+    );
+    expect(await eventually(async () => !b.links.reachable().length, Boolean)).toBe(true);
+    const cause = await b.gateway.api.getAttachment({ attachmentId: image.id }).catch((cause: unknown) => cause);
+    expect(cause).toBeInstanceOf(ConnectError);
 
-      if (!(cause instanceof ConnectError)) throw new Error("Expected attachment failure");
-      expect(cause.code).toBe(Code.Unavailable);
-      expect(cause.rawMessage).toBe("Available when Preview A is connected.");
-      const unavailable = await bff(b, image.id, "?thumbnail", available.headers.get("etag"));
-      expect(unavailable.status).toBe(409);
-      expect(await unavailable.json()).toMatchObject({ message: cause.rawMessage, scope: "computer" });
-      expect(unavailable.headers.get("cache-control")).toBe("no-store");
-      expect(unavailable.headers.get("etag")).toBeNull();
+    if (!(cause instanceof ConnectError)) throw new Error("Expected attachment failure");
+    expect(cause.code).toBe(Code.Unavailable);
+    expect(cause.rawMessage).toBe("Available when Preview A is connected.");
+    const unavailable = await bff(b, image.id, "?thumbnail", available.headers.get("etag"));
+    expect(unavailable.status).toBe(409);
+    expect(await unavailable.json()).toMatchObject({ message: cause.rawMessage, scope: "computer" });
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect(unavailable.headers.get("etag")).toBeNull();
 
-      await a.links.options.network.update(
-        create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }),
-      );
-      await b.links.options.network.update(
-        create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }),
-      );
-      expect(await eventually(async () => b.links.reachable().includes(a.node), Boolean, 15_000)).toBe(true);
-      expect((await bff(b, image.id, "?thumbnail")).status).toBe(200);
-    } finally {
-      await b.close();
-      await a.close();
-    }
-  },
-  60_000,
-);
+    await a.links.options.network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }),
+    );
+    await b.links.options.network.update(
+      create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }),
+    );
+    expect(await eventually(async () => b.links.reachable().includes(a.node), Boolean, 15_000)).toBe(true);
+    expect((await bff(b, image.id, "?thumbnail")).status).toBe(200);
+  } finally {
+    await b.close();
+    await a.close();
+  }
+}, 60_000);

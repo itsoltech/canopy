@@ -312,7 +312,7 @@ export function botMcp(sql: SqlClient.SqlClient, core: BotCore) {
           yield* sql`UPDATE bots SET configuration = ${
             isSqlite(sql)
               ? sql`json_set(configuration,'$.mcpServerIds',
-              (SELECT json_group_array(value) FROM json_each(configuration,'$.mcpServerIds') WHERE value<>${id}))`
+              json(COALESCE((SELECT json_group_array(value ORDER BY key) FROM json_each(configuration,'$.mcpServerIds') WHERE value<>${id}), '[]')))`
               : sql`jsonb_set(configuration, '{mcpServerIds}', coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements_text(coalesce(configuration -> 'mcpServerIds', '[]')) v WHERE v <> ${id}), '[]'))`
           }, revision = revision + 1 WHERE owner_user_id = ${user}`;
         }),

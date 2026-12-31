@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Provider, ProviderConfigurationMode } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { probeRecords } from "./fixtures/instance-probe.ts";
@@ -11,7 +10,7 @@ import { eventually } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
 /** CLI import, stage 4 (docs/import.md, "Codex"): Codex rollouts into threads that continue in Canopy. */
-describe.skipIf(!dockerAvailable)("CLI import: Codex", () => {
+describe("CLI import: Codex", () => {
   const dir = tempDir("canopy-import-codex-");
   let f: Awaited<ReturnType<typeof importFixture>>;
 
@@ -105,7 +104,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Codex", () => {
     const sessionId = (
       await f.sql(
         (sql) => sql<{ native_id: string }>`
-      SELECT native_id FROM thread_imports WHERE thread_id = ${main.threadId}::uuid`,
+      SELECT native_id FROM thread_imports WHERE thread_id = ${main.threadId}`,
       )
     )[0]!.native_id;
 
@@ -129,8 +128,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Codex", () => {
     expect(continued.turns.filter((turn) => turn.trigger === "import")).toHaveLength(2);
 
     const stored = await f.sql(
-      (sql) =>
-        sql<{ provider_thread_id: string }>`SELECT provider_thread_id FROM threads WHERE id = ${main.threadId}::uuid`,
+      (sql) => sql<{ provider_thread_id: string }>`SELECT provider_thread_id FROM threads WHERE id = ${main.threadId}`,
     );
 
     expect(stored[0]?.provider_thread_id).toBe(sessionId);

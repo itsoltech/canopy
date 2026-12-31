@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, PermissionMode } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { BOT_APPROVAL_OPTIONS } from "@canopy/domain/bot-chat";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { join } from "node:path";
@@ -8,7 +7,7 @@ import { botContexts } from "./fixtures/bot-probe.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("platform tools delegate approval to the gateway", () => {
+describe("platform tools delegate approval to the gateway", () => {
   let f: HarnessBots;
   let projectId = "";
   let workspaceId = "";

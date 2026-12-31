@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider, ui } from "@canopy/contracts";
 import { CONFIG_SYNC, REMOTE_THREADS } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
@@ -18,10 +17,9 @@ const synced = (...pairs: [ConfigComputer, ConfigComputer][]) =>
 
 const count = async (computer: ConfigComputer, table: string) =>
   (
-    await computer.store.query<{ n: number }>(
-      `SELECT count(*)::integer AS n FROM ${table} WHERE owner_user_id=$1::uuid`,
-      [computer.gateway.userId],
-    )
+    await computer.store.query<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE owner_user_id=$1`, [
+      computer.gateway.userId,
+    ])
   )[0]!.n;
 
 /** Equal values can still be different concurrent versions; the next edit waits for the choice itself. */
@@ -38,7 +36,7 @@ const settledTimezone = (...computers: ConfigComputer[]) =>
     return new Set(versions.map((rows) => rows[0]?.hlc)).size === 1;
   });
 
-describe.skipIf(!dockerAvailable)("account configuration across three independently stored gateways", () => {
+describe("account configuration across three independently stored gateways", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let c: ConfigComputer;
@@ -107,7 +105,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
     await wait(async () => (await a.links.snapshot()).configGroup.length === 3);
 
     const records = await a.store.query<{ fields: object }>(
-      "SELECT fields FROM config_items WHERE owner_user_id=$1::uuid AND kind='settings'",
+      "SELECT fields FROM config_items WHERE owner_user_id=$1 AND kind='settings'",
       [a.gateway.userId],
     );
 
@@ -134,7 +132,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
     });
 
     const interrupts = () =>
-      c.store.query("SELECT id FROM worker_commands WHERE thread_id=$1::uuid AND kind='interruptTurn'", [thread!.id]);
+      c.store.query("SELECT id FROM worker_commands WHERE thread_id=$1 AND kind='interruptTurn'", [thread!.id]);
 
     try {
       await wait(() => c.gateway.worker.inputs.get(thread!.id)?.length === 1);
@@ -273,10 +271,9 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
     for (const computer of [a, b, c]) {
       expect(
         (
-          await computer.store.query(
-            "SELECT global_id FROM config_items WHERE owner_user_id=$1::uuid AND kind='settings'",
-            [computer.gateway.userId],
-          )
+          await computer.store.query("SELECT global_id FROM config_items WHERE owner_user_id=$1 AND kind='settings'", [
+            computer.gateway.userId,
+          ])
         ).length,
       ).toBe(1);
     }
@@ -285,7 +282,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
   test("valid cursors resume; missing, stale and future cursors resend; checkpoints survive restarts", async () => {
     const cursor = (
       await a.store.query<{ cursor: string }>(
-        "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1::uuid AND node_id=$2",
+        "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1 AND node_id=$2",
         [a.gateway.userId, b.node],
       )
     )[0]!.cursor;
@@ -316,7 +313,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
 
     const resumed = (
       await a.store.query<{ cursor: string }>(
-        "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1::uuid AND node_id=$2",
+        "SELECT cursor FROM config_peer_cursors WHERE owner_user_id=$1 AND node_id=$2",
         [a.gateway.userId, b.node],
       )
     )[0]!.cursor;
@@ -341,7 +338,7 @@ describe.skipIf(!dockerAvailable)("account configuration across three independen
   }, 30_000);
 });
 
-describe.skipIf(!dockerAvailable)("configuration boundaries", () => {
+describe("configuration boundaries", () => {
   test("pairing can start with sharing off; an older peer never receives configuration", async () => {
     const a = await configComputer("Private computer");
     const b = await configComputer("Work computer");
@@ -364,12 +361,12 @@ describe.skipIf(!dockerAvailable)("configuration boundaries", () => {
       expect((await a.links.snapshot()).peers.find((p) => p.nodeId === b.node)?.configUpdateNodeId).toBe("");
       expect(await count(old, "config_peer_cursors")).toBe(0);
       const owner = crypto.randomUUID();
-      await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+      await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
         owner,
         `${owner}@example.test`,
       ]);
       await a.store.query(
-        "INSERT INTO config_items(owner_user_id,kind,global_id,fields,revision) VALUES($1::uuid,'private_kind','hidden','{}',1)",
+        "INSERT INTO config_items(owner_user_id,kind,global_id,fields,revision) VALUES($1,'private_kind','hidden','{}',1)",
         [owner],
       );
       await a.sharing(b.node, true);
@@ -379,15 +376,14 @@ describe.skipIf(!dockerAvailable)("configuration boundaries", () => {
       const noticeId = crypto.randomUUID();
       await a.store.query(
         `INSERT INTO config_history(id,owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id)
-        VALUES($1::uuid,$2::uuid,'settings','account','timezone','"Asia/Tokyo"',$3,$4,$4)`,
+        VALUES($1,$2,'settings','account','timezone','"Asia/Tokyo"',$3,$4,$4)`,
         [noticeId, owner, `${Date.now()}.0.${a.node}`, a.node],
       );
       await expect(a.gateway.api.manageConfigNotice({ id: noticeId, action: "restore" })).rejects.toBeDefined();
       await expect(a.gateway.api.manageConfigNotice({ id: noticeId, action: "dismiss" })).rejects.toBeDefined();
       expect((await a.links.snapshot()).configNotices.some((n) => n.id === noticeId)).toBe(false);
       expect(
-        (await a.store.query<{ state: string }>("SELECT state FROM config_history WHERE id=$1::uuid", [noticeId]))[0]
-          ?.state,
+        (await a.store.query<{ state: string }>("SELECT state FROM config_history WHERE id=$1", [noticeId]))[0]?.state,
       ).toBe("open");
     } finally {
       await Promise.allSettled([a.close(), b.close(), old.close()]);

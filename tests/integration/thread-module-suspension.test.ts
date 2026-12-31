@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, Provider, TurnOrigin, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { AgentBusStore, GatewayStore, GoalStore, SteerStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -14,7 +13,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { projectPrFixture, prErrorCode, prWorkspace } from "./support/github-project-prs.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("Threads module execution", () => {
+describe("Threads module execution", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -146,20 +145,19 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
     ).schedule!;
 
     await gw.api.setScheduleStatus({ scheduleId: paused.id, status: "paused" });
-    const due = new Date(Date.now() - 4 * 3_600_000);
+    const due = new Date(Date.now() - 4 * 3_600_000).toISOString().replace("Z", "000Z");
     await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
         (sql) => sql`UPDATE schedules SET next_run_at = ${due}
-      WHERE id = ANY(${[once.id, skip.id, periodic.id]}::uuid[])`,
+      WHERE id IN (SELECT value FROM json_each(${JSON.stringify([once.id, skip.id, periodic.id])}))`,
       ),
     );
 
     await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) =>
-          sql`UPDATE schedules SET next_run_at = ${due}, timezone = 'Retired/Zone' WHERE id = ${obsolete.id}::uuid`,
+        (sql) => sql`UPDATE schedules SET next_run_at = ${due}, timezone = 'Retired/Zone' WHERE id = ${obsolete.id}`,
       ),
     );
 
@@ -295,7 +293,7 @@ describe.skipIf(!dockerAvailable)("Threads module execution", () => {
             Effect.flatMap(
               SqlClient.SqlClient,
               (sql) => sql`SELECT 1 FROM thread_events
-        WHERE thread_id = ${threadId}::uuid AND payload #>> '{turnStarted,providerTurnRef}' = 'late'`,
+        WHERE thread_id = ${threadId} AND json_extract(payload, '$.turnStarted.providerTurnRef') = 'late'`,
             ),
           ),
         (rows) => rows.length === 1,

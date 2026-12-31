@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -9,7 +8,7 @@ import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("thread range controls after a move", () => {
+describe("thread range controls after a move", () => {
   let a: Awaited<ReturnType<typeof startTestGateway>>;
   let b: Awaited<ReturnType<typeof startTestGateway>>;
   let home: ReturnType<typeof linkedComputers>;
@@ -102,17 +101,20 @@ describe.skipIf(!dockerAvailable)("thread range controls after a move", () => {
     try {
       expect(await local.ranges.cursors(node)).toContainEqual(cursor);
       expect(
-        await target.query("SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2::uuid", [
+        await target.query("SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2", [
           node,
           thread,
         ]),
       ).toHaveLength(1);
       // These are the source-side effects of move cutover. No target execution
       // is needed to verify that an old journal's controls never redirect.
-      await source.query("UPDATE threads SET deleted_at=now(),moved_to=$2 WHERE id=$1::uuid", [thread, "c".repeat(64)]);
+      await source.query(
+        "UPDATE threads SET deleted_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),moved_to=$2 WHERE id=$1",
+        [thread, "c".repeat(64)],
+      );
       await source.query(
         `INSERT INTO computer_redirects(owner_user_id,item_id,kind,from_node_id,home_node_id,home_name,moved_at,basis)
-         VALUES($1::uuid,$2::uuid,'thread',$3,$4,'New home',now(),'local_move')`,
+         VALUES($1,$2,'thread',$3,$4,'New home',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),'local_move')`,
         [source.owner, thread, node, "c".repeat(64)],
       );
       await home.redirects.committed("thread", [thread], node);
@@ -125,7 +127,7 @@ describe.skipIf(!dockerAvailable)("thread range controls after a move", () => {
       await eventually(
         async () =>
           (
-            await target.query("SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2::uuid", [
+            await target.query("SELECT 1 FROM computer_mirror_threads WHERE origin_node_id=$1 AND thread_id=$2", [
               node,
               thread,
             ])

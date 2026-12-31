@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
@@ -10,7 +9,6 @@ import { startGrpcServer } from "@canopy/transport";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Cause, Effect, Exit } from "effect";
-import { constraintOf } from "../../apps/gateway/src/api/ui-errors.ts";
 import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
@@ -20,7 +18,7 @@ import { nodePinnedTransport } from "./support/phone.ts";
 import { githubFixture } from "./support/github.ts";
 import { SERVICE_TOKEN, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () => {
+describe("GitHub owner, device and PAT boundaries", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubFixture>;
   const browser = { headers: { "canopy-github-client": randomBytes(32).toString("base64url") } };
@@ -167,7 +165,7 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     expect(
       await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`SELECT account_id FROM connector_project_grants WHERE account_id=${native!.id}::uuid`,
+          (sql) => sql`SELECT account_id FROM connector_project_grants WHERE account_id=${native!.id}`,
         ),
       ),
     ).toEqual([]);
@@ -188,12 +186,15 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
     const other = await connector(302);
     const account = (await gw.api.useGitHubPat({ connectorAccountId: selected.id })).account!;
     await gw.runtime.runPromise(
-      SqlClient.SqlClient.use(
-        (sql) => sql`WITH shared AS (
-        INSERT INTO config_items(owner_user_id,kind,global_id,local_id,revision)
-        VALUES (${gw.userId}::uuid,'connector',${other.id},${other.id},1) ON CONFLICT DO NOTHING
-      ) INSERT INTO config_aliases(owner_user_id,kind,alias_id,global_id)
-        VALUES (${gw.userId}::uuid,'connector',${selected.id},${other.id})`,
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO config_items(owner_user_id,kind,global_id,local_id,revision)
+              VALUES (${gw.userId},'connector',${other.id},${other.id},1) ON CONFLICT DO NOTHING`;
+            yield* sql`INSERT INTO config_aliases(owner_user_id,kind,alias_id,global_id)
+              VALUES (${gw.userId},'connector',${selected.id},${other.id})`;
+          }),
+        ),
       ),
     );
 
@@ -259,13 +260,12 @@ describe.skipIf(!dockerAvailable)("GitHub owner, device and PAT boundaries", () 
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql`INSERT INTO github_accounts(id,owner_user_id,github_user_id,login,auth_kind,connector_account_id,connector_revision,status)
-        VALUES (${crypto.randomUUID()}::uuid,${other}::uuid,'203','foreign','pat',${connector.id}::uuid,1,'connected')`;
+        VALUES (${crypto.randomUUID()},${other},'203','foreign','pat',${connector.id},1,'connected')`;
         }),
       ),
     );
 
-    expect(Exit.isFailure(rejected) && constraintOf(Cause.squash(rejected.cause))).toBe(
-      "github_accounts_connector_owner",
-    );
+    expect(Exit.isFailure(rejected)).toBe(true);
+    expect(Exit.isFailure(rejected) ? Cause.pretty(rejected.cause) : "").toContain("FOREIGN KEY constraint failed");
   });
 });

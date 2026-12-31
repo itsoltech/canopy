@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AsyncChannel } from "@canopy/transport";
 import { computerLink as link } from "@canopy/contracts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -21,7 +20,7 @@ import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 // Bun's async rejects matcher can stall Connect calls; settle the RPC before asserting.
 const rejected = (call: Promise<unknown>) => call.catch((cause: unknown) => ConnectError.from(cause));
 
-describe.skipIf(!dockerAvailable)("server gateways exclude computer links", () => {
+describe("server gateways exclude computer links", () => {
   let gw: TestGateway;
   let store: ComputerStore;
   let network: NetworkAccess;
@@ -127,18 +126,18 @@ describe.skipIf(!dockerAvailable)("server gateways exclude computer links", () =
     );
     await store.status(peer.nodeId, "connected");
     const otherOwner = crypto.randomUUID();
-    await store.query("INSERT INTO users(id,email,display_name,role) VALUES ($1::uuid,$2,'Other owner','user')", [
+    await store.query("INSERT INTO users(id,email,display_name,role) VALUES ($1,$2,'Other owner','user')", [
       otherOwner,
       `${otherOwner}@localhost`,
     ]);
     await store.query(
       `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint,status)
-       VALUES ($1::uuid,$2,'Other owner desktop',$3,$4,'connected')`,
+       VALUES ($1,$2,'Other owner desktop',$3,$4,'connected')`,
       [otherOwner, peer.nodeId, peer.certificate, peer.fingerprint],
     );
     await store.query(
       `INSERT INTO computer_mirror_state(owner_user_id,origin_node_id,cursor,generation)
-       VALUES ($1::uuid,$2,'kept',$3::uuid)`,
+       VALUES ($1,$2,'kept',$3)`,
       [gw.userId, peer.nodeId, crypto.randomUUID()],
     );
     await startComputerLinks(gw.core, store, network, undefined);
@@ -148,14 +147,12 @@ describe.skipIf(!dockerAvailable)("server gateways exclude computer links", () =
     expect((await store.peer(peer.nodeId))?.addresses).toEqual(["https://127.0.0.1:1"]);
     expect(
       (
-        await store.query<{ status: string }>("SELECT status FROM computer_peers WHERE owner_user_id=$1::uuid", [
-          otherOwner,
-        ])
+        await store.query<{ status: string }>("SELECT status FROM computer_peers WHERE owner_user_id=$1", [otherOwner])
       )[0]?.status,
     ).toBe("connected");
     expect(
       (
-        await store.query<{ cursor: string }>("SELECT cursor FROM computer_mirror_state WHERE owner_user_id=$1::uuid", [
+        await store.query<{ cursor: string }>("SELECT cursor FROM computer_mirror_state WHERE owner_user_id=$1", [
           gw.userId,
         ])
       )[0]?.cursor,

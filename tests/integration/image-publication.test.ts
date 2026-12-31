@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
 import { isMessage, toJsonString } from "@bufbuild/protobuf";
 import { ExportThreadImageSchema, ItemSchema, ItemStatus, Provider, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
 import { THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
@@ -13,7 +12,7 @@ import { listArtifacts } from "./support/thread-artifacts.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { mp4 } from "./support/video-fixtures.ts";
 
-describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", () => {
+describe("durable image publication over WorkerLink", () => {
   let gw: TestGateway;
   let worker: TestGateway["worker"];
   let workspaceId: string;
@@ -147,7 +146,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
       },
     });
     await eventually(
-      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", [source.threadId]),
+      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", [source.threadId]),
       (rows) => rows.length === 1,
     );
     expect(await query("SELECT 1 FROM thread_items WHERE item_id='forged-recording'")).toHaveLength(0);
@@ -157,10 +156,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
     expect(rejected.isError).toBe(true);
     expect(rejected.content).toContain("Choose an MP4, MOV or WebM video.");
     expect(
-      await query("SELECT id FROM attachments WHERE thread_id=$1::uuid AND turn_id=$2::uuid", [
-        source.threadId,
-        source.turnId,
-      ]),
+      await query("SELECT id FROM attachments WHERE thread_id=$1 AND turn_id=$2", [source.threadId, source.turnId]),
     ).toHaveLength(1);
     files.delete(path);
     worker.emit(source.threadId, source.turnId, {
@@ -214,10 +210,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
     expect(gallery?.content.case).toBe("imageGallery");
     expect(gallery && toJsonString(ItemSchema, gallery)).not.toContain("screens/");
     expect(
-      await query("SELECT id FROM attachments WHERE thread_id=$1::uuid AND turn_id=$2::uuid", [
-        source.threadId,
-        source.turnId,
-      ]),
+      await query("SELECT id FROM attachments WHERE thread_id=$1 AND turn_id=$2", [source.threadId, source.turnId]),
     ).toHaveLength(1);
     const count = reads;
     expect(json(await show(source, callId))).toEqual(published);
@@ -227,7 +220,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
     );
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -248,9 +241,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
     expect(json(await show(source, callId))).toEqual(published);
     expect((await gw.api.getAttachment({ attachmentId: id })).data).toEqual(full.data);
     expect(
-      await query("SELECT item_id FROM thread_items WHERE type='image_gallery' AND thread_id=$1::uuid", [
-        source.threadId,
-      ]),
+      await query("SELECT item_id FROM thread_items WHERE type='image_gallery' AND thread_id=$1", [source.threadId]),
     ).toHaveLength(1);
     files.set("screens/after.png", png);
     // The new worker gets the explicitly negotiated image capability for subsequent tests.
@@ -320,9 +311,9 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
         })
       ).isError,
     ).toBe(true);
-    expect(await query("SELECT id FROM attachments WHERE thread_id=$1::uuid", [source.threadId])).toHaveLength(0);
+    expect(await query("SELECT id FROM attachments WHERE thread_id=$1", [source.threadId])).toHaveLength(0);
     expect(
-      await query("SELECT call_id FROM thread_image_publications WHERE thread_id=$1::uuid", [source.threadId]),
+      await query("SELECT call_id FROM thread_image_publications WHERE thread_id=$1", [source.threadId]),
     ).toHaveLength(0);
   });
 
@@ -357,18 +348,22 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
     expect(
       (await worker.callTool({ ...source, tool: "show_images", args: { images: Array(4).fill(images[0]) } })).isError,
     ).toBe(true);
-    await query(
-      `INSERT INTO thread_image_publications(call_id,thread_id,turn_id,worker_id,request_hash,lease_token,expires_at,state,image_count,size_bytes)
-      SELECT gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'fixture',gen_random_uuid(),now(),'committed',10,1 FROM generate_series(1,10)`,
-      [source.threadId, source.turnId, gw.workerId],
-    );
+
+    for (let i = 0; i < 10; i++)
+      await query(
+        `INSERT INTO thread_image_publications(call_id,thread_id,turn_id,worker_id,request_hash,lease_token,expires_at,state,image_count,size_bytes)
+        VALUES($1,$2,$3,$4,'fixture',$5,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),'committed',10,1)`,
+        [crypto.randomUUID(), source.threadId, source.turnId, gw.workerId, crypto.randomUUID()],
+      );
     expect((await show(source)).content).toContain("attachment limit");
-    await query("DELETE FROM thread_image_publications WHERE turn_id=$1::uuid", [source.turnId]);
-    await query(
-      `INSERT INTO thread_image_publications(call_id,thread_id,turn_id,worker_id,request_hash,lease_token,expires_at,state,image_count,size_bytes)
-      SELECT gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'fixture',gen_random_uuid(),now(),'committed',1,52428800 FROM generate_series(1,4)`,
-      [source.threadId, source.turnId, gw.workerId],
-    );
+    await query("DELETE FROM thread_image_publications WHERE turn_id=$1", [source.turnId]);
+
+    for (let i = 0; i < 4; i++)
+      await query(
+        `INSERT INTO thread_image_publications(call_id,thread_id,turn_id,worker_id,request_hash,lease_token,expires_at,state,image_count,size_bytes)
+        VALUES($1,$2,$3,$4,'fixture',$5,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),'committed',1,52428800)`,
+        [crypto.randomUUID(), source.threadId, source.turnId, gw.workerId, crypto.randomUUID()],
+      );
     expect((await show(source)).content).toContain("attachment limit");
     const foreign = await turn();
     expect((await show({ threadId: source.threadId, turnId: foreign.turnId })).isError).toBe(true);
@@ -406,7 +401,7 @@ describe.skipIf(!dockerAvailable)("durable image publication over WorkerLink", (
       expect(result.content).toContain("image limit after processing");
     }
 
-    expect(await query("SELECT id FROM attachments WHERE thread_id=$1::uuid", [source.threadId])).toHaveLength(0);
+    expect(await query("SELECT id FROM attachments WHERE thread_id=$1", [source.threadId])).toHaveLength(0);
     // Aborted native writers release their sink and reservation; subsequent publication remains usable.
     expect((await show(source)).isError).toBe(false);
   }, 30_000);

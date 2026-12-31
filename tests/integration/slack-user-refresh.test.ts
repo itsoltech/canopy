@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { MessengerStore } from "../../apps/gateway/src/messengers/store.ts";
@@ -16,7 +15,7 @@ import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 const binding = "u".repeat(43);
 const redirectUri = "http://127.0.0.1:19123/api/connectors/oauth/callback";
 
-describe.skipIf(!dockerAvailable)("durable Slack MCP user refresh", () => {
+describe("durable Slack MCP user refresh", () => {
   let gw: TestGateway;
   let mcp: ReturnType<typeof fakeConnector>;
   let slack: ReturnType<typeof slackOAuthFixture>;
@@ -169,11 +168,11 @@ describe.skipIf(!dockerAvailable)("durable Slack MCP user refresh", () => {
     const alias = crypto.randomUUID();
     await query(
       (sql) => sql`INSERT INTO config_items(owner_user_id,kind,global_id,local_id,revision)
-      VALUES(${gw.userId}::uuid,'connector',${id},${id},1) ON CONFLICT DO NOTHING`,
+      VALUES(${gw.userId},'connector',${id},${id},1) ON CONFLICT DO NOTHING`,
     );
     await query(
       (sql) => sql`INSERT INTO config_aliases(owner_user_id,kind,alias_id,global_id)
-      VALUES(${gw.userId}::uuid,'connector',${alias},${id})`,
+      VALUES(${gw.userId},'connector',${alias},${id})`,
     );
     const account = await connector((s) => s.owned(gw.userId, id));
     const projectId = (await gw.api.createProject({ name: "Slack refresh" })).project!.id;
@@ -274,7 +273,7 @@ describe.skipIf(!dockerAvailable)("durable Slack MCP user refresh", () => {
       expect((await connector((s) => s.owned(gw.userId, id))).slack_refresh_attempt).toBeTruthy();
 
       const storage = {
-        pg: gw.pg,
+        db: gw.db,
         secretsKey: gw.secretsKey,
         workerId: gw.workerId,
         workerCredential: gw.workerCredential,
@@ -287,7 +286,7 @@ describe.skipIf(!dockerAvailable)("durable Slack MCP user refresh", () => {
       await gw.core.messengers.stop();
       await query(
         (sql) =>
-          sql`UPDATE connector_accounts SET slack_refresh_started_at=now()-interval '1 minute' WHERE id=${id}::uuid`,
+          sql`UPDATE connector_accounts SET slack_refresh_started_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id=${id}`,
       );
       await expect(slackUserCredentials(gw.runtime, gw.userId, id, false)).rejects.toThrow("Connector needs reconnect");
       expect(mcp.refreshes).toBe(before + 1);

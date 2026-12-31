@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
@@ -12,7 +11,7 @@ import { Effect, ManagedRuntime } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("official CLI auth over gateway↔worker", () => {
+describe("official CLI auth over gateway↔worker", () => {
   const dir = tempDir("canopy-cli-auth-");
   const data = join(dir, "data");
   const device = { claude: join(dir, "claude"), codex: join(dir, "codex"), grok: join(dir, "grok") };
@@ -323,7 +322,7 @@ describe.skipIf(!dockerAvailable)("official CLI auth over gateway↔worker", () 
 
   test("auth commands are transient, platform workers refuse every mutation, and old workers need an update", async () => {
     const entries = await sql(
-      (s) => s<{ count: number }>`SELECT count(*)::int AS count FROM worker_commands WHERE worker_id=${workerId}::uuid`,
+      (s) => s<{ count: number }>`SELECT count(*) AS count FROM worker_commands WHERE worker_id=${workerId}`,
     );
 
     expect(entries[0]?.count).toBe(0);
@@ -361,7 +360,7 @@ describe.skipIf(!dockerAvailable)("official CLI auth over gateway↔worker", () 
       ).toContain("worker not found");
     }
 
-    await sql((s) => s`UPDATE workers SET owner_user_id=NULL WHERE id=${workerId}::uuid RETURNING id`);
+    await sql((s) => s`UPDATE workers SET owner_user_id=NULL WHERE id=${workerId} RETURNING id`);
 
     for (const harness of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
       expect(await failure(gw.api.startProviderLogin(request(harness)))).toContain("worker not found");

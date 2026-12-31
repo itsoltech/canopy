@@ -3,14 +3,14 @@ import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { ComposerSync } from "@canopy/client-state/composer-sync";
 import { MobileRemoteDrafts } from "../../apps/mobile/src/features/drafts/remote.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect, ManagedRuntime } from "effect";
+import { Reactivity } from "effect/reactivity";
+import { SqlClient, Statement } from "effect/sql";
 import { listComposerDrafts } from "../../apps/gateway/src/drafts/query.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("automatic composer sync and take-over receipts", () => {
+describe("automatic composer sync and take-over receipts", () => {
   let gw: TestGateway;
   let threadId: string;
   beforeAll(async () => {
@@ -54,37 +54,54 @@ describe.skipIf(!dockerAvailable)("automatic composer sync and take-over receipt
 
   test("an open list transaction does not block sending the listed draft", async () => {
     const original = await save(draft());
-    await gw.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            const page = yield* listComposerDrafts(
-              sql,
-              gw.userId,
-              create(ui.ListComposerDraftsRequestSchema, { deviceId: "desktop", threadId }),
-            );
+    // Keep the deferred reader snapshot on a separate connection from the gateway writer.
+    const reader = ManagedRuntime.make(gw.db.layer);
 
-            expect(page.drafts.some((row) => row.id === original.id)).toBe(true);
+    try {
+      await reader.runPromise(
+        Effect.gen(function* () {
+          const database = yield* SqlClient.SqlClient;
 
-            const sent = yield* Effect.tryPromise(() =>
-              gw.api.sendMessage(
-                {
-                  threadId,
-                  text: original.content?.text ?? "",
-                  clientRequestId: original.content?.clientRequestId ?? "",
-                  draftId: original.id,
-                  draftRevision: original.revision,
-                },
-                { timeoutMs: 2000 },
-              ),
-            );
+          const sql = yield* SqlClient.make({
+            acquirer: database.reserve,
+            beginTransaction: "BEGIN DEFERRED",
+            compiler: Statement.makeCompilerSqlite(),
+            driver: database.driver,
+            spanAttributes: [],
+            releaseSavepoint: (name) => `RELEASE SAVEPOINT ${name}`,
+          }).pipe(Effect.provide(Reactivity.layer));
 
-            expect(sent.turn?.id).toBeTruthy();
-          }),
-        );
-      }),
-    );
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const page = yield* listComposerDrafts(
+                sql,
+                gw.userId,
+                create(ui.ListComposerDraftsRequestSchema, { deviceId: "desktop", threadId }),
+              );
+
+              expect(page.drafts.some((row) => row.id === original.id)).toBe(true);
+
+              const sent = yield* Effect.tryPromise(() =>
+                gw.api.sendMessage(
+                  {
+                    threadId,
+                    text: original.content?.text ?? "",
+                    clientRequestId: original.content?.clientRequestId ?? "",
+                    draftId: original.id,
+                    draftRevision: original.revision,
+                  },
+                  { timeoutMs: 2000 },
+                ),
+              );
+
+              expect(sent.turn?.id).toBeTruthy();
+            }),
+          );
+        }),
+      );
+    } finally {
+      await reader.dispose();
+    }
   });
 
   test("oversized source receipt requests are truncated without breaking draft lists", async () => {

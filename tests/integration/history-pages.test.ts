@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { applyBotConversation } from "@canopy/client-state/bot-snapshot";
 import { prependThreadPage, prependBotPage } from "@canopy/domain/history-pages";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real gateways", () => {
+describe("tail pages and journal checkpoints on real gateways", () => {
   let gateway: TestGateway;
   let partner: TestGateway | undefined;
   let homeLink: LinkedComputers | undefined;
@@ -79,20 +80,31 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
         clientRequestId: crypto.randomUUID(),
       })
     ).thread!.id;
-    await query(
-      `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq,completed_at)
-      SELECT gen_random_uuid(),$1::uuid,n,'completed','user',$2::uuid,jsonb_build_object('text','Question '||n),n*2-1,n*2,now()
-      FROM generate_series(1,80) n`,
-      [thread, gateway.userId],
+    const repeatedOutput = "output ".repeat(100);
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 80; n++) {
+              const turnId = crypto.randomUUID();
+              const itemId = `answer-${n}`;
+
+              const content = JSON.stringify({
+                itemId,
+                status: "ITEM_STATUS_COMPLETED",
+                agentMessage: { text: repeatedOutput, phase: "final_answer" },
+              });
+
+              yield* sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq,completed_at)
+                VALUES(${turnId},${thread},${n},'completed','user',${gateway.userId},${JSON.stringify({ text: `Question ${n}` })},${n * 2 - 1},${n * 2},strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`;
+              yield* sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+                VALUES(${thread},${itemId},${turnId},'agent_message','completed',${content},${n * 2},${n * 2})`;
+            }
+          }),
+        ),
+      ),
     );
-    await query(
-      `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      SELECT thread_id,'answer-'||ordinal,id,'agent_message','completed',
-        jsonb_build_object('itemId','answer-'||ordinal,'status','ITEM_STATUS_COMPLETED','agentMessage',jsonb_build_object('text',repeat('output ',100),'phase','final_answer')),ordinal*2,ordinal*2
-      FROM turns WHERE thread_id=$1::uuid`,
-      [thread],
-    );
-    await query("UPDATE threads SET last_seq=160 WHERE id=$1::uuid", [thread]);
+    await query("UPDATE threads SET last_seq=160 WHERE id=$1", [thread]);
     bot = (
       await gateway.api.createBot({
         configuration: {
@@ -107,15 +119,26 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
       })
     ).bot!.id;
     exchange = crypto.randomUUID();
-    await query(
-      `INSERT INTO bot_turns(id,bot_id,client_request_id,input,status,reply_to_bot_id,exchange_id)
-      SELECT gen_random_uuid(),$1::uuid,'page-'||n,'Question','completed',$1::uuid,$2::uuid FROM generate_series(1,80) n`,
-      [bot, exchange],
-    );
-    await query(
-      `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,exchange_id)
-      SELECT gen_random_uuid(),bot_id,id,'answer',bot_id::text,'user',repeat('output ',100),exchange_id FROM bot_turns WHERE bot_id=$1::uuid`,
-      [bot],
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const turnIds: string[] = [];
+
+            for (let n = 1; n <= 80; n++) {
+              const turnId = crypto.randomUUID();
+              turnIds.push(turnId);
+              yield* sql`INSERT INTO bot_turns(id,bot_id,client_request_id,input,status,reply_to_bot_id,exchange_id)
+                VALUES(${turnId},${bot},${`page-${n}`},'Question','completed',${bot},${exchange})`;
+            }
+
+            for (const turnId of turnIds) {
+              yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text,exchange_id)
+                VALUES(${crypto.randomUUID()},${bot},${turnId},'answer',${bot},'user',${repeatedOutput},${exchange})`;
+            }
+          }),
+        ),
+      ),
     );
   }, 60000);
 
@@ -128,13 +151,13 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
 
   test("background tasks remain in tail snapshots when their starting turn is outside the page", async () => {
     await query(
-      `INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
+      `WITH tasks(n,s,p) AS (VALUES (1,'in_progress','ITEM_STATUS_IN_PROGRESS'),(2,'completed','ITEM_STATUS_COMPLETED'))
+       INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
        SELECT thread_id,'persistent-task-'||n,id,'background_task',s,
-         jsonb_build_object('itemId','persistent-task-'||n,'status',p,
-           'backgroundTask',jsonb_build_object('taskId','task-'||n,'description','Earlier background work')),
-         n,n FROM turns CROSS JOIN (VALUES (1,'in_progress','ITEM_STATUS_IN_PROGRESS'),
-           (2,'completed','ITEM_STATUS_COMPLETED')) AS tasks(n,s,p)
-       WHERE thread_id=$1::uuid AND ordinal=1`,
+         json_object('itemId','persistent-task-'||n,'status',p,
+           'backgroundTask',json_object('taskId','task-'||n,'description','Earlier background work')),
+         n,n FROM turns CROSS JOIN tasks
+       WHERE thread_id=$1 AND ordinal=1`,
       [thread],
     );
 
@@ -150,7 +173,7 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
       const merged = prependThreadPage(tail, earlier);
       expect(merged.items.filter((entry) => entry.item?.content.case === "backgroundTask")).toHaveLength(2);
     } finally {
-      await query("DELETE FROM thread_items WHERE thread_id=$1::uuid AND type='background_task'", [thread]);
+      await query("DELETE FROM thread_items WHERE thread_id=$1 AND type='background_task'", [thread]);
     }
   });
 
@@ -162,8 +185,8 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     const coldBytes = toBinary(ui.ThreadSnapshotSchema, state).length;
     await query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq,completed_at)
-      VALUES(gen_random_uuid(),$1::uuid,81,'completed','user',$2::uuid,'{}',161,162,now())`,
-      [thread, gateway.userId],
+      VALUES($3,$1,81,'completed','user',$2,'{}',161,162,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
+      [thread, gateway.userId, crypto.randomUUID()],
     );
     const delta = await openThread({ cursor: state.cursor });
     expect(delta.change.case).toBe("delta");
@@ -248,14 +271,14 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     expect(reset.historyReset).toBe(true);
     expect(reset.turns).toHaveLength(12);
     const foreign = crypto.randomUUID();
-    await query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);
     const foreignThread = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id,root_thread_id,owner_user_id,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status)
-      SELECT $1::uuid,$1::uuid,$2::uuid,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status FROM threads WHERE id=$3::uuid`,
+      SELECT $1,$1,$2,project_id,kind,runtime,provider,worker_id,workspace_id,cwd,status FROM threads WHERE id=$3`,
       [foreignThread, foreign, thread],
     );
     await expect(openThread({ threadId: foreignThread, beforeTurnId: state.historyBeforeTurnId })).rejects.toThrow();
@@ -266,7 +289,7 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     expect(state.messages).toHaveLength(12);
     const latest = state.messages.at(-1)!;
     const page = await openBot({ beforeSeq: state.historyBeforeSeq, cursor: state.cursor });
-    await query("UPDATE bot_messages SET text='newer edit' WHERE id=$1::uuid", [latest.id]);
+    await query("UPDATE bot_messages SET text='newer edit' WHERE id=$1", [latest.id]);
     state = applyBotConversation(state, await openBot({ cursor: state.cursor }));
     state = prependBotPage(state, page);
     expect(state.messages.at(-1)?.text).toBe("newer edit");
@@ -306,7 +329,7 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     const checkpoint = state.cursor;
     const page = await openBot({ beforeSeq: state.historyBeforeSeq, cursor: checkpoint });
     const older = page.messages[0]!;
-    await query("UPDATE bot_messages SET text='edited during paging' WHERE id=$1::uuid", [older.id]);
+    await query("UPDATE bot_messages SET text='edited during paging' WHERE id=$1", [older.id]);
     state = applyBotConversation(state, await openBot({ cursor: checkpoint }));
     expect(state.messages.some((m) => m.id === older.id)).toBe(false);
     state = prependBotPage(state, page, checkpoint);
@@ -320,7 +343,7 @@ describe.skipIf(!dockerAvailable)("tail pages and journal checkpoints on real ga
     const botState = await openBot();
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

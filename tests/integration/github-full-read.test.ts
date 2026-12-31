@@ -1,6 +1,5 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { GitHubClient } from "../../apps/gateway/src/github/client.ts";
 import { readScope } from "../../apps/gateway/src/github/read-scope.ts";
@@ -10,7 +9,7 @@ import { github } from "@canopy/contracts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead, readFixture, readHead, readBase } from "./support/github-read.ts";
 
-describe.skipIf(!dockerAvailable)("paginated GitHub read RPCs", () => {
+describe("paginated GitHub read RPCs", () => {
   let timelineHeld = Promise.resolve();
 
   const fixture = readFixture(async (query) => {

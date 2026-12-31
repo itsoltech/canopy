@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { claudeBusServer, BUS_TIMEOUT_MS } from "../../apps/worker/src/providers/claude/bus.ts";
 import { AgentToolCallSchema, Provider, TurnOutcome, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { parseObject } from "@canopy/domain/json";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
@@ -28,7 +28,7 @@ const answerJson = JSON.stringify({ answers: [{ id: "auth", kind: "choice", labe
 const json = (result: AgentToolResult) =>
   JSON.parse(result.content) as { status: string; question_set_id: string; answers: unknown[] };
 
-describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => {
+describe("ask_user (gateway + scripted worker)", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -44,7 +44,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
 
   const turns = (id: string) =>
     query<{ id: string; status: string; trigger: string; hops: number; text: string }>(
-      "SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+      "SELECT id, status, trigger, hops, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
       id,
     );
 
@@ -133,17 +133,17 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
     const again = await gw.worker.callTool({ ...source, callId, tool: "ask_user", args: { questions, wait: true } });
     expect(json(again)).toEqual(json(await waiting));
-    expect(await query("SELECT status, answer_delivery FROM interaction_requests WHERE id = $1::uuid", callId)).toEqual(
-      [{ status: "answered", answer_delivery: "consumed" }],
-    );
+    expect(await query("SELECT status, answer_delivery FROM interaction_requests WHERE id = $1", callId)).toEqual([
+      { status: "answered", answer_delivery: "consumed" },
+    ]);
 
-    const items = await query<{ content: { interactionPrompt: object } }>(
-      "SELECT content FROM thread_items WHERE thread_id = $1::uuid AND type = 'interaction_prompt'",
+    const items = await query<{ content: string }>(
+      "SELECT content FROM thread_items WHERE thread_id = $1 AND type = 'interaction_prompt'",
       source.threadId,
     );
 
     expect(items).toHaveLength(1);
-    expect(items[0]?.content.interactionPrompt).toMatchObject({
+    expect(parseObject(items[0]!.content)["interactionPrompt"]).toMatchObject({
       outcome: "answered",
       answeredByUserId: gw.userId,
       responseJson: answerJson,
@@ -210,7 +210,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       await expect(gw.api.answerInteraction({ requestId: callId, answerJson })).rejects.toMatchObject({
         code: Code.FailedPrecondition,
       });
-      expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1::uuid", callId)).toEqual([
+      expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1", callId)).toEqual([
         { status: "expired", response: null },
       ]);
     } finally {
@@ -305,7 +305,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     const rows = await eventually(
       () =>
         query<{ status: string; hops: number; text: string }>(
-          "SELECT status, hops, input->>'text' AS text FROM turn_steers WHERE thread_id = $1::uuid",
+          "SELECT status, hops, input->>'text' AS text FROM turn_steers WHERE thread_id = $1",
           source.threadId,
         ),
       (r) => r[0]?.status === "delivered",
@@ -377,7 +377,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${botId}::uuid, ${gw.userId}::uuid, ${botId}, '{}'::jsonb, 'codex', 'none')`;
+        yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${botId}, ${gw.userId}, ${botId}, '{}', 'codex', 'none')`;
       }),
     );
     const source = await start();
@@ -542,7 +542,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       content: "This request expired.",
     });
 
-    const rows = await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", callId);
+    const rows = await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", callId);
     expect(rows).toEqual([{ status: "expired" }]);
     expect(json(await gw.worker.callTool(call)).status).toBe("expired");
     expect(await pending(source.threadId)).toEqual([]);
@@ -598,7 +598,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
 
     const forward = await eventually(
-      () => query<{ hops: number }>("SELECT hops FROM turns WHERE interaction_request_id = $1::uuid", callId),
+      () => query<{ hops: number }>("SELECT hops FROM turns WHERE interaction_request_id = $1", callId),
       (r) => r.length === 1,
     );
 
@@ -659,9 +659,9 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
       await parent.close();
     }
 
-    expect(
-      await query("SELECT answered_by FROM interaction_requests WHERE id = $1::uuid", second.question_set_id),
-    ).toEqual([{ answered_by: gw.userId }]);
+    expect(await query("SELECT answered_by FROM interaction_requests WHERE id = $1", second.question_set_id)).toEqual([
+      { answered_by: gw.userId },
+    ]);
 
     const lateParentAnswer = await gw.worker.callTool({
       ...source,
@@ -670,7 +670,7 @@ describe.skipIf(!dockerAvailable)("ask_user (gateway + scripted worker)", () => 
     });
 
     expect(lateParentAnswer.isError).toBe(true);
-    expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1::uuid", finalCallId)).toEqual([
+    expect(await query("SELECT status, response FROM interaction_requests WHERE id = $1", finalCallId)).toEqual([
       { status: "expired", response: null },
     ]);
     gw.worker.holdTurns = false;

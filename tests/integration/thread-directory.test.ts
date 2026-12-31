@@ -11,7 +11,6 @@ import {
   type ui,
 } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -21,7 +20,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("bounded thread directory over gateway, worker and computer link", () => {
+describe("bounded thread directory over gateway, worker and computer link", () => {
   const dir = tempDir("canopy-thread-directory-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
   let caller: Awaited<ReturnType<typeof startTestGateway>>;
@@ -201,8 +200,8 @@ describe.skipIf(!dockerAvailable)("bounded thread directory over gateway, worker
     await home.sql(
       (sql) => sql`
       INSERT INTO threads (id, project_id, owner_user_id, kind, root_thread_id, depth, runtime, provider, worker_id, workspace_id, cwd, title, status)
-      SELECT ${id}::uuid, project_id, ${owner}::uuid, 'main', ${id}::uuid, 0, runtime, provider, worker_id, workspace_id, cwd, 'Private tree', 'idle'
-      FROM threads WHERE id=${thread.id}::uuid
+      SELECT ${id}, project_id, ${owner}, 'main', ${id}, 0, runtime, provider, worker_id, workspace_id, cwd, 'Private tree', 'idle'
+      FROM threads WHERE id=${thread.id}
     `,
     );
 

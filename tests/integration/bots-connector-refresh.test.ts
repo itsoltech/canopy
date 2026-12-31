@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { fakeConnector } from "./support/connector.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 
 const History = Schema.Array(Schema.Struct({ role: Schema.String, text: Schema.String }));
 
-describe.skipIf(!dockerAvailable)("connector access changes preserve bot conversation history", () => {
+describe("connector access changes preserve bot conversation history", () => {
   let f: HarnessBots;
   const connector = fakeConnector({ call: (_name, args) => args });
 
@@ -66,12 +66,23 @@ describe.skipIf(!dockerAvailable)("connector access changes preserve bot convers
     const initialSession = sessions(bot.id).at(-1)!.session;
 
     // More than 60 prior messages protect the normal-turn history contract without 60 CLI launches.
-    await f.query(
-      `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
-       SELECT gen_random_uuid(),bot_id,id,'history:' || n,
-              CASE WHEN n % 2 = 0 THEN bot_id::text ELSE 'user' END,bot_id::text,'Earlier message ' || n
-       FROM bot_turns CROSS JOIN generate_series(1,64) n WHERE bot_id=$1 AND status='completed'`,
-      [bot.id],
+    await f.gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const turns = yield* sql<{
+              id: string;
+            }>`SELECT id FROM bot_turns WHERE bot_id=${bot.id} AND status='completed'`;
+
+            for (const turn of turns) {
+              for (let n = 1; n <= 64; n++) {
+                yield* sql`INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
+                  VALUES(${crypto.randomUUID()},${bot.id},${turn.id},${`history:${n}`},${n % 2 === 0 ? bot.id : "user"},${bot.id},${`Earlier message ${n}`})`;
+              }
+            }
+          }),
+        ),
+      ),
     );
     const prior = (await f.read(bot.id)).messages;
     expect(prior).toHaveLength(66);

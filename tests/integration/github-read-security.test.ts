@@ -1,6 +1,5 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -12,7 +11,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead, readFixture, readHead } from "./support/github-read.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub full-read security and composer handoff", () => {
+describe("GitHub full-read security and composer handoff", () => {
   let retryJobCompleted = false;
 
   const fixture = readFixture(undefined, (request) => {
@@ -141,7 +140,7 @@ describe.skipIf(!dockerAvailable)("GitHub full-read security and composer handof
 
         return yield* sql<{
           text: string;
-        }>`SELECT payload::text AS text FROM github_pr_cache WHERE cache_key LIKE 'logs:%'`;
+        }>`SELECT payload AS text FROM github_pr_cache WHERE cache_key LIKE 'logs:%'`;
       }),
     );
 

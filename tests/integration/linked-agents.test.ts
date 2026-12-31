@@ -3,7 +3,6 @@ import type { JsonValue } from "@canopy/domain";
 import { toJsonString } from "@bufbuild/protobuf";
 import { InteractionKind, PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -21,7 +20,7 @@ const id = () => crypto.randomUUID();
 const reply = (text: string) => ({ text, calls: [] });
 const input = (i: ModelInput) => i.messages.findLast((m) => m.role === "user")?.text ?? "";
 
-describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent homes", () => {
+describe("linked bots and agent bus: two independent homes", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: LinkedComputers;
@@ -377,7 +376,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     expect(
       (
         await b.core.linkedAgents.query<{ remote_parent_ref: string }>(
-          "SELECT remote_parent_ref FROM threads WHERE id=$1::uuid",
+          "SELECT remote_parent_ref FROM threads WHERE id=$1",
           [spawned],
         )
       )[0]?.remote_parent_ref,
@@ -519,7 +518,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
         await eventually(
           () =>
             gw.core.linkedAgents.query<{ hops: number }>(
-              "SELECT hops FROM bot_turns WHERE bot_id=$1::uuid AND hops IN (101,102) ORDER BY hops",
+              "SELECT hops FROM bot_turns WHERE bot_id=$1 AND hops IN (101,102) ORDER BY hops",
               [bot],
             ),
           (rows) => rows.some((row) => row.hops === 102),
@@ -602,9 +601,10 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
           };
     };
 
-    await a.core.linkedAgents.query("UPDATE bot_routines SET next_run_at=now()-interval '1 second' WHERE id=$1::uuid", [
-      routine.id,
-    ]);
+    await a.core.linkedAgents.query(
+      "UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE id=$1",
+      [routine.id],
+    );
     expect(await eventually(async () => Boolean(followup), Boolean)).toBe(true);
 
     const after = await eventually(
@@ -706,7 +706,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
         async () =>
           (
             await b.core.linkedAgents.query(
-              "SELECT id FROM turns WHERE thread_id=$1::uuid AND status='queued' AND input::text LIKE '%steer with fallback%'",
+              "SELECT id FROM turns WHERE thread_id=$1 AND status='queued' AND input LIKE '%steer with fallback%'",
               [child],
             )
           ).length > 0,
@@ -803,7 +803,7 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
         async () =>
           (
             await b.core.linkedAgents.query<{ report_status: string }>(
-              "SELECT report_status FROM computer_agent_calls WHERE target_turn_id=$1::uuid AND direction='incoming'",
+              "SELECT report_status FROM computer_agent_calls WHERE target_turn_id=$1 AND direction='incoming'",
               [offlineTurn],
             )
           )[0]?.report_status,
@@ -868,21 +868,21 @@ describe.skipIf(!dockerAvailable)("linked bots and agent bus: two independent ho
     await a.api.manageComputer({ action: "unlink", nodeId: bNode });
     expect(await eventually(async () => !(await b.api.getComputers({})).peers.length, Boolean)).toBe(true);
 
-    const refs = await b.core.linkedAgents.query<{ detached: boolean }>(
-      "SELECT detached FROM computer_agent_calls WHERE target_id=$1::uuid AND parent_link",
+    const refs = await b.core.linkedAgents.query<{ detached: number }>(
+      "SELECT detached FROM computer_agent_calls WHERE target_id=$1 AND parent_link",
       [child],
     );
 
     expect(refs.length).toBeGreaterThan(0);
-    expect(refs.every((r) => r.detached)).toBe(true);
+    expect(refs.every((r) => r.detached === 1)).toBe(true);
     expect(
       (
-        await b.core.linkedAgents.query<{ remote_parent_detached: boolean }>(
-          "SELECT remote_parent_detached FROM threads WHERE id=$1::uuid",
+        await b.core.linkedAgents.query<{ remote_parent_detached: number }>(
+          "SELECT remote_parent_detached FROM threads WHERE id=$1",
           [child],
         )
       )[0]?.remote_parent_detached,
-    ).toBe(true);
+    ).toBe(1);
     expect(await failure(a.api.getBot({ botId: q(botB) }))).toContain("no longer linked");
     expect(await la.botMirror.conversations(bNode)).toEqual([]);
   }, 30000);

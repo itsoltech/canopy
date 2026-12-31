@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ItemDeltaField, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { validateThreadBatch } from "@canopy/domain/thread-sync";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { readThreadRange } from "../../apps/gateway/src/computers/range-source.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("worker transcript notice replication", () => {
+describe("worker transcript notice replication", () => {
   let gateway: TestGateway;
   let store: ComputerStore;
 
@@ -55,7 +54,7 @@ describe.skipIf(!dockerAvailable)("worker transcript notice replication", () => 
     ).turn!.id;
 
     await eventually(
-      () => store.query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turn]),
+      () => store.query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn]),
       (rows) => rows[0]?.status === "running",
     );
     gateway.worker.emit(thread, turn, {
@@ -87,7 +86,7 @@ describe.skipIf(!dockerAvailable)("worker transcript notice replication", () => 
     gateway.worker.emit(thread, turn, { case: "notice", value: { code: "replication_test", message: "Real notice" } });
     gateway.worker.finish(thread, turn);
     await eventually(
-      () => store.query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turn]),
+      () => store.query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn]),
       (rows) => rows[0]?.status === "completed",
     );
 
@@ -108,7 +107,7 @@ describe.skipIf(!dockerAvailable)("worker transcript notice replication", () => 
     }
 
     const events = await store.query<{ seq: string }>(
-      "SELECT seq::text FROM thread_events WHERE thread_id=$1::uuid AND kind='notice' ORDER BY seq",
+      "SELECT CAST(seq AS TEXT) AS seq FROM thread_events WHERE thread_id=$1 AND kind='notice' ORDER BY seq",
       [thread],
     );
 
@@ -141,19 +140,18 @@ describe.skipIf(!dockerAvailable)("worker transcript notice replication", () => 
     expect(header?.case === "thread" && header.value.lastSeq).toBe(current.lastSeq);
     expect(header?.case === "thread" && header.value.status).toBe("idle");
     expect(
-      await store.query(
-        "SELECT 1 FROM computer_thread_changes WHERE thread_id=$1::uuid AND entity_kind='thread_items'",
-        [thread],
-      ),
+      await store.query("SELECT 1 FROM computer_thread_changes WHERE thread_id=$1 AND entity_kind='thread_items'", [
+        thread,
+      ]),
     ).not.toHaveLength(0);
     expect(
       await store.query(
-        "SELECT entity_id FROM computer_thread_changes WHERE thread_id=$1::uuid AND entity_kind='thread_events'",
+        "SELECT entity_id FROM computer_thread_changes WHERE thread_id=$1 AND entity_kind='thread_events'",
         [thread],
       ),
     ).toEqual(events.map((row) => ({ entity_id: row.seq })));
 
-    await store.query("DELETE FROM thread_events WHERE thread_id=$1::uuid AND kind='notice'", [thread]);
+    await store.query("DELETE FROM thread_events WHERE thread_id=$1 AND kind='notice'", [thread]);
     const deleted = await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { ...cursor, appliedSeq: applied }));
     validateThreadBatch(deleted, applied);
     expect(

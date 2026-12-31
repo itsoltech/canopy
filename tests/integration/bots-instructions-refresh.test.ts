@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { Provider, type bots } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Schema } from "effect";
 import { botContexts } from "./fixtures/bot-probe.ts";
 import { eventually } from "./support/gateway.ts";
@@ -9,7 +8,7 @@ import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 
 const History = Schema.Array(Schema.Struct({ role: Schema.String, text: Schema.String }));
 
-describe.skipIf(!dockerAvailable)("bot settings refresh the hidden harness, preserving the conversation", () => {
+describe("bot settings refresh the hidden harness, preserving the conversation", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();

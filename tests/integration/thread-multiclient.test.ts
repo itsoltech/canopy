@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { ItemStatus, Provider, TurnOutcome, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { DesktopHistoryCache } from "../../apps/desktop/src/history-cache.ts";
@@ -63,7 +62,7 @@ async function follow(
 const hasAnswer = (state: ui.ThreadSnapshot, text: string) =>
   state.items.some((entry) => entry.item?.content.case === "agentMessage" && entry.item.content.value.text === text);
 
-describe.skipIf(!dockerAvailable)("independent desktop and paired phone thread subscriptions", () => {
+describe("independent desktop and paired phone thread subscriptions", () => {
   let gateway: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -262,10 +261,9 @@ describe.skipIf(!dockerAvailable)("independent desktop and paired phone thread s
 
       const questions = await eventually(
         () =>
-          gateway.core.linkedAgents.query<{ id: string }>(
-            "SELECT id FROM turns WHERE interaction_request_id=$1::uuid",
-            [questionId],
-          ),
+          gateway.core.linkedAgents.query<{ id: string }>("SELECT id FROM turns WHERE interaction_request_id=$1", [
+            questionId,
+          ]),
         (rows) => rows.length === 1,
       );
 

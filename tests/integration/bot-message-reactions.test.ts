@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Schema } from "effect";
 import { eventually, failure } from "./support/gateway.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 
-describe.skipIf(!dockerAvailable)("private bot message reactions", () => {
+describe("private bot message reactions", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();

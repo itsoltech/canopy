@@ -5,7 +5,6 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { routedPinnedTransport } from "@canopy/transport";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
@@ -18,7 +17,7 @@ import { pairDesktop } from "../../apps/desktop/src/remote-client.ts";
 import { configuration } from "../../apps/desktop/src/runtime/config.ts";
 import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinned UI gRPC", () => {
+describe("desktop client: owner-scoped pairing and pinned UI gRPC", () => {
   let gw: TestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
@@ -192,7 +191,7 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
       `${foreign}@test.invalid`,
     ]);
     const project = Bun.randomUUIDv7();
-    await query("INSERT INTO projects (id, owner_user_id, name, slug) VALUES ($1::uuid, $2::uuid, 'Private', $3)", [
+    await query("INSERT INTO projects (id, owner_user_id, name, slug) VALUES ($1, $2, 'Private', $3)", [
       project,
       foreign,
       project,
@@ -374,10 +373,9 @@ describe.skipIf(!dockerAvailable)("desktop client: owner-scoped pairing and pinn
 
   test("legacy desktop workers can discover routes, while only owner pairing issues a device token", async () => {
     expect(await failure(migrate(gw.workerCredential))).toContain("migration unavailable");
-    await query(
-      'UPDATE workers SET capabilities = capabilities || \'{"update":{"installKind":"desktop"}}\'::jsonb WHERE id = $1',
-      [gw.workerId],
-    );
+    await query("UPDATE workers SET capabilities=json_set(capabilities,'$.update.installKind','desktop') WHERE id=$1", [
+      gw.workerId,
+    ]);
     const legacy = createClient(ui.DesktopMigrationService, createGrpcTransport({ baseUrl: gw.grpcUrl }));
     const options = { headers: { authorization: `Bearer ${gw.workerCredential}` } };
     expect((await legacy.getDesktopMigrationRoutes({ workerId: gw.workerId }, options)).fingerprint).toBe(

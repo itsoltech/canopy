@@ -224,9 +224,7 @@ printf '\\033[32mInstalled →%s\\033[0m\\n' "$HOME/.codex-configured/skills/con
 
     const setOwner = (owner: string) =>
       gateway.runtime.runPromise(
-        SqlClient.SqlClient.use(
-          (sql) => sql`UPDATE workers SET owner_user_id = ${owner}::uuid WHERE id = ${linux.workerId}::uuid`,
-        ),
+        SqlClient.SqlClient.use((sql) => sql`UPDATE workers SET owner_user_id = ${owner} WHERE id = ${linux.workerId}`),
       );
 
     await setOwner(other);

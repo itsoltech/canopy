@@ -5,7 +5,6 @@ import { Provider, ui } from "@canopy/contracts";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { qualifyId, REMOTE_THREADS, THREAD_MIRROR } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -13,7 +12,7 @@ import { computersState } from "../../apps/gateway/src/computers/runtime-context
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
+describe("linked thread application liveness", () => {
   let a: TestGateway;
   let b: TestGateway;
   let local: LinkedComputers;
@@ -260,7 +259,7 @@ describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
 
       const clock = (
         await store.query<{ revision: string }>(
-          "SELECT revision::text FROM computer_thread_clock WHERE owner_user_id=$1::uuid",
+          "SELECT CAST(revision AS TEXT) AS revision FROM computer_thread_clock WHERE owner_user_id=$1",
           [b.userId],
         )
       )[0]!;
@@ -272,7 +271,7 @@ describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
         ),
       ).toBeGreaterThanOrEqual(beats + 3);
       expect(subscriptions).toBe(before);
-      await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1::uuid AND revision<=$2::bigint", [
+      await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1 AND revision<=$2", [
         b.userId,
         clock.revision,
       ]);
@@ -285,7 +284,7 @@ describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
       ).toBeGreaterThanOrEqual(scanned + 3);
       expect(subscriptions).toBe(before);
       expect(localView.updates.some((update) => update.syncing)).toBe(false);
-      await store.query("UPDATE threads SET title='Shared revision repaired' WHERE id=$1::uuid", [thread]);
+      await store.query("UPDATE threads SET title='Shared revision repaired' WHERE id=$1", [thread]);
       await view.until("Shared revision repaired");
       await localView.until("Shared revision repaired");
       expect(localView.updates.some((update) => update.syncing)).toBe(true);
@@ -303,8 +302,8 @@ describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
     try {
       await view.until("Recovered stall");
       const before = subscriptions;
-      await store.query("UPDATE threads SET title='Gap revision repaired' WHERE id=$1::uuid", [thread]);
-      await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1::uuid", [b.userId]);
+      await store.query("UPDATE threads SET title='Gap revision repaired' WHERE id=$1", [thread]);
+      await store.query("DELETE FROM computer_thread_changes WHERE owner_user_id=$1", [b.userId]);
       await view.until("Gap revision repaired");
       expect(subscriptions).toBeGreaterThan(before);
       expect(
@@ -402,7 +401,7 @@ describe.skipIf(!dockerAvailable)("linked thread application liveness", () => {
       await view.until("Recovered stall");
       const before = subscriptions;
       fault = "fanout";
-      await store.query("UPDATE threads SET title='Durable revision recovered' WHERE id=$1::uuid", [thread]);
+      await store.query("UPDATE threads SET title='Durable revision recovered' WHERE id=$1", [thread]);
       await view.until("Durable revision recovered");
       expect(subscriptions).toBeGreaterThan(before);
     } finally {

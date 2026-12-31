@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -51,7 +50,7 @@ function subscriber(gw: TestGateway) {
   return { updates, next, close: () => abort.abort() };
 }
 
-describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () => {
+describe("pushed bot, connector and proxy changes", () => {
   let gw: TestGateway;
 
   beforeAll(async () => {
@@ -108,7 +107,7 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) => sql`UPDATE bots SET archived_at = NULL WHERE id IN (${bot.id}::uuid, ${other.id}::uuid)`,
+        (sql) => sql`UPDATE bots SET archived_at = NULL WHERE id IN (${bot.id}, ${other.id})`,
       ),
     );
     const restored = await watcher.next("bot", (u) => u.change.case === "bot" && u.change.value.id === bot.id, 5000);
@@ -183,24 +182,24 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     const invalidated = () => watcher.next("linkedReadCompleted", (u) => u.change.value === "GetComputers");
 
     const other = crypto.randomUUID();
-    await query(`INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$1::text,'Other','user')`, [], other);
-    await query("INSERT INTO config_clock(owner_user_id) VALUES($1::uuid)", [], other);
+    await query(`INSERT INTO users(id,email,display_name,role) VALUES($1,$1,'Other','user')`, [], other);
+    await query("INSERT INTO config_clock(owner_user_id) VALUES($1)", [], other);
     const afterOther = gw.core.feeds.checks;
     await eventually(async () => gw.core.feeds.checks >= afterOther + 2, Boolean);
     expect(watcher.updates.filter((u) => u.change.case === "linkedReadCompleted")).toEqual([]);
 
     await query(
-      "INSERT INTO config_clock(owner_user_id) VALUES($1::uuid) ON CONFLICT(owner_user_id) DO UPDATE SET revision=config_clock.revision+1",
+      "INSERT INTO config_clock(owner_user_id) VALUES($1) ON CONFLICT(owner_user_id) DO UPDATE SET revision=config_clock.revision+1",
     );
     await invalidated();
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO config_history(id,owner_user_id,kind,global_id,field,value,hlc,node_id,notice_node_id)
-      VALUES($2::uuid,$1::uuid,'settings','account','timezone','"UTC"','1.0.test','test','test')`,
+      VALUES($2,$1,'settings','account','timezone','"UTC"','1.0.test','test','test')`,
       [id],
     );
     await invalidated();
-    await query("UPDATE config_history SET state='dismissed' WHERE owner_user_id=$1::uuid AND id=$2::uuid", [id]);
+    await query("UPDATE config_history SET state='dismissed' WHERE owner_user_id=$1 AND id=$2", [id]);
     await invalidated();
     expect(watcher.updates.filter((u) => u.change.case === "linkedReadCompleted")).toEqual([]);
   }, 20_000);

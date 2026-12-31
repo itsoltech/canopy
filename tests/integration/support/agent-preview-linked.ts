@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { AgentTool, Provider, type AgentPreviewEvent } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
+import { configAllowed } from "../../../apps/gateway/src/computers/runtime-config.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./config-sync.ts";
 import { eventually } from "./gateway.ts";
 
@@ -27,6 +28,12 @@ async function linkedAgentPreview(clientAck: boolean): Promise<void> {
       clientAck ? undefined : viewer.links.hello().capabilities.filter((name) => name !== "preview_link_v1"),
     );
     await pairConfig(viewer, home);
+    await eventually(
+      async () =>
+        Boolean(viewer && home && configAllowed(viewer.links, home.node) && configAllowed(home.links, viewer.node)),
+      Boolean,
+      20_000,
+    );
     const registered = await home.gateway.addWorker("Interactive preview worker");
 
     const worker = await home.gateway.connect(registered.workerId, registered.credential, undefined, {

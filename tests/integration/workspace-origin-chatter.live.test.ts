@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { toJson } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { governorMetric } from "@canopy/domain/diagnostics";
 import { tempDir } from "@canopy/testing";
 import { uiRoutes } from "@canopy/gateway/api";
@@ -11,7 +10,7 @@ import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { rpcSnapshot } from "../../apps/gateway/src/diagnostics/snapshot.ts";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 
-test.skipIf(!dockerAvailable || process.env["CANOPY_CHATTER_BENCH"] !== "1")(
+test.skipIf(process.env["CANOPY_CHATTER_BENCH"] !== "1")(
   "overview refreshes reuse real worker Git origins across the old TTL",
   async () => {
     const fixture = await linkedProjectFixture(tempDir("canopy-origin-chatter-"), { diagnostics: true });

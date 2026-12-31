@@ -1,14 +1,21 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Client } from "@connectrpc/connect";
 import type { ui } from "@canopy/contracts";
-import { migrate } from "@canopy/db";
-import type { TestPostgres } from "@canopy/db/testing";
+import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
+import { sqliteLayer, sqliteReadConnections } from "@canopy/db/sqlite-client";
 import type { GatewayCore } from "@canopy/gateway/core";
-import { GatewayStore } from "@canopy/gateway/store";
 import { Layer, ManagedRuntime } from "effect";
 import type { SqlClient, SqlError } from "effect/sql";
-import { DatabaseMonitor, bindDatabaseMonitor, observedSql } from "../../../apps/gateway/src/diagnostics/database.ts";
-import { gatewayServices } from "../../../apps/gateway/src/runtime.ts";
+import { DatabaseMonitor, bindDatabaseMonitor } from "../../../apps/gateway/src/diagnostics/database.ts";
+import {
+  ensureDevUser,
+  gatewayRuntime,
+  gatewayServices,
+  type GatewayRuntime,
+} from "../../../apps/gateway/src/runtime.ts";
 import type { CoreRuntime } from "../../../apps/gateway/src/core/core-context.ts";
 import { startGatewayRpc, type GatewayRpcOptions } from "./gateway-rpc.ts";
 import { connectScriptedWorkers } from "./scripted-gateway-workers.ts";
@@ -19,6 +26,33 @@ export { SERVICE_TOKEN } from "./gateway-rpc.ts";
 export * from "./scripted-worker.ts";
 
 export type TestRuntime = CoreRuntime;
+
+export interface TestDatabase {
+  readonly path: string;
+  readonly directory: string;
+  readonly layer: Layer.Layer<SqlClient.SqlClient, SqlError.SqlError>;
+  stop(): Promise<void>;
+}
+
+/** Creates a bootstrapped on-disk SQLite test database in a temporary directory. */
+export async function startTestDatabase(): Promise<TestDatabase> {
+  const directory = await mkdtemp(join(tmpdir(), "canopy-test-gateway-"));
+  const path = join(directory, "gateway.sqlite");
+
+  try {
+    await bootstrapSqlite({ sqlitePath: path });
+
+    return {
+      path,
+      directory,
+      layer: sqliteLayer(path, { existing: true }),
+      stop: () => rm(directory, { recursive: true, force: true }),
+    };
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+}
 
 export interface ScriptedTestGateway {
   readonly runtime: TestRuntime;
@@ -40,80 +74,95 @@ export interface ScriptedTestGateway {
 }
 
 export interface TestGateway extends ScriptedTestGateway {
-  readonly pg: TestPostgres;
+  readonly db: TestDatabase;
   close(keepDatabase?: boolean): Promise<void>;
 }
 
-/** Starts PostgreSQL, the gateway (UI API + worker link on one server) and a connected worker "laptop" (root /repo). */
+/** Starts SQLite, the gateway (UI API + worker link on one server) and a connected worker "laptop" (root /repo). */
 export async function startTestGateway(
   options: GatewayRpcOptions & {
     worker?: ScriptedWorkerOptions;
-    postgres?: TestPostgres;
-    storage?: { pg: TestPostgres; secretsKey: Buffer; workerId: string; workerCredential: string };
+    database?: TestDatabase;
+    storage?: { db: TestDatabase; secretsKey: Buffer; workerId: string; workerCredential: string };
   } = {},
 ): Promise<TestGateway> {
-  const pg =
-    options.storage?.pg ??
-    options.postgres ??
-    (await (await import("@canopy/db/testing")).startPostgres({ migrated: true }));
-
+  const owned = !options.storage && !options.database;
+  const db = options.storage?.db ?? options.database ?? (await startTestDatabase());
   const secretsKey = options.storage?.secretsKey ?? randomBytes(32);
-  const monitor = options.diagnostics ? new DatabaseMonitor() : undefined;
-
-  const database: Layer.Layer<SqlClient.SqlClient, SqlError.SqlError> = monitor
-    ? observedSql(monitor).pipe(Layer.provideMerge(pg.poolLayer))
-    : pg.layer;
 
   const auditDirectory = process.env["CANOPY_SQL_AUDIT_DIR"];
 
   const audit = auditDirectory
-    ? await (await import("../../../scripts/bench/test-audit.ts")).testAudit(database, auditDirectory)
+    ? await (await import("../../../scripts/bench/test-audit.ts")).testAudit(db.layer, auditDirectory)
     : undefined;
 
-  const measured = audit?.layer ?? database;
-
-  const runtime: TestRuntime = ManagedRuntime.make(gatewayServices(secretsKey).pipe(Layer.provideMerge(measured)));
-
-  if (monitor) bindDatabaseMonitor(runtime, monitor);
-
-  await runtime.runPromise(migrate);
-  audit?.start();
-  const userId = await runtime.runPromise(GatewayStore.use((s) => s.ensureUser("dev@localhost", "Dev")));
-
-  const rpc = await startGatewayRpc(runtime, userId, secretsKey, options);
+  let runtime: GatewayRuntime;
 
   try {
-    const { disconnect, ...workers } = await connectScriptedWorkers(
-      runtime,
-      rpc,
-      userId,
-      options.worker,
-      options.storage,
-    );
+    if (audit) {
+      runtime = ManagedRuntime.make(gatewayServices(secretsKey).pipe(Layer.provideMerge(audit.layer)));
 
-    return {
-      pg,
-      runtime,
-      ...rpc,
-      userId,
-      secretsKey,
-      ...workers,
-      close: async (keepDatabase = false) => {
-        try {
-          await rpc.close(disconnect);
-        } finally {
-          await runtime.dispose();
-
-          if (!keepDatabase) await pg.stop();
-          await audit?.flush();
-        }
-      },
-    };
+      if (options.diagnostics) {
+        const monitor = new DatabaseMonitor();
+        monitor.configureSqlite(sqliteReadConnections(db.path));
+        bindDatabaseMonitor(runtime, monitor);
+      }
+    } else {
+      runtime = gatewayRuntime(
+        { CANOPY_SQLITE_PATH: db.path, CANOPY_SECRETS_KEY: secretsKey.toString("base64") },
+        { databaseDiagnostics: Boolean(options.diagnostics) },
+      );
+    }
   } catch (error) {
-    await rpc.close();
+    if (owned) await db.stop();
+    await audit?.flush();
+    throw error;
+  }
+
+  try {
+    audit?.start();
+    const userId = await ensureDevUser(runtime, "dev@localhost");
+
+    const rpc = await startGatewayRpc(runtime, userId, secretsKey, {
+      ...options,
+      sqlitePath: options.sqlitePath ?? db.path,
+    });
+
+    try {
+      const { disconnect, ...workers } = await connectScriptedWorkers(
+        runtime,
+        rpc,
+        userId,
+        options.worker,
+        options.storage,
+      );
+
+      return {
+        db,
+        runtime,
+        ...rpc,
+        userId,
+        secretsKey,
+        ...workers,
+        close: async (keepDatabase = false) => {
+          try {
+            await rpc.close(disconnect);
+          } finally {
+            await runtime.dispose();
+
+            if (!keepDatabase) await db.stop();
+            await audit?.flush();
+          }
+        },
+      };
+    } catch (error) {
+      await rpc.close();
+      throw error;
+    }
+  } catch (error) {
     await runtime.dispose();
 
-    if (!options.storage && !options.postgres) await pg.stop();
+    if (owned) await db.stop();
     await audit?.flush();
     throw error;
   }

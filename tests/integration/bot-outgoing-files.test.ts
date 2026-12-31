@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, AttachmentStore } from "@canopy/gateway/store";
 import { GatewayCore } from "@canopy/gateway/core";
 import { connectBotDownload } from "../../apps/worker/src/bots/download.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot downloads and outgoing attachments", () => {
+describe("bot downloads and outgoing attachments", () => {
   let f: HarnessBots;
   let server: ReturnType<typeof Bun.serve>;
   beforeAll(async () => {
@@ -73,7 +72,7 @@ describe.skipIf(!dockerAvailable)("bot downloads and outgoing attachments", () =
       "# A prepared note",
     );
 
-    const audit = await f.query<{ action: string }>("SELECT action FROM audit_log WHERE target_id=$1::uuid", [bot.id]);
+    const audit = await f.query<{ action: string }>("SELECT action FROM audit_log WHERE target_id=$1", [bot.id]);
 
     expect(audit.map((a) => a.action)).toEqual(["bot.send_attachment"]);
 
@@ -84,7 +83,7 @@ describe.skipIf(!dockerAvailable)("bot downloads and outgoing attachments", () =
     await expect(foreign.getAttachment(file.id, false)).rejects.toThrow();
 
     const turn = (
-      await f.query<{ id: string }>("SELECT id FROM bot_turns WHERE bot_id=$1::uuid ORDER BY created_at DESC LIMIT 1", [
+      await f.query<{ id: string }>("SELECT id FROM bot_turns WHERE bot_id=$1 ORDER BY created_at DESC LIMIT 1", [
         bot.id,
       ])
     )[0]!;

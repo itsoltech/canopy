@@ -291,7 +291,7 @@ describe("bots through official worker harnesses", () => {
         });
       }
 
-      expect(await f.query("SELECT status, answer FROM bot_approvals WHERE id = $1::uuid", [approvalId])).toEqual([
+      expect(await f.query("SELECT status, answer FROM bot_approvals WHERE id = $1", [approvalId])).toEqual([
         { status: "expired", answer: "" },
       ]);
       expect((await f.gw.api.getOverview({})).projects.some((p) => p.name === "Expired project")).toBe(false);
@@ -373,9 +373,10 @@ describe("bots through official worker harnesses", () => {
     await f.disconnect();
 
     try {
-      await f.query("UPDATE bot_approvals SET created_at = now() - interval '1 day' WHERE id = $1::uuid", [
-        pending.approvals[0]!.id,
-      ]);
+      await f.query(
+        "UPDATE bot_approvals SET created_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
+        [pending.approvals[0]!.id],
+      );
       await f.gw.core.bots.tick();
       expect((await read(bot.id)).approvals[0]?.status).toBe("pending");
       expect((await read(bot.id)).approvals[0]?.expiresAt).toBeUndefined();
@@ -541,7 +542,7 @@ describe("bots through official worker harnesses", () => {
     });
 
     await f.query(
-      "INSERT INTO bots(id, owner_user_id, client_request_id, provider, provider_instance, configuration) VALUES ($1::uuid,$2::uuid,$3,'grok','native',$4::jsonb)",
+      "INSERT INTO bots(id, owner_user_id, client_request_id, provider, provider_instance, configuration) VALUES ($1,$2,$3,'grok','native',$4)",
       [id, f.gw.userId, crypto.randomUUID(), JSON.stringify(toJson(bots.BotConfigurationSchema, configuration))],
     );
     await send(id, "Before migration");

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary, toJson } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { mergeThreadHistoryPage } from "@canopy/domain/history-pages";
 import { loadThreadItem } from "@canopy/domain/thread-content";
@@ -15,7 +14,7 @@ import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { startTestGateway, eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC", () => {
+describe("bounded client sequence watch over real gRPC", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let store: ComputerStore;
   let thread: string;
@@ -52,11 +51,12 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
     });
 
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-' || n,'commandExecution','completed',$2::jsonb || jsonb_build_object('itemId','item-' || n),n,n FROM generate_series(1,2000) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 2000)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,'item-' || n,'commandExecution','completed',json_patch($2, json_object('itemId','item-' || n)),n,n FROM s`,
       [thread, JSON.stringify(toJson(ItemSchema, item))],
     );
-    await store.query("UPDATE threads SET last_seq=2000 WHERE id=$1::uuid", [thread]);
+    await store.query("UPDATE threads SET last_seq=2000 WHERE id=$1", [thread]);
     network = new NetworkAccess({ store, host: "127.0.0.1" });
     gateway.core.network = network;
     unmount = mountMobileNetwork(gateway.core, network);
@@ -196,12 +196,12 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
       );
       expect(gateway.worker.inputs.get(target)?.filter((input) => input === request.text)).toHaveLength(1);
 
-      const rows = await store.query<{ count: string }>(
-        "SELECT count(*)::text AS count FROM turns WHERE thread_id=$1::uuid AND input->>'text'=$2",
+      const rows = await store.query<{ count: number }>(
+        "SELECT count(*) AS count FROM turns WHERE thread_id=$1 AND json_extract(input,'$.text')=$2",
         [target, request.text],
       );
 
-      expect(rows[0]?.count).toBe("1");
+      expect(rows[0]?.count).toBe(1);
     } finally {
       first.abort();
       abort.abort();
@@ -286,7 +286,7 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
     try {
       const initial = await held.next();
       expect(initial.value?.change.case).toBe("snapshot");
-      await store.query("UPDATE threads SET title='Changed by another gateway' WHERE id=$1::uuid", [thread]);
+      await store.query("UPDATE threads SET title='Changed by another gateway' WHERE id=$1", [thread]);
       const update = await first({ threadId: thread, sequence: true });
       cached = applyThreadUpdate(undefined, update);
       expect(cached.thread?.title).toBe("Changed by another gateway");
@@ -360,10 +360,11 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
     ).thread!.id;
 
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-       SELECT $1::uuid,'row-' || n,'agent_message','completed',
-         jsonb_build_object('itemId','row-' || n,'agentMessage',jsonb_build_object('text','Original')),n,n
-       FROM generate_series(1,10) n`,
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 10)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+       SELECT $1,'row-' || n,'agent_message','completed',
+         json_object('itemId','row-' || n,'agentMessage',json_object('text','Original')),n,n
+       FROM s`,
       [target],
     );
     const request = { threadId: target, sequence: true, pageSize: 1 };
@@ -399,7 +400,7 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
 
       expect(expanded.thread?.title).toBe("Page ahead of renderer");
       expect(mergeThreadHistoryPage(base, narrow, page).resume).toBe(false);
-      await store.query("DELETE FROM thread_items WHERE thread_id=$1::uuid AND item_id='row-2'", [target]);
+      await store.query("DELETE FROM thread_items WHERE thread_id=$1 AND item_id='row-2'", [target]);
       await gateway.api.updateThread({ threadId: target, title: "Deletion committed" });
 
       while (narrow.thread?.title !== "Deletion committed") {
@@ -436,10 +437,10 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
     const turn = crypto.randomUUID();
     await store.query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,first_seq,last_seq)
-      VALUES($1::uuid,$2::uuid,1,'completed','user',$3::uuid,$4::jsonb,1,2000)`,
+      VALUES($1,$2,1,'completed','user',$3,$4,1,2000)`,
       [turn, thread, gateway.userId, JSON.stringify({ text: "Large input ".repeat(4000) })],
     );
-    await store.query("UPDATE thread_items SET turn_id=$2::uuid WHERE thread_id=$1::uuid", [thread, turn]);
+    await store.query("UPDATE thread_items SET turn_id=$2 WHERE thread_id=$1", [thread, turn]);
     const state = applyThreadUpdate(undefined, await first({ threadId: thread, sequence: true }));
     expect(state.items.length).toBeGreaterThan(0);
     expect(state.items.every((item) => state.turns.some((entry) => entry.id === item.turnId))).toBe(true);

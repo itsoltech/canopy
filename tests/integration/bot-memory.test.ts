@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -29,7 +28,7 @@ function result(text: string) {
   return toolObject(mcpResult(text.slice("TOOL_RESULT:".length)).result.content[0]!.text);
 }
 
-describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness", () => {
+describe("durable bot memory through the worker harness", () => {
   let f: HarnessBots;
   let clock = new Date();
   beforeAll(async () => {
@@ -200,8 +199,10 @@ describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness
     const job = jobs[0]!.id;
     await completed(job);
     expect((await command(job)).memoryContext).toContain(note.body);
-    const calls = await f.query<{ result: JsonObject }>("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [job]);
-    expect(calls).toMatchObject([{ result: { notes: [{ note_id: note.id, body: note.body }] } }]);
+    const calls = await f.query<{ result: string }>("SELECT result FROM bot_tool_calls WHERE turn_id=$1", [job]);
+    expect(calls.map(({ result }) => toolObject(result))).toMatchObject([
+      { notes: [{ note_id: note.id, body: note.body }] },
+    ]);
   }, 30_000);
 
   test("Slack conversations see their own notes and cannot read or overwrite the bot's private note", async () => {

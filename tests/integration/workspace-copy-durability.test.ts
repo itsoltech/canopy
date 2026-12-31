@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { Provider, WorkspaceCopyOperationSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { copyTotals } from "@canopy/domain/workspace-copy";
 import { tempDir } from "@canopy/testing";
 import { createHash } from "node:crypto";
@@ -9,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("workspace copy recovery and total integrity over gRPC", () => {
+describe("workspace copy recovery and total integrity over gRPC", () => {
   const dir = tempDir("canopy-copy-recovery-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -105,7 +104,7 @@ describe.skipIf(!dockerAvailable)("workspace copy recovery and total integrity o
     const first = await s.command({ action: { case: "finish", value: { token: s.token, sha256 } } });
     await f.gw.api.removeWorkspace({ workspaceId: first.workspaceRef });
     // Recreate the durable state of a crash between rename and either acknowledgement.
-    await f.sql((sql) => sql`UPDATE workspace_copies SET status='writing',workspace_id=NULL WHERE id=${s.token}::uuid`);
+    await f.sql((sql) => sql`UPDATE workspace_copies SET status='writing',workspace_id=NULL WHERE id=${s.token}`);
     const path = join(dir, "data", "workspace-copies", s.token);
     const receipt = JSON.parse(readFileSync(path, "utf8"));
     receipt.state = "committing";

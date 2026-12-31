@@ -123,35 +123,35 @@ export async function seedBotPushes(gateway: TestGateway) {
   const approvalId = crypto.randomUUID();
   await query(
     `INSERT INTO bots (id, owner_user_id, client_request_id, configuration, provider, provider_instance)
-      VALUES ($1::uuid, $2::uuid, 'push-bot', '{"name":"Private bot"}', 'codex', 'native')`,
+      VALUES ($1, $2, 'push-bot', '{"name":"Private bot"}', 'codex', 'native')`,
     [botId, gateway.userId],
   );
   await query(
     `INSERT INTO bot_turns (id, bot_id, client_request_id, input, status)
-      VALUES ($1::uuid, $2::uuid, 'push-turn', 'Hello', 'waiting')`,
+      VALUES ($1, $2, 'push-turn', 'Hello', 'waiting')`,
     [turnId, botId],
   );
 
   await query(
     `INSERT INTO bot_messages (id, bot_id, turn_id, message_key, sender_id, recipient_id, text)
-      VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'input', 'user', $1::uuid::text, 'Hello')`,
-    [botId, turnId],
+      VALUES ($3, $1, $2, 'input', 'user', $1, 'Hello')`,
+    [botId, turnId, crypto.randomUUID()],
   );
 
   const [message] = await query<{ seq: string }>(
     `INSERT INTO bot_messages (id, bot_id, turn_id, message_key, sender_id, recipient_id, text)
-      VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'push-message', $1::uuid::text, 'user', 'Private message') RETURNING seq`,
-    [botId, turnId],
+      VALUES ($3, $1, $2, 'push-message', $1, 'user', 'Private message') RETURNING seq`,
+    [botId, turnId, crypto.randomUUID()],
   );
 
   await query(
     `INSERT INTO bot_tool_calls (id, turn_id, call_key, tool, arguments)
-      VALUES ($1::uuid, $2::uuid, 'push-question', '{}', '{}')`,
+      VALUES ($1, $2, 'push-question', '{}', '{}')`,
     [approvalId, turnId],
   );
   await query(
     `INSERT INTO bot_approvals (id, bot_id, turn_id, kind, prompt, expires_at)
-      VALUES ($1::uuid, $2::uuid, $3::uuid, 'question', 'Private question', now() + interval '1 day')`,
+      VALUES ($1, $2, $3, 'question', 'Private question', strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day'))`,
     [approvalId, botId, turnId],
   );
 

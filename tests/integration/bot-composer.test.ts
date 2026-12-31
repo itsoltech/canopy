@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { bots, CommandSchema, FetchBlobSchema, MentionKind, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import { BotComposerSync } from "@canopy/client-state/bot-draft";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { workerBotAttachment } from "../../apps/gateway/src/bots/attachment-bytes.ts";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
@@ -14,7 +13,7 @@ import sharp from "sharp";
 import { failure } from "./support/gateway.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 
-describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
+describe("bot composer drafts and images", () => {
   let f: HarnessBots;
   const limits = { maxFileBytes: 200_000, maxMessageBytes: 300_000, maxFiles: 3 };
   let png: Uint8Array;
@@ -307,8 +306,8 @@ describe.skipIf(!dockerAvailable)("bot composer drafts and images", () => {
     await expect(fetchImage(bot.id, crypto.randomUUID(), images[1]!.sha256)).rejects.toThrow("attachment not found");
     await f.query("UPDATE attachments SET size_bytes=250000 WHERE id=$1", [images[1]!.id]);
     expect(await failure(send([images[1]!.id]))).toContain("size limit");
-    await f.query("UPDATE attachments SET size_bytes=180000 WHERE id=ANY($1::uuid[])", [
-      `{${images[1]!.id},${images[2]!.id}}`,
+    await f.query("UPDATE attachments SET size_bytes=180000 WHERE id IN (SELECT value FROM json_each($1))", [
+      JSON.stringify([images[1]!.id, images[2]!.id]),
     ]);
     expect(await failure(send([images[1]!.id, images[2]!.id]))).toContain("message size limit");
   }, 20_000);
