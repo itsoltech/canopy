@@ -3,6 +3,7 @@ import { saveAdvisorReviewNotice } from "../store/start-turn-failure.ts";
 import { queueFreshSession, withProviderSwitchStart } from "../store/provider-switch-admission.ts";
 import { detachDatabaseScope } from "../database-runner.ts";
 import { closeGatewaySteps } from "../shutdown.ts";
+import { stopThreadWatchRevisions } from "../thread-watch-revisions.ts";
 import { create } from "@bufbuild/protobuf";
 import { ui, type Command } from "@canopy/contracts";
 import { Effect } from "effect";
@@ -461,6 +462,8 @@ export const coreWorkLoopMethods: CoreWorkLoopMethods = {
         if (failed) throw failed.reason;
       },
       GitHub: () => this.github.stopDetectionAndAccounts(),
+      "thread watch revisions": () =>
+        stopThreadWatchRevisions(this[coreState].options.runtime, this[coreState].options.userId),
     });
   },
 

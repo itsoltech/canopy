@@ -17,6 +17,8 @@ export async function* watchLocalThread(core: GatewayCore, input: ui.WatchThread
     const stop = new AbortController();
     const combined = AbortSignal.any([signal, stop.signal]);
     let unsubscribe: (() => void) | undefined;
+    const onAbort = () => unsubscribe?.();
+    combined.addEventListener("abort", onAbort, { once: true });
     let failure: unknown;
     let lastSeq: bigint | undefined;
     let previousProbe = Date.now();
@@ -73,6 +75,7 @@ export async function* watchLocalThread(core: GatewayCore, input: ui.WatchThread
                 send: probe,
                 fail: (error) => {
                   failure = error;
+                  unsubscribe?.();
                   console.warn("Local thread watch probe failed", { threadId: input.threadId });
                   stop.abort();
                 },
@@ -99,6 +102,7 @@ export async function* watchLocalThread(core: GatewayCore, input: ui.WatchThread
 
       if (!combined.aborted) throw new ConnectError("Local thread watch ended", Code.Unavailable);
     } finally {
+      combined.removeEventListener("abort", onAbort);
       unsubscribe?.();
       stop.abort();
     }
