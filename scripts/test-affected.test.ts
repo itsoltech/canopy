@@ -181,3 +181,24 @@ test("only a verified empty push diff can skip tests when the tree is unchanged"
   expect(scope(base, head, "push")).toContain("scope=docs");
   expect(scope(base, head)).toContain("scope=full");
 });
+
+test("excluded live tests touched in a client PR are skipped without failing affected-test lookup", () => {
+  const { write, commit, run, scope } = repository();
+  write("apps/desktop/test/migration-desktop.live.test.ts", "export const v = 1;");
+  write("apps/web/test/normal.test.ts", "export const ok = true;");
+  const base = commit();
+  write("apps/desktop/test/migration-desktop.live.test.ts", "export const v = 2;");
+  const liveOnly = commit();
+
+  expect(scope(base, liveOnly)).toEqual([`base=${base}`, "scope=clients", "web=false", "desktop=true"]);
+  expect(run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: liveOnly }).trim().split("\n")).toEqual([
+    "Affected tests: 0",
+  ]);
+
+  write("apps/web/test/normal.test.ts", "export const ok = false;");
+  const withNormal = commit();
+  expect(run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: withNormal }).trim().split("\n")).toEqual([
+    "Affected tests: 1",
+    "apps/web/test/normal.test.ts",
+  ]);
+});

@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2026-12-31, kod źródłowy). Shardy `scripts/test-shards.ts` pomijają testy `*.live.test.*`
+oraz `scripts/bench/**`, a wagi w `scripts/test-timings.json` zostały odświeżone z pełnych
+przebiegów Push CI.
+
 Status (2026-12-17, kod źródłowy). Natywny test odmowy uruchomienia niepodpisanego
 pomocnika Windows kompiluje go tym samym poleceniem co Release.
 

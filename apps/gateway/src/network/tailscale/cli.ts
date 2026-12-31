@@ -1,4 +1,3 @@
-import { execFile, type ChildProcess } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 
@@ -75,6 +74,53 @@ export function locateTailscale(lookup: TailscaleLookup = {}): TailscaleAccess |
 
 export type CliResult = { ok: boolean; stdout: string; stderr: string };
 
+const MAX_CLI_BUFFER = 4 * 1024 * 1024;
+
+function readBoundedStream(stream: ReadableStream<Uint8Array>, maxBytes: number, onOverflow: () => void) {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let overflowed = false;
+  let cancelled = false;
+
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    void reader.cancel().catch(() => {});
+  };
+
+  const promise = (async () => {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+
+        if (done) break;
+
+        if (!value) continue;
+
+        if (total + value.byteLength > maxBytes) {
+          const remaining = maxBytes - total;
+
+          if (remaining > 0) chunks.push(value.subarray(0, remaining));
+          overflowed = true;
+          onOverflow();
+          cancel();
+          break;
+        }
+
+        total += value.byteLength;
+        chunks.push(value);
+      }
+    } catch {
+      // Canceling the reader on deadline or overflow ends stream draining immediately.
+    }
+
+    return { text: Buffer.concat(chunks).toString("utf8"), overflowed };
+  })();
+
+  return { promise, cancel };
+}
+
 /**
  * Runs the CLI with a fixed argument array (never a shell) and a deadline. A failure is a result, not a throw.
  * The deadline does not wait for the exit: a child stuck in exec, or one whose descendants keep its output
@@ -87,31 +133,51 @@ export function runCli(
 ) {
   const platform = options.platform ?? process.platform;
   const done = Promise.withResolvers<CliResult>();
-  let child: ChildProcess | undefined;
+  let proc: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined;
+  let stdoutReader: ReturnType<typeof readBoundedStream> | undefined;
+  let stderrReader: ReturnType<typeof readBoundedStream> | undefined;
+
+  const killChild = () => {
+    try {
+      proc?.kill("SIGKILL");
+    } catch {
+      // Process may already have exited before SIGKILL is delivered.
+    }
+  };
 
   const deadline = setTimeout(() => {
-    child?.kill("SIGKILL");
+    killChild();
+    stdoutReader?.cancel();
+    stderrReader?.cancel();
     done.resolve({ ok: false, stdout: "", stderr: "The Tailscale command-line tool did not answer in time." });
   }, options.timeoutMs);
 
   try {
-    child = execFile(
-      cli,
-      [...args],
-      {
-        maxBuffer: 4 * 1024 * 1024,
-        windowsHide: true,
-        env: {
-          ...process.env,
-          ...(options.path !== undefined && { PATH: options.path }),
-          // The macOS app also ships its CLI in this binary. Force CLI mode for scripted calls.
-          ...(platform === "darwin" && { TAILSCALE_BE_CLI: "1" }),
-        },
+    proc = Bun.spawn([cli, ...args], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+      env: {
+        ...process.env,
+        ...(options.path !== undefined && { PATH: options.path }),
+        // The macOS app also ships its CLI in this binary. Force CLI mode for scripted calls.
+        ...(platform === "darwin" && { TAILSCALE_BE_CLI: "1" }),
       },
-      (error, stdout, stderr) => done.resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }),
+    });
+    stdoutReader = readBoundedStream(proc.stdout, MAX_CLI_BUFFER, killChild);
+    stderrReader = readBoundedStream(proc.stderr, MAX_CLI_BUFFER, killChild);
+    void Promise.all([proc.exited, stdoutReader.promise, stderrReader.promise]).then(
+      ([code, out, err]) =>
+        done.resolve({
+          ok: code === 0 && !out.overflowed && !err.overflowed,
+          stdout: out.text,
+          stderr: err.text,
+        }),
+      () => done.resolve({ ok: false, stdout: "", stderr: "The Tailscale command-line tool could not start." }),
     );
   } catch {
-    // Bun can also throw synchronously when the executable cannot start.
+    // Bun throws synchronously when the executable cannot start.
     done.resolve({ ok: false, stdout: "", stderr: "The Tailscale command-line tool could not start." });
   }
 

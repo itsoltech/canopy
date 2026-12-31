@@ -31,32 +31,55 @@ const windows = process.platform === "win32";
 const codex = process.env["CANOPY_LIVE_CODEX_BIN"] ?? (windows ? undefined : Bun.which("codex"));
 const busyHomes = new Set<string>();
 
-async function removeWindowsFixture(dir: string, deadline?: number) {
-  if (!windows) return;
+const windowsBusyCode = Schema.is(Schema.Literals(["EBUSY", "EPERM", "ENOTEMPTY"]));
+
+async function tryRemoveWindowsFixture(dir: string, deadline?: number): Promise<boolean> {
+  if (!windows) return true;
 
   try {
     await rm(dir, { recursive: true, force: true });
     busyHomes.delete(dir);
+
+    return true;
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EBUSY")) throw error;
+    if (!(error instanceof Error && "code" in error && windowsBusyCode(error.code))) throw error;
 
     if (deadline !== undefined && performance.now() >= deadline) throw error;
     busyHomes.add(dir);
+
+    return false;
   }
 }
 
-// Windows may still hold a home after app-server exits. Retry only busy homes before
-// tempDirs' synchronous cleanup, without masking the test result in its finally block.
+async function removeWindowsFixture(dir: string) {
+  if (!windows) return;
+
+  const limit = performance.now() + 3_000;
+  let delayMs = 100;
+
+  while (!(await tryRemoveWindowsFixture(dir))) {
+    if (performance.now() >= limit) return;
+    await Bun.sleep(delayMs);
+    delayMs = Math.min(delayMs * 2, 500);
+  }
+}
+
+// Windows may still hold a home briefly after app-server and its children exit. Retry busy homes
+// before tempDirs' synchronous cleanup, without masking the test result in its finally block.
 if (windows)
   afterAll(async () => {
-    const deadline = performance.now() + 20_000;
+    const deadline = performance.now() + 30_000;
+    let delayMs = 100;
 
     while (busyHomes.size) {
-      for (const dir of busyHomes) await removeWindowsFixture(dir, deadline);
+      for (const dir of busyHomes) await tryRemoveWindowsFixture(dir, deadline);
 
-      if (busyHomes.size) await Bun.sleep(200);
+      if (busyHomes.size) {
+        await Bun.sleep(delayMs);
+        delayMs = Math.min(delayMs * 2, 500);
+      }
     }
-  }, 30_000);
+  }, 40_000);
 
 const temp = tempDirs();
 
@@ -416,7 +439,7 @@ for (const mode of ["classic", "code"] as const)
             }
 
             return finished;
-          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "25 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "75 seconds" : "25 seconds")),
         );
 
         expect(finished.body.value).toMatchObject({ outcome: TurnOutcome.COMPLETED });
@@ -462,7 +485,9 @@ for (const mode of ["classic", "code"] as const)
           }),
         );
 
-        await Effect.runPromise(cold.pipe(Effect.provide(layer), Effect.timeout("20 seconds")));
+        await Effect.runPromise(
+          cold.pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "20 seconds")),
+        );
         expect(replacements).toEqual([]);
         expect(model.requests).toHaveLength(mode === "classic" ? 9 : 7);
         const request = model.requests.at(-1)!;
@@ -488,7 +513,7 @@ for (const mode of ["classic", "code"] as const)
         await removeWindowsFixture(dir);
       }
     },
-    60_000,
+    windows ? 120_000 : 60_000,
   );
 
 function fixtureAuth(home: string, upstream: URL, useChatgpt: boolean, account: string) {
@@ -640,7 +665,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
             expect((yield* Effect.promise(() => continued.promise)).body.value).toMatchObject({
               outcome: TurnOutcome.COMPLETED,
             });
-          }).pipe(Effect.provide(layer), Effect.timeout("45 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "75 seconds" : "45 seconds")),
         );
 
         // The relay can still protect history when new grants are disabled.
@@ -654,7 +679,7 @@ for (const auth of ["apikey", "chatgpt"] as const)
               outcome: TurnOutcome.COMPLETED,
             });
             expect(projectSecretGuard(spec.threadId).isReady()).toBe(spec.enableAgentBus);
-          }).pipe(Effect.provide(layer), Effect.timeout("15 seconds")),
+          }).pipe(Effect.provide(layer), Effect.timeout(windows ? "45 seconds" : "15 seconds")),
         );
 
         expect(replacements).toEqual([]);
@@ -672,5 +697,5 @@ for (const auth of ["apikey", "chatgpt"] as const)
         await removeWindowsFixture(dir);
       }
     },
-    60_000,
+    windows ? 120_000 : 60_000,
   );

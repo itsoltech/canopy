@@ -65,7 +65,7 @@ async function setupProject(
   rootPath: string,
 ) {
   const report = await manager.probe();
-  expect(report.tools?.find((tool) => tool.tool === AgentTool.BROWSER)?.ready).toBe(true);
+  expect(report.tools?.find((tool) => tool.tool === AgentTool.BROWSER)).toMatchObject({ installed: true, ready: true });
   gw.worker.link.send({ case: "agentToolsReport", value: report });
   gw.worker.holdTurns = true;
 

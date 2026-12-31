@@ -61,22 +61,26 @@ printf '%s\\n' '{"BackendState":"Running"}'
   launchTimeoutMs + 5000,
 );
 
-test.skipIf(process.platform === "win32")("a CLI that ignores termination fails at its deadline", async () => {
-  // The shell outlives SIGTERM, and its background child keeps the output open after the shell is gone.
-  const script = `trap '' TERM
+test.skipIf(process.platform === "win32")(
+  "a CLI that ignores termination fails at its deadline",
+  async () => {
+    // The shell outlives SIGTERM, and its background child keeps the output open after the shell is gone.
+    const script = `trap '' TERM
 /bin/sleep 10 &
 printf '%s' "$!" > child.pid
 wait
 `;
 
-  await bundleCli(script, async (cli) => {
-    const status = await runCli(cli, ["status", "--json"], { ...macOS, timeoutMs: 2000 });
-    // The shell had ignored SIGTERM and started its child before the deadline.
-    const child = Number(readFileSync("child.pid", "utf8"));
-    process.kill(child, "SIGKILL");
-    expect(status.ok).toBe(false);
-  });
-});
+    await bundleCli(script, async (cli) => {
+      const status = await runCli(cli, ["status", "--json"], { ...macOS, timeoutMs: 2000 });
+      // The shell had ignored SIGTERM and started its child before the deadline.
+      const child = Number(readFileSync("child.pid", "utf8"));
+      process.kill(child, "SIGKILL");
+      expect(status.ok).toBe(false);
+    });
+  },
+  10_000,
+);
 
 test("Windows finds the installed CLI outside PATH and distinguishes an unreadable status from a missing install", async () => {
   const windowsProgramFiles = join(dirs("canopy-ts-win-"), "Program Files");
@@ -95,7 +99,7 @@ test("Windows finds the installed CLI outside PATH and distinguishes an unreadab
   const pathCli = join(path, "tailscale.exe");
   writeFileSync(pathCli, "fake PATH executable", { mode: 0o700 });
   expect(locateTailscale({ ...tailscale.options, path })?.cli).toBe(pathCli);
-});
+}, 15_000);
 
 test("Connect to Gateway reads the paired host's Tailscale status over pinned TLS", async () => {
   const identity = await generateIdentity();

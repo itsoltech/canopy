@@ -31,8 +31,12 @@ export async function agentToolVersion(
 ): Promise<{ line: string } | { error: string }> {
   const env = toolEnvironment(sourceEnv, platform);
   const { secrets } = installEnv(sourceEnv);
-  // Allow for a cold Windows Desktop executable after installation and Device's Node CLI startup.
-  const slowStartup = spec.tool === AgentTool.DEVICE || (spec.tool === AgentTool.DESKTOP && platform === "win32");
+
+  // Allow for cold Windows executables after installation and Device's Node CLI startup.
+  const slowStartup =
+    spec.tool === AgentTool.DEVICE ||
+    ((spec.tool === AgentTool.DESKTOP || spec.tool === AgentTool.BROWSER) && platform === "win32");
+
   const timeoutMs = slowStartup ? 10_000 : 2_500;
 
   try {
@@ -108,7 +112,10 @@ async function discover(
     installable,
   };
 
-  const signal = AbortSignal.timeout(18_000);
+  // Browser preflight can try both system Chrome and the default runtime (up to two 12s doctor checks
+  // plus version discovery). Give it enough outer budget so cold Windows Chrome checks are not cut short.
+  const discoveryTimeoutMs = spec.tool === AgentTool.BROWSER ? (platform === "win32" ? 35_000 : 28_000) : 18_000;
+  const signal = AbortSignal.timeout(discoveryTimeoutMs);
   const catalog = mode === "catalog" && spec.tool === AgentTool.DEVICE;
 
   for (const { path, managed } of paths.slice(0, 8)) {

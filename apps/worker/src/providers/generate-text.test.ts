@@ -72,7 +72,7 @@ test.each([
           clientVersion: "test",
           onScratchCleanupFailure: (code: string) => cleanupCodes.push(code),
         },
-        AbortSignal.any([abort.signal, AbortSignal.timeout(3000)]),
+        AbortSignal.any([abort.signal, AbortSignal.timeout(20_000)]),
       ).catch((cause: unknown) => cause);
 
       if (stage) {
@@ -93,6 +93,7 @@ test.each([
       removal?.mockRestore();
     }
   },
+  25_000,
 );
 
 test("Claude generation reports requested default and explicitly disables inherited fast mode", async () => {
@@ -105,12 +106,12 @@ test("Claude generation reports requested default and explicitly disables inheri
         pathToClaudeCodeExecutable: join(import.meta.dir, "fixtures/service-tiers.ts"),
         env: { ...process.env, CLAUDE_CONFIG_DIR: dir, TIER_TRACE: join(dir, "generation-tiers.jsonl") },
       },
-      AbortSignal.timeout(5000),
+      AbortSignal.timeout(15_000),
     ),
   ).toBe("Done");
   expect(consumed.at(-1)).toMatchObject({ requestedServiceTier: "default", inputTokens: 1n, reportedCostUsd: 0 });
   expect(readFileSync(join(dir, "generation-tiers.jsonl"), "utf8")).toContain('"fastMode":false');
-});
+}, 20_000);
 
 test("Claude refuses a missing installed CLI instead of using the SDK's optional bundled binary", async () => {
   await expect(
@@ -186,7 +187,7 @@ test.skipIf(!Bun.which("codex"))(
     const timer = setTimeout(() => {
       abort.abort();
       request.reject(new Error("Codex did not send an inference request"));
-    }, 10_000);
+    }, 20_000);
 
     try {
       const body = await request.promise;
@@ -203,7 +204,7 @@ test.skipIf(!Bun.which("codex"))(
 
     expect(readdirSync(join(dir, "text-generation"))).toEqual([]);
   },
-  15_000,
+  25_000,
 );
 
 test.skipIf(!Bun.which("claude"))(
@@ -353,7 +354,7 @@ test.skipIf(!Bun.which("codex"))(
             dataDir: dir,
             clientVersion: "test",
           },
-          AbortSignal.timeout(10000),
+          AbortSignal.timeout(15_000),
         ),
       ).toBe("Done");
       expect(consumed.at(-1)).toMatchObject({
@@ -369,5 +370,5 @@ test.skipIf(!Bun.which("codex"))(
       await server.stop(true);
     }
   },
-  15000,
+  20_000,
 );

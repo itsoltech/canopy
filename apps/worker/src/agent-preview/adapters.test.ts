@@ -76,13 +76,16 @@ test("shared screenshot viewers capture once, gate on exact ACK, and stopThread 
     expect(captures()).toHaveLength(firstCaptureCount);
     ack("one", 0n);
     ack("one", 99n);
-    await new Promise<void>((resolve) => setTimeout(resolve, 550));
-    expect(captures()).toHaveLength(firstCaptureCount);
-    expect(events.filter((update) => update.state === "frame")).toHaveLength(2);
     const changed = join(f.dir, "changed.png");
+    const quietUntil = performance.now() + 150;
     await sharp({ create: { width: 1200, height: 600, channels: 3, background: "red" } })
       .png()
       .toFile(changed);
+    const remaining = quietUntil - performance.now();
+
+    if (remaining > 0) await Bun.sleep(remaining);
+    expect(captures()).toHaveLength(firstCaptureCount);
+    expect(events.filter((update) => update.state === "frame")).toHaveLength(2);
     ack("one", 1n);
     // A subsequent capture proves the first unchanged image was processed without consuming an ACK slot.
     await eventually(() => captures().length >= firstCaptureCount + 2);

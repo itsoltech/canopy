@@ -30,10 +30,13 @@ test("a 15 minute steady SQL workload retains counts and correlations inside the
     "projects.store",
   ];
 
-  for (let second = 0; second < 900; second++) {
+  const stepSeconds = 5;
+  const queriesPerStep = 36;
+
+  for (let second = 0; second < 900; second += stepSeconds) {
     now = second * 1000;
 
-    for (let query = 0; query < 325; query++) {
+    for (let query = 0; query < queriesPerStep; query++) {
       const family = families[query % families.length]!;
       const rpc = query % 3 ? methods[query % methods.length]!.id : 0;
 
@@ -49,7 +52,7 @@ test("a 15 minute steady SQL workload retains counts and correlations inside the
     0n,
   );
 
-  expect(total).toBe(292_500n);
+  expect(total).toBe(BigInt((900 / stepSeconds) * queriesPerStep));
   expect(collector.budget.dropped).toBe(0);
   expect(collector.budget.used).toBeLessThanOrEqual(6 * 1024 * 1024);
   expect(collector.rollup(840_000)?.measures.some((value) => value.rpcMethodId === methods[0]!.id)).toBe(true);

@@ -822,6 +822,6 @@ Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity
 - **Integracja Grok** (`tests/integration/import-grok.test.ts`, atrapa ACP `fixtures/instance-grok.ts`, która
   ładuje też prawdziwy układ katalogów sesji): historia z poleceniem i wynikiem, nietknięte sesje; import
   natywny z kopią i `session/load` przy turze w Canopy.
-- **Wydajność** (`apps/worker/src/import/performance.test.ts`): wygenerowana sesja Claude
+- **Wydajność** (`scripts/bench/import-performance.test.ts`, poza wymaganym CI): wygenerowana sesja Claude
   (`CANOPY_IMPORT_PERF_MB`, domyślnie 160 MB, głównie cache żądań): skan poniżej 2 s, kilka stron, przyrost
   pamięci poniżej 400 MB. Lokalnie: 160 MB w 2,5 s, +68 MB (maskowanie z widokami zdekodowanymi i sprawdzaniem złączonych pól).
