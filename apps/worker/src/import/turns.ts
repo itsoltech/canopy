@@ -125,8 +125,24 @@ export function putItem(turn: TurnDraft, item: ItemInit, at: number | undefined)
   setItem(turn, item.itemId, item.content, item.status ?? ItemStatus.COMPLETED, at, item.parentItemId ?? "");
 }
 
+/** Optional per-call bounds for boundary tests; production callers omit this and use the constants above. */
+export interface TurnLimits {
+  readonly maxEvent?: number;
+  readonly maxTurn?: number;
+  readonly turnReserve?: number;
+}
+
 /** The final turn: unfinished items end as interrupted, ids are derived, text is masked and bounded. */
-export function finish(threadId: string, sourceId: string, turn: TurnDraft, masker: Masker): ImportedTurn {
+export function finish(
+  threadId: string,
+  sourceId: string,
+  turn: TurnDraft,
+  masker: Masker,
+  limits?: TurnLimits,
+): ImportedTurn {
+  const maxEvent = limits?.maxEvent ?? MAX_EVENT;
+  const maxTurn = limits?.maxTurn ?? MAX_TURN;
+  const turnReserve = limits?.turnReserve ?? TURN_RESERVE;
   const turnId = uuidV5(threadId, `turn:${sourceId}:${turn.ref}`);
   const steps = joinedMasked(turn, masker);
   const prompt = steps.prompt;
@@ -136,7 +152,7 @@ export function finish(threadId: string, sourceId: string, turn: TurnDraft, mask
   const model = maskedText(turn.model, masker, METADATA);
   const providerTurnRef = maskedText(turn.providerTurnRef, masker, METADATA);
   const error = maskedText(turn.error, masker, 4000);
-  const budget = MAX_TURN - TURN_RESERVE - Buffer.byteLength(prompt);
+  const budget = maxTurn - turnReserve - Buffer.byteLength(prompt);
   const events: ThreadEvent[] = [];
   let bytes = 0;
   let left = 0;
@@ -160,7 +176,7 @@ export function finish(threadId: string, sourceId: string, turn: TurnDraft, mask
       continue;
     }
 
-    const bounded = boundedEvent(item, masker, (i) => event(i, at));
+    const bounded = boundedEvent(item, masker, (i) => event(i, at), maxEvent);
     const size = framed(toBinary(ThreadEventSchema, bounded).length);
 
     if (bytes + size > budget) {
@@ -229,7 +245,7 @@ export function finish(threadId: string, sourceId: string, turn: TurnDraft, mask
   });
 
   // The budget above makes this hold; a turn that would not fit is never sent: its steps give way to a note.
-  if (toBinary(ImportedTurnSchema, whole).length <= MAX_TURN) return whole;
+  if (toBinary(ImportedTurnSchema, whole).length <= maxTurn) return whole;
 
   const note = event(
     create(ItemSchema, {
@@ -248,7 +264,7 @@ export function finish(threadId: string, sourceId: string, turn: TurnDraft, mask
   });
 
   // Every part of the fallback is bounded (no source id of any length in it); checked all the same.
-  if (toBinary(ImportedTurnSchema, fallback).length > MAX_TURN) throw new Error("an imported turn exceeds its bound");
+  if (toBinary(ImportedTurnSchema, fallback).length > maxTurn) throw new Error("an imported turn exceeds its bound");
 
   return fallback;
 }
@@ -285,19 +301,24 @@ function joinedMasked(turn: TurnDraft, masker: Masker) {
  * The item masked, as an event within MAX_EVENT: fields shrink step by step; a step still too large (a very long
  * list) keeps its id, status and place with a note instead of its content.
  */
-function boundedEvent(item: Item, masker: Masker, event: (item: Item) => ThreadEvent): ThreadEvent {
+function boundedEvent(
+  item: Item,
+  masker: Masker,
+  event: (item: Item) => ThreadEvent,
+  maxEvent = MAX_EVENT,
+): ThreadEvent {
   rewriteStrings(reflect(ItemSchema, item), (text) => maskedText(text, masker));
   let current = event(item);
 
   for (const limit of SHRINK) {
-    if (toBinary(ThreadEventSchema, current).length <= MAX_EVENT) return current;
+    if (toBinary(ThreadEventSchema, current).length <= maxEvent) return current;
     rewriteStrings(reflect(ItemSchema, item), (text) => cut(text, limit));
     current = event(item);
   }
 
   const size = toBinary(ThreadEventSchema, current).length;
 
-  if (size <= MAX_EVENT) return current;
+  if (size <= maxEvent) return current;
 
   return event(
     create(ItemSchema, {

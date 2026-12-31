@@ -71,7 +71,6 @@ function home(share = false) {
       store,
       ...(share && { shared: {} }),
       host: "127.0.0.1",
-      heartbeatMs: 100,
       serve: remoteServe(uiHandlers(core), core),
     });
 
@@ -298,11 +297,7 @@ test("linked read_thread pins a full message to the home transcript revision", a
   const b = home()();
 
   try {
-    for (const { computers } of [a, b]) {
-      // Cursor reads use normal link timing. The fixture's fast reconnect clock expires after 400 ms.
-      delete computers.options.heartbeatMs;
-      await computers.start();
-    }
+    for (const { computers } of [a, b]) await computers.start();
 
     const peer = b.computers.hello().nodeId;
     const origin = a.computers.hello().nodeId;

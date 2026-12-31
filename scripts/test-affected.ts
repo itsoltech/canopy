@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { changedFiles, ciFiles, selectChecks } from "./select-checks.ts";
-import { testFiles } from "./test-shards.ts";
+import { isExcludedCiTest, testFiles } from "./test-shards.ts";
 
 // Subprocess entry points are passed to Bun.spawn as paths, outside the import graph.
 const subprocesses = new Map([
@@ -45,7 +45,8 @@ function affectedTests(inputs: Set<string>, mobile: boolean) {
   const tests = testFiles(process.cwd());
 
   for (const input of inputs) {
-    if (input.endsWith(".test.ts") && !tests.includes(input)) throw new Error(`Missing test: ${input}`);
+    if (input.endsWith(".test.ts") && !isExcludedCiTest(input) && !tests.includes(input))
+      throw new Error(`Missing test: ${input}`);
   }
 
   const reverse = importers(tests);

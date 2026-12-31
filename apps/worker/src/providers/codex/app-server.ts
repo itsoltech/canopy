@@ -9,6 +9,7 @@ import type {
 import { Context, Effect, Layer, Option, Predicate, PubSub, Schema, Stream } from "effect";
 import {
   governBunSpawn,
+  terminateProcessTree,
   windowsCommand,
   startWorkload,
   type BackgroundProcessScope,
@@ -66,6 +67,24 @@ async function closeInput(input: Bun.FileSink): Promise<void> {
   } catch {
     // The app-server may already have closed its pipe.
   }
+}
+
+async function stopAppServerProcess(proc: {
+  readonly pid: number;
+  readonly exitCode: number | null;
+  readonly stdin: Bun.FileSink;
+  readonly exited: Promise<number>;
+  kill(): void;
+}): Promise<void> {
+  // On Windows, TerminateProcess does not terminate descendants (ConPTY, shells, sandbox helpers).
+  // Kill the tree while the parent PID is still alive, before closing stdin can let it exit first.
+  if (process.platform === "win32" && proc.exitCode === null) await terminateProcessTree(proc.pid);
+
+  // Killing also unblocks a pending flush when the process stopped reading.
+  const ended = closeInput(proc.stdin);
+
+  if (proc.exitCode === null) proc.kill();
+  await Promise.all([proc.exited, ended]);
 }
 
 /** Requests the adapter uses, with generated bindings where available. */
@@ -227,13 +246,7 @@ export class CodexAppServer extends Context.Service<
           },
           catch: () => new CodexAppServerStartupError({ message: "Could not spawn the Codex app-server." }),
         }),
-        (proc) =>
-          Effect.promise(async () => {
-            // Killing also unblocks a pending flush when the process stopped reading.
-            const ended = closeInput(proc.stdin);
-            proc.kill();
-            await Promise.all([proc.exited, ended]);
-          }),
+        (proc) => Effect.promise(() => stopAppServerProcess(proc)),
       );
 
       yield* Effect.forkScoped(

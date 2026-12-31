@@ -167,6 +167,8 @@ export async function preflightAgentTool(
     );
 
     if (preferred.ready) return { ...preferred, browserExecutable: chrome };
+
+    if (signal?.aborted) return preferred;
   }
 
   return checkRuntime(spec, path, sourceEnv, platform, scope, signal);

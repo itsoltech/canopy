@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
-import { ListThreadDirectorySchema } from "@canopy/contracts";
+import { ListThreadDirectorySchema, ThreadDirectoryError, type ThreadDirectoryEntry } from "@canopy/contracts";
 import { tempDir } from "@canopy/testing";
 import { VerifiedDirectory } from "../../apps/worker/src/files/directory-handle.ts";
 import { ThreadDirectories } from "../../apps/worker/src/files/thread-directory.ts";
@@ -58,17 +58,32 @@ test.skipIf(process.platform === "win32")(
     });
 
     try {
-      const page = await directories.list(
-        create(ListThreadDirectorySchema, {
-          workspace: race.workspace,
-          directory: "parent/child",
-          includeIgnored: true,
-        }),
-      );
+      const entries: ThreadDirectoryEntry[] = [];
+      let pageToken = "";
+      let page;
+
+      // A cold `git` probe on a slow runner can consume the first page's 2 s budget before reading an entry.
+      // Draining continuation pages keeps the same pinned directory cursor and verifies ABA safety on every read.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        page = await directories.list(
+          create(ListThreadDirectorySchema, {
+            workspace: race.workspace,
+            directory: "parent/child",
+            includeIgnored: true,
+            pageToken,
+          }),
+        );
+
+        expect(page.error).toBe(ThreadDirectoryError.UNSPECIFIED);
+        entries.push(...page.entries);
+
+        if (page.complete || !page.nextPageToken) break;
+        pageToken = page.nextPageToken;
+      }
 
       expect(swaps).toBeGreaterThan(0);
-      expect(page.complete).toBe(true);
-      expect(page.entries.map(({ name, size }) => ({ name, size }))).toEqual([{ name: "inside.txt", size: 4n }]);
+      expect(page?.complete).toBe(true);
+      expect(entries.map(({ name, size }) => ({ name, size }))).toEqual([{ name: "inside.txt", size: 4n }]);
     } finally {
       probe.mockRestore();
       await directories.close();

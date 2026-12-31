@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { ReadImportPageSchema } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
-import { readImportPage } from "./pages.ts";
-import { WorkerImport } from "./service.ts";
+import { readImportPage } from "../../apps/worker/src/import/pages.ts";
+import { WorkerImport } from "../../apps/worker/src/import/service.ts";
 
 /**
  * Large histories (docs/import.md, "Limity"): a generated Claude session of CANOPY_IMPORT_PERF_MB (default 160 MB),

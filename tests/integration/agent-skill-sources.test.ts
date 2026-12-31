@@ -57,7 +57,19 @@ beforeAll(async () => {
     },
   });
   machine = await skillMachine(gateway, root, "source-computer");
-  await eventually(snapshot, (s) => s.workers.some((w) => w.workerId === machine.workerId && w.skillsSupported));
+
+  // Wait for `environment.connected()` to persist automatic tags and complete the initial sync/report,
+  // because `snapshot()` exposes live `skillsSupported` from the Hello before that transaction bumps `revision`.
+  const settled = (s: Awaited<ReturnType<typeof snapshot>>) =>
+    s.workers.some(
+      (w) =>
+        w.workerId === machine.workerId &&
+        w.skillsSupported &&
+        w.automaticTags.length > 0 &&
+        w.report?.revision === s.revision,
+    );
+
+  expect(settled(await eventually(snapshot, settled))).toBe(true);
 }, 60_000);
 
 afterAll(async () => {

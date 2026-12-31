@@ -1,10 +1,11 @@
 # Współpraca przy Canopy
 
-Status (2026-12-12): obowiązujący proces pracy i weryfikacji, w tym formularze
+Status (2026-12-31): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
 testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisania i przeglądu
-testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI oraz
+testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI, wykluczenie
+testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI oraz
 dobór lokalnych kontroli, w tym testów klientów przez `test:affected`.
 
 Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.

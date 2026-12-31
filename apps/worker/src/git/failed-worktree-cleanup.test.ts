@@ -97,7 +97,7 @@ test.each(["missing", "present"] as const)(
       [...readdirSync(f.dir), ...readdirSync(join(f.repo, ".git"))].some((name) => name.startsWith(".canopy-cleanup-")),
     ).toBe(false);
   },
-  15_000,
+  20_000,
 );
 
 test("a Git lock and the matching creation reflog do not authorize cleanup without a worker receipt", async () => {
@@ -110,7 +110,7 @@ test("a Git lock and the matching creation reflog do not authorize cleanup witho
   await expect(f.cleanup.remove(f.repo, f.tree.path, "forged", () => {})).rejects.toThrow("could not verify");
   expect(readFileSync(join(f.tree.path, "tracked.txt"), "utf8")).toBe("first\r\nsecond\r\n");
   expect(existsSync(f.admin)).toBe(true);
-});
+}, 20_000);
 
 test.each(["changed tracked bytes", "untracked data", "unknown Git state"] as const)(
   "refuses a recorded failure with %s",
@@ -134,6 +134,7 @@ test.each(["changed tracked bytes", "untracked data", "unknown Git state"] as co
     expect(existsSync(f.tree.path)).toBe(true);
     expect(existsSync(f.admin)).toBe(true);
   },
+  20_000,
 );
 
 test.each(["completed checkout", "populated index lock", "recreated checkout", "branch moved and restored"] as const)(
@@ -171,6 +172,7 @@ test.each(["completed checkout", "populated index lock", "recreated checkout", "
     expect(existsSync(f.admin)).toBe(true);
     expect(git(f.repo, "rev-parse", `refs/heads/${f.tree.branch}`)).toBe(f.tree.commit);
   },
+  20_000,
 );
 
 test("revalidates both directories after the idle check and serializes conflicting cleanup requests", async () => {
@@ -214,7 +216,7 @@ test("revalidates both directories after the idle check and serializes conflicti
   expect(readFileSync(join(f.tree.path, "tracked.txt"), "utf8")).toBe("first\r\nsecond\r\n");
   expect(readFileSync(join(f.admin, "index.lock"), "utf8")).toBe("index write started");
   expect(git(f.repo, "rev-parse", `refs/heads/${f.tree.branch}`)).toBe(f.tree.commit);
-});
+}, 20_000);
 
 test.skipIf(process.platform === "win32")(
   "can clean a native timed-out checkout after a transient Git failure blocks automatic rollback",

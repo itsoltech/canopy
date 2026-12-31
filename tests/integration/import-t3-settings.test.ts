@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import {
 } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
-import { coreSaveModels } from "../../apps/gateway/src/core/core-models.ts";
+import * as coreModels from "../../apps/gateway/src/core/core-models.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
@@ -215,17 +215,53 @@ test.skipIf(!dockerAvailable)(
       expect(await failure(api.startImport({ scanId, library: [model] }))).toContain("Scan again");
       await api.deleteProviderInstance({ harness: account.harness, id: account.id });
       expect((await preview()).find((i) => i.name === "Provider account · Research")?.status).toBe("new");
-      const restored = await importAccount();
-      // Restoring the account pushes a new configuration. Its automatic catalog must reach the gateway first.
-      const { configVersion } = (await api.getOverview({})).workers.find((w) => w.id === f.workerId)!;
+      const pushedVersions: bigint[] = [];
+      const savedVersions: bigint[] = [];
+      const pushConfig = f.gw.core.link.pushConfig.bind(f.gw.core.link);
+      const saveModels = coreModels.coreSaveModels;
 
-      const reported = await eventually(
-        () => api.listModels({ workerId: f.workerId, unfiltered: true }),
-        (catalog) => catalog.workers.some((w) => w.configVersion === configVersion),
+      const pushSpy = spyOn(f.gw.core.link, "pushConfig").mockImplementation((workerId, config) => {
+        if (workerId === f.workerId && config.version !== undefined) pushedVersions.push(config.version);
+
+        return pushConfig(workerId, config);
+      });
+
+      const saveSpy = spyOn(coreModels, "coreSaveModels").mockImplementation(
+        async (hostContext, workerId, version, profiles) => {
+          await saveModels(hostContext, workerId, version, profiles);
+
+          if (workerId === f.workerId) savedVersions.push(version);
+        },
       );
 
-      expect(reported.workers[0]?.configVersion).toBe(configVersion);
-      await coreSaveModels(f.gw.core, f.workerId, configVersion, [
+      let restored: string;
+      let configVersion: bigint;
+
+      try {
+        restored = await importAccount();
+        // Restoring the account pushes the new configuration for both the instance and its worker override.
+        // Wait for every pushed configuration's automatic catalog write to finish before injecting test models.
+        ({ configVersion } = (await api.getOverview({})).workers.find((w) => w.id === f.workerId)!);
+        const expectedWrites = pushedVersions.filter((version) => version === configVersion).length;
+        expect(expectedWrites).toBeGreaterThan(0);
+
+        const reported = await eventually(
+          () => api.listModels({ workerId: f.workerId, unfiltered: true }),
+          (catalog) =>
+            savedVersions.filter((version) => version === configVersion).length >= expectedWrites &&
+            catalog.workers.some((w) => w.configVersion === configVersion),
+        );
+
+        expect(savedVersions.filter((version) => version === configVersion).length).toBeGreaterThanOrEqual(
+          expectedWrites,
+        );
+        expect(reported.workers[0]?.configVersion).toBe(configVersion);
+      } finally {
+        pushSpy.mockRestore();
+        saveSpy.mockRestore();
+      }
+
+      await coreModels.coreSaveModels(f.gw.core, f.workerId, configVersion, [
         create(ProfileModelsSchema, {
           provider: Provider.CODEX,
           profileId: "native",

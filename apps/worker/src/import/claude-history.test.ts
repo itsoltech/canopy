@@ -291,9 +291,9 @@ test("entries that point to each other in a loop fail the source with a clear er
 test("an oversized tool input is cut with a note: a page stays far below the link's 32 MiB", async () => {
   const { service, dir } = setup();
   const id = crypto.randomUUID();
-  const command = "x".repeat(33 * 1024 ** 2);
+  const command = "x".repeat(3 * 1024 ** 2);
 
-  const tools = Array.from({ length: 12 }, (_, n) => ({
+  const tools = Array.from({ length: 10 }, (_, n) => ({
     type: "tool_use",
     id: `t${n}`,
     name: "Bash",
@@ -357,43 +357,62 @@ test("a linked subagent sidecar outside the CLI home is not read", async () => {
   expect(sent).not.toContain("OUTSIDE_CANARY");
 });
 
-test("adversarial shapes stay within the encoded bounds: a step with 2,200 changes, a turn with 60,000 steps", async () => {
-  const { finish, draft, setItem, MAX_EVENT, MAX_TURN } = await import("./turns.ts");
+test("adversarial shapes stay within the encoded bounds: a wide fileChange step and a turn overflowing its step budget", async () => {
+  const { finish, draft, setItem } = await import("./turns.ts");
+  const { indexClaude } = await import("./claude-index.ts");
+  const { readClaudePage } = await import("./claude-history.ts");
   const { Masker } = await import("./masking.ts");
+  const limits = { maxEvent: 16 * 1024, maxTurn: 64 * 1024, turnReserve: 4 * 1024 };
   const turn = draft("t", "prompt", 0);
 
-  const changes = Array.from({ length: 2200 }, (_, n) => ({
+  const changes = Array.from({ length: 40 }, (_, n) => ({
     path: `file-${n}.ts`,
     kind: "update",
-    diff: "d".repeat(16 * 1024),
+    diff: "d".repeat(2 * 1024),
   }));
 
   setItem(turn, "wide", { case: "fileChange", value: { changes } }, ItemStatus.COMPLETED, 1);
-  const finished = finish(crypto.randomUUID(), "s", turn, new Masker([]));
+  const finished = finish(crypto.randomUUID(), "s", turn, new Masker([]), limits);
   const wide = finished.events.find((e) => e.body.case === "itemCompleted")!;
 
-  expect(toBinary(ThreadEventSchema, wide).length).toBeLessThanOrEqual(MAX_EVENT);
-  expect(toBinary(ImportedTurnSchema, finished).length).toBeLessThanOrEqual(MAX_TURN);
+  expect(toBinary(ThreadEventSchema, wide).length).toBeLessThanOrEqual(limits.maxEvent);
+  expect(toBinary(ImportedTurnSchema, finished).length).toBeLessThanOrEqual(limits.maxTurn);
+  expect(JSON.stringify(toJson(ThreadEventSchema, wide))).toContain("This step is too large to import");
 
   // Many small steps in one turn of a real session file: the turn stops at its bound with a note.
-  const { service, dir } = setup();
+  const { dir, home } = setup();
   const id = crypto.randomUUID();
 
-  const tools = Array.from({ length: 60_000 }, (_, n) => ({
+  const tools = Array.from({ length: 500 }, (_, n) => ({
     type: "tool_use",
     id: `t${n}`,
     name: "Bash",
     input: { command: `echo ${n} ${"z".repeat(100)}` },
   }));
 
-  writeFileSync(join(dir, `${id}.jsonl`), user("u1", "", "many", { cwd: dir }) + assistant("a1", "u1", tools));
-  const read = await pages(service, id);
+  const path = join(dir, `${id}.jsonl`);
+  const raw = user("u1", "", "many", { cwd: dir }) + assistant("a1", "u1", tools);
+  writeFileSync(path, raw);
+  const file = { root: join(home, ".claude"), path };
+  const end = Buffer.byteLength(raw);
+  const index = indexClaude(file, end);
 
-  for (const page of read) expect(toBinary(ImportPageSchema, page).length).toBeLessThan(16 * 1024 ** 2);
-  const turnSize = Math.max(...read.flatMap((p) => p.turns.map((t) => toBinary(ImportedTurnSchema, t).length)));
-  expect(turnSize).toBeLessThanOrEqual(MAX_TURN);
-  expect(JSON.stringify(read.map((p) => toJson(ImportPageSchema, p)))).toContain("of this turn not imported");
-}, 120_000);
+  const page = readClaudePage({
+    file,
+    end,
+    cursor: 0,
+    threadId: crypto.randomUUID(),
+    sessionId: id,
+    index,
+    masker: new Masker([]),
+    maxBytes: 4 * 1024 ** 2,
+    turnLimits: limits,
+  });
+
+  const turnSize = Math.max(...page.turns.map((t) => toBinary(ImportedTurnSchema, t).length));
+  expect(turnSize).toBeLessThanOrEqual(limits.maxTurn);
+  expect(JSON.stringify(page.turns.map((t) => toJson(ImportedTurnSchema, t)))).toContain("of this turn not imported");
+});
 
 test("a secret inside a JSON-encoded string nested in JSON is masked, at any depth", async () => {
   const { service, dir, home } = setup();
@@ -472,11 +491,12 @@ test("tool inputs are masked as decoded values before any transform: a Write of 
 });
 
 test("a turn's note about left-out steps has a bounded id, whatever the source's turn id", async () => {
-  const { finish, draft, setItem, MAX_TURN } = await import("./turns.ts");
+  const { finish, draft, setItem } = await import("./turns.ts");
   const { Masker } = await import("./masking.ts");
-  const turn = draft("r".repeat(9 * 1024 ** 2), "prompt", 0);
+  const limits = { maxTurn: 64 * 1024, turnReserve: 4 * 1024 };
+  const turn = draft("r".repeat(128 * 1024), "prompt", 0);
 
-  for (let n = 0; n < 60_000; n++)
+  for (let n = 0; n < 500; n++)
     setItem(
       turn,
       `t${n}`,
@@ -484,8 +504,8 @@ test("a turn's note about left-out steps has a bounded id, whatever the source's
       ItemStatus.COMPLETED,
       n,
     );
-  const finished = finish(crypto.randomUUID(), "s", turn, new Masker([]));
+  const finished = finish(crypto.randomUUID(), "s", turn, new Masker([]), limits);
 
-  expect(toBinary(ImportedTurnSchema, finished).length).toBeLessThanOrEqual(MAX_TURN);
+  expect(toBinary(ImportedTurnSchema, finished).length).toBeLessThanOrEqual(limits.maxTurn);
   expect(JSON.stringify(toJson(ImportedTurnSchema, finished))).toContain("of this turn not imported");
-}, 60_000);
+});
