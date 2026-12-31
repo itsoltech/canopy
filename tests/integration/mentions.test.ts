@@ -195,7 +195,7 @@ describe("mentions", () => {
       // Stable equal-score ordering follows activity, including the queue, without reading transcript payloads.
       await query(
         `INSERT INTO turns(id,thread_id,ordinal,trigger,author_user_id,input,queued_at)
-        VALUES($1,$2,1,'user',$3,'{}','2030-01-01')`,
+        VALUES($1,$2,1,'user',$3,'{}','2030-01-01T00:00:00.000000Z')`,
         [Bun.randomUUIDv7(), second.id, gw.userId],
       );
       const found = await api.searchThreads({ query: "Database search candidate", limit: 1 });

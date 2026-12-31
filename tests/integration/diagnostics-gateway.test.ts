@@ -37,6 +37,16 @@ describe("gateway diagnostics preserve durable, private operations", () => {
       }).pipe(queryFamily("thread.read")),
     );
 
+  async function withDiagnosticTable(name: "diagnostic_transaction" | "diagnostic_commit", work: () => Promise<void>) {
+    await query(`CREATE TABLE ${name} (id integer PRIMARY KEY)`);
+
+    try {
+      await work();
+    } finally {
+      await query(`DROP TABLE ${name}`);
+    }
+  }
+
   beforeAll(async () => {
     gateway = await startTestGateway({ diagnostics: true });
     await gateway.core.diagnostics.start();
@@ -153,12 +163,12 @@ describe("gateway diagnostics preserve durable, private operations", () => {
         ?.database.some((family) => family.family === "thread.page"),
     ).toBe(true);
     await query("SELECT $1 AS sensitive", [secret]);
-    // PostgreSQL includes a failed cast's input in its driver error message.
-    await query("SELECT $1 AS sensitive", [secret.repeat(4096)]).catch(() => undefined);
+    // Exercise errors involving a bound parameter and a table name that appears in the driver error.
+    await expect(query("SELECT json($1) AS sensitive", [secret])).rejects.toThrow();
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* Effect.ignore(sql.unsafe(`SELECT '${secret}'`));
+        yield* Effect.ignore(sql.unsafe(`SELECT * FROM "${secret}"`));
       }).pipe(queryFamily("thread.read")),
     );
     expect(snapshot().database.find((family) => family.family === "thread.read")?.executeErrors).toBeGreaterThan(0n);
@@ -176,51 +186,50 @@ describe("gateway diagnostics preserve durable, private operations", () => {
       expect(toJsonString(ui.DiagnosticsRollupSchema, decodeRollup(row.payload))).not.toContain(secret);
   });
 
-  test("execute errors roll back transactions and savepoints without poisoning the pool", async () => {
-    await query("CREATE TABLE diagnostic_transaction (id integer PRIMARY KEY)");
+  test("execute errors roll back transactions and savepoints without poisoning the pool", () =>
+    withDiagnosticTable("diagnostic_transaction", async () => {
+      const result = await gateway.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
 
-    const result = await gateway.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+          return yield* Effect.exit(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO diagnostic_transaction VALUES (1)`;
+                yield* sql`INSERT INTO diagnostic_transaction VALUES (1)`;
+              }),
+            ),
+          );
+        }).pipe(queryFamily("commands.write")),
+      );
 
-        return yield* Effect.exit(
-          sql.withTransaction(
+      expect(Exit.isFailure(result)).toBe(true);
+      expect(await query("SELECT id FROM diagnostic_transaction")).toEqual([]);
+      await gateway.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`INSERT INTO diagnostic_transaction VALUES (1)`;
-              yield* sql`INSERT INTO diagnostic_transaction VALUES (1)`;
+              yield* sql`INSERT INTO diagnostic_transaction VALUES (2)`;
+              yield* Effect.ignore(sql.withTransaction(sql`INSERT INTO diagnostic_transaction VALUES (2)`));
+              yield* sql`INSERT INTO diagnostic_transaction VALUES (3)`;
             }),
-          ),
-        );
-      }).pipe(queryFamily("commands.write")),
-    );
+          );
+        }).pipe(queryFamily("commands.write")),
+      );
+      expect(await query<{ id: number }>("SELECT id FROM diagnostic_transaction ORDER BY id")).toEqual([
+        { id: 2 },
+        { id: 3 },
+      ]);
 
-    expect(Exit.isFailure(result)).toBe(true);
-    expect(await query("SELECT id FROM diagnostic_transaction")).toEqual([]);
-    await gateway.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`INSERT INTO diagnostic_transaction VALUES (2)`;
-            yield* Effect.ignore(sql.withTransaction(sql`INSERT INTO diagnostic_transaction VALUES (2)`));
-            yield* sql`INSERT INTO diagnostic_transaction VALUES (3)`;
-          }),
-        );
-      }).pipe(queryFamily("commands.write")),
-    );
-    expect(await query<{ id: number }>("SELECT id FROM diagnostic_transaction ORDER BY id")).toEqual([
-      { id: 2 },
-      { id: 3 },
-    ]);
+      const errors = gateway.core.diagnostics.collector
+        .rollup(Math.floor(Date.now() / 60_000) * 60_000)
+        ?.measures.find(
+          (measure) => measure.metricId === databaseMetric("commands.write", "transaction") && !measure.rpcMethodId,
+        )?.errors;
 
-    const errors = gateway.core.diagnostics.collector
-      .rollup(Math.floor(Date.now() / 60_000) * 60_000)
-      ?.measures.find(
-        (measure) => measure.metricId === databaseMetric("commands.write", "transaction") && !measure.rpcMethodId,
-      )?.errors;
-
-    expect(errors).toBeGreaterThan(0n);
-  });
+      expect(errors).toBeGreaterThan(0n);
+    }));
 
   test("failed reservation and release preserve errors, cleanup and bounded labels", async () => {
     const monitor = databaseMonitor(gateway.runtime)!;
@@ -349,51 +358,51 @@ describe("gateway diagnostics preserve durable, private operations", () => {
     expect((await query<{ alive: number }>("SELECT 1 AS alive"))[0]?.alive).toBe(1);
   });
 
-  test("native result modes, stream pins and after-commit callbacks preserve transaction semantics", async () => {
-    await gateway.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const select = sql<{ value: number }>`SELECT 7 AS value`;
-        expect(yield* select.values).toEqual([[7]]);
-        expect(yield* select.valuesUnprepared).toEqual([[7]]);
-        expect(yield* select.unprepared).toEqual([{ value: 7 }]);
-        expect(yield* select.withoutTransform).toEqual([{ value: 7 }]);
-        expect(yield* Stream.runCollect(select.stream)).toEqual([{ value: 7 }]);
-        expect(yield* select.raw).toMatchObject({ command: "SELECT", rows: [{ value: 7 }] });
-        yield* sql`CREATE TABLE diagnostic_commit (id integer PRIMARY KEY)`;
-        const committed: number[] = [];
-        yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`INSERT INTO diagnostic_commit VALUES (1)`;
-            yield* sql.afterCommit(
-              Effect.gen(function* () {
-                const rows = yield* sql<{ id: number }>`SELECT id FROM diagnostic_commit`;
-                committed.push(...rows.map((row) => row.id));
-              }).pipe(Effect.orDie),
-            );
-          }),
-        );
-        expect(committed).toEqual([1]);
-
-        const aborted = yield* Effect.exit(
-          sql.withTransaction(
+  test("native result modes, stream pins and after-commit callbacks preserve transaction semantics", () =>
+    withDiagnosticTable("diagnostic_commit", async () => {
+      await gateway.runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const select = sql<{ value: number }>`SELECT 7 AS value`;
+          expect(yield* select.values).toEqual([[7]]);
+          expect(yield* select.valuesUnprepared).toEqual([[7]]);
+          expect(yield* select.unprepared).toEqual([{ value: 7 }]);
+          expect(yield* select.withoutTransform).toEqual([{ value: 7 }]);
+          expect(yield* Stream.runCollect(select.stream)).toEqual([{ value: 7 }]);
+          expect(yield* select.raw).toEqual([{ value: 7 }]);
+          const committed: number[] = [];
+          yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`INSERT INTO diagnostic_commit VALUES (2)`;
-              yield* Effect.ignore(sql`INSERT INTO diagnostic_commit VALUES (2)`);
-              yield* sql.afterCommit(Effect.sync(() => committed.push(2)));
+              yield* sql`INSERT INTO diagnostic_commit VALUES (1)`;
+              yield* sql.afterCommit(
+                Effect.gen(function* () {
+                  const rows = yield* sql<{ id: number }>`SELECT id FROM diagnostic_commit`;
+                  committed.push(...rows.map((row) => row.id));
+                }).pipe(Effect.orDie),
+              );
             }),
-          ),
-        );
+          );
+          expect(committed).toEqual([1]);
 
-        expect(Exit.isFailure(aborted)).toBe(true);
-        expect(committed).toEqual([1]);
-        expect(yield* sql`SELECT id FROM diagnostic_commit ORDER BY id`).toEqual([{ id: 1 }]);
-      }).pipe(queryFamily("threads.metadata")),
-    );
-    const monitor = databaseMonitor(gateway.runtime)!;
-    expect(monitor.waiting).toBe(0);
-    expect(monitor.occupied).toBe(0);
-  });
+          const aborted = yield* Effect.exit(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO diagnostic_commit VALUES (2)`;
+                yield* sql.afterCommit(Effect.sync(() => committed.push(2)));
+                yield* sql`INSERT INTO diagnostic_commit VALUES (2)`;
+              }),
+            ),
+          );
+
+          expect(Exit.isFailure(aborted)).toBe(true);
+          expect(committed).toEqual([1]);
+          expect(yield* sql`SELECT id FROM diagnostic_commit ORDER BY id`).toEqual([{ id: 1 }]);
+        }).pipe(queryFamily("threads.metadata")),
+      );
+      const monitor = databaseMonitor(gateway.runtime)!;
+      expect(monitor.waiting).toBe(0);
+      expect(monitor.occupied).toBe(0);
+    }));
 
   test("steady RPC fixture labels at least 95 percent of database executions", async () => {
     const before = snapshot();

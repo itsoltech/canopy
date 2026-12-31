@@ -110,7 +110,7 @@ describe("pairing recovery over gateway TLS links", () => {
   }
 
   async function restoreB() {
-    await lb.close();
+    await stopB();
     await replacement?.close();
     replacement = undefined;
     sb = new ComputerStore(b.runtime, b.userId, b.secretsKey);

@@ -8,7 +8,6 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
-import { GitHubStore } from "../../apps/gateway/src/github/store.ts";
 
 describe("linked pull requests keep their last known summary", () => {
   let gw: TestGateway;
@@ -55,28 +54,18 @@ describe("linked pull requests keep their last known summary", () => {
     const key = `summary:${previous.ref!.repositoryId}:42`;
     const lease = crypto.randomUUID();
 
-    await gw.runtime.runPromise(
-      Effect.flatMap(SqlClient.SqlClient, (db) =>
-        db.withTransaction(
-          Effect.gen(function* () {
-            // READ COMMITTED sees a later claim, but now() remains the reader's transaction start.
-            yield* db`SELECT strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')`;
-            yield* Effect.promise(() => gw.core.github.accounts.run((s) => s.cacheClaim(row, key, lease)));
-            const claimed = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
-            expect(claimed.links[0]!.summary!.title).toBe(previous.title);
-            expect(claimed.links[0]!.stale).toBe(true);
+    const { accounts } = gw.core.github;
+    const read = () => accounts.run((s) => s.prList(gw.userId, thread));
+    expect(await accounts.run((s) => s.cacheClaim(row, key, lease))).toHaveLength(1);
+    const claimed = await read();
+    expect(claimed.links[0]!.summary!.title).toBe(previous.title);
+    expect(claimed.links[0]!.stale).toBe(true);
 
-            // The writer publishes the payload and expiry in one committed update.
-            yield* Effect.promise(() =>
-              gw.core.github.accounts.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000)),
-            );
-            const finished = yield* GitHubStore.use((s) => s.prList(gw.userId, thread));
-            expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
-            expect(finished.links[0]!.stale).toBe(false);
-          }),
-        ),
-      ),
-    );
+    // The writer publishes the payload and expiry in one committed update.
+    expect(await accounts.run((s) => s.cacheFinish(row, key, lease, payload, "", Date.now(), 60_000))).toHaveLength(1);
+    const finished = await read();
+    expect(finished.links[0]!.summary!.title).toBe(`${previous.title} · committed`);
+    expect(finished.links[0]!.stale).toBe(false);
   });
 
   test("after a restart the summary is available before GitHub answers, then refreshes in the background", async () => {

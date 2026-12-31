@@ -138,7 +138,7 @@ describe("owner-scoped opt-in tracing over gRPC and WorkerLink", () => {
 
     for (let i = 0; i < 202; i++)
       await gateway.runtime
-        .runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT $1", [secret])))
+        .runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT json($1)", [secret])))
         .catch(() => {});
 
     const snapshot = await gateway.api.getComputerDiagnostics(request());

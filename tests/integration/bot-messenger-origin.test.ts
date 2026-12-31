@@ -663,7 +663,7 @@ describe("messenger work callback origin", () => {
       ]),
     ).toEqual([]);
     expect(await query("SELECT delivered FROM bot_thread_watches WHERE call_id=$1", [work.call.id])).toEqual([
-      { delivered: true },
+      { delivered: 1 },
     ]);
   });
 

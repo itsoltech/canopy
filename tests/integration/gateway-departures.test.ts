@@ -23,10 +23,26 @@ const updates = (version: string) => ({
   source: { baseUrl: "https://releases.fixture", fetch: async () => Response.json([]) },
 });
 
-async function departure(api: TestGateway["api"], state: string, signal: AbortSignal) {
-  for await (const update of api.watchOverview({ includeSnapshot: true }, { signal }))
-    if (update.change.case === "gatewayDeparture" && update.change.value.state === state) return update.change.value;
-  throw new Error("Overview ended before the departure");
+function watchDeparture(api: TestGateway["api"], state: string, signal: AbortSignal) {
+  const ready = Promise.withResolvers<void>();
+
+  const result = (async () => {
+    try {
+      for await (const update of api.watchOverview({ includeSnapshot: true }, { signal })) {
+        ready.resolve();
+
+        if (update.change.case === "gatewayDeparture" && update.change.value.state === state)
+          return update.change.value;
+      }
+
+      throw new Error("Overview ended before the departure");
+    } catch (error) {
+      ready.reject(error);
+      throw error;
+    }
+  })();
+
+  return { ready: ready.promise, result };
 }
 
 describe("gateway planned departures", () => {
@@ -61,12 +77,18 @@ describe("gateway planned departures", () => {
     await lb!.pair(la!.addresses[0]!, invitation.code);
     expect(await eventually(async () => la.reachable().includes(lb.hello().nodeId), Boolean)).toBe(true);
     const signal = AbortSignal.timeout(10_000);
-    const announced = departure(a.api, "updating", signal);
+    const announced = watchDeparture(a.api, "updating", signal);
+    await announced.ready;
     await b.core.departures.announce("updating", "1.1.0");
-    expect(await announced).toMatchObject({ nodeId: lb!.hello().nodeId, targetVersion: "1.1.0", state: "updating" });
-    const result = departure(a.api, "failed", AbortSignal.timeout(5000));
+    expect(await announced.result).toMatchObject({
+      nodeId: lb!.hello().nodeId,
+      targetVersion: "1.1.0",
+      state: "updating",
+    });
+    const result = watchDeparture(a.api, "failed", AbortSignal.timeout(10_000));
+    await result.ready;
     await b.core.departures.recover("failed", "The update could not be installed.");
-    expect(await result).toMatchObject({
+    expect(await result.result).toMatchObject({
       nodeId: lb!.hello().nodeId,
       state: "failed",
       reason: "The update could not be installed.",
@@ -115,9 +137,11 @@ describe("gateway planned departures", () => {
     const controller = new AbortController();
     cleanups.push(() => controller.abort());
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-    const received = [departure(gateway.api, "updating", signal), departure(gateway.api, "updating", signal)];
+    const received = [watchDeparture(gateway.api, "updating", signal), watchDeparture(gateway.api, "updating", signal)];
+
+    await Promise.all(received.map((w) => w.ready));
     await gateway.core.departures.announce("updating", "1.1.0");
-    const [first, second] = await Promise.all(received);
+    const [first, second] = await Promise.all(received.map((w) => w.result));
     expect(first).toMatchObject({
       state: "updating",
       targetVersion: "1.1.0",
@@ -144,7 +168,7 @@ describe("gateway planned departures", () => {
     await gateway.close(true);
     gateway = await startTestGateway({ storage, updates: updates("1.1.0") });
     await gateway.core.updates.start();
-    const result = await departure(gateway.api, "succeeded", AbortSignal.timeout(5000));
+    const result = await watchDeparture(gateway.api, "succeeded", AbortSignal.timeout(5000)).result;
     expect(result).toMatchObject({ id: first!.id, version: "1.1.0", targetVersion: "1.1.0", reason: "" });
     expect((await gateway.api.getUpdates({})).departure).toEqual(result);
   }, 60_000);

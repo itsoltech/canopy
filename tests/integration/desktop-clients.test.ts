@@ -373,10 +373,9 @@ describe("desktop client: owner-scoped pairing and pinned UI gRPC", () => {
 
   test("legacy desktop workers can discover routes, while only owner pairing issues a device token", async () => {
     expect(await failure(migrate(gw.workerCredential))).toContain("migration unavailable");
-    await query(
-      'UPDATE workers SET capabilities = capabilities || \'{"update":{"installKind":"desktop"}}\' WHERE id = $1',
-      [gw.workerId],
-    );
+    await query("UPDATE workers SET capabilities=json_set(capabilities,'$.update.installKind','desktop') WHERE id=$1", [
+      gw.workerId,
+    ]);
     const legacy = createClient(ui.DesktopMigrationService, createGrpcTransport({ baseUrl: gw.grpcUrl }));
     const options = { headers: { authorization: `Bearer ${gw.workerCredential}` } };
     expect((await legacy.getDesktopMigrationRoutes({ workerId: gw.workerId }, options)).fingerprint).toBe(

@@ -179,7 +179,8 @@ test("a linked home rejects a different snapshot at the point of creation", asyn
           (sql) =>
             sql`INSERT INTO user_settings (user_id, settings, version)
             VALUES (${home.gw.userId}, ${settings}, 1)
-            ON CONFLICT (user_id) DO UPDATE SET settings=user_settings.settings || excluded.settings`,
+            ON CONFLICT (user_id) DO UPDATE
+            SET settings=json_set(user_settings.settings, '$.sandboxProfiles', excluded.settings->'sandboxProfiles')`,
         ),
       );
     }

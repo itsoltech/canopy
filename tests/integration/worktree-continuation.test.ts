@@ -11,7 +11,7 @@ import { coreState } from "../../apps/gateway/src/core/core-context.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-/** Real PostgreSQL, Git and WorkerHost: a fresh provider session sees a seed before its creation. */
+/** Real SQLite, Git and WorkerHost: a fresh provider session sees a seed before its creation. */
 describe("continue a removed worktree over gRPC", () => {
   const dir = tempDir("canopy-worktree-continuation-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -44,7 +44,7 @@ describe("continue a removed worktree over gRPC", () => {
       (${thread.id},${`tool-${ordinal}`},${id},'tool_call','completed',
         '{"toolCall":{"output":"PRIVATE_TOOL_PAYLOAD"}}',${seq},${seq})`,
     );
-    await f.sql((sql) => sql`UPDATE threads SET last_seq=greatest(last_seq,${seq + 1}) WHERE id=${thread.id}`);
+    await f.sql((sql) => sql`UPDATE threads SET last_seq=max(last_seq,${seq + 1}) WHERE id=${thread.id}`);
 
     return id;
   }
@@ -55,9 +55,9 @@ describe("continue a removed worktree over gRPC", () => {
     writeFileSync(join(source.cwd, "uncommitted.txt"), "must not be recreated");
     await message(source, 1, "Keep the selected implementation and review it");
     await f.sql(
-      (sql) => sql`UPDATE threads SET settings=settings || '{"model":"custom-recovery-model",
+      (sql) => sql`UPDATE threads SET settings=json_patch(settings, '{"model":"custom-recovery-model",
       "effort":"high","instructions":"Keep the original project conventions.","permissionMode":"FULL_ACCESS",
-      "permissionModeNote":"old escalation","branchNote":"obsolete branch instruction"}'
+      "permissionModeNote":"old escalation","branchNote":"obsolete branch instruction"}')
       WHERE id=${source.id}`,
     );
     expect((await f.remove(source.worktree!.id, true)).removed).toBe(true);

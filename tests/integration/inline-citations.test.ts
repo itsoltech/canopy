@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { MentionKind, Provider } from "@canopy/contracts";
+import { Schema } from "effect";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { inputRecords } from "./fixtures/instance-probe.ts";
@@ -108,12 +109,18 @@ describe("inline citations (gateway, real worker and fake CLIs)", () => {
     const turn = await fixture.finished(thread.id, sent.turn!.id);
     expect(turn.status).toBe("completed");
 
-    const [stored] = await fixture.query<{ input: { text: string; delivered: { start: number; end: number }[] } }>(
-      "SELECT input FROM turns WHERE id=$1",
-      [turn.id],
-    );
+    const [stored] = await fixture.query<{ input: string }>("SELECT input FROM turns WHERE id=$1", [turn.id]);
 
-    expect(stored!.input.delivered.map((m) => stored!.input.text.slice(m.start, m.end))).toEqual(["@README.md"]);
+    const input = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          text: Schema.String,
+          delivered: Schema.Array(Schema.Struct({ start: Schema.Number, end: Schema.Number })),
+        }),
+      ),
+    )(stored!.input);
+
+    expect(input.delivered.map((m) => input.text.slice(m.start, m.end))).toEqual(["@README.md"]);
 
     const textPart = inputRecords(fixture.trace)
       .at(-1)!

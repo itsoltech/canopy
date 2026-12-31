@@ -59,7 +59,7 @@ test("report-only advisor turns can read through the bus and connectors without 
     await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`UPDATE turns SET trigger='advisor_review', hops=1, author_user_id=NULL,
-            input=input||'{"advisorReportOnly":true}' WHERE id=${turnId}`,
+            input=json_set(input,'$.advisorReportOnly',json('true')) WHERE id=${turnId}`,
       ),
     );
 

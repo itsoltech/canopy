@@ -137,8 +137,7 @@ export function sharedBotTurn(sql: SqlClient.SqlClient, delegationAccess?: State
           AND parent.conversation_id IS NOT DISTINCT FROM child.conversation_id
           AND parent.slack_context_epoch IS NOT DISTINCT FROM child.slack_context_epoch
           AND ${ordinaryTurn(sql, sql`parent`)}
-      WHERE child.hops>0 AND ${watchReturnGrant(sql, sql`call`, sql`child.bot_id`)} ${delegationAccess ? sql`AND ${delegationAccess}` : sql``}
-    ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql, true)}
-      AND NOT EXISTS (SELECT 1 FROM sources step JOIN bot_turns callback ON callback.id=step.id
-        WHERE callback.conversation_id IS NOT NULL AND ${withdrawnChannelInput(sql, sql`callback`)})) END)`;
+      WHERE child.hops>0 AND (child.conversation_id IS NULL OR NOT ${withdrawnChannelInput(sql, sql`child`)})
+        AND ${watchReturnGrant(sql, sql`call`, sql`child.bot_id`)} ${delegationAccess ? sql`AND ${delegationAccess}` : sql``}
+    ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql, true)}) END)`;
 }

@@ -222,7 +222,7 @@ describe("full access mode (gateway + scripted workers)", () => {
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}' WHERE id = ${thread.id}`;
+        yield* sql`UPDATE threads SET settings = json_set(settings, '$.permissionMode', 'FULL_ACCESS') WHERE id = ${thread.id}`;
       }),
     );
     expect(await failure(gw.api.createThread({ forkThreadId: thread.id, forkAtTurnId: first!.id }))).toContain(REFUSED);
@@ -401,7 +401,7 @@ describe("full access mode (gateway + scripted workers)", () => {
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}' WHERE id=${legacy.id}`;
+          yield* sql`UPDATE threads SET settings = json_set(settings, '$.permissionMode', 'FULL_ACCESS') WHERE id=${legacy.id}`;
         }),
       );
       const clamped = await spawn(legacy.id, gw.worker);

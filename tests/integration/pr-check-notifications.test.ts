@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
-import type { PrChecksNote } from "@canopy/domain";
+import { PrChecksNote } from "@canopy/domain";
 import { createRequest } from "@canopy/domain/github-lifecycle";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -17,24 +17,28 @@ const repo = "itsoltech/canopy";
 const url = "https://github.com/itsoltech/canopy/pull/42";
 const gitRepository = "github.com/itsoltech/canopy";
 
-interface Delivery {
-  automatic: boolean;
-  body: PrChecksNote;
+interface DeliveryRow {
+  automatic: number;
+  body: string;
   status: string;
   turnStatus: string | null;
   text: string | null;
 }
+
+const decodeNote = Schema.decodeUnknownSync(Schema.fromJsonString(PrChecksNote));
 
 const deliveries = (gw: TestGateway, threadId: string) =>
   gw.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql<Delivery>`
+      const rows = yield* sql<DeliveryRow>`
         SELECT w.call_id IS NULL AS automatic, n.body, n.status, t.status AS "turnStatus", t.input->>'text' AS text
         FROM pr_check_notes n JOIN pr_check_watches w ON w.id=n.watch_id
         LEFT JOIN turns t ON t.id=n.turn_id
         WHERE n.thread_id=${threadId} ORDER BY n.created_at, n.id`;
+
+      return rows.map((row) => ({ ...row, automatic: row.automatic === 1, body: decodeNote(row.body) }));
     }),
   );
 

@@ -133,12 +133,12 @@ describe("moving a thread to another worker", () => {
 
   async function waitForCleanup(id: string) {
     const [row] = await eventually(
-      () => sql((q) => q<{ cleanup_pending: boolean }>`SELECT cleanup_pending FROM thread_transfers WHERE id=${id}`),
-      ([move]) => move?.cleanup_pending === false,
+      () => sql((q) => q<{ cleanup_pending: number }>`SELECT cleanup_pending FROM thread_transfers WHERE id=${id}`),
+      ([move]) => move?.cleanup_pending === 0,
       20_000,
     );
 
-    expect(row?.cleanup_pending).toBe(false);
+    expect(row?.cleanup_pending).toBe(0);
   }
 
   async function rejectStaleReceipt(threadId: string, expectedHead: string, sourceBinding: string) {
@@ -295,7 +295,7 @@ describe("moving a thread to another worker", () => {
 
     const notices = await sql(
       (q) => q<{ message: string }>`SELECT payload->'notice'->>'message' AS message FROM thread_events
-        WHERE thread_id = ${created.id} AND payload ? 'notice' AND payload->'notice'->>'code' = 'transferred'`,
+        WHERE thread_id = ${created.id} AND payload->'notice'->>'code' = 'transferred'`,
     );
 
     expect(notices.map((n) => n.message)).toEqual(["Moved from Laptop to Office"]);

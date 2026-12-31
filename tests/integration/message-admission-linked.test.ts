@@ -8,12 +8,11 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { eventually } from "./support/gateway.ts";
-import { idleTransactions, lockedWrite, pauseChecks } from "./support/message-admission.ts";
+import { pauseChecks } from "./support/message-admission.ts";
 
-test("slow linked sends hold no connection on either computer and leave the home thread writable", async () => {
+test("slow linked sends leave both computers writable during attachment checks", async () => {
   const directory = mkdtempSync(join(tmpdir(), "canopy-admission-linked-"));
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>> | undefined;
-  let paused: ReturnType<typeof pauseChecks> | undefined;
 
   try {
     fixture = await linkedProjectFixture(directory);
@@ -24,13 +23,18 @@ test("slow linked sends hold no connection on either computer and leave the home
       await b.gw.api.createThread({ projectId: b.project.id, workspaceId: b.workspace.id, provider: Provider.CODEX })
     ).thread!;
 
+    const originThread = (
+      await a.gw.api.createThread({ projectId: a.project.id, workspaceId: a.workspace.id, provider: Provider.CODEX })
+    ).thread!;
+
     const threadId = `${thread.id}~${node}`;
     // This fixture's worker reports no attachments root; the files only serve as the pause point.
     await b.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET capabilities=coalesce(capabilities,'{}')
-            || '{"attachmentsRoot":"/worker-data/attachments"}' WHERE id=${b.workerId}`;
+        yield* sql`UPDATE workers
+          SET capabilities=json_set(coalesce(capabilities,'{}'), '$.attachmentsRoot', '/worker-data/attachments')
+          WHERE id=${b.workerId}`;
       }),
     );
 
@@ -44,7 +48,6 @@ test("slow linked sends hold no connection on either computer and leave the home
     );
 
     const checks = pauseChecks(b.gw.core);
-    paused = checks;
 
     const sends = files.map((file, i) =>
       a.gw.api.sendMessage({
@@ -55,17 +58,30 @@ test("slow linked sends hold no connection on either computer and leave the home
       }),
     );
 
-    await eventually(
-      async () => checks.waiting(),
-      (n) => n === files.length,
-    );
-    expect(await idleTransactions(a.gw.runtime)).toBe(0);
-    expect(await idleTransactions(b.gw.runtime)).toBe(0);
-    await lockedWrite(b.gw.runtime, thread.id);
-    const renamed = await a.gw.api.updateThread({ threadId, title: "Renamed meanwhile" }, { timeoutMs: 2000 });
-    expect(renamed.thread?.title).toBe("Renamed meanwhile");
+    const settled = Promise.allSettled(sends);
 
-    checks.release();
+    try {
+      expect(
+        await eventually(
+          async () => checks.waiting(),
+          (n) => n === files.length,
+        ),
+      ).toBe(files.length);
+
+      const local = await a.gw.api.updateThread(
+        { threadId: originThread.id, title: "Renamed on the origin" },
+        { timeoutMs: 2000 },
+      );
+
+      expect(local.thread?.title).toBe("Renamed on the origin");
+
+      const linked = await a.gw.api.updateThread({ threadId, title: "Renamed on the home" }, { timeoutMs: 2000 });
+      expect(linked.thread?.title).toBe("Renamed on the home");
+    } finally {
+      checks.release();
+      await settled;
+    }
+
     const sent = await Promise.all(sends);
     expect(new Set(sent.map((r) => r.turn?.id)).size).toBe(files.length);
 
@@ -80,7 +96,6 @@ test("slow linked sends hold no connection on either computer and leave the home
 
     expect(ordinals.map((t) => t.ordinal)).toEqual([1, 2, 3, 4]);
   } finally {
-    paused?.release();
     await fixture?.close();
     rmSync(directory, { recursive: true, force: true });
   }

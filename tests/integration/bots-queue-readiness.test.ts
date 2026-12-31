@@ -86,7 +86,7 @@ describe("bot queue readiness and concurrent wakes", () => {
 
     expect(notices).toEqual([{ bot_id: turn.bot_id, input: expect.stringContaining(requestId) }]);
     expect(await query("SELECT delivered FROM bot_thread_watches WHERE call_id=$1", [call.id])).toEqual([
-      { delivered: false },
+      { delivered: 0 },
     ]);
     const notification = (await suite.current.bots.run((s) => s.claim(suite.gw.userId)))!;
 

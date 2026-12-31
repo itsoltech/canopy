@@ -106,8 +106,8 @@ describe("moving a thread with its session to a linked computer", () => {
 
     const profile = async (l: LinkedComputers, id: string) =>
       (
-        await l.store.query<{ global_id: string; clock: string }>(
-          "SELECT global_id, fields#>>'{kind,hlc}' AS clock FROM config_items WHERE kind='instance' AND global_id LIKE 'codex:%' AND local_id=$1",
+        await l.store.query<{ global_id: string; clock: string | null }>(
+          "SELECT global_id, fields->>'$.kind.hlc' AS clock FROM config_items WHERE kind='instance' AND global_id LIKE 'codex:%' AND local_id=$1",
           [id],
         )
       )[0];
@@ -117,7 +117,7 @@ describe("moving a thread with its session to a linked computer", () => {
         const source = await profile(la, "archive-laptop");
         const dest = await profile(lc, "archive-office");
 
-        return !!source && source.global_id === dest?.global_id && source.clock === dest.clock;
+        return !!source?.clock && source.global_id === dest?.global_id && source.clock === dest.clock;
       },
       Boolean,
       20_000,

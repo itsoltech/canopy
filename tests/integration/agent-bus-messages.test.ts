@@ -29,8 +29,8 @@ describe("agent bus child messages", () => {
     );
 
   const turns = (id: string) =>
-    query<{ id: string; status: string; input: { text: string } }>(
-      "SELECT id, status, input FROM turns WHERE thread_id = $1 ORDER BY ordinal",
+    query<{ id: string; status: string; text: string }>(
+      "SELECT id, status, input->>'text' AS text FROM turns WHERE thread_id = $1 ORDER BY ordinal",
       id,
     );
 
@@ -266,7 +266,7 @@ describe("agent bus child messages", () => {
         );
 
         expect(queued[0]?.id).toBe(pair.childTurn);
-        expect(queued[1]?.input.text).toContain("A separate task");
+        expect(queued[1]?.text).toContain("A separate task");
 
         if (mode === "explicit queue") {
           expect(result.turn_id).toBe(queued[1]?.id);
@@ -316,7 +316,7 @@ describe("agent bus child messages", () => {
 
     await query(
       `UPDATE turns SET trigger='advisor_review', hops=1, author_user_id=NULL,
-        input=input||'{"advisorReportOnly":true}' WHERE id=$1`,
+        input=json_set(input,'$.advisorReportOnly',json('true')) WHERE id=$1`,
       pair.parentTurn,
     );
 
@@ -367,7 +367,7 @@ describe("agent bus child messages", () => {
     expect(await steers(sent.id)).toHaveLength(0);
     const queued = (await turns(pair.parentId)).find((row) => row.id === sent.result.turn_id)!;
     expect(queued.status).toBe("queued");
-    expect(queued.input.text).toContain("queued while your previous turn was running");
+    expect(queued.text).toContain("queued while your previous turn was running");
     const history = json(await call(pair.parentId, pair.parentTurn, "read_provider_history", { query: "delegate" }));
     expect(history.entries).toMatchObject([{ role: "user", text: "delegate" }]);
     expect(await consumed(sent.id)).toBeNull();
@@ -478,10 +478,10 @@ describe("agent bus child messages", () => {
           (rows) => rows[0]?.status === "queued",
         );
         const queued = (await turns(pair.parentId))[1]!;
-        expect(queued.input.text).toContain("queued while your previous turn was running");
-        expect(queued.input.text).toContain("sent at ");
+        expect(queued.text).toContain("queued while your previous turn was running");
+        expect(queued.text).toContain("sent at ");
         await finish(pair);
-        expect(gw.worker.started.get(queued.id)?.text).toBe(queued.input.text);
+        expect(gw.worker.started.get(queued.id)?.text).toBe(queued.text);
         expect(await turns(pair.parentId)).toHaveLength(2);
       } finally {
         gw.worker.steerMode = "accept";

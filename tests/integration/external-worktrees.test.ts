@@ -85,7 +85,7 @@ describe("external worktrees over the worker link", () => {
 
     const record = await f.sql((sql) => sql`SELECT external, branch_source FROM worktrees WHERE id=${external.id}`);
 
-    expect(record).toEqual([{ external: true, branch_source: "fixed" }]);
+    expect(record).toEqual([{ external: 1, branch_source: "fixed" }]);
   });
 
   test("detached selection starts a thread without inventing a branch", async () => {

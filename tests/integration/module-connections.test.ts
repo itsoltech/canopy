@@ -134,8 +134,9 @@ describe("owner module settings on the gateway", () => {
         Effect.flatMap(
           SqlClient.SqlClient,
           (sql) =>
-            sql`UPDATE user_settings SET settings = (settings - 'suspendedModule') ||
-          '{"modules":{"enabled":["threads"]}}' WHERE user_id = ${userId}`,
+            sql`UPDATE user_settings
+            SET settings = json_set(json_remove(settings, '$.suspendedModule'), '$.modules', json('{"enabled":["threads"]}'))
+            WHERE user_id = ${userId}`,
         ),
       );
       await runtime.runPromise(initializeModuleExecution(userId));

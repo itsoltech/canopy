@@ -227,7 +227,15 @@ describe("CLI import: discovery and preview", () => {
 
   test("an offline worker cannot be scanned", async () => {
     f.disconnect();
-    expect(await failure(f.gw.api.scanImport({ workerId: f.workerId }))).toContain("offline");
-    await f.connect();
+
+    try {
+      await eventually(
+        () => f.gw.api.getOverview({}),
+        (overview) => overview.workers.some((worker) => worker.id === f.workerId && !worker.online),
+      );
+      expect(await failure(f.gw.api.scanImport({ workerId: f.workerId }))).toContain("offline");
+    } finally {
+      await f.connect();
+    }
   });
 });

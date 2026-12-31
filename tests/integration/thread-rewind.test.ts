@@ -722,19 +722,20 @@ describe("in-place durable thread rewind", () => {
 
       const changes = await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
-          (sql) => sql`SELECT content->'modelChange' AS change FROM thread_items
-      WHERE thread_id=${thread.id} AND turn_id=${switched.turn!.id} AND type='model_change'`,
+          (sql) => sql`SELECT content->>'$.modelChange.previousProvider' AS previousProvider,
+            content->>'$.modelChange.provider' AS provider,
+            content->>'$.modelChange.previousProfileId' AS previousProfileId,
+            content->>'$.modelChange.profileId' AS profileId FROM thread_items
+            WHERE thread_id=${thread.id} AND turn_id=${switched.turn!.id} AND type='model_change'`,
         ),
       );
 
-      expect(changes).toMatchObject([
+      expect(changes).toEqual([
         {
-          change: {
-            previousProvider: `PROVIDER_${source.toUpperCase()}`,
-            provider: `PROVIDER_${target.toUpperCase()}`,
-            previousProfileId: "native",
-            profileId: "native",
-          },
+          previousProvider: `PROVIDER_${source.toUpperCase()}`,
+          provider: `PROVIDER_${target.toUpperCase()}`,
+          previousProfileId: "native",
+          profileId: "native",
         },
       ]);
       const preview = await gw.api.prepareThreadRewind({ threadId: thread.id, turnId: old.id });
@@ -800,7 +801,7 @@ describe("in-place durable thread rewind", () => {
       const evidence = await gw.runtime.runPromise(
         SqlClient.SqlClient.use(
           (sql) => sql`SELECT kind FROM thread_events
-        WHERE thread_id=${thread.id} AND turn_id=${old.id} AND raw#>>'{turnFinished,reason}'='late old end'`,
+        WHERE thread_id=${thread.id} AND turn_id=${old.id} AND raw->>'$.turnFinished.reason'='late old end'`,
         ),
       );
 

@@ -161,13 +161,15 @@ describe("owner-approved plugin marketplaces over WorkerLink", () => {
         const sql = yield* SqlClient.SqlClient;
 
         return yield* sql<{
-          details: { checksum: string; commit: string };
-        }>`SELECT details FROM audit_log WHERE target_id = ${pluginId} AND action = 'environment.plugin.confirm'`;
+          checksum: string;
+          commit: string;
+        }>`SELECT details->>'checksum' AS checksum, details->>'commit' AS "commit"
+            FROM audit_log WHERE target_id = ${pluginId} AND action = 'environment.plugin.confirm'`;
       }),
     );
 
-    expect(audits[0]?.details.checksum).toBe(enabled.plugins[0]?.assignment?.artifact?.checksum);
-    expect(audits[0]?.details.commit).toBe(firstCommit);
+    expect(audits[0]?.checksum).toBe(enabled.plugins[0]?.assignment?.artifact?.checksum);
+    expect(audits[0]?.commit).toBe(firstCommit);
     expect(toJsonString(AgentEnvironmentReportSchema, report)).not.toContain("never-report");
   });
 

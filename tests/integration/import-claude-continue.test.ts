@@ -5,11 +5,14 @@ import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { tempDir } from "@canopy/testing";
-import { violates } from "../../apps/gateway/src/core/core-context.ts";
 import { probeRecords } from "./fixtures/instance-probe.ts";
 import { treeFingerprint } from "../../apps/worker/src/import/fixtures/install.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
+
+const importGateError = {
+  reason: { cause: { code: "SQLITE_CONSTRAINT_TRIGGER", message: "this imported thread takes no turns now" } },
+};
 
 /** CLI import, stage 3 (docs/import.md, "Kontynuacja"): imported Claude threads continue in Canopy. */
 describe("CLI import: continuing Claude threads", () => {
@@ -182,18 +185,13 @@ describe("CLI import: continuing Claude threads", () => {
       ).toContain("still being imported");
 
       // Any other path that adds a turn (schedules, agents) meets the database's gate.
-      const direct = await f
-        .sql(
+      await expect(
+        f.sql(
           (sql) => sql`
             INSERT INTO turns (id, thread_id, ordinal, trigger, input)
             VALUES (${Bun.randomUUIDv7()}, ${thread}, 999, 'schedule', '{}')`,
-        )
-        .then(
-          () => "inserted",
-          (cause: unknown) => (violates(cause, "import_turn_gate") ? "refused" : String(cause)),
-        );
-
-      expect(direct).toBe("refused");
+        ),
+      ).rejects.toMatchObject(importGateError);
     } finally {
       await f.sql(
         (sql) => sql`UPDATE import_items SET status = 'done' WHERE thread_id = ${thread} AND status = 'importing'`,
@@ -530,18 +528,13 @@ describe("CLI import: continuing Claude threads", () => {
     // As if the import had failed: the item no longer holds the gate, and no session was adopted.
     await f.sql((sql) => sql`UPDATE import_items SET status = 'failed' WHERE run_id = ${run.id}`);
 
-    const direct = await f
-      .sql(
+    await expect(
+      f.sql(
         (sql) => sql`
           INSERT INTO turns (id, thread_id, ordinal, trigger, input)
           VALUES (${Bun.randomUUIDv7()}, ${thread}, 999, 'user', '{}')`,
-      )
-      .then(
-        () => "inserted",
-        (cause: unknown) => (violates(cause, "import_turn_gate") ? "refused" : String(cause)),
-      );
-
-    expect(direct).toBe("refused");
+      ),
+    ).rejects.toMatchObject(importGateError);
     await f.connect();
     f.gw.core.imports.runner.pageBytes = 4 * 1024 ** 2;
     await f.gw.api.cancelImportRun({ runId: run.id }).catch(() => undefined);

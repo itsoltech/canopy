@@ -4,15 +4,14 @@ import { ui } from "@canopy/contracts";
 import { proxyCapacityGroups } from "@canopy/domain/proxy-capacity";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { ProxyAccountsMonitor } from "../../apps/gateway/src/core/proxy-accounts.ts";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 const Plan = ui.ProxyAccountPlan;
 let detected = "";
 let present = true;
 let email = "account@example.test";
 let index = "initial-index";
+let now = Date.now();
 
 const management = Bun.serve({
   hostname: "127.0.0.1",
@@ -29,10 +28,10 @@ const management = Bun.serve({
               plan_type: detected,
               status: "active",
               quota: {
-                observed_at: new Date().toISOString(),
+                observed_at: new Date(now).toISOString(),
                 signals: {
                   "anthropic-ratelimit-unified-7d-utilization": "0.5",
-                  "anthropic-ratelimit-unified-7d-reset": String(Math.floor(Date.now() / 1000) + 86400),
+                  "anthropic-ratelimit-unified-7d-reset": String(Math.floor(now / 1000) + 86400),
                 },
               },
             },
@@ -44,20 +43,15 @@ const management = Bun.serve({
 let gw: TestGateway;
 let proxyId: string;
 
-async function fresh() {
-  await gw.runtime.runPromise(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE proxies SET management_read_at = NULL WHERE id = ${proxyId}`;
-    }),
-  );
+function fresh() {
+  now += 10_000;
 
-  return new ProxyAccountsMonitor(gw.core).refresh(proxyId, true);
+  return gw.api.refreshProxyAccounts({ id: proxyId, force: true });
 }
 
 describe("manual proxy plans through the gateway", () => {
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ proxyAccountsClock: () => new Date(now) });
 
     const saved = await gw.api.saveProxy({
       name: "Plans",
@@ -118,8 +112,12 @@ describe("manual proxy plans through the gateway", () => {
     expect(
       await gw.runtime.runPromise(InstanceStore.use((s) => s.setProxyAccountPlan(other, foreign)).pipe(Effect.flip)),
     ).toMatchObject({ message: "proxy not found" });
-    await expect(gw.api.setProxyAccountPlan({ ...request, plan: Plan.PRO_500 })).rejects.toThrow();
-    await expect(gw.api.setProxyAccountPlan({ ...request, accountKey: "missing" })).rejects.toThrow();
+    expect(await failure(gw.api.setProxyAccountPlan({ ...request, plan: Plan.PRO_500 }))).toContain(
+      "Choose a plan available for this provider",
+    );
+    expect(await failure(gw.api.setProxyAccountPlan({ ...request, accountKey: "missing" }))).toContain(
+      "Account not found",
+    );
 
     const automatic = await gw.api.setProxyAccountPlan({ ...request, plan: Plan.UNSPECIFIED });
     expect(automatic.accounts[0]).toMatchObject({ plan: Plan.PRO, detectedPlan: Plan.PRO });
@@ -128,6 +126,6 @@ describe("manual proxy plans through the gateway", () => {
     await gw.api.setProxyAccountPlan(request);
     present = false;
     expect((await fresh()).accounts).toEqual([]);
-    await expect(gw.api.setProxyAccountPlan(request)).rejects.toThrow();
+    expect(await failure(gw.api.setProxyAccountPlan(request))).toContain("Account not found");
   });
 });

@@ -127,7 +127,7 @@ describe("estimated API costs across pinned computer links", () => {
   test("upgraded receivers can restore attribution to an already cached revision", async () => {
     // Simulate a receiver that originally understood only the base bucket.
     await sa.query(
-      "UPDATE remote_usage_buckets SET payload=payload-'activities' WHERE owner_user_id=$1 AND node_id=$2",
+      "UPDATE remote_usage_buckets SET payload=json_remove(payload,'$.activities') WHERE owner_user_id=$1 AND node_id=$2",
       [sa.owner, node],
     );
     const request = { days: 1, computerId: node };
@@ -161,7 +161,7 @@ describe("estimated API costs across pinned computer links", () => {
       },
     ]);
     await sa.query(
-      `UPDATE remote_usage_buckets SET payload=payload #- '{activities,0,workers}' #- '{activities,1,workers}'
+      `UPDATE remote_usage_buckets SET payload=json_remove(payload,'$.activities[0].workers','$.activities[1].workers')
        WHERE owner_user_id=$1 AND node_id=$2`,
       [sa.owner, node],
     );

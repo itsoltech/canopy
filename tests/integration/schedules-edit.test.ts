@@ -230,11 +230,12 @@ describe("schedule editing with a scripted worker", () => {
         recentRuns: [{ number: 1, scheduledFor: s.nextRunAt }],
       });
 
-      const turns = await query<{ input: { message: string } }>("SELECT input FROM turns WHERE schedule_id = $1", [
-        s.id,
-      ]);
+      const turns = await query<{ message: string }>(
+        "SELECT input->>'message' AS message FROM turns WHERE schedule_id = $1",
+        [s.id],
+      );
 
-      expect(turns).toEqual([{ input: expect.objectContaining({ message: "Leased occurrence edited" }) }]);
+      expect(turns).toEqual([{ message: "Leased occurrence edited" }]);
     }
   });
 

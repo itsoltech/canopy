@@ -3,7 +3,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ui, WorkerEnrollmentService } from "@canopy/contracts";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { ed25519KeyPair } from "../../apps/gateway/src/core/ssh-keys.ts";
 import { WorkerAdministration } from "../../apps/gateway/src/core/worker-administration.ts";
@@ -206,12 +206,15 @@ describe("owner-scoped SSH enrollment trust boundary", () => {
     expect((await gw.api.getAgentEnvironment({})).workers.find((w) => w.workerId === workerId)?.manualTags).toEqual([
       "ssh-team",
     ]);
-    expect(
-      await query("SELECT tags FROM worker_enrollments WHERE worker_id = $1 AND owner_user_id = $2", [
-        workerId,
-        gw.userId,
-      ]),
-    ).toEqual([{ tags: ["ssh-team"] }]);
+
+    const [enrollment] = await query(
+      "SELECT tags FROM worker_enrollments WHERE worker_id = $1 AND owner_user_id = $2",
+      [workerId, gw.userId],
+    );
+
+    expect(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))(enrollment?.["tags"])).toEqual([
+      "ssh-team",
+    ]);
     acceptInstall = false;
     installerInput = "";
   });

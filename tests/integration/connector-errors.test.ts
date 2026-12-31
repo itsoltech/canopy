@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "@canopy/gateway/store";
 import { create, toJson } from "@bufbuild/protobuf";
@@ -10,6 +10,14 @@ import { fakeConnector } from "./support/connector.ts";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { selectScopedConnectorTools } from "../../apps/gateway/src/connectors/catalog-limits.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+
+const decodeError = Schema.decodeSync(
+  Schema.fromJsonString(
+    Schema.StructWithRest(Schema.Struct({ kind: Schema.String, message: Schema.String, detail: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Json),
+    ]),
+  ),
+);
 
 describe("connector test diagnostics at the gateway boundary", () => {
   let gw: TestGateway;
@@ -43,9 +51,9 @@ describe("connector test diagnostics at the gateway boundary", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return (yield* sql<{
-          error: { kind: string; message: string; detail: string } | null;
-        }>`SELECT error FROM connector_accounts WHERE id=${id}`)[0]!.error;
+        const [row] = yield* sql<{ error: string | null }>`SELECT error FROM connector_accounts WHERE id=${id}`;
+
+        return row!.error === null ? null : decodeError(row!.error);
       }),
     );
 

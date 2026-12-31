@@ -180,11 +180,10 @@ describe("linked computers' app updates", () => {
   const computer = async () => (await a.api.getUpdates({})).computers.find((c) => c.nodeId === bNode);
 
   const audit = async (gateway: TestGateway, action: string) =>
-    (
-      await new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey).query<{
-        details: { node?: string };
-      }>("SELECT details FROM audit_log WHERE action=$1 ORDER BY created_at", [action])
-    ).map((row) => row.details);
+    new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey).query<{ node: string | null }>(
+      "SELECT details->>'node' AS node FROM audit_log WHERE action=$1 ORDER BY created_at",
+      [action],
+    );
 
   beforeAll(async () => {
     a = await startTestGateway({ role: "desktop" });
@@ -225,7 +224,11 @@ describe("linked computers' app updates", () => {
   }, 20_000);
 
   test("A sees B's app version, its available update and B's workers under B's node", async () => {
-    await eventually(async () => (await computer())?.updates?.app?.connected === true);
+    await eventually(async () => {
+      const current = (await computer())?.updates?.app;
+
+      return current?.connected === true && current.availableVersion === "1.1.0";
+    });
     const b1 = (await computer())!;
     expect([b1.presence, b1.remoteUpdate, b1.reason]).toEqual(["connected", true, ""]);
     expect([b1.updates?.app?.version, b1.updates?.app?.availableVersion, b1.updates?.app?.channel]).toEqual([

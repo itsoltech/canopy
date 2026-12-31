@@ -252,13 +252,18 @@ describe("GitHub CI owner boundaries and durable asynchronous commands", () => {
 
     expect(fixture.state.writes.length - before).toBe(1);
 
-    const audit = JSON.stringify(
-      await sql("SELECT details FROM audit_log WHERE details->>'requestId'=$1", [r.clientRequestId]),
-    );
+    const auditRows = await sql("SELECT details FROM audit_log WHERE details->>'requestId'=$1", [r.clientRequestId]);
 
-    expect(audit).toContain('"runId":"123"');
-    expect(audit).toContain('"jobId":"456"');
-    expect(audit).not.toContain("Bearer");
+    const details = Schema.decodeUnknownSync(
+      Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Schema.JsonObject) })),
+    )(auditRows);
+
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        details: expect.objectContaining({ parameters: expect.objectContaining({ runId: "123", jobId: "456" }) }),
+      }),
+    );
+    expect(JSON.stringify(details)).not.toContain("Bearer");
   }, 30_000);
 
   test("shared mobile/web controller prepares without sending, reports acceptance and never replays on check", async () => {

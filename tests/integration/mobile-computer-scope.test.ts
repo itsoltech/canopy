@@ -116,13 +116,18 @@ describe("phone administration of linked computers is owner-scoped", () => {
         await store.query(
           "SELECT name,display_name,share_config FROM computer_peers WHERE owner_user_id=$1 AND node_id=$2",
           [owner, peer.nodeId],
+          "computers.store",
+          { flags: ["share_config"] },
         )
       )[0],
     ).toMatchObject({ name: "Other computer", display_name: "", share_config: true });
-    expect((await store.query("SELECT state,value FROM config_history WHERE id=$1", [notice]))[0]).toMatchObject({
-      state: "open",
-      value: "Other value",
-    });
+    expect(
+      (
+        await store.query("SELECT state,value FROM config_history WHERE id=$1", [notice], "computers.store", {
+          json: ["value"],
+        })
+      )[0],
+    ).toMatchObject({ state: "open", value: "Other value" });
     expect(
       await store.query("SELECT 1 FROM computer_routes WHERE owner_user_id=$1 AND node_id=$2", [owner, peer.nodeId]),
     ).toHaveLength(0);
