@@ -158,15 +158,22 @@ describe("external worktrees on a linked computer", () => {
       ),
     ).toBe(true);
 
-    const updates = watchUntil(caller.api, id, (updates) =>
-      updates.some(
-        (u) =>
-          u.change.case === "event" &&
-          u.change.value.event?.body.case === "notice" &&
-          u.change.value.event.body.value.code === "branch_switched",
-      ),
+    const ready = Promise.withResolvers<void>();
+
+    const updates = watchUntil(
+      caller.api,
+      id,
+      (updates) =>
+        updates.some(
+          (u) =>
+            u.change.case === "event" &&
+            u.change.value.event?.body.case === "notice" &&
+            u.change.value.event.body.value.code === "branch_switched",
+        ),
+      () => ready.resolve(),
     );
 
+    await ready.promise;
     const result = await caller.api.switchThreadBranch({ threadId: id, branch: "feature/linked-choice" });
     expect(result.thread?.id).toBe(id);
     expect(result.thread?.worktree?.branch).toBe("feature/linked-choice");
