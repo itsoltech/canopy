@@ -310,7 +310,7 @@ Każdy zmieniony wiersz umożliwia przywrócenie wartości domyślnej.
 
 Po zbudowaniu webu regresję startu i przeładowania bez gatewaya można sprawdzić
 w rzeczywistym Electronie poleceniem
-`CANOPY_LIVE=1 bun run check:tmp ./apps/desktop/test/startup-appearance.integration.test.ts`.
+`CANOPY_LIVE=1 bun run check:tmp ./apps/desktop/test/startup-appearance.live.test.ts`.
 Test obejmuje Light i Dark przy przeciwnej preferencji systemu oraz oba warianty System.
 
 Zmiany palety sprawdzaj w obu trybach, także z różnymi wariantami light/dark

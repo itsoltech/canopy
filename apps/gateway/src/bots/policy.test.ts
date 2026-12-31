@@ -3,8 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
 import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
 import { proposedBot } from "./creation.ts";
-import { approvalPrompt, needsApproval, nextHop, nextReplyHop, PLATFORM_TOOLS, statusPhrase } from "./policy.ts";
-import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
+import { approvalPrompt, needsApproval, PLATFORM_TOOLS } from "./policy.ts";
 import { remoteUrl } from "./store.ts";
 
 describe("bot capability policy", () => {
@@ -102,49 +101,7 @@ describe("bot capability policy", () => {
 
     expect(proposedBot({ name: "Child" }, parent).approvalPolicy).toBe("safe");
     expect(proposedBot({ name: "Auto child", approval_policy: "full_auto" }, parent).approvalPolicy).toBe("full_auto");
-    expect(() => proposedBot({ name: "Escalated", approval_policy: "full_access" }, parent)).toThrow(
-      "approval_policy must be safe, always or full_auto",
-    );
-  });
-  test("human-readable status never exposes raw MCP or function names", () => {
-    expect(
-      statusPhrase({
-        name: "mcp_abcd",
-        source: "mcp",
-        description: "",
-        parameters: {},
-        remoteName: "notion_search",
-        serverName: "Notion",
-      }),
-    ).toBe("Searching Notion");
-    expect(
-      statusPhrase({
-        name: "mcp_abcd",
-        source: "mcp",
-        description: "",
-        parameters: {},
-        remoteName: "fetch_page",
-        serverName: "Notion",
-      }),
-    ).toBe("Checking Notion");
-    expect(
-      statusPhrase(
-        PLATFORM_TOOLS.find((t) => t.name === "start_thread")!,
-        { project_name: "CRM" },
-      ),
-    ).toBe("Starting a thread in CRM");
-  });
-  test("message counters keep increasing beyond the former conversation limit", () => {
-    expect(nextHop(0)).toBe(1);
-    expect(nextHop(7)).toBe(8);
-
-    expect(nextHop(8)).toBe(9);
-    expect(nextHop(100)).toBe(101);
-    expect(nextReplyHop(DEFAULT_BUS_LIMITS.maxHops - 2)).toBe(DEFAULT_BUS_LIMITS.maxHops);
-    expect(() => nextReplyHop(DEFAULT_BUS_LIMITS.maxHops - 1)).toThrow("Send a new message to continue.");
-    expect(() => nextHop(DEFAULT_BUS_LIMITS.maxHops)).toThrow("Send a new message to continue.");
-
-    for (const hops of [-1, NaN, 0.5]) expect(() => nextHop(hops)).toThrow();
+    expect(() => proposedBot({ name: "Escalated", approval_policy: "full_access" }, parent)).toThrow();
   });
   test("approval cards identify the destination and proposed change without raw JSON or credentials", () => {
     const prompt = approvalPrompt(

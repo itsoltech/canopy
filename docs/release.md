@@ -1,6 +1,15 @@
 # Wydania: wersje, CI, artefakty
 
-Status (2026-12-31, kod źródłowy). Shardy `scripts/test-shards.ts` pomijają testy `*.live.test.*`
+Status (2026-12-31, kod źródłowy). Czyste testy integracyjne domyślnie używają SQLite
+(`startScriptedSqliteTestGateway` / `startSqliteInstanceFixture`), z opt-in trybem
+`CANOPY_TEST_DUAL_DB=1` dla parytetu z PostgreSQL. W `release.yml` job `images-build`
+pakuje gotowe linuksowe binaria z `binaries` przez cele `gateway-prebuilt` i `worker-prebuilt`
+(z automatycznym fallbackiem dla starszych rewizji), `plan` skraca puste godzinowe przebiegi
+`schedule` przed instalacją Bun/Node, gdy commit ma już opublikowane nightly w aktywnej serii,
+retencja `nightly-hygiene.yml` działa wyłącznie w codziennym harmonogramie 04:30 UTC i przez
+`workflow_dispatch` (bez wywołania po każdym nightly), a `nightly-recovery.yml` ponawia po
+błędach infrastruktury GitHub zarówno `schedule`, jak i `workflow_dispatch` na `dev`.
+Shardy `scripts/test-shards.ts` pomijają testy `*.live.test.*`
 oraz `scripts/bench/**`, a wagi w `scripts/test-timings.json` zostały odświeżone z pełnych
 przebiegów Push CI. W PR-ach `select-checks.ts` bramkuje natywne joby (`native`) i pełną
 macierz pięciu wersji Windows Codex CLI (`codex_matrix`), `static` pomija ciężkie kontrole
@@ -261,7 +270,10 @@ Wbudowany web dodaje do gatewaya ok. 13 MiB (linux-x64 0.3.0-dev: 131,0 → 144,
 ### Obrazy Docker
 
 Jeden `Dockerfile` z kontekstem w katalogu głównym repozytorium definiuje cele
-`gateway` (z wbudowanym web), `worker` i `push-relay`.
+`gateway` (z wbudowanym web), `worker` i `push-relay`, a także warianty
+`gateway-prebuilt` oraz `worker-prebuilt` współdzielące `gateway-base`/`worker-base`
+i przyjmujące gotowe binaria Linux (`x64`/`arm64`) z osobnego kontekstu `--build-context prebuilt=...`
+(używane przez `release.yml`, aby nie kompilować binariów drugi raz).
 
 ```sh
 V=$(bun scripts/version.ts --field version)
@@ -605,11 +617,14 @@ Bezpośrednie `bun test <plik>` nadal działa z własnym kontenerem fixture'a.
 
 `.github/workflows/release.yml` ma harmonogram nightly z `dev` na minutę 40 każdej godziny UTC
 (`40 * * * *`). Większość zmian trafia na telefony jako aktualizacja OTA, więc wychodzą wkrótce po scaleniu.
-Nietypowa minuta :40 omija zatłoczone pełne godziny i połówki na GitHubie. Najpierw `plan` wykonuje dry run semantic-release: brak nowych commitów lub
+Nietypowa minuta :40 omija zatłoczone pełne godziny i połówki na GitHubie. Dla zdarzenia `schedule`
+`plan` najpierw sprawdza po samym checkoutcie (przed instalacją Bun i Node), czy `EXPECTED_SHA` ma
+już pojedynczy tag `v*-nightly.*` powyżej bieżącej granicy serii z opublikowanym GitHub Release —
+wtedy od razu zwraca `published=false` bez uruchamiania `semantic-release`. W pozostałych przypadkach
+`plan` wykonuje dry run semantic-release: brak nowych commitów lub
 wyłącznie commity bez wpływu na wersję (`docs`, `ci`, `chore`, `test`, `refactor`, `style`, `build`
 bez `BREAKING CHANGE`) daje `published=false`. W każdym kanale Release pomija wtedy odczyt
-wyniku CI, buildy i publikację. Pozostaje koszt checkoutu,
-instalacji zależności i dry runu. To ten sam analyzer i historia kanałów co przy publikacji,
+wyniku CI, buildy i publikację. To ten sam analyzer i historia kanałów co przy publikacji,
 bez osobnego przybliżania reguł commitów lub porównywania wyłącznie plików.
 
 | Zdarzenie / ref | Zachowanie |
@@ -808,8 +823,7 @@ zachowują pojedynczą próbę.
 flowchart LR
     verify --> plan --> ci["Verified CI"]
     ci --> release --> images
-    ci --> images-build --> images
-    ci --> binaries
+    ci --> binaries --> images-build --> images
     ci --> macBuild["Build macOS"] --> macPackage["Package macOS"]
     ci --> linuxBuild["Build Linux"] --> linuxPackage["Package Linux"]
     ci --> windowsBuild["Build Windows"] --> windowsPackage["Package Windows"]
@@ -824,17 +838,17 @@ flowchart LR
 | Job Release | Wynik |
 | --- | --- |
 | `verify` | Sprawdza chroniony ref, pełne SHA i przynależność do historii gałęzi wydania. |
-| `plan` | Wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu i obrazów. Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
+| `plan` | Skraca puste przebiegi `schedule` dla już wydanego SHA, a inaczej wykonuje dry run semantic-release na przypiętym lustrze, określa zakres Nightly i wybiera cele desktopu oraz obrazów (w tym `prebuilt_images`). Dla nowego stable sprawdza SHA względem publicznej bety tej serii. |
 | `checks` (Verified CI) | Dla zaplanowanego wydania sprawdza wcześniejszy wynik CI po pushu na chronioną gałąź. |
 | `binaries` | Buduje web i osadza go w binariach gatewaya. Kompiluje binaria gatewaya i workera dla wszystkich celów. |
-| `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją. |
+| `images-build` | Buduje archiwa OCI dla amd64 i arm64 z SBOM i proweniencją; dla `gateway` i `worker` pakuje gotowe binaria Linux z `binaries` (z fallbackiem dla starszych rewizji). |
 | `desktop` | Dla każdego celu buduje runtime i pakuje go w dwóch jobach. Podpisy i notaryzacja wymagają udanej bramki CI. Windows sprawdza instalator przed wysłaniem artefaktu. |
 | `release` | Po sukcesie Verified CI rezerwuje wersję, wysyła tag oraz notes i tworzy ukryty draft dla pełnego wydania. |
 | `images` | Kopiuje archiwa OCI do GHCR pod niezmiennym tagiem wydania. |
 | `publish-server` | Wgrywa binaria, `checksums.txt` i `manifest.json` na draft. |
 | `publish-desktop` | Dodaje instalatory, scala feedy, aktualizuje manifest i weryfikuje assety. Publikuje kompletny release i przesuwa aliasy obrazów. |
 | `stop-builds` | Zatrzymuje pozostałe buildy, gdy rezerwacja wersji zawiedzie albo nie dojdzie do wydania. |
-| `release-index`, `nightly-hygiene`, `backmerge` | Po publikacji aktualizują indeks Pages oraz wykonują retencję nightly albo back-merge bety/stable. |
+| `release-index`, `backmerge` | Po publikacji aktualizują indeks Pages oraz wykonują back-merge bety/stable. Retencja nightly działa niezależnie w codziennym `nightly-hygiene.yml`. |
 
 **Wersja z planu.** Buildy dostają wersję z `plan`. `release` uruchamia semantic-release
 z `EXPECTED_VERSION`; plugin `scripts/release-expected-version.mjs` (krok `verifyRelease`, przed
@@ -980,8 +994,8 @@ całego aktywnego nightly. Ręczny dispatch omija oczekiwanie na cron, ale nie b
 
 ### Ponowienia i błąd notaryzacji
 
-- **Nightly release recovery** ponawia nieudane zadania pierwszej próby zaplanowanego
-  Release na `dev`, gdy na każdym nieudanym zadaniu GitHub zgłosił utratę łączności
+- **Nightly release recovery** ponawia nieudane zadania pierwszej próby Release na `dev`
+  zarówno dla `schedule`, jak i `workflow_dispatch`, gdy na każdym nieudanym zadaniu GitHub zgłosił utratę łączności
   hostowanego runnera albo wyczerpanie prób `CreateArtifact` wskutek timeoutu.
   Ponowienie zachowuje SHA, wyniki ukończonych zadań i rezerwację wersji.
   Kolejną awarię i błędy z inną przyczyną obsługuje maintainer.
@@ -1347,12 +1361,12 @@ checków, maintainer zamyka i ponownie otwiera PR, aby uruchomić CI oraz commit
 
 ## Retencja nightly
 
-**Nightly hygiene** (`scripts/prune-nightly.ts`, workflow `nightly-hygiene.yml`) działa po publikacji
-nightly i codziennie o 04:30 UTC; grupa `nightly-hygiene` nie dopuszcza dwóch przebiegów naraz. Nic, co
+**Nightly hygiene** (`scripts/prune-nightly.ts`, workflow `nightly-hygiene.yml`) działa codziennie
+o 04:30 UTC oraz na żądanie (`workflow_dispatch`); grupa `nightly-hygiene` nie dopuszcza dwóch
+przebiegów naraz. Nie jest już wywoływany po każdym wydaniu w `release.yml`. Nic, co
 powstało lub zmieniło się w ciągu ostatnich **6 h**, nie jest usuwane (publikacja w toku albo do
 „Re-run failed jobs”).
-Harmonogram publikacji nie zmienia tej polityki: przebieg bez wydania pomija wywołanie retencji,
-a codzienny cron sprząta także wtedy, gdy nie powstają nowe nightly. Limit 10 ukończonych wydań
+Codzienny cron sprząta niezależnie od liczby wydań w ciągu doby. Limit 10 ukończonych wydań
 oznacza liczbę wersji, nie gwarantowane 10 godzin historii.
 
 1. **GitHub Releases.** Zachowuje 10 najnowszych ukończonych (z `manifest.json`) prereleases nightly
@@ -1383,11 +1397,10 @@ oznacza liczbę wersji, nie gwarantowane 10 godzin historii.
    Niedostępny pakiet relaya z odpowiedzią HTTP 404 jest pomijany, także przed pierwszą publikacją.
 
 Najpierw releases, potem GHCR: brak dostępu do pakietu kończy job błędem z opisem dopiero po
-przycięciu releases. Wydanie to nie dotyka — `nightly-hygiene` startuje po `publish-desktop` i nic od
-niego nie zależy (przebieg release jest wtedy czerwony tylko na tym jobie). Ręcznie: workflow dispatch
+przycięciu releases (nie wpływa na przebieg `release.yml`, bo retencja działa w osobnym dziennym workflow).
+Ręcznie: workflow dispatch
 `Nightly hygiene` z `dry_run: true` albo lokalnie `GH_TOKEN=… GITHUB_REPOSITORY=itsoltech/canopy bun
-scripts/prune-nightly.ts --dry-run` — wypisuje tylko plan (nazwy, tagi, id). Harmonogram i wywołanie
-z release działają naprawdę.
+scripts/prune-nightly.ts --dry-run` — wypisuje tylko plan (nazwy, tagi, id). Harmonogram działa naprawdę.
 
 **Uprawnienia GHCR.** Job ma `packages: write`, ale `GITHUB_TOKEN` może listować i usuwać wersje
 pakietu organizacji tylko, gdy repozytorium ma do niego rolę **Admin**: w ustawieniach każdego

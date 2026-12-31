@@ -135,28 +135,78 @@ jobs:
       # Planning probes push access only to its disposable local mirror.
       contents: read
     outputs:
-      published: ${{ steps.plan.outputs.published }}
+      published: ${{ steps.fast-check.outputs.skip == 'true' && 'false' || steps.plan.outputs.published }}
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
       tag: ${{ steps.plan.outputs.tag }}
       scope: ${{ steps.scope.outputs.scope || 'full' }}
-      desktop_matrix: ${{ steps.matrix.outputs.value }}
+      desktop_matrix: ${{ steps.matrix.outputs.value || '{"include":[]}' }}
       bun_version: ${{ steps.matrix.outputs.bun_version }}
       mac_intel: ${{ steps.matrix.outputs.mac_intel }}
-      image_apps: ${{ steps.image-apps.outputs.value }}
+      image_apps: ${{ steps.image-apps.outputs.value || '[]' }}
+      prebuilt_images: ${{ steps.image-apps.outputs.prebuilt || 'false' }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Skip idle hourly schedule when commit already has a published nightly
+        id: fast-check
+        if: github.event_name == 'schedule'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t exact_nightly < <(git tag --points-at "$EXPECTED_SHA" --list 'v*-nightly.*')
+          if [ "${#exact_nightly[@]}" -ne 1 ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="${exact_nightly[0]}"
+          if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+-nightly\.[0-9]+$ ]]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          n_major="${BASH_REMATCH[1]}"
+          n_minor="${BASH_REMATCH[2]}"
+          # Do not skip if a beta or stable tag has already bumped the nightly floor above this tag.
+          while IFS= read -r other; do
+            if [[ "$other" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+              o_major="${BASH_REMATCH[1]}"
+              o_minor="${BASH_REMATCH[2]}"
+              if (( 10#$o_major == 0 && 10#$o_minor == 14 )); then
+                f_major=0
+                f_minor=16
+              else
+                f_major=$((10#$o_major))
+                f_minor=$((10#$o_minor + 1))
+              fi
+              if (( 10#$n_major < f_major || (10#$n_major == f_major && 10#$n_minor < f_minor) )); then
+                echo "skip=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+          done < <(git tag --list 'v*')
+          published_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq 'select(.draft == false and .prerelease == true) | .tag_name' 2>/dev/null || true)"
+          if [ "$published_tag" = "$tag" ]; then
+            echo "Commit $EXPECTED_SHA already has published nightly $tag; skipping semantic-release dry run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/setup-bun
+        if: steps.fast-check.outputs.skip != 'true'
       - uses: actions/setup-node@v5
+        if: steps.fast-check.outputs.skip != 'true'
         with:
           node-version: 24
       # Move the detached HEAD for semantic-release's history queries without replacing any tooling files.
-      - run: git reset --soft "$EXPECTED_SHA"
+      - if: steps.fast-check.outputs.skip != 'true'
+        run: git reset --soft "$EXPECTED_SHA"
       - id: plan
+        if: steps.fast-check.outputs.skip != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
@@ -175,6 +225,7 @@ jobs:
         run: bun scripts/release-publication.ts "$EXPECTED_SHA" "$PLANNED_TAG"
       # Nightly skips the experimental targets unless the dispatch asks for them; beta and stable build all.
       - id: matrix
+        if: steps.plan.outputs.published == 'true'
         shell: bash
         env:
           CHANNEL: ${{ steps.plan.outputs.channel }}
@@ -194,13 +245,20 @@ jobs:
           echo "value={\"include\":[$targets]}" >> "$GITHUB_OUTPUT"
       - name: Select image targets in the release revision
         id: image-apps
+        if: steps.plan.outputs.published == 'true'
         run: |
           apps='"gateway","worker"'
           dockerfile="$(git show "$EXPECTED_SHA:Dockerfile")"
           if grep -qE '^FROM .+ AS push-relay$' <<<"$dockerfile"; then
             apps="$apps"',"push-relay"'
           fi
+          prebuilt=false
+          if grep -qE '^FROM .+ AS gateway-prebuilt$' <<<"$dockerfile" &&
+             grep -qE '^FROM .+ AS worker-prebuilt$' <<<"$dockerfile"; then
+            prebuilt=true
+          fi
           echo "value=[$apps]" >> "$GITHUB_OUTPUT"
+          echo "prebuilt=$prebuilt" >> "$GITHUB_OUTPUT"
 
   # Reserve the tag and stage a draft for a full release after checks, only with the planned version
   # (EXPECTED_VERSION, scripts/release-expected-version.mjs). Refuse rewritten history, allow newer commits.
@@ -317,9 +375,10 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # Build OCI archives without registry write access.
+  # Build OCI archives without registry write access. Reuses prebuilt Linux binaries from `binaries`
+  # when the release revision defines the `-prebuilt` stages, falling back to in-Dockerfile builds otherwise.
   images-build:
-    needs: [plan, checks]
+    needs: [plan, checks, binaries]
     if: needs.plan.outputs.published == 'true' && needs.plan.outputs.scope != 'mobile-only'
     strategy:
       fail-fast: false
@@ -332,6 +391,22 @@ jobs:
         with:
           ref: ${{ env.EXPECTED_SHA }}
           persist-credentials: false
+      - name: Download prebuilt binaries
+        if: needs.plan.outputs.prebuilt_images == 'true' && matrix.app != 'push-relay'
+        uses: actions/download-artifact@v5
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Stage Linux binaries for image context
+        if: needs.plan.outputs.prebuilt_images == 'true' && matrix.app != 'push-relay'
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/prebuilt"
+          for arch in x64 arm64; do
+            mv "$RUNNER_TEMP/binaries/canopy-$APP-linux-$arch" "$RUNNER_TEMP/prebuilt/"
+            mv "$RUNNER_TEMP/binaries/canopy-$APP-linux-$arch.licenses.txt" "$RUNNER_TEMP/prebuilt/"
+          done
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - id: meta
@@ -355,7 +430,8 @@ jobs:
           DOCKER_BUILD_SUMMARY: false
         with:
           context: .
-          target: ${{ matrix.app }}
+          target: ${{ needs.plan.outputs.prebuilt_images == 'true' && matrix.app != 'push-relay' && format('{0}-prebuilt', matrix.app) || matrix.app }}
+          build-contexts: ${{ needs.plan.outputs.prebuilt_images == 'true' && matrix.app != 'push-relay' && format('prebuilt={0}/prebuilt', runner.temp) || '' }}
           platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/image.oci.tar
           tags: ${{ env.IMAGE_NAMESPACE }}/canopy-${{ matrix.app }}:${{ needs.plan.outputs.tag }}
@@ -558,18 +634,10 @@ jobs:
       pull-requests: write
       actions: write
 
-  nightly-hygiene:
-    needs: [release, publish-desktop]
-    if: needs.release.outputs.channel == 'nightly'
-    uses: ./.github/workflows/nightly-hygiene.yml
-    permissions:
-      contents: write
-      packages: write
-
   # Releases dispatched by GITHUB_TOKEN can finish without any downstream workflow_run events.
   # Dispatch only after the last jobs, so the consumers can verify this run's final conclusion.
   notify-consumers:
-    needs: [plan, release, publish-desktop, release-index, backmerge, nightly-hygiene]
+    needs: [plan, release, publish-desktop, release-index, backmerge]
     if: >-
       !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' &&
