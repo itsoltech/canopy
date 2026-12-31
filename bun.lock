@@ -36,11 +36,6 @@
         "@canopy/transport": "workspace:*",
         "@canopy/ui": "workspace:*",
         "@connectrpc/connect": "2.3.0",
-        "@embedded-postgres/darwin-arm64": "18.7.0-beta.19",
-        "@embedded-postgres/darwin-x64": "18.7.0-beta.19",
-        "@embedded-postgres/linux-arm64": "18.7.0-beta.19",
-        "@embedded-postgres/linux-x64": "18.7.0-beta.19",
-        "@embedded-postgres/windows-x64": "18.7.0-beta.19",
         "@types/js-yaml": "4.0.9",
         "@types/semver": "7.8.0",
         "effect": "4.1.5",
@@ -839,16 +834,6 @@
     "@elgato/streamdeck": ["@elgato/streamdeck@3.0.8", "", { "dependencies": { "@elgato/utils": "0.7.1", "@streamdeck/core": "0.1.2", "ws": "^8.19.0" } }, "sha512-e/S82ya6GybeoIKRF1rOUPDAWMy1Acjt6bU9n+OAplY+wb1Voj740AF7Nhv8UClRDAxTe+dOgU7y2gbR7JF5qQ=="],
 
     "@elgato/utils": ["@elgato/utils@0.7.1", "", { "dependencies": { "zod": "^4.6.7" } }, "sha512-18fz7p4N94Kd0bJqzxV8EhmNIxFvEAzRmkCzluuuXisxkomHkK/9Oc/23UXIp3PGn2WPADiLNqE2x+Tb7Qec4Q=="],
-
-    "@embedded-postgres/darwin-arm64": ["@embedded-postgres/darwin-arm64@18.7.0-beta.19", "", { "os": "darwin", "cpu": "arm64", "hasInstallScript": true }, "sha512-cUehAUPzwxweDYLrzYDvAQSV7Ie9+19RbT7m+jhOCQoykjjWFInPu0FB+58k/nlyQ8xIkjEzFg/OTMQg4wgRdw=="],
-
-    "@embedded-postgres/darwin-x64": ["@embedded-postgres/darwin-x64@18.7.0-beta.19", "", { "os": "darwin", "cpu": "x64", "hasInstallScript": true }, "sha512-Je4cD+On7Pn78jsMMmtYifYr1GAx+VakJgrEuhjeePwWCFRm+p97UIIlQajBV+fbG2gLhLzp2YurJ8625LgB0w=="],
-
-    "@embedded-postgres/linux-arm64": ["@embedded-postgres/linux-arm64@18.7.0-beta.19", "", { "os": "linux", "cpu": "arm64", "hasInstallScript": true }, "sha512-8Vf8dz6zlaU6KkohjHbMWN4T7/ptHfRIcWP0kh7PTpnXUxAgPGOZAMvud9MFWloM9cEqpHkCYyhWTaXrQodaig=="],
-
-    "@embedded-postgres/linux-x64": ["@embedded-postgres/linux-x64@18.7.0-beta.19", "", { "os": "linux", "cpu": "x64", "hasInstallScript": true }, "sha512-AtioykrKVZ5N+LNJWnxt1GW3p7yol7/s5nfcvnIpYR6jlCk+c3hHyHgc2c4tK5yeXC/+0uS1Wt53giu22C2yOA=="],
-
-    "@embedded-postgres/windows-x64": ["@embedded-postgres/windows-x64@18.7.0-beta.19", "", { "os": "win32", "cpu": "x64", "hasInstallScript": true }, "sha512-kDpdkqevQukNc6SLj4X0C97RaDFz2OM5JhxDiDXoAv5R9+AdYZjdNED56aZPuE0z46cCTchna++RBnQph5i7gQ=="],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.2", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A=="],
 

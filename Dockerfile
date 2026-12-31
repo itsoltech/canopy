@@ -45,7 +45,6 @@ RUN bun scripts/build-web.ts --outdir /out/web
 FROM web-build AS gateway-build
 RUN apt-get update && apt-get install -y --no-install-recommends clang lld && rm -rf /var/lib/apt/lists/*
 ARG TARGETARCH
-ARG CANOPY_BUILD_SQLITE_RUNTIME
 RUN bun scripts/build-binaries.ts --app gateway --target "linux-$(echo "$TARGETARCH" | sed s/amd64/x64/)" --outdir /out \
       --web /out/web \
  && mv /out/*.licenses.txt /out/THIRD_PARTY_NOTICES.txt \
@@ -58,7 +57,7 @@ RUN bun scripts/build-binaries.ts --app worker --target "linux-$(echo "$TARGETAR
  && mv /out/canopy-worker-* /out/canopy-worker
 
 # Gateway: gRPC (HTTP/2) for workers and the BFF on 7443, the web app (BFF and SPA) on 3000; CANOPY_WEB=off for
-# headless. The SQLite runtime uses a private writable data volume. Updates replace the image.
+# headless. The SQLite database needs a private writable data volume. Updates replace the image.
 FROM debian:bookworm-slim AS gateway-base
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates libstdc++6 socat \
  && rm -rf /var/lib/apt/lists/* \

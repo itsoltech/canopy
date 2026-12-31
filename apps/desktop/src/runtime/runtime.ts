@@ -8,10 +8,9 @@ import { desktopWorkerIdle, readDesktopWorkerStatus, startDesktopWorker } from "
 import { configuration, initialStatus, MissingDesktopVault, serviceEnvironment } from "./config.ts";
 import { localGatewayClient } from "./gateway-env.ts";
 import { startLocalServices } from "./local-services.ts";
-import { existingSqliteSource, startLocalPostgres, type LocalDatabase } from "./local-database.ts";
-import { hasSqliteState, postgresDataPath } from "./database-profile.ts";
+import { assertNoLegacyCluster, existingSqliteSource } from "./local-database.ts";
+import { hasSqliteState } from "./database-profile.ts";
 import { startRemoteServices } from "./remote-services.ts";
-import type { PostgresTestOptions } from "./postgres-install.ts";
 import { Logs } from "./log.ts";
 import { Supervisor, until } from "./process.ts";
 import { savedConfiguration, savedStatus, writeConfiguration } from "./saved-status.ts";
@@ -34,7 +33,6 @@ export class DesktopRuntime {
   private workerStatusFile = "";
   private installingUpdate = false;
   private localGateway: LocalBffTarget | undefined;
-  private localDatabase: LocalDatabase | undefined;
   private remoteConnection: Awaited<ReturnType<typeof startRemoteServices>>["connection"];
   remoteControl() {
     return this.remoteConnection;
@@ -59,7 +57,6 @@ export class DesktopRuntime {
     readonly paths: RuntimePaths,
     private readonly secrets: Secrets | null,
     private readonly changed: (status: DesktopStatus) => void = () => {},
-    private readonly testing?: PostgresTestOptions,
     private readonly webToken = randomBytes(32).toString("hex"),
   ) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -107,8 +104,7 @@ export class DesktopRuntime {
 
       if (name === "worker" && !running) this.publish({ worker: "offline" });
 
-      if (!running && this.state.phase === "running" && ["gateway", "postgres"].includes(name))
-        this.publish({ phase: "starting" });
+      if (!running && this.state.phase === "running" && name === "gateway") this.publish({ phase: "starting" });
 
       if (failed) {
         if (name === "gateway") this.disconnect();
@@ -121,7 +117,6 @@ export class DesktopRuntime {
   }
   private disconnect() {
     this.localGateway = undefined;
-    this.localDatabase = undefined;
     this.remoteConnection = undefined;
     this.activeClient = undefined;
     this.workerStatusFile = "";
@@ -199,7 +194,11 @@ export class DesktopRuntime {
     }
   }
   private localOptions(signal: AbortSignal) {
-    if (!this.secrets) throw new MissingDesktopVault();
+    if (!this.secrets) {
+      // A legacy profile can reach Local startup without a readable vault.
+      if (!hasSqliteState(this.directory)) assertNoLegacyCluster(this.directory);
+      throw new MissingDesktopVault();
+    }
 
     return {
       directory: this.directory,
@@ -209,9 +208,6 @@ export class DesktopRuntime {
       env: this.env,
       webOrigin: this.setupOrigin,
       signal,
-      progress: (database: DesktopStatus["database"]) => this.publish({ database }),
-      log: (line: string) => this.logs.write("desktop", line),
-      testing: this.testing,
     };
   }
   async stopLocalForMigration() {
@@ -246,22 +242,12 @@ export class DesktopRuntime {
     if (this.services.alive("gateway") || this.services.alive("worker"))
       throw new Error("The local gateway and worker must finish stopping");
   }
-  async migrationDatabase(offline: boolean, signal: AbortSignal) {
+  migrationDatabase(offline: boolean, signal: AbortSignal) {
     if (offline) this.assertMigrationServicesStopped();
     else if (!this.localGateway || !this.services.alive("gateway"))
       throw new Error("Start the local gateway before preparing the migration");
 
-    if (this.localDatabase?.engine === "sqlite" || hasSqliteState(this.directory))
-      return existingSqliteSource(this.localOptions(signal));
-
-    if (
-      !existsSync(join(postgresDataPath(this.directory), "PG_VERSION")) ||
-      (!offline && !this.services.alive("postgres"))
-    )
-      throw new Error("The local PostgreSQL source is unavailable.");
-    this.localDatabase ??= await startLocalPostgres(this.localOptions(signal), false);
-
-    return this.localDatabase;
+    return existingSqliteSource(this.localOptions(signal));
   }
   configurationUnchanged(config: DesktopConfiguration, client?: DesktopClientCredential) {
     if (!this.configured || this.state.phase === "error" || (client && client.token !== this.activeClient?.token))
@@ -290,7 +276,6 @@ export class DesktopRuntime {
       workerId: undefined,
       workerConfirmed: false,
       error: undefined,
-      database: undefined,
       needsPairing: false,
       gatewayUrl: config.mode === "remote" ? config.gatewayUrl : undefined,
       webUrl: this.setupOrigin,
@@ -310,7 +295,6 @@ export class DesktopRuntime {
       if (config.mode === "local") {
         const services = await startLocalServices(this.localOptions(installing.signal));
         ({ target: local, workerDirectory, token } = services);
-        this.localDatabase = services.database;
         gatewayUrl = local.gatewayUrl;
       } else {
         remote = await startRemoteServices({
@@ -445,8 +429,7 @@ export class DesktopRuntime {
     if (this.statusTimer) clearInterval(this.statusTimer);
 
     if (this.healthTimer) clearInterval(this.healthTimer);
-    // Keep worker → gateway → Postgres ordering within services for flush and clean DB shutdown; the stateless web
-    // closes its connections at once.
+    // Stop the worker before the gateway so it can flush pending writes.
     const messages = this.installingUpdate ? { worker: "canopy:shutdown-update" } : undefined;
     await Promise.all([this.services.stop(messages), this.web?.stop()]);
     this.publish({ worker: "offline" });

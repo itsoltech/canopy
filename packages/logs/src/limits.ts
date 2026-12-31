@@ -1,4 +1,4 @@
-export const LOG_SOURCES = ["desktop", "gateway", "worker", "postgres", "web", "initdb"] as const;
+export const LOG_SOURCES = ["desktop", "gateway", "worker", "web"] as const;
 
 export type LogSource = (typeof LOG_SOURCES)[number];
 

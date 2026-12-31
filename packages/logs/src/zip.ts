@@ -26,7 +26,7 @@ export class LogZip {
     if (
       this.#busy ||
       this.#entries.length >= 512 ||
-      !/^(?:Computer-[1-9]\d?\/)?(?:Worker-[1-9]\d?\/)?(?:desktop|gateway|worker|postgres|web|initdb)\.log$|^(?:Computer-[1-9]\d?\/)?manifest\.json$/.test(
+      !/^(?:Computer-[1-9]\d?\/)?(?:Worker-[1-9]\d?\/)?(?:desktop|gateway|worker|web)\.log$|^(?:Computer-[1-9]\d?\/)?manifest\.json$/.test(
         name,
       )
     )

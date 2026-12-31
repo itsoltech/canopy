@@ -2092,9 +2092,9 @@ Zweryfikowana prywatna tura w tle może użyć narzędzi zarządzania rutynami i
 
 ### Trwałość i kolejka
 
-Tick runtime'u blokuje bota przez `FOR UPDATE SKIP LOCKED`, blokuje należne rutyny,
+Tick runtime'u w transakcji `BEGIN IMMEDIATE` wybiera bota i jego należne rutyny,
 tworzy ukrytą turę i przesuwa `next_run_at` **w tej samej transakcji**. Klucz żądania
-zawiera identyfikator rutyny i planowany termin. Restart ani drugi gateway nie tworzy
+zawiera identyfikator rutyny i planowany termin. Restart gatewaya nie tworzy
 drugiej tury tego samego wystąpienia. Wiele terminów po przestoju składa się w **jedno**
 wykonanie; kolejny termin liczymy od aktualnego czasu. Jeśli wykonanie/follow-up tej
 rutyny nadal czeka lub pracuje, przesuwamy termin bez tworzenia zaległej kolejki.
@@ -2494,7 +2494,7 @@ Przeniesienie bota dostarcza wyzwalacze wyłączone, bez zakresów, bo wskazują
 Bot z wyzwalaczami (także usuniętymi) przenosi się tylko na komputer z możliwością
 `move_bot_triggers_v1`. Konsolidacja gatewayów przenosi zakresy razem z wyzwalaczami,
 pomija kolejki zdarzeń, partii, generacji i potwierdzeń, a import historii nie budzi
-wyzwalaczy celu (źródłowe wyzwalacze PostgreSQL celu są na ten czas wyłączone). Projekt
+wyzwalaczy celu (wyzwalacze bazy celu są na ten czas wyłączone). Projekt
 scalony z istniejącym dostaje zachowane id w zakresach i filtrach wyzwalaczy.
 
 Testy: `tests/integration/bot-event-trigger-sources.test.ts` (CI, harmonogram i rozmowa
@@ -2630,7 +2630,7 @@ i `BotMessage.setting_changes` mają numer **430** w swoich komunikatach.
 
 1. Przyjęcie wiadomości zapisuje wejście, turę i wiadomość czatu w transakcji; ACK
    następuje po commicie. Powtórzenie tego samego `client_request_id` zwraca tę samą turę.
-2. Gateway przejmuje najstarszą niezakończoną turę bota przez `FOR UPDATE SKIP LOCKED`.
+2. Gateway przejmuje najstarszą niezakończoną turę bota w transakcji `BEGIN IMMEDIATE`.
    Jedna rozmowa ma najwyżej jednego wykonawcę. Lease trwa 30 s i odnawia się co 5 s.
    Token lease i jego ważność są sprawdzane przy każdym zapisie checkpointu lub wyniku.
 3. Komenda harnessu trafia do trwałego outboxa. Worker zapisuje zdarzenia w journalu
@@ -3383,8 +3383,8 @@ Metody są częścią uwierzytelnionego `GatewayService` (ten sam interceptor us
 
 - `CreateBot`, `UpdateBot`, `ArchiveBot`, `UnarchiveBot`, `DeleteBot`, `ListBots`, `GetBot`, `SendBotMessage`.
 - `WatchBotConversation`: snapshot albo przyrost od kursora, następnie zmiany,
-  włącznie ze statusem i kartami. Odczyt PostgreSQL co 250 ms umożliwia odbiór zmian
-  także z innej instancji gateway; reconnect uzupełnia przerwę dziennikiem, z pełnym
+  włącznie ze statusem i kartami. Gateway sprawdza zmiany
+  w bazie co 250 ms. Reconnect uzupełnia przerwę dziennikiem, z pełnym
   stanem jako fallback. Starszy klient nadal dostaje pełne snapshoty.
 - `ReadBotExchange` (BFF `GET /api/bot-exchanges/{id}`), `AnswerBotApproval`, `InterruptBot`.
 - `RetryBot` (BFF `POST /api/bots/{id}/retry`): ponawia **ostatnią** turę, jeśli zakończyła
@@ -3550,8 +3550,8 @@ Pełna lista i aktualizacja overview mogą ustawić lub usunąć oczekującą zg
 wykonania. Odpowiedź rozmowy, potwierdzenie odczytu i zapis konfiguracji aktualizują
 odpowiednie pola, zachowując te dwa wskaźniki.
 
-Instancje gatewaya ze wspólnym PostgreSQL odczytują potwierdzenie startu z dziennika
-workera i stan jego łącza. Po ponownym połączeniu czekają na zapis brakujących zdarzeń.
+Gateway odczytuje potwierdzenie startu z dziennika
+workera i stan jego łącza. Po ponownym połączeniu czeka na zapis brakujących zdarzeń.
 Łącze otwarte przed aktualizacją potwierdza obecność przy następnym połączeniu.
 Po awarii bez zamknięcia łącza potwierdzenie obecności wygasa najpóźniej 45 s od
 ostatniego sygnału workera, a wcześniej, jeśli wygaśnie lease tury. Lista pomija
@@ -3814,7 +3814,7 @@ CLIProxyAPI. Testowy worker gRPC zadaje pytanie, kończy turę i odbiera odpowie
 Test sprawdza też, czy ponowienie obu decyzji pozostawia tylko jedną turę z odpowiedzią.
 Nie łączy się z usługą CI.
 
-`tests/integration/bot-platform-tools.test.ts`: siedem testów gateway na PostgreSQL
+`tests/integration/bot-platform-tools.test.ts`: testy gatewaya na SQLite
 i skryptowanym workerze: projekt → workspace → wątek, ścieżki absolutne, wyszukiwanie,
 harmonogramy create/edit/conflict/pause/resume/cancel i new_thread round robin,
 fork/interrupt/goal, instancje bez env values, ustawienia i tworzenie bota, pytania/tło,
@@ -3825,7 +3825,7 @@ tego samego zapisanego wywołania przez nową instancję gateway przed i po comm
 naturalną prośbę o nowy projekt na `stack-worker` w istniejącym katalogu i wątek z `pwd`.
 Test potwierdza projekt, workspace, jeden wątek, wykonanie `pwd` w transkrypcie,
 wynik i odpowiedź bota po follow-upie.
-Izolowany PostgreSQL, gateway, prawdziwy worker oraz katalogi testowe; bez prywatnego stacka live
+Osobna baza SQLite, gateway, prawdziwy worker oraz katalogi testowe; bez prywatnego stacka live
 i portów istniejącego stosu. Sekrety ładowane wyłącznie z pliku poza repozytorium.
 
 - Jednostkowe: `apps/gateway/src/bots/policy.test.ts`; decyzje zgód,
@@ -3842,7 +3842,7 @@ i portów istniejącego stosu. Sekrety ładowane wyłącznie z pliku poza repozy
   obejmuje Stop wysłany z innego komputera do domu bota.
   `bot-adapters-stop.test.ts` sprawdza zamknięcie blokującego CLI przed zakończeniem
   adaptera oraz brak ponownego uruchomienia z już anulowanym sygnałem.
-- Integracyjne: `tests/integration/bots.test.ts`, prawdziwy PostgreSQL, skryptowany
+- Integracyjne: `tests/integration/bots.test.ts`, prawdziwy plik SQLite, skryptowany
   model i worker, lokalny serwer HTTP MCP wyłącznie w teście. Tworzenie i deduplikacja,
   wznowienie generacji, przerwane MCP bez powtórzenia, zgody/odrzucenie/pytania z opcjami,
   edycja zgody (`changes_requested`, nic nie wykonane), wymiana botów, powiadomienia workera

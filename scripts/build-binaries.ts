@@ -5,8 +5,8 @@
  * `bun scripts/build-binaries.ts [--target linux-x64,darwin-arm64,…|all] [--app gateway,worker] [--outdir DIR]`
  * Defaults: the host target, both apps, dist/release. CANOPY_VERSION overrides scripts/version.ts.
  *
- * Everything JavaScript is bundled (SQL migrations are text imports, proto code is generated TS). Sharp
- * is embedded per target together with its libvips and extracted on first use to a cache
+ * Everything JavaScript is bundled (the SQLite schema and its upgrades are text imports, proto code is generated
+ * TS). Sharp is embedded per target together with its libvips and extracted on first use to a cache
  * directory (CANOPY_NATIVE_DIR, else the user cache dir), keeping sharp's relative layout so its rpath still
  * finds libvips. Other targets' sharp packages come from the npm registry, checked against their integrity.
  * The gateway embeds the target's DAVE addon and, on macOS, a pinned SQLite library compatible with its schema.
@@ -334,11 +334,10 @@ export async function compile(
 ): Promise<string> {
   const { files, notices } = await sharpFiles(target);
   const native = sharpLoader(files);
-  const sqliteReady = process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0";
   const gateway = resolve(entry) === join(root, APPS.gateway);
   const voice = gateway ? await discordVoiceBundle(target) : undefined;
 
-  const sqlite = sqliteReady && gateway && isMacSqliteTarget(target) ? await buildMacSqlite(target) : undefined;
+  const sqlite = gateway && isMacSqliteTarget(target) ? await buildMacSqlite(target) : undefined;
 
   const build = await Bun.build({
     entrypoints: [
@@ -350,10 +349,7 @@ export async function compile(
     metafile: true,
     minify: { syntax: true, whitespace: true },
     sourcemap: "none",
-    define: {
-      "process.env.CANOPY_VERSION": JSON.stringify(version),
-      CANOPY_SQLITE_RUNTIME_READY: JSON.stringify(sqliteReady),
-    },
+    define: { "process.env.CANOPY_VERSION": JSON.stringify(version) },
     compile: { target: `bun-${target}`, outfile },
     plugins: [
       noAgentClis,

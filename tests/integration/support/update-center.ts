@@ -89,7 +89,6 @@ async function openFixture(
       key,
       {
         updates: {
-          sqlite: true,
           kind,
           version,
           binaryPath: binary,

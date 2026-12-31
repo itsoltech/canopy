@@ -478,7 +478,7 @@ pliku można otworzyć załącznik.
 
 Status (2026-12-01). W web i desktopie „Edit message” otwiera wiadomość z kolejki w głównym kompozytorze, razem z załącznikami, wzmiankami, cytatami i ustawieniami tury. „Save” zapisuje zmiany na dotychczasowym miejscu w kolejce. Po zapisie lub anulowaniu wraca wcześniejszy szkic.
 
-Status (2026-12-01, gałąź migracji). Po imporcie z PostgreSQL serwer zgłasza oczekujące potwierdzenie w `GetClientCapabilities`. Web i Desktop Remote pokazują wtedy informację o SQLite na całym ekranie, także po otwarciu linku do wątku. **Accept and continue** wywołuje `AcknowledgeServerSqliteMigration` dla identyfikatora bieżącej instalacji. Po udanym zapisie właściciel może wrócić do wybranego widoku. [Instrukcja dla administratora](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+Status (2026-12-01). Po migracji z PostgreSQL wykonanej wcześniejszym wydaniem serwer zgłasza oczekujące potwierdzenie w `GetClientCapabilities`. Web i Desktop Remote pokazują wtedy informację o SQLite na całym ekranie, także po otwarciu linku do wątku. **Accept and continue** wywołuje `AcknowledgeServerSqliteMigration` dla identyfikatora bieżącej instalacji. Po udanym zapisie właściciel może wrócić do wybranego widoku. [Instrukcja dla administratora](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
 Status (2026-11-30). Karta przeglądarki i okno desktopowe pokazują nazwę aplikacji, projektu i otwartego wątku, np. `Canopy - Atlas - Plan wydania`. Wątek poza projektem ma krótszy tytuł, np. `Canopy - Plan wydania`. Zmiana nazwy projektu lub wątku aktualizuje tytuł. Po otwarciu ustawień pojawia się nazwa sekcji, np. `Canopy - Settings - Appearance`. Zamknięcie ustawień przywraca aktualny tytuł strony.
 
@@ -3436,7 +3436,7 @@ klientów; nie jest używane do pobierania całego archiwum przez sidebar.
 bocznego albo nazwy projektu, bez rozróżniania wielkości liter), `page_size` (domyślnie 20, maks. 100),
 `page_token` i `count_only`. Zwraca `threads`, `side_threads` tylko rodziców na tej stronie,
 `next_page_token` i `total_count` głównych wierszy. Boczne nie są osobnymi pozycjami ani nie zwiększają
-licznika. Porządek: `archived_at DESC, id DESC`. Kursor zachowuje mikrosekundy PostgreSQL i jest
+licznika. Porządek: `archived_at DESC, id DESC`. Kursor zachowuje mikrosekundy i jest
 związany z właścicielem i filtrami; zmiana filtra wymaga pierwszej strony. `%` i `_` są zwykłym tekstem.
 BFF `GET /api/threads/archived?q=…&projectId=…&pageToken=…&countOnly=true` ustala strony po 20.
 Zwinięta sekcja pobiera wyłącznie licznik, a bieżący wątek przez istniejące `GetThread`.
@@ -3489,7 +3489,7 @@ według [release.md](release.md) i GitHub Releases):
 flowchart LR
     B["Przeglądarka"]
     K["SvelteKit / adapter-node<br/>powłoka SPA, assety, akcje, JSON, SSE"]
-    G["Gateway<br/>stan globalny (PostgreSQL)"]
+    G["Gateway<br/>stan globalny (SQLite)"]
     W["Workery"]
     B -- "HTTP/1.1: strony, akcje, JSON" --> K
     K -- "SSE: zmiany na żywo" --> B
@@ -5511,8 +5511,7 @@ nadal wysyłają strefę przeglądarki bez zmian.
 ## 5. Uruchomienie (development)
 
 ```bash
-docker run -d --name canopy-pg -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=canopy -p 127.0.0.1::5432 postgres:17
-export CANOPY_DATABASE_URL=postgres://postgres:dev@127.0.0.1:<port>/canopy
+export CANOPY_SQLITE_PATH="$PWD/.tmp/dev/gateway.sqlite" # pierwsze polecenie tworzy bazę
 export CANOPY_SECRETS_KEY=$(openssl rand -base64 32)   # trzymać stały: szyfruje sekrety w bazie
 export CANOPY_UI_SERVICE_TOKEN=$(openssl rand -hex 32) # ten sam dla SvelteKit
 
@@ -5520,7 +5519,7 @@ export CANOPY_UI_SERVICE_TOKEN=$(openssl rand -hex 32) # ten sam dla SvelteKit
 CANOPY_CLIPROXYAPI_API_KEY=... bun apps/gateway/src/cli.ts worker add --name laptop \
   --gateway-url http://127.0.0.1:7443 [--cliproxy-url https://proxy:8443]
 
-bun apps/gateway/src/main.ts          # migracje (CANOPY_MIGRATE=1, domyślnie), serwer gRPC na :7443
+bun apps/gateway/src/main.ts          # aktualizacja schematu i serwer gRPC na :7443
 CANOPY_WORKER_CONFIG=./worker.json bun apps/worker/src/main.ts
 CANOPY_UI_SERVICE_TOKEN=... bun tests/integration/smoke/bff-client.ts "Reply OK"   # klient BFF do testów
 

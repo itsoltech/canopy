@@ -165,7 +165,6 @@ const core = new GatewayCore({
   userId,
   log: (m) => console.info(m),
   updates: {
-    sqlite: Boolean(env["CANOPY_SQLITE_PATH"]),
     ...(env["CANOPY_RELEASE_BASE_URL"] && { source: { baseUrl: env["CANOPY_RELEASE_BASE_URL"] } }),
     ...(env["CANOPY_UPDATE_CACHE_DIR"] && { cacheDir: env["CANOPY_UPDATE_CACHE_DIR"] }),
     channel: env["CANOPY_UPDATE_CHANNEL"] ?? "stable",

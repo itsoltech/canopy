@@ -1,8 +1,8 @@
 # Wydania: wersje, CI, artefakty
 
-Status (2026-12-31, kod źródłowy). Czyste testy integracyjne domyślnie używają SQLite
-(`startScriptedSqliteTestGateway` / `startSqliteInstanceFixture`), z opt-in trybem
-`CANOPY_TEST_DUAL_DB=1` dla parytetu z PostgreSQL. W `release.yml` job `images-build`
+Status (2026-12-31, kod źródłowy). Testy integracyjne używają SQLite
+(`startScriptedSqliteTestGateway` / `startSqliteInstanceFixture`), a CI nie pobiera
+i nie uruchamia serwera bazy. W `release.yml` job `images-build`
 pakuje gotowe linuksowe binaria z `binaries` przez cele `gateway-prebuilt` i `worker-prebuilt`
 (z automatycznym fallbackiem dla starszych rewizji), `plan` skraca puste godzinowe przebiegi
 `schedule` przed instalacją Bun/Node, gdy commit ma już opublikowane nightly w aktywnej serii,
@@ -14,8 +14,7 @@ oraz `scripts/bench/**`, a wagi w `scripts/test-timings.json` zostały odśwież
 przebiegów Push CI. W PR-ach `select-checks.ts` bramkuje natywne joby (`native`) i pełną
 macierz pięciu wersji Windows Codex CLI (`codex_matrix`), `static` pomija ciężkie kontrole
 przy zakresie `docs` i zrównolegla kontrole read-only po pojedynczym `svelte-kit sync`,
-`clients` uruchamia PostgreSQL tylko przy zmianach `mobile` (`CANOPY_TEST_NO_POSTGRES=1`)
-oraz zachowuje bezpieczne usunięcia plików klienckich w zakresie `clients`, shardy `tests`
+`clients` zachowuje bezpieczne usunięcia plików klienckich w zakresie `clients`, shardy `tests`
 cache’ują rozszerzenie `prepare-sqlite-reads.ts`, `native-checks.yml` cache’uje archiwa
 Windows Codex z weryfikacją SHA-512 i grupuje niezależne testy per OS, `PR title` korzysta
 z `.github/actions/setup-bun` i `commitlint` pod Bun, a `Push CI` anuluje starsze przebiegi
@@ -498,9 +497,7 @@ pomija testy, buildy oraz ciężkie kontrole kodu w `static` (nadal działają `
 `format:check`, a przy pushu również `commitlint`).
 
 Dla zmian w poniższych obszarach CI uruchamia `static` i jeden job `Affected client checks`.
-Zakresy można łączyć i dołączać do nich dokumentację. Job `clients` pobiera `postgres:17`
-i uruchamia testowego PostgreSQL w `check:tmp` tylko przy `mobile=true`; dla pozostałych
-zmian klienckich ustawia `CANOPY_TEST_NO_POSTGRES=1`.
+Zakresy można łączyć i dołączać do nich dokumentację.
 
 | Zmienione pliki | Sprawdzenia klienta |
 | --- | --- |
@@ -610,10 +607,9 @@ Większa liczba shardów skraca testy na ścieżce krytycznej i zwiększa liczb�
 instalacji i osobnych baz. Pomiary po zmianie obejmują czas kolejki i najdłuższy job,
 w tym równoległe kontrole natywne.
 
-`check:tmp` zarządza jednym PostgreSQL 17 na przebieg/shard i usuwa kontener po zakończeniu
-procesu testowego. Każdy fixture dostaje osobną bazę. Gatewaye klonują niemodyfikowalny,
-zmigrowany szablon; testy migracji nadal zaczynają od pustej bazy i wykonują prawdziwe migracje.
-Bezpośrednie `bun test <plik>` nadal działa z własnym kontenerem fixture'a.
+`check:tmp` tworzy prywatny katalog tymczasowy na przebieg i usuwa go po zakończeniu.
+Każdy testowy gateway dostaje w nim osobny plik SQLite. Bezpośrednie `bun test <plik>`
+również nie wymaga serwera bazy.
 
 `.github/workflows/release.yml` ma harmonogram nightly z `dev` na minutę 40 każdej godziny UTC
 (`40 * * * *`). Większość zmian trafia na telefony jako aktualizacja OTA, więc wychodzą wkrótce po scaleniu.
@@ -1144,7 +1140,7 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
 2. Pobierz dmg i zip z GitHuba na czystego Maca z quarantine. Uruchom app bez `xattr`,
    sprawdź utworzenie lokalnej bazy SQLite, start gatewaya, workera i web oraz zamknięcie procesów.
    Sprawdź `codesign -d --entitlements :-` dla app, helpera i jednego `runtime/bun`.
-   Usługi są plikami JS; w app nie może być PostgreSQL ani CLI agentów.
+   Usługi są plikami JS; w app nie może być serwera bazy ani CLI agentów.
 3. Potwierdź jedną `Canopy.app`, `app.canopy.desktop`, wspólne userData i `canopy://`.
    Przełącz stable → beta → nightly i sprawdź wersję/kanał buildu po restarcie.
    Stare Canopy Beta/Nightly, w tym 0.2.0-nightly.2, zastąp ręcznie; zachowaj ich dane.
@@ -1160,30 +1156,26 @@ dialogu na każdej wersji macOS. Szczegółowa tabela i lokalne obejście:
 Podpisywania, polityki Gatekeepera, ticketów Apple i rzeczywistej instalacji aktualizacji
 nie da się potwierdzić na Linuxie; walidacja konfiguracji buildera tego nie zastępuje.
 
-Po zmianie układu runtime i pobieraniu PostgreSQL sprawdź dodatkowo:
+Po zmianie układu runtime sprawdź dodatkowo:
 
 1. Sprawdź raport `package-sizes-darwin-<arch>.json` obu paczek, brak `app.asar.unpacked` i node_modules w asar,
-   jeden Bun, brak PG/CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
+   jeden Bun, brak CLI w app i zgodność architektury Mach-O z paczką. Framework Electron zostaje.
    Test integracyjny spakowanego runtime można uruchomić, wskazując katalog
    `Contents/Resources/runtime` przez `CANOPY_DESKTOP_RUNTIME` i wykonując
    `bun run check:tmp ./apps/desktop/test/runtime.integration.test.ts` z katalogu repozytorium.
    Test sprawdza rejestrację workera, start, zatrzymanie i ponowne otwarcie bazy.
 2. Na czystych Macach Intel i Apple Silicon **bez Xcode/CLT** pobierz notarized dmg/zip w przeglądarce
    z quarantine i uruchom normalnie z Findera. Nowy profil Local ma uruchomić usługi z SQLite.
-   Na osobnej kopii profilu PostgreSQL sprawdź automatyczny import, również gdy trzeba pobrać przypięty pakiet PG. Nie używaj
+   Po starcie wyłącz sieć i sprawdź ponowne otwarcie profilu. Nie używaj
    `xattr -d`, wyłączania zabezpieczeń ani ręcznych podpisów. Zapisz ewentualny błąd
    polityki; test pod Bun w terminalu CI nie rozstrzyga śledzenia pochodzenia plików.
-3. W cache PG użytym przy imporcie potwierdź względne symlinki ICU zamiast trzech kopii, jeden slice zgodny z CPU,
-   `codesign --verify --strict` wszystkich Mach-O oraz `postgres --version`.
-   Zmierz osobno rozmiar app, instalatora i cache PG; oszacowania z Linuxa nie są
-   pomiarem macOS. Po imporcie wyłącz sieć i sprawdź ponowny start z SQLite.
-4. Na świeżym katalogu danych remote nie może utworzyć cache ani pobierać PG.
+3. Sprawdź start na profilu przeniesionym z PostgreSQL przez wydanie 0.14.0: dane pozostają, a katalog
+   `postgres` nie jest zmieniany. Na kopii nieprzeniesionego profilu aplikacja ma odmówić startu
+   i niczego nie usunąć. [Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql)
+4. Remote nie może utworzyć lokalnej bazy na świeżym katalogu danych.
    Brak zainstalowanego `claude` ma pokazać jasny status; własna ścieżka/PATH i login
    mają działać bez pobierania CLI. Osobno sprawdź Codex i Grok oraz zwykłe tury.
-5. Podczas aktualizacji starszego profilu przerwij pobieranie pakietu PG i zamknij app. Ponowienie ma wznowić instalację, bez użycia
-   częściowych plików i bez procesów sierot. Na kopii danych testuj major mismatch:
-   odmowa startu, brak pobrania/usuwania danych i starych binariów. Po aktualizacji
-   tej samej głównej wersji stare cache mają zniknąć dopiero po poprawnym starcie.
+5. Zamknij app podczas startu usług. Ponowne uruchomienie ma otworzyć ten sam profil bez procesów sierot.
 
 ## Promocja i okres stabilizacji („burn-in”)
 

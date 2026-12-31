@@ -9,8 +9,6 @@ const sqliteSuffixes = [
   "-journal",
   ".authority",
   ".authority-journal",
-  ".postgres-import",
-  ".postgres-import-journal",
   ".lifecycle",
   ".shutdown-claim",
 ];
@@ -22,7 +20,6 @@ export function sqliteStorageRoots(path: string): StorageRoot[] {
 const DESKTOP_ENTRIES = new Set([
   "logs",
   ...sqliteSuffixes.map((suffix) => "gateway.sqlite" + suffix),
-  "postgres",
   "local-worker",
   "remote-workers",
   "history-v1",
@@ -85,9 +82,7 @@ export function desktopStorageOptions(
   const roots: StorageRoot[] = [
     { path: directory, category: "data" },
     { path: join(directory, "logs"), category: "logs" },
-    { path: join(directory, "postgres", "data"), category: "database" },
     ...sqliteStorageRoots(join(directory, "gateway.sqlite")),
-    { path: join(directory, "postgres", "versions"), category: "application" },
     ...["Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache", "history-v1", "updates"].map(
       (name): StorageRoot => ({ path: join(directory, name), category: "cache" }),
     ),

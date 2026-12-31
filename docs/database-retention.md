@@ -34,18 +34,16 @@ Dostępność nightly/beta/stable według
 [release.md](release.md).
 
 Gateway uruchamia trwałe sprzątanie dla swojego właściciela. `database_maintenance`
-przechowuje termin następnej partii. W PostgreSQL instancje konkurują przez `FOR UPDATE SKIP LOCKED`.
-W SQLite gateway sprawdza termin ponownie po uzyskaniu blokady zapisu przez `BEGIN IMMEDIATE`.
+przechowuje termin następnej partii. Gateway sprawdza termin ponownie po uzyskaniu blokady zapisu przez `BEGIN IMMEDIATE`.
 Wycofanie transakcji przywraca zarówno dane, jak i termin. Timer budzi job co 5 sekund.
 Po partii z pracą termin przesuwa się o sekundę, po pustej o minutę. Stop gatewaya
 czeka na trwającą partię przed zamknięciem puli.
 
 Każda tabela ma limit 256 usuwanych albo kompaktowanych rekordów na transakcję.
 Job obsługuje najwyżej jeden zakończony harness i jedną generację lustra naraz.
-W PostgreSQL lokalny `lock_timeout=100ms` i `statement_timeout=1000ms` ograniczają zajęcie puli;
-błąd wycofuje całą partię, a następne wybudzenie ją ponawia. Nie ma zewnętrznego I/O
-w transakcji. Usunięte wersje MVCC i TOAST odzyskuje zwykły autovacuum; job nie
-wykonuje `VACUUM FULL` ani nie obiecuje natychmiastowego zmniejszenia pliku bazy.
+Błąd wycofuje całą partię, a następne wybudzenie ją ponawia. Nie ma zewnętrznego I/O
+w transakcji. SQLite wykorzystuje zwolnione strony przy kolejnych zapisach; job nie
+wykonuje `VACUUM` ani nie obiecuje zmniejszenia pliku bazy.
 
 | Dane | Warunek i zachowany kontrakt |
 |---|---|
@@ -107,14 +105,8 @@ Ta sama zasada obejmuje wątki usunięte ręcznie przed aktualizacją. Wpis dawn
 domu po przeniesieniu wątku na inny komputer zachowuje jego nowy adres.
 Jeśli zależności na to pozwalają, transakcja Delete usuwa pierwszą partię danych jednego wątku. Kolejne partie przetwarza zadanie w tle.
 
-W SQLite gateway sprawdza termin archiwum i zależności w transakcji zapisu.
-W PostgreSQL kwalifikacja zarchiwizowanego wątku bierze blokadę `SHARE` ustawień i `FOR UPDATE SKIP LOCKED` wątku.
-Zapis treści bierze współdzieloną blokadę advisory wątku; maintenance próbuje
-uzyskać najpierw globalną blokadę dziennika replikacji, potem wyłączną stronę
-blokady treści — obie bez oczekiwania. Zajęty wątek odracza przez rollback
-savepointu, zwalniając także blokadę rekordu. Zwykły zapis treści nie blokuje
-rekordu wątku w triggerze, co zachowuje kolejność blokad archiwizacji i usuwania.
-Kwalifikacja ponownie sprawdza termin i zależności po uzyskaniu blokad. Trwające tury,
+Gateway sprawdza termin archiwum i zależności w transakcji zapisu `BEGIN IMMEDIATE`,
+więc stan nie zmieni się między kwalifikacją a usunięciem. Trwające tury,
 zadania w tle, niedokończone importy, przeniesienia i wykonania connectorów
 odraczają czyszczenie. Zachowany fork chroni źródło swojej historii i wcześniejsze
 źródła w łańcuchu forków. Zachowane dzieci chronią rodzica.
@@ -136,9 +128,7 @@ ustawia również `deleted_at` i publikuje zwykłe usunięcie. Rozpoczęte czysz
 kończy się również po wyłączeniu retencji archiwum. Każda transakcja usuwa lub kompaktuje ograniczoną partię jednej kategorii treści;
 rollback cofa partię, restart kontynuuje według trwałych znaczników i pozostałych
 danych. Nie resetuje numerów sekwencji, ACK ani zegarów replikacji.
-Partie pomijają zajęte rekordy przez `SKIP LOCKED`, ale przed przejściem do
-następnej kategorii sprawdzają, czy pozostały dane. Brak dostępnego rekordu
-nie oznacza zakończenia purge.
+Przed przejściem do następnej kategorii job sprawdza, czy pozostały dane poprzedniej.
 
 Usuwane są eventy, projekcje itemów, notatki, visuals, kwarantanna eventów,
 szkice wątku, przeniesiona historia i kopie treści replikacji. Payloady tur,
@@ -336,7 +326,7 @@ Szczegóły protokołu opisuje [linked-computers.md](linked-computers.md).
 
 ## Pomiar i oddanie miejsca systemowi
 
-W SQLite `canopy-gateway storage inspect --summary` zwraca rozmiar logiczny
+`canopy-gateway storage inspect --summary` zwraca rozmiar logiczny
 bazy (`databaseBytes`), strony na liście wolnych (`freeBytes`) i pozostałe
 strony (`usedBytes`). Wszystkie trzy wartości podawane są w bajtach. Pomiar
 uwzględnia zatwierdzone zmiany z WAL, a sam plik WAL może dodatkowo zajmować
@@ -345,15 +335,5 @@ Pełne `storage inspect` dodaje podział według tabel i indeksów przez `dbstat
 Wynik `storage reclaim --offline` zawiera liczniki `before` i `after`.
 Przebudowa wymaga przerwy w pracy i zapasu miejsca zgodnie z [procedurą operatora](deploy.md).
 
-Dla starszych instalacji `canopy-gateway storage inspect` wykonuje odczyt katalogów PostgreSQL: rozmiar
-bazy, heap, TOAST, indeksy oraz szacowane liczby żywych i martwych wierszy.
-Nie wypisuje treści rozmów ani parametrów połączenia i nie uruchamia migracji.
-
-Po dużym purge zwykły autovacuum pozostawia wolne strony do kolejnych zapisów.
-Jawne `canopy-gateway storage reclaim --offline --table thread_events`
-przepisuje wybraną tabelę przez `VACUUM FULL`, oddając wolne miejsce systemowi.
-Wymaga zatrzymanego gatewaya, zablokowania ponownych połączeń, dodatkowego miejsca
-na przebudowę i wyłącznej blokady tabeli. Narzędzie przyjmuje wyłącznie nazwy
-z allowlisty, odmawia przy innych sesjach i nie rozłącza ich samodzielnie.
-Nie jest częścią automatycznego maintenance. Procedura operacyjna:
-[deploy.md](deploy.md).
+Opcja `storage reclaim --table` przepisywała wybrane tabele PostgreSQL przez `VACUUM FULL`.
+Usunięto ją razem z obsługą PostgreSQL. `storage reclaim --offline` zawsze przepisuje cały plik.

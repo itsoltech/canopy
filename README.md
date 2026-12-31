@@ -95,7 +95,7 @@ The gateway serves the web app and stores its data in SQLite. After startup, ope
 > [!IMPORTANT]
 > Anyone who can reach the web app has owner access. Keep it on localhost. For remote access, use an SSH tunnel, a private network with access controls, or an [authenticated reverse proxy](https://canopy.itsol.tech/guides/server-setup/#browser-access).
 
-If you’re upgrading from PostgreSQL, back up your database and encryption key first. Follow the migration guide for [systemd](https://canopy.itsol.tech/guides/systemd/#migrate-postgresql) or [Docker Compose](https://canopy.itsol.tech/guides/server-setup/#migrate-postgresql).
+If you’re upgrading an older PostgreSQL installation, upgrade through Canopy 0.14.0 first to migrate your database to SQLite before upgrading to newer releases.
 
 #### Linux server without Docker
 

@@ -343,7 +343,7 @@ ma w zakładce **Status** osobną akcję restartu.
 tego kanału sterowania. Aktualizacje między połączonymi komputerami są możliwym
 późniejszym etapem, wymagającym osobnego zakresu uprawnień i protokołu.
 
-`tests/integration/desktop-updates.test.ts` używa prawdziwego gatewaya, PostgreSQL,
+`tests/integration/desktop-updates.test.ts` używa prawdziwego gatewaya, SQLite,
 parowania i pinned TLS oraz aktualizatora zastąpionego na granicy main. Pokrywa
 żądanie/postęp, deduplikację, odmowę unsigned/older, idle/force, offline,
 właściciela, osobne uwierzytelnienie workera, revoke/re-pair, audyt,

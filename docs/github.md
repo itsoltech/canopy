@@ -415,7 +415,7 @@ Konfiguracja i pilotaż:
    odświeżenie, Disconnect i revoke. Test opt-in uruchamia maintener z root:
    `CANOPY_LIVE=1 bun test tests/integration/github-accounts.live.test.ts`.
    Wypisuje wyłącznie URL weryfikacji i publiczny kod użytkownika, po czym czeka na jego ręczne wpisanie
-   w przeglądarce, do zakończenia lub expiry (około 15 min). Wymaga lokalnego PostgreSQL testowego;
+   w przeglądarce, do zakończenia lub expiry (około 15 min). Używa osobnej bazy testowej;
    nie pokazuje tokenów i odłącza konto testowe po odczycie katalogu. Pełne revoke wykonuje maintener na GitHub.
 5. Przy każdej późniejszej zmianie permissions uzyskać zgodę instalacji przed włączeniem akcji.
    Maintener zarządza rejestracją aplikacji; właściciel gatewaya zarządza swoimi kontami.
@@ -504,7 +504,7 @@ Poprawnie autoryzowane 304 nie zużywa podstawowego limitu REST, ale nadal koszt
 i może podlegać limitom wtórnym. GraphQL POST nie dostaje fikcyjnego ETag.
 [Warunkowe odczyty](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests).
 
-Cache PostgreSQL jest współdzielony przez UI, autodetekcję i procesy tego gatewaya;
+Trwały cache w bazie jest wspólny dla UI i autodetekcji tego gatewaya;
 mały LRU RAM ogranicza deserializację. Klucz zawiera owner, dom, account, rewizję dostępu,
 repository ID, PR, parametry strony i SHA. Nigdy nie współdzielimy prywatnej treści między
 właścicielami ani kontami. Single-flight i krótka dzierżawa SQL deduplikują odczyt;

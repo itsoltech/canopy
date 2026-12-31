@@ -15,14 +15,11 @@ test.skipIf(process.env["CANOPY_LIVE"] !== "1")(
 
     const runtime = new DesktopRuntime(
       join(directory, "runtime"),
-      { bun: process.execPath, web, gateway: "unused", worker: "unused", postgres: "unused" },
+      { bun: process.execPath, web, gateway: "unused", worker: "unused" },
       {
-        databasePassword: "startup-fixture",
-        runtimeDatabasePassword: "startup-fixture",
         secretsKey: "startup-fixture",
         serviceToken: "startup-fixture".repeat(4),
       },
-      undefined,
       undefined,
       token,
     );

@@ -8,18 +8,11 @@ export const gatewayEntry = join(import.meta.dir, "../../../apps/gateway/src/mai
 export const relocationEntry = import.meta.path;
 export const bun = [process.execPath, "--no-env-file"] as const;
 
-export function gatewayCommandFor(sqlite: boolean) {
-  return [
-    ...bun,
-    "--define",
-    `CANOPY_SQLITE_RUNTIME_READY=${sqlite}`,
-    "--preload",
-    join(import.meta.dir, "gateway-relocation-loopback.ts"),
-    gatewayEntry,
-  ];
+export function gatewayCommandFor(_sqlite = true) {
+  return [...bun, "--preload", join(import.meta.dir, "gateway-relocation-loopback.ts"), gatewayEntry];
 }
 
-export const gatewayCommand = gatewayCommandFor(false);
+export const gatewayCommand = gatewayCommandFor();
 
 function hasFault(path: string) {
   return lstat(path).then(

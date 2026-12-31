@@ -272,17 +272,14 @@ i osobnym potwierdzeniem plików z sekretami, lista „To do again on …”, po
   wykonywalny, `.env`, niewybrany nowy `deploy.pem`, rodzina dwóch sesji Claude; zapis po eksporcie odrzuca
   `verify`; anulowanie przywraca starsze kopie obu sesji celu i usuwa ref; paczka nazywająca inny plik domu jest
   odrzucana przed zmianą domu; eksport odmawia przy innym HEAD.
-- `tests/integration/thread-transfer.test.ts`: gateway z PostgreSQL i dwa workery z adapterami Claude i Codexa.
+- `tests/integration/thread-transfer.test.ts`: gateway z SQLite i dwa workery z adapterami Claude i Codexa.
   Test sprawdza potwierdzenie sekretu, wycofanie ruchu po błędzie repozytorium lub po odpowiedzi celu
   z nieaktualną generacją oraz ponowienie po sprzątnięciu. Po zmianie Claude na Codexa aktywna sesja
   i zmiany plików przechodzą na drugi worker. Następna zmiana na Claude odtwarza kontekst z historii
   Canopy. Ruch powrotny instaluje sesję Claude na pierwszym workerze i kolejna tura ją wznawia.
   Oddzielny przypadek sprawdza powrót sesji Codexa na worker bez obsługi zmiany dostawcy.
-- `packages/db/test/thread-transfers.test.ts`: zamrożony wątek odrzuca turę, przywrócenie tury, wątek boczny,
-  zmianę harmonogramu i archiwizację; miejsce zmienia tylko zatwierdzający ruch.
 - `tests/integration/computer-move-files.test.ts`: rezerwacja celu — inny partner nie kontynuuje ani nie odrzuca
   ruchu, krok nie wskaże obcego folderu, po przygotowaniu ruchu kroki są odrzucane.
-- `packages/db/test/schema.test.ts`: migracja `0227`.
 
 - `tests/integration/computer-moves.test.ts`: ruch między komputerami ze skryptowanymi workerami bez
   `thread_transfer_v1` dalej przechodzi od notatki przekazania.

@@ -735,15 +735,15 @@ test.skipIf(process.platform !== "linux")(
 
 test("signing discovers extensionless JIT sidecars and nested native libraries without following aliases", () => {
   const directory = tempDir("canopy-desktop-macho-");
-  mkdirSync(join(directory, "postgres/lib"), { recursive: true });
+  mkdirSync(join(directory, "lib"), { recursive: true });
   mkdirSync(join(directory, "node_modules/native"), { recursive: true });
-  const names = ["canopy-worker", "postgres/lib/libpq.dylib", "node_modules/native/sharp.node"];
+  const names = ["canopy-worker", "lib/libcanopy-sqlite.dylib", "node_modules/native/sharp.node"];
 
   for (const name of names)
     writeFileSync(join(directory, name), Buffer.from("cffaedfe00000000", "hex"), { mode: 0o644 });
-  writeFileSync(join(directory, "postgres/init.sql"), "select 1;");
+  writeFileSync(join(directory, "lib/init.sql"), "select 1;");
   writeFileSync(join(directory, "icon.png"), Buffer.from("89504e470d0a1a0a", "hex"));
-  symlinkSync("postgres/lib/libpq.dylib", join(directory, "libpq-alias"));
+  symlinkSync("lib/libcanopy-sqlite.dylib", join(directory, "sqlite-alias"));
   expect(machOFiles(directory).sort()).toEqual(names.map((name) => join(directory, name)).sort());
 });
 

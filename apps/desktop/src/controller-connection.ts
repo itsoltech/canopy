@@ -6,7 +6,6 @@ import type { Logs } from "./runtime/log.ts";
 
 export class ControllerConnection {
   private sequence = 0;
-  private installingDatabase = false;
   private readonly requests = new Map<
     number,
     { resolve: (value: ControllerResult) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -35,10 +34,7 @@ export class ControllerConnection {
         }
 
         if (message.event === "status" && message.status) {
-          const { status } = message;
-          this.installingDatabase =
-            status.mode === "local" && status.phase === "starting" && status.database?.phase === "installing";
-          changed(status);
+          changed(message.status);
 
           return;
         }
@@ -81,13 +77,6 @@ export class ControllerConnection {
 
       const timer = setTimeout(
         () => {
-          // A verified copy of a large cluster can exceed the normal controller RPC deadline.
-          if ((action === "configure" || action === "restore") && this.installingDatabase) {
-            timer.refresh();
-
-            return;
-          }
-
           this.requests.delete(id);
           reject(new Error("Desktop operation timed out; see logs"));
         },

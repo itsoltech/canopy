@@ -485,7 +485,7 @@ addytywne pole. Handoff zachowuje dotychczasowe instrukcje, notatkę przekazania
 
 ### Edycja instrukcji i ustawień
 
-`UpdateBot` zapisuje `BotConfiguration.instructions` w `bots.configuration` w Postgresie.
+`UpdateBot` zapisuje `BotConfiguration.instructions` w `bots.configuration` w bazie gatewaya.
 Runtime odczytuje konfigurację przed rozpoczęciem każdej nowej tury; `RunBotTurn`
 przenosi aktualny prompt i historię do workera. Nie jest to cache ustawień UI ani
 konfiguracji workera. Wcześniej trwały `session.json` porównywał tylko model,
@@ -562,7 +562,7 @@ zachowuje uporządkowane odwołania. Po restarcie i ponownym podłączeniu worke
 otrzymuje pierwotny zestaw, także gdy konektor udostępnia już nowszy schemat.
 Limit bajtów przy ponownym dostarczeniu uwzględnia pełne polecenie.
 
-Aktualizacja schematu oraz import z PostgreSQL kolejkują dotychczasowe polecenia.
+Aktualizacja schematu kolejkuje dotychczasowe polecenia.
 Gateway sprawdza długości zapisanych poleceń przed pobraniem ich treści. Jeden przebieg
 przepisuje do czterech poleceń o łącznym rozmiarze do 1 MiB. Jeśli pierwsze polecenie
 przekracza ten limit, gateway przepisuje je osobno. Do chwili przepisania może bezpośrednio
@@ -720,7 +720,7 @@ Po cofnięciu dostępu do źródła lub przy niepewnym wyniku wcześniejszej pr�
 dostarczenia oznacza nieaktualną komendę jako zakończoną błędem.
 
 Przy przerwie sieci proces harnessu może kontynuować; oczekujące wywołanie szyny
-jest ponawiane z tym samym call id. Zgoda/pytanie pozostają w Postgresie. Odpowiedź
+jest ponawiane z tym samym call id. Zgoda/pytanie pozostają w bazie gatewaya. Odpowiedź
 udzielona offline jest odczytana po powrocie łącza. Restart gatewaya przejmuje lease
 i dołącza do tej samej komendy; nie rozpoczyna drugiej generacji. Restart workera
 odczytuje zapisany transkrypt harnessu, jak dla tur wątków. Zapisany koniec wygrywa;

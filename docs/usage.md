@@ -236,8 +236,8 @@ import historii, lustro i przeniesienie jej rekordów same nie tworzą zużycia.
 
 Rewizje koszyków są przydzielane pod transakcyjną blokadą `usage_state`
 właściciela. Ich kolejność odpowiada kolejności commitów; eksport po kursorze nie
-omija transakcji z wcześniejszą, jeszcze niezatwierdzoną rewizją. Samodzielna
-sekwencja PostgreSQL nie dawałaby tej gwarancji. Nie przechowujemy osobnego
+omija transakcji z wcześniejszą, jeszcze niezatwierdzoną rewizją. Samodzielny
+licznik poza transakcją nie dawałby tej gwarancji. Nie przechowujemy osobnego
 zdarzenia księgowego dla każdej próbki ani kopii promptów/transkryptów.
 
 Pomocnicze `GenerateText` pozostaje komendą z nietrwałym oczekiwaniem na wynik.

@@ -15,7 +15,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   bunNotices,
-  fileNotice,
   installedNotice,
   licenseAsset,
   mergeNotices,
@@ -27,20 +26,14 @@ import { sqliteReadWorkerPlugin } from "../../../scripts/sqlite-read-worker.ts";
 import { discordVoiceBundle } from "../../../scripts/build-binaries.ts";
 import { noAgentClis } from "../../../scripts/agent-clis.ts";
 import { buildMacSqlite, isMacSqliteTarget, macSqlitePlugin, sqliteNotice } from "../../../scripts/macos-sqlite.ts";
-import type { JsonObject, JsonValue } from "@canopy/domain";
 import { bundleSchema } from "./bundle-schema.ts";
-import { isString, serviceEnvironment } from "../src/runtime/config.ts";
+import { serviceEnvironment } from "../src/runtime/config.ts";
 
 // SAFETY: This repository-owned CommonJS module exports thinMachOFiles with the signature declared below.
 const { thinMachOFiles } = require("./macho.cjs") as { thinMachOFiles(directory: string, arch: string): void };
 
-function isJsonObject(value: JsonValue | undefined): value is JsonObject {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 const root = resolve(import.meta.dir, "../../..");
 const desktop = join(root, "apps/desktop");
-const sqliteRuntimeReady = process.env["CANOPY_BUILD_SQLITE_RUNTIME"] !== "0";
 const target = process.env["CANOPY_TARGET"] ?? `${process.platform}-${process.arch}`;
 const supported = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64"];
 
@@ -53,10 +46,9 @@ if (target !== `${process.platform}-${process.arch}`)
 const suffix = process.platform === "win32" ? ".exe" : "";
 const runtime = join(desktop, "build/runtime");
 
-const sqlite =
-  sqliteRuntimeReady && isMacSqliteTarget(target)
-    ? { name: "libcanopy-sqlite.dylib", path: await buildMacSqlite(target) }
-    : undefined;
+const sqlite = isMacSqliteTarget(target)
+  ? { name: "libcanopy-sqlite.dylib", path: await buildMacSqlite(target) }
+  : undefined;
 
 // The packaged SDK is loaded from node_modules at runtime; re-export every name the real module has,
 // so a newly used SDK function can't break the desktop bundle.
@@ -139,13 +131,6 @@ copyFileSync(process.execPath, join(runtime, `bun${suffix}`));
 
 chmodSync(join(runtime, `bun${suffix}`), 0o755);
 
-const pgName = target.replace("win32", "windows");
-const pgPackage = resolve(dirname(realpathSync(require.resolve(`@embedded-postgres/${pgName}`))), "..");
-const pgManifest: JsonValue = JSON.parse(readFileSync(join(pgPackage, "package.json"), "utf8"));
-const pgVersion = isJsonObject(pgManifest) ? pgManifest["version"] : undefined;
-
-if (pgVersion !== "18.7.0-beta.19") throw new Error("Unexpected PostgreSQL binary version");
-
 // All JS dependencies are bundled except this self-contained SDK. Copy the exact
 // installed files, without a second dependency resolution or workspace sources.
 writeFileSync(join(runtime, "package.json"), JSON.stringify({ private: true, type: "module" }));
@@ -168,31 +153,6 @@ for (const name of externalPackages) {
   cpSync(source, join(runtime, "node_modules", name), { recursive: true, dereference: false, verbatimSymlinks: true });
 }
 
-// Keep the verified PostgreSQL distribution pin available to upgrade an existing local cluster.
-const packageName = `@embedded-postgres/${pgName}`;
-const version = pgVersion;
-
-// SAFETY: Bun.JSONC.parse produces JSON data; the object and package-entry shapes are checked below.
-const lock = Bun.JSONC.parse(readFileSync(join(root, "bun.lock"), "utf8")) as JsonValue;
-
-if (!isJsonObject(lock) || !isJsonObject(lock["packages"])) throw new Error("Invalid bun.lock packages");
-
-const entry = lock["packages"][packageName];
-const pinned = Array.isArray(entry) ? entry : undefined;
-const integrity = pinned?.at(-1);
-
-if (
-  pinned?.[0] !== `${packageName}@${version}` ||
-  !isString(integrity) ||
-  !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)
-)
-  throw new Error("PostgreSQL distribution is not pinned with SHA-512 in bun.lock");
-
-writeFileSync(
-  join(runtime, "postgres.json"),
-  JSON.stringify({ packageName, version, major: Number(version.split(".")[0]), target, integrity }, null, 2),
-);
-
 async function buildSidecar(name: string, entry: string, outdir = runtime) {
   const build = await Bun.build({
     entrypoints: [resolve(desktop, entry)],
@@ -203,7 +163,6 @@ async function buildSidecar(name: string, entry: string, outdir = runtime) {
       ...(process.env["CANOPY_VERSION"] && {
         "process.env.CANOPY_VERSION": JSON.stringify(process.env["CANOPY_VERSION"]),
       }),
-      CANOPY_SQLITE_RUNTIME_READY: String(sqliteRuntimeReady),
     },
     outdir,
     naming: `canopy-${name}.js`,
@@ -289,17 +248,6 @@ const notices = [
   readNotices(readFileSync(desktopLicenses, "utf8")),
   [electron, ...externalPackages.map((name) => installedNotice("apps/desktop", name))],
   [installedNotice("apps/desktop", "@anthropic-ai/claude-agent-sdk")],
-  [
-    {
-      name: "PostgreSQL distribution for local database upgrades",
-      version: pgVersion,
-      license: "PostgreSQL License, MIT, Apache-2.0",
-      files: [
-        ...fileNotice(pgPackage, ["LICENSE.md"]),
-        ...fileNotice(join(desktop, "licenses"), ["PostgreSQL-COPYRIGHT", "Zonky-LICENSE"]),
-      ],
-    },
-  ],
 ];
 
 if (process.platform === "darwin") notices.push([installedNotice("apps/desktop", "node-api-headers")]);
@@ -309,7 +257,7 @@ if (sqlite) notices.push([sqliteNotice]);
 for (const [name, entry] of Object.entries(sidecars)) notices.push(await buildSidecar(name, entry));
 
 // Exercise the actual Bun, bundled schema and atomic file publication on the target filesystem.
-if (sqliteRuntimeReady) {
+{
   const directory = mkdtempSync(join(tmpdir(), "canopy-desktop-build-"));
   const migrate = [join(runtime, `bun${suffix}`), join(runtime, "canopy-gateway.js"), "migrate"];
 
@@ -366,19 +314,8 @@ cpSync(join(desktop, "licenses"), join(runtime, "licenses"), { recursive: true }
 
 copyFileSync(join(root, "packages/ui/THIRD_PARTY_NOTICES.md"), join(runtime, "licenses/Tabler-LICENSE.md"));
 
-copyFileSync(join(pgPackage, "LICENSE.md"), join(runtime, "licenses/postgres-distribution-LICENSE.md"));
-
 if (process.platform === "darwin") thinMachOFiles(runtime, process.arch);
 
-// The same build choice drives the compiled gateway and the controller bootstrap contract.
-writeFileSync(
-  join(runtime, "target.json"),
-  JSON.stringify({
-    target,
-    bun: Bun.version,
-    postgres: pgVersion,
-    databaseBootstrap: sqliteRuntimeReady ? "sqlite-v1" : "postgres",
-  }),
-);
+writeFileSync(join(runtime, "target.json"), JSON.stringify({ target, bun: Bun.version }));
 
 console.info(`Canopy desktop runtime ready: ${target}`);

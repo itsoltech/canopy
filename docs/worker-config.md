@@ -174,7 +174,7 @@ Status: **zaimplementowana** (2026-11-16; obejmuje ochronę źródłowego katalo
 - worker: `apps/worker/src/config` (konfiguracja lokalna i zastosowanie zdalnej),
 - gateway: `WorkerLinkOptions.config`, `WorkerLink.pushConfig`,
 - schemat: migracja `0002_worker_config`,
-- testy jednostkowe, integracyjne (gRPC) i na PostgreSQL.
+- testy jednostkowe, integracyjne (gRPC) i na SQLite.
 
 Gateway przechowuje konfigurację w `worker_configs`; lokalny plik zawiera tylko połączenie.
 
@@ -468,7 +468,7 @@ sequenceDiagram
     autonumber
     participant W as Worker
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant UI
 
     W->>GW: Hello(config_version = wersja w pamięci, 0 po starcie)
@@ -659,7 +659,7 @@ Aplikacje renderują ten sam kontur wektorowy w kolorze dopasowanym do motywu. �
 sequenceDiagram
     participant UI
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant W as Worker
     UI->>GW: SaveProviderInstance / SetInstanceWorkers / SetInstanceWorker
     GW->>DB: provider_instances, provider_instance_workers (sekrety zaszyfrowane)

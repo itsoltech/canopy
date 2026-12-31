@@ -7,8 +7,6 @@ import { fromJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 
 export interface Secrets {
-  databasePassword: string;
-  runtimeDatabasePassword: string;
   secretsKey: string;
   serviceToken: string;
 }
@@ -26,7 +24,6 @@ export interface RuntimePaths {
   gateway: string;
   worker: string;
   web: string;
-  postgres: string;
   /** Packaged installation only; development never scans the source checkout. */
   application?: string;
   updateCache?: string;

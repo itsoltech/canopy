@@ -14,8 +14,6 @@ const local = { mode: "local", bindHost: "127.0.0.1", allowNetwork: false } as c
 
 function runtime(directory: string) {
   const secrets: Secrets = {
-    databasePassword: randomBytes(32).toString("hex"),
-    runtimeDatabasePassword: randomBytes(32).toString("hex"),
     secretsKey: randomBytes(32).toString("base64"),
     serviceToken: randomBytes(32).toString("hex"),
   };

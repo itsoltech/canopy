@@ -1,5 +1,10 @@
 # Wydajność bazy danych
 
+Status (2026-12-31, kod źródłowy). Pomiary i narzędzia działają na SQLite. Benchmarki,
+które wymagały serwera PostgreSQL, usunięto razem z jego obsługą. Migracje o numerach
+do `0246` w tym dokumencie wskazują pochodzenie reguł i indeksów, które przejął
+[schemat SQLite](../packages/db/src/sqlite-schema/index.ts).
+
 Rodziny diagnostyki rozdzielają pracę użytkownika od synchronizacji w tle:
 `mirrors.read` obejmuje zegar, listę head i odczyt zakresów, `mirrors.write`
 transakcję trwałego zastosowania, `overview.feeds` porównania rewizji właściciela,
@@ -10,102 +15,40 @@ SQL, ścieżki, właściciele i parametry nie trafiają do kolektora.
 
 ## Powtarzalne pomiary
 
-`bun scripts/bench/db.ts --run --explain` uruchamia opt-in benchmark warstwy
-magazynów gatewaya. Wymaga Dockera; tworzy własny PostgreSQL 18, bazę i katalog
-w `/var/tmp`, a następnie usuwa je także po błędzie. Nie przyjmuje adresu istniejącej
-bazy. Kontener ma limit 1,5 GiB RAM, dwa CPU i 40 połączeń. Dane i port są prywatne;
-nie używa działającego gatewaya ani workera.
+Benchmarki zapytań tworzą prywatną bazę SQLite z syntetycznymi danymi i usuwają ją po zakończeniu,
+także po błędzie. Nie przyjmują ścieżki istniejącej bazy i nie używają działającego gatewaya
+ani workera. Nie uruchamiają CLI ani inferencji.
 
-Domyślne dane obejmują 240 wątków, 24 projekty, 13 workerów, po 32 zakończone tury
-w zwykłym wątku i 2048 w najdłuższym, teksty po 4096 bajtów, zadania w tle,
-metadane załączników, boty z historią, harmonogramy i lustro połączonego komputera.
-Wszystkie treści są syntetyczne. Import mierzy utworzenie 100 pozycji oraz odczyt
-przebiegów i znanych źródeł. Nie uruchamia CLI ani inferencji.
+| Polecenie | Zakres |
+|---|---|
+| `bun scripts/bench/sqlite-outbox.ts --run` | odczyt kolejki poleceń workera |
+| `bun scripts/bench/decode.ts --run` | dekodowanie protobuf dużych snapshotów |
+| `bun scripts/bench/audit.ts` | inwentaryzacja instrukcji SQL w kodzie |
+| `bun scripts/bench/client-stack.ts` | gateway i BFF do [pomiarów klienta](client-performance.md) |
 
-Parametry: `--threads`, `--turns`, `--long-turns`, `--text-bytes`, `--iterations`,
-filtr nazwy `--operation` (np. `--operation thread/`) oraz `--agent-tail`
-(domyślnie 0: wszystkie tury użytkownika). Ten ostatni zamienia
-końcowe N tur każdego wątku na tury dostawcy, pozostawiając co najmniej jedną turę
-użytkownika. Pozwala sprawdzić odczyty ostatniego wyboru po długiej pracy agenta;
-`--explain` pokazuje także liczbę wierszy odrzuconych przez filtr.
-Limit treści przed narzutem tabel, zdarzeń i indeksów wynosi 512 MiB; zwiększanie profilu wymaga
-uwzględnienia pamięci innych procesów. Mały smoke:
+Koszt samej diagnostyki mierzą [osobne launchery](diagnostics.md).
 
-```sh
-bun scripts/bench/db.ts --run --threads 8 --turns 8 --long-turns 40 --text-bytes 256 --iterations 2 --explain
-```
-
-Wynik JSON trafia na stdout, postęp na stderr. Plików wynikowych nie dodajemy do
-repozytorium; tabele porównawcze trafiają do opisów PR. Porównujemy identyczne
-parametry, kolejność operacji i wersję PostgreSQL przed i po zmianie. Wyniki nie
-obejmują transportu HTTP/gRPC, renderowania ani czasu pracy modelu. `overview/projects`
-mierzy magazyn projektów, `sidebar/threads` magazyn lokalnych wątków; nie są pełnym
-RPC `GetOverview`.
-
-Każda operacja ma dwa rozgrzania i domyślnie 20 sekwencyjnych próbek. p50/p95
-liczymy metodą najbliższej rangi. Operacje zapisujące dodają syntetyczne dane,
-dlatego liczba iteracji musi być jednakowa przy porównaniu. Mark seen mierzy
-powtarzany, już zapisany checkpoint. Steer mierzy przyjęcie przez magazyn,
-bez dostarczenia do harnessu. Pełny snapshot jest celowo osobnym pomiarem od stron.
-
-`pg_stat_statements` dostarcza średnią liczbę wywołań, wierszy, czas SQL oraz
-bloki shared/temp na iterację. Osobny przebieg diagnostyczny instrumentuje
-połączenia Effect SQL: liczy zapytania (włącznie z BEGIN/COMMIT/SAVEPOINT), zwrócone
-wiersze oraz rozmiar ich reprezentacji JSON po dekodowaniu. **To nie bajty na
-łączu ani fizyczny odczyt dysku.** Instrumentacja nie działa w pomiarze latency ani
-w aplikacji. Parametry pozostają tylko w pamięci procesu; wynik nie zawiera treści
-zapytań, parametrów ani wierszy.
-
-`--explain` wykonuje `EXPLAIN (ANALYZE, BUFFERS)` dla odczytów z przebiegu
-diagnostycznego (także odczytowe CTE), z pominięciem blokujących SELECT FOR UPDATE. Nie powtarza zapisów.
-Wynik opisuje węzły, relacje, indeksy, wiersze/pętle oraz bloki, bez warunków
-i wartości. Dla zapytań wewnątrz transakcji plan jest osobną obserwacją, poza
-pierwotnym snapshotem MVCC.
-
-`--explain-writes` zamiast tego zbiera plany przed rzeczywistymi instrukcjami
-przebiegu diagnostycznego, na tym samym połączeniu i z kontekstem FK/blokad.
-Obejmuje SELECT z blokadami, INSERT, UPDATE, DELETE i CTE. Dodatkowe wykonanie
-`EXPLAIN (ANALYZE, BUFFERS)` jest cofane przez SAVEPOINT lub własne BEGIN/ROLLBACK,
-po czym wykonywana jest właściwa instrukcja. Ten tryb działa wyłącznie w harnessie
-tworzącym własną bazę. Pomija znane efekty sesji i sekwencji, których rollback
-nie cofa; raportuje pominięcia i błędy zamiast uznawać je za pokrycie. DDL i sterowanie
-transakcją nie mają planu EXPLAIN. Plany nie zawierają wartości ani warunków.
-Diagnostyka ogrzewa cache i ponownie wywołuje triggery, dlatego nie działa w pomiarze
-latency. Nie zastępuje testów konkurencji ani audytu zimnych gałęzi kodu.
+Wynik JSON trafia na stdout. Plików wynikowych nie dodajemy do repozytorium; tabele
+porównawcze trafiają do opisów PR. Porównuj identyczne parametry, dane i kolejność
+operacji przed zmianą i po niej. Przed pomiarem zakończ inne własne benchmarki, testy
+i buildy. Zachowaj też niekorzystne serie: sam spadek liczby zapytań nie potwierdza
+krótszego czasu.
 
 ## Inwentaryzacja SQL
 
-`bun scripts/bench/routines.ts --run` mierzy planistę 16 botów z czterema rutynami
-każdy. Osobny przebieg dodaje prywatny trigger opóźniający enqueue o 5 ms i mierzy
-edycję ostatniego bota po rozpoczęciu pierwszego enqueue; ten czas obejmuje
-oczekiwanie na blokadę. Zwykłe p95 dispatch nie zawiera sztucznego opóźnienia.
-Planista blokuje jeden bot na transakcję, do 100 takich transakcji na przebieg.
+Planista rutyn blokuje jeden bot na transakcję, do 100 takich transakcji na przebieg.
 Sprawdza zajętość wszystkich jego rutyn jednym odczytem, bez pobierania instrukcji,
 a stan następnego wystąpienia i przyjęcie tury zatwierdza atomowo.
 
-`bun scripts/bench/bot-config.ts --run` sprawdza konfigurację botów: 32 konta MCP
-z katalogami po 64 KiB oraz katalogi 13 własnych i 32 cudzych workerów. Każdy
-worker ma dwa niepasujące profile po 64 KiB i jeden mały profil docelowy.
-Lista MCP używa metadanych i dwóch grupowych odczytów grantów; nie pobiera narzędzi.
+Lista MCP bota używa metadanych i dwóch grupowych odczytów grantów; nie pobiera narzędzi.
 Wybór modeli przenosi filtr właściciela, dostawcy i instancji do SQL, przed
 dekodowaniem protobuf. Wspólni workerzy z pustym właścicielem nadal są dostępni.
 Odczyt instancji do walidacji wymaga właściciela albo wspólnej instancji i pobiera
-wyłącznie listę modeli niestandardowych. Pomiar: trzy serie po dwa rozgrzania
-i 20 próbek, osobny EXPLAIN z rollbackiem, bez transportu.
+wyłącznie listę modeli niestandardowych.
 
-`bun scripts/bench/secrets.ts --run` mierzy kolejkę 1024 syntetycznych grantów:
-polling, pierwszy reset po połączeniu i pierwszą partię wygaszania.
-Stan wejściowy jest przywracany poza pomiarem; diagnostyka wykonuje osobne plany
-`EXPLAIN (ANALYZE, BUFFERS)` z rollbackiem. Dostawy są ograniczone do 64,
-reset i wygaszanie do 256 zapisów. Jeden trwały zapis kursora kolejności ponowień ogranicza
-koszt pojedynczego przebiegu i zachowuje sprawiedliwość po restarcie;
-sam limit nie oznacza niższego p95 ani szybszego opróżnienia całej kolejki.
-Trzy serie porównują naprzemiennie każdą próbkę dawnej i bieżącej ścieżki na tej samej bazie.
-Każda seria ma dwa rozgrzania i 20 próbek; stan ACK, TTL i kursory są przywracane
-poza pomiarem. Dawna ścieżka służy wyłącznie jako punkt odniesienia benchmarku.
-Domyślnie polling ma stabilną kolejkę, a reset i expiry usuwają martwe wpisy fixture
-przez VACUUM poza pomiarem. `--churn` przywraca wszystkie granty przed każdą próbką
-bez VACUUM; pozwala oddzielnie zobaczyć koszt narastania martwych wpisów indeksu.
+Dostawy grantów sekretów są ograniczone do 64, reset i wygaszanie do 256 zapisów.
+Jeden trwały zapis kursora kolejności ponowień ogranicza koszt pojedynczego przebiegu
+i zachowuje sprawiedliwość po restarcie.
 
 `bun scripts/bench/audit.ts` wypisuje miejsca instrukcji i fragmentów SQL w
 `apps/gateway/src` i `packages/db/src`, także migracje. Podaje operację, relacje
@@ -116,51 +59,24 @@ Dynamiczne generatory i wywołania funkcji SQL trzeba sprawdzić w kodzie źród
 
 `CANOPY_SQL_AUDIT_DIR` włącza osobny przebieg diagnostyczny testowych gatewayów.
 Wskazuje istniejący prywatny katalog poza repozytorium; po zamknięciu gatewaya
-trafiają tam plany z buforami, fingerprinty i dokładnie dopasowane szablony SQL
+trafiają tam plany, fingerprinty i dokładnie dopasowane szablony SQL
 ze ścieżką oraz linią źródła. Parametry, wiersze wyników i tekst SQL nie są zapisywane.
 Plan ma syntetyczny fixture danego testu, więc nie zastępuje pomiaru dużego zbioru
 benchmarku ani dowodu wywołania konkretnej gałęzi kodu. Niedopasowane fragmenty
 dynamiczne pozostają jawnie bez ścieżki. Nie należy używać tego trybu do pomiaru
 latency; zwykły przebieg testów nie ma instrumentacji.
 
-Plany zapisywane przez `PlanCapture` w benchmarkach również zawierają kandydatów
-źródła na podstawie szablonu. `audit.ts --benchmark-directory <katalog>
---integration-directory <katalog>` łączy te dowody z inwentaryzacją. Raport oddziela
-plany benchmarków od małych fixture testów i jawnie liczy miejsca bez dowodu,
-błędy oraz niedopasowane plany. Należy wskazywać wyłącznie wyniki tej samej rewizji
-źródeł: numery linii zmieniają się podczas edycji. Dopasowanie nie jest werdyktem
-wydajności ani potwierdzeniem wykonania każdej z pasujących ścieżek.
+`audit.ts --integration-directory <katalog>` łączy te dowody z inwentaryzacją.
+Opcja `--benchmark-directory <katalog>` przyjmuje osobny zbiór planów w tym samym
+formacie. Raport jawnie liczy miejsca bez dowodu, błędy oraz niedopasowane plany.
+Należy wskazywać wyłącznie wyniki tej samej rewizji źródeł: numery linii zmieniają się
+podczas edycji. Dopasowanie nie jest werdyktem wydajności ani potwierdzeniem wykonania
+każdej z pasujących ścieżek.
 
-Gateway używa `@effect/sql-pg`, z domyślnie włączonym cache prepared statements
-(100 na połączenie) i pulą do 10 połączeń. Bun SQL obsługuje administrację baz
-testowych. Zmiana limitów i timeoutów wymaga pomiaru współbieżnego obciążenia;
-skrót czasu statement nie jest zamiennikiem ograniczenia kosztu zapytania.
+Gateway zapisuje przez jedno połączenie i odczytuje przez osobną pulę.
+[Połączenia SQLite](durability.md#połączenia-sqlite-gatewaya)
 
-### Kolejki, importy i współbieżność
-
-Fixture obejmuje dodatkowo 50 zakończonych importów po 2000 pozycji, 4096 oczekujących
-komend i 16 384 zakończone komendy. `imports/progress` mierzy samą agregację, oddzielnie
-od pełnego katalogu znanych źródeł; `commands/pending`, `worktrees/branch-context`
-i `schedules/claim-empty` uzupełniają odczyty kolejek.
-
-`bun scripts/bench/concurrent.ts --run` uruchamia osiem klientów odczytujących projekty,
-stronę historii, postęp importów i komendy. Równolegle zapisuje partie po osiem delt
-itemu oraz aktualizacje lustra. Domyślnie wykonuje 40 iteracji na klienta, używa
-64 wątków, 2048 tur w długim wątku i tekstów po 4096 bajtów. Delty trafiają do
-oddzielnej działającej tury; harness sprawdza kompletny tekst i status po pomiarze.
-Parametry `--clients`, `--gateways`, `--pool`, `--iterations`, `--statement-timeout-ms`
-pozwalają porównać nasycenie jednej lub kilku niezależnych pul gatewaya;
-domyślna pula 10 odpowiada gatewayowi, limit serwera wynosi 40.
-Łączna pojemność pul nie może przekroczyć 36, aby zostawić połączenia administracyjne.
-To współbieżność warstwy SQL, bez transportu kilku procesów gatewaya.
-
-Osobne połączenie próbkuje `pg_stat_activity` i `pg_blocking_pids` co około 10 ms.
-Wynik podaje maksimum aktywnych/otwartych połączeń, sumę zaobserwowanych oczekiwań
-na blokady, p95 rezerwacji połączenia i opóźnienie pętli zdarzeń. Próbkowanie może
-pominąć krótsze blokady; liczników nie należy interpretować jako dokładnego czasu
-oczekiwania. Rezerwacja obejmuje także utworzenie połączenia. Latency obejmuje
-oczekiwanie na pulę i dekodowanie. Błędy są liczone według kategorii, bez treści;
-osobna próba `SET LOCAL statement_timeout` sprawdza anulowanie i rollback.
+### Kolejki i importy
 
 Postęp importu agreguje liczniki i sumy w jednym skanie pozycji na przebieg, po
 wyborze maksymalnie 50 przebiegów właściciela. Sumy pozostają dokładnymi liczbami
@@ -177,26 +93,12 @@ dwoma zapytaniami grupowymi, niezależnie od liczby kont. Wykonanie narzędzia n
 odczytuje pełny katalog i sprawdza grant. Ustawienia instancji filtrują właściciela
 instancji, proxy, workerów i liczników w SQL, przed przesłaniem konfiguracji do JS.
 Wewnętrzna synchronizacja nadal może odczytać konfigurację wszystkich właścicieli.
-Przypisanie instancji do workerów i zapis referencji sekretów używają `unnest`,
+Przypisanie instancji do workerów i zapis referencji sekretów są grupowe,
 z zachowaniem walidacji i transakcji wywołującego.
 
-`bun scripts/bench/config.ts --run` mierzy 32 konta z katalogami po 64 KiB,
-32 obce instancje z konfiguracją po 64 KiB, przypisanie do 13 workerów i kontrolę
-przebiegu importu z 2000 pozycji. `--baseline` służy do porównania z wcześniejszym
-kodem magazynów. Każdy wariant tworzy własną bazę; 20 próbek po dwóch rozgrzaniach
-nie zawiera instrumentacji. Oddzielny przebieg zbiera plany i rozmiar zwróconych danych.
-
-`bun scripts/bench/schedule-lock.ts --run` mierzy konflikt edycji z przygotowaniem
-workspace'u: 20 próbek i dwa rozgrzania, 50 ms syntetycznego I/O. Edycja wersji
-zaczyna się po wejściu w przygotowanie. Wynik podaje p50/p95 edycji (w tym czas
-oczekiwania na blokadę wiersza) i liczbę tur zapisanych mimo równoległej edycji.
-Przygotowanie działa poza transakcją; końcowa transakcja ponownie sprawdza fence
-i placement, a claim schedulera pobiera jedno zadanie tuż przed obsługą.
-
-`bun scripts/bench/retention.ts --run` porównuje dawną blokadę checkpointu i usunięcie
-4096 starych snapshotów po 4096 bajtów z pełną transakcją joba i partią 256 rekordów.
-Podaje też czas opróżnienia całego backlogu. W tym ostatnim pomiarze przyspiesza
-termin joba między partiami; normalny timer oddaje zasoby innym operacjom.
+Przygotowanie workspace'u dla harmonogramu działa poza transakcją. Końcowa transakcja
+ponownie sprawdza fence i placement, a claim schedulera pobiera jedno zadanie
+tuż przed obsługą.
 
 ## Odczyty wątków
 
@@ -229,13 +131,7 @@ rekordów, a teksty watchy pobierają grupowo, bez payloadów narzędzi.
 Konfiguracja workera rozwiązuje zaszyfrowane referencje jednym odczytem grupowym;
 nie wykonuje osobnego SELECT dla każdego sekretu. Uwierzytelnianie workera używa
 indeksu hasha credentiala; lookup aktualizacji porównuje UUID bez rzutowania kolumny
-na tekst. Migracja `0106` rejestruje te indeksy oraz indeksy pollingu agent busa
-i botów jako zadania obsługujące budowanie online.
-
-`bun scripts/bench/stores.ts --run` mierzy 32 adresatów, 256 powiadomień,
-24 referencje sekretów i lookup wśród 10 013 workerów. Pomiar rozróżnia pierwszą
-stronę powiadomień od pełnego opróżnienia; ma tę samą metodę p95 i diagnostyki
-wierszy/bajtów co główny harness.
+na tekst.
 
 Wyszukiwanie tytułów odczytuje małe nagłówki kandydatów, zachowuje fuzzy ranking
 i kolejność aktywności, a dopiero dla maksymalnie 50 wyników pobiera pełne metadane
@@ -246,8 +142,7 @@ właściciela i rosnący zapis checkpointu w jednym zapytaniu, także dla powtó
 
 ## Zapisy grupowe
 
-`bun scripts/bench/redirects.ts --run` sprawdza przyjęcie 256 przekierowań
-przeniesienia i ich powtórkę przy handshake'u. Odrzucanie powtórek korzysta
+Odrzucanie powtórzonych przekierowań przeniesienia przy handshake'u korzysta
 z odtworzonej mapy; nowe wpisy sprawdzają lokalne wątki i boty dwoma grupowymi
 odczytami. Zapisy obejmują do 128 różnych id na instrukcję, z warunkiem czasu
 w bazie. Powtórzone id rozdzielają partie, aby zachować kolejność, także przy
@@ -256,46 +151,23 @@ powtórzone id oraz błędy pojedynczej referencji zachowują wcześniejszą sek
 naprawczą. Mapa zmienia się dopiero po zatwierdzeniu instrukcji. Ochrona obiektów
 lokalnych, właściciel, zaufany nadawca i zakaz samowolnego wskazania tego komputera
 jako nowego domu pozostają sprawdzane przed zapisem.
-Harness ma trzy serie po dwa rozgrzania i 20 próbek, oddzielny EXPLAIN z rollbackiem;
-reset i odtworzenie mapy nie wchodzą do latency. Nie mierzy transportu ani dużego
-zbioru referencji agent busa. Pełna mapa przekierowań jest potrzebna do obsługi
+Pełna mapa przekierowań jest potrzebna do obsługi
 starych id i nie podlega usuwaniu według wieku.
 
-`bun scripts/bench/config-records.ts --run` mierzy bootstrap i ponowny start
-ConfigSync ze 128 dokumentami instrukcji po 4 KiB, 24 projektami i 13 workerami.
-Bootstrap usuwa stan synchronizacji właściciela poza pomiarem; restart zachowuje
-stan. Trzy serie mają po dwa rozgrzania i 20 próbek, a osobny przebieg zbiera
-plany z rollbackiem. Zapisy rekordów używają wspólnego limitu 128 rekordów lub
+Zapisy rekordów ConfigSync używają wspólnego limitu 128 rekordów lub
 512 KiB i działają w dotychczasowej transakcji pod blokadą zegara właściciela.
 SQL przydziela kolejne dokładne rewizje bigint, bez konwersji przez JS number;
 błąd późnej partii cofa także wcześniej przydzielone rewizje. Tombstone, sekrety
 i aktualizacje domeny nadal zatwierdzają się razem. Wyszukiwanie lokalnych
 rekordów projektów i workerów korzysta z map zamiast powtarzanych skanów tablic.
 
-`bun scripts/bench/move-previews.ts --run` mierzy podgląd bota z ponad 2000
-wiadomościami po 4 KiB oraz sprawdzenie zależności 16 botów i ośmiu wątków.
-Podgląd pobiera tylko nazwy połączeń potrzebne w liście czynności po przeniesieniu.
+Podgląd przeniesienia bota pobiera tylko nazwy połączeń potrzebne w liście czynności po przeniesieniu.
 Sprawdzenie zależności używa dwóch grupowych odczytów nagłówków i projektów,
-z filtrem właściciela także dla wątków bocznych. Syntetyczna odpowiedź inspection
-zastępuje transport; serializacja rzeczywistego eksportu i transfer nie są mierzone.
+z filtrem właściciela także dla wątków bocznych.
 
-`bun scripts/bench/environment.ts --run` mierzy snapshot biblioteki i ustawienia
-jednego workera: 32 skille z dwiema wersjami po 16 KiB, 13 workerów, 16 historycznych
-pinów. Bieżące niezmienne artefakty są używane ponownie z biblioteki właściciela;
+W snapshotcie środowiska bieżące niezmienne artefakty są używane ponownie z biblioteki właściciela;
 historyczne piny mają grupowy odczyt zamiast zapytania dla każdego skilla i workera.
 Pełny snapshot nadal zachowuje pliki wymagane przez podgląd i uzgadnianie środowiska.
-Harness używa rzeczywistego serwisu bez transportu, z tą samą metodą próbek i EXPLAIN
-co pozostałe pomiary. Wyniki na współdzielonej maszynie mogą różnić się w p95 mimo
-redukcji liczby zapytań; liczba wywołań i bajtów nie jest deklaracją poprawy latency.
-`--profile` wykonuje trzy serie po 20 próbek z dwoma rozgrzaniami każdej serii.
-Podaje p50/p95 każdej serii, CPU procesu oraz osobny przebieg z czasem sterownika
-dla każdego fingerprintu SQL. Czas sterownika obejmuje transport i dekodowanie,
-bez liczenia rozmiaru JSON; cały przebieg diagnostyczny obejmuje również to liczenie
-i ma zimne połączenie diagnostyczne. Nie należy odejmować jego czasów od zwykłego
-p95, aby wyliczyć czas JS. Plany pokazują czas po stronie PostgreSQL oddzielnie.
-Przed porównaniem wersji należy zakończyć inne własne benchmarki, testy i buildy.
-Regresja wymaga profilu i porównania wszystkich serii, z zachowaniem niekorzystnych
-wyników; sam spadek liczby zapytań nie zamyka weryfikacji wydajności.
 
 Synchronizacja biblioteki odczytuje brakujące hashe bez przesyłania pełnych pól
 i zegarów rekordów. Najpierw usuwa powtórzenia referencji, następnie sprawdza
@@ -308,13 +180,7 @@ wersji sprawdzana jest grupowo obecność hashy: brak pliku nie powoduje zapytan
 o jego treść dla każdej wersji. Treść istniejąca w innej części biblioteki tego
 samego właściciela nadal jest ponownie weryfikowana i używana.
 
-`bun scripts/bench/config-blobs.ts --run` mierzy te ścieżki na 129 rekordach
-z 64 wspólnymi brakującymi wersjami, w tym jednym oczekującym rekordzie. Wykonuje
-trzy serie po dwa rozgrzania i 20 próbek, następnie osobny przebieg planów
-z wycofaniem zmian. Transfer treści i transport między komputerami nie są mierzone.
-
-Przyjęcie świeżego importu i jego biblioteki używa typowanego
-`jsonb_to_recordset`, do 128 pozycji lub około 512 KiB JSON na partię. Pojedyncza
+Przyjęcie świeżego importu i jego biblioteki zapisuje do 128 pozycji lub około 512 KiB JSON na partię. Pojedyncza
 wcześniej zwalidowana duża pozycja może przekroczyć cel bajtowy. Pozycje zachowują
 kolejność, właściciela, snapshot i dokładne bigint; dane wszystkich partii są w tej
 samej transakcji. Konflikt późniejszej partii wycofuje także wcześniejsze.
@@ -323,7 +189,7 @@ nie omija ich przez ścieżkę zapisu grupowego.
 
 ## Trwałość i retencja
 
-Migracja `0100_history_read_indexes` dodaje indeksy:
+Odczyt historii korzysta z indeksów:
 
 | Indeks | Odczyt |
 |---|---|
@@ -332,31 +198,15 @@ Migracja `0100_history_read_indexes` dodaje indeksy:
 | `thread_items_last_answer` | ostatnia odpowiedź bez skanowania innych rodzajów itemów |
 | `thread_events_notices` | ostatnie komunikaty bez skanowania transkryptu |
 
-Migrator wykonuje migracje w transakcji z blokadą, więc nie można użyć
-`CREATE INDEX CONCURRENTLY` wewnątrz migracji schematu. Od `0103` nowe indeksy
-wydajnościowe mogą być zarejestrowane jako zadania wykonywane po jej zatwierdzeniu.
-`CANOPY_DATABASE_INDEX_MODE=concurrent` wybiera budowanie online; domyślne `blocking`
-zachowuje zwykłe budowanie. Każde uruchomienie sprawdza definicję i poprawność indeksu,
-także gdy numer migracji jest już zapisany. Przerwany build jest bezpiecznie ponawiany.
-Nie dotyczy to indeksów unikalnych ani ograniczeń. Procedura: [deploy.md](deploy.md).
-
-Istniejąca migracja `0098_thread_read_metadata`
-opróżnia odroczone zdarzenia triggerów po wcześniejszych naprawach danych.
-Indeks aktywności również pochodzi z 0098 i nie jest tutaj powielany.
-Zwykłe budowanie indeksu blokuje zapisy do danej
-tabeli; duża baza serwerowa wymaga okna utrzymaniowego. Dla wdrożeń bez takiego
-okna dla starszych migracji nadal potrzebna jest osobna procedura operacyjna.
-Indeksy zwiększają koszt zapisów i zajętość dysku;
-benchmark obejmuje również send/steer/import, żeby uwidocznić ten kompromis.
+Indeksy zwiększają koszt zapisów i zajętość dysku. Nowy indeks w aktualizacji schematu
+wydłuża start gatewaya na dużej bazie, dlatego sprawdź jego czas na kopii.
 
 Odczyt outboxa wybiera do 2048 kandydatów, wylicza budżet około 512 KiB
 i zwraca identyfikatory, terminy ważności oraz payloady mieszczące się w budżecie.
 Payloady są dekodowane dopiero po tym filtrze. Pojedyncza większa komenda przechodzi,
 żeby nie zatrzymać kolejki. Kolejność `(created_at, id)` i stronicowanie po trwałym id
 zachowują wszystkie komendy, także przy jednakowych timestampach i zakończeniu komendy
-stanowiącej kursor. Od `0107` indeks `worker_commands_redelivery_expiry` zastępuje
-`worker_commands_open` i `worker_commands_redelivery` dopiero po poprawnym zbudowaniu.
-Zawiera także `expires_at`: skan odrzuca wygasłe wpisy w indeksie, przed pobraniem
+stanowiącej kursor. Indeks `worker_commands_redelivery_expiry` zawiera także `expires_at`: skan odrzuca wygasłe wpisy w indeksie, przed pobraniem
 payloadów. Rozmiary są sprawdzane dopiero dla wybranych kandydatów.
 Status przeterminowanej komendy pozostaje bez zmian, żeby nie zwolnić bramki
 deduplikacji `startTurn`. Ponowne dostarczanie ma do
@@ -367,11 +217,9 @@ Zmiana połączenia kończy
 stary drain; restart odtwarza oczekujące komendy z bazy. Kolejka nie potrzebuje nowego
 claimu SQL: ogrodzenie połączenia workera i deduplikacja po id pozostają obowiązujące.
 
-`bun scripts/bench/outbox.ts --run` porównuje poprzedni odczyt całej kolejki
-z ograniczonymi stronami. Fixture zawiera 4096 prawidłowych komend protobuf oraz
-16384 zakończone wpisy. Trzy rundy po 20 próbek i dwie rozgrzewki przeplatają
-obie wersje w każdej próbce. Pierwsza strona i pełny odczyt są mierzone osobno;
-transport i ACK nie wchodzą do tego pomiaru. Osobny przebieg zbiera plany z rollbackiem.
+`bun scripts/bench/sqlite-outbox.ts --run` mierzy odczyt tej kolejki w prywatnym pliku
+SQLite z 4096 oczekującymi i 16 384 zakończonymi komendami. Transport i ACK nie wchodzą
+do tego pomiaru.
 Większa strona SQL amortyzuje przejścia do bazy, a limit 64 w locie ogranicza fan-out.
 
 Inventory worktree pobiera najnowszą aktywność przez istniejący indeks wyrażenia
@@ -379,11 +227,6 @@ dat tur, z zachowaniem pustych `started_at`/`completed_at` i wszystkich współd
 wątków. Częściowe indeksy `turns_busy` i `worker_commands_thread_busy` pomijają historię
 podczas sprawdzania bezpieczeństwa usunięcia. Lista i podgląd sekretów nie odczytują
 szyfrogramów; dostarczanie workera nadal odczytuje je wyłącznie w wewnętrznej ścieżce.
-
-`bun scripts/bench/lifecycle.ts --run` mierzy 8192 tury worktree, prefiks 32 768
-wygasłych komend przed 64 aktywnymi i widok 64 sekretów z szyfrogramami po 8192 bajty.
-`--large-active-queue` zwiększa aktywną kolejkę do 4096. Metoda: dwa rozgrzania,
-20 próbek bez instrumentacji i osobny przebieg EXPLAIN z buforami. Nie mierzy I/O Git.
 
 Transkrypty, itemy, importy, audyt i zakończone komendy nie są danymi do usuwania
 wyłącznie według wieku. Zakończone `worker_commands` uczestniczą m.in. w

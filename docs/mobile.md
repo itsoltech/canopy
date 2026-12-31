@@ -5046,7 +5046,7 @@ wymianę, expiry/revoke/reuse, owner/hash metadata, aktywne streamy po revoke, s
 administrację właściciela i izolację kont, zachowanie service tokenu, limit prób i natywny moduł klienta
 z prawdziwym HTTP/1.1 GetOverview + WatchThread oraz snapshot WatchOverview przez HTTP/2
 z weryfikacją przypiętego certyfikatu. Test transportu Node nie potwierdza działania streamów
-w natywnym kliencie Android. Wymaga throwaway PostgreSQL w Dockerze.
+w natywnym kliencie Android. Używa osobnego pliku SQLite.
 `tests/integration/mobile-questions.test.ts` używa tego samego przypiętego klienta przez
 Network access: trzy źródła pytań, wybory i własny tekst, pominięcia, odrzucenie, expiry,
 izolacja właściciela/tokenów, pytanie subagenta oraz odpowiedzi po restarcie gatewaya

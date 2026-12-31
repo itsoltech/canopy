@@ -5,7 +5,6 @@ import { ui } from "@canopy/contracts";
 import { createGrpcClientTransport } from "@canopy/transport";
 import type { LocalBffTarget } from "@canopy/domain/bff-target";
 import "reflect-metadata";
-import type { LocalDatabase } from "./local-database.ts";
 import { writePrivateFile } from "./private-file.ts";
 
 /** New identity for each local configuration. Only the supervised gateway needs the private key on restart. */
@@ -55,13 +54,11 @@ export function localGatewayClient(target: LocalBffTarget) {
 export function localGatewayEnvironment(
   base: NodeJS.ProcessEnv,
   secrets: { secretsKey: string; serviceToken: string },
-  options: { database: LocalDatabase; port: number; webOrigin: string; certFile: string; keyFile: string },
+  options: { databasePath: string; port: number; webOrigin: string; certFile: string; keyFile: string },
 ): NodeJS.ProcessEnv {
   return {
     ...base,
-    ...(options.database.engine === "sqlite"
-      ? { CANOPY_SQLITE_PATH: options.database.path }
-      : { CANOPY_DATABASE_URL: options.database.runtimeUrl }),
+    CANOPY_SQLITE_PATH: options.databasePath,
     CANOPY_MIGRATE: "0",
     CANOPY_SECRETS_KEY: secrets.secretsKey,
     CANOPY_UI_SERVICE_TOKEN: secrets.serviceToken,

@@ -268,7 +268,7 @@ Native: pomiń `deviceLogin` albo użyj `DEVICE_LOGIN_LINK`. Proces workera musi
 ## Weryfikacja i granice
 
 - SDK: deterministyczny fake ACP, framing Unicode, kolejne tury/load, permission deny, cancel/reuse, crash/redakcja, timeout, nieposłuszne anulowanie i abort callbacka.
-- `tests/integration/grok-provider.test.ts`: prawdziwy gateway/PostgreSQL + WorkerHost + fake Grok, native i endpoint instance, MCP, itemy, zgody/odmowy, interrupt, steer→queue, restart/load.
+- `tests/integration/grok-provider.test.ts`: prawdziwy gateway/SQLite + WorkerHost + fake Grok, native i endpoint instance, MCP, itemy, zgody/odmowy, interrupt, steer→queue, restart/load.
 - `apps/worker/src/providers/grok/generate-text.test.ts` i `tests/integration/grok-text-generation.test.ts`: izolowana generacja, odmowy, limity, sprzątanie i pełna ścieżka tytułu/nazwy gałęzi. Test z rzeczywistym CLI przechwytuje request na lokalnym endpointcie bez inferencji i sprawdza brak schematów narzędzi.
 - Boty: `tests/integration/bots-harness.test.ts`, fake ACP przez rzeczywisty WorkerHost;
   izolację schematów i format transkryptu prawdziwego CLI bez płatnej inferencji

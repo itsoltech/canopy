@@ -89,7 +89,7 @@ Status (2026-12-16, kod źródłowy). Schemat 35 dodaje [nazwy nadawców i kana�
 
 Status (2026-12-14, kod źródłowy). Gateway tworzy bazę SQLite w wersji schematu 31. Tabela [`discord_account_owners`](../packages/db/src/sqlite-schema/v31-discord-owners.sql) wiąże konto bota Discorda i właściciela instalacji z potwierdzonym użytkownikiem Discorda. Usunięcie konta, zmiana właściciela, dostawcy lub tożsamości bota usuwa powiązanie. Polecenia parowania i zgody na rozmowę pozostają w pamięci gatewaya. [Konfiguracja](bots.md#kanał-głosowy-discorda)
 
-Status (2026-12-14, kod źródłowy). Schemat 30 zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Punktem odniesienia importera jest schemat PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
+Status (2026-12-14, kod źródłowy). Schemat 30 zapisuje [automatyzacje, scenariusze testowe, historię uruchomień i powiązane wątki](#automatyzacje). Schemat SQLite wywodzi się ze schematu PostgreSQL po `0246_shared_bot_chat`. Numery migracji w historii poniżej opisują pochodzenie tabel i reguł. [Schemat SQLite](../packages/db/src/sqlite-schema/index.ts) · [Stan migracji i dostępność w wydaniach](migracja-sqlite.md)
 
 Status (2026-12-13). Pole `threads.policy_paused_turn_id` wskazuje turę, po której gateway [wstrzymał kolejkę](execution.md#pauza-po-odrzuceniu-prośby).
 
@@ -142,7 +142,7 @@ Status (2026-11-24): migracja `0213_thread_worktree_switch` wiąże zmianę cwd 
 i zapisuje jej źródłowy katalog na czas ochrony checkoutu i kontroli checkpointów.
 Przy wykonywaniu oczekującej migracji funkcja przywraca poprzednią wartość
 znacznika po zmianie worktree. Rola migracyjna może utworzyć funkcję ze zwykłymi
-uprawnieniami do schematu, bez osobnego grantu dla parametru PostgreSQL.
+uprawnieniami do schematu. Opis dotyczy dawnej migracji PostgreSQL.
 
 Status (2026-11-24): migracja `0211_project_secrets` dodaje
 `project_secrets` z szyfrogramem identyfikowanym przez projekt i nazwę.
@@ -701,11 +701,11 @@ szczegóły: [database-retention.md](database-retention.md).
 
 ## Automatyzacje
 
-[Schemat 28](../packages/db/src/sqlite-schema/v28-automations.sql) dodaje tabele `automation_flows` i `automation_runs`. Po aktualizacji starszej bazy lub imporcie z PostgreSQL obie tabele są puste.
+[Schemat 28](../packages/db/src/sqlite-schema/v28-automations.sql) dodaje tabele `automation_flows` i `automation_runs`. Po aktualizacji starszej bazy obie tabele są puste.
 
-[Schemat 29](../packages/db/src/sqlite-schema/v29-automation-threads.sql) dodaje `automation_threads`. Gateway zapisuje powiązanie podczas tworzenia wątku w tej samej transakcji. Skrót SHA-256 obejmuje rodzaj źródła, dostawcę i klucz zgłoszenia albo identyfikator repozytorium (w razie braku nazwę) z numerem PR-a. [Odczyt](../apps/gateway/src/store/flow-links.ts) wymaga zgodności właściciela i projektu oraz dokładnie jednego wątku. Uwzględnia wątki zarchiwizowane, pomija usunięte i przeniesione. Powiązanie działa niezależnie od historii uruchomień i usunięcia przepływu. Usunięcie rekordu wątku usuwa też powiązanie. Migracja i import nie odtwarzają powiązań na podstawie treści wiadomości.
+[Schemat 29](../packages/db/src/sqlite-schema/v29-automation-threads.sql) dodaje `automation_threads`. Gateway zapisuje powiązanie podczas tworzenia wątku w tej samej transakcji. Skrót SHA-256 obejmuje rodzaj źródła, dostawcę i klucz zgłoszenia albo identyfikator repozytorium (w razie braku nazwę) z numerem PR-a. [Odczyt](../apps/gateway/src/store/flow-links.ts) wymaga zgodności właściciela i projektu oraz dokładnie jednego wątku. Uwzględnia wątki zarchiwizowane, pomija usunięte i przeniesione. Powiązanie działa niezależnie od historii uruchomień i usunięcia przepływu. Usunięcie rekordu wątku usuwa też powiązanie. Aktualizacja schematu nie odtwarza powiązań na podstawie treści wiadomości.
 
-[Schemat 30](../packages/db/src/sqlite-schema/v30-automation-scenarios.sql) dodaje `automation_scenarios`. Jeden wiersz przechowuje listę scenariuszy testowych przepływu jako tekst JSON i osobną rewizję listy. Po aktualizacji lub imporcie z PostgreSQL tabela jest pusta. [Repozytorium](../apps/gateway/src/store/automation-scenarios.ts) sprawdza właściciela przepływu także wtedy, gdy lista jest pusta. Przed pierwszym zapisem zwraca `[]` z rewizją 0. Zapis w jednej transakcji sprawdza rewizję listy, zastępuje całą listę i zwiększa jej rewizję, również po usunięciu ostatniego scenariusza. Rewizja definicji, stan i harmonogram przepływu pozostają bez zmian. Usunięcie przepływu usuwa jego scenariusze.
+[Schemat 30](../packages/db/src/sqlite-schema/v30-automation-scenarios.sql) dodaje `automation_scenarios`. Jeden wiersz przechowuje listę scenariuszy testowych przepływu jako tekst JSON i osobną rewizję listy. Po aktualizacji tabela jest pusta. [Repozytorium](../apps/gateway/src/store/automation-scenarios.ts) sprawdza właściciela przepływu także wtedy, gdy lista jest pusta. Przed pierwszym zapisem zwraca `[]` z rewizją 0. Zapis w jednej transakcji sprawdza rewizję listy, zastępuje całą listę i zwiększa jej rewizję, również po usunięciu ostatniego scenariusza. Rewizja definicji, stan i harmonogram przepływu pozostają bez zmian. Usunięcie przepływu usuwa jego scenariusze.
 
 Gateway zapisuje do 100 automatyzacji na właściciela. Zapis definicji zwiększa `revision`, a usunięcie wymaga zgodności rewizji i usuwa też historię. Zmiana samej nazwy zachowuje kursor, stan i termin następnego uruchomienia, nawet jeśli gateway zdążył je zmienić podczas edycji.
 
@@ -716,12 +716,12 @@ Klucz obcy wiąże uruchomienie z automatyzacją tego samego właściciela. Gate
 ## Reprezentacja w SQLite
 
 - Kolumny odpowiadające typowi `uuid` przyjmują kanoniczny zapis małymi literami z myślnikami. Kolacja `NOCASE` pozwala wyszukać ten sam wiersz po UUID z wielkimi literami i obejmuje również klucze obce oraz indeksy unikalne. Tekstowe klucze ponowień, tokeny i identyfikatory dostawców zachowują wielkość liter, także gdy przypominają UUID. Aplikacja może nadać nowemu rekordowi UUIDv7 przed zapisem i użyć go przy ponowieniu.
-- Znaczniki czasu są tekstem UTC w formacie ISO 8601. Typowe kolumny czasu mają sześć cyfr po kropce. Import zachowuje mikrosekundy z PostgreSQL, dzięki czemu porównania tekstowe zachowują kolejność również dla dwóch zdarzeń w tej samej milisekundzie.
+- Znaczniki czasu są tekstem UTC w formacie ISO 8601. Typowe kolumny czasu mają sześć cyfr po kropce. Dane przeniesione z PostgreSQL zachowują mikrosekundy, dzięki czemu porównania tekstowe zachowują kolejność również dla dwóch zdarzeń w tej samej milisekundzie.
 - JSON i tablice są zapisane jako tekst JSON. Dane binarne, w tym szyfrogramy i bajty protobuf, mają typ `BLOB`. Wartości logiczne to `INTEGER` o wartości 0 lub 1.
 - Sekwencje, rewizje i kursory mieszczą się w 64-bitowym `INTEGER`. Przy odczycie liczby spoza bezpiecznego zakresu JavaScript gateway korzysta z `bigint` lub odczytuje dokładny zapis dziesiętny i konwertuje go na `bigint`.
 - Archiwizacja zapisuje `archived_at` i zachowuje historię. Klucze obce, ograniczenia i triggery pilnują relacji między rekordami. Przykładowo wydanie sekretu projektu i późniejsze potwierdzenie workera sprawdzają tę samą dzierżawę, rewizję i epokę połączenia. [Test dzierżaw](../apps/gateway/src/store/sqlite-credential-leases.test.ts)
 
-Pierwsze dwie migracje PostgreSQL (`0001_init` i `0002_worker_config`) wprowadziły podstawę modelu. Nowe bazy powstają z definicji SQLite. Import istniejącej instalacji porównuje schemat źródła i dane, przenosi również stan sekwencji i sprawdza integralność przed publikacją. Schemat z PostgreSQL i schemat plikowy mają osobne testy. [Test porównania schematów](../packages/db/test/sqlite-schema.test.ts) · [Test importu](../packages/db/test/sqlite-import.test.ts)
+Pierwsze dwie migracje PostgreSQL (`0001_init` i `0002_worker_config`) wprowadziły podstawę modelu. Nowe bazy powstają z definicji SQLite, a starsze pliki przechodzą kolejne kroki aktualizacji. Z kodu usunięto migracje PostgreSQL i importer. [Testy schematu](../packages/db/test/sqlite-schema.test.ts) · [Testy aktualizacji](../packages/db/test/sqlite-schema-upgrade.test.ts) · [Historia migracji](migracja-sqlite.md)
 
 ## Diagram ER
 
@@ -914,8 +914,7 @@ i ustawia `NOT NULL`.
 Migracja 0098 dodaje indeks `turns_last_activity`: pasek boczny pobiera ostatnią
 aktywność przez `ORDER BY … DESC LIMIT 1`, zamiast agregować wszystkie tury.
 `computer_moved_threads.history_hash` jest kolumną generowaną i przechowywaną:
-wersja historii watcha odczytuje hash, bez ponownego hashowania binarki. Backfill
-wykonuje PostgreSQL przy dodawaniu kolumny; każda zmiana historii aktualizuje hash.
+wersja historii watcha odczytuje hash, bez ponownego hashowania binarki. Każda zmiana historii aktualizuje hash.
 
 Okno historii wybiera tury w SQL według poziomu forka i numeru tury, z limitem 100
 dla zwykłej strony. Przez granicę SQL przechodzą tylko id wybranego okna i kolejki;

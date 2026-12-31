@@ -931,7 +931,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 1)
 
-- `tests/integration/worktrees.test.ts`: gateway + PostgreSQL + prawdziwy `WorkerHost` i repo
+- `tests/integration/worktrees.test.ts`: gateway + SQLite + prawdziwy `WorkerHost` i repo
   tymczasowe (bare origin + klon): refy, worktree z lokalnej i zdalnej bazy, wybór wydłużonego limitu
   i wysłanie terminu rozpoczęcia checkoutu przez gateway, wygaśnięcie równoległego żądania podczas
   rzeczywistego hooka Git, raportowanie postępu i uruchomienie wątku po zwolnieniu hooka, nazwy gałęzi
@@ -944,7 +944,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 2)
 
-- `tests/integration/worktree-lifecycle.test.ts`: prawdziwy gateway ↔ worker przez gRPC, PostgreSQL
+- `tests/integration/worktree-lifecycle.test.ts`: prawdziwy gateway ↔ worker przez gRPC, SQLite
   i repo git; każda polityka, współdzielenie worktree, preview/execute, jawne potwierdzenie zmian
   i niewypchniętych commitów, zachowanie/usuwanie gałęzi, offline/reconnect, utracone potwierdzenie,
   pojedynczy audyt, aktywne tury/interakcje/zadania, rezerwacja kontra nowa tura, pierwotny folder,
@@ -995,7 +995,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (nazwy gałęzi)
 
-- `tests/integration/branch-names.test.ts`: gRPC gateway ↔ prawdziwy WorkerHost, PostgreSQL i git, zaślepka
+- `tests/integration/branch-names.test.ts`: gRPC gateway ↔ prawdziwy WorkerHost, SQLite i git, zaślepka
   `GenerateText` na workerze; jasna pierwsza wiadomość (zmiana nazwy na żywo, ten sam folder), niejasna
   (`unclear`, zmiana po następnej turze z kontekstem rozmowy), kolizja z gałęzią lokalną i zdalną (`-2`),
   brak zmiany po wypchnięciu, po przełączeniu tam i z powrotem, po ręcznej zmianie nazwy (bez pytania modelu),
@@ -1005,7 +1005,7 @@ Kontrolki opcji automatyzacji w UI mogą zostać dodane osobno; edytor harmonogr
 
 ## Weryfikacja (etap 3)
 
-- `worktree-automation.test.ts`: gRPC gateway ↔ rzeczywisty WorkerHost, PostgreSQL i git; dziedziczenie
+- `worktree-automation.test.ts`: gRPC gateway ↔ rzeczywisty WorkerHost, SQLite i git; dziedziczenie
   dziecka, jawny checkout/nowy worktree/domniemanie zakresu, replay wywołania, boty, harmonogramy,
   zmiana ustawień przed wykonaniem, offline/reconnect, sprzątanie i odrzucenie cudzego projektu.
 - `worktree-merged.test.ts`: wielocommitowy squash, rebase/cherry-pick i częściowe scalenie;
