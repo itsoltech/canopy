@@ -15,8 +15,10 @@ const ours = (name: string) => name.startsWith("canopy-");
 const before = new Set(readdirSync(shared).filter(ours));
 const tmp = mkdtempSync(join(shared, "canopy-tmpcheck-"));
 
+const skipPostgres = process.env["CANOPY_TEST_NO_POSTGRES"] === "1";
+
 async function runTests(): Promise<number> {
-  const postgres = dockerAvailable ? await startTestPostgresServer() : undefined;
+  const postgres = dockerAvailable && !skipPostgres ? await startTestPostgresServer() : undefined;
   const descriptor = join(tmp, ".canopy-test-postgres-port");
 
   try {

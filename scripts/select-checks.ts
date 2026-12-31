@@ -3,6 +3,66 @@ import { appendFileSync } from "node:fs";
 
 const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
 
+const NATIVE_EXACT_PATHS = new Set([
+  "scripts/build-binaries.ts",
+  "scripts/macos-sqlite.ts",
+  "scripts/prepare-sqlite-reads.ts",
+  "scripts/version.ts",
+  "scripts/release-licenses.ts",
+  "bun.lock",
+  "package.json",
+  "mise.toml",
+  "apps/web/static/channels/development/icon.icns",
+  // Integration tests explicitly executed in .github/workflows/native-checks.yml.
+  "tests/integration/tailscale-desktop-detection.test.ts",
+  "tests/integration/connector-oauth-egress.test.ts",
+  "tests/integration/device-skill-inventory.test.ts",
+  "tests/integration/device-artifacts.test.ts",
+  "tests/integration/device-artifact-ipa.test.ts",
+  "tests/integration/remote-device-ios.live.test.ts",
+  "tests/integration/thread-directory-race.test.ts",
+  "tests/integration/codex-bot-profile-login.test.ts",
+  "tests/integration/codex-browser-login.live.test.ts",
+  "tests/integration/worktree-creation-failure.test.ts",
+]);
+
+const NATIVE_PREFIXES = [
+  "apps/desktop/",
+  "apps/worker/",
+  "packages/process-governor/",
+  "packages/db/src/sqlite",
+  "packages/db/test/sqlite-",
+  "packages/db/src/index",
+  "apps/gateway/src/sqlite-",
+  ".github/",
+];
+
+const CODEX_MATRIX_EXACT_PATHS = new Set([".github/workflows/native-checks.yml", "bun.lock", "package.json"]);
+
+const CODEX_MATRIX_PREFIXES = [
+  "apps/worker/src/providers/codex/",
+  "apps/worker/src/bots/codex-",
+  "apps/worker/src/runtime/project-secret-",
+  "apps/worker/src/config/user-configuration",
+];
+
+function isNativePath(path: string) {
+  return NATIVE_EXACT_PATHS.has(path) || NATIVE_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+function isCodexMatrixPath(path: string) {
+  return CODEX_MATRIX_EXACT_PATHS.has(path) || CODEX_MATRIX_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+function isSafeClientDeletion(path: string) {
+  return (
+    webSource(path) ||
+    /^apps\/web\/test\/.+\.test\.ts$/.test(path) ||
+    path.startsWith("apps/mobile/") ||
+    (/^apps\/desktop\/test\/.+\.test\.ts$/.test(path) && path !== "apps/desktop/test/packaging.test.ts")
+  );
+}
+
 export function changedFiles(base: string, head?: string) {
   const ancestor = git("merge-base", "--", base, head ?? "HEAD").trim();
   // Keep both sides of moves. A deleted module is invisible to the current import graph.
@@ -51,17 +111,45 @@ export function selectChecks(changes: Map<string, string>) {
   let web = false;
   let desktop = false;
   let mobile = false;
+  let matched = false;
   const inputs = new Set<string>();
-  const full = (reason: string) => ({ scope: "full", reason, web: false, desktop: false }) as const;
+
+  const full = (reason: string) => {
+    let native = false;
+    let codexMatrix = false;
+
+    for (const [changedPath] of changes) {
+      if (isNativePath(changedPath)) native = true;
+
+      if (isCodexMatrixPath(changedPath)) codexMatrix = true;
+    }
+
+    return {
+      scope: "full",
+      reason,
+      web: false,
+      desktop: false,
+      mobile: false,
+      native,
+      codexMatrix: native && codexMatrix,
+    } as const;
+  };
 
   for (const [path, status] of changes) {
     if (path.startsWith(".github/")) return full(path);
 
     if (path.endsWith(".md") || /^docs\/.+\.(png|jpe?g|webp|gif|svg)$/.test(path)) continue;
 
-    if (status !== "A" && status !== "M") return full(`${status} ${path}`);
+    if (status === "D") {
+      if (!isSafeClientDeletion(path)) return full(`${status} ${path}`);
+    } else if (status !== "A" && status !== "M") {
+      return full(`${status} ${path}`);
+    }
 
-    inputs.add(path);
+    matched = true;
+
+    // Deleted files are absent from disk; keep them out of test existence checks.
+    if (status !== "D") inputs.add(path);
 
     if (
       path.startsWith("apps/mobile/") ||
@@ -95,9 +183,9 @@ export function selectChecks(changes: Map<string, string>) {
     if (/^apps\/[^/]+\/src\/.+\.(tsx?|m?js|svelte)$/.test(path)) inputs.add("tools/direct-inference.test.ts");
   }
 
-  if (!inputs.size) return { scope: "docs", web, desktop } as const;
+  if (!matched) return { scope: "docs", web, desktop, mobile, native: false, codexMatrix: false } as const;
 
-  return { scope: "clients", web, desktop, mobile, inputs } as const;
+  return { scope: "clients", web, desktop, mobile, native: false, codexMatrix: false, inputs } as const;
 }
 
 if (import.meta.main) {
@@ -116,8 +204,18 @@ if (import.meta.main) {
           reason: push ? "no verified baseline" : "empty PR diff",
           web: false,
           desktop: false,
+          mobile: false,
+          native: true,
+          codexMatrix: true,
         } as const);
 
-  console.log(checks.scope === "full" ? `Full CI required by ${checks.reason}` : `CI scope: ${checks.scope}`);
-  appendFileSync(output, `base=${base ?? ""}\nscope=${checks.scope}\nweb=${checks.web}\ndesktop=${checks.desktop}\n`);
+  console.log(
+    checks.scope === "full"
+      ? `Full CI required by ${checks.reason} (native=${checks.native}, codex_matrix=${checks.codexMatrix})`
+      : `CI scope: ${checks.scope}`,
+  );
+  appendFileSync(
+    output,
+    `base=${base ?? ""}\nscope=${checks.scope}\nweb=${checks.web}\ndesktop=${checks.desktop}\nmobile=${checks.mobile}\nnative=${checks.native}\ncodex_matrix=${checks.codexMatrix}\n`,
+  );
 }

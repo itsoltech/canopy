@@ -1,5 +1,5 @@
 import { isJsonArray, isJsonObject, type JsonValue, type JsonObject } from "@canopy/domain/json";
-import type { PromotionCommit, PromotionInput, ReleaseAttempt } from "./promotion-policy.ts";
+import { DAY, type PromotionCommit, type PromotionInput, type ReleaseAttempt } from "./promotion-policy.ts";
 import { promotionReleaseState } from "./promotion-release-state.ts";
 import { firstNightlyAfterRelease, publishedReleaseTags } from "./release-version-policy.mjs";
 import { compareTags } from "./version.ts";
@@ -8,6 +8,8 @@ export interface PromotionAdapters {
   git: (...args: string[]) => string;
   api: (path: string, method?: string, body?: JsonValue) => JsonValue | undefined;
   pages: (path: string) => JsonValue[];
+  /** Optional single-page list read (such as `api`) for endpoints that stop paginating early. */
+  page?: (path: string) => JsonValue | undefined;
   releaseRevision: (repo: string, artifactId: number) => { sha: string; branch: string } | undefined;
 }
 
@@ -50,26 +52,75 @@ export function promotionBranches(path: string): ["dev" | "next", "next" | "main
   throw new Error("Choose dev-next or next-main");
 }
 
-function mergedPrs(repo: string, source: string, adapters: PromotionAdapters) {
+function parseTimestamp(value: JsonValue | undefined): number | undefined {
+  if (!isString(value)) return undefined;
+  const timestamp = Date.parse(value);
+
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+function earliestTimestamp(timestamps: readonly number[]): number | undefined {
+  let min: number | undefined;
+
+  for (const value of timestamps) {
+    if (!Number.isFinite(value)) continue;
+
+    if (min === undefined || value < min) min = value;
+  }
+
+  return min;
+}
+
+function collectMergedPrs(
+  batch: readonly JsonValue[],
+  base: string,
+  neededShas: ReadonlySet<string>,
+  result: Map<string, PromotionCommit["prs"]>,
+) {
+  for (const value of batch) {
+    const pr = object(value);
+
+    // A commit can also appear in unmerged promotion/backmerge PRs; only its actual squash PR counts.
+    if (!pr["merged_at"]) continue;
+    const sha = string(pr["merge_commit_sha"]);
+
+    if (!neededShas.has(sha) || object(pr["base"])["ref"] !== base) continue;
+    const prs = result.get(sha) ?? [];
+
+    prs.push({
+      number: number(pr["number"]),
+      body: pr["body"] === null ? "" : string(pr["body"]),
+      hold: array(pr["labels"]).some((label) => object(label)["name"] === "promotion-hold"),
+    });
+    result.set(sha, prs);
+  }
+}
+
+function mergedPrs(
+  repo: string,
+  source: string,
+  adapters: PromotionAdapters,
+  neededShas: ReadonlySet<string>,
+  minUpdatedAtMs?: number,
+) {
   const result = new Map<string, PromotionCommit["prs"]>();
 
   for (const base of new Set([source, "dev"])) {
-    for (const value of adapters.pages(`repos/${repo}/pulls?state=closed&base=${base}&per_page=100`)) {
-      const pr = object(value);
+    const query = `repos/${repo}/pulls?state=closed&base=${base}&sort=updated&direction=desc&per_page=100`;
 
-      // A commit can also appear in unmerged promotion/backmerge PRs; only its actual squash PR counts.
-      if (!pr["merged_at"]) continue;
-      const sha = string(pr["merge_commit_sha"]);
+    if (!adapters.page) {
+      collectMergedPrs(adapters.pages(query), base, neededShas, result);
+      continue;
+    }
 
-      if (object(pr["base"])["ref"] !== base) continue;
-      const prs = result.get(sha) ?? [];
+    for (let page = 1; ; page++) {
+      const batch = array(adapters.page(`${query}&page=${page}`));
+      collectMergedPrs(batch, base, neededShas, result);
 
-      prs.push({
-        number: number(pr["number"]),
-        body: pr["body"] === null ? "" : string(pr["body"]),
-        hold: array(pr["labels"]).some((label) => object(label)["name"] === "promotion-hold"),
-      });
-      result.set(sha, prs);
+      if (batch.length < 100) break;
+      const oldest = parseTimestamp(object(batch.at(-1))["updated_at"]);
+
+      if (minUpdatedAtMs !== undefined && oldest !== undefined && oldest < minUpdatedAtMs) break;
     }
   }
 
@@ -142,9 +193,14 @@ function recoveryRevision(repo: string, run: JsonObject, adapters: PromotionAdap
   }
 }
 
-export function latestRuns(repo: string, source: string, adapters: PromotionAdapters) {
+export interface LatestRunsOptions {
+  minCreatedAtMs?: number;
+}
+
+export function latestRuns(repo: string, source: string, adapters: PromotionAdapters, options?: LatestRunsOptions) {
   // Unlike issues/releases, the runs endpoint wraps each page in workflow_runs.
   const runs = new Map<string, JsonObject>();
+  const minCreatedAtMs = options?.minCreatedAtMs;
   let busy = false;
 
   for (let page = 1; ; page++) {
@@ -156,9 +212,23 @@ export function latestRuns(repo: string, source: string, adapters: PromotionAdap
     );
 
     const batch = array(response["workflow_runs"]);
+    let hasActive = false;
+    let lastOlderCompleted = false;
 
     for (const value of batch) {
       const run = object(value);
+      const completed = run["status"] === "completed";
+
+      if (!completed) hasActive = true;
+      const createdAt = parseTimestamp(run["created_at"]);
+
+      const olderCompleted =
+        minCreatedAtMs !== undefined && completed && createdAt !== undefined && createdAt < minCreatedAtMs;
+
+      lastOlderCompleted = olderCompleted;
+
+      if (olderCompleted) continue;
+
       const dispatch = run["event"] === "workflow_dispatch";
       const trustedDispatch = dispatch && ["dev", "next", "main"].includes(string(run["head_branch"]));
       const revision = trustedDispatch ? recoveryRevision(repo, run, adapters) : undefined;
@@ -166,7 +236,7 @@ export function latestRuns(repo: string, source: string, adapters: PromotionAdap
       const sha = branch === source ? (revision?.sha ?? string(run["head_sha"])) : undefined;
 
       // A newer dispatch may still be building before it uploads its resolved branch/SHA.
-      if (run["status"] !== "completed" && (sha || (trustedDispatch && !revision))) busy = true;
+      if (!completed && (sha || (trustedDispatch && !revision))) busy = true;
 
       if (!sha) continue;
       const previous = runs.get(sha);
@@ -180,7 +250,7 @@ export function latestRuns(repo: string, source: string, adapters: PromotionAdap
         runs.set(sha, run);
     }
 
-    if (batch.length < 100) break;
+    if (batch.length < 100 || (!hasActive && lastOlderCompleted)) break;
   }
 
   return { runs, busy };
@@ -284,7 +354,6 @@ function readCommit(
 function pendingDevFixes(
   sourceSha: string,
   adapters: PromotionAdapters,
-  prs: Map<string, PromotionCommit["prs"]>,
   previous: Map<string, PromotionCommit>,
 ): PromotionCommit[] {
   const devSha = adapters.git("rev-parse", "origin/dev");
@@ -293,7 +362,7 @@ function pendingDevFixes(
     .git("rev-list", "--first-parent", "--reverse", `${sourceSha}..${devSha}`)
     .split("\n")
     .filter(Boolean)
-    .map((sha) => readCommit(sha, prs.get(sha) ?? [], adapters, previous.get(sha)));
+    .map((sha) => readCommit(sha, [], adapters, previous.get(sha)));
 }
 
 export function promotionBlockers(repo: string, adapters: Pick<PromotionAdapters, "pages">): number[] {
@@ -344,8 +413,37 @@ export async function loadPromotion(
   if (!history.length) return input;
   const releases = publishedReleases(releaseRecords, source, adapters, input.activeBeta);
 
-  const prs = mergedPrs(repo, source, adapters);
-  const { runs } = latestRuns(repo, source, adapters);
+  const previous = new Map(
+    [...(previousInput?.commits ?? []), ...(previousInput?.pendingFixes ?? [])].map((commit) => [commit.sha, commit]),
+  );
+
+  const commits = history.map((sha) => readCommit(sha, [], adapters, previous.get(sha)));
+  const pendingFixes = path === "next-main" ? pendingDevFixes(sourceSha, adapters, previous) : undefined;
+  const neededShas = new Set([...history, ...(pendingFixes?.map((commit) => commit.sha) ?? [])]);
+
+  const activeBetaAt =
+    path === "next-main" && input.activeBeta && !commits.some((commit) => commit.sha === input.activeBeta?.sha)
+      ? Number(adapters.git("show", "-s", "--format=%ct", input.activeBeta.sha)) * 1000
+      : undefined;
+
+  const runEarliest = earliestTimestamp([
+    ...commits.map((commit) => commit.landedAt),
+    ...(activeBetaAt !== undefined ? [activeBetaAt] : []),
+  ]);
+
+  const prEarliest = earliestTimestamp([
+    ...commits.map((commit) => commit.landedAt),
+    ...(pendingFixes?.map((commit) => commit.landedAt) ?? []),
+  ]);
+
+  const prs = mergedPrs(repo, source, adapters, neededShas, prEarliest !== undefined ? prEarliest - DAY : undefined);
+
+  const { runs } = latestRuns(
+    repo,
+    source,
+    adapters,
+    runEarliest !== undefined ? { minCreatedAtMs: runEarliest - DAY } : undefined,
+  );
 
   if (path === "next-main" && input.activeBeta) {
     const run = runs.get(input.activeBeta.sha);
@@ -354,19 +452,14 @@ export async function loadPromotion(
       input.activeBeta.failedRelease = { id: number(run["id"]), attempt: number(run["run_attempt"]) };
   }
 
-  const previous = new Map(
-    [...(previousInput?.commits ?? []), ...(previousInput?.pendingFixes ?? [])].map((commit) => [commit.sha, commit]),
-  );
-
-  const commits: PromotionCommit[] = [];
   // A stable hotfix can be target via a merge's second parent after Back-merge.
   // Older first-parent commits are still dependencies, but cannot themselves be promoted over that hotfix.
   const minimumIndex = history.findIndex((sha) => adapters.git("merge-base", targetSha, sha) === targetSha);
 
-  for (const sha of history) {
-    const latest = runs.get(sha);
-    const release = releases.get(sha);
-    const commit = readCommit(sha, prs.get(sha) ?? [], adapters, previous.get(sha));
+  for (const commit of commits) {
+    const latest = runs.get(commit.sha);
+    const release = releases.get(commit.sha);
+    commit.prs = prs.get(commit.sha) ?? [];
 
     if (latest?.["event"] === "workflow_dispatch")
       commit.recoveryRun = `https://github.com/${repo}/actions/runs/${number(latest["id"])}/attempts/${number(latest["run_attempt"])}`;
@@ -385,13 +478,15 @@ export async function loadPromotion(
     });
 
     if (release) commit.release = release;
-    commits.push(commit);
   }
 
   input.commits = commits;
   input.minimumIndex = Math.max(0, minimumIndex);
 
-  if (path === "next-main") input.pendingFixes = pendingDevFixes(sourceSha, adapters, prs, previous);
+  if (pendingFixes) {
+    for (const commit of pendingFixes) commit.prs = prs.get(commit.sha) ?? [];
+    input.pendingFixes = pendingFixes;
+  }
 
   return input;
 }

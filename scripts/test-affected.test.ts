@@ -65,7 +65,15 @@ test("a PR follows a web limit through an alias and a re-export across workspace
   write(limit, "export const bytes = 100;");
   const head = commit();
 
-  expect(scope(base, head)).toEqual([`base=${base}`, "scope=clients", "web=true", "desktop=false"]);
+  expect(scope(base, head)).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=true",
+    "desktop=false",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
   const selected = run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: head });
   expect(selected.trim().split("\n")).toEqual([
     "Affected tests: 3",
@@ -83,12 +91,185 @@ test("a PR follows a web limit through an alias and a re-export across workspace
 });
 
 test("moving code into a client directory still requires the full CI gate", () => {
-  const { git, write, commit, scope } = repository();
-  write("apps/web/src/lib/features/before.ts", "export const limit = 1;");
+  const { cwd, git, write, commit, scope } = repository();
+  write("packages/domain/src/before.ts", "export const limit = 1;");
   const base = commit();
-  git("mv", "apps/web/src/lib/features/before.ts", "apps/web/src/lib/features/after.ts");
+  mkdirSync(join(cwd, "apps/web/src/lib/features"), { recursive: true });
+  git("mv", "packages/domain/src/before.ts", "apps/web/src/lib/features/after.ts");
 
-  expect(scope(base, commit())).toContain("scope=full");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
+});
+
+test("safe client deletions stay in clients scope without failing missing-test lookup", () => {
+  const { git, write, commit, run, scope } = repository();
+  write("apps/web/src/lib/features/unused.svelte", "<p>old</p>");
+  write("apps/web/test/obsolete.test.ts", "export const removed = true;");
+  write("apps/desktop/test/obsolete.test.ts", "export const removed = true;");
+  write("apps/desktop/test/packaging.test.ts", "export const pkg = true;");
+  write("apps/mobile/src/old.ts", "export const m = 1;");
+  write("tools/direct-inference.test.ts");
+  write("tests/integration/web-secrets.test.ts");
+  const base = commit();
+
+  // Deleting only a web test keeps clients scope (never downgrades to docs) and does not throw Missing test.
+  git("rm", "-q", "apps/web/test/obsolete.test.ts");
+  const deletedWebTest = commit();
+  expect(scope(base, deletedWebTest)).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
+  expect(run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: deletedWebTest }).trim().split("\n")).toEqual([
+    "Affected tests: 0",
+  ]);
+
+  // Deleting a web UI component stays in clients scope and keeps web build + source checks enabled.
+  git("rm", "-q", "apps/web/src/lib/features/unused.svelte");
+  const deletedWebComponent = commit();
+  expect(scope(base, deletedWebComponent)).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=true",
+    "desktop=false",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
+  expect(
+    run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: deletedWebComponent }).trim().split("\n"),
+  ).toEqual(["Affected tests: 2", "tests/integration/web-secrets.test.ts", "tools/direct-inference.test.ts"]);
+
+  // Deleting a desktop test (except packaging) or mobile file stays in clients scope.
+  git("checkout", "-q", "--detach", base);
+  git("rm", "-q", "apps/desktop/test/obsolete.test.ts");
+  expect(scope(base, commit())).toContain("desktop=true");
+
+  git("checkout", "-q", "--detach", base);
+  git("rm", "-q", "apps/mobile/src/old.ts");
+  const deletedMobile = commit();
+  expect(scope(base, deletedMobile)).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=false",
+    "desktop=false",
+    "mobile=true",
+    "native=false",
+    "codex_matrix=false",
+  ]);
+
+  // Deleting packaging.test.ts still requires full CI with native checks.
+  git("checkout", "-q", "--detach", base);
+  git("rm", "-q", "apps/desktop/test/packaging.test.ts");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=false",
+  ]);
+});
+
+test("select-checks gates native checks and the Codex matrix by changed paths and defaults conservatively on fallback", () => {
+  const { git, write, commit, scope } = repository();
+  write("apps/gateway/src/routes.ts", "export const v = 1;");
+  write("apps/gateway/src/sqlite-native.ts", "export const v = 1;");
+  write("apps/worker/src/git/failed-worktree-cleanup.ts", "export const v = 1;");
+  write("apps/worker/src/providers/codex/home.ts", "export const v = 1;");
+  write("tests/integration/device-artifacts.test.ts", "export const v = 1;");
+  write("apps/mobile/src/app.tsx", "export const v = 1;");
+  const base = commit();
+
+  // Pure non-SQLite gateway change: full CI, but skips PR native checks.
+  write("apps/gateway/src/routes.ts", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
+
+  // Non-Codex native path (gateway SQLite native loader): native=true, codex_matrix=false.
+  git("checkout", "-q", "--detach", base);
+  write("apps/gateway/src/sqlite-native.ts", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=false",
+  ]);
+
+  // Explicit native-checks integration test: native=true, codex_matrix=false.
+  git("checkout", "-q", "--detach", base);
+  write("tests/integration/device-artifacts.test.ts", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=false",
+  ]);
+
+  // Non-Codex worker change: native=true, codex_matrix=false.
+  git("checkout", "-q", "--detach", base);
+  write("apps/worker/src/git/failed-worktree-cleanup.ts", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=false",
+  ]);
+
+  // Mixed PR where a non-native file appears alongside a Codex file still enables both native and codex_matrix.
+  git("checkout", "-q", "--detach", base);
+  write("apps/gateway/src/routes.ts", "export const v = 3;");
+  write("apps/worker/src/providers/codex/home.ts", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=true",
+  ]);
+
+  // Mobile-only change reports mobile=true and stays in clients scope.
+  git("checkout", "-q", "--detach", base);
+  write("apps/mobile/src/app.tsx", "export const v = 2;");
+  expect(scope(base, commit())).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=false",
+    "desktop=false",
+    "mobile=true",
+    "native=false",
+    "codex_matrix=false",
+  ]);
 });
 
 test("Push CI includes changes from intervening failures since this branch's last verified green ancestor", () => {
@@ -177,9 +358,25 @@ test("only a verified empty push diff can skip tests when the tree is unchanged"
   git("commit", "--allow-empty", "-qm", "same tree");
   const head = git("rev-parse", "HEAD");
 
-  expect(scope("", head, "push")).toContain("scope=full");
+  expect(scope("", head, "push")).toEqual([
+    "base=",
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=true",
+  ]);
   expect(scope(base, head, "push")).toContain("scope=docs");
-  expect(scope(base, head)).toContain("scope=full");
+  expect(scope(base, head)).toEqual([
+    `base=${base}`,
+    "scope=full",
+    "web=false",
+    "desktop=false",
+    "mobile=false",
+    "native=true",
+    "codex_matrix=true",
+  ]);
 });
 
 test("excluded live tests touched in a client PR are skipped without failing affected-test lookup", () => {
@@ -190,7 +387,15 @@ test("excluded live tests touched in a client PR are skipped without failing aff
   write("apps/desktop/test/migration-desktop.live.test.ts", "export const v = 2;");
   const liveOnly = commit();
 
-  expect(scope(base, liveOnly)).toEqual([`base=${base}`, "scope=clients", "web=false", "desktop=true"]);
+  expect(scope(base, liveOnly)).toEqual([
+    `base=${base}`,
+    "scope=clients",
+    "web=false",
+    "desktop=true",
+    "mobile=false",
+    "native=false",
+    "codex_matrix=false",
+  ]);
   expect(run("test-affected.ts", ["--ci", "--list"], { BASE: base, HEAD: liveOnly }).trim().split("\n")).toEqual([
     "Affected tests: 0",
   ]);

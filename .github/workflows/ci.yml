@@ -29,6 +29,9 @@ jobs:
       scope: ${{ steps.changes.outputs.scope }}
       web: ${{ steps.changes.outputs.web }}
       desktop: ${{ steps.changes.outputs.desktop }}
+      mobile: ${{ steps.changes.outputs.mobile }}
+      native: ${{ steps.changes.outputs.native }}
+      codex_matrix: ${{ steps.changes.outputs.codex_matrix }}
       base: ${{ steps.changes.outputs.base }}
     steps:
       - uses: actions/checkout@v5
@@ -58,6 +61,7 @@ jobs:
 
   static:
     name: Static checks
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -66,19 +70,58 @@ jobs:
       - name: Validate the merged commit title
         if: github.event_name == 'push'
         # GitHub appends the PR number to the validated title when it squashes a PR.
-        run: git show -s --format=%s HEAD | sed -E 's/ \(#[0-9]+\)$//' | bunx --no-install commitlint
+        run: git show -s --format=%s HEAD | sed -E 's/ \(#[0-9]+\)$//' | bunx --bun --no-install commitlint
       - name: Every test file belongs to exactly one shard
         run: bun scripts/test-shards.ts --check
-      - name: Generated code is up to date
-        run: bun run gen:check
-      - name: Typecheck
-        run: bun run typecheck
-      - name: Lint
-        run: bun run lint
-      - name: Type-aware lint
-        run: bun run lint:typed
       - name: Formatting
+        if: needs.changes.outputs.scope == 'docs'
         run: bun run format:check
+      - name: Generated code is up to date
+        if: needs.changes.outputs.scope != 'docs'
+        run: bun run gen:check
+      - name: Typecheck, lint and formatting
+        if: needs.changes.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Sync SvelteKit once before read-only checks run concurrently without shared writes.
+          bun run --cwd apps/web svelte-kit sync
+
+          logdir="$RUNNER_TEMP/static-checks"
+          mkdir -p "$logdir"
+
+          names=()
+          pids=()
+          start_check() {
+            local name=$1
+            shift
+            names+=("$name")
+            "$@" > "$logdir/$name.log" 2>&1 &
+            pids+=("$!")
+          }
+
+          start_check typecheck-ts bash -ceu "bun run --filter '!@canopy/web' typecheck && bunx --no-install tsc -p scripts/tsconfig.json && bunx --no-install tsc -p tools/tsconfig.json"
+          start_check typecheck-web bun run --cwd apps/web svelte-check --tsconfig ./tsconfig.json --fail-on-warnings
+          start_check lint bun run lint
+          start_check lint-typed bunx --no-install oxlint --type-aware -c oxlint.typed.config.ts
+          start_check format bun run format:check
+
+          status=0
+          for i in "${!pids[@]}"; do
+            name="${names[$i]}"
+            rc=0
+            wait "${pids[$i]}" || rc=$?
+            if (( rc != 0 )); then
+              echo "::error::Static check '$name' failed (exit $rc)"
+              cat "$logdir/$name.log"
+              status=1
+            else
+              echo "::group::$name (passed)"
+              cat "$logdir/$name.log"
+              echo "::endgroup::"
+            fi
+          done
+          exit "$status"
 
   clients:
     name: Affected client checks
@@ -94,11 +137,14 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/setup-bun
-      - run: docker pull --quiet postgres:17
+      - name: Pull the test database image
+        if: needs.changes.outputs.mobile == 'true'
+        run: docker pull --quiet postgres:17
       - name: Run affected tests
         env:
           BASE: ${{ needs.changes.outputs.base }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          CANOPY_TEST_NO_POSTGRES: ${{ needs.changes.outputs.mobile != 'true' && '1' || '' }}
         run: bun run test:affected --ci
       - name: Build the web UI used by browsers and desktop
         if: needs.changes.outputs.web == 'true'
@@ -130,6 +176,10 @@ jobs:
       # keep registry layer caching instead of maintaining Docker archives in the Actions cache.
       - name: Pull the test database image
         run: docker pull --quiet postgres:17
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/canopy/native/sqlite-read
+          key: sqlite-read-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/db/src/sqlite-client/worker/progress.c', 'packages/db/src/sqlite-client/worker/build-progress.ts', 'packages/db/package.json') }}
       - name: Prepare the SQLite read extension
         run: bun scripts/prepare-sqlite-reads.ts
       - name: Unit and integration tests, with temp-directory check
@@ -206,13 +256,14 @@ jobs:
       # Image export calls native APIs per OS (bun:ffi), and the embedded web listens through the OS's sockets;
       # only a binary on that OS proves them.
       - name: Native binaries (macOS and Windows)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.native == 'true'
         env:
           CANOPY_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bun scripts/build-binaries.ts --app worker --target darwin-arm64,darwin-x64,windows-x64
           bun scripts/build-binaries.ts --app gateway --target windows-x64 --web dist/web
       - name: Record the compiled version
+        if: github.event_name == 'push' || needs.changes.outputs.native == 'true'
         env:
           CANOPY_VERSION: ${{ steps.version.outputs.version }}
         run: printf '%s\n' "$CANOPY_VERSION" > dist/release/ci-version.txt
@@ -239,6 +290,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || needs.changes.outputs.native == 'true'
         with:
           name: native-binaries-windows-x64
           overwrite: true
@@ -249,6 +301,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || needs.changes.outputs.native == 'true'
         with:
           name: native-binaries-darwin-arm64
           overwrite: true
@@ -259,6 +312,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' || needs.changes.outputs.native == 'true'
         with:
           name: native-binaries-darwin-x64
           overwrite: true
@@ -271,7 +325,7 @@ jobs:
 
   native:
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'full'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.scope == 'full' && needs.changes.outputs.native == 'true'
     permissions:
       contents: read
       actions: read
@@ -279,6 +333,7 @@ jobs:
     with:
       check-binaries: true
       check-ios-simulator: ${{ contains(github.event.pull_request.body, '[x] Run the iOS simulator test') }}
+      full-codex-matrix: ${{ needs.changes.outputs.codex_matrix == 'true' }}
 
   push-native:
     needs: changes
@@ -314,6 +369,7 @@ jobs:
           ARTIFACT_SMOKE: ${{ needs.artifact-smoke.result }}
           CLIENTS: ${{ needs.clients.result }}
           SCOPE: ${{ needs.changes.outputs.scope }}
+          NATIVE_NEEDED: ${{ needs.changes.outputs.native }}
         run: |
           test "$CHANGES" = success
           test "$STATIC" = success
@@ -332,7 +388,14 @@ jobs:
             test "$BINARY_SMOKE" = "$expected_full"
             test "$ARTIFACT_SMOKE" = "$expected_full"
           else
-            test "$NATIVE" = "$expected_full"
+            if [[ "$SCOPE" == full && "$NATIVE_NEEDED" == true ]]; then
+              expected_native=success
+            elif [[ "$SCOPE" != full || "$NATIVE_NEEDED" == false ]]; then
+              expected_native=skipped
+            else
+              exit 1
+            fi
+            test "$NATIVE" = "$expected_native"
             test "$PUSH_NATIVE" = skipped
             test "$BINARY_SMOKE" = skipped
             test "$ARTIFACT_SMOKE" = skipped
