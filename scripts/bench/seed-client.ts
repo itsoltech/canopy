@@ -3,7 +3,7 @@ import { bots, ItemSchema, Provider, ui } from "@canopy/contracts";
 import { itemStatus, itemType } from "@canopy/domain/items";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { ensureDevUser, gatewayRuntime, migrateDatabase } from "../../apps/gateway/src/runtime.ts";
+import { ensureDevUser, gatewayRuntime } from "../../apps/gateway/src/runtime.ts";
 import { GatewayStore } from "../../apps/gateway/src/store/index.ts";
 import { longThreadSnapshot } from "../../apps/web/src/lib/features/threads/dev/fixture.ts";
 import { workspaceFileLinks } from "./workspace-files.ts";
@@ -13,7 +13,6 @@ export async function seedClient(env: Readonly<Record<string, string | undefined
   const runtime = gatewayRuntime(env);
 
   try {
-    await migrateDatabase(runtime);
     const owner = await ensureDevUser(runtime, "dev@localhost");
 
     const worker = await runtime.runPromise(
@@ -54,19 +53,21 @@ export async function seedClient(env: Readonly<Record<string, string | undefined
     await runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO projects (id, owner_user_id, name, slug) VALUES (${project}::uuid, ${owner}::uuid, 'Benchmark', 'benchmark')`;
-        yield* sql`INSERT INTO project_workspaces (id, project_id, worker_id, root_path) VALUES (${workspace}::uuid, ${project}::uuid, ${worker.workerId}::uuid, '/srv/canopy')`;
+        yield* sql`INSERT INTO projects (id, owner_user_id, name, slug) VALUES (${project}, ${owner}, 'Benchmark', 'benchmark')`;
+        yield* sql`INSERT INTO project_workspaces (id, project_id, worker_id, root_path) VALUES (${workspace}, ${project}, ${worker.workerId}, '/benchmark/project')`;
         yield* sql`INSERT INTO threads (id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, provider_thread_id, worker_id, workspace_id, cwd, status, title, last_seq)
-        SELECT id, id, ${project}::uuid, ${owner}::uuid, 'main', 'worker', 'codex', 'benchmark-' || id::text, ${worker.workerId}::uuid, ${workspace}::uuid, '/srv/canopy', 'idle', title, seq
-        FROM jsonb_to_recordset(${JSON.stringify(threads)}::jsonb) AS t(id uuid, title text, seq bigint)`;
+        SELECT value->>'id', value->>'id', ${project}, ${owner}, 'main', 'worker', 'codex', 'benchmark-' || (value->>'id'), ${worker.workerId}, ${workspace}, '/benchmark/project', 'idle', value->>'title', value->>'seq'
+        FROM json_each(${JSON.stringify(threads)})`;
+
+        const now = new Date();
 
         for (const rows of seeded) {
           yield* sql`INSERT INTO turns (id, thread_id, ordinal, status, trigger, author_user_id, input, first_seq, last_seq, queued_at, started_at, completed_at)
-          SELECT id, ${rows.thread}::uuid, ordinal, 'completed', 'user', ${owner}::uuid, jsonb_build_object('text', input), first, last, now(), now(), now()
-          FROM jsonb_to_recordset(${JSON.stringify(rows.turns)}::jsonb) AS t(id uuid, ordinal int, input text, first bigint, last bigint)`;
+          SELECT value->>'id', ${rows.thread}, value->>'ordinal', 'completed', 'user', ${owner}, json_object('text', value->>'input'), value->>'first', value->>'last', ${now}, ${now}, ${now}
+          FROM json_each(${JSON.stringify(rows.turns)})`;
           yield* sql`INSERT INTO thread_items (thread_id, item_id, turn_id, parent_item_id, type, status, content, first_seq, last_seq)
-          SELECT ${rows.thread}::uuid, id, turn, parent, type, status, content, seq, seq
-          FROM jsonb_to_recordset(${JSON.stringify(rows.items)}::jsonb) AS i(id text, turn uuid, parent text, type text, status text, content jsonb, seq bigint)`;
+          SELECT ${rows.thread}, value->>'id', value->>'turn', value->>'parent', value->>'type', value->>'status', value->'content', value->>'seq', value->>'seq'
+          FROM json_each(${JSON.stringify(rows.items)})`;
         }
 
         const configuration = toJson(
@@ -83,7 +84,7 @@ export async function seedClient(env: Readonly<Record<string, string | undefined
           }),
         );
 
-        yield* sql`INSERT INTO bots (id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${Bun.randomUUIDv7()}::uuid, ${owner}::uuid, 'benchmark', ${JSON.stringify(configuration)}::jsonb, 'codex', 'native')`;
+        yield* sql`INSERT INTO bots (id, owner_user_id, client_request_id, configuration, provider, provider_instance) VALUES (${Bun.randomUUIDv7()}, ${owner}, 'benchmark', ${JSON.stringify(configuration)}, 'codex', 'native')`;
       }),
     );
 

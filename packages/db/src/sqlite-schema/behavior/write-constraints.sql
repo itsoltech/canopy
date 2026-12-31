@@ -1,4 +1,4 @@
--- PostgreSQL NOT VALID checks accept preexisting rows. Enforce them only on subsequent writes.
+-- Check new writes without invalidating existing rows in older SQLite files.
 CREATE TRIGGER agent_bus_calls_notify_insert
 BEFORE INSERT ON agent_bus_calls WHEN NOT (NEW.notify = (NEW.notify_status IS NOT NULL) AND (NOT NEW.notify OR (NEW.tool IN ('spawn_thread', 'start_thread', 'send_message'))) AND (NEW.notify OR NEW.notified_turn_id IS NULL AND NEW.notified_steer_id IS NULL) AND (NEW.notify_status <> 'delivered' OR NEW.notified_turn_id IS NOT NULL OR NEW.notified_steer_id IS NOT NULL) AND (NEW.notify_status <> 'steering' OR NEW.notified_steer_id IS NOT NULL) AND (NEW.notified_turn_id IS NULL OR (NEW.notify_status IN ('delivered', 'consumed_by_wait', 'consumed_by_read', 'superseded'))))
 BEGIN

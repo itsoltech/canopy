@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { linkSync, rmSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { DatabaseMigrationError } from "../migration-source.ts";
 import { readSqliteSnapshot } from "./inspection.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../sqlite-schema/upgrade.ts";
 import { assertSqliteSchema, createSqliteSchema, SQLITE_SCHEMA_VERSION } from "../sqlite-schema/index.ts";
-import { importPostgresToSqlite, isImportedSqlite } from "../sqlite-import/index.ts";
 import {
   type Authority,
   locked,
@@ -51,6 +51,11 @@ function inspectRecord<A>(path: string, read: (db: Database) => A, inspectOnly: 
 }
 
 function checkTarget(path: string, record: Authority, inspectOnly = false) {
+  if (record.source === "postgres" && !record.ready)
+    throw new DatabaseMigrationError(
+      "The PostgreSQL migration is incomplete. Finish migrating with the last migration-capable Canopy release before starting this gateway.",
+    );
+
   if (record.source === "restore" && !record.ready)
     throw new Error("Resume the interrupted SQLite archive restore before starting the gateway.");
 
@@ -58,8 +63,6 @@ function checkTarget(path: string, record: Authority, inspectOnly = false) {
     if (record.ready) throw new Error("The authoritative SQLite database is missing.");
     assertNoOrphanSidecars(path);
     assertNoOrphanSidecars(path + ".postgres-import");
-
-    if (record.source === "postgres") isImportedSqlite(path, record.id, inspectOnly);
 
     if (record.source === "fresh" && regularFile(path + ".postgres-import"))
       throw new Error("An existing PostgreSQL import conflicts with fresh initialization.");
@@ -74,16 +77,12 @@ function checkTarget(path: string, record: Authority, inspectOnly = false) {
     inspectOnly,
   );
 
-  if (targetId === record.id) return version;
+  if (targetId !== record.id) throw new Error("The SQLite database does not match this installation.");
 
-  if (targetId || record.ready || record.source !== "postgres" || !isImportedSqlite(path, record.id, inspectOnly))
-    throw new Error("The SQLite database does not match this installation.");
-
-  // A verified, published import can be recovered after a crash before the identity write.
-  return false;
+  return version;
 }
 
-/** Installation preflight for the desktop supervisor. A missing published file must never trigger reimport. */
+/** Installation preflight for the desktop supervisor. A missing published file must never trigger fresh initialization. */
 export function sqliteInstallation(path: string, installationId?: string, inspectOnly = false) {
   const marker = authorityFile(path);
 
@@ -215,23 +214,28 @@ function createFresh(path: string, id: string) {
 export interface SqliteBootstrapOptions {
   readonly sqlitePath: string;
   readonly installationId?: string;
-  readonly postgresUrl?: string;
-  readonly legacyRuntimeRole?: string;
-  readonly prepareSource?: () => Promise<void>;
-  readonly isolatedLegacySource?: boolean;
+  readonly legacyPostgresConfigured?: boolean;
 }
 
-/** The separate SQLite authority record serializes initializers across processes. Holding its
- * transaction leaves the data file available for the source importer and SQLite integrity checks. */
+/** The separate SQLite authority record serializes initializers across processes. */
 export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
   const path = options.sqlitePath;
   const marker = authorityFile(path);
+  const status = sqliteStatus(path, options.installationId);
 
-  if (sqliteStatus(path, options.installationId) === "ready") return;
+  if (status === "ready") return;
+
+  if (status === "bootstrap" && options.legacyPostgresConfigured)
+    throw new DatabaseMigrationError(
+      "PostgreSQL support has been removed. An unmigrated PostgreSQL configuration was detected without an initialized SQLite database. Upgrade through the last migration-capable Canopy release first to migrate your data to SQLite.",
+    );
+
   prepareDirectory(path);
-  using authority = openAuthority(marker);
+  using authority = openAuthority(marker, { existing: status === "upgrade" });
   await locked(authority, () => {
     const current = readAuthority(authority);
+
+    if (status === "upgrade" && !current?.ready) throw new Error("The SQLite authority changed during upgrade.");
 
     if (!current) {
       if (regularFile(path) || regularFile(path + ".postgres-import"))
@@ -240,7 +244,7 @@ export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
       assertNoOrphanSidecars(path + ".postgres-import");
     }
 
-    recordIntent(authority, options.postgresUrl ? "postgres" : "fresh", options.installationId);
+    recordIntent(authority, "fresh", options.installationId);
   });
   await locked(authority, async () => {
     const record = readAuthority(authority);
@@ -252,24 +256,7 @@ export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
 
     if (record.ready) return;
 
-    if (!valid) {
-      if (record.source === "fresh") {
-        if (options.postgresUrl) throw new Error("A fresh SQLite initialization conflicts with a PostgreSQL source.");
-        createFresh(path, record.id);
-      } else {
-        if (!regularFile(path)) {
-          if (!options.postgresUrl)
-            throw new Error("Resuming the database import requires its configured PostgreSQL source.");
-          await importPostgresToSqlite({ ...options, postgresUrl: options.postgresUrl, operationId: record.id });
-        }
-
-        if (!isImportedSqlite(path, record.id)) throw new Error("The PostgreSQL import receipt could not be verified.");
-        using db = new Database(path, { readwrite: true });
-
-        if (sqliteArchiveVersion(db) !== SQLITE_SCHEMA_VERSION) await upgradeTarget(path);
-        db.transaction(() => installIdentity(db, record.id)).immediate();
-      }
-    }
+    if (!valid) createFresh(path, record.id);
 
     if (!checkTarget(path, record)) throw new Error("The SQLite database identity could not be verified.");
 
@@ -286,13 +273,7 @@ export async function bootstrapSqlite(options: SqliteBootstrapOptions) {
 
 export { publishSqliteRestore, pendingSqliteRestore } from "./restore.ts";
 
-export {
-  assertSqliteSchema,
-  isSqliteSchemaInternalTable,
-  sqlitePostgresMigration,
-  SQLITE_SCHEMA_VERSION,
-  POSTGRES_BASELINE_MIGRATION,
-} from "../sqlite-schema/index.ts";
+export { assertSqliteSchema, isSqliteSchemaInternalTable, SQLITE_SCHEMA_VERSION } from "../sqlite-schema/index.ts";
 
 export { registerSqliteSchemaFunctions } from "../sqlite-schema/functions.ts";
 

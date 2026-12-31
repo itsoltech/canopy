@@ -29,7 +29,7 @@ if [[ $(git branch --show-current) != "$task_branch" || -n $(git status --porcel
   printf '%s\n' 'Use the selected stage branch with a clean committed revision.' >&2
   exit 1
 fi
-if [[ -n $(ss -H -ltn '( sport = :18191 or sport = :18192 )') ]]; then
+if [[ -n $(ss -H -ltn '( sport = :18192 )') ]]; then
   printf '%s\n' 'Private benchmark ports are occupied.' >&2
   exit 1
 fi
@@ -46,8 +46,7 @@ export CANOPY_BENCH_FORENSIC_FORMAT=jsc CANOPY_BENCH_IDLE_MS=30000 CANOPY_BENCH_
 export CANOPY_BENCH_RETENTION_PROBE=${CANOPY_DIAGNOSTICS_RETENTION_PROBE:-1}
 export CANOPY_BENCH_GATEWAY_CPU=${CANOPY_DIAGNOSTICS_GATEWAY_CPU:-2}
 export CANOPY_BENCH_WORKER_CPU=${CANOPY_DIAGNOSTICS_WORKER_CPU:-3}
-export CANOPY_BENCH_PG_CPU=${CANOPY_DIAGNOSTICS_PG_CPU:-4}
-export CANOPY_BENCH_PG_PORT=18191 CANOPY_BENCH_GATEWAY_PORT=18192
+export CANOPY_BENCH_GATEWAY_PORT=18192
 printf '%s\n' "Private evidence: $task_output" 'One fresh A/B run per checkpoint; not an overhead acceptance run.'
 for task_checkpoint in "${task_points[@]}"; do
   task_directory="$task_output/$task_checkpoint"

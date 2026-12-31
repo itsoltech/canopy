@@ -5,7 +5,7 @@ import { consolidationDatabase } from "@canopy/consolidation/catalog";
 import { selectedOwner } from "@canopy/consolidation/projection-source";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { openRelocationDatabase } from "./sqlite-relocation.ts";
-import { sqlitePath } from "@canopy/db/migration-source";
+import { requiredSqlitePath } from "../database-path.ts";
 import { withTrialDatabase } from "./migration-database.ts";
 import { loadSecretsKey } from "@canopy/db/secrets";
 import { parseApprovedSecrets } from "./consolidation-approved.ts";
@@ -36,7 +36,6 @@ import {
 } from "./cutover-host.ts";
 import type { CutoverInput } from "./cutover-protocol.ts";
 import type { DesktopCutoverDevice, JoinRequest } from "@canopy/domain/cutover-protocol";
-import { readMigrationOwner, requireOfflineSource } from "./postgres.ts";
 import { abortFence, readFence, requestDrain } from "./relocation-fence.ts";
 
 type PrepareRequest = Extract<JoinRequest, { action: "join-prepare" }>;
@@ -107,22 +106,15 @@ function removeCandidate(directory: string, source: JoinCandidate) {
 }
 
 async function targetIdentity(host: CutoverHost): Promise<ConsolidationInput["target"]> {
-  const path = sqlitePath(host.env);
-  let ownerUserId: string;
+  using db = openRelocationDatabase(requiredSqlitePath(host.env));
 
-  if (path) {
-    using db = openRelocationDatabase(path);
+  const owner = db
+    .query<{ id: string }, [string]>("SELECT id FROM users WHERE email=? AND disabled_at IS NULL")
+    .get(selectedOwner(host.env));
 
-    const owner = db
-      .query<{ id: string }, [string]>("SELECT id FROM users WHERE email=? AND disabled_at IS NULL")
-      .get(selectedOwner(host.env));
+  if (!owner) throw new CutoverError("The configured gateway owner does not exist or is disabled.");
 
-    if (!owner) throw new CutoverError("The configured gateway owner does not exist or is disabled.");
-    ownerUserId = owner.id;
-  } else ownerUserId = await readMigrationOwner(host.env);
-  const secretsKey = loadSecretsKey(host.env);
-
-  return { ownerUserId, secretsKey };
+  return { ownerUserId: owner.id, secretsKey: loadSecretsKey(host.env) };
 }
 
 async function withStagedSource<T>(
@@ -134,7 +126,7 @@ async function withStagedSource<T>(
   const archive = joinArchive(directory, candidate);
   const central = await targetIdentity(host);
 
-  return withTrialDatabase(host.env, runId, async (trialEnv) => {
+  return withTrialDatabase(host.env, async (trialEnv) => {
     const targetDatabaseUrl = consolidationDatabase(host.env);
 
     const restored = await materializeConsolidationProjection(trialEnv, archive, {
@@ -203,11 +195,8 @@ async function drainTarget(target: JoinTarget) {
 
       if (!(await service.stopped())) await service.stop();
 
-      const path = sqlitePath(host.env);
-
-      if (path) {
-        using _lease = acquireSqliteLifecycle(path);
-      } else await requireOfflineSource(host.env);
+      // Taking the lease proves that the stopped gateway released its database.
+      using _lease = acquireSqliteLifecycle(requiredSqlitePath(host.env));
 
       return;
     }

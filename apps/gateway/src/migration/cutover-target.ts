@@ -1,6 +1,5 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isStandalone } from "@canopy/updater";
 import { Schema } from "effect";
 import { importBundle, verifyBundle } from "./bundle.ts";
 import { cutoverRoutes, installDesktopDevice, verifyCutoverRoutes } from "./cutover-desktop.ts";
@@ -37,6 +36,8 @@ import {
   withTrialDatabase,
 } from "./migration-database.ts";
 import { clearImportedFence, readFence } from "./relocation-fence.ts";
+import { requiredSqlitePath } from "../database-path.ts";
+import { preparePublishedGatewaySqlite } from "../sqlite-migrate.ts";
 
 const decodeState = Schema.decodeUnknownSync(Schema.fromJsonString(targetStateSchema), {
   onExcessProperty: "error",
@@ -190,7 +191,7 @@ class TargetCutover {
   async #trial(state: CutoverTargetState, env: NodeJS.ProcessEnv, directory: string, receiveMs: number) {
     if (state.phase !== "prepared") return state;
 
-    const trial = await withTrialDatabase(env, this.#runId, async (trialEnv) => {
+    const trial = await withTrialDatabase(env, async (trialEnv) => {
       const restoring = performance.now();
       const manifest = await importBundle(trialEnv, directory, { stagingDirectory: directory });
       const restoreMs = elapsed(restoring);
@@ -199,13 +200,12 @@ class TargetCutover {
       const sample = await inspectTrialSample(trialEnv);
       // A v1 SQLite image is upgraded in the private trial. Compare the final export to the
       // authenticated source schema of that trial, and its identity to the restored database.
-      const source = "postgresMajor" in snapshot ? snapshot : manifest.database;
+      const source = manifest.database;
 
       return {
         archiveSha256: manifest.archiveSha256,
-        ...("postgresMajor" in source
-          ? { postgresMajor: source.postgresMajor }
-          : { engine: source.engine, sqliteSchemaVersion: source.sqliteSchemaVersion }),
+        engine: source.engine,
+        sqliteSchemaVersion: source.sqliteSchemaVersion,
         schemaMigration: source.schemaMigration,
         nodeId: snapshot.nodeId,
         certificateSha256: snapshot.certificateSha256,
@@ -230,9 +230,8 @@ class TargetCutover {
     const { archiveSha256, database } = manifest;
 
     if (
-      ("sqliteSchemaVersion" in database
-        ? !("sqliteSchemaVersion" in trial) || database.sqliteSchemaVersion !== trial.sqliteSchemaVersion
-        : !("postgresMajor" in trial)) ||
+      !("sqliteSchemaVersion" in trial) ||
+      database.sqliteSchemaVersion !== trial.sqliteSchemaVersion ||
       database.schemaMigration !== trial.schemaMigration ||
       database.nodeId !== trial.nodeId ||
       database.certificateSha256 !== trial.certificateSha256
@@ -302,7 +301,8 @@ class TargetCutover {
       await this.#requireStopped();
       // Validate the destination connection and key together before clearing its runtime fence.
       await inspectDatabase({ ...this.#host.env, CANOPY_SECRETS_KEY: key });
-      await provisionDestination(this.#host.env);
+      // A previous gateway may have finished restoring v1 and stopped before destination activation.
+      await preparePublishedGatewaySqlite(this.#host.env, requiredSqlitePath(this.#host.env));
 
       if (device) await installDesktopDevice(this.#host, device);
     }
@@ -356,22 +356,4 @@ class TargetCutover {
 
 function elapsed(started: number) {
   return Math.round(performance.now() - started);
-}
-
-async function provisionDestination(env: NodeJS.ProcessEnv) {
-  const path = env["CANOPY_SQLITE_PATH"];
-
-  if (path) {
-    // A previous gateway may have finished restoring v1 and stopped before destination activation.
-    const { preparePublishedGatewaySqlite } = await import("../sqlite-migrate.ts");
-    await preparePublishedGatewaySqlite(env, path);
-
-    return;
-  }
-
-  if (!env["CANOPY_DATABASE_RUNTIME_URL"] && !env["CANOPY_DATABASE_RUNTIME_PASSWORD_FILE"]) return;
-  const args = [process.execPath, ...(isStandalone() ? [] : [Bun.main]), "migrate"];
-  const code = await Bun.spawn(args, { env, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
-
-  if (code !== 0) throw new CutoverError("Could not provision the destination database runtime credentials.");
 }

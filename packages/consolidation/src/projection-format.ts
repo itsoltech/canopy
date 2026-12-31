@@ -2,7 +2,7 @@ import { createHash, sign, verify, X509Certificate, type KeyObject } from "node:
 import { constants } from "node:fs";
 import { lstat, open, rename, writeFile, type FileHandle } from "node:fs/promises";
 import { join, dirname } from "node:path";
-import { POSTGRES_MAX_MESSAGE_BYTES } from "@canopy/db";
+import { DATABASE_MAX_MESSAGE_BYTES } from "@canopy/db";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
 import { Schema } from "effect";
 import { certificateIdentity } from "@canopy/transport/computer-identity";
@@ -16,10 +16,8 @@ const metadataSchema = Schema.Struct({
   format: Schema.Literal("canopy-consolidation-1"),
   version: Schema.Literal(CANOPY_VERSION),
   operationId: Schema.String.check(Schema.isUUID()),
-  database: Schema.Union([
-    Schema.Struct({ postgresMajor: integer, schemaMigration: integer }),
-    Schema.Struct({ sqliteSchemaVersion: integer, schemaMigration: integer }),
-  ]),
+  // Part of the signed v1 manifest for SQLite projections.
+  database: Schema.Struct({ sqliteSchemaVersion: integer, schemaMigration: Schema.Literal(246) }),
   catalogSignature: digest,
   source: Schema.Struct({
     nodeId: digest,
@@ -54,8 +52,8 @@ const fileSignatureDomain = "canopy.gateway-consolidation.manifest.v1\0";
 const header = Buffer.from("canopy-consolidation-1\n");
 const maxManifestBytes = 8192;
 
-// Leave room for the bind, JSON array and PostgreSQL message framing.
-const maxFrameBytes = POSTGRES_MAX_MESSAGE_BYTES - 64 * 1024;
+// Leave room for the JSON array and bind parameters.
+const maxFrameBytes = DATABASE_MAX_MESSAGE_BYTES - 64 * 1024;
 
 export const projectionArchive = (directory: string) => join(directory, "database.dump");
 export const projectionManifest = (directory: string) => join(directory, "manifest.json");
@@ -88,7 +86,7 @@ function archiveHash(metadata: ProjectionMetadata) {
         format,
         version,
         operationId,
-        "postgresMajor" in database ? database.postgresMajor : "sqlite:" + database.sqliteSchemaVersion,
+        "sqlite:" + database.sqliteSchemaVersion,
         database.schemaMigration,
         catalogSignature,
         source.nodeId,

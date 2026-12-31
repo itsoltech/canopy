@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { targetTables } from "../src/sqlite-import/catalog.ts";
 import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaFileSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
@@ -35,7 +34,6 @@ test.each([
     addBot.run(bot, owner);
     addBot.run(otherBot, other);
     await upgradeSqliteFile(db);
-    expect(targetTables(db).filter((table) => table.startsWith("personal_vault_"))).toEqual([]);
     const revisions = db.query("SELECT owner_user_id,revision FROM bot_view_clock ORDER BY owner_user_id");
     const before = revisions.values();
 

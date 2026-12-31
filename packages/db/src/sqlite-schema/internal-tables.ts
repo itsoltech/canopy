@@ -2,6 +2,7 @@ const internal = new Set([
   "bot_command_tool_storage",
   "bot_command_tools",
   "bot_tool_definitions",
+  "canopy_postgres_import",
   "canopy_sqlite_counters",
   "canopy_replication_pending",
   "canopy_replication_adjustments",

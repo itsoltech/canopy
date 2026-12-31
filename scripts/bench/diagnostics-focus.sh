@@ -10,8 +10,8 @@ case "$task_stage:$task_mode" in
   2:pool|3:pool|2:profile|3:profile|2:dev-retention) ;;
   *) printf '%s\n' 'Choose stage 2/3 and pool/profile; dev-retention requires stage 2.' >&2; exit 1 ;;
 esac
-if [[ -n $(git status --porcelain) || -n $(ss -H -ltn '( sport = :18191 or sport = :18192 )') ]]; then
-  printf '%s\n' 'Use a committed revision and unused private benchmark ports.' >&2
+if [[ -n $(git status --porcelain) || -n $(ss -H -ltn '( sport = :18192 )') ]]; then
+  printf '%s\n' 'Use a committed revision and an unused private benchmark port.' >&2
   exit 1
 fi
 task_output=${CANOPY_DIAGNOSTICS_OUTPUT:?private evidence directory required}
@@ -20,19 +20,18 @@ git rev-parse HEAD >"$task_output/head.txt"
 unset CANOPY_BENCH_SMOKE CANOPY_BENCH_RESOURCES CANOPY_BENCH_CHURN CANOPY_BENCH_EXTRA_PHASES
 unset CANOPY_BENCH_PROFILE_DIR CANOPY_BENCH_FORENSIC_SNAPSHOT_POINT CANOPY_BENCH_RETENTION_PROBE
 unset CANOPY_BENCH_CONTROL CANOPY_BENCH_FORENSIC_CHECKPOINTS CANOPY_BENCH_FORENSIC_PHASE
-unset CANOPY_BENCH_FORENSICS_DIR CANOPY_BENCH_ONLY_PHASE CANOPY_BENCH_POOL_TRACE
+unset CANOPY_BENCH_FORENSICS_DIR CANOPY_BENCH_ONLY_PHASE
 export CANOPY_BENCH_STAGE="$task_stage" CANOPY_BENCH_SERIES=1 CANOPY_BENCH_SHORT=1
 export CANOPY_BENCH_IDLE_MS=180000 CANOPY_BENCH_LOAD_MS=90000 CANOPY_BENCH_ALL_PHASES=1
 export CANOPY_BENCH_HISTORY=1 CANOPY_BENCH_VIEW=1 CANOPY_BENCH_CHECKPOINT=1 CANOPY_BENCH_COMPACTION=1
 export CANOPY_BENCH_GATEWAY_CPU=${CANOPY_DIAGNOSTICS_GATEWAY_CPU:-2}
 export CANOPY_BENCH_WORKER_CPU=${CANOPY_DIAGNOSTICS_WORKER_CPU:-3}
-export CANOPY_BENCH_PG_CPU=${CANOPY_DIAGNOSTICS_PG_CPU:-4}
-export CANOPY_BENCH_PG_PORT=18191 CANOPY_BENCH_GATEWAY_PORT=18192 TMPDIR="$task_output"
+export CANOPY_BENCH_GATEWAY_PORT=18192 TMPDIR="$task_output"
 task_driver=scripts/bench/diagnostics-series.ts
 case "$task_mode" in
   pool)
     unset CANOPY_BENCH_SOURCE_ROOT
-    export CANOPY_BENCH_ONLY_PHASE=pool_contention CANOPY_BENCH_POOL_TRACE=1
+    export CANOPY_BENCH_ONLY_PHASE=pool_contention
     export CANOPY_BENCH_BLOCKED_UPDATES=${3:-8}
     ;;
   profile)
@@ -44,7 +43,7 @@ case "$task_mode" in
     : "${CANOPY_BENCH_SOURCE_ROOT:?isolated dev checkout required}"
     export CANOPY_BENCH_FORENSICS_DIR="$task_output" CANOPY_BENCH_FORENSIC_PHASE=write_failure
     export CANOPY_BENCH_FORENSIC_CHECKPOINTS=1 CANOPY_BENCH_FORENSIC_SNAPSHOT_POINT=lock_end
-    # Intentionally reproduce the old shared-cluster driver, both gateways use dev.
+    # Use the same dev checkout for both gateways.
     export CANOPY_BENCH_SMOKE=1
     task_driver=scripts/bench/diagnostics.ts
     ;;

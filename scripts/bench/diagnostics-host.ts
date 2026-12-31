@@ -35,7 +35,7 @@ export function pinnedCommand(env: Record<string, string | undefined>, role: "GA
 }
 
 /** vmstat's first data row is since boot; subsequent rows describe the measured second. */
-export async function monitorHost(pair: number, attempt: number, postgresScope?: string) {
+export async function monitorHost(pair: number, attempt: number) {
   const loadavg = (await Bun.file("/proc/loadavg").text()).trim();
   const cpuCount = cpus().length;
   const before = await swapCounters();
@@ -54,7 +54,7 @@ export async function monitorHost(pair: number, attempt: number, postgresScope?:
 
   const swapDisabled = swapDisabledStage();
   const swap = new SwapGate(reject, swapDisabled);
-  const sampleScopes = await monitorScopes(postgresScope, reject);
+  const sampleScopes = await monitorScopes(reject);
   const scopeBefore = await sampleScopes();
   const kernelNoise = await kernelNoiseMonitor();
 

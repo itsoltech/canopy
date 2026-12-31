@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { isSqlite, uuidSet } from "../store/storage-sql.ts";
+import { uuidSet } from "../store/storage-sql.ts";
 import { one } from "../store/errors.ts";
 import { consolidationBlockers } from "@canopy/consolidation/blockers";
 
@@ -152,8 +152,6 @@ export function consolidationPreflight(ownerUserId: string) {
 
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
-
         const source = yield* one(
           yield* sql<Source>`SELECT node_id AS "nodeId",owner_user_id AS "ownerUserId",name
             FROM computer_identity WHERE owner_user_id=${ownerUserId}`,

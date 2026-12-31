@@ -1,15 +1,11 @@
 import type { SqlitePool } from "@canopy/db/sqlite-client";
-import { PgClient, PgPool } from "@effect/sql-pg";
-import { Effect, Exit, Layer, Scope, Schema } from "effect";
-import { Reactivity } from "effect/reactivity";
-import { SqlClient, type SqlConnection, SqlError } from "effect/sql";
+import { Effect, Exit, Scope } from "effect";
+import type { SqlConnection } from "effect/sql";
 import { databaseMetric, type DatabaseFamily, type DatabasePhase } from "@canopy/domain/diagnostics";
 import type { RpcCollector } from "./collector.ts";
 import { QueryFamily, QueryRpc } from "./query-context.ts";
 import type { DiagnosticsDatabaseRuntime } from "./ports.ts";
-import { observed, ObservedConnection } from "./database-connection.ts";
-import { observedBorrow } from "./database-borrow.ts";
-import { DatabaseConnection, databaseBorrower } from "./database-driver.ts";
+import { ObservedConnection } from "./database-connection.ts";
 
 const monitors = new WeakMap<object, DatabaseMonitor>();
 
@@ -36,7 +32,6 @@ export class PoolGauges {
 
 export class DatabaseMonitor extends PoolGauges {
   collector: RpcCollector | undefined;
-  stats: Effect.Effect<{ max: number; used: number; pending: number }> | undefined;
   sqlite: Record<SqlitePool, PoolGauges> | undefined;
 
   constructor() {
@@ -127,48 +122,3 @@ export function observedReserve(
     );
   });
 }
-
-const CommitResult = Schema.Struct({ command: Schema.String });
-
-/** Preserve PgClient's transaction controls on one native pool, including its scope-free borrow. */
-export const observedSql = (monitor: DatabaseMonitor) =>
-  Layer.effect(
-    SqlClient.SqlClient,
-    Effect.gen(function* () {
-      const pool = yield* PgPool.PgPool;
-      monitor.stats = pool.stats;
-
-      const sql = yield* SqlClient.make({
-        acquirer: observedReserve(
-          Effect.map(pool.reserve, (connection) => new DatabaseConnection(connection)),
-          monitor,
-        ),
-        borrower: observedBorrow(databaseBorrower(pool, monitor), monitor),
-        compiler: PgClient.makeCompiler(),
-        driver: "pg",
-        spanAttributes: [],
-        prepareTransactionControls: true,
-        releaseSavepoint: (name) => `RELEASE SAVEPOINT ${name}`,
-        commit: (connection) =>
-          Effect.flatMap(connection.executeRaw("COMMIT", []), (result) =>
-            Schema.decodeUnknownSync(CommitResult)(result).command === "ROLLBACK"
-              ? Effect.fail(
-                  new SqlError.SqlError({
-                    reason: new SqlError.UnknownError({
-                      operation: "commit",
-                      cause: new Error("COMMIT rolled back an aborted transaction"),
-                    }),
-                  }),
-                )
-              : Effect.void,
-          ),
-        onCommitFailure: (connection) => Effect.ignore(connection.executeUnprepared("ROLLBACK", [], undefined)),
-      });
-
-      const transaction = sql.withTransaction;
-
-      return Object.assign(sql, {
-        withTransaction: <A, E, R>(work: Effect.Effect<A, E, R>) => observed(monitor, "transaction", transaction(work)),
-      });
-    }),
-  ).pipe(Layer.provide(Reactivity.layer));

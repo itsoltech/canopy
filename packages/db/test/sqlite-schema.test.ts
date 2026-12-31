@@ -2,14 +2,8 @@ import { createHash } from "node:crypto";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import {
-  assertSqliteSchema,
-  createSqliteImportTables,
-  createSqliteSchema,
-  finishSqliteImportSchema,
-  isSqliteSchemaInternalTable,
-  restoreSqliteSequence,
-} from "../src/sqlite-schema/index.ts";
+import { assertSqliteSchema, createSqliteSchema, isSqliteSchemaInternalTable } from "../src/sqlite-schema/index.ts";
+import { legacyV3Snapshot } from "./support/legacy-sqlite.ts";
 
 const user = (db: Database) => {
   const id = crypto.randomUUID();
@@ -175,7 +169,7 @@ describe("SQLite database baseline", () => {
 
   test("maintains a config snapshot and immutable version history without replaying historical writes", () => {
     using db = new Database();
-    createSqliteImportTables(db);
+    const finishSnapshot = legacyV3Snapshot(db);
     const owner = user(db);
     const worker = crypto.randomUUID();
     db.query("INSERT INTO workers(id,name,credential_hash) VALUES(?,'Worker','test')").run(worker);
@@ -185,7 +179,7 @@ describe("SQLite database baseline", () => {
       json,
       owner,
     );
-    finishSqliteImportSchema(db);
+    finishSnapshot();
     upgradeSqliteSchema(db);
     expect(db.query("SELECT count(*) FROM worker_config_history").values()).toEqual([[0]]);
     expect(db.query("SELECT profile_names FROM worker_configs").values()).toEqual([['{"native": "Default"}']]);
@@ -199,7 +193,7 @@ describe("SQLite database baseline", () => {
 
   test("prevents late worker events from restoring a purged conversation", () => {
     using db = new Database();
-    createSqliteImportTables(db);
+    const finishSnapshot = legacyV3Snapshot(db);
     const owner = user(db);
     const thread = crypto.randomUUID();
     const project = crypto.randomUUID();
@@ -207,7 +201,7 @@ describe("SQLite database baseline", () => {
     const at = "2026-01-02T03:04:05.001002Z";
     db.query(`INSERT INTO threads (id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,deleted_at,purged_at)
       VALUES (?,?,?,?,'main','gateway','openai','archived',?,?)`).run(thread, thread, project, owner, at, at);
-    finishSqliteImportSchema(db);
+    finishSnapshot();
     upgradeSqliteSchema(db);
     db.query(`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,payload,occurred_at)
       VALUES(?,1,?,'worker','notice','{"late":true}',?)`).run(thread, crypto.randomUUID(), at);
@@ -288,7 +282,7 @@ describe("SQLite database baseline", () => {
 
   test("imported Telegram history preserves deletions, then revokes only messages outside the route grants", () => {
     using db = new Database(":memory:", { safeIntegers: true });
-    createSqliteImportTables(db);
+    const finishSnapshot = legacyV3Snapshot(db);
     const owner = user(db);
     const account = crypto.randomUUID();
     db.query(`INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials)
@@ -311,7 +305,6 @@ describe("SQLite database baseline", () => {
     db.query(`INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until)
       VALUES(?,?,'-800','10','infinity')`).run(conversation, selected);
     // This inbound message survived delivery but its history entry was subsequently removed.
-    // Replaying the PostgreSQL 0245 backfill on import would resurrect its text.
     db.query(`INSERT INTO bot_channel_messages(conversation_id,message_id,source_message_id,author_id,text,
       provider_timestamp,received_at) VALUES(?,'99:0','99','42','Removed history','900','infinity')`).run(conversation);
 
@@ -329,7 +322,7 @@ describe("SQLite database baseline", () => {
     expect(() => insert.run(selected, "-800", 3, "42", "😀".repeat(257), "", latest, latest)).toThrow("CHECK");
     expect(() => insert.run(selected, "-800", 3, "42", null, "😀".repeat(4097), latest, latest)).toThrow("CHECK");
     expect(() => insert.run(selected, "-800", 2147483648, "42", null, "", latest, latest)).toThrow("CHECK");
-    finishSqliteImportSchema(db);
+    finishSnapshot();
     upgradeSqliteSchema(db);
 
     const keys = db.query("SELECT channel_id,message_id FROM telegram_channel_history WHERE route_id=? ORDER BY 1,2");
@@ -361,11 +354,10 @@ describe("SQLite database baseline", () => {
     expect(keys.values(untouched)).toEqual([]);
   });
 
-  test("imports before enabling new-write checks and continues 64-bit sequences at the source water mark", () => {
+  test("upgrading v3 preserves historical rows, write checks and 64-bit sequences", () => {
     using db = new Database();
-    createSqliteImportTables(db);
+    const finishSnapshot = legacyV3Snapshot(db);
     expect(db.query("SELECT count(*) FROM provider_instances").values()).toEqual([[0]]);
-    expect(() => assertSqliteSchema(db)).toThrow("incomplete");
     const id = user(db);
     const thread = crypto.randomUUID();
     const project = crypto.randomUUID();
@@ -373,8 +365,8 @@ describe("SQLite database baseline", () => {
     db.query(`INSERT INTO threads (id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status,archived_by)
       VALUES (?,?,?,?,'main','gateway','openai','archived','legacy')`).run(thread, thread, project, id);
     const prior = 9007199254740993n;
-    restoreSqliteSequence(db, "connector_audit_id_seq", prior, true);
-    finishSqliteImportSchema(db);
+    db.query("INSERT INTO sqlite_sequence(name,seq) VALUES('connector_audit',?)").run(prior);
+    finishSnapshot();
     expect(sqliteArchiveVersion(db)).toBe(3);
     const objects = db.query("SELECT name,type,tbl_name,sql FROM sqlite_schema ORDER BY name,type").values();
 
