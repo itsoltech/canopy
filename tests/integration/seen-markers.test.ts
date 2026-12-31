@@ -74,31 +74,41 @@ describe.skipIf(!dockerAvailable)("coalesced BFF read markers against a gateway"
   test("BFF method budgets allow a real read beyond the former three-second default", async () => {
     const original = gateway.core.getThread.bind(gateway.core);
 
+    const transport = createGrpcTransport({
+      baseUrl: gateway.grpcUrl,
+      defaultTimeoutMs: 250,
+      interceptors: [
+        (next) => (request) => {
+          request.header.set("authorization", `Bearer ${SERVICE_TOKEN}`);
+
+          return next(request);
+        },
+      ],
+    });
+
+    const timeouts: (number | undefined)[] = [];
+
     const api = createClient(
       ui.GatewayService,
-      gatewayDeadlines(
-        createGrpcTransport({
-          baseUrl: gateway.grpcUrl,
-          defaultTimeoutMs: 3000,
-          interceptors: [
-            (next) => (request) => {
-              request.header.set("authorization", `Bearer ${SERVICE_TOKEN}`);
+      gatewayDeadlines({
+        unary: (...args) => {
+          timeouts.push(args[2]);
 
-              return next(request);
-            },
-          ],
-        }),
-      ),
+          return transport.unary(...args);
+        },
+        stream: transport.stream.bind(transport),
+      }),
     );
 
     gateway.core.getThread = async (id) => {
-      await Bun.sleep(3100);
+      await Bun.sleep(350);
 
       return original(id);
     };
 
     try {
       expect((await api.getThread({ threadId: thread })).thread?.id).toBe(thread);
+      expect(timeouts).toEqual([10_000]);
     } finally {
       gateway.core.getThread = original;
     }

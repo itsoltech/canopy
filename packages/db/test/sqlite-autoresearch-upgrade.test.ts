@@ -12,15 +12,9 @@ import {
 } from "../../../apps/gateway/src/store/autoresearch.ts";
 import { sqliteLayer, sqliteTimestamp } from "../src/sqlite-client/index.ts";
 import { targetTables } from "../src/sqlite-import/catalog.ts";
-import {
-  createSqliteSchema,
-  createSqliteSchemaV38,
-  createSqliteSchemaV39,
-  createSqliteSchemaV40,
-  createSqliteSchemaV41,
-  SQLITE_SCHEMA_VERSION,
-} from "../src/sqlite-schema/index.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaFileSnapshot, openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 const directory = tempDir("canopy-autoresearch-");
 
@@ -37,58 +31,64 @@ function project(db: Database) {
 }
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v38", create: createSqliteSchemaV38 },
-])("$schema binds local autoresearch results to the project owner and bounds the cache", async ({ schema, create }) => {
-  using db = new Database(":memory:");
-  create(db);
-  const { owner, other, projectId } = project(db);
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v38", version: 38 },
+])(
+  "$schema binds local autoresearch results to the project owner and bounds the cache",
+  async ({ schema, version }) => {
+    using db = openSqliteSchemaSnapshot(version);
+    const { owner, other, projectId } = project(db);
 
-  if (schema === "v38") {
-    expect(sqliteArchiveVersion(db)).toBe(38);
-    await upgradeSqliteFile(db);
-  }
+    if (schema === "v38") {
+      expect(sqliteArchiveVersion(db)).toBe(38);
+      await upgradeSqliteFile(db);
+    }
 
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  const imported = targetTables(db);
-  expect(imported).not.toContain("autoresearch_cleanup");
-  expect(imported).not.toContain("autoresearch_deleted");
-  expect(imported).not.toContain("autoresearch_plans");
-  expect(imported).not.toContain("autoresearch_runs");
-  expect(imported).not.toContain("autoresearch_sources");
-  expect(imported).not.toContain("autoresearch_templates");
-  expect(imported).not.toContain("autoresearch_threads");
-  expect(imported).not.toContain("autoresearch_trials");
-  expect(imported).not.toContain("autoresearch_worktrees");
-  const id = randomUUID();
+    expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
+    const imported = targetTables(db);
+    expect(imported).not.toContain("autoresearch_cleanup");
+    expect(imported).not.toContain("autoresearch_deleted");
+    expect(imported).not.toContain("autoresearch_plans");
+    expect(imported).not.toContain("autoresearch_runs");
+    expect(imported).not.toContain("autoresearch_sources");
+    expect(imported).not.toContain("autoresearch_templates");
+    expect(imported).not.toContain("autoresearch_threads");
+    expect(imported).not.toContain("autoresearch_trials");
+    expect(imported).not.toContain("autoresearch_worktrees");
+    const id = randomUUID();
 
-  const save = db.query(`INSERT INTO autoresearch_runs(owner_user_id,id,project_id,status,revision,state_json,cache)
+    const save = db.query(`INSERT INTO autoresearch_runs(owner_user_id,id,project_id,status,revision,state_json,cache)
     VALUES(?,?,?,'completed',1,'{}',zeroblob(?))`);
 
-  expect(() => save.run(other, id, projectId, 0)).toThrow("FOREIGN KEY constraint failed");
-  expect(() => save.run(owner, id, projectId, 262145)).toThrow("length(cache)");
-  save.run(owner, id, projectId, 262144);
+    expect(() => save.run(other, id, projectId, 0)).toThrow("FOREIGN KEY constraint failed");
+    expect(() => save.run(owner, id, projectId, 262145)).toThrow("length(cache)");
+    save.run(owner, id, projectId, 262144);
 
-  const trial = db.query(`INSERT INTO autoresearch_trials(owner_user_id,run_id,idx,modified,trial_json)
+    const trial = db.query(`INSERT INTO autoresearch_trials(owner_user_id,run_id,idx,modified,trial_json)
     VALUES(?,?,1,1,'{"index":1,"decision":"supported","durationMs":0}')`);
 
-  expect(() => trial.run(other, id)).toThrow("FOREIGN KEY constraint failed");
-  expect(() => trial.run(owner, randomUUID())).toThrow("FOREIGN KEY constraint failed");
-  trial.run(owner, id);
-  const cite = db.query("INSERT INTO autoresearch_sources(owner_user_id,run_id,url) VALUES(?,?,'https://example.org')");
-  expect(() => cite.run(other, id)).toThrow("FOREIGN KEY constraint failed");
-  cite.run(owner, id);
-  expect(() => cite.run(owner, id)).toThrow("UNIQUE constraint failed");
-  db.query("UPDATE projects SET config_deleted=1 WHERE id=?").run(projectId);
-  const results = db.query("SELECT id FROM autoresearch_runs WHERE owner_user_id=?");
-  const trials = db.query("SELECT idx FROM autoresearch_trials WHERE owner_user_id=? AND run_id=?");
-  expect(results.values(owner)).toEqual([[id]]);
-  expect(trials.values(owner, id)).toEqual([[1]]);
-  db.query("DELETE FROM projects WHERE id=?").run(projectId);
-  expect(results.values(owner)).toEqual([]);
-  expect(trials.values(owner, id)).toEqual([]);
-  expect(db.query("SELECT run_id FROM autoresearch_sources").values()).toEqual([]);
-});
+    expect(() => trial.run(other, id)).toThrow("FOREIGN KEY constraint failed");
+    expect(() => trial.run(owner, randomUUID())).toThrow("FOREIGN KEY constraint failed");
+    trial.run(owner, id);
+
+    const cite = db.query(
+      "INSERT INTO autoresearch_sources(owner_user_id,run_id,url) VALUES(?,?,'https://example.org')",
+    );
+
+    expect(() => cite.run(other, id)).toThrow("FOREIGN KEY constraint failed");
+    cite.run(owner, id);
+    expect(() => cite.run(owner, id)).toThrow("UNIQUE constraint failed");
+    db.query("UPDATE projects SET config_deleted=1 WHERE id=?").run(projectId);
+    const results = db.query("SELECT id FROM autoresearch_runs WHERE owner_user_id=?");
+    const trials = db.query("SELECT idx FROM autoresearch_trials WHERE owner_user_id=? AND run_id=?");
+    expect(results.values(owner)).toEqual([[id]]);
+    expect(trials.values(owner, id)).toEqual([[1]]);
+    db.query("DELETE FROM projects WHERE id=?").run(projectId);
+    expect(results.values(owner)).toEqual([]);
+    expect(trials.values(owner, id)).toEqual([]);
+    expect(db.query("SELECT run_id FROM autoresearch_sources").values()).toEqual([]);
+  },
+);
 
 test("v39 preserves trials and rebuilds per-run source counts and evaluator time across restarts", async () => {
   const path = join(directory, "trials.sqlite");
@@ -105,8 +105,7 @@ test("v39 preserves trials and rebuilds per-run source counts and evaluator time
   const config = { mode: "sources" };
 
   const { owner, other } = await (async () => {
-    using db = new Database(path, { create: true });
-    createSqliteSchemaV39(db);
+    using db = openSqliteSchemaFileSnapshot(path, 39);
     const ids = project(db);
     const otherProject = randomUUID();
     db.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES(?,?,'Other','other')").run(
@@ -166,13 +165,12 @@ test("v39 preserves trials and rebuilds per-run source counts and evaluator time
 });
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v40", create: createSqliteSchemaV40 },
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v40", version: 40 },
 ])(
   "$schema removes plans with their thread and keeps saved templates scoped to the owner",
-  async ({ schema, create }) => {
-    using db = new Database(":memory:");
-    create(db);
+  async ({ schema, version }) => {
+    using db = openSqliteSchemaSnapshot(version);
     const { owner, other, projectId } = project(db);
     const thread = randomUUID();
     const sibling = randomUUID();
@@ -291,8 +289,7 @@ function researchThreads(db: Database) {
 }
 
 test("v41 restores execution roles and repeated planning turns without adopting a later checkout", async () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV41(db);
+  using db = openSqliteSchemaSnapshot(41);
   const { owner, other, thread, run, plan } = researchThreads(db);
   const researcher = thread(randomUUID());
   const reviewer = thread();
@@ -328,8 +325,7 @@ test("v41 restores execution roles and repeated planning turns without adopting 
 });
 
 test("v41 skips ambiguous, moved, deleted and title-only threads before any automatic cleanup", async () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV41(db);
+  using db = openSqliteSchemaSnapshot(41);
   const { thread, run, plan, config } = researchThreads(db);
   const twice = thread();
   run({ threadId: twice, reviewThreadId: twice });
@@ -361,8 +357,7 @@ test("v41 skips ambiguous, moved, deleted and title-only threads before any auto
 });
 
 test("research links enforce both owner boundaries and release only the deleted association", () => {
-  using db = new Database(":memory:");
-  createSqliteSchema(db);
+  using db = openSqliteSchemaSnapshot(SQLITE_SCHEMA_VERSION);
   const { owner, other, thread, run } = researchThreads(db);
   const id = run({});
   const first = thread();
@@ -397,8 +392,7 @@ test("deletion receipts and cleanup retries outlive runs and threads across a re
   const due = Date.now() + 60_000;
 
   const { owner, other, workerId, projectId, id, threadId } = await (async () => {
-    using db = new Database(path, { create: true });
-    createSqliteSchemaV41(db);
+    using db = openSqliteSchemaFileSnapshot(path, 41);
     const { owner, other, config, workerId, thread, run } = researchThreads(db);
     const threadId = thread(tree);
     const id = run({ threadId });
@@ -498,8 +492,7 @@ test("autoresearch lists every active run after restart and rejects stale or cro
 });
 
 async function prepareRuns(path: string, running: string[]) {
-  using db = new Database(path, { create: true });
-  createSqliteSchemaV38(db);
+  using db = openSqliteSchemaFileSnapshot(path, 38);
   const ids = project(db);
   await upgradeSqliteFile(db);
 

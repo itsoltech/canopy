@@ -29,7 +29,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
   beforeAll(async () => {
     reply = () => undefined;
     fake = fakeConnector({ response: (...args) => reply(...args) });
-    gw = await startTestGateway();
+    gw = await startTestGateway({ connectorTestTimeoutMs: 800 });
     app = fake.registeredApp(oauthRedirectUrl());
     await gw.api.saveConnectorOAuthApp({ connectorType: "slack", ...app, issuer: fake.issuer });
   }, 60_000);

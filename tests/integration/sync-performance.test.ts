@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { toBinary } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { syncMetrics } from "@canopy/transport";
 import { qualifyId } from "@canopy/domain/computers";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
@@ -14,7 +13,7 @@ import { syncActivity } from "./support/sync-activity.ts";
 import { remoteThread, scenarioComputer, scenarioMirror, scenarioWatch } from "./support/sync-scenario.ts";
 
 /** Explicit benchmark, never part of the default test run. Prints counters, never payloads or ids. */
-test.skipIf(!dockerAvailable || process.env["CANOPY_SYNC_BENCH"] !== "1")(
+test.skipIf(process.env["CANOPY_SYNC_BENCH"] !== "1")(
   "sync protocol scenario",
   async () => {
     const legacy = process.env["CANOPY_SYNC_LEGACY"] === "1";

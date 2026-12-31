@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { bots, ui } from "@canopy/contracts";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { applyBotConversation, answerLiveBotApproval } from "@canopy/client-state/bot-snapshot";
 import { botViewKey } from "@canopy/client-state/bot-cache";
@@ -143,8 +142,8 @@ describe("durable bot chat and exchange cache", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("paired device bot history and approval safety", () => {
-  const { suite, add, send } = botsSuite();
+describe("paired device bot history and approval safety", () => {
+  const { suite, add, send } = botsSuite({ database: "sqlite" });
   let network: NetworkAccess;
   let unmount: () => void;
 

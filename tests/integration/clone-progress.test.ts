@@ -1,21 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir, waitForProcessStopped } from "@canopy/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { create } from "@bufbuild/protobuf";
 import { ui, type CloneProgress } from "@canopy/contracts";
 import { CLONE_PROGRESS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { processGovernor } from "@canopy/process-governor";
-import { startTestGateway, eventually, failure } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { workspaceWorker } from "./support/workspace-worker.ts";
 import { commit, git } from "./support/worktrees.ts";
 
 /** Real WorkerHost -> WorkerLink gRPC -> GatewayService streaming, with bounded fixture Git diagnostics. */
-describe.skipIf(!dockerAvailable)("Git clone progress", () => {
+describe("Git clone progress", () => {
   const dir = tempDir("canopy-clone-progress-");
-  let gateway: Awaited<ReturnType<typeof startTestGateway>>;
+  let gateway: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>>;
   let worker: Awaited<ReturnType<typeof workspaceWorker>>;
   let old: Awaited<ReturnType<typeof workspaceWorker>>;
   const savedPath = process.env["PATH"];
@@ -34,7 +34,7 @@ describe.skipIf(!dockerAvailable)("Git clone progress", () => {
     git(dir, "clone", "-q", remote, seed);
     commit(seed);
     git(seed, "push", "-q", "origin", "main");
-    gateway = await startTestGateway();
+    gateway = await startScriptedSqliteTestGateway();
     worker = await workspaceWorker(gateway, join(dir, "worker"), "Clone worker", true, {
       progress: true,
       stallTimeoutMs: 1200,

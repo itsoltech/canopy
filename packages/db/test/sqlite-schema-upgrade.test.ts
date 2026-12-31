@@ -5,35 +5,12 @@ import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import {
   assertStorageColumnLayout,
-  createSqliteSchema,
   createSqliteSchemaV1,
-  createSqliteSchemaV5,
-  createSqliteSchemaV6,
-  createSqliteSchemaV7,
-  createSqliteSchemaV8,
-  createSqliteSchemaV16,
-  createSqliteSchemaV17,
-  createSqliteSchemaV18,
-  createSqliteSchemaV19,
-  createSqliteSchemaV20,
-  createSqliteSchemaV21,
-  createSqliteSchemaV22,
-  createSqliteSchemaV23,
-  createSqliteSchemaV24,
-  createSqliteSchemaV25,
-  createSqliteSchemaV26,
-  createSqliteSchemaV27,
-  createSqliteSchemaV28,
-  createSqliteSchemaV29,
-  createSqliteSchemaV30,
-  createSqliteSchemaV31,
-  createSqliteSchemaV42,
-  createSqliteSchemaV43,
   SQLITE_SCHEMA_VERSION,
-  sqliteV9,
   sqliteV22,
 } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaFileSnapshot, openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 const directory = tempDirs();
 const time = "2024-01-02T03:04:05.123456Z";
@@ -65,14 +42,13 @@ function recoveryQueue(db: Database, status: "failed" | "interrupted") {
 }
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v20", create: createSqliteSchemaV20 },
-])("$schema threads start unpaused and retain a policy pause across restart", ({ create }) => {
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v20", version: 20 },
+])("$schema threads start unpaused and retain a policy pause across restart", ({ version }) => {
   const path = join(directory("canopy-policy-pause-"), "gateway.sqlite");
   let expectedTurn: string;
   {
-    using db = new Database(path, { create: true });
-    create(db);
+    using db = openSqliteSchemaFileSnapshot(path, version);
     const { thread, source } = recoveryQueue(db, "failed");
     upgradeSqliteSchema(db);
     expect(db.query("SELECT policy_paused_turn_id FROM threads WHERE id=?").values(thread)).toEqual([[null]]);
@@ -89,10 +65,7 @@ test.each([
 });
 
 test("v9 keeps queued messages and allows a distinct quota continuation", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV8(db);
-  db.exec(sqliteV9);
-  db.exec("PRAGMA user_version=9");
+  using db = openSqliteSchemaSnapshot(9);
   const { insert, thread, source } = recoveryQueue(db, "failed");
   const recovery = randomUUID();
   expect(sqliteArchiveVersion(db)).toBe(9);
@@ -109,8 +82,7 @@ test("v9 keeps queued messages and allows a distinct quota continuation", () => 
 });
 
 test("v18 keeps existing recoveries and allows one worker update continuation per interrupted turn", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV18(db);
+  using db = openSqliteSchemaSnapshot(18);
   const { insert, thread, source } = recoveryQueue(db, "interrupted");
   insert.run(randomUUID(), thread, 2, source, "provider_quota");
   const resume = (reason: string | null, ordinal: number) => insert.run(randomUUID(), thread, ordinal, source, reason);
@@ -128,8 +100,7 @@ test("v18 keeps existing recoveries and allows one worker update continuation pe
 });
 
 test("v6 backfills retained activity once, ignoring moved thread creation", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV6(db);
+  using db = openSqliteSchemaSnapshot(6);
   const owner = randomUUID();
   const project = randomUUID();
   const thread = randomUUID();
@@ -162,8 +133,7 @@ test("v6 backfills retained activity once, ignoring moved thread creation", () =
 });
 
 test("v7 opens provider usage for Antigravity and preserves saved quota, activity and bot limit behavior", () => {
-  using db = new Database(":memory:", { safeIntegers: true });
-  createSqliteSchemaV7(db);
+  using db = openSqliteSchemaSnapshot(7, { safeIntegers: true });
   const owner = randomUUID();
   const worker = randomUUID();
   const bot = randomUUID();
@@ -219,62 +189,59 @@ test("v7 opens provider usage for Antigravity and preserves saved quota, activit
   ).toEqual([[owner, "provider.limit", "codex/native", 70]]);
 });
 
-test.each([
-  { version: 5, create: createSqliteSchemaV5 },
-  { version: 17, create: createSqliteSchemaV17 },
-  { version: 42, create: createSqliteSchemaV42 },
-  { version: 43, create: createSqliteSchemaV43 },
-])("v$version upgrades preserve bus receipts and enforce the updated tool allowlist", ({ version, create }) => {
-  using db = new Database(":memory:");
-  create(db);
-  const owner = randomUUID();
-  const project = randomUUID();
-  const thread = randomUUID();
-  db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
-  db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
-  db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
+test.each([{ version: 5 }, { version: 17 }, { version: 42 }, { version: 43 }])(
+  "v$version upgrades preserve bus receipts and enforce the updated tool allowlist",
+  ({ version }) => {
+    using db = openSqliteSchemaSnapshot(version);
+    const owner = randomUUID();
+    const project = randomUUID();
+    const thread = randomUUID();
+    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
+    db.query("INSERT INTO projects(id,name,slug,owner_user_id) VALUES(?,'Project','project',?)").run(project, owner);
+    db.query(`INSERT INTO threads(id,project_id,root_thread_id,owner_user_id,kind,runtime,provider,status)
     VALUES(?,?,?,?,'main','gateway','openai','idle')`).run(thread, project, thread, owner);
 
-  const store = (tool: string) =>
-    db
-      .query(
-        "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
-      )
-      .run(randomUUID(), thread, tool, time);
+    const store = (tool: string) =>
+      db
+        .query(
+          "INSERT INTO agent_bus_calls(id,source_thread_id,tool,arguments,status,completed_at) VALUES(?,?,?,'{}','completed',?)",
+        )
+        .run(randomUUID(), thread, tool, time);
 
-  store("list_threads");
+    store("list_threads");
 
-  if (version === 5) expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
+    if (version === 5) expect(() => store("propose_plugin")).toThrow("agent_bus_calls_tool_check");
 
-  if (version < 18) expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
-  else store("show_model");
+    if (version < 18) expect(() => store("show_model")).toThrow("agent_bus_calls_tool_check");
+    else store("show_model");
 
-  if (version < 43) expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
-  else store("show_timeline");
-  expect(() => store("create_watchdog")).toThrow("agent_bus_calls_tool_check");
+    if (version < 43) expect(() => store("show_timeline")).toThrow("agent_bus_calls_tool_check");
+    else store("show_timeline");
+    expect(() => store("create_watchdog")).toThrow("agent_bus_calls_tool_check");
 
-  upgradeSqliteSchema(db);
-  store("propose_plugin");
+    upgradeSqliteSchema(db);
+    store("propose_plugin");
 
-  if (version < 18) store("show_model");
+    if (version < 18) store("show_model");
 
-  if (version < 43) store("show_timeline");
-  store("create_watchdog");
-  store("list_watchdogs");
-  store("cancel_watchdog");
-  db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool IN ('show_model', 'show_timeline')");
-  expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
-  expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
-  expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
-    ["cancel_watchdog"],
-    ["create_watchdog"],
-    ["list_threads"],
-    ["list_watchdogs"],
-    ["propose_plugin"],
-    ["show_model"],
-    ["show_timeline"],
-  ]);
-});
+    if (version < 43) store("show_timeline");
+    store("create_watchdog");
+    store("list_watchdogs");
+    store("cancel_watchdog");
+    db.exec("UPDATE agent_bus_calls SET result='{\"updated\":true}' WHERE tool IN ('show_model', 'show_timeline')");
+    expect(() => store("unknown_tool")).toThrow("agent_bus_calls_tool_check");
+    expect(() => db.exec("UPDATE agent_bus_calls SET tool='unknown_tool'")).toThrow("agent_bus_calls_tool_check");
+    expect(db.query("SELECT tool FROM agent_bus_calls ORDER BY tool").values()).toEqual([
+      ["cancel_watchdog"],
+      ["create_watchdog"],
+      ["list_threads"],
+      ["list_watchdogs"],
+      ["propose_plugin"],
+      ["show_model"],
+      ["show_timeline"],
+    ]);
+  },
+);
 
 function connectors(db: Database, owner: string) {
   const account = randomUUID();
@@ -417,8 +384,7 @@ test("v1 catalog and 0244–0246 data upgrade roll back together and retry once"
 });
 
 test("v17 preserves existing room job relations and enables bounded peer replies", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV16(db);
+  using db = openSqliteSchemaSnapshot(16);
   const owner = randomUUID();
   const project = randomUUID();
   const worker = randomUUID();
@@ -501,8 +467,7 @@ test("v17 preserves existing room job relations and enables bounded peer replies
 });
 
 test("v19 indexes retained issue chips once per message and follows queue and steer changes", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV19(db);
+  using db = openSqliteSchemaSnapshot(19);
   const { thread, source } = recoveryQueue(db, "interrupted");
   const account = randomUUID();
 
@@ -550,8 +515,7 @@ test("v19 indexes retained issue chips once per message and follows queue and st
 });
 
 test("v22 accepts only SQLite's exact column additions for both LF and CRLF bundles", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV21(db);
+  using db = openSqliteSchemaSnapshot(21);
   const definition = db.query<{ sql: string }, [string]>("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?");
   const tables = ["thread_events", "thread_replication_content", "thread_replication_journal"];
   const before = tables.map((name) => ({ name, sql: definition.get(name)!.sql }));
@@ -578,9 +542,8 @@ test("v22 accepts only SQLite's exact column additions for both LF and CRLF bund
 test("a failed v22 queue backfill rolls back the storage columns and retries after reopening", async () => {
   const path = join(directory("canopy-storage-retry-"), "gateway.sqlite");
   {
-    using db = new Database(path, { create: true });
+    using db = openSqliteSchemaFileSnapshot(path, 21);
     db.exec("PRAGMA journal_mode=WAL");
-    createSqliteSchemaV21(db);
     recoveryQueue(db, "failed");
     // Make the queue INSERT fail after installing all three table definitions.
     db.exec("CREATE TEMP TABLE thread_storage_compaction(thread_id TEXT,ready_at TEXT)");
@@ -595,252 +558,4 @@ test("a failed v22 queue backfill rolls back the storage columns and retries aft
   expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
   expect(db.query("SELECT event_seq FROM thread_storage_compaction").values()).toEqual([[0]]);
   expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
-});
-
-test("upgrading a v22 gateway keeps queued work and prevents duplicate pool claims", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV22(db);
-  const { thread } = recoveryQueue(db, "failed");
-  upgradeSqliteSchema(db);
-  const request = randomUUID();
-
-  const insert = db.query(`INSERT INTO worker_pool_leases
-    (id,owner_user_id,pool_id,template_hash,request_id,project_id,source_workspace_id,provider,profile_id,state,created_ms,updated_ms)
-    SELECT ?,owner_user_id,'build','hash',?,project_id,?,'codex','build','queued',1,1 FROM threads WHERE id=?`);
-
-  insert.run(randomUUID(), request, randomUUID(), thread);
-  expect(() => insert.run(randomUUID(), request, randomUUID(), thread)).toThrow(
-    "worker_pool_leases.owner_user_id, worker_pool_leases.request_id",
-  );
-  expect(db.query("SELECT ordinal FROM turns WHERE thread_id=? AND status='queued'").values(thread)).toEqual([[3]]);
-});
-
-test("a v23 operator lease keeps its cleanup handle and cannot be mistaken for a trial", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV23(db);
-  const { thread } = recoveryQueue(db, "failed");
-  const id = randomUUID();
-  db.query(`INSERT INTO worker_pool_leases
-    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,resource,created_ms,updated_ms)
-    SELECT ?,owner_user_id,'build','hash','codex','build','warm','owned-vm',1,1 FROM threads WHERE id=?`).run(
-    id,
-    thread,
-  );
-  upgradeSqliteSchema(db);
-  expect(db.query("SELECT resource,state,trial_request_id FROM worker_pool_leases WHERE id=?").values(id)).toEqual([
-    ["owned-vm", "warm", null],
-  ]);
-  expect(() => db.query("UPDATE worker_pool_leases SET trial_request_id=? WHERE id=?").run(randomUUID(), id)).toThrow(
-    "CHECK constraint failed",
-  );
-});
-
-test("v24 queued snapshots stay local after SSH cloning becomes available", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV24(db);
-  const { thread } = recoveryQueue(db, "failed");
-  const id = randomUUID();
-  db.query(`INSERT INTO worker_pool_leases
-    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,request_id,project_id,
-      source_workspace_id,revision,include_changes,created_ms,updated_ms)
-    SELECT ?,owner_user_id,'build','hash','codex','build','queued',?,project_id,?,'local',1,1,1
-    FROM threads WHERE id=?`).run(id, randomUUID(), randomUUID(), thread);
-  upgradeSqliteSchema(db);
-  expect(db.query("SELECT revision,include_changes,git_head FROM worker_pool_leases WHERE id=?").values(id)).toEqual([
-    ["local", 1, ""],
-  ]);
-  expect(db.query("SELECT count(*) FROM worker_pool_git").values()).toEqual([[0]]);
-  expect(() => db.query("UPDATE worker_pool_leases SET git_head=? WHERE id=?").run("1".repeat(40), id)).toThrow(
-    "CHECK constraint failed",
-  );
-});
-
-test("v25 manual SSH leases remain separate from delegated tasks and never acquire spending grants", () => {
-  using db = new Database(":memory:");
-  createSqliteSchemaV25(db);
-  const { thread } = recoveryQueue(db, "failed");
-  const id = randomUUID();
-  const head = "b".repeat(40);
-  db.query(`INSERT INTO worker_pool_leases
-    (id,owner_user_id,pool_id,template_hash,provider,profile_id,state,request_id,project_id,
-      source_workspace_id,revision,git_head,created_ms,updated_ms)
-    SELECT ?,owner_user_id,'build','hash','codex','build','queued',?,project_id,?,'checkout',?,1,1
-    FROM threads WHERE id=?`).run(id, randomUUID(), randomUUID(), head, thread);
-  upgradeSqliteSchema(db);
-  expect(
-    db
-      .query(`SELECT git_head,git_branch,automation_kind,automation_id,automation_grant,max_task_usd
-    FROM worker_pool_leases WHERE id=?`)
-      .values(id),
-  ).toEqual([[head, "", "", "", "", 0]]);
-  expect(() => db.query("UPDATE worker_pool_leases SET git_branch='other' WHERE id=?").run(id)).toThrow(
-    "CHECK constraint failed",
-  );
-});
-
-test("v26 Boat pools retain their saved snapshot without acquiring a managed fork source", () => {
-  const path = join(directory("canopy-v26-upgrade-"), "gateway.sqlite");
-  const owner = randomUUID();
-  const revision = randomUUID();
-  const config = JSON.stringify({ pool: { id: "build", driver: "boat", image: "saved-build" } });
-
-  {
-    using db = new Database(path, { create: true });
-    createSqliteSchemaV26(db);
-    db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,'dev@localhost','Owner','admin')").run(owner);
-    db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
-      VALUES(?,'build',?,?,X'')`).run(owner, revision, config);
-  }
-
-  using db = new Database(path);
-  upgradeSqliteSchema(db);
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  expect(
-    db.query("SELECT revision,config FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
-  ).toEqual([[revision, config]]);
-  expect(db.query("SELECT job_id FROM worker_pool_boat_bases").values()).toEqual([]);
-});
-
-test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v31", create: createSqliteSchemaV31 },
-])("$schema keeps one pool network credential envelope per owner across restart", async ({ create }) => {
-  const path = join(directory("canopy-pool-network-"), "gateway.sqlite");
-  const owner = randomUUID();
-  const other = randomUUID();
-  const revision = randomUUID();
-  const credentials = Uint8Array.of(0xff, 0, 1);
-  {
-    using db = new Database(path, { create: true });
-    create(db);
-    db.query(`INSERT INTO users(id,email,display_name,role)
-      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
-    db.query(`INSERT INTO worker_pool_configurations(owner_user_id,pool_id,revision,config,credentials)
-      VALUES(?,'build',?,'{}',X'12')`).run(owner, randomUUID());
-    await upgradeSqliteFile(db);
-    expect(db.query("SELECT owner_user_id FROM worker_pool_network").values()).toEqual([]);
-
-    const save = db.query("INSERT INTO worker_pool_network(owner_user_id,revision,credentials) VALUES(?,?,?)");
-    save.run(owner, revision, credentials);
-    expect(() => save.run(owner.toUpperCase(), randomUUID(), credentials)).toThrow(
-      "UNIQUE constraint failed: worker_pool_network.owner_user_id",
-    );
-    expect(() => save.run(other, randomUUID(), "text")).toThrow("BLOB column worker_pool_network.credentials");
-    save.run(other, randomUUID(), Uint8Array.of(2));
-  }
-
-  using db = new Database(path);
-  db.exec("PRAGMA foreign_keys=ON");
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  db.query("DELETE FROM users WHERE id=?").run(other);
-  expect(db.query("SELECT owner_user_id,revision,credentials FROM worker_pool_network").values()).toEqual([
-    [owner, revision, credentials],
-  ]);
-  expect(
-    db.query("SELECT hex(credentials) FROM worker_pool_configurations WHERE owner_user_id=?").values(owner),
-  ).toEqual([["12"]]);
-});
-
-test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v27", create: createSqliteSchemaV27 },
-  { schema: "v28", create: createSqliteSchemaV28 },
-  { schema: "v29", create: createSqliteSchemaV29 },
-])("$schema automation runs and scenarios stay with the flow owner across restart", async ({ schema, create }) => {
-  const path = join(directory("canopy-automations-"), "gateway.sqlite");
-  const owner = randomUUID();
-  const other = randomUUID();
-  const flow = randomUUID();
-  const run = randomUUID();
-  const data = JSON.stringify([{ name: "Review", eventJson: '{"key":"APP-1"}', expectedPath: "yes" }]);
-  {
-    using db = new Database(path, { create: true });
-    create(db);
-    db.query(`INSERT INTO users(id,email,display_name,role)
-      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
-
-    // Seed existing flows before upgrading whenever the source schema supports them.
-    if (schema === "v27") await upgradeSqliteFile(db);
-
-    db.query(`INSERT INTO automation_flows(owner_user_id,id,name,enabled,graph_json,cursor,state_version,next_run_at)
-      VALUES(?,?,'Review',1,'{}','9007199254740993',3,?)`).run(owner, flow, time);
-    const insert = db.query("INSERT INTO automation_runs(id,owner_user_id,flow_id,event) VALUES(?,?,?,'Created')");
-    expect(() => insert.run(run, other, flow)).toThrow("FOREIGN KEY constraint failed");
-    insert.run(run, owner, flow);
-  }
-
-  {
-    using db = new Database(path);
-    await upgradeSqliteFile(db);
-    expect(db.query("SELECT thread_id FROM automation_threads").values()).toEqual([]);
-    expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
-
-    const save = db.query("INSERT INTO automation_scenarios(owner_user_id,flow_id,revision,data) VALUES(?,?,2,?)");
-    expect(() => save.run(other, flow, data)).toThrow("FOREIGN KEY constraint failed");
-    save.run(owner, flow, data);
-  }
-
-  using db = new Database(path);
-  db.exec("PRAGMA foreign_keys=ON");
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  expect(
-    db
-      .query(`SELECT f.cursor,f.state_version,f.next_run_at,r.id,r.status FROM automation_flows f
-    JOIN automation_runs r ON r.owner_user_id=f.owner_user_id AND r.flow_id=f.id WHERE f.owner_user_id=?`)
-      .values(owner),
-  ).toEqual([["9007199254740993", 3, time, run, "Running"]]);
-  expect(db.query("SELECT owner_user_id,flow_id,revision,data FROM automation_scenarios").values()).toEqual([
-    [owner, flow, 2, data],
-  ]);
-  db.query("DELETE FROM automation_flows WHERE owner_user_id=? AND id=?").run(owner, flow);
-  expect(db.query("SELECT id FROM automation_runs").values()).toEqual([]);
-  expect(db.query("SELECT flow_id FROM automation_scenarios").values()).toEqual([]);
-});
-
-test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v30", create: createSqliteSchemaV30 },
-])("$schema Discord verification survives restart only for the original account and bot", async ({ create }) => {
-  const path = join(directory("canopy-discord-owner-"), "gateway.sqlite");
-  const owner = randomUUID();
-  const other = randomUUID();
-  const account = randomUUID();
-  const bot = "100000000000000001";
-  const user = "100000000000000002";
-  {
-    using db = new Database(path, { create: true });
-    create(db);
-    db.query(`INSERT INTO users(id,email,display_name,role)
-      VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
-    db.query(`INSERT INTO messenger_accounts(id,owner_user_id,name,provider,external_id,credentials)
-      VALUES(?,?,'Bot','discord',?,X'')`).run(account, owner, "discord:" + bot);
-    await upgradeSqliteFile(db);
-    expect(db.query("SELECT account_id FROM discord_account_owners").values()).toEqual([]);
-
-    const save = db.query(`INSERT INTO discord_account_owners(account_id,owner_user_id,bot_user_id,discord_user_id,name)
-      VALUES(?,?,?,?,'Ana')`);
-
-    expect(() => save.run(account, other, bot, user)).toThrow("FOREIGN KEY constraint failed");
-    save.run(account, owner, bot, user);
-    expect(() => save.run(account, owner, bot, "100000000000000003")).toThrow("UNIQUE constraint failed");
-  }
-
-  using db = new Database(path);
-  db.exec("PRAGMA foreign_keys=ON");
-  expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-  const read = db.query("SELECT discord_user_id,name FROM discord_account_owners WHERE account_id=?");
-  expect(read.values(account)).toEqual([[user, "Ana"]]);
-
-  for (const change of [
-    "UPDATE messenger_accounts SET external_id='discord:100000000000000004'",
-    `UPDATE messenger_accounts SET owner_user_id='${other}'`,
-    "UPDATE messenger_accounts SET provider='telegram'",
-    "UPDATE messenger_accounts SET deleted_at='2024-01-02T03:04:05.123456Z'",
-    "DELETE FROM messenger_accounts",
-  ]) {
-    db.exec("SAVEPOINT revoke");
-    db.exec(change);
-    expect(read.values(account)).toEqual([]);
-    db.exec("ROLLBACK TO revoke; RELEASE revoke");
-  }
 });

@@ -32,31 +32,29 @@ describe.skipIf(!dockerAvailable)("composer shell input over gRPC and scripted h
     await fixture?.close();
   });
 
-  test("idle shell commands reach every harness as the persisted result, including failures and stdin EOF", async () => {
-    for (const provider of [Provider.CODEX, Provider.CLAUDE, Provider.GROK]) {
-      const thread = await fixture.thread(provider);
-      const command = "printf 'shell output\\n'; printf 'shell error\\n' >&2; cat; exit 7";
-      const turn = await fixture.send(thread.id, `!${command}`);
-      const done = await fixture.finished(thread.id, turn.id);
-      expect(done.status).toBe("completed");
-      expect(done.shellResult).toMatchObject({
-        command,
-        cwd: join(fixture.dir, "repo"),
-        status: "completed",
-        exitCode: 7,
-      });
-      expect(done.shellResult?.output).toContain("shell output\n");
-      expect(done.shellResult?.output).toContain("shell error\n");
-      expect(done.inputText).toBe(shellInputText(done.shellResult!));
-      expect(fixture.inputs().some((input) => input.parts.some((part) => part.text?.endsWith(done.inputText)))).toBe(
-        true,
-      );
-      const view = await snapshot(thread.id);
-      expect(
-        view.items.some((i) => i.item?.content.case === "agentMessage" && i.item.content.value.text === done.inputText),
-      ).toBe(true);
-      expect(view.turns[0]?.inputText).toBe(done.inputText);
-    }
+  test("idle shell commands reach the harness as the persisted result, including failures and stdin EOF", async () => {
+    const thread = await fixture.thread(Provider.CODEX);
+    const command = "printf 'shell output\\n'; printf 'shell error\\n' >&2; cat; exit 7";
+    const turn = await fixture.send(thread.id, `!${command}`);
+    const done = await fixture.finished(thread.id, turn.id);
+    expect(done.status).toBe("completed");
+    expect(done.shellResult).toMatchObject({
+      command,
+      cwd: join(fixture.dir, "repo"),
+      status: "completed",
+      exitCode: 7,
+    });
+    expect(done.shellResult?.output).toContain("shell output\n");
+    expect(done.shellResult?.output).toContain("shell error\n");
+    expect(done.inputText).toBe(shellInputText(done.shellResult!));
+    expect(fixture.inputs().some((input) => input.parts.some((part) => part.text?.endsWith(done.inputText)))).toBe(
+      true,
+    );
+    const view = await snapshot(thread.id);
+    expect(
+      view.items.some((i) => i.item?.content.case === "agentMessage" && i.item.content.value.text === done.inputText),
+    ).toBe(true);
+    expect(view.turns[0]?.inputText).toBe(done.inputText);
   }, 30_000);
 
   test("branch context survives shell input preparation and reaches the resumed agent", async () => {

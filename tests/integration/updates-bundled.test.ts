@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createClient } from "@connectrpc/connect";
 import { update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { bulkUpdateSteps } from "@canopy/domain/release/update-plan";
 import { updatesSnapshot } from "../../apps/gateway/src/updates/center-composition.ts";
-import { failure, startTestGateway } from "./support/gateway.ts";
+import { failure } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -17,7 +17,7 @@ const VERSION = "2.0.0-nightly.5";
 
 /** The app's own worker reports desktop_bundled over WorkerLink; an external binary worker lags one release. */
 async function fixture(role: "desktop" | "server") {
-  const gateway = await startTestGateway({
+  const gateway = await startScriptedSqliteTestGateway({
     role,
     updates: {
       kind: role === "desktop" ? "desktop" : "binary",
@@ -51,7 +51,7 @@ async function fixture(role: "desktop" | "server") {
 const byId = (snapshot: Awaited<ReturnType<typeof updatesSnapshot>>, id: string) =>
   snapshot.workers.find((w) => w.workerId === id)!;
 
-describe.skipIf(!dockerAvailable)("the desktop app's bundled gateway and worker in the updates snapshot", () => {
+describe("the desktop app's bundled gateway and worker in the updates snapshot", () => {
   test("desktop role: both are part of the app, left out of Update all; an external worker stays", async () => {
     const { gateway, external } = await fixture("desktop");
     await gateway.core.updates.start();

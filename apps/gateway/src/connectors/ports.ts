@@ -39,6 +39,7 @@ export interface ConnectorHost extends ConnectorTurnFence {
   readonly runtime: ConnectorRuntime;
   readonly github: GitHubAccounts;
   readonly messengerTransport?: SlackTransport | undefined;
+  readonly testTimeoutMs?: number | undefined;
   attachmentLimits(): Promise<AttachmentLimits>;
   log?: ((message: string) => void) | undefined;
   /** Publish a connector permission interaction. */

@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("no-project threads", () => {
-  let gw: TestGateway;
+describe("no-project threads", () => {
+  let gw: ScriptedTestGateway;
   let project: ui.Project;
   let workspace: ui.Workspace;
 
@@ -31,7 +31,7 @@ describe.skipIf(!dockerAvailable)("no-project threads", () => {
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
 
     const overview = await eventually(
       () => gw.api.getOverview({}),

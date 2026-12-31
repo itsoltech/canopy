@@ -27,6 +27,12 @@ type Circuit = { failures: number; until: number };
 
 export type PeerReadState = "loading" | "fresh" | "stale" | "unavailable";
 
+export interface PeerReadTiming {
+  readonly timeoutMs?: number;
+  readonly refreshMs?: number;
+  readonly retryMs?: number;
+}
+
 const MAX_ENTRIES = 128;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_ACTIVE_PER_PEER = 4;
@@ -40,8 +46,18 @@ export class PeerReads {
   private bytes = 0;
   private closed = false;
   private listeners = new Set<(method: string) => void>();
+  readonly timeoutMs: number;
+  readonly refreshMs: number;
+  readonly retryMs: number;
 
-  constructor(private readonly backoffNow = Date.now) {}
+  constructor(
+    private readonly backoffNow = Date.now,
+    timing: PeerReadTiming = {},
+  ) {
+    this.timeoutMs = timing.timeoutMs ?? PEER_READ_TIMEOUT_MS;
+    this.refreshMs = timing.refreshMs ?? PEER_READ_REFRESH_MS;
+    this.retryMs = timing.retryMs ?? PEER_READ_RETRY_MS;
+  }
 
   subscribe(listener: (method: string) => void) {
     this.listeners.add(listener);
@@ -138,7 +154,7 @@ export class PeerReads {
       generation: (previous?.generation ?? 0) + 1,
       next: Infinity,
       failed: false,
-      timeoutMs: PEER_READ_TIMEOUT_MS,
+      timeoutMs: this.timeoutMs,
       enabled: false,
       load: async () => message,
     });
@@ -149,7 +165,7 @@ export class PeerReads {
     method: DescMethod,
     request: Message,
     load: (signal: AbortSignal) => Promise<A>,
-    timeoutMs = PEER_READ_TIMEOUT_MS,
+    timeoutMs = this.timeoutMs,
     enabled = true,
   ): A | undefined {
     const key = this.key(node, method, request);
@@ -208,7 +224,7 @@ export class PeerReads {
 
         if (controller.signal.aborted) {
           entry.failed = true;
-          entry.next = Date.now() + PEER_READ_RETRY_MS;
+          entry.next = Date.now() + this.retryMs;
 
           return;
         }
@@ -223,12 +239,12 @@ export class PeerReads {
         }
 
         entry.failed = false;
-        entry.next = Date.now() + PEER_READ_REFRESH_MS;
+        entry.next = Date.now() + this.refreshMs;
       } catch {
         if (entry.generation === generation) {
           changed = !entry.failed;
           entry.failed = true;
-          entry.next = Date.now() + PEER_READ_RETRY_MS;
+          entry.next = Date.now() + this.retryMs;
         }
       } finally {
         clearTimeout(timer);

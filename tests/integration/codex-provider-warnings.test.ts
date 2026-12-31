@@ -1,20 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, NoticeLevel, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
 import { turnNotices } from "@canopy/domain/turn-notices";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { followThread } from "./support/thread-watch.ts";
 import { eventually, watchUntil } from "./support/gateway.ts";
 
 const providerNotices = (state: ui.ThreadSnapshot) =>
   state.notices.filter((entry) => entry.notice?.code === "httpConnectionFailed");
 
-describe.skipIf(!dockerAvailable)("Codex provider warnings through the gateway↔worker link", () => {
-  let f: InstanceFixture;
+describe("Codex provider warnings through the gateway↔worker link", () => {
+  let f: SqliteInstanceFixture;
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
     await f.save(Provider.CODEX, "provider-warnings");
   }, 60_000);
   afterAll(async () => {

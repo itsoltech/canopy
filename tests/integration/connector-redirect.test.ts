@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   DEFAULT_OAUTH_REDIRECT_URL,
   OAUTH_CLIENT_METADATA_REDIRECT_URL,
@@ -9,20 +8,21 @@ import {
   returnTarget,
 } from "@canopy/domain/oauth-return";
 import { fakeConnector } from "./support/connector.ts";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const callback = "http://127.0.0.1:19112/api/connectors/oauth/callback";
 const binding = "r".repeat(43);
 
-describe.skipIf(!dockerAvailable)("connector OAuth redirect selection", () => {
-  let gw: TestGateway;
+describe("connector OAuth redirect selection", () => {
+  let gw: ScriptedTestGateway;
   let fake: ReturnType<typeof fakeConnector>;
   const originalRedirect = process.env["CANOPY_OAUTH_REDIRECT_URL"];
 
   beforeAll(async () => {
     delete process.env["CANOPY_OAUTH_REDIRECT_URL"];
     fake = fakeConnector();
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
   }, 60_000);
 
   afterAll(async () => {

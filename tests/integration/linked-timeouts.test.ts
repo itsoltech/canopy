@@ -19,7 +19,10 @@ describe.skipIf(!dockerAvailable)("linked computer read deadlines and recovery",
   let backoffOffset = 0;
 
   beforeAll(async () => {
-    f = await linkedTimeouts(false, () => Date.now() + backoffOffset);
+    f = await linkedTimeouts(false, () => Date.now() + backoffOffset, {
+      heartbeatMs: 400,
+      readTiming: { timeoutMs: 2_500, refreshMs: 500, retryMs: 30_000 },
+    });
   }, 90_000);
   afterAll(async () => {
     await f?.close();
@@ -122,7 +125,7 @@ describe.skipIf(!dockerAvailable)("linked computer read deadlines and recovery",
         stream.abort();
       }
 
-      await Bun.sleep(3200);
+      await Bun.sleep(1000);
       expect((await pages()).peer.readState).toBe("loading");
       expect(f.la.reads.blocked(f.node)).toBe(false);
     } finally {
@@ -174,7 +177,7 @@ describe.skipIf(!dockerAvailable)("linked computer read deadlines and recovery",
       ).toBe(true);
       expect(await eventually(async () => (await pages()).peer.readState === "stale", Boolean, 20_000)).toBe(true);
       const calls = f.requests.get("GetComputerUpdates") ?? 0;
-      await Bun.sleep(10_500);
+      await Bun.sleep(1200);
 
       for (let i = 0; i < 12; i++) {
         const state = await pages();

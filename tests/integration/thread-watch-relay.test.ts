@@ -3,27 +3,27 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ThreadFileChangeKind as Kind, type ThreadFilesUpdate } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("file invalidations through a supported onward route", () => {
+describe("file invalidations through a supported onward route", () => {
   const dir = tempDir("canopy-watch-relay-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
-  let caller: Awaited<ReturnType<typeof startTestGateway>>;
+  let caller: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>>;
   let relay: typeof caller;
   const links: LinkedComputers[] = [];
 
   beforeAll(async () => {
     mkdirSync(join(dir, "home"));
     home = await worktreeFixture(join(dir, "home"), { role: "desktop", capabilities: ["thread_files_watch_v1"] });
-    caller = await startTestGateway({ role: "desktop" });
-    relay = await startTestGateway({ role: "desktop" });
+    caller = await startScriptedSqliteTestGateway({ role: "desktop" });
+    relay = await startScriptedSqliteTestGateway({ role: "desktop" });
 
     for (const gateway of [caller, relay, home.gw]) {
       const link = linkedComputers({

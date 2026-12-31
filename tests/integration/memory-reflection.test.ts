@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Provider, ui, UsageScope } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tickReflection } from "../../apps/gateway/src/memory/reflection-job.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("memory reflection from owner messages to a worker turn", () => {
-  let gateway: TestGateway | undefined;
+describe("memory reflection from owner messages to a worker turn", () => {
+  let gateway: ScriptedTestGateway | undefined;
   let stopWatching: (() => Promise<void>) | undefined;
 
   afterEach(async () => {
@@ -19,7 +19,7 @@ describe.skipIf(!dockerAvailable)("memory reflection from owner messages to a wo
   });
 
   test("finds a repeated request, respects the interval and delivers an approved habit once", async () => {
-    const gw = await startTestGateway({
+    const gw = await startScriptedSqliteTestGateway({
       worker: {
         hello: { capabilities: ["generate_text", "memory_habits_v1"] },
         models: [

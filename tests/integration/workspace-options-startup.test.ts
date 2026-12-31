@@ -26,7 +26,7 @@ test.skipIf(!dockerAvailable)(
     commit(repo);
     git(repo, "worktree", "add", "-qb", "previous", join(dir, "previous"));
 
-    const gw = await startTestGateway();
+    const gw = await startTestGateway({ worktreeRefsTimeoutMs: 500 });
     const runtime = ManagedRuntime.make(Journal.layer(join(data, "journal.db")));
 
     const host = new WorkerHost({
@@ -104,7 +104,8 @@ test.skipIf(!dockerAvailable)(
             },
           },
           create(ui.ListGitRefsRequestSchema, { workspaceId: workspace.id }),
-          AbortSignal.timeout(45_000),
+          AbortSignal.timeout(15_000),
+          { timeoutMs: 5_000, retryDelayMs: 50 },
         );
 
         expect(failures).toEqual([Code.DeadlineExceeded]);

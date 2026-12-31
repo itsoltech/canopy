@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
@@ -17,7 +16,7 @@ const Connection = Schema.Struct({
 });
 
 /** Opt-in three-process profile; reports interval CPU separately from startup/teardown. */
-test.skipIf(!dockerAvailable || process.env["CANOPY_SYNC_PROCESSES"] !== "1")(
+test.skipIf(process.env["CANOPY_SYNC_PROCESSES"] !== "1")(
   "isolated sync CPU scenario",
   async () => {
     const viewer = syncProcess("viewer");

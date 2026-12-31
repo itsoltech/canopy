@@ -54,6 +54,14 @@ export interface GatewayCoreOptions extends DiagnosticsOptions {
   readonly commandTimeoutMs?: number;
   /** Test-only interval for the local UI watch's durable revision probe. */
   readonly watchProbeMs?: number;
+  /** Test-only periodic controls/batch refresh interval for sequence thread watches (default: 5_000 ms). */
+  readonly sequenceWatchRefreshMs?: number;
+  /** Test-only poll interval for owner overview feeds (default: FEED_CHECK_MS = 2_000 ms). */
+  readonly feedCheckMs?: number;
+  /** Test-only timeout for listing workspace git refs from a worker (default: 20_000 ms). */
+  readonly worktreeRefsTimeoutMs?: number;
+  /** Test-only timeout for connector test tool discovery (default: 20_000 ms). */
+  readonly connectorTestTimeoutMs?: number;
   /** Per file, per message and how many files (docs/ui-api.md, "Załączniki"); defaults: DEFAULT_ATTACHMENT_LIMITS. */
   readonly attachmentLimits?: AttachmentLimits;
   /** How long a Claude task that completed by itself waits for Claude's own wake-up turn (core/background-tasks.ts). */

@@ -24,7 +24,7 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
   let unmount: () => void;
   let phone: ReturnType<typeof routedMobileClient>;
   beforeAll(async () => {
-    gateway = await startTestGateway({ watchProbeMs: 100 });
+    gateway = await startTestGateway({ watchProbeMs: 50, sequenceWatchRefreshMs: 250 });
     store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
     const project = (await gateway.api.createProject({ name: "Client sequence windows" })).project!.id;
 
@@ -501,7 +501,7 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
 
   async function healthyWatch(api: typeof gateway.api) {
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => abort.abort(), 5_000);
     let live = false;
     let controls = 0;
     let batches = 0;
@@ -519,7 +519,10 @@ describe.skipIf(!dockerAvailable)("bounded client sequence watch over real gRPC"
 
         if (ready !== null) live = ready;
 
-        if (live && !timer) timer = setTimeout(() => abort.abort(), 11_500);
+        if (live && controls >= 3 && batches >= 3) {
+          abort.abort();
+          break;
+        }
       }
     } catch (error) {
       if (!abort.signal.aborted) failure = error;

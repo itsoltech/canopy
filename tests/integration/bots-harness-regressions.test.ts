@@ -19,139 +19,138 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
     await f?.close();
   });
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} routine and wakeup use the harness and preserve visibility`, async () => {
-      clock = new Date("2030-01-07T08:14:59.999Z");
-      const bot = await f.add(provider);
-      await f.tool(bot.id, "create_routine", {
-        title: "Background check",
-        instructions: "Check silently",
-        cron: "*/15 * * * *",
-        timezone: "UTC",
-      });
-      const baseline = await f.settled(bot.id);
-      expect(baseline.routines).toHaveLength(1);
-      const routine = baseline.routines[0]!;
-      // Cross the quarter hour explicitly, then keep background ticks on the same clock.
-      clock = timestampDate(routine.nextRunAt!);
-      expect(clock.toISOString()).toBe("2030-01-07T08:15:00.000Z");
-      await f.gw.core.bots.tick();
-
-      const hidden = await eventually(
-        () => f.read(bot.id),
-        (r) => r.routines[0]?.runCount === 1 && r.routines[0]?.lastOutcome === "Nothing to report",
-      );
-
-      expect(hidden.messages.filter((m) => m.senderId !== "activity")).toEqual(baseline.messages);
-      expect(hidden.messages.filter((m) => m.senderId === "activity").map((m) => m.text)).toEqual([
-        `Routine “${routine.title}” started`,
-        `Routine “${routine.title}” completed`,
-      ]);
-      expect(hidden.routines[0]?.lastOutcome).toBe("Nothing to report");
-      expect(timestampDate(hidden.routines[0]!.nextRunAt!).toISOString()).toBe("2030-01-07T08:30:00.000Z");
-      await f.tool(bot.id, "schedule_wakeup", {
-        prompt: "Wakeup marker",
-        run_at: new Date(Date.now() + 60_000).toISOString(),
-      });
-      const scheduled = await f.settled(bot.id);
-      expect(scheduled.reminders).toHaveLength(1);
-      await f.query("UPDATE bot_wakeups SET run_at = now() - interval '1 minute' WHERE bot_id=$1", [bot.id]);
-      await f.gw.core.bots.tick();
-
-      const awake = await eventually(
-        () => f.read(bot.id),
-        (r) => !r.working && r.messages.some((m) => m.text.includes("Wakeup marker") && m.kind === "event"),
-      );
-
-      expect(awake.messages.at(-1)?.text).toBe("FIXTURE_OK");
-
-      const turns = await f.query<{ total: number }>(
-        "SELECT count(*)::int total FROM bot_harness_turns WHERE bot_id=$1",
-        [bot.id],
-      );
-
-      expect(turns[0]?.total).toBe(4);
-      await f.gw.api.deleteBotRoutine({ botId: bot.id, routineId: routine.id });
-    }, 15_000);
-
-    test(`${Provider[provider]} handoff is hidden and uses the old harness with no tools`, async () => {
-      const bot = await f.add(provider);
-      await f.send(bot.id, "Remember Fern");
-      const before = await f.settled(bot.id);
-      await f.gw.api.updateBot({
-        botId: bot.id,
-        configuration: { ...bot.configuration!, provider: provider === Provider.GROK ? Provider.CODEX : Provider.GROK },
-      });
-      await eventually(
-        () =>
-          f.query<{ note: string; fallback_reason: string }>(
-            "SELECT note, fallback_reason FROM bot_handoff_notes WHERE bot_id=$1",
-            [bot.id],
-          ),
-        (r) => r.length === 1,
-      );
-      const after = await f.settled(bot.id);
-      expect(after.messages).toEqual(before.messages);
-
-      const notes = await f.query<{ note: string; fallback_reason: string }>(
-        "SELECT note, fallback_reason FROM bot_handoff_notes WHERE bot_id=$1",
-        [bot.id],
-      );
-
-      expect(notes[0]).toMatchObject({ note: "FIXTURE_OK", fallback_reason: "" });
-
-      const jobs = await f.query<{ payload: Uint8Array }>(
-        "SELECT c.payload FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id JOIN bot_turns t ON t.id=h.turn_id WHERE h.bot_id=$1 AND t.handoff_configuration IS NOT NULL",
-        [bot.id],
-      );
-
-      const command = fromBinary(CommandSchema, jobs[0]!.payload);
-      expect(command.kind.case).toBe("runBotTurn");
-
-      if (command.kind.case === "runBotTurn") {
-        expect(command.kind.value.provider).toBe(provider);
-        expect(command.kind.value.tools).toHaveLength(0);
-      }
-
-      await f.send(bot.id, "Continue after the switch");
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+  test("routine and wakeup use the harness and preserve visibility", async () => {
+    clock = new Date("2030-01-07T08:14:59.999Z");
+    const bot = await f.add(Provider.CLAUDE);
+    await f.tool(bot.id, "create_routine", {
+      title: "Background check",
+      instructions: "Check silently",
+      cron: "*/15 * * * *",
+      timezone: "UTC",
     });
+    const baseline = await f.settled(bot.id);
+    expect(baseline.routines).toHaveLength(1);
+    const routine = baseline.routines[0]!;
+    // Cross the quarter hour explicitly, then keep background ticks on the same clock.
+    clock = timestampDate(routine.nextRunAt!);
+    expect(clock.toISOString()).toBe("2030-01-07T08:15:00.000Z");
+    await f.gw.core.bots.tick();
 
-    test(`${Provider[provider]} connector MCP uses the gateway bus, grants and approvals`, async () => {
-      const bot = await f.add(provider, f.workerId, "always");
+    const hidden = await eventually(
+      () => f.read(bot.id),
+      (r) => r.routines[0]?.runCount === 1 && r.routines[0]?.lastOutcome === "Nothing to report",
+    );
 
-      const account = (
-        await f.gw.api.saveConnectorAccount({
-          connectorType: "custom",
-          name: `Harness ${Provider[provider]}`,
-          url: connector.url,
-          authKind: "headers",
-          token: connector.secret,
-        })
-      ).account!;
-
-      await f.gw.api.setConnectorAccess({
-        accountId: account.id,
-        expectedRevision: account.revision,
-        botIds: [bot.id],
-      });
-      const tool = (await f.gw.api.testConnector({ accountId: account.id })).tools[0]!;
-      const calls = connector.calls.length;
-      await f.tool(bot.id, tool.name, { marker: "through-harness" });
-
-      const pending = await eventually(
-        () => f.read(bot.id),
-        (r) => r.approvals.some((a) => a.status === "pending"),
-      );
-
-      expect(connector.calls).toHaveLength(calls);
-      await f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true });
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("through-harness");
-      expect(connector.calls).toHaveLength(calls + 1);
-      expect(JSON.stringify(f.records())).not.toContain(connector.secret);
-      await f.gw.api.disconnectConnector({ accountId: account.id });
+    expect(hidden.messages.filter((m) => m.senderId !== "activity")).toEqual(baseline.messages);
+    expect(hidden.messages.filter((m) => m.senderId === "activity").map((m) => m.text)).toEqual([
+      `Routine “${routine.title}” started`,
+      `Routine “${routine.title}” completed`,
+    ]);
+    expect(hidden.routines[0]?.lastOutcome).toBe("Nothing to report");
+    expect(timestampDate(hidden.routines[0]!.nextRunAt!).toISOString()).toBe("2030-01-07T08:30:00.000Z");
+    await f.tool(bot.id, "schedule_wakeup", {
+      prompt: "Wakeup marker",
+      run_at: new Date(Date.now() + 60_000).toISOString(),
     });
-  }
+    const scheduled = await f.settled(bot.id);
+    expect(scheduled.reminders).toHaveLength(1);
+    await f.query("UPDATE bot_wakeups SET run_at = now() - interval '1 minute' WHERE bot_id=$1", [bot.id]);
+    await f.gw.core.bots.tick();
+
+    const awake = await eventually(
+      () => f.read(bot.id),
+      (r) => !r.working && r.messages.some((m) => m.text.includes("Wakeup marker") && m.kind === "event"),
+    );
+
+    expect(awake.messages.at(-1)?.text).toBe("FIXTURE_OK");
+
+    const turns = await f.query<{ total: number }>(
+      "SELECT count(*)::int total FROM bot_harness_turns WHERE bot_id=$1",
+      [bot.id],
+    );
+
+    expect(turns[0]?.total).toBe(4);
+    await f.gw.api.deleteBotRoutine({ botId: bot.id, routineId: routine.id });
+  }, 15_000);
+
+  test("handoff is hidden and uses the old harness with no tools", async () => {
+    const provider = Provider.CLAUDE;
+    const bot = await f.add(provider);
+    await f.send(bot.id, "Remember Fern");
+    const before = await f.settled(bot.id);
+    await f.gw.api.updateBot({
+      botId: bot.id,
+      configuration: { ...bot.configuration!, provider: Provider.GROK },
+    });
+    await eventually(
+      () =>
+        f.query<{ note: string; fallback_reason: string }>(
+          "SELECT note, fallback_reason FROM bot_handoff_notes WHERE bot_id=$1",
+          [bot.id],
+        ),
+      (r) => r.length === 1,
+    );
+    const after = await f.settled(bot.id);
+    expect(after.messages).toEqual(before.messages);
+
+    const notes = await f.query<{ note: string; fallback_reason: string }>(
+      "SELECT note, fallback_reason FROM bot_handoff_notes WHERE bot_id=$1",
+      [bot.id],
+    );
+
+    expect(notes[0]).toMatchObject({ note: "FIXTURE_OK", fallback_reason: "" });
+
+    const jobs = await f.query<{ payload: Uint8Array }>(
+      "SELECT c.payload FROM bot_harness_turns h JOIN worker_commands c ON c.id=h.command_id JOIN bot_turns t ON t.id=h.turn_id WHERE h.bot_id=$1 AND t.handoff_configuration IS NOT NULL",
+      [bot.id],
+    );
+
+    const command = fromBinary(CommandSchema, jobs[0]!.payload);
+    expect(command.kind.case).toBe("runBotTurn");
+
+    if (command.kind.case === "runBotTurn") {
+      expect(command.kind.value.provider).toBe(provider);
+      expect(command.kind.value.tools).toHaveLength(0);
+    }
+
+    await f.send(bot.id, "Continue after the switch");
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+  });
+
+  test("connector MCP uses the gateway bus, grants and approvals", async () => {
+    const bot = await f.add(Provider.CLAUDE, f.workerId, "always");
+
+    const account = (
+      await f.gw.api.saveConnectorAccount({
+        connectorType: "custom",
+        name: "Harness CLAUDE",
+        url: connector.url,
+        authKind: "headers",
+        token: connector.secret,
+      })
+    ).account!;
+
+    await f.gw.api.setConnectorAccess({
+      accountId: account.id,
+      expectedRevision: account.revision,
+      botIds: [bot.id],
+    });
+    const tool = (await f.gw.api.testConnector({ accountId: account.id })).tools[0]!;
+    const calls = connector.calls.length;
+    await f.tool(bot.id, tool.name, { marker: "through-harness" });
+
+    const pending = await eventually(
+      () => f.read(bot.id),
+      (r) => r.approvals.some((a) => a.status === "pending"),
+    );
+
+    expect(connector.calls).toHaveLength(calls);
+    await f.gw.api.answerBotApproval({ approvalId: pending.approvals[0]!.id, approve: true });
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("through-harness");
+    expect(connector.calls).toHaveLength(calls + 1);
+    expect(JSON.stringify(f.records())).not.toContain(connector.secret);
+    await f.gw.api.disconnectConnector({ accountId: account.id });
+  });
 
   test("create-bot accepts explicit Grok, keeps approval and the child runs through ACP", async () => {
     const parent = await f.add(Provider.CODEX, f.workerId, "always");

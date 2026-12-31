@@ -89,11 +89,15 @@ export function startSqliteInstanceFixture({
   gatewayOptions = {},
   workerOptions = {},
   bots = false,
+  shellCapability = true,
+  steerAttachments = true,
   providerAccountStatus = false,
 }: {
   gatewayOptions?: GatewayOptions;
   workerOptions?: WorkerOptions;
   bots?: boolean;
+  shellCapability?: boolean;
+  steerAttachments?: boolean;
   providerAccountStatus?: boolean;
 } = {}) {
   return instanceFixture(
@@ -109,8 +113,8 @@ export function startSqliteInstanceFixture({
     },
     bots,
     workerOptions,
-    true,
-    true,
+    shellCapability,
+    steerAttachments,
     providerAccountStatus,
   );
 }
@@ -445,3 +449,5 @@ async function instanceFixture<Gateway extends ScriptedTestGateway>(
 export type InstanceFixture<Gateway extends ScriptedTestGateway = TestGateway> = Awaited<
   ReturnType<typeof instanceFixture<Gateway>>
 >;
+
+export type SqliteInstanceFixture = InstanceFixture<ScriptedTestGateway>;

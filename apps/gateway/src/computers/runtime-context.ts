@@ -18,6 +18,7 @@ import { LanDiscovery, type LanTransportFactory } from "./lan.ts";
 
 import type { NetworkAccess } from "../network/network.ts";
 import type { ComputersHost } from "./ports.ts";
+import type { PeerReadTiming } from "./reads.ts";
 import type { HeartbeatEcho } from "@canopy/domain/diagnostics";
 
 export type Connection = {
@@ -62,6 +63,8 @@ export type Options = {
   presenceNow?: () => number;
   /** Clock for the circuit breaker shared by peer reads and reconnects. */
   backoffNow?: () => number;
+  /** Test-only timeout, refresh and retry intervals for background peer reads. */
+  readTiming?: PeerReadTiming;
   /** Serves linked computers' calls on this computer's threads (stage 2). Without it the capability is not offered. */
   serve?: RemoteServe;
   /** Configuration shared with linked computers. Without it the capability is not offered. */

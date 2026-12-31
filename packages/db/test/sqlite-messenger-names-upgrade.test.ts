@@ -1,16 +1,15 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { targetTables } from "../src/sqlite-import/catalog.ts";
-import { createSqliteSchema, createSqliteSchemaV34 } from "../src/sqlite-schema/index.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v34", create: createSqliteSchemaV34 },
-])("$schema scopes messenger names to the owner and clears them on account replacement", ({ create }) => {
-  using db = new Database(":memory:");
-  create(db);
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v34", version: 34 },
+])("$schema scopes messenger names to the owner and clears them on account replacement", ({ version }) => {
+  using db = openSqliteSchemaSnapshot(version);
   const owner = randomUUID();
   const other = randomUUID();
   const account = randomUUID();

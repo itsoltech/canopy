@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ItemStatus, NoticeLevel, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { PlayfulMode, playfulPreference } from "@canopy/client-state/playful";
 import { messageRanges } from "@canopy/client-state/message-ranges";
 import sharp from "sharp";
 import { FeedBuilder } from "../../apps/web/src/lib/features/threads/feed.ts";
 import { turnBody } from "../../apps/mobile/src/features/timeline/turn-plan.ts";
 import { visibleTurns } from "../../apps/mobile/src/features/threads/thread-turns.ts";
-import { eventually, startTestGateway, watchUntil } from "./support/gateway.ts";
+import { eventually, watchUntil } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { followThread } from "./support/thread-watch.ts";
 
@@ -69,10 +68,10 @@ function assertInputFirst(builder: FeedBuilder, snapshot: ui.ThreadSnapshot, tur
   ).toBe(false);
 }
 
-test.skipIf(!dockerAvailable).each([false, true])(
+test.each([false, true])(
   "attachment input precedes work live and after reload (client id: %s)",
   async (clientId) => {
-    const gateway = await startTestGateway();
+    const gateway = await startScriptedSqliteTestGateway();
     const abort = new AbortController();
 
     try {

@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { toJson } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
 import { DATABASE_FAMILIES, databaseMetric, measureKey } from "@canopy/domain/diagnostics";
@@ -12,9 +11,10 @@ import { rpcSnapshot } from "../../apps/gateway/src/diagnostics/snapshot.ts";
 import { mobileClient } from "../../apps/mobile/src/api/client.ts";
 import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-function measureGateway(gateway: TestGateway) {
+function measureGateway(gateway: ScriptedTestGateway) {
   const collector = gateway.core.diagnostics.collector;
   collector.tick();
   const droppedBeforeRead = collector.budget.dropped;
@@ -47,11 +47,11 @@ function measureGateway(gateway: TestGateway) {
 }
 
 // Opt-in paired workload, not a UI test. Run the same file against each revision.
-test.skipIf(!dockerAvailable || process.env["CANOPY_CHATTER_BENCH"] !== "1")(
+test.skipIf(process.env["CANOPY_CHATTER_BENCH"] !== "1")(
   "idle desktop SSE, mobile Connect and a linked computer share bounded background work",
   async () => {
-    const a = await startTestGateway({ role: "desktop", diagnostics: true });
-    const b = await startTestGateway({ role: "desktop", diagnostics: true });
+    const a = await startScriptedSqliteTestGateway({ role: "desktop", diagnostics: true });
+    const b = await startScriptedSqliteTestGateway({ role: "desktop", diagnostics: true });
 
     const attach = (gateway: typeof a) => {
       const handlers = uiHandlers(gateway.core);

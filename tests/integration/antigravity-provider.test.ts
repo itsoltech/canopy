@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { ItemStatus, MentionKind, PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { dockerAvailable } from "@canopy/db/testing";
 import { ANTIGRAVITY_ACP_CAPABILITY, THREAD_PROVIDER_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { sidebarUsageAccounts } from "@canopy/domain/sidebar-usage";
 import { accountsText, segmentUsageLabel, usageSummary, usageSummaryMeters } from "@canopy/domain/usage-summary";
@@ -17,7 +16,7 @@ import {
   cacheAntigravityPricing,
   carbonPriceFixture,
 } from "../../apps/worker/src/providers/fixtures/antigravity-pricing.ts";
-import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { snapshot } from "./support/thread-move.ts";
 
@@ -505,7 +504,7 @@ test("Antigravity recovers from a quota notice with end_turn when the account co
 }, 35_000);
 
 async function stateWhen(
-  gateway: Pick<TestGateway, "api">,
+  gateway: Pick<ScriptedTestGateway, "api">,
   threadId: string,
   matches: (state: ui.ThreadSnapshot) => boolean,
 ) {
@@ -522,7 +521,12 @@ const replies = (state: ui.ThreadSnapshot, turnId: string) =>
     owner === turnId && item?.content.case === "agentMessage" ? [item.content.value.text] : [],
   );
 
-async function switchProfile(gateway: TestGateway, threadId: string, promptFile: string, previousReply: string) {
+async function switchProfile(
+  gateway: ScriptedTestGateway,
+  threadId: string,
+  promptFile: string,
+  previousReply: string,
+) {
   const { thread } = await gateway.api.getThread({ threadId });
 
   if (!thread?.canSwitchProvider) throw new Error("Missing the source binding");
@@ -553,7 +557,7 @@ async function switchProfile(gateway: TestGateway, threadId: string, promptFile:
   expect(blocks[1]).toContain(text);
 }
 
-async function signIn(gateway: TestGateway, workerId: string, accountStateFile: string) {
+async function signIn(gateway: ScriptedTestGateway, workerId: string, accountStateFile: string) {
   const account = async () =>
     (await gateway.api.listProviderInstances({})).instances
       .find((i) => i.harness === Provider.ANTIGRAVITY && i.id === "native")
@@ -592,195 +596,191 @@ async function signIn(gateway: TestGateway, workerId: string, accountStateFile: 
   return eventually(catalog, (profile) => Boolean(profile?.models.length), 15_000);
 }
 
-test.skipIf(!dockerAvailable)(
-  "native Antigravity recovers after sign-in, handles approval and interruption, and continues on another profile",
-  async () => {
-    const gateway = await startTestGateway();
+test("native Antigravity recovers after sign-in, handles approval and interruption, and continues on another profile", async () => {
+  const gateway = await startScriptedSqliteTestGateway();
 
-    try {
-      const dataDir = makeTemp("canopy-agy-worker-");
-      cacheAntigravityPricing(dataDir, "google", { "gemini-4-carbon": carbonPriceFixture });
-      const repo = makeTemp("canopy-agy-workspace-");
-      const accountStateFile = join(dataDir, "device-account-state");
-      await Bun.write(accountStateFile, "signed_out");
-      const registration = await gateway.addWorker("Antigravity", [repo]);
-      const { workerId } = registration;
-      await gateway.runtime.runPromise(
-        GatewayStore.use((s) =>
-          s.setWorkerConfig(
-            workerId,
-            {
-              allowedRoots: [repo],
-              antigravity: { enabled: true, executablePath: executable },
-            },
-            gateway.userId,
-          ),
+  try {
+    const dataDir = makeTemp("canopy-agy-worker-");
+    cacheAntigravityPricing(dataDir, "google", { "gemini-4-carbon": carbonPriceFixture });
+    const repo = makeTemp("canopy-agy-workspace-");
+    const accountStateFile = join(dataDir, "device-account-state");
+    await Bun.write(accountStateFile, "signed_out");
+    const registration = await gateway.addWorker("Antigravity", [repo]);
+    const { workerId } = registration;
+    await gateway.runtime.runPromise(
+      GatewayStore.use((s) =>
+        s.setWorkerConfig(
+          workerId,
+          {
+            allowedRoots: [repo],
+            antigravity: { enabled: true, executablePath: executable },
+          },
+          gateway.userId,
         ),
-      );
-      await gateway.api.saveProviderInstance({
-        harness: Provider.ANTIGRAVITY,
-        id: "native",
-        kind: ProviderProfileKind.NATIVE,
-        env: [{ name: "TEST_AGY_ACCOUNT_STATE", value: accountStateFile }],
+      ),
+    );
+    await gateway.api.saveProviderInstance({
+      harness: Provider.ANTIGRAVITY,
+      id: "native",
+      kind: ProviderProfileKind.NATIVE,
+      env: [{ name: "TEST_AGY_ACCOUNT_STATE", value: accountStateFile }],
+    });
+    const promptFile = join(dataDir, "other-account-prompt");
+    await gateway.api.saveProviderInstance({
+      harness: Provider.ANTIGRAVITY,
+      id: "other",
+      create: true,
+      label: "Other account",
+      kind: ProviderProfileKind.NATIVE,
+      workerIds: [workerId],
+      env: [{ name: "TEST_AGY_PROMPT_FILE", value: promptFile }],
+    });
+    const model = "gemini-4-carbon";
+    const answer = model + ", high, deny";
+
+    const threadId = await withWorker(gateway, registration, dataDir, async () => {
+      const catalog = (await signIn(gateway, workerId, accountStateFile))?.models;
+
+      expect(catalog?.find((m) => m.isDefault)).toMatchObject({
+        id: "gemini-3.1-pro",
+        defaultEffort: "low",
       });
-      const promptFile = join(dataDir, "other-account-prompt");
-      await gateway.api.saveProviderInstance({
-        harness: Provider.ANTIGRAVITY,
-        id: "other",
-        create: true,
-        label: "Other account",
-        kind: ProviderProfileKind.NATIVE,
-        workerIds: [workerId],
-        env: [{ name: "TEST_AGY_PROMPT_FILE", value: promptFile }],
-      });
-      const model = "gemini-4-carbon";
-      const answer = model + ", high, deny";
+      expect(catalog?.find((m) => m.id === model)?.efforts).toEqual(["low", "high"]);
+      const projectId = (await gateway.api.createProject({ name: "Antigravity" })).project!.id;
+      const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId, rootPath: repo })).workspace!.id;
 
-      const threadId = await withWorker(gateway, registration, dataDir, async () => {
-        const catalog = (await signIn(gateway, workerId, accountStateFile))?.models;
-
-        expect(catalog?.find((m) => m.isDefault)).toMatchObject({
-          id: "gemini-3.1-pro",
-          defaultEffort: "low",
-        });
-        expect(catalog?.find((m) => m.id === model)?.efforts).toEqual(["low", "high"]);
-        const projectId = (await gateway.api.createProject({ name: "Antigravity" })).project!.id;
-        const workspaceId = (await gateway.api.createWorkspace({ projectId, workerId, rootPath: repo })).workspace!.id;
-
-        const threadId = (
-          await gateway.api.createThread({
-            projectId,
-            workspaceId,
-            title: "Native ACP",
-            provider: Provider.ANTIGRAVITY,
-            model,
-            effort: "high",
-            permissionMode: PermissionMode.ASK,
-            clientRequestId: crypto.randomUUID(),
-          })
-        ).thread!.id;
-
-        const idle = await eventually(
-          () => gateway.api.getThread({ threadId }),
-          (r) => r.thread?.status === "idle",
-          15_000,
-        );
-
-        expect(idle.thread?.status).toBe("idle");
-
-        const turnId = (
-          await gateway.api.sendMessage({
-            threadId,
-            text: "Review with approval",
-            clientRequestId: crypto.randomUUID(),
-          })
-        ).turn!.id;
-
-        const pending = (state: ui.ThreadSnapshot) =>
-          state.interactions.find((i) => i.turnId === turnId && i.status === "pending");
-
-        const waiting = await stateWhen(gateway, threadId, (s) => !!pending(s));
-        const approval = pending(waiting);
-        expect(approval?.toolName).toBe("File review.txt");
-        const target = join(repo, "review.txt");
-        expect(JSON.parse(approval!.requestJson)).toMatchObject({
-          input: { Path: target },
-          locations: [{ path: target }],
-        });
-        await gateway.api.answerInteraction({ requestId: approval!.requestId, allow: false });
-
-        const finished = await stateWhen(gateway, threadId, (s) =>
-          s.turns.some((t) => t.id === turnId && t.status === "completed"),
-        );
-
-        expect(replies(finished, turnId)).toContain(answer);
-        const usage = finished.turns.find((t) => t.id === turnId)?.usage;
-        expect(usage).toMatchObject({
+      const threadId = (
+        await gateway.api.createThread({
+          projectId,
+          workspaceId,
+          title: "Native ACP",
+          provider: Provider.ANTIGRAVITY,
           model,
-          inputTokens: 20n,
-          outputTokens: 5n,
-          cachedInputTokens: 5n,
-          reasoningOutputTokens: 3n,
-          pricingVersion: expect.stringContaining("gemini-4-carbon.toml"),
-        });
-        expect(usage?.estimatedCostUsd).toBeGreaterThan(0);
-        expect(usage?.reportedCostUsd).toBeUndefined();
+          effort: "high",
+          permissionMode: PermissionMode.ASK,
+          clientRequestId: crypto.randomUUID(),
+        })
+      ).thread!.id;
 
-        const stats = await gateway.api.getUsageStats({ days: 7, provider: "antigravity" });
-        expect(stats.totals).toMatchObject({
-          reports: 1n,
-          effectiveEstimatedCostReports: 1n,
-          unknownEffectiveCostReports: 0n,
-          effectiveCostUsd: usage?.estimatedCostUsd,
-        });
-        expect(stats.days.flatMap((day) => day.providers)).toContainEqual(
-          expect.objectContaining({
-            key: "antigravity",
-            totals: expect.objectContaining({ effectiveCostUsd: usage?.estimatedCostUsd }),
-          }),
-        );
-        expect(
-          finished.items.some(
-            ({ item, turnId: owner }) =>
-              owner === turnId &&
-              item?.content.case === "agentBusCall" &&
-              item.content.value.toolName === "list_threads" &&
-              !item.content.value.isError,
-          ),
-        ).toBe(true);
+      const idle = await eventually(
+        () => gateway.api.getThread({ threadId }),
+        (r) => r.thread?.status === "idle",
+        15_000,
+      );
 
-        return threadId;
+      expect(idle.thread?.status).toBe("idle");
+
+      const turnId = (
+        await gateway.api.sendMessage({
+          threadId,
+          text: "Review with approval",
+          clientRequestId: crypto.randomUUID(),
+        })
+      ).turn!.id;
+
+      const pending = (state: ui.ThreadSnapshot) =>
+        state.interactions.find((i) => i.turnId === turnId && i.status === "pending");
+
+      const waiting = await stateWhen(gateway, threadId, (s) => !!pending(s));
+      const approval = pending(waiting);
+      expect(approval?.toolName).toBe("File review.txt");
+      const target = join(repo, "review.txt");
+      expect(JSON.parse(approval!.requestJson)).toMatchObject({
+        input: { Path: target },
+        locations: [{ path: target }],
       });
+      await gateway.api.answerInteraction({ requestId: approval!.requestId, allow: false });
 
-      await withWorker(gateway, registration, dataDir, async () => {
-        const resumed = (
-          await gateway.api.sendMessage({
-            threadId,
-            text: "Recall the previous review",
-            clientRequestId: crypto.randomUUID(),
-          })
-        ).turn!.id;
+      const finished = await stateWhen(gateway, threadId, (s) =>
+        s.turns.some((t) => t.id === turnId && t.status === "completed"),
+      );
 
-        const completed = await stateWhen(gateway, threadId, (s) =>
-          s.turns.some((t) => t.id === resumed && t.status === "completed"),
-        );
-
-        expect(replies(completed, resumed)).toContain("Restored: " + answer);
-
-        const interrupted = (
-          await gateway.api.sendMessage({
-            threadId,
-            text: "Wait for interruption",
-            clientRequestId: crypto.randomUUID(),
-          })
-        ).turn!.id;
-
-        const streaming = await stateWhen(gateway, threadId, (s) =>
-          replies(s, interrupted).includes("Waiting for interruption"),
-        );
-
-        const thoughts = streaming.items.flatMap(({ turnId, item }) =>
-          turnId === interrupted && item?.content.case === "reasoning"
-            ? [{ text: item.content.value.text, status: item.status }]
-            : [],
-        );
-
-        expect(thoughts).toEqual([
-          { text: "Check the file", status: ItemStatus.COMPLETED },
-          { text: "Review the result", status: ItemStatus.COMPLETED },
-          { text: "Prepare the reply", status: ItemStatus.COMPLETED },
-        ]);
-
-        await gateway.api.interruptThread({ threadId });
-
-        await stateWhen(gateway, threadId, (s) =>
-          s.turns.some((t) => t.id === interrupted && t.status === "interrupted"),
-        );
-        await switchProfile(gateway, threadId, promptFile, answer);
+      expect(replies(finished, turnId)).toContain(answer);
+      const usage = finished.turns.find((t) => t.id === turnId)?.usage;
+      expect(usage).toMatchObject({
+        model,
+        inputTokens: 20n,
+        outputTokens: 5n,
+        cachedInputTokens: 5n,
+        reasoningOutputTokens: 3n,
+        pricingVersion: expect.stringContaining("gemini-4-carbon.toml"),
       });
-    } finally {
-      await gateway.close();
-    }
-  },
-  90_000,
-);
+      expect(usage?.estimatedCostUsd).toBeGreaterThan(0);
+      expect(usage?.reportedCostUsd).toBeUndefined();
+
+      const stats = await gateway.api.getUsageStats({ days: 7, provider: "antigravity" });
+      expect(stats.totals).toMatchObject({
+        reports: 1n,
+        effectiveEstimatedCostReports: 1n,
+        unknownEffectiveCostReports: 0n,
+        effectiveCostUsd: usage?.estimatedCostUsd,
+      });
+      expect(stats.days.flatMap((day) => day.providers)).toContainEqual(
+        expect.objectContaining({
+          key: "antigravity",
+          totals: expect.objectContaining({ effectiveCostUsd: usage?.estimatedCostUsd }),
+        }),
+      );
+      expect(
+        finished.items.some(
+          ({ item, turnId: owner }) =>
+            owner === turnId &&
+            item?.content.case === "agentBusCall" &&
+            item.content.value.toolName === "list_threads" &&
+            !item.content.value.isError,
+        ),
+      ).toBe(true);
+
+      return threadId;
+    });
+
+    await withWorker(gateway, registration, dataDir, async () => {
+      const resumed = (
+        await gateway.api.sendMessage({
+          threadId,
+          text: "Recall the previous review",
+          clientRequestId: crypto.randomUUID(),
+        })
+      ).turn!.id;
+
+      const completed = await stateWhen(gateway, threadId, (s) =>
+        s.turns.some((t) => t.id === resumed && t.status === "completed"),
+      );
+
+      expect(replies(completed, resumed)).toContain("Restored: " + answer);
+
+      const interrupted = (
+        await gateway.api.sendMessage({
+          threadId,
+          text: "Wait for interruption",
+          clientRequestId: crypto.randomUUID(),
+        })
+      ).turn!.id;
+
+      const streaming = await stateWhen(gateway, threadId, (s) =>
+        replies(s, interrupted).includes("Waiting for interruption"),
+      );
+
+      const thoughts = streaming.items.flatMap(({ turnId, item }) =>
+        turnId === interrupted && item?.content.case === "reasoning"
+          ? [{ text: item.content.value.text, status: item.status }]
+          : [],
+      );
+
+      expect(thoughts).toEqual([
+        { text: "Check the file", status: ItemStatus.COMPLETED },
+        { text: "Review the result", status: ItemStatus.COMPLETED },
+        { text: "Prepare the reply", status: ItemStatus.COMPLETED },
+      ]);
+
+      await gateway.api.interruptThread({ threadId });
+
+      await stateWhen(gateway, threadId, (s) =>
+        s.turns.some((t) => t.id === interrupted && t.status === "interrupted"),
+      );
+      await switchProfile(gateway, threadId, promptFile, answer);
+    });
+  } finally {
+    await gateway.close();
+  }
+}, 90_000);

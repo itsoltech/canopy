@@ -1,12 +1,11 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { createSqliteSchemaV8, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 test("v8 reclassifies retained advisor usage and replays remote usage without dropping cached buckets", () => {
-  using db = new Database(":memory:", { safeIntegers: true });
-  createSqliteSchemaV8(db);
+  using db = openSqliteSchemaSnapshot(8, { safeIntegers: true });
   const owner = randomUUID();
   const worker = randomUUID();
   const hour = "2024-01-02T03:00:00.000000Z";

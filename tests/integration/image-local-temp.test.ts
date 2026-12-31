@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { isMessage } from "@bufbuild/protobuf";
 import { ExportThreadImageSchema, ItemStatus, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("local Temp permission over WorkerLink", () => {
+describe("local Temp permission over WorkerLink", () => {
   test.each([
     { role: "desktop", os: "win32", bundled: true, allowed: true },
     { role: "desktop", os: "win32", bundled: false, allowed: false },
@@ -17,7 +17,7 @@ describe.skipIf(!dockerAvailable)("local Temp permission over WorkerLink", () =>
     async ({ role, os, bundled, allowed }) => {
       const capabilities = [THREAD_IMAGE_REPLIES_CAPABILITY, ...(bundled ? ["desktop_bundled"] : [])];
 
-      const gw = await startTestGateway({
+      const gw = await startScriptedSqliteTestGateway({
         role,
         worker: { hello: { host: { os }, capabilities, attachmentsRoot: "" } },
       });

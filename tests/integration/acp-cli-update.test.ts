@@ -2,11 +2,10 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { CliInstallMethod, PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AcpRegistry } from "../../apps/worker/src/acp-registry/registry.ts";
 import { registryUrl, type RegistryDownload } from "../../apps/worker/src/acp-registry/download.ts";
 import { eventually, failure } from "./support/gateway.ts";
-import { startInstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { snapshot } from "./support/thread-move.ts";
 
 const product = "review-agent";
@@ -86,7 +85,7 @@ await import(${JSON.stringify(agent)});
 }
 
 async function installProfile(
-  fixture: Awaited<ReturnType<typeof startInstanceFixture>>,
+  fixture: Awaited<ReturnType<typeof startSqliteInstanceFixture>>,
   agentId: string,
   id: string,
   label: string,
@@ -111,128 +110,122 @@ async function installProfile(
   return installed;
 }
 
-test.skipIf(!dockerAvailable)(
-  "an owner upgrades a managed ACP profile and resumes the same conversation on the installed release",
-  async () => {
-    const source = await registryReleases();
-    const fixture = await startInstanceFixture(false, {}, { acpRegistry: source.registry });
-    const { api } = fixture.gw;
-    const { workerId } = fixture;
-    const worker = async () => (await api.getOverview({})).workers.find((w) => w.id === workerId);
-    const row = async (id = profile) => (await worker())?.cliTools.find((cli) => cli.tool?.toolId === id);
+test("an owner upgrades a managed ACP profile and resumes the same conversation on the installed release", async () => {
+  const source = await registryReleases();
+  const fixture = await startSqliteInstanceFixture({ workerOptions: { acpRegistry: source.registry } });
+  const { api } = fixture.gw;
+  const { workerId } = fixture;
+  const worker = async () => (await api.getOverview({})).workers.find((w) => w.id === workerId);
+  const row = async (id = profile) => (await worker())?.cliTools.find((cli) => cli.tool?.toolId === id);
 
-    try {
-      await api.setWorkerCliUpdateSettings({
-        workerId,
-        intervalMinutes: 0,
-        expectedConfigVersion: (await worker())!.configVersion,
+  try {
+    await api.setWorkerCliUpdateSettings({
+      workerId,
+      intervalMinutes: 0,
+      expectedConfigVersion: (await worker())!.configVersion,
+    });
+
+    const installed = await installProfile(fixture, product, profile, "Team reviewer");
+    await installProfile(fixture, product, "second-reviewer", "Second reviewer");
+    await installProfile(fixture, "format-agent", "formatter", "Formatter");
+
+    expect(await eventually(row, (item) => item?.tool?.version === "1.0.0")).toMatchObject({
+      tool: { agentId: product, label: "Team reviewer", method: CliInstallMethod.ACP_REGISTRY },
+      updateAvailable: false,
+    });
+
+    const thread = await fixture.thread(Provider.ACP, profile);
+
+    const send = async (text: string) => {
+      const result = await api.sendMessage({
+        threadId: thread.id,
+        text,
+        permissionMode: PermissionMode.ASK,
+        clientRequestId: crypto.randomUUID(),
       });
 
-      const installed = await installProfile(fixture, product, profile, "Team reviewer");
-      await installProfile(fixture, product, "second-reviewer", "Second reviewer");
-      await installProfile(fixture, "format-agent", "formatter", "Formatter");
+      if (!result.turn) throw new Error("The gateway did not start the ACP turn");
 
-      expect(await eventually(row, (item) => item?.tool?.version === "1.0.0")).toMatchObject({
-        tool: { agentId: product, label: "Team reviewer", method: CliInstallMethod.ACP_REGISTRY },
-        updateAvailable: false,
-      });
+      return result.turn.id;
+    };
 
-      const thread = await fixture.thread(Provider.ACP, profile);
+    const first = await send("Review with approval");
 
-      const send = async (text: string) => {
-        const result = await api.sendMessage({
-          threadId: thread.id,
-          text,
-          permissionMode: PermissionMode.ASK,
-          clientRequestId: crypto.randomUUID(),
-        });
-
-        if (!result.turn) throw new Error("The gateway did not start the ACP turn");
-
-        return result.turn.id;
-      };
-
-      const first = await send("Review with approval");
-
-      const permission = await eventually(
-        async () =>
-          (await snapshot(fixture.gw, thread.id)).interactions.find(
-            (item) => item.turnId === first && item.status === "pending",
-          ),
-        Boolean,
-      );
-
-      if (!permission) throw new Error("Missing review permission");
-
-      source.publishNext();
-      await api.checkCliUpdates({ workerId });
-      const offer = await eventually(row, (item) => item?.latest?.version === "2.0.0");
-      expect(offer).toMatchObject({ updateAvailable: true, latest: { version: "2.0.0" } });
-
-      if (!offer?.tool?.updateSource) throw new Error("Missing update source on the ACP row");
-
-      const update = {
-        workerId,
-        provider: Provider.ACP,
-        toolId: profile,
-        version: "2.0.0",
-        expectedSource: offer.tool.updateSource,
-        upgradeOnly: true,
-      };
-
-      expect(await failure(api.installCli(update))).toMatch(/running turn/i);
-      const alias = await row("second-reviewer");
-      const other = await row("formatter");
-
-      expect(alias?.tool?.installResource).toBe(offer.tool.installResource);
-      expect(other?.tool?.installResource).not.toBe(offer.tool.installResource);
-
-      if (!alias?.tool?.updateSource || !other?.tool?.updateSource) throw new Error("Missing ACP update sources");
-      expect(
-        await failure(
-          api.installCli({ ...update, toolId: "second-reviewer", expectedSource: alias.tool.updateSource }),
+    const permission = await eventually(
+      async () =>
+        (await snapshot(fixture.gw, thread.id)).interactions.find(
+          (item) => item.turnId === first && item.status === "pending",
         ),
-      ).toMatch(/running turn/i);
-      expect(
-        (await api.installCli({ ...update, toolId: "formatter", expectedSource: other.tool.updateSource })).started,
-      ).toEqual([workerId]);
-      expect(
-        await eventually(
-          () => row("formatter"),
-          (item) => item?.tool?.version === "2.0.0",
-        ),
-      ).toMatchObject({
-        tool: { version: "2.0.0" },
-      });
-      await api.answerInteraction({ requestId: permission.requestId, allow: false });
-      expect((await fixture.finished(thread.id, first)).status).toBe("completed");
-      expect(await Bun.file(join(fixture.dir, "prompt-1.0.0.json")).text()).toContain("Review with approval");
+      Boolean,
+    );
 
-      expect((await api.installCli(update)).started).toEqual([workerId]);
-      expect(await eventually(row, (item) => item?.tool?.install?.state === "succeeded", 15_000)).toMatchObject({
-        tool: { version: "2.0.0" },
-        updateAvailable: false,
-      });
+    if (!permission) throw new Error("Missing review permission");
 
-      const resumeConversation = async (prompt: string) => {
-        const turn = await send(prompt);
-        expect((await fixture.finished(thread.id, turn)).status).toBe("completed");
-        const state = await snapshot(fixture.gw, thread.id);
-        expect(state.thread?.providerThreadId).toBe(thread.providerThreadId);
-        const reply = state.items.find((item) => item.turnId === turn && item.item?.content.case === "agentMessage");
-        expect(reply?.item?.content.value).toMatchObject({ text: expect.stringMatching(/Restored: .*deny/) });
-        expect(await Bun.file(join(fixture.dir, "prompt-2.0.0.json")).text()).toContain(prompt);
-      };
+    source.publishNext();
+    await api.checkCliUpdates({ workerId });
+    const offer = await eventually(row, (item) => item?.latest?.version === "2.0.0");
+    expect(offer).toMatchObject({ updateAvailable: true, latest: { version: "2.0.0" } });
 
-      await resumeConversation("Resume after the update");
-      await fixture.restartWorker();
-      await resumeConversation("Resume after restarting the worker");
+    if (!offer?.tool?.updateSource) throw new Error("Missing update source on the ACP row");
 
-      const instance = (await api.listProviderInstances({})).instances.find((item) => item.id === profile);
-      expect(instance?.runtime?.binaryPath).toBe(installed.executablePath);
-    } finally {
-      await fixture.close();
-    }
-  },
-  60_000,
-);
+    const update = {
+      workerId,
+      provider: Provider.ACP,
+      toolId: profile,
+      version: "2.0.0",
+      expectedSource: offer.tool.updateSource,
+      upgradeOnly: true,
+    };
+
+    expect(await failure(api.installCli(update))).toMatch(/running turn/i);
+    const alias = await row("second-reviewer");
+    const other = await row("formatter");
+
+    expect(alias?.tool?.installResource).toBe(offer.tool.installResource);
+    expect(other?.tool?.installResource).not.toBe(offer.tool.installResource);
+
+    if (!alias?.tool?.updateSource || !other?.tool?.updateSource) throw new Error("Missing ACP update sources");
+    expect(
+      await failure(api.installCli({ ...update, toolId: "second-reviewer", expectedSource: alias.tool.updateSource })),
+    ).toMatch(/running turn/i);
+    expect(
+      (await api.installCli({ ...update, toolId: "formatter", expectedSource: other.tool.updateSource })).started,
+    ).toEqual([workerId]);
+    expect(
+      await eventually(
+        () => row("formatter"),
+        (item) => item?.tool?.version === "2.0.0",
+      ),
+    ).toMatchObject({
+      tool: { version: "2.0.0" },
+    });
+    await api.answerInteraction({ requestId: permission.requestId, allow: false });
+    expect((await fixture.finished(thread.id, first)).status).toBe("completed");
+    expect(await Bun.file(join(fixture.dir, "prompt-1.0.0.json")).text()).toContain("Review with approval");
+
+    expect((await api.installCli(update)).started).toEqual([workerId]);
+    expect(await eventually(row, (item) => item?.tool?.install?.state === "succeeded", 15_000)).toMatchObject({
+      tool: { version: "2.0.0" },
+      updateAvailable: false,
+    });
+
+    const resumeConversation = async (prompt: string) => {
+      const turn = await send(prompt);
+      expect((await fixture.finished(thread.id, turn)).status).toBe("completed");
+      const state = await snapshot(fixture.gw, thread.id);
+      expect(state.thread?.providerThreadId).toBe(thread.providerThreadId);
+      const reply = state.items.find((item) => item.turnId === turn && item.item?.content.case === "agentMessage");
+      expect(reply?.item?.content.value).toMatchObject({ text: expect.stringMatching(/Restored: .*deny/) });
+      expect(await Bun.file(join(fixture.dir, "prompt-2.0.0.json")).text()).toContain(prompt);
+    };
+
+    await resumeConversation("Resume after the update");
+    await fixture.restartWorker();
+    await resumeConversation("Resume after restarting the worker");
+
+    const instance = (await api.listProviderInstances({})).instances.find((item) => item.id === profile);
+    expect(instance?.runtime?.binaryPath).toBe(installed.executablePath);
+  } finally {
+    await fixture.close();
+  }
+}, 60_000);

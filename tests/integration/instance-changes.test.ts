@@ -3,16 +3,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create, toJson } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
 import { eventually, failure } from "./support/gateway.ts";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 
-describe.skipIf(!dockerAvailable)("instance changes at turn boundaries over the gateway↔worker link", () => {
-  let f: InstanceFixture;
+describe("instance changes at turn boundaries over the gateway↔worker link", () => {
+  let f: SqliteInstanceFixture;
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
   }, 60_000);
   afterAll(async () => {
     await f?.close();

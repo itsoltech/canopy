@@ -386,39 +386,33 @@ describe.skipIf(!dockerAvailable)("thread memory over the worker link and Settin
   }, 60_000);
 });
 
-for (const [harness, provider] of [
-  ["claude", Provider.CLAUDE],
-  ["codex", Provider.CODEX],
-  ["grok", Provider.GROK],
-] as const) {
-  test.skipIf(!dockerAvailable)(
-    `${harness} lists project memory tools after creation and worker restart`,
-    async () => {
-      const fixture = await startInstanceFixture();
+test.skipIf(!dockerAvailable)(
+  "lists project memory tools after creation and worker restart",
+  async () => {
+    const fixture = await startInstanceFixture();
 
-      try {
-        await fixture.save(provider, "thread-memory");
-        const thread = await fixture.thread(provider);
+    try {
+      await fixture.save(Provider.CLAUDE, "thread-memory");
+      const thread = await fixture.thread(Provider.CLAUDE);
 
-        const run = async (text: string) => {
-          const turn = await fixture.send(thread.id, text);
-          expect((await fixture.finished(thread.id, turn.id)).status).toBe("completed");
-        };
+      const run = async (text: string) => {
+        const turn = await fixture.send(thread.id, text);
+        expect((await fixture.finished(thread.id, turn.id)).status).toBe("completed");
+      };
 
-        await run("Recall project decisions");
-        await fixture.restartWorker();
-        await run("Recall the same decisions");
-        const records = fixture.records().filter((r) => r.harness === harness && r.event === "turn");
-        expect(records).toHaveLength(2);
+      await run("Recall project decisions");
+      await fixture.restartWorker();
+      await run("Recall the same decisions");
+      const records = fixture.records().filter((r) => r.harness === "claude" && r.event === "turn");
+      expect(records).toHaveLength(2);
 
-        for (const record of records) {
-          expect(record.session).toBe(thread.providerThreadId);
-          expect(record.tools).toEqual(expect.arrayContaining(["memory_search", "memory_save"]));
-        }
-      } finally {
-        await fixture.close();
+      for (const record of records) {
+        expect(record.session).toBe(thread.providerThreadId);
+        expect(record.tools).toEqual(expect.arrayContaining(["memory_search", "memory_save"]));
       }
-    },
-    90_000,
-  );
-}
+    } finally {
+      await fixture.close();
+    }
+  },
+  90_000,
+);

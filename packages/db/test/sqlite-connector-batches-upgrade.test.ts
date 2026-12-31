@@ -4,15 +4,16 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { targetTables } from "../src/sqlite-import/catalog.ts";
-import { createSqliteSchema, createSqliteSchemaV33, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaFileSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 const directory = tempDirs();
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v33", create: createSqliteSchemaV33 },
-])("$schema binds connector batches to a local bot and account with the same owner", async ({ create }) => {
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v33", version: 33 },
+])("$schema binds connector batches to a local bot and account with the same owner", async ({ version }) => {
   const path = join(directory("connector-batches-"), "gateway.sqlite");
 
   const owner = randomUUID(),
@@ -22,8 +23,7 @@ test.each([
     batch = randomUUID();
 
   {
-    using db = new Database(path, { create: true });
-    create(db);
+    using db = openSqliteSchemaFileSnapshot(path, version);
     db.query(`INSERT INTO users(id,email,display_name,role)
 VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
     db.query(`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)

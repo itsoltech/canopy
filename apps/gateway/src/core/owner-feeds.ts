@@ -57,11 +57,17 @@ export class OwnerFeeds {
   #habitReviews: string | undefined;
   #habitReviewsDueAt = 0;
   #updates: ReturnType<typeof setTimeout> | undefined;
+  #checks = 0;
 
   constructor(
     private readonly core: GatewayCore,
     private readonly intervalMs = FEED_CHECK_MS,
   ) {}
+
+  /** Completed feed check cycles (used to await baseline/idle checks deterministically). */
+  get checks(): number {
+    return this.#checks;
+  }
 
   /** A subscriber started; returns its release. The feed runs while at least one watches. */
   attach(watchMemoryHabits: boolean): () => void {
@@ -140,6 +146,7 @@ export class OwnerFeeds {
     this.#running = this.#check().catch(coreBackgroundFailure(this.core, "Could not refresh owner overview feeds"));
     await this.#running;
     this.#running = undefined;
+    this.#checks++;
 
     if (!this.#watchers) return;
     const again = this.#again;

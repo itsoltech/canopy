@@ -2,18 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
-import {
-  eventually,
-  failure,
-  startTestGateway,
-  type ScriptedWorkerOptions,
-  type TestGateway,
-} from "./support/gateway.ts";
+import { eventually, failure, type ScriptedWorkerOptions, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("scheduled sandbox profiles", () => {
-  let gw: TestGateway;
+describe("scheduled sandbox profiles", () => {
+  let gw: ScriptedTestGateway;
   let projectId: string;
   let modernWorkspace: string;
   let legacyWorkspace: string;
@@ -62,7 +56,7 @@ describe.skipIf(!dockerAvailable)("scheduled sandbox profiles", () => {
   };
 
   beforeAll(async () => {
-    gw = await startTestGateway({ worker: modern });
+    gw = await startScriptedSqliteTestGateway({ worker: modern });
     legacyWorker = await gw.addWorker("Legacy");
     await gw.connect(legacyWorker.workerId, legacyWorker.credential, undefined, { hello: { capabilities: [] } });
     await gw.api.setInstanceWorkers({ harness: Provider.CODEX, id: "native", allWorkers: true });

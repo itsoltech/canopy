@@ -95,7 +95,7 @@ export function createCoreMessengers(core: GatewayCore, options: GatewayCoreOpti
 /** The connectors service's host. Its turn fence is the core's own, keyed by the same runtime (docs/architecture.md). */
 export function coreConnectorHost(
   core: GatewayCore,
-  options: Pick<GatewayCoreOptions, "runtime" | "userId" | "log" | "messengerTransport">,
+  options: Pick<GatewayCoreOptions, "runtime" | "userId" | "log" | "messengerTransport" | "connectorTestTimeoutMs">,
 ): ConnectorHost {
   const { runtime } = options;
 
@@ -105,6 +105,7 @@ export function coreConnectorHost(
     github: core.github.accounts,
     messengerTransport: options.messengerTransport,
     log: options.log,
+    ...(options.connectorTestTimeoutMs !== undefined && { testTimeoutMs: options.connectorTestTimeoutMs }),
     attachmentLimits: () => core.publicationLimits,
     interaction: (interaction) =>
       corePublishInteraction(core, interaction).then(() => allowFullAccessPermission(core, interaction)),
@@ -336,9 +337,13 @@ export function createCoreUpdates(core: GatewayCore, options: GatewayCoreOptions
 }
 
 /** The worktrees service's host: narrow gateway operations, never the core itself (docs/architecture.md). */
-export function coreWorktreeHost(core: GatewayCore, options: Pick<GatewayCoreOptions, "userId">): WorktreeHost {
+export function coreWorktreeHost(
+  core: GatewayCore,
+  options: Pick<GatewayCoreOptions, "userId" | "worktreeRefsTimeoutMs">,
+): WorktreeHost {
   return {
     userId: options.userId,
+    ...(options.worktreeRefsTimeoutMs !== undefined && { refsTimeoutMs: options.worktreeRefsTimeoutMs }),
     get actions() {
       return core[coreState].actions;
     },

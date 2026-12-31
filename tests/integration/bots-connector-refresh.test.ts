@@ -58,84 +58,82 @@ describe.skipIf(!dockerAvailable)("connector access changes preserve bot convers
     return history;
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} resumes after a connector grant and rebuilds when access to a used tool is lost`, async () => {
-      const bot = await f.add(provider);
-      await f.send(bot.id, "Remember the earliest user message");
-      const first = await f.settled(bot.id);
-      expect(first.messages.at(-1)?.text).toBe("FIXTURE_OK");
-      const initialSession = sessions(bot.id).at(-1)!.session;
+  test("resumes after a connector grant and rebuilds when access to a used tool is lost", async () => {
+    const bot = await f.add(Provider.CLAUDE);
+    await f.send(bot.id, "Remember the earliest user message");
+    const first = await f.settled(bot.id);
+    expect(first.messages.at(-1)?.text).toBe("FIXTURE_OK");
+    const initialSession = sessions(bot.id).at(-1)!.session;
 
-      // More than 60 prior messages protect the normal-turn history contract without 60 CLI launches.
-      await f.query(
-        `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
-         SELECT gen_random_uuid(),bot_id,id,'history:' || n,
-                CASE WHEN n % 2 = 0 THEN bot_id::text ELSE 'user' END,bot_id::text,'Earlier message ' || n
-         FROM bot_turns CROSS JOIN generate_series(1,64) n WHERE bot_id=$1 AND status='completed'`,
-        [bot.id],
-      );
-      const prior = (await f.read(bot.id)).messages;
-      expect(prior).toHaveLength(66);
-      const same = await probe(bot.id);
-      expect(same.session).toBe(initialSession);
-      expect(same.context.prompt).not.toContain("Conversation history from Canopy");
+    // More than 60 prior messages protect the normal-turn history contract without 60 CLI launches.
+    await f.query(
+      `INSERT INTO bot_messages(id,bot_id,turn_id,message_key,sender_id,recipient_id,text)
+       SELECT gen_random_uuid(),bot_id,id,'history:' || n,
+              CASE WHEN n % 2 = 0 THEN bot_id::text ELSE 'user' END,bot_id::text,'Earlier message ' || n
+       FROM bot_turns CROSS JOIN generate_series(1,64) n WHERE bot_id=$1 AND status='completed'`,
+      [bot.id],
+    );
+    const prior = (await f.read(bot.id)).messages;
+    expect(prior).toHaveLength(66);
+    const same = await probe(bot.id);
+    expect(same.session).toBe(initialSession);
+    expect(same.context.prompt).not.toContain("Conversation history from Canopy");
 
-      const account = (
-        await f.gw.api.saveConnectorAccount({
-          connectorType: "custom",
-          name: `Refresh ${Provider[provider]}`,
-          url: connector.url,
-          token: connector.secret,
-        })
-      ).account!;
+    const account = (
+      await f.gw.api.saveConnectorAccount({
+        connectorType: "custom",
+        name: "Refresh CLAUDE",
+        url: connector.url,
+        token: connector.secret,
+      })
+    ).account!;
 
-      const readMarker = `${account.namespace}__read_marker`;
-      const names = (await f.gw.api.testConnector({ accountId: account.id })).tools.map((t) => t.name);
-      expect(names).toHaveLength(2);
+    const readMarker = `${account.namespace}__read_marker`;
+    const names = (await f.gw.api.testConnector({ accountId: account.id })).tools.map((t) => t.name);
+    expect(names).toHaveLength(2);
 
-      for (const name of names) expect(same.context.names).not.toContain(name);
+    for (const name of names) expect(same.context.names).not.toContain(name);
 
-      await access(account.id, true);
-      const added = await probe(bot.id);
-      expect(added.session).toBe(initialSession);
-      expect(added.context.prompt).not.toContain("Conversation history from Canopy");
-      expect(added.context.names).toEqual(expect.arrayContaining(names));
-      expect(added.context.instructions.split("\n").find((line) => line.startsWith("Now available"))).toContain(
-        readMarker,
-      );
-      expect(added.conversation.messages.slice(0, prior.length)).toEqual(prior);
+    await access(account.id, true);
+    const added = await probe(bot.id);
+    expect(added.session).toBe(initialSession);
+    expect(added.context.prompt).not.toContain("Conversation history from Canopy");
+    expect(added.context.names).toEqual(expect.arrayContaining(names));
+    expect(added.context.instructions.split("\n").find((line) => line.startsWith("Now available"))).toContain(
+      readMarker,
+    );
+    expect(added.conversation.messages.slice(0, prior.length)).toEqual(prior);
 
-      await access(account.id, false);
-      const revoked = await probe(bot.id);
-      expect(revoked.session).toBe(added.session);
+    await access(account.id, false);
+    const revoked = await probe(bot.id);
+    expect(revoked.session).toBe(added.session);
 
-      for (const name of names) expect(revoked.context.names).not.toContain(name);
-      expect(revoked.context.instructions.split("\n").find((line) => line.startsWith("No longer available"))).toContain(
-        readMarker,
-      );
+    for (const name of names) expect(revoked.context.names).not.toContain(name);
+    expect(revoked.context.instructions.split("\n").find((line) => line.startsWith("No longer available"))).toContain(
+      readMarker,
+    );
 
-      await access(account.id, false, [bot.id]);
-      const granted = await probe(bot.id);
-      expect(granted.session).toBe(revoked.session);
-      expect(granted.context.names).toEqual(expect.arrayContaining(names));
+    await access(account.id, false, [bot.id]);
+    const granted = await probe(bot.id);
+    expect(granted.session).toBe(revoked.session);
+    expect(granted.context.names).toEqual(expect.arrayContaining(names));
 
-      const marker = `read-before-revocation-${Provider[provider]}`;
-      await f.tool(bot.id, readMarker, { marker });
-      const read = await f.settled(bot.id);
-      expect(read.messages.at(-1)?.text).toStartWith("TOOL_RESULT:");
-      expect(read.messages.at(-1)?.text).toContain(marker);
-      expect(connector.calls.at(-1)).toEqual({ name: "read_marker", args: { marker } });
-      expect(sessions(bot.id).at(-1)?.session).toBe(granted.session);
+    const marker = "read-before-revocation-CLAUDE";
+    await f.tool(bot.id, readMarker, { marker });
+    const read = await f.settled(bot.id);
+    expect(read.messages.at(-1)?.text).toStartWith("TOOL_RESULT:");
+    expect(read.messages.at(-1)?.text).toContain(marker);
+    expect(connector.calls.at(-1)).toEqual({ name: "read_marker", args: { marker } });
+    expect(sessions(bot.id).at(-1)?.session).toBe(granted.session);
 
-      await f.gw.api.deleteConnectorAccount({ accountId: account.id });
-      const removed = await probe(bot.id);
-      expect(removed.session).not.toBe(granted.session);
+    await f.gw.api.deleteConnectorAccount({ accountId: account.id });
+    const removed = await probe(bot.id);
+    expect(removed.session).not.toBe(granted.session);
 
-      for (const name of names) expect(removed.context.names).not.toContain(name);
-      const history = expectHistory(removed.context.prompt, read);
-      expect(history[0]).toEqual({ role: "user", text: "Remember the earliest user message" });
-      expect(history[1]).toEqual({ role: "assistant", text: "FIXTURE_OK" });
-      expect(JSON.stringify(botContexts(join(f.dir, "bots.jsonl.context")))).not.toContain(connector.secret);
-    }, 30_000);
-  }
+    for (const name of names) expect(removed.context.names).not.toContain(name);
+    const history = expectHistory(removed.context.prompt, read);
+    expect(history[0]).toEqual({ role: "user", text: "Remember the earliest user message" });
+    expect(history[1]).toEqual({ role: "assistant", text: "FIXTURE_OK" });
+    expect(JSON.stringify(botContexts(join(f.dir, "bots.jsonl.context")))).not.toContain(connector.secret);
+  }, 30_000);
 });

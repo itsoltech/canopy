@@ -19,7 +19,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { CommandSchema, MentionKind, Provider, ui, type GenerateText } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { journalHello, openGatewayLink, type GatewayLink } from "@canopy/worker/gateway-link";
@@ -32,7 +31,8 @@ import {
   WORKTREE_CHECKOUT_DEADLINE,
   WORKTREE_QUERY_TIMEOUT_MS,
 } from "@canopy/domain/worktree-timing";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 function sh(cwd: string, ...args: string[]): string {
   const result = Bun.spawnSync(["git", ...args], {
@@ -59,7 +59,7 @@ function commit(repo: string, file: string, text: string): string {
   return sh(repo, "rev-parse", "HEAD");
 }
 
-describe.skipIf(!dockerAvailable)("git worktrees through the worker link", () => {
+describe("git worktrees through the worker link", () => {
   // Codex's managed home requires every path component to be a real directory.
   const dir = realpathSync(tempDir("canopy-worktrees-"));
   const dataDir = join(dir, "worker-data");
@@ -70,7 +70,7 @@ describe.skipIf(!dockerAvailable)("git worktrees through the worker link", () =>
   const executable = join(dir, "codex");
   const generated: GenerateText[] = [];
   let generatedText = "feat/add-dark-mode";
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   let host: WorkerHost;
   let link: GatewayLink;
@@ -93,7 +93,7 @@ describe.skipIf(!dockerAvailable)("git worktrees through the worker link", () =>
     sh(repo, "branch", "-q", "feature/old");
     sh(dir, "clone", "-q", origin, other);
 
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const worker = await gw.addWorker("git-worker");
     workerId = worker.workerId;
     await gw.runtime.runPromise(

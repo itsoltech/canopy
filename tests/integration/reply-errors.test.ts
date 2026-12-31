@@ -1,14 +1,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { bots, Provider, ProviderProfileKind, TurnEndSource, TurnOutcome } from "@canopy/contracts";
 import { toJsonString } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Match } from "effect";
 import { ProviderFailure } from "@canopy/domain";
 import { botsSuite } from "./support/bots.ts";
 import { eventually, watchUntil } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("actionable errors across gateway APIs", () => {
-  const { suite, add, send, settled } = botsSuite();
+describe("actionable errors across gateway APIs", () => {
+  const { suite, add, send, settled } = botsSuite({ database: "sqlite" });
   beforeAll(async () => {
     await suite.gw.api.setInstanceModels({ harness: Provider.GROK, id: "native", models: { custom: ["grok-4.7"] } });
   }, 30_000);

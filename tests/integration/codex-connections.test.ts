@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { eventually } from "./support/gateway.ts";
-import { startInstanceFixture, startSqliteInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 
 describe("Codex combined audio limit", () => {
   let f: Awaited<ReturnType<typeof startSqliteInstanceFixture>>;
@@ -108,10 +107,10 @@ describe("Codex combined audio limit", () => {
   }, 30_000);
 });
 
-describe.skipIf(!dockerAvailable)("Codex connections over the gateway↔worker link", () => {
-  let f: InstanceFixture;
+describe("Codex connections over the gateway↔worker link", () => {
+  let f: SqliteInstanceFixture;
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
   }, 60_000);
   afterAll(async () => {
     await f?.close();

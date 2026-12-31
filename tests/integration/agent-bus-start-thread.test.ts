@@ -1,16 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
-import {
-  eventually,
-  SCRIPTED_MODELS,
-  startTestGateway,
-  type ScriptedWorker,
-  type TestGateway,
-} from "./support/gateway.ts";
+import { eventually, SCRIPTED_MODELS, type ScriptedWorker, type ScriptedTestGateway } from "./support/gateway.ts";
 
 const target = {
   project: "Release operations",
@@ -26,7 +19,7 @@ const claudeCatalog = {
   models: [{ id: "opus", displayName: "Opus", isDefault: true, efforts: ["low", "high"] }],
 };
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let studio: ScriptedWorker;
 let studioId: string;
 let sourceProjectId: string;
@@ -261,9 +254,9 @@ test("detaching a running thread protects it from source archival until the owne
   }
 }, 30_000);
 
-describe.skipIf(!dockerAvailable)("agent starts independent threads (gateway + scripted workers)", () => {
+describe("agent starts independent threads (gateway + scripted workers)", () => {
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const added = await gw.addWorker(target.worker, ["/studio"]);
     studioId = added.workerId;
     studio = await gw.connect(studioId, added.credential, undefined, {
