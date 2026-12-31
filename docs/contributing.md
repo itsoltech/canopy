@@ -3,10 +3,8 @@
 Status (2026-12-31): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
-testowych, domyślne testy integracyjne na SQLite (`startScriptedSqliteTestGateway` /
-`startSqliteInstanceFixture`) z opt-in trybem `CANOPY_TEST_DUAL_DB=1` dla parytetu
-harnessów/botów z PostgreSQL, sprzątanie kontenerów PostgreSQL po przerwaniu testów (z opcją
-`CANOPY_TEST_NO_POSTGRES=1` dla zestawów bez bazy), zasady pisania i przeglądu
+testowych, testy integracyjne na SQLite (`startScriptedSqliteTestGateway` /
+`startSqliteInstanceFixture`), zasady pisania i przeglądu
 testów asynchronicznych oraz zapobiegania rozrostowi drobnych plików testowych,
 diagnoza niestabilnych testów z historii prób CI, wykluczenie
 testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI, sprawdzanie tytułu PR
@@ -166,18 +164,17 @@ odtworzyć błąd, sprawdź przypadek przed poprawką i po niej. Korekta wygląd
 tekstu zwykle wymaga sprawdzenia w kliencie, a refaktor zachowujący kontrakt
 korzysta z dotychczasowego pokrycia.
 
-Nowe testy integracyjne pisz na SQLite (`startScriptedSqliteTestGateway` lub
-`startSqliteInstanceFixture`). Kontener PostgreSQL w Dockerze rezerwuj wyłącznie dla
-testów migracji, importera oraz zgodności z PostgreSQL; zestawy harnessów/botów wspierają
-dodatkowy tryb parytetu `CANOPY_TEST_DUAL_DB=1` (opt-in). Testy live umieszczaj w plikach
+Testy integracyjne pisz na SQLite (`startScriptedSqliteTestGateway` lub
+`startSqliteInstanceFixture`). Każdy testowy gateway ma osobny plik bazy, więc testy
+nie wymagają Dockera ani serwera bazy. Testy live umieszczaj w plikach
 `*.live.test.ts`, a benchmarki w `scripts/bench/` (oba obszary są wykluczone z domyślnych
 shardów CI). Gdy w repozytorium nagromadzą się nowe niezmierzone pliki testowe, odśwież
 `scripts/test-timings.json` ([release.md](release.md#workflowy-github-actions)).
 
 Uruchamiaj rzeczywisty element, którego dotyczy asercja. Zastąp kontrolowaną
 atrapą jego zależność, np. proces harnessu lub zewnętrzny serwer HTTP. Dla
-regresji blokady sprawdzaj transakcje w odpowiedniej bazie (SQLite lub PostgreSQL
-dla testów zgodności PG), a dla binarki lub instalatora
+regresji blokady sprawdzaj transakcje na osobnych połączeniach do prawdziwego pliku SQLite,
+a dla binarki lub instalatora
 uruchamiaj gotowy artefakt na właściwej platformie. Asercja powinna wynikać z
 kontraktu, np. oczekiwanego ID komendy, zdekodowanego wyniku lub kodu odmowy.
 Unikaj porównania tych samych wartości obliczonych przez testowany kod, sprawdzania
@@ -198,7 +195,7 @@ budowy, startu bazy i przesyłania artefaktów.
 ### Stabilność testów asynchronicznych
 
 Test czeka na obserwowalny warunek: snapshot subskrypcji, `ConfigApplied`, koniec
-tury, gotowość procesu potomnego albo stan sesji PostgreSQL. Stałe `sleep` przed
+tury, gotowość procesu potomnego albo stan blokady bazy. Stałe `sleep` przed
 asercją nie potwierdza, że praca się zakończyła. Polling ma termin, a przekroczenie
 terminu zgłasza brakujący warunek. Jeżeli helper po terminie zwraca ostatni
 stan, asercja musi sprawdzić ten wynik. Brak działania sprawdzaj po zdarzeniu,
@@ -240,18 +237,14 @@ testowego gatewaya przekazuje każde połączenie dokładnie jednemu odbiorcy.
 Testy z celowo zatrzymanym HTTP lub SQL zwalniają bariery i czekają na wszystkie
 rozpoczęte operacje również po nieudanej asercji. Oczekiwanie na gotowość ściga
 się z wynikiem operacji, żeby jej błąd nie pozostawił nierozwiązywalnej bariery.
-Odczyt blokad SQL identyfikuje własną bazę i PID blokującej sesji. Osobne warianty
+Osobne warianty
 scenariusza mają osobne przypadki testowe, a budżet wieloetapowej integracji
 obejmuje jej setup i oczekiwania na zdarzenia.
 
-`check:tmp` tworzy prywatny katalog przed uruchomieniem PostgreSQL i usuwa własny
-kontener oraz katalog także przy błędzie zapisu deskryptora lub startu testów.
-Zarówno przy wspólnym serwerze, jak i przy samodzielnym uruchomieniu fixture
-kontener tworzy osobny proces. Zamknięcie prywatnego kanału IPC po zakończeniu
-lub zabiciu procesu testowego powoduje usunięcie kontenera i jego wolumenu
-według pełnego ID. Wiek i nazwa kontenera nie służą do ustalania własności.
-Awaria hosta, demona Docker lub samego procesu sprzątającego może wymagać
-ręcznego sprzątania.
+`check:tmp` tworzy prywatny katalog przed uruchomieniem testów, przekazuje go jako
+katalog tymczasowy i usuwa także po błędzie. Bazy testowych gatewayów leżą w tym katalogu.
+Jeśli test pozostawi w nim wpisy `canopy-*`, polecenie zgłosi błąd. Po awarii hosta lub zabiciu
+samego `check:tmp` katalog może wymagać ręcznego usunięcia.
 
 Przegląd awarii obejmuje CI na PR-ach i po wypchnięciu zmian, także zielone
 przebiegi po ponowieniu. Poniższe polecenie wyszukuje awarie i ponowienia

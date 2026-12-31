@@ -729,7 +729,7 @@ dowodem przejścia pomiarów produkcyjnych.
   „controls never contact you”, `ask_user` dla decyzji); bez osobnego promptu systemowego.
 - Testy: `tests/integration/visuals.test.ts` (zapis, replay, wersje, konflikt,
   obcy visual, owner scoping, limity, stary worker, wstrzyknięty item) i
-  `visual-harnesses.test.ts` (adaptery Codex, Claude i Grok przez gRPC do PostgreSQL).
+  `visual-harnesses.test.ts` (adaptery Codex, Claude i Grok przez gRPC do bazy gatewaya).
 
 ### Mobile
 

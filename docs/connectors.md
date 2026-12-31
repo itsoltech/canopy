@@ -637,7 +637,7 @@ rejestrację. W obu krokach jednej sesji (autoryzacja i wymiana kodu) gateway
 wysyła identyczny `redirect_uri`.
 
 Każde konto zachowuje własną rejestrację/tokeny; odświeżanie jest serializowane
-blokadą konta w PostgreSQL, również przy wielu gatewayach. Brak możliwości
+blokadą konta w gatewayu. Brak możliwości
 odświeżenia oznacza `needs_reconnect`. Disconnect najpierw odbiera dostęp,
 następnie próbuje revoke i usuwa lokalne tokeny niezależnie od wyniku dostawcy.
 Delete (`DeleteConnectorAccount`) usuwa konto, granty, stany OAuth i rekordy deduplikacji na komputerach

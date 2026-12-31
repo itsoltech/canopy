@@ -8,7 +8,6 @@ export function runtimePaths(directory: string, platform = process.platform): Ru
     gateway: join(directory, "canopy-gateway.js"),
     worker: join(directory, "canopy-worker.js"),
     web: join(directory, "canopy-web.js"),
-    postgres: join(directory, "postgres.json"),
   };
 }
 

@@ -3,8 +3,6 @@ import { join } from "node:path";
 
 export const sqliteDatabasePath = (directory: string) => join(directory, "gateway.sqlite");
 
-export const desktopImportLockPath = (directory: string) => sqliteDatabasePath(directory) + ".desktop-import-lock";
-
 export function hasSqliteState(directory: string) {
   const path = sqliteDatabasePath(directory);
 
@@ -13,10 +11,8 @@ export function hasSqliteState(directory: string) {
   );
 }
 
-export const postgresDataPath = (directory: string) => join(directory, "postgres", "data");
-
 export function hasPostgresData(directory: string) {
-  return !!lstatSync(postgresDataPath(directory), { throwIfNoEntry: false });
+  return !!lstatSync(join(directory, "postgres", "data"), { throwIfNoEntry: false });
 }
 
 export function hasLocalGatewayIdentity(directory: string) {

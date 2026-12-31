@@ -62,7 +62,6 @@ export async function installGatewayRelease({
             source,
             workers: await options.persistence.workers(),
             binaryPath,
-            sqlite: options.sqlite === true,
             currentVersion,
             allowDowngrade,
             onDownloadProgress,
@@ -101,7 +100,6 @@ export async function stageGatewayRelease(options: {
   workers: WorkerUpdateRow[];
   binaryPath: string;
   currentVersion: string;
-  sqlite: boolean;
   allowDowngrade: boolean;
   onDownloadProgress: (percent: number) => void;
 }): Promise<void> {
@@ -124,7 +122,7 @@ export async function stageGatewayRelease(options: {
     version: manifest.version,
     commit: manifest.commit,
     commandId: crypto.randomUUID(),
-    ...(options.sqlite && { previousGatewayDatabase: "sqlite" }),
+    previousGatewayDatabase: "sqlite",
     asset: releaseAsset(manifest, "gateway", process.platform === "win32" ? "windows" : process.platform, process.arch),
     source,
     allowDowngrade: options.allowDowngrade,

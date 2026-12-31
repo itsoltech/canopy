@@ -12,13 +12,9 @@ export const byteCount = Schema.Number.check(
 );
 
 const milliseconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
-const postgresMajor = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 10, maximum: 214748 }));
 const sqliteVersion = { engine: Schema.Literal("sqlite"), sqliteSchemaVersion: byteCount };
 
-export const capacitySchema = Schema.Union([
-  Schema.Struct({ postgresMajor, databaseBytes: byteCount }),
-  Schema.Struct({ ...sqliteVersion, databaseBytes: byteCount }),
-]);
+export const capacitySchema = Schema.Struct({ ...sqliteVersion, databaseBytes: byteCount });
 
 const base = { version: Schema.Literal(1), runId: cutoverRunId };
 
@@ -60,7 +56,6 @@ const approval = Schema.Struct({
 });
 
 const requestSchema = Schema.Union([
-  Schema.Struct({ ...base, action: Schema.Literal("prepare"), postgresMajor, databaseBytes: byteCount }),
   Schema.Struct({ ...base, action: Schema.Literal("prepare"), ...sqliteVersion, databaseBytes: byteCount }),
   Schema.Struct({ ...base, ...bundle, action: Schema.Literals(["trial", "import"]) }),
   Schema.Struct({
@@ -117,10 +112,7 @@ const trialFields = {
   sample: Schema.Struct({ threads: count, workers: count, devices: count, attachments: count }),
 };
 
-export const trialProofSchema = Schema.Union([
-  Schema.Struct({ ...trialFields, postgresMajor }),
-  Schema.Struct({ ...trialFields, ...sqliteVersion }),
-]);
+export const trialProofSchema = Schema.Struct({ ...trialFields, ...sqliteVersion });
 
 export const targetStateSchema = Schema.Struct({
   ...base,

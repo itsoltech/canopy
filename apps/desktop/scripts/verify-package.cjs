@@ -57,15 +57,8 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
 
   if (existsSync(archive + ".unpacked"))
     throw new Error("Unexpected app.asar.unpacked: the shell must be fully bundled");
-  const { target, databaseBootstrap } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
+  const { target } = JSON.parse(readFileSync(join(runtime, "target.json"), "utf8"));
   const preparedRuntime = join(packager.projectDir, "build/runtime");
-  const metadata = join(preparedRuntime, "target.json");
-
-  if (existsSync(metadata) && JSON.parse(readFileSync(metadata, "utf8")).databaseBootstrap !== databaseBootstrap)
-    throw new Error("Packaged database bootstrap differs from the built runtime");
-
-  if (databaseBootstrap !== undefined && !["postgres", "sqlite-v1"].includes(databaseBootstrap))
-    throw new Error("Unsupported packaged database bootstrap");
   const architecture = Arch[arch];
   const expectedTarget = `${electronPlatformName}-${architecture}`;
 
@@ -83,17 +76,6 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     if (file.endsWith(".node") && !existsSync(join(runtime, file)))
       throw new Error(`Packaged sidecar addon missing: ${file}`);
   }
-
-  if (existsSync(join(runtime, "postgres")))
-    throw new Error("Keep the PostgreSQL upgrade runtime out of the application package");
-  const pin = JSON.parse(readFileSync(join(runtime, "postgres.json"), "utf8"));
-
-  if (
-    pin.target !== target ||
-    pin.packageName !== `@embedded-postgres/${target.replace("win32", "windows")}` ||
-    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(pin.integrity)
-  )
-    throw new Error("Invalid packaged PostgreSQL pin");
 
   const allowed = new Set([
     "@anthropic-ai/claude-agent-sdk",

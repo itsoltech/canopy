@@ -44,7 +44,7 @@ moments, we allow ourselves a warm, human sentence (§6). Inspiration: ASD-STE10
    time for older ones. Format with `Intl`/`toLocale*`, never by hand. Plurals are
    correct (`1 thread`, `2 threads`).
 10. **Sentence case** everywhere (titles, buttons, menus): `Add worker`, not
-    `Add Worker`. Proper names stay as they are (Canopy, Claude, PostgreSQL).
+    `Add Worker`. Proper names stay as they are (Canopy, Claude, Tailscale).
 11. **Punctuation.** Sentences in descriptions end with a period. Titles, buttons,
     labels, menu items and short statuses have none. Use the ellipsis `…` (one
     character) only for an ongoing action (`Starting Canopy…`). Use typographic quotes
@@ -282,7 +282,7 @@ sentence. The button uses the same verb and object, `danger` variant; focus star
 
 An -ing verb plus an ellipsis: `Checking for updates…`. Show a percentage in one place
 only (the bar **or** the text). Long steps say what is happening and whether it happens
-only once: `Downloading PostgreSQL 17… Local mode needs this only once.`
+only once: `Building the search index… Canopy does this only once.`
 Numbers that change live (percentages, counters, timers) use tabular digits
 (`tabular-nums`) and never sit in the middle of a sentence, so the text around them
 doesn't move.
@@ -326,8 +326,8 @@ shell. Bot composers keep their conversation-specific placeholders.
 ### 4.10 First run (onboarding)
 
 One sentence on what the screen is for, then the choice. State the dependencies a
-feature really needs before the choice (`Canopy downloads PostgreSQL once and sets it up
-for you.`). Don't promise things another text contradicts a moment later.
+feature really needs before the choice (`Local mode needs an agent CLI on this
+computer.`). Don't promise things another text contradicts a moment later.
 
 ## 5. Information density
 
@@ -340,8 +340,8 @@ for you.`). Don't promise things another text contradicts a moment later.
 - **Skip minor external gaps silently.** Optional data from tools we don't control (no
   release notes for Grok, no icon, no model description): just don't show it. No
   "No release notes available".
-- **Escalate serious dependencies.** Something a feature can't work without (PostgreSQL
-  for local mode, a missing agent CLI, no worker for a project): say clearly what is
+- **Escalate serious dependencies.** Something a feature can't work without (a
+  missing agent CLI, no worker for a project): say clearly what is
   needed and what to do, with an action where possible.
 - Don't show empty sections, empty disclosures, or actions with nothing to do
   (`Update all` when everything is up to date).

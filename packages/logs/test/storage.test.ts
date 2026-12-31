@@ -190,7 +190,6 @@ describe("bounded storage sampler", () => {
     await mkdir(join(directory, "local-worker", "data", "unknown-project"), { recursive: true });
     await mkdir(join(directory, "local-worker", "data", "bots", "id", "workspace"), { recursive: true });
     await mkdir(join(directory, "remote-workers", "hash", "data", "codex-home"), { recursive: true });
-    await mkdir(join(directory, "postgres", "data"), { recursive: true });
     await mkdir(join(directory, "logs"), { recursive: true });
     await mkdir(join(directory, "project"), { recursive: true });
     await writeFile(join(directory, "local-worker", "data", "journal.db"), Buffer.alloc(17));
@@ -201,15 +200,17 @@ describe("bounded storage sampler", () => {
     await writeFile(join(directory, "local-worker", "data", "unknown-project", "discarded"), Buffer.alloc(31));
     await writeFile(join(directory, "local-worker", "data", "bots", "id", "workspace", "discarded"), Buffer.alloc(37));
     await writeFile(join(directory, "project", "discarded"), Buffer.alloc(41));
-    await writeFile(join(directory, "postgres", "data", "base"), Buffer.alloc(13));
+    await writeFile(join(directory, "gateway.sqlite"), Buffer.alloc(7));
+    await writeFile(join(directory, "gateway.sqlite-wal"), Buffer.alloc(4));
+    await writeFile(join(directory, "gateway.sqlite.authority"), Buffer.alloc(2));
     await writeFile(join(directory, "logs", "worker.log"), Buffer.alloc(11));
 
     const sampler = new StorageSampler({ ...desktopStorageOptions(directory), minIntervalMs: 0 });
     const snapshot = await sampler.refresh();
 
     expect(snapshot.categories).toEqual([
-      { category: "database", bytes: 13n },
       { category: "logs", bytes: 11n },
+      { category: "database", bytes: 13n },
       { category: "data", bytes: 102n },
     ]);
   });

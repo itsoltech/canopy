@@ -464,7 +464,11 @@ describe("bot-started thread approvals", () => {
     });
     const summary = await listed();
     expect(summary.pendingApproval?.id).toBe(requestId);
-    expect(botEvent(seen, summary, Date.now())).toBeUndefined();
+    // The permission wake-up may already have delivered a bot reply; check that the mirrored approval never alerts.
+    const messageSeq = summary.lastUnreadMessage?.seq ?? summary.lastMessage?.seq ?? seen.seq;
+    expect(
+      botEvent({ ...seen, seq: messageSeq > seen.seq ? messageSeq : seen.seq }, summary, Date.now()),
+    ).toBeUndefined();
     const asking = (await suite.gw.api.getThread({ threadId: thread.id })).thread!;
     expect(asking.pendingInteractions).toBe(1);
     expect(notificationEvent(thread, asking)).toBeUndefined();

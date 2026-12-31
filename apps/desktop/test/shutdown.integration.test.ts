@@ -12,10 +12,8 @@ test.skipIf(!existsSync(web))(
   async () => {
     const runtime = new DesktopRuntime(
       directory,
-      { bun: process.execPath, web, worker: "unused", gateway: "unused", postgres: "unused" },
+      { bun: process.execPath, web, worker: "unused", gateway: "unused" },
       {
-        databasePassword: "shutdown-test",
-        runtimeDatabasePassword: "runtime-test",
         serviceToken: "s".repeat(48),
         secretsKey: "shutdown-test",
       },

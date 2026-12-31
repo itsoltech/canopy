@@ -1,5 +1,11 @@
 # Canopy Desktop
 
+Status (2026-12-31, kod źródłowy). Desktop w trybie Local używa wyłącznie SQLite. Paczka nie zawiera
+już importera ani pobierania PostgreSQL. Profil z nieprzeniesionym klastrem dostaje odmowę
+startu, a jego pliki pozostają bez zmian. Najpierw uruchom na nim
+[wydanie 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
+[Cykl życia i katalogi](#cykl-życia-i-katalogi) · [Dostępność w wydaniach](release.md)
+
 Status (2026-12-30, kod źródłowy). Na Windows i macOS można włączyć
 [sterowanie z klawiszy Stream Deck](#stream-deck) w trybie Local i Remote.
 Dostępność Desktopu zależy od [wydania](release.md). Publikacja wtyczki
@@ -24,9 +30,7 @@ Status (2026-12-20, kod źródłowy). Przy [zdalnej aktualizacji](updates.md#zda
 Desktop czeka na bieżące tury i zatrzymuje pozostałe zadania w tle przy restarcie. Dostępność zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). Na macOS i Windows Desktop usuwa zbędne
-[pliki aktualizatora](#automatyczne-aktualizacje-desktopu). Po imporcie lokalnego
-PostgreSQL [kontroler wyjaśnia w logu](#cykl-życia-i-katalogi), dlaczego zachował
-pliki klastra. Dostępność w Nightly, Beta i Stable zależy od [wydania](release.md).
+[pliki aktualizatora](#automatyczne-aktualizacje-desktopu). Dostępność w Nightly, Beta i Stable zależy od [wydania](release.md).
 
 Status (2026-12-20, kod źródłowy). W trybie Remote menu pliku w rozmowie i w podglądzie
 pozwala [wskazać plik w menedżerze plików](workspace.md#pliki-w-wiadomości), gdy wątek
@@ -50,7 +54,7 @@ w EC2 i Hetznerze sam przygotowuje Ubuntu i zestawia tunel SSH. Nie wymaga insta
 Dockera, Pythona ani narzędzi dostawcy. Zostaw Desktop uruchomiony na aktywnym komputerze.
 W trybie Remote sterowniki, poświadczenia i połączenia obsługuje sparowany gateway.
 
-Gateway Desktopu osadza skompresowany schemat SQLite i migracje PostgreSQL.
+Gateway Desktopu osadza skompresowany schemat SQLite.
 [Limit skryptu](#limity-rozmiaru-pakietu) nadal wynosi 10 MiB na każdej platformie.
 
 Status (2026-12-16, kod źródłowy). W podglądzie 3MF polecenie **Send to**
@@ -93,10 +97,6 @@ procesu uruchamiającego, zamknięciu okna lub przekroczeniu własnego limitu cz
 Status gałęzi rozwojowej (2026-12-12). W trybie lokalnym i zdalnym główne okno
 może korzystać z mikrofonu do rozmowy głosowej z Codexem przez WebRTC.
 [Dostęp do mikrofonu](#dostęp-do-mikrofonu)
-
-Status gałęzi rozwojowej (2026-12-10). Klaster PostgreSQL zachowany po imporcie do SQLite
-i cache jego binariów są usuwane 14 dni po publikacji importu. Usunięcie odracza
-trwająca relokacja. [Cykl życia i katalogi](#cykl-życia-i-katalogi)
 
 Status gałęzi rozwojowej (2026-12-09). Compact zmniejsza górne paski, lewą szynę
 i domyślną szerokość sidebara. Windows i Linux dopasowują własne przyciski okna
@@ -163,8 +163,7 @@ Status (2026-12-01). Build Desktop skraca identyfikatory w bundlu gatewaya i zac
 
 Status (2026-12-01). Paczki budowane z tej gałęzi domyślnie używają SQLite w trybie Local.
 Paczki macOS dostarczają własną bibliotekę SQLite obok Bun, z obsługą zapytań i FTS5 wymaganych przez gateway.
-Nowy profil uruchamia się bez pobierania bazy. Profil z lokalnym PostgreSQL 18 jest importowany
-automatycznie z zachowaniem klastra, kluczy i sparowanego workera.
+Nowy profil uruchamia się bez pobierania bazy.
 Dostępność w Nightly, Beta i Stable można sprawdzić w GitHub Releases dla danego kanału.
 Desktop Remote pokazuje pełnoekranowe potwierdzenie po migracji serwera, z którym się łączy. [Migracja serwera](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
 
@@ -266,8 +265,7 @@ telefonu. Od 2026-11-23 oba tryby Desktopu pozwalają wybrać relay Canopy lub
 skonfigurować własny na bieżącym gatewayu przez **Settings → Network access**.
 Gateway szyfruje poświadczenie i stosuje zapis bez restartu.
 [Konfiguracja relaya](deploy.md#relay-powiadomień-push).
-Build przypina Electron 45.4.1,
-Bun 1.4.5 i dystrybucję PostgreSQL 18.7 do importu starszej bazy. Opis obejmuje też ograniczenia
+Build przypina Electron 45.4.1 i Bun 1.4.5. Opis obejmuje też ograniczenia
 prywatnej kopii aktywnego wątku przed wysłaniem jej do procesu głównego oraz przekazywania
 systemowej zmiennej `OS` do instalatora Codex Standalone na Windows,
 ręcznego kopiowania pełnego zaproszenia do parowania przy odmowie dostępu do schowka oraz selektywnego CI dla powłoki Electron, ponawiania
@@ -277,8 +275,7 @@ pakowania macOS i Windows w CI, menu ścieżek plików z rozmowy
 z postępem pobierania z innych workerów i lokalnym wskazywaniem plików w Finder/Explorer,
 pomijania cache przy ręcznym sprawdzaniu aktualizacji, wykrywania pojedynczego procesu przez instalator Windows
 i wykluczenia własnego PID instalatora/deinstalatora z wyszukiwania i zamykania procesów,
-ręcznego odzyskiwania aktualizacji Windows
-i odmowy startu źródłowego PostgreSQL z uprawnieniami administratora, sesji dostępu do lokalnego BFF,
+ręcznego odzyskiwania aktualizacji Windows, sesji dostępu do lokalnego BFF,
 samodzielnego okna Preview automatyzacji ze zmianą rozmiaru po powiększeniu
 podglądu i odzyskiwaniem po błędzie odczytu stanu wątku,
 podglądu bieżącej zajętości plików Canopy w Diagnostics oraz własnego HTML w rozmowie
@@ -425,13 +422,11 @@ Szczegóły kontraktu i kontroli dostępu opisuje [ui-api.md](ui-api.md#pliki-w�
    przez PowerShell. Polecenia mają limit 10 s i 4 MiB wyjścia, bez shella i bez sieci.
    Wynik zawiera unikalne rodziny, bez duplikatów nazw pełnych i wariantów stylu.
 2. **Baza.** Lokalny gateway przechowuje dane w `userData/gateway.sqlite`. Nowy profil
-   korzysta z modułu `bun:sqlite` i można go utworzyć offline. Kontroler
-   uruchamia źródłowy PostgreSQL tylko dla istniejącego lokalnego klastra. Szczegóły
-   importu, ponawiania i odzyskiwania opisuje [cykl życia bazy](#cykl-życia-i-katalogi).
-3. **Dane i sekrety:** wszystko pod `app.getPath('userData')`. Klucz szyfrowania gatewaya,
-   token usługi BFF → gateway oraz osobne hasła administratora bazy i roli aplikacji
-   powstają raz. Przy pierwszym starcie po aktualizacji aplikacja dopisuje do
-   zaszyfrowanego pliku hasło roli aplikacji, zachowując wcześniejsze poświadczenia.
+   korzysta z modułu `bun:sqlite` i można go utworzyć offline. Szczegóły
+   startu i odzyskiwania opisuje [cykl życia bazy](#cykl-życia-i-katalogi).
+3. **Dane i sekrety:** wszystko pod `app.getPath('userData')`. Klucz szyfrowania gatewaya
+   i token usługi BFF → gateway powstają raz. Zaszyfrowany plik starszego profilu może
+   zawierać też dawne hasła bazy. Aplikacja ich nie używa i zachowuje je przy zapisie.
    Sekret sesji Electron → BFF
    powstaje przy każdym uruchomieniu i pozostaje wyłącznie w pamięci main/kontrolera.
    Plik 0600 zawiera wyłącznie ciphertext
@@ -1035,35 +1030,21 @@ schemat i tożsamość bazy z osobnego pliku `gateway.sqlite.authority`. W pusty
 ścieżkę przy każdym restarcie. Tryb Remote korzysta z poświadczenia sparowanego
 urządzenia i pozostawia lokalną bazę zamkniętą.
 
-Gdy w profilu istnieje `postgres/data`, kontroler uruchamia przypięty PostgreSQL 18
-na losowym porcie loopback. Importer łączy się przy użyciu zapisanego hasła
-administratora i zachowuje identyfikatory oraz zaszyfrowane wartości. Po weryfikacji
-kopii publikuje plik SQLite w katalogu profilu. Kontroler zatrzymuje postmastera
-przed uruchomieniem gatewaya. `secrets.enc` i dane workera zostają na dysku.
-Rozpoczęta wcześniej relokacja PostgreSQL zachowuje swój
-protokół aż do zakończenia lub wycofania operacji.
+Gdy profil zawiera `postgres/data/PG_VERSION`, a nie ma gotowej bazy SQLite, kontroler
+odmawia startu i poleca wydanie z importerem. Nie tworzy pustej bazy i nie zmienia
+plików klastra ani `secrets.enc`. Dane przenosi
+[wydanie 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql). Po migracji
+bieżące wydanie otwiera ten sam profil z zachowaniem kluczy i sparowanego workera.
 
-Po publikacji importu klaster jest zablokowany dla gatewaya i służy już tylko jako
-ręczna kopia awaryjna. Kontroler usuwa go razem z cache binariów 14 dni po
-publikacji, liczonych od ostatniego zapisu `gateway.sqlite.postgres-import`.
-Sprawdza to w tle przy każdym starcie lokalnego gatewaya na SQLite. Jeśli zachowuje
-klaster, zapisuje w logu liczbę pozostałych dni lub powód odroczenia. Do takich powodów
-należą obecność `postmaster.pid` albo zapisu relokacji `gateway-migration.json`, brak
-potwierdzenia publikacji i brak zwykłego pliku `data/PG_VERSION`. Kontroler pomija też
-katalog `postgres`, jeśli jest dowiązaniem lub zawiera na pierwszym poziomie coś poza
-rzeczywistymi katalogami `data` i `versions`, np. ręcznie wykonaną kopię.
-Pod blokadą importu kontroler zmienia nazwę całego katalogu
-`postgres` na `postgres.retired-<id>` i dopiero wtedy usuwa pliki. Przerwane usuwanie
-nie zostawia więc częściowego klastra, a kolejny start je dokończy. Profil bez
-zachowanego klastra nadal odmawia startu, gdy brakuje zatwierdzonej bazy SQLite.
-[Kod](../apps/desktop/src/runtime/postgres-retirement.ts) · [Test](../apps/desktop/test/database-upgrade.integration.test.ts)
+Wydanie 0.14.0 usuwa dawny klaster 14 dni po imporcie. Bieżące wydanie nie usuwa katalogu
+`postgres`. Jeśli pozostał w profilu, możesz go skasować po sprawdzeniu danych i kopii
+zapasowej, przy zamkniętej aplikacji. Zachowaj `gateway.sqlite.postgres-import` i `.authority`.
 
-Po przerwaniu importu kolejne uruchomienie wznawia pracę z tym samym źródłem.
-Blokada systemowa serializuje kontrolery, również gdy Electron został zamknięty w trakcie
-kopiowania. Brak lub podmiana zatwierdzonej bazy zatrzymuje start. Odzyskanie danych
+Kontroler odmawia też startu, gdy brakuje bazy w profilu, który był już używany w trybie
+Local, albo gdy plik ma inną tożsamość niż zapis `.authority`. Odzyskanie danych
 wymaga odtworzenia profilu z kopii zapasowej, łącznie z plikami potwierdzającymi
 tożsamość bazy i oryginalnym `secrets.enc`. Pełną kopię profilu wykonuj po zamknięciu
-aplikacji. Wykrycie nieobsługiwanej wersji klastra zatrzymuje import przed pobraniem binariów.
+aplikacji. [Kod](../apps/desktop/src/runtime/local-database.ts) · [Test](../apps/desktop/test/database-upgrade.integration.test.ts)
 
 Utworzenie i odtworzenie bazy wymaga lokalnego systemu plików obsługującego blokady
 SQLite i dowiązania twarde, np. APFS lub NTFS. Proces zamyka plik roboczy przed
@@ -1076,14 +1057,9 @@ otwarciu porównuje tożsamość w pliku bazy z zapisem ukończonej operacji.
 Kontroler odczytuje zapisany tryb z `desktop.json` przed otwarciem pierwszego okna.
 Skonfigurowana aplikacja ładuje `/desktop` jako ekran startu. Ikona pochodzi
 z kanału zainstalowanej aplikacji i jest dostępna przed połączeniem z gatewayem.
-Ekran pokazuje krótki status połączenia ze zdalnym hostem lub startu usług lokalnych,
-a przy pobieraniu binariów do aktualizacji starszej bazy także pasek postępu. Błędy udostępniają „Try again”
+Ekran pokazuje krótki status połączenia ze zdalnym hostem lub startu usług lokalnych. Błędy udostępniają „Try again”
 i „Open desktop settings”. Jeśli zapisano połączenie z gatewayem, ekran odzyskiwania
 pokazuje jego adres i udostępnia „Edit gateway address”.
-Jeśli PostgreSQL zgłosi odmowę pracy z uprawnieniami administratora, ekran od razu
-wyjaśnia przyczynę i poleca zamknąć Canopy oraz otworzyć je bez „Run as administrator”.
-Komunikat wynika z odpowiedzi procesu bazy, nie z samego braku gotowości SQL;
-pozostałe przyczyny nie są przypisywane uprawnieniom administratora.
 Niepoprawny plik konfiguracji również prowadzi do odzyskiwania, zamiast do pierwszego uruchomienia.
 Formularz wyboru trybu pojawia się tylko bez konfiguracji albo po jawnym otwarciu
 wyboru trybu (`/desktop?settings=1`). Ekran zawiera wyłącznie wybór local/remote
@@ -1161,9 +1137,7 @@ Odrzuca żądanie, którego nie zdołał wysłać, i usuwa jego licznik czasu.
 Nie ponawia operacji. Po wyjściu kontrolera kończy pozostałe oczekujące żądania.
 
 Worker kończy pracę przed gatewayem, a web w kontrolerze od razu zamyka listener i połączenia.
-POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Jeśli trwa
-import, kontroler zatrzymuje również źródłowy PostgreSQL przez SIGINT na POSIX
-lub `pg_ctl stop -m fast` na Windows. Po 10 sekundach dla danej usługi następuje
+POSIX używa własnych grup procesów. Windows zamyka stdin sidecarów. Po 10 sekundach dla danej usługi następuje
 wymuszone sprzątanie grupy lub `taskkill /PID <owned-pid> /T /F`. Nie ma wyszukiwania
 procesów po nazwie. Kontroler otrzymuje EOF po śmierci Electron i ma 30-sekundowy
 limit całego sprzątania, również podczas trwającego startu. SIGKILL całego drzewa
@@ -1173,14 +1147,8 @@ Przed instalacją aktualizacji main czeka na wyjście kontrolera. Na Windows tak
 zamiast zabijać wyłącznie kontroler i pozostawiać procesy blokujące pliki aplikacji.
 
 Electron trzyma blokadę jednej instancji, a lokalny gateway blokadę wyłącznego
-uruchomienia przy pliku SQLite. Podczas importu źródłowy PostgreSQL sprawdza, czy
-katalog danych jest zajęty przez żywy postmaster. Gdy kontroler zginie bez sprzątania
-(`kill -9`, OOM), sidecary Bun kończą się same po EOF na stdin, ale postmaster nie obserwuje
-rodzica i zostaje osierocony. Następny start (`stopOrphan` w `runtime/database.ts`) czyta PID
-z `postmaster.pid` i — tylko gdy to postgres obsługujący dokładnie ten katalog (Linux
-`/proc/<pid>/cmdline`, macOS `ps`, Windows `pg_ctl status`) — zatrzymuje go `pg_ctl stop -m fast`,
-w razie potrzeby `-m immediate`, i dopiero wtedy uruchamia własny. Wcześniej taki start wisiał.
-Pokrywa to test integracyjny „a postmaster orphaned by a killed guardian…”.
+uruchomienia przy pliku SQLite. Gdy kontroler zginie bez sprzątania (`kill -9`, OOM),
+sidecary Bun kończą się same po EOF na stdin i zwalniają tę blokadę.
 
 Pliki pod `userData`:
 
@@ -1196,11 +1164,8 @@ web-port                    # stały port web UI, więc localStorage (preferencj
 window-state.json           # pozycja, rozmiar, maksymalizacja, pełny ekran i ekran głównego okna
 gateway.sqlite              # aktywna lokalna baza gatewaya
 gateway.sqlite.authority    # trwała tożsamość zatwierdzonej bazy
-gateway.sqlite.postgres-import # potwierdzenie importu z PostgreSQL, jeśli go wykonano
-postgres/data/              # klaster starszej instalacji; usuwany 14 dni po imporcie
-postgres/versions/<pin>/    # zweryfikowany runtime; installed.json oznacza pełną instalację
-postgres/versions/*.download/ # częściowe pobranie do wznowienia; nigdy nie służy do startu
-postgres.retired-<id>/      # katalog postgres w trakcie usuwania; kolejny start kończy usuwanie
+gateway.sqlite.postgres-import # potwierdzenie dawnego importu z PostgreSQL; zachowaj
+postgres/                   # dawny klaster po migracji w 0.14.0; aplikacja go nie używa
 local-worker/worker.json    # credential; 0600 na POSIX
 remote-workers/<hash>/      # osobna tożsamość dla każdego gatewaya
 logs/                       # redakcja sekretów; 5 MiB + 3 rotacje na usługę
@@ -1215,8 +1180,8 @@ prywatne środowisko kontrolera; wspólny rejestr skanuje wyłącznie znane, zar
 wpisy katalogu danych, pomijając nieznane wpisy i projekty. Wyklucza też scratch,
 worktree oraz robocze workspace botów. Dane workerów, również
 zachowanych instancji zdalnych, należą do sumy desktopu; osobnych wierszy
-workerów nie dodaje się ponownie. Pliki SQLite i zachowany katalog `postgres/data`
-są mierzone na dysku. Wersje runtime PostgreSQL są aplikacją.
+workerów nie dodaje się ponownie. Pliki SQLite są mierzone
+na dysku. Pomiar pomija pozostawiony katalog `postgres`.
 
 W trybie remote bundlowany worker raportuje rozmiary całej aplikacji przez
 uwierzytelniony WorkerLink do wybranego gatewaya. Widzą je także klienci web/mobile
@@ -1300,8 +1265,7 @@ używane po przełączeniu. Podaj nazwę hosta SSH, alias z konfiguracji SSH lub
 adres w formie `user@host`. Klucz hosta musi być wcześniej zaufany w OpenSSH,
 a logowanie ma działać bez interakcji. Relokacja SQLite wymaga zgodnej wersji Canopy i schematu na celu.
 Move tworzy podpisaną kopię przez `VACUUM INTO`, a Join wysyła dane właściciela
-do zatwierdzenia na istniejącym serwerze. Starsza relokacja PostgreSQL używa
-`psql` i `pg_dump` w wersji co najmniej takiej jak major źródła.
+do zatwierdzenia na istniejącym serwerze.
 
 Próba odtworzenia działa na odizolowanej bazie po stronie celu. Przy właściwym
 przełączeniu kontroler utrwala blokadę startu i czeka, aż gateway zakończy
@@ -1328,10 +1292,8 @@ gatewaya pozostaje na źródle.
 ## Build i uruchomienie
 
 Wymagania środowiska budującego: Bun **1.4.5**, Node **24 lub nowszy**, natywny host
-zgodny z docelowym OS/arch. Domyślna paczka zawiera jeden Bun i deklaruje
-`databaseBootstrap: "sqlite-v1"` w `target.json`. Jawne ustawienie
-`CANOPY_BUILD_SQLITE_RUNTIME=0` podczas budowania służy testom zgodności
-z poprzednim bootstrapem PostgreSQL. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
+zgodny z docelowym OS/arch. Paczka zawiera jeden Bun. Plik `target.json`
+podaje cel i wersję Bun. CLI agentów instaluje się osobno: ręcznie albo przyciskiem
 w ustawieniach workera.
 Linux potrzebuje zwykłych bibliotek Electron i odblokowanego Secret Service/KWallet;
 nie stosujemy fallbacku plaintext ani `--no-sandbox`.
@@ -1356,7 +1318,7 @@ bun run --cwd apps/desktop package:windows
 ```
 
 `CANOPY_TARGET` opcjonalnie deklaruje cel i musi zgadzać się z hostem. Build odrzuca
-cross-host, zamiast dołączyć niezgodne biblioteki sharp lub pin PostgreSQL. Do ponownego
+cross-host, zamiast dołączyć niezgodne biblioteki sharp. Do ponownego
 pakowania już zbudowanego runtime: `bun run --cwd apps/desktop scripts/package.ts`.
 `CANOPY_CHANNEL` jawnie wybiera wygląd buildu. Bez tej zmiennej powłoka rozpoznaje
 Stable, Beta i Nightly po `CANOPY_VERSION`; wersja deweloperska i uruchomienie
@@ -1369,13 +1331,13 @@ skompresowanymi przez adapter SvelteKit, zgodnie z manifestem tego buildu.
 Do zasobów Electrona skrypt kopiuje PNG wybranego kanału.
 Pakowanie wydań na macOS wymaga aktywnego Xcode 26 lub nowszego, aby skompilować ikony.
 
-| Cel | Host / przykład runnera GitHub Actions | Pakiet PG | Instalator | Weryfikacja tutaj |
-| --- | --- | --- | --- | --- |
-| Linux x64 | `ubuntu-24.04` | `linux-x64` | AppImage, deb | build + run AppImage |
-| Linux arm64 | `ubuntu-24.04-arm` lub natywny self-hosted ARM64 | `linux-arm64` | AppImage, deb | niewykonana |
-| macOS arm64 | `macos-26` (pakowanie), `macos-15` (build runtime wydania) | `darwin-arm64` | dmg, zip | testy natywne w CI |
-| macOS x64 | `macos-26-intel` (pakowanie), `macos-15-intel` (build runtime wydania) | `darwin-x64` | dmg, zip | testy natywne w CI |
-| Windows x64 | `windows-2025` | `windows-x64` | NSIS `.exe` + `.blockmap`, feed kanału; Azure Trusted Signing | Release uruchamia NSIS i sprawdza sidecary |
+| Cel | Host / przykład runnera GitHub Actions | Instalator | Weryfikacja tutaj |
+| --- | --- | --- | --- |
+| Linux x64 | `ubuntu-24.04` | AppImage, deb | build + run AppImage |
+| Linux arm64 | `ubuntu-24.04-arm` lub natywny self-hosted ARM64 | AppImage, deb | niewykonana |
+| macOS arm64 | `macos-26` (pakowanie), `macos-15` (build runtime wydania) | dmg, zip | testy natywne w CI |
+| macOS x64 | `macos-26-intel` (pakowanie), `macos-15-intel` (build runtime wydania) | dmg, zip | testy natywne w CI |
+| Windows x64 | `windows-2025` | NSIS `.exe` + `.blockmap`, feed kanału; Azure Trusted Signing | Release uruchamia NSIS i sprawdza sidecary |
 
 Linux x64, macOS arm64/x64 i Windows x64 są pełnymi celami każdego kanału: nightly,
 beta i stable. Linux arm64 pozostaje eksperymentalny (`continue-on-error`): beta
@@ -1420,7 +1382,6 @@ resources/runtime/
   canopy-worker.js
   canopy-web.js             # handler web (UI + BFF) ładowany przez kontroler, bez osobnego procesu
   bun[.exe]
-  postgres.json             # dokładna wersja, major, platforma i SHA-512 z bun.lock
   web/                      # assets identycznego adapter-node build
   node_modules/             # sdk.mjs Claude Agent SDK oraz natywne @img sharp/libvips
   licenses/
@@ -1429,11 +1390,7 @@ resources/runtime/
   target.json
 ```
 
-Źródło relokowalnych binariów: `@embedded-postgres/<platform-arch>`
-**18.7.0-beta.19**, bazujące na dystrybucji Zonky. Wersja i integralność npm są
-przypięte w `bun.lock`; podczas build wersja jest dodatkowo sprawdzana. Licencje
-PostgreSQL, MIT opakowania, Apache-2.0 dystrybucji oraz odnośniki do bibliotek
-zależnych dołączono do paczki. Ekran **Settings → Open-source licenses** korzysta
+Licencje zależności dołączono do paczki. Ekran **Settings → Open-source licenses** korzysta
 z wykazu lokalnego buildu także w trybie zdalnym. Informacja o plikach Electron
 i Chromium jest w [notach desktopowych](../apps/desktop/THIRD_PARTY_NOTICES.md).
 
@@ -1444,62 +1401,13 @@ uruchamianymi jako `bun <entry>.js`; zachowują stdin i grupy procesów.
 `CANOPY_INSTALL_KIND=desktop` nadal wyłącza samodzielną podmianę workera/gatewaya.
 Nie wykonujemy drugiego `bun install --production` z zależnościami całego monorepo.
 
-### Binaria PostgreSQL do importu starszego profilu
-
-Build zapisuje pin z `bun.lock`. Jeśli starszy profil wymaga importu i nie ma gotowego
-cache, runtime pobiera tę wersję tarballa z npm,
-bez rozwiązywania `latest` i ponownego zaufania do metadanych rejestru. SHA-512
-jest sprawdzane przed rozpakowaniem. Ponowienie częściowego pobrania używa HTTP Range;
-serwer bez Range powoduje bezpieczne pobranie od początku. Zły hash usuwa pobranie.
-Rozpakowanie odbywa się w katalogu tymczasowym, a rename publikuje cały runtime
-wraz z `installed.json`. Niepełny runtime nigdy nie służy do `initdb` ani startu.
-Zamykanie aplikacji przerywa pobieranie, zachowując plik do wznowienia.
-
-Ekran konfiguracji pokazuje procent pobrania, weryfikację i przygotowanie, a przy
-błędzie „Try again”. Także przy przywracaniu zapisanej konfiguracji najpierw otwiera
-się ekran lokalny. Tryb remote nie czyta nawet manifestu PG i nic nie pobiera.
-Import do SQLite zachowuje cache binariów źródłowego klastra.
-Inny major w `PG_VERSION` blokuje start **przed pobraniem i sprzątaniem cache**;
-dane i stare binaria zostają. Canopy nie wykonuje `pg_upgrade` ani nie usuwa klastra.
-Bez jawnej migracji i backupu użyj poprzedniej wersji aplikacji.
-
-Przy przygotowaniu odtwarzamy symlinki z `pg-symlinks.json`, zastępując także
-zduplikowane zwykłe pliki. Usuwamy wyłącznie nagłówki i statyczne archiwa `.a`;
-SQL, rozszerzenia, locale, biblioteki dynamiczne i licencje zostają. Na macOS
-wybieramy slice zgodny z architekturą aplikacji z plików universal bez wymagania Xcode/lipo u użytkownika,
-podpisujemy Mach-O ad-hoc i sprawdzamy `codesign --verify --strict`. Przed atomowym
-opublikowaniem wszystkie trzy narzędzia PG muszą wykonać `--version`.
-
-Pierwsze uruchomienie świeżo zapisanego pliku wykonywalnego macOS sprawdza
-(syspolicyd/XProtect). Pomiar na macOS 27.0.1 (Mac Studio, bez obciążenia):
-pierwsze `postgres --version` trwa 3–3,6 s, kolejne ok. 20 ms; `pg_ctl` i `initdb`
-0,15–0,45 s. Ocena dotyczy nowych plików, a nie treści: każda próba rozpakowuje
-runtime od nowa i znów płaci ten koszt, także gdy ten sam pin jest już zainstalowany
-gdzie indziej. Na świeżo zainstalowanym, zajętym Macu przekraczało to dawny limit
-10 s na binarkę i kończyło się ogólnym błędem. Teraz trzy sprawdzenia mają wspólny,
-twardy budżet 3 min (`postgres-check.ts`). Po 5 s ekran pokazuje „Checking PostgreSQL
-with macOS security…”. Po przekroczeniu budżetu proces dostaje SIGKILL, a oczekiwanie
-na jego wyjście i stdout/stderr jest dodatkowo ograniczone, więc ponowienie nie może
-zawisnąć. Błąd rozróżnia przekroczenie czasu, zablokowanie przez system (sygnał),
-nieudane uruchomienie i złą wersję. Do `logs/desktop.log` trafia binarka, kod wyjścia
-lub sygnał, czy zadziałał limit, czas oraz przycięte stdout/stderr ze ścieżką runtime
-zastąpioną `<runtime>`. Udana instalacja zapisuje czasy pierwszych uruchomień.
-
-Ponowienie po błędzie używa zweryfikowanego `package.tgz.partial` (SHA-512 jest liczone
-ponownie przed użyciem), więc nie pobiera pakietu jeszcze raz. Katalogi `extracted/`
-i `install/` są usuwane po każdej nieudanej próbie i przed następną.
-
-Adres rejestru można nadpisać tylko testowym argumentem albo
-`NODE_ENV=test CANOPY_TEST_POSTGRES_REGISTRY=http://127.0.0.1:<port>/` w procesie
-testowego kontrolera. Produkcyjne środowisko i konfiguracja UI nie mają takiego pola.
-
 ### Limity rozmiaru pakietu
 
 Guard liczy długości plików bez narzutu bloków filesystemu. Limity wynoszą
 550 MiB dla Linux, 600 MiB dla macOS (arm64 i x64) i 650 MiB dla Windows x64.
 Plik `runtime/canopy-gateway.js` ma limit 10 MiB na wszystkich platformach.
 Podczas budowy tego skryptu Bun kompresuje osobno każdy importowany plik SQL
-ze schematu SQLite i migracji PostgreSQL (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
+ze schematu SQLite (gzip i Base64). Przy ładowaniu modułu gateway odtwarza oryginalny tekst,
 łącznie z zakończeniami wierszy. Pliki źródłowe i sposób weryfikacji bazy pozostają bez zmian.
 Budowa mierzy gotowy skrypt przed pakowaniem, a po skopiowaniu plików do aplikacji
 `afterPack` ponownie sprawdza jego rozmiar. Dla pozostałych sidecarów limit wynosi 8 MiB na plik.
@@ -1582,7 +1490,7 @@ Po instalacji Canopy wybierz Beta lub Nightly w **Settings → App updates → U
 Stare aplikacje zamknij i usuń ich bundle/instalator, gdy nowa instalacja działa; ich dane pozostają nietknięte.
 
 Nie ma automatycznego importu: `secrets.enc` jest związany z magazynem kluczy OS
-i dawną aplikacją, a kopia działającego klastra PostgreSQL nie jest poprawnym backupem.
+i dawną aplikacją, a kopia plików działającej bazy nie jest poprawnym backupem.
 Stare `Canopy Beta` / `Canopy Nightly` userData nie jest odczytywane, przenoszone ani
 kasowane. Zachowaj jego kopię przy zamkniętej starej aplikacji. Dla nowej instalacji
 skonfiguruj tryb i enrollment; przeniesienie danych wymaga osobnego eksportu/odtworzenia
@@ -1614,8 +1522,7 @@ nie powoduje przejścia na unsigned.
 Builder podpisuje instalator i deinstalator NSIS, aplikację `canopy.exe`, helpery
 Electron oraz pliki `.exe` z `extraResources`, w tym `resources/runtime/bun.exe`.
 Gateway, worker, web i kontroler są bundlami JS uruchamianymi tym Bunem, a nie
-osobnymi kompilowanymi `.exe`. Do odczytu starszego klastra kontroler używa
-osobnej dystrybucji PostgreSQL.
+osobnymi kompilowanymi `.exe`.
 
 Po pakowaniu workflow uruchamia `verify-windows.ps1`: instalator i wszystkie
 `.exe` w `win-unpacked` muszą mieć `Get-AuthenticodeSignature.Status = Valid`
@@ -1641,7 +1548,7 @@ mikrofonu (`NSMicrophoneUsageDescription`). Skrypt `verify-macos.cjs` sprawdza o
 oraz uprawnienia aplikacji i środowiska Bun po podpisaniu.
 `afterPack` wykrywa po nagłówku wszystkie Mach-O w
 `Contents/Resources/runtime` i przekazuje je do `mac.binaries` przed podpisaniem:
-Bun oraz natywne moduły sharp/libvips i DAVE. Usługi JS, PG i CLI nie dodają kolejnych
+Bun oraz natywne moduły sharp/libvips i DAVE. Usługi JS i CLI nie dodają kolejnych
 kopii runtime do aplikacji. Symlinki wskazują na podpisane pliki; rozszerzenie i bit executable
 nie decydują o wykryciu. Nic nie jest zmieniane po podpisaniu.
 
@@ -1654,18 +1561,9 @@ Ich sumy chroni podpis aplikacji lub frameworka. Jeśli filtr pasuje do pliku Ma
 pakowanie kończy się błędem. Weryfikacja całej aplikacji przez `codesign --verify --deep --strict`
 i kontrola poszczególnych binariów pozostają obowiązkowe.
 
-Pobrany PostgreSQL jest osobnym procesem potomnym, nie biblioteką ładowaną przez
-hardened Bun. Jego podpis ad-hoc nie wymaga dziedziczenia Developer ID ani uprawnień
-JIT aplikacji. Fetch Bun i rozpakowanie nie dodają quarantine; pliki dostają tylko
-`com.apple.provenance` przypisane do Canopy. Mimo to `preparePostgres` usuwa
-`com.apple.quarantine` z rozpakowanego katalogu (`xattr -dr`), bo plik z quarantine
-uruchomiony bez widocznej aplikacji czeka w syspolicyd do zabicia: w teście
-`postgres --version` z quarantine wisiało 180 s, a bez niego kończyło się w 3 s.
-Integralność zapewnia przypięte SHA-512 sprawdzane przed rozpakowaniem, więc nie
-osłabiamy kontroli pochodzenia. Canopy nie wyłącza Gatekeepera i nie zmienia polityki
-systemu. Jeśli system zablokuje wykonanie, instalacja zgłasza błąd i nie publikuje runtime.
+Canopy nie wyłącza Gatekeepera i nie zmienia polityki systemu.
 [Apple opisuje](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web)
-także śledzenie pochodzenia plików zapisanych przez pobrane aplikacje. Dlatego Linux
+śledzenie pochodzenia plików zapisanych przez pobrane aplikacje. Dlatego Linux
 ani sam terminal CI nie potwierdzają zachowania app z quarantine: konieczny jest
 test na czystym Macu z [release.md](release.md#pierwszy-przebieg-ci-na-macos).
 
@@ -1810,8 +1708,7 @@ limity kontrolera (30 s) i main (35 s).
 Bezstanowy lokalny web w kontrolerze zamyka listener i wszystkie połączenia
 od razu, równolegle z usługami: otwarte połączenia HTTP/SSE przeglądarki nie wymagają
 oczekiwania na drain adapter-node.
-Worker kończy pracę przed gatewayem. Jeśli trwa import, PostgreSQL dostaje
-fast shutdown (`SIGINT`, na Windows `pg_ctl stop -m fast`).
+Worker kończy pracę przed gatewayem.
 
 Przy instalacji aktualizacji kontroler wysyła workerowi `canopy:shutdown-update`
 przez prywatne wejście procesu. Worker zamyka łącze i zatrzymuje zadania w tle.
@@ -2094,8 +1991,7 @@ potwierdza komunikat o nieudanym żądaniu.
 NSIS `CHECK_APP_RUNNING` daje procesom czas na wyjście przy `--updated`, potem
 próbuje je zamknąć; w silent ewentualne pytania mają domyślne odpowiedzi.
 Gdy nie może zamknąć aplikacji, domyślnie anuluje instalację. Nie zastępuje to
-zamykania kontrolera. Worker i gateway zamykają stdin,
-a źródłowy Postgres, jeśli jest uruchomiony, dostaje `pg_ctl stop -m fast`, a nadzorca czeka na zamknięcie procesów i używa
+zamykania kontrolera. Nadzorca zamyka stdin workera i gatewaya, czeka na zamknięcie procesów i używa
 `taskkill /PID <owned-pid> /T /F` po limicie. Dopiero wyjście kontrolera uruchamia NSIS.
 Przypięte `app-builder-lib` 26.18.0 ma patch w `patches/`, zarejestrowany
 w `package.json` i `bun.lock`: `FIND_PROCESS` opakowuje wynik `Get-CimInstance`
@@ -2268,10 +2164,9 @@ a nie na stdout kontrolera, oraz sprzątanie grup procesów po zamknięciu i utr
 kontrolera. Wymaga wcześniejszego
 desktop builda. Podczas domyślnego buildu na natywnym runnerze dołączony Bun
 i gateway tworzą tymczasową bazę, a drugi proces sprawdza jej tożsamość.
-`database-upgrade.integration.test.ts` sprawdza import klastra PostgreSQL 18,
-odszyfrowanie oryginalnego sekretu, ponowienie po przerwaniu i ochronę przed utratą
-zatwierdzonej bazy. Osobne integracje sprawdzają SHA-512 binariów importera,
-wznowienie HTTP, cache offline oraz odmowę importu niezgodnego majora.
+`database-upgrade.integration.test.ts` sprawdza świeży profil i jego restart, odmowę startu
+na nieprzeniesionym klastrze oraz ponowne otwarcie gotowej bazy obok pozostawionego
+katalogu `postgres`.
 
 `shutdown.integration.test.ts` i `worker-shutdown.test.ts` chronią ścieżkę
 zamykania. Fizyczny gest Hold ⌘Q, Keychain, Gatekeeper i instalacja aktualizacji

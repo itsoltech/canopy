@@ -553,11 +553,11 @@ Revoke zeruje szyfrogram od razu i wysyła usunięcie; odłączony worker wykona
 ponownym połączeniu albo wcześniej po TTL. Rewizje i potwierdzenia chronią przed
 ponownym zastosowaniem starego przydziału po revoke. Restart gateway odczytuje stan
 z bazy; restart workera usuwa pozostałe materializacje przed synchronizacją.
-Odczyt dostaw rezerwuje do 64 rekordów przez `FOR UPDATE SKIP LOCKED`.
+Odczyt dostaw rezerwuje do 64 rekordów w transakcji zapisu.
 Trwały kursor `worker_secret_delivery_cursors` przesuwa niepotwierdzone dostawy za następne,
 aby brak potwierdzenia jednego pliku nie blokował późniejszych grantów.
 Partia zapisuje jeden kursor zamiast aktualizować każdy grant. Po dojściu do końca
-identyfikatorów kolejka zawija; blokady pominięte przez SKIP LOCKED są ponawiane później.
+identyfikatorów kolejka zawija.
 Reset po ponownym połączeniu zeruje potwierdzenia w partiach do 256;
 `worker_secret_replays` przechowuje kursor także po restarcie gatewaya.
 Do zakończenia resetu wynik nie uznaje starej ścieżki pliku za potwierdzoną.
@@ -722,7 +722,7 @@ Pierścień bez aktywnego klucza przepisuje wiersze z powrotem do v1. Potem usu�
   zapisany sekret, kolejne odczytuje plik przez Bash. Test sprawdza treść
   żądania po odczycie oraz usunięcie pliku po turze.
 
-- `thread-secrets.test.ts`: rzeczywisty gateway i PostgreSQL, skryptowany worker
+- `thread-secrets.test.ts`: rzeczywisty gateway i SQLite, skryptowany worker
   z produkcyjnym magazynem plików; zapis, szyfrowanie, `0600`/`0700`, wynik bez
   wartości, maskowanie wartości podzielonej na chunki, revoke, odmowa, kontrola
   wątku, expiry offline oraz nowe instancje gateway i workera. SQL przeszukuje

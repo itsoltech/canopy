@@ -19,13 +19,7 @@ import { removeAbandonedStaging } from "./binary-staging.ts";
 import { assertBinaryUpdateForward } from "./upgrade-policy.ts";
 import { awaitsStartup, readUpdateRecord, recordUpdate, type UpdateRecord } from "./binary-record.ts";
 
-export {
-  awaitsStartup,
-  beginGatewaySqliteUpgrade,
-  clearUpdateResult,
-  readUpdateRecord,
-  type UpdateRecord,
-} from "./binary-record.ts";
+export { awaitsStartup, clearUpdateResult, readUpdateRecord, type UpdateRecord } from "./binary-record.ts";
 
 /** The child requests a restart; the resident old supervisor remains the rollback watchdog. */
 export const UPDATE_RESTART_EXIT_CODE = 75;

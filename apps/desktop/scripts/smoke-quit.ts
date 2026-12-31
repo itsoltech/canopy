@@ -15,15 +15,11 @@ const runtime = new DesktopRuntime(
     web: resolve(import.meta.dir, "../../web/build/handler.js"),
     gateway: "unused",
     worker: "unused",
-    postgres: "unused",
   },
   {
-    databasePassword: "quit-smoke-fixture",
-    runtimeDatabasePassword: "runtime-quit-smoke-fixture",
     secretsKey: "quit-smoke-fixture",
     serviceToken: "quit-smoke-fixture".repeat(3),
   },
-  undefined,
   undefined,
   webToken,
 );

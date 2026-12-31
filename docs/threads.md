@@ -1242,7 +1242,7 @@ Pliki workspace pozostają na dysku. [Retencja danych](database-retention.md) ·
 Archiwizacja i usunięcie anulują również oczekujące dostarczenie odpowiedzi `ask_user` oraz notatek
 zadań w tle. Przywrócenie nie odtwarza tych powiadomień jako nowych tur.
 
-Status: **zaimplementowane**; schemat w `packages/db/src/migrations`, testy na PostgreSQL w `packages/db/test`.
+Status: **zaimplementowane**; schemat w `packages/db/src/sqlite-schema`, testy w `packages/db/test`.
 
 Powiązane: [data-model.md](data-model.md), [protocol.md](protocol.md), [durability.md](durability.md).
 
@@ -1296,7 +1296,7 @@ Historia dostawcy pozostaje na urządzeniu workera. Przy wznowieniu Claude i Cod
   zapis dostawcy, profilu, sesji oraz punktu wykonania,
 - wątek boczny ma **ten sam** worker i workspace co rodzic; domyślnie dziedziczy katalog/worktree,
   a jawny wybór checkoutu lub własnego worktree podlega triggerom miejsca i właściciela (migracja `0067`),
-- jeśli worker zostanie wycofany, jego wątki stają się tylko do odczytu. Transkrypt w PostgreSQL zostaje.
+- jeśli worker zostanie wycofany, jego wątki stają się tylko do odczytu. Transkrypt w bazie gatewaya zostaje.
 
 Wątek główny Claude lub Codexa można przenieść na inny worker razem z sesją dostawcy i plikami
 ([thread-transfers.md](thread-transfers.md)); w innych przypadkach przeniesienie pracy na inną maszynę to nowy

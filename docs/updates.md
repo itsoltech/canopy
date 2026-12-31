@@ -41,7 +41,7 @@ Aktualizacja na gałęzi rozwojowej (2026-12-01). Web i Electron pozwalają anul
 przebieg **Update all**, gdy jego gateway czeka na zakończenie pracy.
 [Anulowanie aktualizacji](#anulowanie-aktualizacji)
 
-Status (2026-12-01). Na gałęzi migracji pierwsza samoczynna aktualizacja binarki gatewaya z PostgreSQL do SQLite ma osobną fazę importu. Po udanym imporcie właściciel potwierdza w aplikacji zmianę bazy. Wydanie tej zmiany czeka na publikację. [Migracja serwera i wolumen Docker](deploy.md#zabezpieczenie-bazy-po-migracji-serwera)
+Status (2026-12-31, kod źródłowy). Aktualizacja gatewaya nie importuje już PostgreSQL. Instalację z danymi w PostgreSQL najpierw [przenieś wydaniem 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
 
 Aktualizacja na gałęzi rozwojowej (2026-12-01). Panel Updates nadal otrzymuje każdy przyjęty raport postępu workera. Gateway z SQLite zapisuje go bez budzenia luster wątków. [Schemat gatewaya](migracja-sqlite.md)
 
@@ -1181,7 +1181,11 @@ nie potwierdzi startu w **90 sekund**, supervisor przywraca `.bak` i uruchamia
 poprzednią wersję. Potwierdzenie trafia też przez lokalne IPC do supervisora;
 raportowanie i usunięcie `.update.json` nie mogą zgubić tego sygnału.
 
-Gdy aktualizacja gatewaya obejmuje również pierwsze przejście z PostgreSQL do SQLite, nowa binarka przed importem utrwala fazę `migrating_database`. Kopiowanie i weryfikacja mogą zająć ponad 90 s. Przerwany proces startuje ponownie z wersji zdolnej dokończyć import. Po zatwierdzeniu blokady źródła wcześniejsza binarka PostgreSQL nie może już go obsługiwać. Sukces aktualizacji wymaga uruchomienia gatewaya z docelową bazą i przejścia zwykłej kontroli gotowości web, jeśli jest włączony. W instalacji z `CANOPY_MIGRATE=0` migrację wykonuje skonfigurowany krok przed startem usługi z poświadczeniami właściciela. [Konfiguracja serwera](deploy.md#sqlite-w-compose-i-systemd)
+Wydania z importerem PostgreSQL utrwalały przed importem fazę `migrating_database`, bo kopiowanie mogło
+trwać ponad 90 s. Bieżący updater nadal rozpoznaje ten stan: nie przywraca `.bak`, a po udanym starcie
+kończy aktualizację. Nowe aktualizacje go nie zapisują. Gateway bez gotowej bazy SQLite odmawia startu
+z konfiguracją PostgreSQL, więc aktualizacja takiej instalacji kończy się zwykłym rollbackiem.
+[Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql)
 
 Jeżeli wersja potwierdzonego dziecka różni się od wersji supervisora, supervisor
 prosi je przez IPC o przekazanie nadzoru. Pierwszy proces zaktualizowanego gatewaya
@@ -1274,7 +1278,7 @@ instalacje i aktualizacje na kliknięcie, źródła najnowszych wersji i przepis
   procesu i potrafi uruchomić usługę oraz rollback.
 - Rollback obejmuje executable, nie migracje bazy. Release wymagający nieodwracalnej
   migracji musi mieć osobny plan wdrożenia; migracje muszą tolerować powrót binarki.
-- Testy obejmują lokalny fixture release, realny gRPC i PostgreSQL oraz skompilowane
+- Testy obejmują lokalny fixture release, realny gRPC i SQLite oraz skompilowane
   binaria: A → B → C z niezmiennym PID supervisora, oczekiwanie na pracę w toku,
   rollback przed potwierdzeniem, start ze starszym supervisorem i brak pętli
   restartów. Rzeczywiste publikacje GHCR/GitHub Releases należą do pipeline.

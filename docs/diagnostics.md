@@ -201,7 +201,7 @@ właściciela. Metryki nie zmieniają kontraktu ani auth zamrożonego `update/v1
 
 Rodziny SQL nadaje kod magazynu; nie fingerprintujemy dowolnego SQL w hot path.
 Nieznane zapytanie to `other`, a pokrycie rodzin jest jawne. Nie pobieramy
-produkcyjnego `pg_stat_statements`, tekstu SQL, parametrów ani planów automatycznie.
+produkcyjnego tekstu SQL, parametrów ani planów automatycznie.
 Wspólne granice magazynów przypisują rodziny także zagnieżdżonym helperom;
 szczegółowa etykieta wewnętrznego call site ma pierwszeństwo. Fixture stałego
 ruchu gRPC wymaga co najmniej 95% sklasyfikowanych wykonań.
@@ -270,18 +270,19 @@ warstwę instrumentacji do porównania, nie stan wdrożenia. Launchery zachowuj�
 kontrolę nazw dawnych gałęzi etapów; nie są uniwersalnymi komendami uruchamianymi
 na dowolnej bieżącej gałęzi. Niższe warstwy pozostają
 włączone w obu członach pary; badana warstwa jest przełączana off/on.
-Każdy człon ma świeży proces, klaster PostgreSQL i prywatny stan. Fixture obejmuje
+Każdy człon ma świeży proces, osobny plik SQLite i prywatny stan. Fixture obejmuje
 RPC, synchronizację, wolnego odbiorcę, awarię zapisu, pulę i governor; dodatkowe
 fazy raportu/logów/tracingu zależą od launchera.
 
 Pełne nagrania wymagają spokojnego hosta i osobnego okna. Aktualne launchery
 stosują cztery pary AB/BA/AB/BA oraz kontrolę A/A, user scope z `MemorySwapMax=0`
-dla drivera/gatewaya/workerów i oddzielny dla PostgreSQL. Nieczytelny licznik swapu,
+dla drivera, gatewaya z bazą i workerów. Nieczytelny licznik swapu,
 swap w scope, load ponad liczbę CPU lub host swap-in ≥4 MiB/s przez trzy kolejne
 sekundy unieważnia parę. Host swap-out jest rejestrowany; raport zachowuje wyniki
 i powody odrzuceń. Analiza wrażliwości nie zastępuje mediany wszystkich przyjętych par.
 Bez delegowanego licznika I/O raport ma `null` z powodem i nie potwierdza tego budżetu.
-Nie porównujemy wyników z różnych wersji PostgreSQL jak jednej pary.
+Nie porównujemy wyników z różnych wersji Bun i SQLite jak jednej pary. Wyniki zebrane
+na PostgreSQL nie są punktem odniesienia dla obecnych pomiarów.
 
 Profilowanie CPU/heap i `diagnostics-retention.sh` są osobnymi przebiegami
 badania kosztu i retencji. Ich wymuszone GC/snapshoty nie uczestniczą w nagraniu
@@ -289,7 +290,7 @@ akceptacyjnym. Ślady mogą zawierać prywatne dane testowe i poświadczenia baz
 pozostają poza repo. Gotowy launcher ani przegląd kodu nie są dowodem spełnienia
 budżetów; potrzebne są wyniki konkretnej rewizji (§10).
 
-Zwykłe zapytania korzystają z natywnego `PgPool.use`, bez osobnego scope'u
+Zwykłe zapytania korzystają bezpośrednio z klienta SQLite, bez osobnego scope'u
 i finalizera na zapytanie. Transakcje i strumienie nadal rezerwują sesję;
 rollback, savepoint i błąd COMMIT zachowują semantykę sterownika.
 Instrumentacja nie zachowuje `Exit.Failure`, błędu sterownika ani jego pól;
@@ -442,7 +443,7 @@ Powody resubskrypcji pochodzą z istniejącego supervisora, bez nowych probes.
 
 Pomiar workerów ma osobny launcher `diagnostics-stage3.sh`; utrzymuje pozostałe
 warstwy w obu wariantach. Fixture używa prawdziwego journala/ACK/replay,
-deterministycznego ACP, git i lokalnego odbiornika mirroru z commitami PostgreSQL.
+deterministycznego ACP, git i lokalnego odbiornika mirroru z commitami SQLite.
 Lokalne ramki mirroru nie zastępują próby wolnego zdalnego transportu gRPC.
 
 ### 3.3.1 Bieżąca zajętość plików Canopy
@@ -473,14 +474,13 @@ wybrany cache wydań i rozpakowanego web, także prywatny fallback tymczasowy.
 Instalacja binarna dodaje plik wykonywalny, jego kopię rollback `.bak` oraz znane
 pliki stanu i blokady aktualizacji; nie skanuje całego katalogu instalacji.
 Checkout źródeł i uruchamiający go Bun nie są aplikacją do policzenia.
-`pg_database_size(current_database())` jest osobną kategorią poza sumą plików hosta:
-baza może działać na innym komputerze,
-a wynik SQL nie obejmuje WAL ani całego klastra. Obraz kontenera nie jest skanowany.
+Rozmiar bazy obejmuje plik SQLite razem z plikami `-wal` i `-shm`, mierzone na dysku.
+Należy do kategorii bazy w sumie plików gatewaya. Obraz kontenera nie jest skanowany.
 
 Gateway desktopu korzysta z katalogów przekazanych prywatnie przez kontroler:
 `CANOPY_DESKTOP_DATA_DIR`, opcjonalnego `CANOPY_DESKTOP_APP_PATH` i cache aktualizacji
-`CANOPY_DESKTOP_UPDATE_CACHE`. Liczy pliki `postgres/data` jako bazę, bez dodatkowej
-sumy SQL. Desktop obejmuje zarejestrowane, zarządzane wpisy katalogu danych:
+`CANOPY_DESKTOP_UPDATE_CACHE`. Pliki `gateway.sqlite*` należą do kategorii bazy. Katalog
+`postgres` pozostawiony po dawnej migracji nie wchodzi do pomiaru. Desktop obejmuje zarejestrowane, zarządzane wpisy katalogu danych:
 wspólne logi, profil, cache, instalację i dane workerów, także zachowane instancje
 zdalne. Nieznane wpisy, w tym umieszczony tam projekt, są pomijane. Dane z osobnego
 wiersza workera mogą się pokrywać z sumą desktopu. Nie dodajemy tych wartości.
@@ -763,7 +763,7 @@ W web/desktop wiersz wstrzymanego wątku podaje „Sync paused”, opis rozpozna
 i liczbę pozostałych rekordów. Nieznany kod przyczyny pozostawia sam status i licznik.
 
 **Persystencja:** każdy proces zbiera metryki w pamięci;
-tylko domowy gateway zapisuje je do PostgreSQL. Dotyczy to także agregatów workerów
+tylko domowy gateway zapisuje je w swojej bazie. Dotyczy to także agregatów workerów
 przesłanych przez WorkerLink oraz BFF/klientów. Każdy dom zapisuje własne
 dane; odbiorca linked czyta jego trwałe okna przez istniejące trasy, bez kopiowania
 historii do luster. Nie utrwalamy pojedynczych wywołań, payloadów ani spanów.
@@ -832,20 +832,20 @@ Widoki 15 min / 1 h korzystają z RAM; 24 h i przyszłe dłuższe zakresy z godz
 Latest findings to zastępowany stan, nie rosnąca historia.
 
 Sprzątanie korzysta z `apps/gateway/src/maintenance/{job,prune}.ts` według
-[database-retention.md](database-retention.md): trwały checkpoint, `SKIP LOCKED`,
-do 256 rekordów na tabelę/partię, lock timeout 100 ms, statement timeout 1000 ms,
+[database-retention.md](database-retention.md): trwały checkpoint,
+do 256 rekordów na tabelę/partię,
 bez I/O poza DB w transakcji. Downsampling ma osobno ograniczony koszt dekodowania
 jednej godziny i korzysta z tego samego harmonogramu; rollback ponawia całą partię.
-Kolejne zmiany schematu wymagają addytywnej migracji i aktualizacji
-`packages/db/test/schema.test.ts`, zgodnie z [AGENTS.md](../AGENTS.md#contracts-and-database).
+Kolejne zmiany schematu wymagają nowej wersji schematu SQLite i aktualizacji
+`packages/db/test/sqlite-schema-upgrade.test.ts`, zgodnie z [AGENTS.md](../AGENTS.md#contracts-and-database).
 
 Szacunek per komputer, łącznie gateway/workery/BFF: przy średnio **2 KiB/min**
 i **4 KiB/godzinę**, 120 + 720 rekordów zajmuje około **3,1 MiB** payloadu;
 z metadanymi/indeksami planujemy około **5–10 MiB**. To założenie do sprawdzenia
 na liczbie aktywnych serii i procesów, nie gwarancja kompresji. Przy limicie 64 KiB
 i twardej kwocie 180 + 720 rekordów jest to **56,25 MiB** payloadu,
-planowany budżet tabel/TOAST/indeksów **96 MiB/komputer**
-po autovacuum. MVCC/WAL są mierzone osobno; pruning nie obiecuje natychmiastowego
+planowany budżet tabel i indeksów **96 MiB/komputer**.
+WAL jest mierzony osobno; pruning nie obiecuje natychmiastowego
 zmniejszenia pliku. Cache partnerów nie mnoży kosztu historii przez liczbę domów.
 
 ### 5.3 Odtworzenie i koszt
@@ -895,13 +895,13 @@ bajty istniejącego encode/decode. Zasoby procesu, DB/pool, eksport, logi i trac
 nie usuwają tego ograniczenia pomiaru publicznych payloadów.
 
 **Budżet zapisu wliczony w <1% rdzenia i brak regresji p95:** obejmuje serializację,
-SQL, dodatkowy CPU PostgreSQL, odtwarzanie, downsampling, pruning i autovacuum.
+SQL, odtwarzanie, downsampling, pruning i checkpointy WAL.
 Docelowo ≤32 MiB WAL/h i ≤64 MiB zapisu I/O/h na komputer (I/O raportowane także
 oddzielnie od WAL), przy payloadzie nowych minut ≤3,75 MiB/h. Budżet WAL/I/O
 obejmuje również stan/findings, retry, zapis cache partnerów i maintenance.
 W izolowanym stosie (§10)
 porównujemy diagnostykę off/on, także pełną retencję i zaległości po awarii;
-mierzymy różnicę CPU gatewaya/PostgreSQL, WAL bytes i zapisane bajty procesu/dysku
+mierzymy różnicę CPU gatewaya, WAL bytes i zapisane bajty procesu/dysku
 na godzinę, rozmiar tabel/indeksów, pool wait oraz p95 RPC. Koszt startu mierzymy
 oddzielnie z czasem odtworzenia i szczytem RSS/I/O, bez amortyzowania regresji p95.
 Przekroczenie wymaga poprawy lub jawnego ograniczenia szczegółów/częstotliwości,
@@ -978,25 +978,25 @@ eksporter na komputer. Nie zbiera logów okresowo ani po samym otwarciu Settings
 ### 7.1 Źródła i rotacja na komputerze
 
 Eksporter posiada stały rejestr źródeł: `desktop.log`, `gateway.log`, `worker.log`,
-`postgres.log`, `web.log`, `initdb.log`, dla każdego lokalnego workera oddzielny
+`web.log`, dla każdego lokalnego workera oddzielny
 alias. Wspólny writer `Logs` pochodzi z `@canopy/logs`; desktop runtime go re-eksportuje.
 Gateway, worker i BFF nie importują aplikacji desktopowej. Supervisor nadal
 zbiera wyłącznie własne stdout/stderr. Zdalny worker redaguje u siebie, zanim
 wyśle porcję do swojego gatewaya; BFF analogicznie.
 
-Writer ogranicza źródło do **5 MiB × 4 pliki**, z sufitem 128 MiB dla sześciu
+Writer ogranicza źródło do **5 MiB × 4 pliki**, z sufitem 128 MiB dla czterech
 źródeł lokalnego rejestru i retencją 7 dni. Linia ma limit 16 KiB; nadmiarowe
 lub niepełne rekordy są pomijane. Rotacja jest sprawdzana przed dopisaniem,
 a czyszczenie przy starcie i najwyżej raz na godzinę podczas zapisu.
-`initdb.log` może nie występować w ostatnim zakresie; manifest podaje brak/wygaśnięcie.
+Gdy źródła brakuje w ostatnim zakresie, manifest podaje brak/wygaśnięcie.
 Nie obiecujemy całych 24 h przy dużym ruchu — manifest podaje dostępne pokrycie.
 
 Standalone worker/gateway/BFF korzystają z tego samego ograniczonego writera; w desktopie
-unikamy podwójnego zapisu przez proces i supervisor. Dla zewnętrznego PostgreSQL
-lub logów zarządzanych przez kontener/system dostępny jest wyłącznie lokalny,
+unikamy podwójnego zapisu przez proces i supervisor. Dla logów zarządzanych
+przez kontener lub system dostępny jest wyłącznie lokalny,
 jawnie skonfigurowany adapter do zarejestrowanego źródła. Bez dostępu raportujemy
 `not_available`; nie odczytujemy dowolnego journala systemowego, nie używamy SSH,
-nie zmieniamy uprawnień i nie włączamy `log_statement` ani logowania parametrów SQL.
+nie zmieniamy uprawnień i nie logujemy parametrów SQL.
 Rotację źródeł zewnętrznych egzekwuje ich operator; stan nieweryfikowalny jest jawny.
 
 #### 7.1.1 Próbki pamięci Desktop
@@ -1104,7 +1104,7 @@ po zapisie zdarzeń (52, naprawiane celowanym sweepem, [durability.md](durabilit
 wstrzymanych po drainie starego gatewaya (116); ich wznowienie wymaga aktualizacji
 gatewaya i następuje automatycznie. Liczniki nie zawierają identyfikatorów wątków.
 
-Launcher `diagnostics-stage5.sh` mierzy także jawny eksport sześciu źródeł,
+Launcher `diagnostics-stage5.sh` mierzy także jawny eksport czterech źródeł,
 redakcję, zapis ZIP i pobranie podczas równoległej pracy RPC/workerów. Raport
 akcji podaje bajty i czas osobno od zwykłego narzutu; wymaga osobnego nagrania.
 
@@ -1132,7 +1132,7 @@ Eksporter logów ponawia redakcję niezależnie od ochrony przy zapisie: usuwa
 sekrety znane lokalnemu runtime oraz rozpoznane tokeny/Bearer, klucze API,
 credentials, cookies, DSN, poświadczenia URL, prywatne hosty/IP i ścieżki.
 Bezpieczny szablon rekordu ma pierwszeństwo przed blacklistą regexów;
-payloady PostgreSQL (`STATEMENT`, `DETAIL`, parametry) i nierozpoznane struktury
+komunikaty bazy z treścią zapytań lub parametrami i nierozpoznane struktury
 mogące zawierać treść użytkownika są pomijane. `Logs.redact` jest punktem wyjścia,
 nie dowodem kompletnej redakcji prywatnych hostów/ścieżek. Nazwy wybrane przez
 użytkownika także mogą być sekretem: eksport zamienia je na `Computer A`,
@@ -1208,7 +1208,7 @@ jest lokalnym stanem widoku, nie synchronizowaną preferencją konta.
 | Obszar | Zachowanie |
 |---|---|
 | Overview | Karty wszystkich komputerów: gateway, workery, linki, status kolorem **i tekstem**, ostatnia aktualizacja, top finding, CPU i RTT. Zakres `1 min / 15 min / 1 h / 24 h` (domyślnie 15 min). Historia 15 min/1 h/24 h przetrwa restart, przerwy mają jawne oznaczenie. Offline zachowuje ostatnie liczby jako nieaktualne; `Update to see diagnostics` zamiast pustej zielonej karty. |
-| Canopy storage | Oddzielne sumy i kategorie logów/danych/cache/aplikacji/bazy dla gatewaya lub desktopu oraz każdego workera. Scratch mierzy wyłącznie raportujący worker. Są to bieżące rozmiary plików, niezależne od okna czasu, bez plików projektów/worktree. Nie sumujemy komponentów: mogą nakładać się albo należeć do różnych komputerów. Desktop obejmuje dane własnych workerów, także nieaktywnych. Gateway pokazuje bazę SQL osobno, poza sumą plików; baza może działać na innym komputerze. Desktop wlicza własne pliki PostgreSQL w sumę. Każdy pomiar ma czas i stan; starszy niż 5 min jest nieaktualny, offline/stale zachowuje ostatnie wartości. `Partial` i `At least` oznaczają dolne ograniczenie, brak pomiaru/kategorii nie staje się zerem. Starszy build dostaje polecenie aktualizacji. Web pokazuje `This desktop` wyłącznie przy lokalnym `desktopStorage`. Web i mobile pokazują też pełne zużycie aplikacji zdalnego desktopu zgłoszone przez jego worker: etykieta `Desktop`, własna nazwa workera i informacja o uwzględnieniu danych workerów. |
+| Canopy storage | Oddzielne sumy i kategorie logów/danych/cache/aplikacji/bazy dla gatewaya lub desktopu oraz każdego workera. Scratch mierzy wyłącznie raportujący worker. Są to bieżące rozmiary plików, niezależne od okna czasu, bez plików projektów/worktree. Nie sumujemy komponentów: mogą nakładać się albo należeć do różnych komputerów. Desktop obejmuje dane własnych workerów, także nieaktywnych. Gateway i desktop wliczają pliki SQLite w sumę jako kategorię bazy. Każdy pomiar ma czas i stan; starszy niż 5 min jest nieaktualny, offline/stale zachowuje ostatnie wartości. `Partial` i `At least` oznaczają dolne ograniczenie, brak pomiaru/kategorii nie staje się zerem. Starszy build dostaje polecenie aktualizacji. Web pokazuje `This desktop` wyłącznie przy lokalnym `desktopStorage`. Web i mobile pokazują też pełne zużycie aplikacji zdalnego desktopu zgłoszone przez jego worker: etykieta `Desktop`, własna nazwa workera i informacja o uwzględnieniu danych workerów. |
 | Findings | Najpierw critical/warning, potem info; max 5 na początku, rozwinięcie reszty. Wartość, okno, prosty powód i zalecana akcja; techniczne dowody pod `Show details`. Wspólny finding pary linku ma obie obserwacje. |
 | RPC i DB | W web/desktop w zakładce **Calls and tracing**. Tabela sortowana po calls/min, p50/p95/p99/max, błędach i in-flight, z nazwą metody i komputerem. Grupowanie per dom, bez sumowania warstw BFF/home/transport. W drill-down `RPC details`, streamy oddzielnie, kody i payload sizes; top 10 rodzin SQL i pool wait. Na telefonie wybór sortowania i karty wierszy zamiast tabeli szerszej niż ekran. |
 | Linki/zasoby | RTT/jitter, backlog/lag, reconnect/resubscribe, CPU/RSS/dysk jako tabele i grupy liczb z jednostką, pokryciem oraz rozkładem. Brak pomiaru ≠ 0. Szczegóły komputera/workerów zachowują filtr i czas. Sparklines nie są częścią obecnego widoku. |
@@ -1232,8 +1232,8 @@ Retry to get the latest data.” z **Retry** i zachowaniem poprzednich danych.
 Odtwarzanie: **Restoring diagnostics**, luka: **No data during this period**,
 zaległy zapis: **History could not be saved. Live data is still available.**
 Snapshot z DB nie dostaje nowego czasu próbki tylko dlatego, że został wczytany.
-Brak workerów nie ukrywa gatewaya. Brak logu (`initdb` nie działał, zewnętrzny
-Postgres) nie generuje fałszywej awarii, ale pozostaje w manifeście pokrycia.
+Brak workerów nie ukrywa gatewaya. Brak logu (np. proces nie był uruchomiony)
+nie generuje fałszywej awarii, ale pozostaje w manifeście pokrycia.
 Wyłączony Network access nie jest sugestią włączenia go tylko dla lokalnych metryk.
 
 Copy według [copy.md](copy.md): protokoły/rodziny SQL/kody w szczegółach,
@@ -1260,7 +1260,7 @@ Gotowy fixture, zaliczony test trwałości ani wynik JS nie zastępują takiego 
 |---|---|
 | Zwykłe zbieranie | Mediana sparowanego przyrostu CPU <1 pp jednego rdzenia i p95 RPC <max(1 ms, 10% baseline). Raport podaje także bezwzględne wartości, rozrzut i niekorzystne pary. |
 | Pamięć/start | Przyrost RSS i startup VmHWM ≤10 MiB dla kolektora względem wariantu off; synchroniczny koszt restore <100 ms. Osobno pełny restore w tle i brak wzrostu po zapełnieniu pierścieni. |
-| Trwałość | Odczyt historii 24 h p95 <50 ms, ≤32 MiB WAL/h i ≤64 MiB I/O/h na komputer; CPU PostgreSQL, pruning i autovacuum są częścią kosztu. Brak licznika I/O pozostawia ten cel niezweryfikowany. |
+| Trwałość | Odczyt historii 24 h p95 <50 ms, ≤32 MiB WAL/h i ≤64 MiB I/O/h na komputer; pruning i checkpointy WAL są częścią kosztu. Brak licznika I/O pozostawia ten cel niezweryfikowany. |
 | Jawne akcje | Raport, eksport logów i tracing mają osobne fazy off/on, rozmiary i czas. Eksport ma cel średnio ≤10% rdzenia bez regresji p95 zwykłej pracy. |
 | Klienci | Pomiary BFF i JS oddzielnie od natywnego paint/FPS i pamięci WebView; ograniczenia pomiaru pozostają widoczne. |
 
@@ -1288,6 +1288,6 @@ pomiarów wydajności ani listą oczekujących etapów.
 | Dokładność percentyli a pamięć | Stałe 128 kubełków (~19% kwantyzacji) i jawny max/pokrycie; jeśli to za mało do decyzji o optymalizacji, zwiększyć precyzję dopiero po pomiarze budżetu 64/16 MiB. |
 | Dane partnerów/onward | Bezpośredni partner tego samego właściciela ma odczyt diagnostyki; logi tylko na jawną akcję ownera. Onward wymaga osobnych, odwoływalnych grants read/logs od domu. Brak grant nie ukrywa karty komputera. |
 | Domyślny zakres logów i prywatność | 1 h, wszystkie komputery, 2/12/96 MiB przed kompresją, 100 MiB ZIP, redakcja szablonami, bez opcji eksportu sekretów. 6/24 h tylko w ramach dostępnej rotacji. |
-| Zewnętrzny PostgreSQL i logi systemowe | Brak automatycznego dostępu administracyjnego. Lokalny adapter jawnie udostępnionych logów i manifest `not_available`, jeśli operator go nie skonfigurował; rotację operator potwierdza osobno. |
+| Logi systemowe i kontenera | Brak automatycznego dostępu administracyjnego. Lokalny adapter jawnie udostępnionych logów i manifest `not_available`, jeśli operator go nie skonfigurował; rotację operator potwierdza osobno. |
 | ZIP większy niż limit attachment | Nie zwiększać globalnego limitu; mniejszy zakres/wybór komputerów i tekstowy manifest. Agent otrzymuje załącznik wyłącznie po podglądzie właściciela. |
 | Aktywne sondy providerów | Odłożone; istniejący ruch i oznaczenie niepewności wystarczą do pierwszej wersji. Tracing maks. 10 min per jawnie wybrany komputer, nigdy automatycznie na wszystkich. |

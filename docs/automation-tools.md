@@ -1141,7 +1141,7 @@ Worker z urządzeniem może ponownie użyć sprawdzonego buildu w tym samym proj
 
 `screenshot` zapisuje PNG, a `record` z `action: "stop"` kończy nagranie i zwraca plik MP4. Canopy wybiera prywatne nazwy na workerze z urządzeniem i zwraca ścieżki do gotowych plików na workerze wątku. Agent może je otworzyć przez `view_image` albo opublikować przez `show_images` lub `show_video`. Zmiana stanu aplikacji i utrata odpowiedzi z instalatora lub urządzenia mogą nastąpić w różnej kolejności. Po przerwaniu wywołania trzeba sprawdzić stan urządzenia przed powtórzeniem operacji.
 
-Pełną ścieżkę z symulatorem iOS można sprawdzić na macOS z Xcode, zainstalowanym środowiskiem iOS Simulator i PostgreSQL w `PATH`. Ze źródeł repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_REMOTE_IOS=1 bun test ./tests/integration/remote-device-ios.live.test.ts`. Dopisanie `- [x] Run the iOS simulator test` do opisu PR włącza tę próbę w następnym pełnym przebiegu CI na macOS arm64.
+Pełną ścieżkę z symulatorem iOS można sprawdzić na macOS z Xcode, zainstalowanym środowiskiem iOS Simulator. Ze źródeł repozytorium uruchom `CANOPY_LIVE=1 CANOPY_LIVE_REMOTE_IOS=1 bun test ./tests/integration/remote-device-ios.live.test.ts`. Dopisanie `- [x] Run the iOS simulator test` do opisu PR włącza tę próbę w następnym pełnym przebiegu CI na macOS arm64.
 
 ## Instalacja i dostęp w Settings → Agent tools
 

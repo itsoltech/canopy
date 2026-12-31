@@ -14,7 +14,7 @@ const { execFileSync } = require("node:child_process");
 const { join } = require("node:path");
 const magic = new Set(["feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"]);
 
-// Do not follow symlinks: PostgreSQL aliases refer to files signed at their real path.
+// Do not follow symlinks: aliases refer to files signed at their real path.
 function machOFiles(directory) {
   const result = [];
 
@@ -100,7 +100,7 @@ function thinMachOFilesPortable(directory, arch) {
   for (const path of machOFiles(directory)) {
     const architectures = machOArchitectures(path);
 
-    if (!architectures.includes(arch)) throw new Error(`PostgreSQL Mach-O missing ${arch}: ${path}`);
+    if (!architectures.includes(arch)) throw new Error(`Mach-O missing ${arch}: ${path}`);
 
     if (architectures.length === 1) continue;
     const input = openSync(path, "r");
@@ -121,7 +121,7 @@ function thinMachOFilesPortable(directory, arch) {
       const table = Buffer.alloc(integer(header, 4) * stride);
 
       if (readSync(input, table, 0, table.length, 8) !== table.length)
-        throw new Error(`PostgreSQL Mach-O table truncated: ${path}`);
+        throw new Error(`Mach-O table truncated: ${path}`);
 
       let start = 0,
         size = 0;
@@ -140,7 +140,7 @@ function thinMachOFilesPortable(directory, arch) {
         size < 8 ||
         start + size > statSync(path).size
       )
-        throw new Error(`Invalid PostgreSQL Mach-O slice: ${path}`);
+        throw new Error(`Invalid Mach-O slice: ${path}`);
       const target = openSync(output, "wx", statSync(path).mode);
 
       try {
@@ -149,7 +149,7 @@ function thinMachOFilesPortable(directory, arch) {
         for (let copied = 0; copied < size;) {
           const bytes = readSync(input, buffer, 0, Math.min(buffer.length, size - copied), start + copied);
 
-          if (!bytes) throw new Error(`PostgreSQL Mach-O slice truncated: ${path}`);
+          if (!bytes) throw new Error(`Mach-O slice truncated: ${path}`);
 
           for (let written = 0; written < bytes;) written += writeSync(target, buffer, written, bytes - written);
           copied += bytes;
@@ -160,7 +160,7 @@ function thinMachOFilesPortable(directory, arch) {
 
       renameSync(output, path);
 
-      if (machOArchitectures(path).join() !== arch) throw new Error(`PostgreSQL thinning failed: ${path}`);
+      if (machOArchitectures(path).join() !== arch) throw new Error(`Mach-O thinning failed: ${path}`);
     } finally {
       closeSync(input);
       rmSync(output, { force: true });

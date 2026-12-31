@@ -1470,7 +1470,7 @@ sequenceDiagram
     participant W as Worker
     participant J as Lokalny dziennik (bun:sqlite)
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
 
     SDK->>W: zdarzenie
     W->>J: append(thread_id, journal_seq, event_id, event)
@@ -1497,12 +1497,12 @@ Zasady:
   surogatów i dosłowny tekst `\u0000` pozostają bez zmian. Ta sama reguła obejmuje
   projekcje itemów, tekst botów, wyniki komend i wygenerowane tytuły. Stary dziennik
   z taką treścią opróżnia się sam po aktualizacji gatewaya; nie należy go usuwać.
-- Inny błąd danych lub ograniczeń PostgreSQL (SQLSTATE klasy `22` / `23`) uruchamia izolację zdarzeń
+- Inny błąd danych lub ograniczeń bazy uruchamia izolację zdarzeń
   w odrzuconej partii. Gateway zapisuje oryginalny protobuf do 256 KiB (powyżej limitu tylko metadane) na 7 dni w
   `worker_event_quarantine`, ostrzeżenie `event_quarantined` w historii oraz kursor
   dziennika w jednej transakcji. Ostrzeżenie zachowuje `event_id`, więc replay nie
   powiela go. Dopiero commit pozwala wysłać ACK. Kolejne zdarzenia są przyjmowane
-  bez rozłączania workera. Log zawiera identyfikatory i SQLSTATE, bez treści zdarzenia.
+  bez rozłączania workera. Gateway mapuje błędy ograniczeń SQLite na kody SQLSTATE klasy `23`. Log zawiera identyfikatory i SQLSTATE, bez treści zdarzenia.
   Boty stosują tę samą kwarantannę i umieszczają ostrzeżenie w zapisywanym tekście tury.
 - Archiwizacja nie blokuje wyników istniejącej tury ani zdarzeń między turami.
   Zdarzenia nieznanej tury są izolowane z powodem `archived_thread`, bez tworzenia
@@ -2439,7 +2439,7 @@ encode/decode, żeby nie liczyć tych samych bajtów dwukrotnie. Wyników nie za
 `CANOPY_SYNC_LEGACY=1` w tym samym scenariuszu wyłącza nowe capability koalescencji
 na obu komputerach, zachowując te same limity buforów. Pozwala porównać format protokołu
 w jednym checkoutcie. `processCpuMicros` mierzy cały proces dwóch gatewayów i klientów
-w oknie aktywności, bez CPU osobnego Postgresa. Liczniki `textDeltas` i `batches` opisują
+w oknie aktywności, razem z ich bazami SQLite. Liczniki `textDeltas` i `batches` opisują
 ramki tekstowe, `deltas` checkpointy; lustro liczy pełną projekcję/deltę tylko na ramce startowej,
 a `messages/bytes` obejmują wszystkie fragmenty.
 
@@ -2452,7 +2452,7 @@ CANOPY_SYNC_METRICS=1 CANOPY_SYNC_PROCESSES=1 bun run check:tmp tests/integratio
 Dom, komputer oglądający i most BFF działają w trzech procesach Bun. Każdy raportuje
 `process.cpuUsage()` w około 30-sekundowym oknie aktywności i osobnym oknie 10,2 s
 po turze, wraz z p99 i maksimum opóźnienia pętli zdarzeń. Gateway zawiera fixture workera;
-kontroler, czytniki watchy, klient telefonu i PostgreSQL nie wchodzą do sumy tych trzech
+kontroler, czytniki watchy i klient telefonu nie wchodzą do sumy tych trzech
 procesów. To rozbicie i pomiar jednoprocesowy mają różne granice; nie porównuj ich sum
 bezpośrednio. Powtarzaj pomiary na tym samym dev, tym samym fixture i bez profilera
 dla tabel CPU. Przy porównaniu wersji przenieś wyłącznie fixture i definicje liczników.
@@ -2538,7 +2538,7 @@ sekcji `general` zachowuje dotychczasowy wybór.
 
 Przy pierwszym uruchomieniu nowej instalacji gateway zapisuje w `user_settings`
 lokalną wartość domyślną `tipsAndExamplesDefault = true` w tej samej transakcji
-co `gateway_onboarding.first_version`. Restart, aktualizacja i import z PostgreSQL
+co `gateway_onboarding.first_version`. Restart ani aktualizacja
 nie włączają wskazówek. Bez zapisanej wartości wskazówki są wyłączone.
 Niezależnie od tego `ClientCapabilities.offer_onboarding` określa, czy wersja
 gatewaya pozwala na [automatyczne powitanie](onboarding.md#1-pierwszy-wątek).

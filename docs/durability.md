@@ -398,7 +398,7 @@ i instancji z wątkami. Jawna zmiana katalogu lub wyboru własnego logowania mo�
 inny magazyn; worker nie przenosi automatycznie jego zawartości.
 
 Regresje: `tests/integration/instance-changes.test.ts` używa rzeczywistego gatewaya,
-workera, PostgreSQL i protokołów adapterów z deterministycznymi lokalnymi CLI.
+workera, SQLite i protokołów adapterów z deterministycznymi lokalnymi CLI.
 Sprawdza starą/nową konfigurację, wznowienie, drain tła, liczbę restartów, izolację
 instancji oraz brak sekretów w raportach, audycie i logach.
 
@@ -688,9 +688,9 @@ Szczegóły i ograniczenia zawartości plików: [etap 3 połączonych komputeró
 
 ## 6. Baza gatewaya i migracja instalacji
 
-Świeża instalacja tworzy bazę SQLite. Przy aktualizacji z PostgreSQL importer sprawdza historię migracji i odczytuje spójny obraz źródła. Kopiuje dane do pliku roboczego i sprawdza rekordy, liczniki, klucze obce oraz integralność pliku. Po publikacji osobny plik `.authority` wiąże instalację z identyfikatorem bazy. Przy restarcie brak opublikowanego pliku lub podmiana jego tożsamości zatrzymuje start. Kopia źródłowa PostgreSQL i dotychczasowy klucz szyfrowania są potrzebne przy odtwarzaniu stanu sprzed przełączenia. [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts) · [Testy przerwanego importu](../packages/db/test/sqlite-import-publication.test.ts)
+Świeża instalacja tworzy bazę SQLite. Osobny plik `.authority` wiąże instalację z identyfikatorem bazy. Starszy plik SQLite gateway aktualizuje przy starcie w jednej transakcji. Przy restarcie brak opublikowanego pliku lub podmiana jego tożsamości zatrzymuje start. Gateway odmawia startu także wtedy, gdy znajdzie konfigurację PostgreSQL bez gotowej bazy SQLite albo niedokończony import. [Aktualizacja z PostgreSQL](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql) · [Bootstrap](../packages/db/src/sqlite-bootstrap/index.ts) · [Test zgodności](../packages/db/test/sqlite-legacy-compat.test.ts)
 
-Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offline wdrożenia wykonuje się po zatrzymaniu gatewaya, zachowując katalog danych, stan instalacji i klucz szyfrowania. Procedura aktualizacji zależy od sposobu uruchomienia. Starsze manifesty Compose z montowaniem tylko do odczytu wymagają instalatora na hoście. [Archiwum SQLite](../apps/gateway/src/migration/sqlite-archive.ts) · [Wdrożenie i kopie](deploy.md#sqlite-w-compose-i-systemd)
+Eksport SQLite używa `VACUUM INTO`, aby uzyskać spójne archiwum. Kopię offline wdrożenia wykonuje się po zatrzymaniu gatewaya, zachowując katalog danych, stan instalacji i klucz szyfrowania. Procedura aktualizacji zależy od sposobu uruchomienia. [Archiwum SQLite](../apps/gateway/src/migration/sqlite-archive.ts) · [Wdrożenie i kopie](deploy.md#sqlite-w-compose-i-systemd)
 
 ## 7. Kompatybilność wersji
 

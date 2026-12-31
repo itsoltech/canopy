@@ -447,7 +447,7 @@ async function start() {
   await window.loadURL(`${setupOrigin}/desktop`);
 
   if (quitting) return;
-  // The local startup screen stays visible while restoring services or downloading PostgreSQL.
+  // The local startup screen stays visible while restoring services.
   configurationLock.active = true;
 
   try {

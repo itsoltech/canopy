@@ -191,7 +191,6 @@ lines.on("line", (line) => {
           request.paths,
           request.secrets,
           (status) => send({ event: "status", status }),
-          undefined,
           request.webToken,
         );
         runtime.hostWebInThisProcess();

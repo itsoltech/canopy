@@ -177,9 +177,6 @@ export interface DesktopStatus {
   clis: { claude: boolean; codex: boolean; grok: boolean; agy: boolean };
   error?: string | undefined;
   needsPairing?: boolean | undefined;
-  database?:
-    | { phase: "downloading" | "verifying" | "installing" | "ready"; message: string; progress?: number }
-    | undefined;
   webUrl?: string;
   gatewayUrl?: string | undefined;
   workerGatewayUrl?: string | undefined;

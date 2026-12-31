@@ -254,8 +254,7 @@ describe("Canopy storage through authenticated diagnostics", () => {
     const application = join(directory, "application");
 
     const entries = [
-      [join(desktop, "postgres", "data"), "database", "database"],
-      [join(desktop, "postgres", "versions", "pin"), "runtime", "runtime"],
+      [desktop, "gateway.sqlite", "database"],
       [join(desktop, "logs"), "gateway.log", "log"],
       [join(desktop, "local-worker", "data"), "journal.db", "journal"],
       [join(desktop, "local-worker", "data", "scratch"), "project", "private-project-content"],
@@ -289,7 +288,7 @@ describe("Canopy storage through authenticated diagnostics", () => {
 
       expect(view.storage?.component).toBe("desktop");
       expect(view.storage?.categories.find((row) => row.category === "database")?.bytes).toBe(8n);
-      expect(view.storage?.categories.find((row) => row.category === "application")?.bytes).toBe(10n);
+      expect(view.storage?.categories.find((row) => row.category === "application")?.bytes).toBe(3n);
       expect(view.storage?.categories.find((row) => row.category === "logs")?.bytes).toBe(3n);
       expect(view.storage?.categories.find((row) => row.category === "data")?.bytes).toBe(7n);
     } finally {

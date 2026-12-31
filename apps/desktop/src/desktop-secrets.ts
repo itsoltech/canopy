@@ -10,8 +10,6 @@ const decode = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.StructWithRest(
       Schema.Struct({
-        databasePassword: Schema.String,
-        runtimeDatabasePassword: Schema.optionalKey(Schema.String),
         secretsKey: Schema.String,
         serviceToken: Schema.String,
       }),
@@ -43,21 +41,13 @@ export async function readDesktopSecrets(
         () => new Error("Invalid desktop secrets file; restore it from your backup"),
       )
     : {
-        databasePassword: randomBytes(32).toString("hex"),
-        runtimeDatabasePassword: undefined,
         secretsKey: randomBytes(32).toString("base64"),
         serviceToken: randomBytes(32).toString("hex"),
       };
 
-  const secrets: Secrets = {
-    databasePassword: stored.databasePassword,
-    secretsKey: stored.secretsKey,
-    serviceToken: stored.serviceToken,
-    runtimeDatabasePassword: stored.runtimeDatabasePassword ?? randomBytes(32).toString("hex"),
-  };
+  // Re-encrypt the entire vault so upgrades retain legacy database passwords and metadata.
+  if (!decrypted || decrypted.shouldReEncrypt)
+    writePrivateFile(path, await storage.encryptStringAsync(JSON.stringify(stored)));
 
-  if (stored.runtimeDatabasePassword === undefined || decrypted?.shouldReEncrypt)
-    writePrivateFile(path, await storage.encryptStringAsync(JSON.stringify({ ...stored, ...secrets })));
-
-  return secrets;
+  return { secretsKey: stored.secretsKey, serviceToken: stored.serviceToken };
 }

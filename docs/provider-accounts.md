@@ -515,7 +515,7 @@ Test Codexa sprawdza zgodne i różne skróty kont, brak potwierdzonej tożsamo�
 oraz ponowne połączenie workera. Test Antigravity sprawdza kilka aktywnych pul
 na dwóch workerach.
 
-`provider-usage.test.ts` i `provider-usage-bots.test.ts` używają prawdziwego WorkerHost, gRPC, PostgreSQL oraz
+`provider-usage.test.ts` używa prawdziwego WorkerHost, gRPC, SQLite oraz
 fake Codex app-server / Claude CLI czytanego przez prawdziwy Agent SDK. Obejmuje
 odczyt początkowy, zdarzenia, incremental overview, persystencję/restart,
 owner scope, odrzucenie starej konfiguracji, mapowanie błędu, trwały notice
@@ -532,7 +532,7 @@ Testy adapterów używają fake CLI, bez prawdziwych kont. Obejmują odpowiedzi
 Claude/Codex, brak loginu, niepoprawny format, timeout,
 single-flight/cache/refresh, filtrowanie sekretów oraz to, że Grok nie
 uruchamia żadnego procesu i nie zwraca komunikatu. Test gRPC używa prawdziwego
-WorkerHost oraz PostgreSQL: odczyty bez spawn, zbieżne odświeżenia,
+WorkerHost oraz SQLite: odczyty bez spawn, zbieżne odświeżenia,
 wymuszony odczyt przy wstrzymanej wcześniejszej odpowiedzi z cache, zmiana
 home instancji (katalog widoczny tylko dla własnego shadow home), brak
 trwałego journala, proxy bez klucza i odmowa odczytu obcego workera.

@@ -886,7 +886,7 @@ Port jest wybierany raz i
 zapisany w bazie (`network_access`), adresy są wykrywane i odświeżane, dodatkowe nazwy hostów dodaje się
 w UI; serwer w kontenerze może ustalić port przez `CANOPY_NETWORK_PORT`. Dawne `CANOPY_LINK_HOST`,
 `CANOPY_LINK_PORT`, `CANOPY_LINK_ADDRESSES`, desktopowe `computer-link.json` i wybór interfejsu
-zniknęły. BFF, główny gRPC i Postgres pozostają na swoich portach loopback. Wyłączenie dostępu nie
+zniknęły. BFF i główny gRPC pozostają na swoich portach loopback. Wyłączenie dostępu nie
 odwołuje partnerów ani nie zamyka niezależnych połączeń wychodzących. Zmiana adresu komputera jest
 ogłaszana partnerom łączem; przy zmianie wszystkich tras obu stron jednocześnie potrzebna jest trasa
 ręczna albo wykrywanie LAN (etap 6).
@@ -1020,7 +1020,7 @@ odwołania. To trwałe odwołanie zaufania, nie kolejka komend użytkownika.
 ### Dowody
 
 `tests/integration/linked-computers.test.ts` uruchamia dwa prawdziwe core/API gatewaya,
-dwa listenery mTLS i dwie oddzielne bazy PostgreSQL w Dockerze. Sprawdza piny, szyfrowanie klucza,
+dwa listenery mTLS i dwie oddzielne bazy SQLite. Sprawdza piny, szyfrowanie klucza,
 replay/wrong/expiry/revoke/limity, obcy poprawny certyfikat, inny klucz pod tym samym adresem,
 niezgodność obu stron, obecność, reconnect po restarcie serwisu, nazwy i unlink online/offline.
 
@@ -1294,7 +1294,7 @@ Obecnie harmonogramy wątków partnera są dostępne przez dom, a panel zachowuj
 
 ### Dowody
 
-`tests/integration/remote-threads.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL,
+`tests/integration/remote-threads.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite,
 skryptowany worker na B, łącze mTLS. Sprawdza zsumowany overview i modele (bez echa A przez B),
 utworzenie wątku z A na workerze B (wątek tylko w bazie B) i strumień na żywo, wiadomość, steer,
 kolejkę (usunięcie tury po kwalifikowanym id) i przerwanie wykonane na B, zgodę z B odpowiedzianą z A,
@@ -1539,11 +1539,8 @@ przepełnić kolejkę i zerwać wszystkie subskrypcje przez lokalny HTTP/2 GOAWA
 Anulowanie RPC i zamknięcie łącza odblokowują oczekujących producentów. Pozostałe
 sloty pozostają dostępne dla heartbeatów, anulowań i ramek sterujących.
 
-Duże zapisane snapshoty lustra są odczytywane z PostgreSQL w kawałkach po 4 MiB
-w jednym zapytaniu, razem z kursorem. Pełna historia może przekroczyć domyślny
-limit 16 MiB pojedynczego wiersza protokołu sterownika; ten limit pozostaje bez zmian.
-Tak samo odczytywana jest baza delty. Fragmentacja nie zmienia atomowości generacji
-ani checkpointu.
+Zapisany snapshot lustra i jego kursor są odczytywane jednym zapytaniem, więc pochodzą
+z tej samej generacji. Tak samo odczytywana jest baza delty.
 
 ### Synchronizacja zakresami sekwencji — kontrakt migracji
 
@@ -1554,9 +1551,8 @@ wiersz wątku przed odroczonym zapisem dziennika. Odroczone triggery biorą glob
 blokadę `canopy.thread_mirror_journal` przed barierami wątków i zegarami;
 nie mogą pod tymi blokadami ponownie blokować wierszy `threads`.
 
-Dotyczy to również blokad niejawnych: PostgreSQL ponownie sprawdza niezmieniony
-klucz obcy przy kolejnej aktualizacji wiersza utworzonego w bieżącej transakcji.
-Dlatego zegar wskazuje na niezmienny wiersz `thread_replication_sources`, a dopiero
+Kontrakt powstał dla blokad wierszy w PostgreSQL. SQLite serializuje transakcje zapisu
+przez `BEGIN IMMEDIATE`, a układ tabel pozostał bez zmian. Zegar wskazuje na niezmienny wiersz `thread_replication_sources`, a dopiero
 ten na `threads`. Bootstrap tworzy go po zablokowaniu źródła. Dziennik aktualizuje
 wyłącznie zegar; usunięcie wątku nadal kaskadowo usuwa źródło, zegar i zakresy.
 Publikacja nie bierze globalnej blokady dziennika. Błąd publikacji jest utrwalany
@@ -1766,7 +1762,7 @@ Logi nie zawierają surowego komunikatu błędu, danych debug GOAWAY, nagłówk�
 adresów, tokenów ani treści snapshotu.
 
 `tests/integration/linked-thread-liveness.test.ts` używa dwóch gatewayów, osobnych
-baz PostgreSQL i przypiętego mTLS. Kontroluje utratę ramek aplikacyjnych bez
+baz SQLite i przypiętego mTLS. Kontroluje utratę ramek aplikacyjnych bez
 zrywania łącza: otwarty stream bez postępu/heartbeat, brakujące zdarzenie lub
 checkpoint lustra, niezgodną bazę, pominięty fan-out metadanych, ponowne otwarcie,
 nieudaną naprawę i partnera bez nowych ramek. Czasy są skrócone wyłącznie
@@ -1825,7 +1821,7 @@ metadane i kursor na tej stronie; lokalne dane domu pozostają nietknięte.
 
 ### Weryfikacja
 
-`tests/integration/thread-mirrors.test.ts`: dwa gatewaye i oddzielne PostgreSQL, prawdziwe mTLS
+`tests/integration/thread-mirrors.test.ts`: dwa gatewaye i oddzielne bazy SQLite, prawdziwe mTLS
 i skryptowane workery. Obejmuje istniejącą historię, żywe zmiany, kolejkę i metadane plików,
 odczyt offline i szybką odmowę zapisów bez kolejki, wznowienie bez zmiany generacji, resync po
 przycięciu dziennika i zmianie epoki, usunięcia/archiwizację oraz wymianę listy po reconnect,
@@ -1843,7 +1839,7 @@ Test przejścia z kursora na zdarzenia live obserwuje pojedynczy `WatchThread` d
 rzeczywiste łącze: czeka na początkową deltę, zakończenie tury i nowszy `watch_cursor`,
 sprawdzając brak kolejnego snapshotu lub delty. Ponowne RPC nadzorcy po zmianie rewizji
 jest prawidłową rewalidacją, objętą osobno przez `linked-thread-liveness.test.ts`.
-`schema.test.ts` obejmuje migracje 0049 i 0088.
+Dziennik replikacji sprawdza `sqlite-replication-behavior.test.ts`.
 
 ## Konkretny protokół etapu 4
 
@@ -1992,7 +1988,7 @@ configuration and keeps its own”. Kolejny handshake z capability rozpoczyna sy
 
 ### Weryfikacja
 
-`tests/integration/shared-config.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL
+`tests/integration/shared-config.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite
 i kluczami sekretów, mTLS. Obejmuje instancję z kluczem API (inny ciphertext, odbiorca odszyfrowuje,
 klucz A nie; profil z kluczem na workerze B; brak klucza w odpowiedziach BFF i w logach), listy
 modeli, wygląd (pierwsze udostępnienie z pytaniem), domyślne ustawienia wątków bez workspace'u,
@@ -2000,7 +1996,7 @@ strefę, projekt z tym samym id (raz na liście, nowy wątek na workerze A z UI 
 nieudostępnionej instancji u partnera, konflikty po edycjach offline rozstrzygnięte w obie strony
 (także sekret z zapieczętowanej wersji), łączenie zmian bez konfliktu, trwałość pytania po restarcie
 obu runtime'ów, wyłączenie i archiwizację, partnera bez capability oraz Unlink.
-`schema.test.ts` obejmuje migrację 0050 (kaskada przy usunięciu partnera). Bez testów UI.
+Bez testów UI.
 
 Odroczone po etapie 4: sekrety wątków partnera (nadal per komputer), ustawienia
 projektu (domyślne wątku w projekcie), kompozytor i układ sidebara, scalanie pól wewnątrz jednego
@@ -2498,7 +2494,7 @@ macOS deklaruje `NSLocalNetworkUsageDescription` ([desktop.md](desktop.md)).
 
 ### Weryfikacja
 
-`tests/integration/lan-routes.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami PostgreSQL i
+`tests/integration/lan-routes.test.ts`: dwa prawdziwe gatewaye z osobnymi bazami SQLite i
 przypiętym mTLS; transport multicast zastąpiony siecią w pamięci na granicy (prawdziwe kodowanie mDNS,
 adresy loopback jako „LAN”). Obejmuje trasy po parowaniu (ręczna z sukcesem, ogłoszone), wykrycie
 partnera bez znanego adresu i zapis trasy `lan` z opóźnieniem po przypiętym handshake'u oraz
@@ -2513,9 +2509,9 @@ trasę „in use” i koniec porażki po ponownym połączeniu oraz zmianę port
 próbowany na końcu i usunięty po sukcesie nowej trasy). Test statusu tras sprawdza granice pierwszego
 i podwojonego okna blokady na zegarze instancji. `linked-timeouts.test.ts` używa tego zegara po
 wykryciu utraty łącza, aby sprawdzić odzyskanie go z tym samym pinem. W obu testach pomiar żywotności
-łącza, próby TCP i TLS oraz zapis tras w PostgreSQL działają w czasie rzeczywistym.
+łącza, próby TCP i TLS oraz zapis tras w bazie działają w czasie rzeczywistym.
 `config-sync.test.ts` sprawdza, że obie strony
-wskazują starszy komputer jako wymagający aktualizacji. `schema.test.ts` obejmuje 0052. Sieć na fizycznych urządzeniach wymaga osobnej
+wskazują starszy komputer jako wymagający aktualizacji. Sieć na fizycznych urządzeniach wymaga osobnej
 kontroli, w tym zgody na sieć lokalną i współistnienia z mDNSResponder na macOS.
 
 ## Konkretny protokół etapu 7
@@ -2620,14 +2616,13 @@ maszyny przy rzeczy również podaje pośrednika; pasek blokady wątku korzysta 
 
 ### Weryfikacja i odroczenia
 
-`tests/integration/computer-relay.test.ts`: trzy prawdziwe gatewaye, osobne bazy PostgreSQL,
+`tests/integration/computer-relay.test.ts`: trzy prawdziwe gatewaye, osobne bazy SQLite,
 przypięte mTLS, skryptowane workery i model bota. Brak dostępu domyślnie (także surowym żądaniem),
 listing via P1 i przejrzystość na P2, wzajemne jawne zgody bez pętli, odczyt/zapis/steer/zgoda,
 załącznik, bot i spawn z raportem do prawdziwego źródła, granice callbacków, odmowa konfiguracji,
 origin spoofing, limity hop i pętle, odwołanie trwającego wywołania i purge obu luster oraz listingu
 żywego strumienia overview (spóźniona odpowiedź nie odtwarza usuniętego komputera), stary
 katalog, P1 offline i restart W/P1 z czytelnym powodem i bez kolejki, capability fallback oraz Unlink.
-`schema.test.ts`: migracja 0053, izolacja ownera, brak certyfikatu wpisu pośredniego i kaskady.
 Bezpośrednie W↔P2 po „przedstawieniu” przez P1, discovery relayed computers
 i przechodnia konfiguracja przez relay są odroczone. Przenoszenie rzeczy opisuje etap 8.
 
@@ -2667,8 +2662,8 @@ kolumn. Cel sprawdza podpis i sumę archiwum podczas odtwarzania do osobnego
 pliku próbnego. Końcowy eksport i odczyt zatwierdzonych sekretów wymagają
 zatrzymanego gatewaya źródłowego. Cel zatwierdza dane, mapę identyfikatorów
 i potwierdzenie operacji w jednej transakcji po opróżnieniu własnego gatewaya.
-Przed dołączeniem dotychczasowej instalacji PostgreSQL do gatewaya SQLite
-trzeba ukończyć lokalną migrację do SQLite.
+Instalację z danymi w PostgreSQL przed dołączeniem
+[przenieś wydaniem 0.14.0](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql).
 
 Status (2026-11-30). Od migracji `0243` konsolidacja zachowuje nazwę agenta i gałąź zapisaną w historii zaimportowanej z T3 Code. Na komputerze docelowym można odczytać taki wątek również bez skonfigurowanej instancji ACP.
 
@@ -2929,7 +2924,7 @@ przerywa. Kontrolki wyłącznie z zestawu (`Dialog`, `Field`, `Select`, `Badge`,
 ### Weryfikacja
 
 `tests/integration/computer-moves.test.ts`: trzy prawdziwe gatewaye (A — stary laptop, C — nowy, B —
-trzeci komputer z lustrami obu), osobne bazy PostgreSQL, przypięte mTLS, skryptowane workery i model
+trzeci komputer z lustrami obu), osobne bazy SQLite, przypięte mTLS, skryptowane workery i model
 botów. Obejmuje: przeniesienie wątku z historią, załącznikiem i harmonogramem (redirect na A, zapis
 przez stary id trafia do C, lustro i lista B pokazują nowego właściciela, kontynuację na workerze C w
 nowym katalogu z notatką przekazania i numeracją tur po historii, audyt po obu stronach), wiadomość
@@ -2940,11 +2935,9 @@ wiadomość szyny do bota; odmowę przy trwającej turze; przerwania przed decyz
 zamrożeniu, restart źródła po przygotowaniu, restart celu w trakcie przygotowania) i po niej (restart
 źródła po decyzji, restart celu przed zastosowaniem przy zerwanym łączu) — zawsze dokładnie jeden dom;
 idempotentne powtórzenia `PrepareMove`/`DecideMove`; odmowę cudzej rzeczy, nieznanego komputera
-i rzeczy innego komputera; „Move everything” z listą elementów lokalnych. `schema.test.ts` obejmuje 0054
-(triggery, jeden aktywny ruch, reguły ról).
+i rzeczy innego komputera; „Move everything” z listą elementów lokalnych.
 
-`packages/db/test/computer-redirects-upgrade.test.ts` sprawdza odtworzenie przeniesień źródła
-i celu z zachowaniem parowania. `apps/gateway/test/move-content.test.ts` obejmuje pliki,
+`apps/gateway/test/move-content.test.ts` obejmuje pliki,
 prywatny graf bota i odczyt paczek starszej wersji. `apps/gateway/test/computer-link-grants.test.ts`
 sprawdza wysyłkę do bezpośredniego domu prośby o sekret i odwołanie zgody przy pobieraniu
 zakolejkowanych fragmentów konfiguracji.
@@ -3603,7 +3596,7 @@ Status: **wszystkie etapy 1–7 zaimplementowane**. Stos `feat/linked-shared-con
 Każdy etap to zamknięty fragment, który przechodzi CI. Bazą etapu 1 jest
 `dev`. Numery migracji zakładają, że `feat/linked-projects-by-origin` (0072) wejdzie pierwszy. Przy rebase
 nadajemy kolejne numery od najwyższego. Testy: dwa (w etapie 1 także trzy) prawdziwe gatewaye z osobnymi
-bazami PostgreSQL i kluczami sekretów, przypięte mTLS, skryptowane workery. Bez testów UI.
+bazami SQLite i kluczami sekretów, przypięte mTLS, skryptowane workery. Bez testów UI.
 
 1. **Silnik i ustawienia konta.** `config_items`, `config_clock`, `config_history`, `config_aliases`,
    `config_peer_cursors` (**0073_config_sync**), HLC, `ConfigSyncService.WatchConfig` i `ConfigHello`,
@@ -3793,8 +3786,7 @@ klienta. Nie powstaje drugi dziennik synchronizacji.
 ### Testy wspólnej konfiguracji
 
 Każdy etap dodaje testy integracyjne `tests/integration/config-sync-*.test.ts` opisane w etapach
-oraz oczekiwane migracje w `packages/db/test/schema.test.ts` (kaskady do `computer_peers`, unikalność
-aliasów, brak `computer_shared_*` po etapie 3). Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
+i sprawdza nową bazę oraz aktualizację starszego pliku SQLite. Testy bezpieczeństwa sprawdzają owner scoping, brak wartości
 sekretów poza łączem i odrzucanie zapisów rekordów workera spoza domu.
 
 ### Federacja Issues

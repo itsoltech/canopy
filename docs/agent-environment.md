@@ -52,7 +52,7 @@ z **Connectors → GitHub** na webie i desktopie oraz z **Settings → GitHub** 
 
 Status: zaimplementowane (2026-11-21), w tym import skilli z publicznych witryn HTTPS,
 diff zmian skilla przed aktualizacją w web/desktop i na mobile, dobór kont do źródła
-przy imporcie skilli i marketplace, odczyt dużych artefaktów i raportów z PostgreSQL,
+przy imporcie skilli i marketplace, odczyt dużych artefaktów i raportów z bazy,
 obsługa znaczników aktywnych sesji Claude i porównywanie konfiguracji
 pluginów niezależnie od kolejności kluczy JSON, porównywanie instalacji Windows
 bez bitów wykonywalności POSIX oraz natywne wersjonowanie cache pluginów Codexa.
@@ -469,11 +469,8 @@ widoczny komunikat oczekiwania. Rozwiązanie wcześniejszych konfliktów zwalnia
 budżet i udostępnia ich diff przy następnym reconcile; status nie znika przez
 odrzucenie całego raportu.
 
-Połączenia PostgreSQL gatewaya mają jawny limit 256 MiB na wiadomość protokołu,
-zarówno z diagnostyką bazy, jak i bez niej. Obejmuje to raport do 128 MiB JSON,
-formatowanie `jsonb` i pozostałe pola wiersza. Domyślne 16 MiB sterownika nie
-wystarcza dla poprawnych artefaktów i raportów z plikami zakodowanymi w base64:
-przekroczenie zrywało odczyt biblioteki oraz łącze workera. Limity uploadu,
+SQLite odczytuje raport i artefakt jako jedną wartość, bez limitu wiadomości między gatewayem
+a bazą. Limity uploadu,
 przypisań i raportów pozostają takie same; zapisane wcześniej dane nie wymagają
 migracji ani ponownego dodawania skilli.
 

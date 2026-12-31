@@ -8,26 +8,14 @@ const PROCESS_STABLE_MS = 60_000;
 
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export async function until(
-  check: () => Promise<boolean>,
-  timeout = 60_000,
-  alive: () => boolean = () => true,
-  failure: () => Error | undefined = () => undefined,
-) {
+export async function until(check: () => Promise<boolean>, timeout = 60_000, alive: () => boolean = () => true) {
   const end = Date.now() + timeout;
 
   while (Date.now() < end && alive()) {
-    const error = failure();
-
-    if (error) throw error;
-
     if (await check().catch(() => false)) return;
     await delay(150);
   }
 
-  const error = failure();
-
-  if (error) throw error;
   throw new Error("Service did not become ready; see the desktop logs");
 }
 
@@ -38,15 +26,13 @@ export interface ProcessSpec {
   cwd: string;
   env: NodeJS.ProcessEnv;
   restart?: boolean | "continuous";
-  stopSignal?: NodeJS.Signals;
-  stop?: () => Promise<void>;
 }
 
 /** Tracks only owned process groups; never uses process-name matching. */
 export class Supervisor {
   private stopping = false;
   private readonly quiesced = new Set<string>();
-  private children = new Map<string, { child: ChildProcess; closed: Promise<void>; spec: ProcessSpec }>();
+  private children = new Map<string, { child: ChildProcess; closed: Promise<void> }>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   constructor(
     private readonly logs: Logs,
@@ -87,7 +73,7 @@ export class Supervisor {
     });
 
     const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
-    this.children.set(spec.name, { child, closed, spec });
+    this.children.set(spec.name, { child, closed });
     child.stdout?.on("data", this.logs.stream(spec.name));
     child.stderr?.on("data", this.logs.stream(spec.name));
     child.once("error", (error) => this.logs.write(spec.name, error.message));
@@ -178,7 +164,7 @@ export class Supervisor {
     const entry = this.children.get(name);
 
     if (!entry) return;
-    const { child, closed, spec } = entry;
+    const { child, closed } = entry;
     const timeout = setTimeout(() => this.signal(child, "SIGKILL"), 10_000);
 
     try {
@@ -189,8 +175,7 @@ export class Supervisor {
         });
         // EOF also requests ordinary shutdown if the sidecar is still starting and misses the message.
         child.stdin.end(message + "\n");
-      } else if (spec.stop) await spec.stop().catch(() => this.signal(child, "SIGTERM"));
-      else this.signal(child, spec.stopSignal ?? "SIGTERM");
+      } else this.signal(child, "SIGTERM");
       await closed;
     } finally {
       clearTimeout(timeout);
@@ -205,11 +190,5 @@ export class Supervisor {
     for (const name of [...this.children.keys()].reverse()) await this.stopProcess(name, messages?.[name]);
 
     this.children.clear();
-  }
-  async run(spec: ProcessSpec) {
-    const { child, closed } = this.start(spec);
-    await closed;
-
-    if (child.exitCode !== 0) throw new Error(`${spec.name} failed; see the desktop logs`);
   }
 }

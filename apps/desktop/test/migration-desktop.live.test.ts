@@ -7,7 +7,6 @@ import { Result } from "effect";
 import {
   createRelocationSandbox,
   privateFile,
-  relocationAvailable,
   sqliteRelocationAvailable,
 } from "../../../tests/integration/support/gateway-relocation.ts";
 import type { SshConfig } from "../../gateway/src/migration/cutover-ssh.ts";
@@ -17,14 +16,9 @@ import { runtimePaths } from "../src/runtime/launch.ts";
 import { DesktopGatewayMigration } from "../src/runtime/migration-desktop.ts";
 import { MigrationJournalFile } from "../src/runtime/migration-state.ts";
 import { DesktopRuntime, type Secrets } from "../src/runtime/runtime.ts";
-import { postgresArchive, postgresRegistry } from "./postgres-fixture.ts";
 
 const temp = tempDirs();
 const build = process.env["CANOPY_DESKTOP_RUNTIME"] ?? resolve(import.meta.dir, "../build/runtime");
-
-const sqlite =
-  existsSync(join(build, "target.json")) &&
-  JSON.parse(readFileSync(join(build, "target.json"), "utf8")).databaseBootstrap === "sqlite-v1";
 
 function useLoopbackSsh(directory: string, host: SshConfig) {
   const binary = Bun.which("ssh");
@@ -76,9 +70,7 @@ function useLoopbackSsh(directory: string, host: SshConfig) {
 
 async function migrateDesktop(kind: "move" | "join") {
   const scratch = temp("desktop-");
-  const fixture = sqlite ? undefined : postgresArchive(join(scratch, "pg"));
-  const registry = fixture ? await postgresRegistry(fixture.bytes) : undefined;
-  const paths = { ...runtimePaths(build), ...(fixture && { postgres: fixture.manifest }) };
+  const paths = runtimePaths(build);
   const directory = join(scratch, "source");
   const destination = join(scratch, "server");
   mkdirSync(directory, { mode: 0o700 });
@@ -88,13 +80,11 @@ async function migrateDesktop(kind: "move" | "join") {
   key[31] = 13; // A canonical 32-byte base64 key can end in 0=.
 
   const secrets: Secrets = {
-    databasePassword: randomBytes(32).toString("hex"),
-    runtimeDatabasePassword: randomBytes(32).toString("hex"),
     secretsKey: key.toString("base64"),
     serviceToken: randomBytes(32).toString("hex"),
   };
 
-  const launch = () => new DesktopRuntime(directory, paths, secrets, undefined, registry);
+  const launch = () => new DesktopRuntime(directory, paths, secrets);
   let desktop: DesktopRuntime | undefined;
   let restoreEnvironment: (() => void) | undefined;
 
@@ -102,7 +92,7 @@ async function migrateDesktop(kind: "move" | "join") {
     const joining = kind === "join";
 
     const target = await sandbox.host("target", {
-      ...(sqlite ? { engine: "sqlite" as const } : { major: 18 as const }),
+      engine: "sqlite",
       ownerEmail: "dev@localhost",
       ...(joining && { migrated: true, secretsKey: randomBytes(32).toString("base64") }),
     });
@@ -194,13 +184,13 @@ async function migrateDesktop(kind: "move" | "join") {
   } finally {
     await desktop?.stop();
     restoreEnvironment?.();
-    await Promise.all([registry?.close(), sandbox.close()]);
+    await sandbox.close();
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
 for (const kind of ["move", "join"] as const)
-  test.skipIf(!(sqlite ? sqliteRelocationAvailable : relocationAvailable) || !existsSync(runtimePaths(build).gateway))(
+  test.skipIf(!sqliteRelocationAvailable || !existsSync(runtimePaths(build).gateway))(
     `Desktop completes ${kind} over real SSH and resumes Remote after restarting during handoff`,
     () => migrateDesktop(kind),
     120_000,

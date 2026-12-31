@@ -55,10 +55,13 @@ describe("source log security and bounded exports", () => {
     out("token-123456 héllo\n");
     out(Buffer.alloc(LOG_LIMITS.line + 10, 65));
     out("secret discarded\nworker connected again\n");
+    logs.write("gateway", "connection failed postgres://worker:private-password@example.org/canopy");
     logs.write("../outside", "not allowed");
     const text = await readFile(join(logs.directory, "gateway.log"), "utf8");
     expect(text).not.toContain("a-private-token");
     expect(text).toContain("[REDACTED] héllo");
+    expect(text).toContain("connection failed [address]");
+    expect(text).not.toContain("private-password");
     expect(text).toContain("worker connected again");
     expect(text).not.toContain("secret discarded");
     expect(await readdir(logs.directory)).toEqual(["gateway.log"]);
@@ -78,7 +81,7 @@ describe("source log security and bounded exports", () => {
       `${at} worker events dropped: worker 11111111-1111-4111-8111-111111111111 thread 22222222-2222-4222-8222-222222222222 count 3 reason deleted_thread`,
       `${at} worker events quarantined: worker 11111111-1111-4111-8111-111111111111 thread 22222222-2222-4222-8222-222222222222 count 1 reason archived_thread`,
       `${at} worker events deferred: count 1 reason legacy_ingest_drain; update the gateway to resume delivery`,
-      `${at} events of thread 22222222-2222-4222-8222-222222222222 not stored (kept on worker 11111111-1111-4111-8111-111111111111): PgConnection: Query failed: thread is archived or deleted /home/private token-secret`,
+      `${at} events of thread 22222222-2222-4222-8222-222222222222 not stored (kept on worker 11111111-1111-4111-8111-111111111111): Query failed: thread is archived or deleted /home/private token-secret`,
       `${at} worker 11111111-1111-4111-8111-111111111111 (Canopy 0.0.0-dev), gateway http://private-host.internal, data /home/private/workspace, journal journal-private`,
       `${at} {"event":"unknown","prompt":"private prompt","token":"top-secret"}`,
       `${at} ERROR: write failed`,
@@ -115,7 +118,7 @@ describe("source log security and bounded exports", () => {
       "0.0.0-dev",
       "11111111",
       "22222222",
-      "PgConnection",
+      "Query failed",
       "token-secret",
       "journal-private",
     ])

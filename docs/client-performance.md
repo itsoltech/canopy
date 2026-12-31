@@ -87,12 +87,11 @@ zależności przez `bun install`. Zapisz commit, wersje Bun/przeglądarki, CPU,
 rozmiar viewportu i liczbę tur; przed i po zmianie używaj tych samych parametrów.
 Nie uruchamiaj równolegle kilku przeglądarek ani kilku eksportów Metro.
 
-`bun scripts/bench/client-stack.ts` uruchamia osobny PostgreSQL w Dockerze,
-gateway i developerski BFF. Porty można wskazać przez `CANOPY_BENCH_WEB_PORT`,
-`CANOPY_BENCH_GATEWAY_PORT`, `CANOPY_BENCH_PG_PORT`. Skrypt odrzuca porty
+`bun scripts/bench/client-stack.ts` uruchamia gateway z osobną bazą
+SQLite i developerski BFF. Porty można wskazać przez `CANOPY_BENCH_WEB_PORT`
+i `CANOPY_BENCH_GATEWAY_PORT`. Skrypt odrzuca porty
 zarezerwowane dla innych stosów. Zatrzymaj **proces skryptu** przez SIGINT/SIGTERM:
-sprząta wyłącznie uruchomione przez siebie procesy i kontener. Usuń swój katalog
-tymczasowy po zakończeniu pomiarów. Syntetyczny worker nie uruchamia CLI ani
+sprząta wyłącznie uruchomione przez siebie procesy i swój katalog z bazą. Syntetyczny worker nie uruchamia CLI ani
 inferencji: na wiadomość odpowiada 200 deltami po 25/s przez prawdziwe łącze.
 W nowej, prywatnej bazie tworzy 500 wątków projektu i 1000 tur z 7099 itemami
 w jednym z nich; wypisuje adres tego wątku. Do sprawdzania otwierania tworzy też wątek

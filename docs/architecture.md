@@ -104,7 +104,7 @@ Zmiana celu zamyka strumienie i usuwa prywatny stan. Szczegóły: [ui-api.md](ui
 
 Jedną bazę na lokalnym dysku obsługuje jeden proces gatewaya. Gateway ma jedno połączenie do zapisu i domyślnie cztery do szybkich odczytów. Przy pierwszym kosztownym odczycie otwiera dodatkowe połączenie w osobnym wątku Bun. Migawki tylko do odczytu mogą zarezerwować ten wątek na całą stronę historii, łącznie ze sprawdzeniem właściciela. Transakcje zapisu, savepointy i jawne rezerwacje korzystają z pisarza. Worker łączy się z gatewayem przez WorkerLink i prowadzi własny dziennik SQLite. Połączone komputery mają osobne bazy i synchronizują dane przez protokół Canopy. [Widoczność zmian i zamykanie puli](durability.md#połączenia-sqlite-gatewaya)
 
-Nowy desktop tworzy plik w profilu użytkownika. Przy aktualizacji profilu z PostgreSQL kontroler może uruchomić dotychczasowy klaster na czas importu. Starsze wdrożenia Compose z wolumenem poświadczeń tylko do odczytu aktualizuje instalator uruchamiany na hoście. Dobiera on konfigurację obrazu i trwały wolumen zapisywalny przez gateway. [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
+Nowy desktop tworzy plik w profilu użytkownika. Wdrożenia Compose instaluje i aktualizuje skrypt uruchamiany na hoście, który wiąże gateway z trwałym wolumenem bazy. SQLite jest jedynym obsługiwanym silnikiem. Desktop i serwer z nieprzeniesioną bazą PostgreSQL odmawiają startu. [Aktualizacja takiej instalacji](migracja-sqlite.md#aktualizacja-instalacji-z-postgresql) [Uruchamianie bazy desktopu](../apps/desktop/src/runtime/local-database.ts) · [Wdrożenie serwerowe](deploy.md#sqlite-w-compose-i-systemd)
 
 Lokalne narzędzia automatyzacji są wykonywane wyłącznie przez worker. Gateway
 wykrywa gotowość, przechowuje grant per worker i właściciel oraz autoryzuje
@@ -657,7 +657,7 @@ canopy/
 │   ├── contracts/        # kod TS wygenerowany z /proto (protoc-gen-es), strict
 │   ├── transport/        # serwer/klient HTTP/2 (Connect/gRPC), AsyncChannel
 │   ├── consolidation/   # projekcja danych źródłowych i katalog tabel dla migracji między gatewayami
-│   ├── db/               # schemat i klient SQLite, import z PostgreSQL
+│   ├── db/               # schemat, klient i aktualizacje SQLite
 │   ├── domain/           # typy domenowe i reguły wspólne dla aplikacji
 │   ├── client-state/     # stan UI i prezentacja wspólne dla web, desktopu i mobile
 │   ├── codex-protocol/   # typy app-server generowane z przypiętej wersji Codexa
@@ -703,7 +703,7 @@ Zasady zależności:
 - **Biblioteka gRPC w Bun:** ConnectRPC (`@connectrpc/connect` + `connect-node`) na `node:http2`. Strumień dwukierunkowy działa po h2c i TLS, także z `@grpc/grpc-js` na Node. Reguły transportu i zamykania: [protocol.md](protocol.md#transport-http2).
 - **Dystrybucja workera:** samodzielne binarki `canopy-worker-<os>-<arch>` w każdym wydaniu oraz obraz `canopy-worker`. CLI dostawców nie są dołączane; worker uruchamia zainstalowane na urządzeniu ([provider-cli.md](provider-cli.md), [release.md](release.md)).
 - **Interaktywne uprawnienia w Codexie:** zamiast Codex SDK (tylko statyczne `approvalPolicy`) używamy `codex app-server`, który wysyła prośby o zgodę jako żądania JSON-RPC. **Ryzyko:** app-server jest oznaczony jako eksperymentalny. Ograniczamy je przypięciem wersji Codexa, typami generowanymi z tej wersji (`@canopy/codex-protocol`) i zgłaszaniem wersji w `Hello.providers`.
-- Gateway wykonuje zapytania przez Effect SQL. Baza SQLite ma własny schemat początkowy i wersję. Importer korzysta z historii 246 migracji PostgreSQL. [Model danych](data-model.md)
+- Gateway wykonuje zapytania przez Effect SQL. Baza SQLite ma własny schemat początkowy i wersję. Starszy plik gateway aktualizuje przy starcie. [Model danych](data-model.md)
 - **Framework UI:** Svelte 5 / SvelteKit z adapter-node (web i desktop), Expo (mobile).
 - Gateway zapisuje komendy i epoki połączeń w lokalnej bazie, a po restarcie odtwarza kolejkę. Subskrypcje UI działają w procesie gatewaya. [Trwałość](durability.md#42-outbox-komend)
 

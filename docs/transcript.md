@@ -335,7 +335,7 @@ plik współdzielony pozostaje na dysku, dopóki potrzebuje go inne zdarzenie.
 `shell_input_prepared` zapisuje stan `running`, potem jeden końcowy `completed`, `failed`
 albo `interrupted`. Gateway w tej samej transakcji aktualizuje JSONB wejścia tury i steera
 po `shell_input_id`, również tury powstałej po odrzuceniu steera. Końcowy wynik jest niezmienny;
-powtórzone zdarzenia nie nadpisują go. Nie potrzeba migracji PostgreSQL.
+powtórzone zdarzenia nie nadpisują go. Nie potrzeba zmiany schematu.
 
 Wejście zachowuje komendę, cwd, kod wyjścia, ograniczony wynik i dokładny tekst dostarczony
 harnessowi. Inne urządzenia, przeładowanie strony i replay po reconnect pokazują te same dane.
@@ -437,7 +437,7 @@ i niesparowane surogaty przez U+FFFD. Nie usuwa spacji Unicode ani zakończeń l
   (w tym diffów) wartością `null` i ścieżką w `raw_payload_refs`. Od migracji
   `0185` ścieżka może też wskazywać ciąg, który koduje obiekt lub tablicę JSON
   w zmapowanym wyniku lub wejściu narzędzia albo w ogólnym itemie dostawcy.
-  PostgreSQL sprawdza dokładną reprezentację JSONB przed zapisem referencji,
+  Przed zapisem referencji gateway sprawdza dokładną reprezentację JSON,
   w tym precyzję i skalę liczb. `thread_event_raw(raw,payload,raw_payload_refs)`
   odtwarza pełny JSON dostawcy z zachowaniem metadanych i nieznanych pól.
 - Ten etap pomija zdarzenia z obrazami, notice i bez mapowania. W SQLite widok

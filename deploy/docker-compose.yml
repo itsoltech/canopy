@@ -1,70 +1,24 @@
-# Canopy on one host (docs/deploy.md). The host installer chooses the database supported by the gateway image.
+# Canopy on one host (docs/deploy.md). The gateway keeps its SQLite database in the gateway-data volume.
 #   cp .env.example .env   # fill in the secrets
 #   ./canopy-server install  # later: ./canopy-server update
 # Put the web port behind a TLS reverse proxy; keep the existing gateway port for workers and self-update.
 # Network access is optional: workers migrate after verifying it, or keep their original server endpoint.
-# This base also works with PostgreSQL-only releases. The installer persists the selected Compose files.
+# Upgrading from PostgreSQL: move to SQLite with the files of Canopy 0.14.0 first (docs/migracja-sqlite.md).
 name: canopy
 
 services:
-  postgres:
-    image: postgres:17
-    # Fewer checkpoints and compressed full-page images cut WAL writes; more memory per sort avoids temporary files
-    # (docs/deploy.md).
-    command:
-      - postgres
-      - -c
-      - checkpoint_timeout=15min
-      - -c
-      - max_wal_size=4GB
-      - -c
-      - wal_compression=lz4
-      - -c
-      - work_mem=16MB
-    restart: unless-stopped
-    networks: [control]
-    environment:
-      POSTGRES_USER: canopy
-      POSTGRES_DB: canopy
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-    volumes:
-      - postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U canopy -d canopy"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  migrate:
-    image: ghcr.io/itsoltech/canopy-gateway:${CANOPY_TAG:-latest}
-    command: ["migrate"]
-    restart: "no"
-    networks: [control]
-    healthcheck:
-      disable: true
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      CANOPY_DATABASE_URL: postgres://canopy:${POSTGRES_PASSWORD:-}@postgres:5432/canopy
-      CANOPY_DATABASE_RUNTIME_PASSWORD_FILE: /home/canopy/.local/share/canopy/database/runtime-password
-      CANOPY_DATABASE_INDEX_MODE: ${CANOPY_DATABASE_INDEX_MODE:-blocking}
-    volumes:
-      - database-runtime:/home/canopy/.local/share/canopy/database
-
   gateway:
     image: ghcr.io/itsoltech/canopy-gateway:${CANOPY_TAG:-latest}
     restart: unless-stopped
     networks:
       control:
         aliases: [gateway-upstream]
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
     environment:
-      CANOPY_DATABASE_URL: postgres://canopy_runtime@postgres:5432/canopy
-      CANOPY_DATABASE_PASSWORD_FILE: /home/canopy/.local/share/canopy/database/runtime-password
-      CANOPY_MIGRATE: "0"
+      # The gateway creates and upgrades its database on start.
+      CANOPY_SQLITE_PATH: /home/canopy/.local/share/canopy/database/gateway.sqlite
+      # Settings of an older PostgreSQL installation left in .env. Only a marker is passed, never the credential:
+      # with it and no SQLite database, the gateway refuses to start instead of creating an empty one.
+      CANOPY_DATABASE_URL: ${POSTGRES_PASSWORD:+postgres://legacy}${CANOPY_DATABASE_URL:+postgres://legacy}
       CANOPY_UI_SERVICE_TOKEN: ${CANOPY_UI_SERVICE_TOKEN:?set CANOPY_UI_SERVICE_TOKEN in .env}
       CANOPY_SECRETS_KEY: ${CANOPY_SECRETS_KEY:?set CANOPY_SECRETS_KEY in .env}
       CANOPY_SECRETS_KEYS: ${CANOPY_SECRETS_KEYS:-}
@@ -87,7 +41,8 @@ services:
     volumes:
       # Previous web releases (assets of tabs still open after an update) and the update cache.
       - gateway-cache:/home/canopy/.cache/canopy
-      - database-runtime:/home/canopy/.local/share/canopy/database:ro
+      # The database, its authority record and journals, owned by the image's user (65532:65532).
+      - gateway-data:/home/canopy/.local/share/canopy/database
     ports:
       # The web app: keep 127.0.0.1 behind a reverse proxy or Tailscale Serve on this host.
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
@@ -137,7 +92,6 @@ networks:
   control: {}
 
 volumes:
-  postgres:
-  database-runtime:
+  gateway-data:
   gateway-cache:
   worker-home:

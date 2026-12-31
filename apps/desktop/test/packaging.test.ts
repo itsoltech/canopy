@@ -1,14 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  copyFileSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  lstatSync,
-  readlinkSync,
-  renameSync,
-  unlinkSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync, lstatSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { Arch } from "electron-builder";
@@ -42,11 +33,6 @@ const verify = require("../scripts/verify-package.cjs") as (context: PackageCont
 
 const { packageMetrics } = require("../scripts/package-metrics.cjs") as {
   packageMetrics(app: string, resources: string, target: string): { target: string; total: number; budget: number };
-};
-
-const { restorePostgresLinks, linkDuplicateLibraries } = require("../scripts/postgres.cjs") as {
-  restorePostgresLinks(directory: string): void;
-  linkDuplicateLibraries(directory: string): void;
 };
 
 const { machOArchitectures, thinMachOFilesPortable } = require("../scripts/macho.cjs") as {
@@ -94,14 +80,6 @@ async function packed(extraAsarDependency = false, notices = generatedNotices, p
   ])
     writeFileSync(join(runtime, path), "fixture");
   writeFileSync(join(runtime, "target.json"), JSON.stringify({ target }));
-  writeFileSync(
-    join(runtime, "postgres.json"),
-    JSON.stringify({
-      packageName: `@embedded-postgres/${target.replace("win32", "windows")}`,
-      target,
-      integrity: `sha512-${Buffer.alloc(64).toString("base64")}`,
-    }),
-  );
   const shell = makeTemp("canopy-asar-source-");
   mkdirSync(join(shell, "dist"));
   writeFileSync(join(shell, "dist/main.cjs"), "module.exports = {};");
@@ -143,15 +121,6 @@ test("packaging verifies the notices supplied by the runtime revision", async ()
   );
 });
 
-test("packaging retains the SQLite bootstrap capability with the gateway that supplied it", async () => {
-  const { context, runtime } = await packed();
-  const marker = JSON.stringify({ target: "linux-x64", databaseBootstrap: "sqlite-v1" });
-  writeFileSync(join(context.packager.projectDir, "build/runtime", "target.json"), marker);
-  await expect(verify(context)).rejects.toThrow("Packaged database bootstrap differs from the built runtime");
-  writeFileSync(join(runtime, "target.json"), marker);
-  await expect(verify(context)).resolves.toBeUndefined();
-});
-
 test("packaging preserves the built sidebar icon and its compressed variants", async () => {
   const { context, runtime } = await packed(false, generatedNotices, "win32");
   const directory = "web/client/channels/nightly";
@@ -178,15 +147,10 @@ test("packaging preserves the built sidebar icon and its compressed variants", a
   await expect(verify(context)).rejects.toThrow("Packaged sidebar icon asset differs from the web build");
 });
 
-test("packaging rejects bundled agent CLIs and a bundled database", async () => {
+test("packaging rejects bundled agent CLIs", async () => {
   const first = await packed();
   writeFileSync(join(first.runtime, "node_modules/@anthropic-ai/claude-agent-sdk/claude"), "not allowed");
   await expect(verify(first.context)).rejects.toThrow("Agent CLI must not be packaged");
-  const second = await packed();
-  mkdirSync(join(second.runtime, "postgres"));
-  await expect(verify(second.context)).rejects.toThrow(
-    "Keep the PostgreSQL upgrade runtime out of the application package",
-  );
 });
 
 async function verifyMacPackaging(arch: "x64" | "arm64") {
@@ -228,14 +192,6 @@ async function verifyMacPackaging(arch: "x64" | "arm64") {
   const target = `darwin-${arch}`;
   renameSync(join(runtime, "node_modules/@img/sharp-linux-x64"), join(runtime, `node_modules/@img/sharp-${target}`));
   writeFileSync(join(runtime, "target.json"), JSON.stringify({ target }));
-  writeFileSync(
-    join(runtime, "postgres.json"),
-    JSON.stringify({
-      packageName: `@embedded-postgres/${target}`,
-      target,
-      integrity: `sha512-${Buffer.alloc(64).toString("base64")}`,
-    }),
-  );
   const nativeBinary = machO[arch];
   const otherArch = arch === "arm64" ? "x64" : "arm64";
   writeFileSync(join(runtime, "bun"), nativeBinary);
@@ -342,7 +298,8 @@ test("the size guard rejects duplicated large files even outside node_modules", 
   expect(() => packageMetrics(app, app, "linux-x64")).toThrow("Duplicate large packaged files");
 });
 
-test.each(["sqlite-schema/threads.sql"])("the desktop gateway restores bundled %s byte for byte", async (file) => {
+test("the desktop gateway restores the bundled SQLite schema byte for byte", async () => {
+  const file = "sqlite-schema/threads.sql";
   const directory = makeTemp("canopy-schema-bundle-");
   const path = join(directory, "db/src", file);
   mkdirSync(dirname(path), { recursive: true });
@@ -372,47 +329,8 @@ test("standalone and Docker compiler plugins refuse a native SDK CLI import", as
   expect(result.logs.map((log) => log.message).join("\n")).toContain("never bundled");
 });
 
-test("Postgres aliases replace dereferenced copies, with relative links that survive moving the runtime", () => {
-  const directory = makeTemp("canopy-postgres-alias-");
-  mkdirSync(join(directory, "lib"));
-  writeFileSync(join(directory, "lib/libicudata.77.1.dylib"), "icu");
-  writeFileSync(join(directory, "lib/libicudata.dylib"), "icu");
-  writeFileSync(
-    join(directory, "pg-symlinks.json"),
-    JSON.stringify([{ source: "native/lib/libicudata.77.1.dylib", target: "native/lib/libicudata.dylib" }]),
-  );
-  restorePostgresLinks(directory);
-  expect(lstatSync(join(directory, "lib/libicudata.dylib")).isSymbolicLink()).toBe(true);
-  expect(readlinkSync(join(directory, "lib/libicudata.dylib"))).toBe("libicudata.77.1.dylib");
-  expect(readFileSync(join(directory, "lib/libicudata.dylib"), "utf8")).toBe("icu");
-});
-
-test("Postgres library copies without a manifest become links to the most specific name", () => {
-  // The pinned 18.6 package ships an empty pg-symlinks.json and three 30 MB copies of each ICU library.
-  const directory = makeTemp("canopy-postgres-dedupe-");
-  mkdirSync(join(directory, "lib"));
-
-  for (const name of [
-    "libicudata.77.1.dylib",
-    "libicudata.77.dylib",
-    "libicudata.dylib",
-    "libicuuc.so.77.1",
-    "libicuuc.so.77",
-  ])
-    writeFileSync(join(directory, "lib", name), name.includes("icudata") ? "data" : "uc");
-  writeFileSync(join(directory, "lib/libpq.5.dylib"), "pq5");
-  writeFileSync(join(directory, "lib/libpq.dylib"), "different");
-  linkDuplicateLibraries(directory);
-  expect(readlinkSync(join(directory, "lib/libicudata.dylib"))).toBe("libicudata.77.1.dylib");
-  expect(readlinkSync(join(directory, "lib/libicudata.77.dylib"))).toBe("libicudata.77.1.dylib");
-  expect(lstatSync(join(directory, "lib/libicudata.77.1.dylib")).isFile()).toBe(true);
-  expect(readlinkSync(join(directory, "lib/libicuuc.so.77"))).toBe("libicuuc.so.77.1");
-  // Different contents are never linked.
-  expect(lstatSync(join(directory, "lib/libpq.dylib")).isFile()).toBe(true);
-});
-
-test.each(macArchitectures)("PostgreSQL thinning selects the exact %s slice without lipo or Xcode", (arch) => {
-  const directory = makeTemp("canopy-postgres-fat-macho-");
+test.each(macArchitectures)("Mach-O thinning selects the exact %s slice without lipo or Xcode", (arch) => {
+  const directory = makeTemp("canopy-fat-macho-");
   const { arm64, x64 } = machO;
   const header = Buffer.alloc(48);
   header.writeUInt32BE(0xcafebabe, 0);
@@ -423,7 +341,7 @@ test.each(macArchitectures)("PostgreSQL thinning selects the exact %s slice with
   header.writeUInt32BE(0x100000c, 28);
   header.writeUInt32BE(48 + x64.length, 36);
   header.writeUInt32BE(arm64.length, 40);
-  const binary = join(directory, "postgres");
+  const binary = join(directory, "bun");
   writeFileSync(binary, Buffer.concat([header, x64, arm64]), { mode: 0o755 });
   expect(machOArchitectures(binary)).toEqual(["x64", "arm64"]);
   thinMachOFilesPortable(directory, arch);

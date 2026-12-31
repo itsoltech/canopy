@@ -1,20 +1,20 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { freePort } from "./config.ts";
+import { freePort, type Secrets } from "./config.ts";
 import { prepareLocalDatabase, type LocalDatabaseOptions } from "./local-database.ts";
 import { localGatewayClient, localGatewayEnvironment, localGatewayTarget } from "./gateway-env.ts";
 import { gatewayLiveness } from "./liveness.ts";
-import { retireImportedPostgresLater } from "./postgres-retirement.ts";
 import { until } from "./process.ts";
 
 interface LocalServices extends LocalDatabaseOptions {
+  secrets: Secrets;
   webOrigin: string;
 }
 
 export async function startLocalServices(options: LocalServices) {
   const { directory, paths, secrets, env, supervisor, signal } = options;
-  const database = await prepareLocalDatabase(options);
+  const databasePath = await prepareLocalDatabase(options);
   const port = await freePort();
   const { target, certFile, keyFile } = await localGatewayTarget(directory, port, secrets.serviceToken);
   signal.throwIfAborted();
@@ -24,7 +24,7 @@ export async function startLocalServices(options: LocalServices) {
     args: [paths.gateway],
     cwd: dirname(paths.gateway),
     env: localGatewayEnvironment(env, secrets, {
-      database,
+      databasePath,
       port,
       webOrigin: options.webOrigin,
       certFile,
@@ -43,12 +43,11 @@ export async function startLocalServices(options: LocalServices) {
     () => !signal.aborted,
   );
 
-  if (database.engine === "sqlite") retireImportedPostgresLater(directory, options);
   const workerDirectory = join(directory, "local-worker");
   let token: string | undefined;
 
   if (!existsSync(join(workerDirectory, "worker.json")))
     token = (await localGatewayClient(target).createWorkerEnrollment({ name: `Canopy · ${hostname()}` })).token;
 
-  return { target, workerDirectory, token, database };
+  return { target, workerDirectory, token };
 }

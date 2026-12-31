@@ -1089,7 +1089,7 @@ bez blokady harmonogramu i bez zajętego połączenia SQL. Zatwierdzenie sprawdz
 wersję, właściciela i termin lease, wystąpienie, współbieżność oraz dostępność wybranego
 workspace'u. Pauza lub edycja podczas przygotowania uniemożliwia zapis starego wystąpienia.
 Niewykorzystany worktree pozostaje w trwałym rejestrze i podlega zwykłemu cleanupowi;
-utworzenie katalogu na workerze nie jest częścią transakcji PostgreSQL.
+utworzenie katalogu na workerze nie jest częścią transakcji bazy.
 Historia UI pokazuje pięć ostatnich wystąpień, w tym pominięcia; pełna historia pozostaje w bazie.
 
 ### Edycja harmonogramu przez użytkownika
@@ -1156,7 +1156,7 @@ sequenceDiagram
     participant A as Wątek główny (model)
     participant WA as Worker
     participant GW as Gateway
-    participant DB as PostgreSQL
+    participant DB as SQLite
     participant B as Wątek boczny B
 
     A->>WA: tool spawn_thread(title, prompt, agent)
@@ -1237,7 +1237,7 @@ białych znaków; `Quote message` otwiera komentarz do cytatu. Na mobile te akcj
 są dostępne po przytrzymaniu wiadomości, także gdy jest zwinięta.
 
 Regresja `tests/integration/agent-bus-whitespace.test.ts` obejmuje oba adaptery,
-wiadomość dziecka do rodzica (kolejka i steer), zapis PostgreSQL, dostarczenie przez
+wiadomość dziecka do rodzica (kolejka i steer), zapis w bazie, dostarczenie przez
 gRPC oraz odtworzenie tekstu z delt przez klienta z koalescencją i serializacją JSON.
 
 ### Odczyt nagrań

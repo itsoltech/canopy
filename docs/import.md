@@ -796,9 +796,9 @@ Migracja `0238_cli_import_agents` dopuszcza identyfikatory źródeł Antigravity
   `fixtures/instance-claude.ts`): import natywny, tura w Canopy uruchamia `--resume` importowanej sesji
   w `<data_dir>/claude-home`; Continue in a new thread niesie notatkę w instrukcjach; nowe tury CLI trafiają
   do tego samego wątku i kopii; Undo usuwa kopie nieużyte i zostawia kopię wątku z turą z Canopy.
-- **Blokady** (`tests/integration/import-locks.test.ts`, PostgreSQL): 40 rund, w każdej naraz i w losowej
+- **Blokady** (`tests/integration/import-locks.test.ts`, SQLite): 40 rund, w każdej naraz i w losowej
   kolejności utworzenie dopisania, Undo, Cancel, Resume, zapis strony, błąd i koniec pozycji oraz zwolnienie usuniętych
-  wątków na tych samych wątkach; żadnego `40P01`, każdy wątek ma dokładnie jedną żywą pozycję, a `last_seq`
+  wątków na tych samych wątkach; żadnego błędu blokady, każdy wątek ma dokładnie jedną żywą pozycję, a `last_seq`
   zgadza się ze zdarzeniami. Undo przebiegu, którego wątek kontynuował późniejszy import, jest odrzucane bez zmian.
 - **Adapter Codex** (`apps/worker/src/import/codex-history.test.ts`): tury, komenda z wynikiem i te same id
   przy podziale na strony; syntetyczny starszy rollout (bez `item_completed`): wiadomości, rozumowanie,
