@@ -1,26 +1,14 @@
 import { currentBotInput, messengerRecipient } from "../bot-current-input.ts";
-import { databaseNow, arrayValues, isSqlite, rowLock, readStrings } from "./sql.ts";
-import { lockedOwnerModule, ownerModule } from "../store/module-access.ts";
+import { databaseNow, arrayValues, rowLock, readStrings } from "./sql.ts";
+import { lockedOwnerModule } from "../store/module-access.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { activeConversation, currentChannelEpoch } from "./conversation-access.ts";
 import { linkedMessengerActive } from "./linked-account.ts";
 import type { MessengerProvider } from "./provider.ts";
+import { bufferedMessages, dispatchCandidates, type BufferConversation, type BufferedMessage } from "./store-buffer.ts";
 import { inboundActivity } from "./store-activity.ts";
-import type { ConversationRow, RouteRow, SteerInput } from "./types.ts";
-
-interface BufferedMessage {
-  id: string;
-  source_message_id: string;
-  author_id: string;
-  author_name: string | null;
-  text: string;
-  slack_file_ids: string[] | string;
-  provider_timestamp: string;
-  received_at: Date | string;
-  input_id: string | null;
-  unconfirmed: boolean;
-}
+import type { SteerInput } from "./types.ts";
 
 function messageLine(message: BufferedMessage) {
   return JSON.stringify({
@@ -87,19 +75,16 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
 
       if (!(yield* activeConversation(sql, botId, id))) return undefined;
 
-      const conversation = (yield* sql<
-        ConversationRow & RouteRow
-      >`SELECT c.*,r.bot_id,r.account_id,r.observe,r.delivery,r.user_ids,
+      const conversation =
+        (yield* sql<BufferConversation>`SELECT c.*,r.bot_id,r.account_id,r.observe,r.delivery,r.user_ids,
         (r.channel_context AND c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)})) AS channel_context
       FROM bot_channel_conversations c JOIN bot_channel_routes r ON r.id=c.route_id WHERE c.id=${id} ${rowLock(sql, sql`FOR UPDATE OF c`)}`)[0]!;
 
       yield* recoverUnconfirmed(sql, id);
 
-      const messages =
-        yield* sql<BufferedMessage>`SELECT CAST(m.id AS TEXT) AS id,m.source_message_id,m.author_id,m.author_name,m.text,m.slack_file_ids,m.provider_timestamp,m.received_at,m.input_id,i.status='unconfirmed' AS unconfirmed FROM bot_channel_messages m
-      LEFT JOIN bot_channel_inputs i ON i.id=m.input_id WHERE m.conversation_id=${id} AND m.state='buffered'
-      AND (${bots[0].provider !== "telegram"} OR m.text<>'' OR ${isSqlite(sql) ? sql`json_array_length(m.slack_file_ids)` : sql`cardinality(m.slack_file_ids)`}>0)
-      AND NOT m.deleted AND m.author_id IN ${sql.in(readStrings(conversation.user_ids))} ORDER BY m.received_at,m.id LIMIT 40`;
+      const messages = yield* bufferedMessages(sql, conversation, bots[0].provider, Boolean(active));
+
+      if (!messages) return undefined;
 
       if (!messages.length) {
         yield* sql`UPDATE bot_channel_conversations SET first_received_at=NULL,last_received_at=NULL WHERE id=${id}`;
@@ -202,29 +187,7 @@ function dispatchConversation(sql: SqlClient.SqlClient, owner: string, id: strin
 export function messengerDispatch(sql: SqlClient.SqlClient) {
   const dispatchBatch = (owner: string, now: Date) =>
     Effect.gen(function* () {
-      // Start with the two sparse queues before checking routes for the candidate conversations.
-      // CROSS JOIN keeps SQLite from walking a busy route's entire conversation history.
-      const candidates = yield* sql<{ id: string; kind: "inbound" | "outbound" }>`WITH pending(id) AS (
-          SELECT id FROM bot_channel_conversations WHERE first_received_at IS NOT NULL
-          UNION
-          SELECT i.conversation_id FROM bot_channel_inputs i JOIN bot_turns t ON t.id=i.turn_id
-          WHERE i.status='attempted' AND t.status NOT IN ('queued','running','waiting')
-        ), inbound AS (
-          SELECT c.id,c.first_received_at FROM pending CROSS JOIN bot_channel_conversations c
-          JOIN bot_channel_routes r ON r.id=c.route_id JOIN messenger_accounts a ON a.id=r.account_id
-          WHERE c.id=pending.id AND r.owner_user_id=${owner} AND a.owner_user_id=r.owner_user_id AND ${ownerModule(sql, owner, "bots")}
-          AND r.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}
-          AND (c.channel_id IN (${arrayValues(sql, sql`r.channel_ids`)}) OR (r.direct_messages AND c.direct))
-          ORDER BY c.first_received_at NULLS FIRST,c.id LIMIT 100
-        )
-        SELECT id,'inbound' AS kind,first_received_at FROM inbound
-        UNION ALL
-        SELECT a.id,'outbound',NULL FROM messenger_accounts a
-        WHERE a.owner_user_id=${owner} AND a.enabled AND a.deleted_at IS NULL
-          AND EXISTS(SELECT 1 FROM messenger_outbound o
-            WHERE o.account_id=a.id AND o.status='pending' AND o.available_at<=${now})
-        ORDER BY first_received_at NULLS FIRST,id`;
-
+      const candidates = yield* dispatchCandidates(sql, owner, now);
       const steers: SteerInput[] = [];
       const outbound = new Set<string>();
       let queued = false;

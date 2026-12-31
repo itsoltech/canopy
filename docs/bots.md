@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-12-31, kod źródłowy). W [obserwowanym kanale Slack](#odbiór-i-kolejka-wiadomości)
+gateway zachowuje kolejność wiadomości z kanału głównego także wtedy, gdy autorzy
+piszą na zmianę i bot odpowiada im w różnych wątkach. Dostępność w kanałach
+zależy od [wydania](release.md).
+
 Status (2026-12-31, kod źródłowy). W gatewayu z SQLite powiadomienia
 [watchdogów procesów](execution.md#watchdogi-procesów) z tej samej tury
 nie blokują [raportu do bota](#wysyłanie-wiadomości-do-wątków-projektu).
@@ -1198,12 +1203,30 @@ w kanale otwiera kolejny wątek na Slacku. Gateway osobno adresuje odpowiedzi
 w kanale głównym, jego wątkach i wiadomościach prywatnych. Otwarcie kontekstu
 trwa 5 minut od ostatniej przyjętej wiadomości oraz przez czas aktywnej tury.
 
+Gateway porządkuje wiadomości czekające w buforze Slacka według znacznika
+`ts` oryginalnej wiadomości. W tej kolejności przekazuje je botowi i zapisuje
+w historii czatu właściciela.
+Przy obserwacji kanału z odpowiedziami w wątkach gateway wybiera najstarszą
+oczekującą wiadomość spośród rozmów rozpoczętych w kanale głównym. Dołącza
+do niej kolejne wiadomości tylko do chwili zmiany wątku odpowiedzi.
+Jeśli między wypowiedziami jednej osoby odezwie się druga, bot dostanie
+trzy osobne partie. Gdy środkowa czeka na upływ minutowego limitu, ostatnia
+też czeka. Inne kanały mają niezależne bufory. Gateway nie zmienia kolejności
+już przekazanych partii po spóźnionym zdarzeniu ze Slacka.
+[Wspólny kontekst kanału](#wspólny-kontekst-kanału-slack) może zawierać
+wiadomości, które wciąż czekają w buforze.
+
 Wiadomości, autorzy, identyfikatory i kolejność odbioru są trwałe. Gateway usuwa
 duplikaty zarówno po identyfikatorze zdarzenia, jak i po wiadomości w rozmowie
 (`message` i `app_mention` mogą opisywać tę samą wiadomość). Zegar odbioru gatewaya,
 a nie czas klienta Slack, steruje buforem: rozmowa czeka 3 s ciszy, najwyżej 10 s;
 obserwator 10 s ciszy, najwyżej 30 s. Obserwacja rozpoczyna nowe tury nie częściej
-niż co 60 s; ten limit nie opóźnia uzupełniania już aktywnej tury tej samej rozmowy.
+niż co 60 s w danej rozmowie. Limit nie opóźnia uzupełniania aktywnej tury
+tej samej rozmowy. W obserwowanych rozmowach rozpoczętych w kanale głównym
+gateway czeka na potwierdzenie aktualizacji, zanim przekaże dalsze wiadomości.
+Jeśli w kolejce jest już tura dla innego wątku tej samej grupy rozmów,
+późniejsza wiadomość poczeka na osobną turę.
+
 Partia zawiera najwyżej 40 fragmentów i 32 kB wejścia. Długie wiadomości dzielą się
 na oznaczone części; pełna treść pozostaje w bazie, a dalsze części trafiają do
 kolejnych partii. Edycje aktualizują wyłącznie nieprzetworzone wiadomości z zachowaniem
