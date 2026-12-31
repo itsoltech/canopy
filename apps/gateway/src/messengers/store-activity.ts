@@ -1,4 +1,4 @@
-import { isSqlite, readStrings, confirmedPost } from "./sql.ts";
+import { isSqlite, readStrings, confirmedPost, inboundMessageOrder } from "./sql.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import { attachmentFields, storedBotImage, type AttachmentRow, type StoredAttachment } from "../store/attachments.ts";
@@ -100,7 +100,7 @@ export function inboundActivity(sql: SqlClient.SqlClient, turnId: string, inputI
           ORDER BY p.id) FROM bot_channel_messages p WHERE p.conversation_id=m.conversation_id
           AND p.source_message_id=m.source_message_id HAVING count(*)>1), nullif(m.text,''),'Attachment') AS body
       FROM bot_channel_messages m WHERE m.input_id=${inputId} AND m.message_id=m.source_message_id || ':0'
-      ORDER BY m.received_at,m.id`;
+      ORDER BY ${inboundMessageOrder(sql, source.provider)}`;
 
     for (const row of rows) {
       const name = activityLabel(row.author_name ?? "");
