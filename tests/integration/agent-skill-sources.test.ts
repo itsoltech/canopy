@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { clone, create, toJson } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
@@ -10,7 +10,8 @@ import { skillChanges } from "@canopy/domain/skill-source";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { AgentEnvironment } from "../../apps/gateway/src/agent-environment/service.ts";
-import { eventually, failure, startTestGateway } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { librarySkill, skillMachine } from "./support/agent-skills.ts";
 import { skillRegistry, sourceRepository, sourceGitHttp } from "./support/skill-sources.ts";
 import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
@@ -18,11 +19,12 @@ import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 const root = tempDir("canopy-skill-sources-");
 const repo = sourceRepository(root, "collection");
 const broken = sourceRepository(root, "broken");
+const mixed = sourceRepository(root, "mixed");
 const registry = skillRegistry();
 const gitHttp = sourceGitHttp(root);
 const reviewDescription = "Review each patch carefully. ".repeat(50).trimEnd();
 const reviewDocument = `---\nname: review\ndescription: ${reviewDescription}\n---\nFirst reviewed version.\n`;
-let gateway: Awaited<ReturnType<typeof startTestGateway>>;
+let gateway: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>>;
 let machine: Awaited<ReturnType<typeof skillMachine>>;
 let firstCommit: string;
 let id = "";
@@ -44,10 +46,12 @@ beforeAll(async () => {
   firstCommit = repo.commit();
   broken.skill("skills/bad", "bad");
   broken.commit();
-  gateway = await startTestGateway({
+  gateway = await startScriptedSqliteTestGateway({
     skillSources: {
       fixtureRepo: (url) => {
         if (url === "https://github.com/fixture/collection.git") return `${gitHttp.url}/collection.git`;
+
+        if (url === "https://github.com/fixture/mixed.git") return `${gitHttp.url}/mixed.git`;
 
         if (url === "https://example.invalid/repo.git") return broken.bare;
 
@@ -294,7 +298,7 @@ describe("gateway skill source resolution and maintenance", () => {
 
         return yield* sql<{
           text: string;
-        }>`SELECT preview::text AS text FROM agent_skill_source_previews UNION ALL SELECT artifact::text FROM agent_skill_versions UNION ALL SELECT details::text FROM audit_log`;
+        }>`SELECT preview AS text FROM agent_skill_source_previews UNION ALL SELECT artifact FROM agent_skill_versions UNION ALL SELECT details FROM audit_log`;
       }),
     );
 
@@ -328,6 +332,63 @@ describe("gateway skill source resolution and maintenance", () => {
       ),
     ).toContain("connector");
   });
+
+  test("a GitHub blob link selects one complete skill and tracks its ref despite unrelated symlinks and submodules", async () => {
+    const url = "https://github.com/fixture/mixed";
+    const path = "plugins/tools/skills/inspect";
+    const link = `${url}/blob/release/${path}`;
+    mixed.git("-C", mixed.bare, "config", "uploadpack.allowFilter", "true");
+    mixed.skill(path, "inspect");
+    mixed.skill(`${path}-extra`, "extra");
+    mixed.file("LICENSE", "Fixture license");
+    const base = mixed.commit();
+
+    const submodule = (folder: string) => {
+      // Preserve the gitlink when the fixture stages the worktree, without initializing a submodule.
+      mkdirSync(join(mixed.work, folder));
+      mixed.git("update-index", "--add", "--cacheinfo", `160000,${base},${folder}`);
+    };
+
+    symlinkSync("LICENSE", join(mixed.work, "NOTES.md"));
+    symlinkSync("../../outside", join(mixed.work, `${path}-extra/escape`));
+    submodule("harness");
+    const commit = mixed.commit();
+    mixed.git("push", "origin", "HEAD:release");
+
+    const result = await preview(link);
+    expect(result.source).toMatchObject({ ref: "release", path, commit });
+    expect(result.skills.map((s) => s.path)).toEqual([path]);
+    expect(result.skills[0]?.artifact?.files.map((f) => f.path)).toEqual(["SKILL.md", "scripts/check.sh"]);
+    expect(result.license).toBe("Fixture license");
+    expect((await preview(`${link}/SKILL.md`)).skills).toEqual(result.skills);
+    expect((await preview(`npx skills add ${url} --skill inspect`)).skills).toEqual(result.skills);
+
+    const added = await gateway.api.addSkillSource({
+      previewId: result.id,
+      paths: [path],
+      assignment: { ...librarySkill(), name: "Inspect" },
+      expectedRevision: (await snapshot()).revision,
+    });
+
+    const saved = added.skills.find((s) => s.artifact?.name === "inspect");
+
+    if (!saved) throw new Error("Missing imported skill");
+    expect(saved.source).toMatchObject({ ref: "release", path, commit });
+    mixed.skill(path, "inspect", "Revised instructions.");
+    const update = mixed.commit();
+    mixed.git("push", "origin", "HEAD:release");
+    // Only main now contains a submodule in the skill. Updates must stay on release.
+    submodule(`${path}/nested`);
+    mixed.commit();
+    expect((await gateway.api.checkSkillSource({ id: saved.id })).source?.commit).toBe(update);
+
+    expect(await failure(preview(url))).toContain("symlinks");
+    expect(await failure(preview(`${url}/blob/main/plugins/tools/skills/SKILL.md`))).toContain("SKILL.md");
+    expect(await failure(preview(`${url}/tree/main/harness/skills`))).toContain("submodules");
+    expect(await failure(preview(`${url}/tree/main/${path}-extra`))).toContain("symlinks");
+    expect(await failure(preview(`${url} --skill extra`))).toContain("symlinks");
+    expect(await failure(preview(`${url}/tree/main/${path}`))).toContain("submodules");
+  }, 30_000);
 
   test("closed parser and fetch boundary reject hostile commands, local protocols, metadata hosts and malformed trees without environment mutations", async () => {
     const before = await snapshot();

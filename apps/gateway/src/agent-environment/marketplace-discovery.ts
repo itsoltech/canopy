@@ -29,7 +29,7 @@ export async function discoverMarketplace(
   authorization: SourceAccess,
   options: SourceTransport,
 ) {
-  return readGitSource(source, authorization, options, async (commit, entries, blobs) => {
+  return readGitSource(source, authorization, options, async (commit, { entries }, blobs) => {
     for (const entry of entries) checkSkillPath(entry.path);
 
     const marker = [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"]
