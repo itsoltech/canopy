@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded dev pushes; the newest dev push diffs against the last green Push CI.
+# next and main runs stay independent so each promotion or hotfix keeps its own evidence.
+concurrency:
+  group: push-ci-${{ github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' }}
+
 jobs:
   select:
     if: github.ref_protected && !github.event.deleted

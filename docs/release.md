@@ -2,7 +2,15 @@
 
 Status (2026-12-31, kod źródłowy). Shardy `scripts/test-shards.ts` pomijają testy `*.live.test.*`
 oraz `scripts/bench/**`, a wagi w `scripts/test-timings.json` zostały odświeżone z pełnych
-przebiegów Push CI.
+przebiegów Push CI. W PR-ach `select-checks.ts` bramkuje natywne joby (`native`) i pełną
+macierz pięciu wersji Windows Codex CLI (`codex_matrix`), `static` pomija ciężkie kontrole
+przy zakresie `docs` i zrównolegla kontrole read-only po pojedynczym `svelte-kit sync`,
+`clients` uruchamia PostgreSQL tylko przy zmianach `mobile` (`CANOPY_TEST_NO_POSTGRES=1`)
+oraz zachowuje bezpieczne usunięcia plików klienckich w zakresie `clients`, shardy `tests`
+cache’ują rozszerzenie `prepare-sqlite-reads.ts`, `native-checks.yml` cache’uje archiwa
+Windows Codex z weryfikacją SHA-512 i grupuje niezależne testy per OS, `PR title` korzysta
+z `.github/actions/setup-bun` i `commitlint` pod Bun, a `Push CI` anuluje starsze przebiegi
+w toku na `dev` (zachowując niezależność `next` i `main`).
 
 Status (2026-12-17, kod źródłowy). Natywny test odmowy uruchomienia niepodpisanego
 pomocnika Windows kompiluje go tym samym poleceniem co Release.
@@ -444,9 +452,9 @@ Brak potwierdzonej bazy, błąd API lub przekroczenie czasu wyszukiwania oznacza
 Push CI i PR-y korzystają z tych samych reguł wyboru w `.github/workflows/ci.yml`.
 W pełnym przebiegu działają następujące joby.
 
-- `static` sprawdza `gen:check`, typy, lint, format i podział plików testowych. Przy pushu sprawdza też tytuł scalonego commita przez commitlint.
-- Dwanaście jobów `tests` uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
-- `builds` kompiluje web i binaria. W Push CI `push-native` uruchamia testy źródłowe na macOS i Windows równolegle z kompilacją.
+- `static` zależy od `changes`. Zawsze uruchamia `test-shards.ts --check` i `format:check` (a przy pushu także `commitlint` pod Bun). Dla zmian kodu wykonuje `gen:check`, raz `svelte-kit sync`, a następnie równolegle kontrole read-only (`typecheck`, `svelte-check`, `lint`, `oxlint --type-aware`, `format:check`). Dla samego zakresu `docs` pomija ciężkie kontrole kodu.
+- Dwanaście jobów `tests` cache’uje skompilowane rozszerzenie SQLite (`prepare-sqlite-reads.ts`), uruchamia własne `check:tmp`, generuje raporty JUnit i mierzy czas poszczególnych plików.
+- `builds` kompiluje web i binaria. W PR-ach z `scope=full` buduje i wysyła binaria macOS/Windows tylko przy `native=true` (web i binaria Linux x64 buduje zawsze). W Push CI buduje wszystkie cele, a `push-native` zawsze uruchamia pełne testy źródłowe na macOS i Windows (w tym wszystkie pięć wersji Windows Codex CLI) równolegle z kompilacją.
 
 Pełne Push CI uruchamia smoke artefaktów dla tego samego SHA.
 
@@ -474,10 +482,13 @@ Jeśli pobranie logu się nie uda, komentarz podaje ten stan osobno.
 Po naprawieniu zgłoszonych przyczyn zamknij issue. Następny udany retry otworzy nowe.
 
 PR lub push zmieniający wyłącznie Markdown lub obrazy dokumentacji w `docs/` (PNG/JPEG/WebP/GIF/SVG)
-pomija testy i buildy; statyczne checki nadal działają.
+pomija testy, buildy oraz ciężkie kontrole kodu w `static` (nadal działają `test-shards.ts --check`,
+`format:check`, a przy pushu również `commitlint`).
 
 Dla zmian w poniższych obszarach CI uruchamia `static` i jeden job `Affected client checks`.
-Zakresy można łączyć i dołączać do nich dokumentację.
+Zakresy można łączyć i dołączać do nich dokumentację. Job `clients` pobiera `postgres:17`
+i uruchamia testowego PostgreSQL w `check:tmp` tylko przy `mobile=true`; dla pozostałych
+zmian klienckich ustawia `CANOPY_TEST_NO_POSTGRES=1`.
 
 | Zmienione pliki | Sprawdzenia klienta |
 | --- | --- |
@@ -499,7 +510,10 @@ Przykładowo poprawka samego limitu w `apps/web/src/lib/shared/model-preview.ts`
 uruchamia testy zasobów modelu i strumieniowania pliku, obie kontrole źródeł oraz build web.
 CI pomija wtedy shardy platformy, kompilację gatewaya i workera oraz natywne smoke.
 Kontroler desktopu, katalog `runtime/` i punkty wejścia procesów gatewaya i workera, pakowanie, kod natywny, wspólne
-pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia kodu wybierają pełne CI.
+pakiety, kontrakty, lockfile oraz usunięcia i przeniesienia spoza bezpiecznych ścieżek klienckich wybierają pełne CI.
+Usunięcia wyłącznie wewnątrz ścieżek klienckich (komponenty/źródła web, `apps/web/test/*.test.ts`, `apps/mobile/**`,
+`apps/desktop/test/*.test.ts` poza `packaging.test.ts`) pozostają w zakresie `clients`, bez zgłaszania błędu
+brakującego pliku dla usuniętego testu.
 Kontroler uruchamia osobne procesy i ładuje gotowy BFF. Te zależności wykraczają poza graf importów.
 
 `.github/workflows/pages.yml` uruchamia się po zmianach źródeł strony, skryptów budowania,
@@ -517,11 +531,25 @@ Zmiany `.github/**` zawsze wymagają całości, również przy rozszerzeniu `.md
 Zakres PR-a liczymy od wspólnego przodka z gałęzią bazową. Porównanie obejmuje oba końce rename.
 Błąd odczytu zmian w Git blokuje CI.
 Testy live są opt-in (`CANOPY_LIVE`, prywatne klucze) i nie mają sekretów w CI.
-Nowy push do PR anuluje jego poprzedni przebieg, łącznie z shardami. Przebiegi CI
-po pushu na chronioną gałąź są niezależne. Bun, cache pakietów i zamrożoną instalację
-zapewnia wspólna akcja `.github/actions/setup-bun`.
+Nowy push do PR anuluje jego poprzedni przebieg, łącznie z shardami. W `Push CI`
+nowy push na `dev` anuluje wcześniejszy przebieg `dev` w toku (kolejny przebieg porównuje
+drzewo od ostatniego zielonego Push CI na `dev`, a anulowany przebieg nie wyzwala recovery).
+Przebiegi `Push CI` na `next` i `main` pozostają niezależne. Bun, cache pakietów i zamrożoną
+instalację zapewnia wspólna akcja `.github/actions/setup-bun` (w tym w `PR title`).
 
-W pełnym CI PR-a `builds` kompiluje też workera na darwin-arm64, darwin-x64 i windows-x64.
+W pełnym CI PR-a `select-checks.ts` wyznacza flagi `native` i `codex_matrix`. Gdy PR
+dotyka ścieżek natywnych/platformowych (`apps/desktop/`, `apps/worker/`, `packages/process-governor/`,
+SQLite w `packages/db/` i `apps/gateway/src/sqlite-*`, skryptów binarek/wersji, `.github/`,
+lockfile/manifestu, ikony Dev lub testów wywoływanych w `native-checks.yml`, a także w trybie
+fallback bez bazy), `builds` kompiluje też workera na darwin-arm64, darwin-x64 i windows-x64
+oraz gatewaya z wbudowanym webem na windows-x64, a job `native` uruchamia kontrole na macOS
+i Windows. Pozostałe pełne PR-y (np. zmiany czysto serwerowe w `apps/gateway/` czy `packages/domain/`)
+pomijają ten koszt w PR; po scaleniu Push CI zawsze uruchamia `push-native`.
+W `native-checks.yml` niezależne testy źródłowe są pogrupowane per OS, a na Windows archiwa
+`@openai/codex` trafiają do cache Actions z weryfikacją sumy SHA-512 także przy trafieniu cache.
+Gdy `codex_matrix=false` w PR, krok Windows CLI testuje przypiętą najnowszą wersję (`0.178.0`);
+dla zmian Codex/sekretów/workflow (`codex_matrix=true`) oraz w każdym pełnym Push CI testuje
+wszystkie pięć przypiętych wersji.
 Natywne joby od razu wykonują testy źródłowe. Przed smoke sprawdzają zakończenie
 buildu w tym samym przebiegu, pobierają artefakt `native-binaries-<cel>` i porównują
 wersję zapisaną w buildzie z wersją binarki. `canopy-worker self-check` uruchamia na

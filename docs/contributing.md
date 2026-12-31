@@ -3,9 +3,11 @@
 Status (2026-12-31): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
-testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów, zasady pisania i przeglądu
+testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów (z opcją
+`CANOPY_TEST_NO_POSTGRES=1` dla zestawów bez bazy), zasady pisania i przeglądu
 testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI, wykluczenie
-testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI oraz
+testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI, sprawdzanie tytułu PR
+przez `commitlint` pod Bun z cache `.github/actions/setup-bun` oraz
 dobór lokalnych kontroli, w tym testów klientów przez `test:affected`.
 
 Status (2026-12-03, kod źródłowy). Testy gatewaya z plikową bazą WAL używają rozszerzenia SQLite, które przerywa kosztowne zapytania. Przy uruchomieniu ze źródeł potrzebny jest Clang, a na Linuksie i Windows również LLD. Przed testami można przygotować rozszerzenie poleceniem `bun scripts/prepare-sqlite-reads.ts`. Procesy korzystają z gotowej biblioteki w katalogu cache użytkownika. `CANOPY_NATIVE_DIR` wskazuje alternatywny prywatny katalog z prawem wykonywania. Binarka gatewaya i Desktop zawierają już rozszerzenie.
@@ -272,7 +274,9 @@ lub lockfile. Instaluje też `commit-msg` przez simple-git-hooks. Hook akceptuje
 `feat(web): add a channel` i odrzuca `Web: add a channel`. Workflow **PR title** sprawdza
 tytuł po jego edycji i każdym pushu do PR skierowanego do dev/next/main. Commity merge bota
 mają typ `chore(release)`; nie dopisujemy commitów z numerem wersji.
-Narzędzia commitlint/semantic-release uruchamiają się na Node; używaj **Node 24.10+**
-obok Bun 1.4.5 (CI instaluje Node 24 jawnie).
+Workflow **PR title** i statyczny check w CI uruchamiają `commitlint` pod Bun
+(`bunx --bun --no-install commitlint`) z cache `.github/actions/setup-bun`.
+`semantic-release` oraz wybrane joby testowe nadal uruchamiają się na Node; lokalnie
+używaj **Node 24.10+** obok Bun 1.4.5 (CI instaluje Node 24 tam, gdzie jest potrzebny).
 
 Publikację, okres stabilizacji beta i bootstrap **0.1.0** opisuje [release.md](release.md).
