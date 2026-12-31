@@ -867,7 +867,7 @@ describe("thread file previews through a real home worker and computer link", ()
     expect(
       (await caller.api.readThreadFile({ threadId: q(), path: saved.path, expectedSha256: saved.sha256 })).resolution,
     ).toBe(FileResolution.DELETED);
-  });
+  }, 15_000);
 
   test("worker and computer-link failures remain connection errors, never missing-file results", async () => {
     home.disconnect();

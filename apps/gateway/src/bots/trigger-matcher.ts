@@ -304,7 +304,7 @@ export function matchTriggerEvents(sql: SqlClient.SqlClient, owner: string, now:
       // Only the current generation: an older writer may commit after the delete above.
       const events = yield* sql<EventRow>`SELECT * FROM bot_trigger_events e WHERE owner_user_id = ${owner}
           AND generation = ${generation} AND ${triggerEventReady(sql)}
-        ORDER BY created_at, id LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
+        ORDER BY created_at, ${isSqlite(sql) ? sql`e.rowid` : sql`id`} LIMIT 100 ${rowLock(sql, sql`FOR UPDATE SKIP LOCKED`)}`.pipe(
         jsonRows(sql, "context", "facts", "candidates"),
       );
 
