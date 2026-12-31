@@ -1937,8 +1937,7 @@ Przed wydaniem na prawdziwym Macu, w podpisanym buildzie:
    nie powinny wymagać potwierdzenia. Zweryfikuj ładowanie podpisanego adaptera
    (brak `native-repeat-adapter-unavailable`) i brak nowych próśb o uprawnienia OS.
 
-Testy logiki: `bun test apps/desktop/test/quit-guard.test.ts` (wstrzykiwany zegar,
-bez Electron). Opcjonalny smoke prawdziwego Electron na Linuxie, bez gatewaya,
+Opcjonalny smoke prawdziwego Electron na Linuxie, bez gatewaya,
 workera i bazy: po buildzie web `bun run --filter @canopy/desktop smoke:quit`.
 Używa własnego katalogu danych, BFF na losowym porcie i headless Ozone; obejmuje
 `sendInputEvent` Ctrl+Q, repeat, oba okna, późną subskrypcję, fallback pod ścisłym

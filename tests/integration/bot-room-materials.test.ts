@@ -1,11 +1,11 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { Provider, type RunBotTurn } from "@canopy/contracts";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Code, ConnectError } from "@connectrpc/connect";
-import { fakeConnector } from "./support/connector.ts";
-import { Provider, type RunBotTurn } from "@canopy/contracts";
 import { finishGateway, member, roomView, waitForTurn } from "./fixtures/bot-room-finish.ts";
 import { pauseStream } from "./fixtures/paused-worker-stream.ts";
+import { fakeConnector } from "./support/connector.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
 async function rejected(request: Promise<unknown>, message: string) {
@@ -46,111 +46,122 @@ const read = (gw: ScriptedTestGateway, turn: RunBotTurn, materialId: string, off
     args: offset === undefined ? { material_id: materialId } : { material_id: materialId, offset },
   });
 
-test("only owner-published file pages reach room work and a queued page is fenced when the grant is revoked", async () => {
-  const gw = await finishGateway();
-  const link = gw.core.link.connections.get(gw.workerId)!;
-  const send = link.sendAuthorizedResult.bind(link);
-  let hold: ReturnType<typeof pauseStream> | undefined;
-  const result = spyOn(link, "sendAuthorizedResult");
+describe("bot room materials and access fencing", () => {
+  let gw: ScriptedTestGateway;
+  let seq = 0;
+  const botMember = (name: string, files = false) => member(gw, `${name}-${++seq}`, files);
 
-  try {
-    const reader = await member(gw, "Reader", true);
-    const peer = await member(gw, "Peer");
+  beforeAll(async () => {
+    gw = await finishGateway();
+  }, 30_000);
+  afterEach(() => {
+    gw.worker.handlers.clear();
+    gw.worker.holdTurns = false;
+  });
+  afterAll(async () => {
+    await gw?.close();
+  });
 
-    const { room } = await gw.api.createBotRoom({
-      name: "Review",
-      memberBotIds: [reader, peer],
-      clientRequestId: uuid(),
-    });
+  test("only owner-published file pages reach room work and a queued page is fenced when the grant is revoked", async () => {
+    const link = gw.core.link.connections.get(gw.workerId)!;
+    const send = link.sendAuthorizedResult.bind(link);
+    let hold: ReturnType<typeof pauseStream> | undefined;
+    const result = spyOn(link, "sendAuthorizedResult");
 
-    const target = { roomId: room!.id, expectedEpoch: room!.epoch };
-    const body = "a".repeat(24 * 1024 - 1) + "📎" + uuid();
+    try {
+      const reader = await botMember("Reader", true);
+      const peer = await botMember("Peer");
 
-    const attachmentId = (await gw.api.uploadAttachment({ name: "report.txt", data: new TextEncoder().encode(body) }))
-      .attachment!.id;
+      const { room } = await gw.api.createBotRoom({
+        name: "Review",
+        memberBotIds: [reader, peer],
+        clientRequestId: uuid(),
+      });
 
-    const selection = { attachmentId };
-    const preview = () => gw.api.previewBotRoomMaterial({ ...target, selection });
-    // A non-addressed member is still a recipient of any resulting report.
-    await rejected(preview(), "unavailable");
-    const { bot } = await gw.api.getBot({ botId: peer });
-    await gw.api.updateBot({
-      botId: peer,
-      configuration: { ...bot!.configuration!, files: true },
-      projectScope: { allProjects: false, projectIds: [] },
-    });
-    const file = await preview();
+      const target = { roomId: room!.id, expectedEpoch: room!.epoch };
+      const body = "a".repeat(24 * 1024 - 1) + "📎" + uuid();
 
-    const stale = {
-      ...target,
-      mode: "opinions",
-      recipientBotIds: [reader],
-      text: "Read report.",
-      clientRequestId: uuid(),
-    };
+      const attachmentId = (await gw.api.uploadAttachment({ name: "report.txt", data: new TextEncoder().encode(body) }))
+        .attachment!.id;
 
-    await rejected(
-      gw.api.postBotRoomMessage({ ...stale, materials: [{ ...selection, sourceRevision: "stale" }] }),
-      "Preview",
-    );
+      const selection = { attachmentId };
+      const preview = () => gw.api.previewBotRoomMaterial({ ...target, selection });
+      // A non-addressed member is still a recipient of any resulting report.
+      await rejected(preview(), "unavailable");
+      const { bot } = await gw.api.getBot({ botId: peer });
+      await gw.api.updateBot({
+        botId: peer,
+        configuration: { ...bot!.configuration!, files: true },
+        projectScope: { allProjects: false, projectIds: [] },
+      });
+      const file = await preview();
 
-    const view = await gw.api.postBotRoomMessage({
-      ...stale,
-      materials: [{ ...selection, sourceRevision: file.sourceRevision }],
-    });
+      const stale = {
+        ...target,
+        mode: "opinions",
+        recipientBotIds: [reader],
+        text: "Read report.",
+        clientRequestId: uuid(),
+      };
 
-    const material = view.entries.find((e) => e.text === stale.text)!.materials[0]!;
-    const turn = await waitForTurn(gw, reader);
-    expect(turn.historyJson).toContain(material.id);
-    expect(turn.historyJson).not.toContain(attachmentId);
-    expect((await read(gw, turn, attachmentId)).isError).toBe(true);
-    const first = await read(gw, turn, material.id);
-    expect(first.isError).toBe(false);
-    const firstPage = filePage(first.resultJson);
-    expect(firstPage.next_offset).toBe(24 * 1024 - 1);
-    const tail = await read(gw, turn, material.id, firstPage.next_offset!);
-    expect(firstPage.text + filePage(tail.resultJson).text).toBe(body);
+      await rejected(
+        gw.api.postBotRoomMessage({ ...stale, materials: [{ ...selection, sourceRevision: "stale" }] }),
+        "Preview",
+      );
 
-    hold = pauseStream(send);
-    await hold.started;
-    const previous = result.mock.calls.length;
-    const pending = read(gw, turn, material.id, firstPage.next_offset!);
-    expect(await eventually(async () => result.mock.calls.length > previous, Boolean)).toBe(true);
-    await gw.api.controlBotRoom({
-      ...target,
-      action: "revoke_material",
-      materialId: material.id,
-      clientRequestId: uuid(),
-    });
-    await hold.release();
-    const denied = await pending;
-    expect(denied.isError).toBe(true);
-    expect(denied.resultJson + denied.content).not.toContain("📎");
-    gw.worker.finish(reader, turn.turnId, "Derived report: " + body.slice(-36));
+      const view = await gw.api.postBotRoomMessage({
+        ...stale,
+        materials: [{ ...selection, sourceRevision: file.sourceRevision }],
+      });
 
-    const after = await roomView(gw, target.roomId, (v) =>
-      v.assignments.some((a) => a.id === turn.turnId && ["cancelled", "failed"].includes(a.status)),
-    );
+      const material = view.entries.find((e) => e.text === stale.text)!.materials[0]!;
+      const turn = await waitForTurn(gw, reader);
+      expect(turn.historyJson).toContain(material.id);
+      expect(turn.historyJson).not.toContain(attachmentId);
+      expect((await read(gw, turn, attachmentId)).isError).toBe(true);
+      const first = await read(gw, turn, material.id);
+      expect(first.isError).toBe(false);
+      const firstPage = filePage(first.resultJson);
+      expect(firstPage.next_offset).toBe(24 * 1024 - 1);
+      const tail = await read(gw, turn, material.id, firstPage.next_offset!);
+      expect(firstPage.text + filePage(tail.resultJson).text).toBe(body);
 
-    expect(after.entries.some((e) => e.text.includes(body.slice(-36)))).toBe(false);
-    const listed = await gw.api.listBotRooms({});
-    expect(listed.rooms.find((r) => r.id === target.roomId)?.lastMessage?.text).toBe(stale.text);
-    expect(
-      after.entries.find((e) => e.id === view.entries.find((e) => e.text === stale.text)!.id)!.materials[0]!.revoked,
-    ).toBe(true);
-  } finally {
-    result.mockRestore();
-    await hold?.release();
-    await gw.close();
-  }
-}, 30_000);
+      hold = pauseStream(send);
+      await hold.started;
+      const previous = result.mock.calls.length;
+      const pending = read(gw, turn, material.id, firstPage.next_offset!);
+      expect(await eventually(async () => result.mock.calls.length > previous, Boolean)).toBe(true);
+      await gw.api.controlBotRoom({
+        ...target,
+        action: "revoke_material",
+        materialId: material.id,
+        clientRequestId: uuid(),
+      });
+      await hold.release();
+      const denied = await pending;
+      expect(denied.isError).toBe(true);
+      expect(denied.resultJson + denied.content).not.toContain("📎");
+      gw.worker.finish(reader, turn.turnId, "Derived report: " + body.slice(-36));
 
-test("room receipt projects only selected fields and a later source revision fences both reread and report", async () => {
-  const gw = await finishGateway();
+      const after = await roomView(gw, target.roomId, (v) =>
+        v.assignments.some((a) => a.id === turn.turnId && ["cancelled", "failed"].includes(a.status)),
+      );
 
-  try {
-    const origin = await member(gw, "Scheduler");
-    const reader = await member(gw, "Reviewer");
+      expect(after.entries.some((e) => e.text.includes(body.slice(-36)))).toBe(false);
+      const listed = await gw.api.listBotRooms({});
+      expect(listed.rooms.find((r) => r.id === target.roomId)?.lastMessage?.text).toBe(stale.text);
+      expect(
+        after.entries.find((e) => e.id === view.entries.find((e) => e.text === stale.text)!.id)!.materials[0]!.revoked,
+      ).toBe(true);
+    } finally {
+      result.mockRestore();
+      await hold?.release();
+    }
+  }, 30_000);
+
+  test("room receipt projects only selected fields and a later source revision fences both reread and report", async () => {
+    const origin = await botMember("Scheduler");
+    const reader = await botMember("Reviewer");
 
     const { room } = await gw.api.createBotRoom({
       name: "Review",
@@ -221,119 +232,110 @@ test("room receipt projects only selected fields and a later source revision fen
     expect(unavailable?.revoked).toBe(true);
     expect(unavailable?.previewJson).toBeUndefined();
     expect(end.entries.some((e) => e.text === "The reminder is still active.")).toBe(false);
-  } finally {
-    await gw.close();
-  }
-}, 30_000);
+  }, 30_000);
 
-test("publishing a connector receipt requires a current grant for every room member", async () => {
-  const gw = await finishGateway();
-
-  const remote = fakeConnector({
-    toolResult: { structuredContent: { status: "accepted" }, content: [{ type: "text", text: "Accepted" }] },
-  });
-
-  try {
-    const source = await member(gw, "Writer");
-    const peer = await member(gw, "Peer");
-
-    const { room } = await gw.api.createBotRoom({
-      name: "Review",
-      memberBotIds: [source, peer],
-      clientRequestId: uuid(),
+  test("publishing a connector receipt requires a current grant for every room member", async () => {
+    const remote = fakeConnector({
+      toolResult: { structuredContent: { status: "accepted" }, content: [{ type: "text", text: "Accepted" }] },
     });
 
-    const target = { roomId: room!.id, expectedEpoch: room!.epoch };
+    try {
+      const source = await botMember("Writer");
+      const peer = await botMember("Peer");
 
-    const account = (
-      await gw.api.saveConnectorAccount({
-        connectorType: "custom",
-        name: "Reports",
-        url: remote.url,
-        token: remote.secret,
-      })
-    ).account!;
-
-    const grant = async (botIds: string[]) => {
-      const current = (await gw.api.listConnectors({})).accounts.find((a) => a.id === account.id)!;
-      await gw.api.setConnectorAccess({ accountId: account.id, expectedRevision: current.revision, botIds });
-    };
-
-    await grant([source]);
-
-    const tool = (await gw.api.testConnector({ accountId: account.id })).tools.find(
-      (t) => t.remoteName === "write_marker",
-    )!.name;
-
-    const write = async (index: number) => {
-      await gw.api.sendBotMessage({ botId: source, text: "Record the marker.", clientRequestId: uuid() });
-      const { turnId } = await waitForTurn(gw, source, index);
-      const callId = uuid();
-
-      const response = await gw.worker.callTool({
-        callId,
-        botId: source,
-        threadId: source,
-        turnId,
-        tool,
-        connectorAccountId: account.id,
-        args: { marker: "Private write " + uuid() },
+      const { room } = await gw.api.createBotRoom({
+        name: "Review",
+        memberBotIds: [source, peer],
+        clientRequestId: uuid(),
       });
 
-      expect(response.isError).toBe(false);
+      const target = { roomId: room!.id, expectedEpoch: room!.epoch };
 
-      const [saved] = await gw.runtime.runPromise(
-        SqlClient.SqlClient.use(
-          (sql) => sql<{ id: string }>`SELECT id FROM bot_tool_calls WHERE turn_id=${turnId} AND call_key=${callId}`,
-        ),
+      const account = (
+        await gw.api.saveConnectorAccount({
+          connectorType: "custom",
+          name: "Reports",
+          url: remote.url,
+          token: remote.secret,
+        })
+      ).account!;
+
+      const grant = async (botIds: string[]) => {
+        const current = (await gw.api.listConnectors({})).accounts.find((a) => a.id === account.id)!;
+        await gw.api.setConnectorAccess({ accountId: account.id, expectedRevision: current.revision, botIds });
+      };
+
+      await grant([source]);
+
+      const tool = (await gw.api.testConnector({ accountId: account.id })).tools.find(
+        (t) => t.remoteName === "write_marker",
+      )!.name;
+
+      const write = async (index: number) => {
+        await gw.api.sendBotMessage({ botId: source, text: "Record the marker.", clientRequestId: uuid() });
+        const { turnId } = await waitForTurn(gw, source, index);
+        const callId = uuid();
+
+        const response = await gw.worker.callTool({
+          callId,
+          botId: source,
+          threadId: source,
+          turnId,
+          tool,
+          connectorAccountId: account.id,
+          args: { marker: "Private write " + uuid() },
+        });
+
+        expect(response.isError).toBe(false);
+
+        const [saved] = await gw.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) => sql<{ id: string }>`SELECT id FROM bot_tool_calls WHERE turn_id=${turnId} AND call_key=${callId}`,
+          ),
+        );
+
+        await finishDirectTurn(gw, source, turnId, "Recorded " + index);
+
+        return { operationId: saved!.id, fields: ["outcome"] };
+      };
+
+      const first = await write(0);
+      await rejected(gw.api.previewBotRoomMaterial({ ...target, selection: first }), "unavailable");
+      await grant([source, peer]);
+      const selection = await write(1);
+      const preview = await gw.api.previewBotRoomMaterial({ ...target, selection });
+      expect(JSON.parse(preview.previewJson)).toEqual({ outcome: "accepted" });
+
+      const posted = await gw.api.postBotRoomMessage({
+        ...target,
+        mode: "opinions",
+        recipientBotIds: [peer],
+        text: "Confirm the new write.",
+        clientRequestId: uuid(),
+        materials: [{ ...selection, sourceRevision: preview.sourceRevision }],
+      });
+
+      const material = posted.entries.find((e) => e.text === "Confirm the new write.")!.materials[0]!;
+      const turn = await waitForTurn(gw, peer);
+      expect((await read(gw, turn, material.id)).isError).toBe(false);
+      await grant([source]);
+      expect((await read(gw, turn, material.id)).isError).toBe(true);
+      gw.worker.finish(peer, turn.turnId, "The write was accepted.");
+
+      const end = await roomView(gw, target.roomId, (v) =>
+        v.assignments.some((a) => a.id === turn.turnId && a.status === "failed"),
       );
 
-      await finishDirectTurn(gw, source, turnId, "Recorded " + index);
+      expect(end.entries.some((e) => e.text === "The write was accepted.")).toBe(false);
+      expect(remote.calls.filter((c) => c.name === "write_marker")).toHaveLength(2);
+    } finally {
+      await remote.close();
+    }
+  }, 30_000);
 
-      return { operationId: saved!.id, fields: ["outcome"] };
-    };
-
-    const first = await write(0);
-    await rejected(gw.api.previewBotRoomMaterial({ ...target, selection: first }), "unavailable");
-    await grant([source, peer]);
-    const selection = await write(1);
-    const preview = await gw.api.previewBotRoomMaterial({ ...target, selection });
-    expect(JSON.parse(preview.previewJson)).toEqual({ outcome: "accepted" });
-
-    const posted = await gw.api.postBotRoomMessage({
-      ...target,
-      mode: "opinions",
-      recipientBotIds: [peer],
-      text: "Confirm the new write.",
-      clientRequestId: uuid(),
-      materials: [{ ...selection, sourceRevision: preview.sourceRevision }],
-    });
-
-    const material = posted.entries.find((e) => e.text === "Confirm the new write.")!.materials[0]!;
-    const turn = await waitForTurn(gw, peer);
-    expect((await read(gw, turn, material.id)).isError).toBe(false);
-    await grant([source]);
-    expect((await read(gw, turn, material.id)).isError).toBe(true);
-    gw.worker.finish(peer, turn.turnId, "The write was accepted.");
-
-    const end = await roomView(gw, target.roomId, (v) =>
-      v.assignments.some((a) => a.id === turn.turnId && a.status === "failed"),
-    );
-
-    expect(end.entries.some((e) => e.text === "The write was accepted.")).toBe(false);
-    expect(remote.calls.filter((c) => c.name === "write_marker")).toHaveLength(2);
-  } finally {
-    await gw.close();
-    await remote.close();
-  }
-}, 30_000);
-
-test("losing a member’s source project grant fences inherited file reports throughout the room", async () => {
-  const gw = await finishGateway();
-
-  try {
-    const writer = await member(gw, "Writer", true);
-    const reviewer = await member(gw, "Reviewer", true);
+  test("losing a member’s source project grant fences inherited file reports throughout the room", async () => {
+    const writer = await botMember("Writer", true);
+    const reviewer = await botMember("Reviewer", true);
 
     const { room } = await gw.api.createBotRoom({
       name: "Review",
@@ -429,7 +431,5 @@ test("losing a member’s source project grant fences inherited file reports thr
     expect(history.resultJson).not.toContain(marker);
     gw.worker.finish(reviewer, after.turnId, "The source has been withdrawn.");
     await roomView(gw, target.roomId, (v) => v.entries.some((e) => e.text === "The source has been withdrawn."));
-  } finally {
-    await gw.close();
-  }
-}, 30_000);
+  }, 30_000);
+});

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { BUILTIN_TOOL_NAMES, query } from "@anthropic-ai/claude-agent-sdk";
 import { PermissionMode, ProviderConfigurationMode } from "@canopy/contracts";
 import { tempDirs } from "@canopy/testing";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeJsonObject } from "../json.ts";
+import { claudeNativeToolOptions, DEFAULT_NATIVE_TOOL_POLICY } from "../native-tools.ts";
 import { claudePermissions } from "./permissions.ts";
 import { claudeQueryConfiguration } from "./query-configuration.ts";
 
@@ -166,3 +167,10 @@ for (const importHooks of [false, true]) {
     });
   }
 }
+
+test("Claude: every disabled native tool name is a real built-in tool of the pinned SDK", () => {
+  const known = new Set<string>(BUILTIN_TOOL_NAMES);
+  const disabled = claudeNativeToolOptions(DEFAULT_NATIVE_TOOL_POLICY).disallowedTools;
+  // Task is the legacy name of Agent; kept so older CLIs are covered as well.
+  expect(disabled.filter((name) => name !== "Task" && !known.has(name))).toEqual([]);
+});

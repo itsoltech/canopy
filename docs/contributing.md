@@ -3,9 +3,12 @@
 Status (2026-12-31): obowiązujący proces pracy i weryfikacji, w tym formularze
 zgłoszeń GitHub, prywatne zgłaszanie podatności i automatyczna
 stabilizacja bety i przenoszenie jej poprawek do dev oraz izolacja zasobów
-testowych, sprzątanie kontenerów PostgreSQL po przerwaniu testów (z opcją
+testowych, domyślne testy integracyjne na SQLite (`startScriptedSqliteTestGateway` /
+`startSqliteInstanceFixture`) z opt-in trybem `CANOPY_TEST_DUAL_DB=1` dla parytetu
+harnessów/botów z PostgreSQL, sprzątanie kontenerów PostgreSQL po przerwaniu testów (z opcją
 `CANOPY_TEST_NO_POSTGRES=1` dla zestawów bez bazy), zasady pisania i przeglądu
-testów asynchronicznych, diagnoza niestabilnych testów z historii prób CI, wykluczenie
+testów asynchronicznych oraz zapobiegania rozrostowi drobnych plików testowych,
+diagnoza niestabilnych testów z historii prób CI, wykluczenie
 testów `*.live.test.*` i `scripts/bench/**` z domyślnych shardów CI, sprawdzanie tytułu PR
 przez `commitlint` pod Bun z cache `.github/actions/setup-bun` oraz
 dobór lokalnych kontroli, w tym testów klientów przez `test:affected`.
@@ -154,16 +157,27 @@ Zasady dla agentów i testów UI opisuje [AGENTS.md](../AGENTS.md#testing-policy
 ### Projektowanie testów
 
 Dodaj przypadek, gdy chroni odrębny, obserwowalny kontrakt z zakresu testów
-repozytorium. Najpierw wyszukaj istniejące przypadki. Rozszerz najbliższy test,
-jeżeli uruchamia właściwe wejście i może rozpoznać ten sam błąd. Przy poprawce
-ustal, jaka konkretna zmiana w kodzie wywróci asercję. Jeśli możesz bezpiecznie
+repozytorium. Najpierw wyszukaj istniejące przypadki i rozszerz istniejący zestaw,
+zamiast zakładać osobny plik z 1–2 testami na każdy PR, jeżeli dany plik uruchamia już
+właściwe wejście i może rozpoznać ten sam błąd. Nie dodawaj testów treści UI (copy),
+geometrii/układu pikseli, easter eggów, statycznych tablic lookup ani trywialnych getterów.
+Przy poprawce ustal, jaka konkretna zmiana w kodzie wywróci asercję. Jeśli możesz bezpiecznie
 odtworzyć błąd, sprawdź przypadek przed poprawką i po niej. Korekta wyglądu lub
 tekstu zwykle wymaga sprawdzenia w kliencie, a refaktor zachowujący kontrakt
 korzysta z dotychczasowego pokrycia.
 
+Nowe testy integracyjne pisz na SQLite (`startScriptedSqliteTestGateway` lub
+`startSqliteInstanceFixture`). Kontener PostgreSQL w Dockerze rezerwuj wyłącznie dla
+testów migracji, importera oraz zgodności z PostgreSQL; zestawy harnessów/botów wspierają
+dodatkowy tryb parytetu `CANOPY_TEST_DUAL_DB=1` (opt-in). Testy live umieszczaj w plikach
+`*.live.test.ts`, a benchmarki w `scripts/bench/` (oba obszary są wykluczone z domyślnych
+shardów CI). Gdy w repozytorium nagromadzą się nowe niezmierzone pliki testowe, odśwież
+`scripts/test-timings.json` ([release.md](release.md#workflowy-github-actions)).
+
 Uruchamiaj rzeczywisty element, którego dotyczy asercja. Zastąp kontrolowaną
 atrapą jego zależność, np. proces harnessu lub zewnętrzny serwer HTTP. Dla
-regresji blokady sprawdzaj transakcje w PostgreSQL, a dla binarki lub instalatora
+regresji blokady sprawdzaj transakcje w odpowiedniej bazie (SQLite lub PostgreSQL
+dla testów zgodności PG), a dla binarki lub instalatora
 uruchamiaj gotowy artefakt na właściwej platformie. Asercja powinna wynikać z
 kontraktu, np. oczekiwanego ID komendy, zdekodowanego wyniku lub kodu odmowy.
 Unikaj porównania tych samych wartości obliczonych przez testowany kod, sprawdzania

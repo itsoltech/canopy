@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { browserLink } from "../src/context-menu-template.ts";
 import { desktopLink } from "../src/desktop-link.ts";
 
 test("connector returns accept only the fixed app link without caller-controlled data", () => {
@@ -64,4 +65,25 @@ test("OAuth returns accept only provider keys with a desktop state", () => {
     link(`code=${"x".repeat(8100)}&state=${state}`),
   ])
     expect(desktopLink(bad, "canopy")).toBeUndefined();
+});
+
+test("browser links allow only external HTTP(S) URLs and reject internal desktop origins", () => {
+  for (const url of ["https://example.com/path?q=1", "http://example.com", "HTTPS://example.com"])
+    expect(browserLink(url)).toBe(true);
+
+  for (const url of [
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "data:text/html,test",
+    "mailto:user@example.com",
+    "canopy://desktop",
+    "ftp://example.com",
+    "/relative/path",
+    "not a URL",
+  ])
+    expect(browserLink(url)).toBe(false);
+
+  const origin = "http://127.0.0.1:25001";
+  expect(browserLink(`${origin}/threads/example`, [origin])).toBe(false);
+  expect(browserLink("https://example.com", [origin])).toBe(true);
 });

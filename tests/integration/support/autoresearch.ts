@@ -10,7 +10,10 @@ import {
 } from "@canopy/domain/autoresearch";
 import { num, parseObject } from "@canopy/domain/json";
 import type { ResearchRequest } from "@canopy/ui/autoresearch-client";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { eventually, type ScriptedTestGateway } from "./gateway.ts";
+import type { ScriptedWorker } from "./scripted-worker.ts";
 
 export const worker = { hello: { capabilities: ["worktrees", "autoresearch_v1", "full_access"] } };
 export const revision = "a".repeat(40);
@@ -191,6 +194,40 @@ export async function turn(
     prompt: command.value.input!.text,
     finish: (text: string) => finish(gw, threadId, turnId, text),
   };
+}
+
+export async function resetResearchGateway(gw: ScriptedTestGateway, extra: readonly ScriptedWorker[] = []) {
+  await gw.core.autoresearch.stop();
+  await gw.runtime.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM autoresearch_worktrees`;
+      yield* sql`DELETE FROM autoresearch_deleted`;
+      yield* sql`DELETE FROM autoresearch_cleanup`;
+      yield* sql`DELETE FROM autoresearch_threads`;
+      yield* sql`DELETE FROM autoresearch_templates`;
+      yield* sql`DELETE FROM autoresearch_plans`;
+      yield* sql`DELETE FROM autoresearch_sources`;
+      yield* sql`DELETE FROM autoresearch_trials`;
+      yield* sql`DELETE FROM autoresearch_runs`;
+    }),
+  );
+
+  for (const w of [gw.worker, ...extra]) {
+    w.commands.length = 0;
+    w.handlers.clear();
+    w.created.length = 0;
+    w.inputs.clear();
+    w.started.clear();
+    w.attachments.clear();
+    w.turnSettings.clear();
+    w.turnServiceTiers.clear();
+    w.turnModes.clear();
+    w.steered.clear();
+    w.holdTurns = false;
+  }
+
+  gw.core.autoresearch.start();
 }
 
 export function proposal(batch: number) {
