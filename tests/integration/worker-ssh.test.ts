@@ -3,7 +3,6 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { ui, WorkerEnrollmentService } from "@canopy/contracts";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import { ed25519KeyPair } from "../../apps/gateway/src/core/ssh-keys.ts";
@@ -48,7 +47,7 @@ async function query(statement: string, params: unknown[]) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("owner-scoped SSH enrollment trust boundary", () => {
+describe("owner-scoped SSH enrollment trust boundary", () => {
   beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), "canopy-ssh-test-"));
     gw = await startTestGateway({ updates: { cacheDir: join(directory, "mirror") } });

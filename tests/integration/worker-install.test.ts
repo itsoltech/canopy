@@ -5,10 +5,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import type { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { installResponse } from "../../apps/web/src/lib/server/worker-install.ts";
 import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+
+const dockerAvailable = (() => {
+  try {
+    return Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  } catch {
+    return false;
+  }
+})();
 
 let gw: ScriptedTestGateway;
 let directory = "";

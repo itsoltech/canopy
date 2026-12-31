@@ -3,7 +3,6 @@ import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { QueryCache } from "@canopy/domain/shared-query";
 import { OverviewInvalidation } from "@canopy/domain/shared-query-events";
 import { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
@@ -30,7 +29,7 @@ const HEARTBEAT_MS = 500;
 // Nothing listens there: an announced address the other computer cannot reach (a firewall, another network).
 const UNREACHABLE = "127.0.0.9";
 
-describe.skipIf(!dockerAvailable)("route status of two linked gateways", () => {
+describe("route status of two linked gateways", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -263,10 +262,10 @@ describe.skipIf(!dockerAvailable)("route status of two linked gateways", () => {
     const current = `https://127.0.0.1:${portB}`;
     // B is down and A marks its address old; B's next hello lists it again.
     await lb.close();
-    await sa.query("UPDATE computer_routes SET withdrawn_at=now() WHERE owner_user_id=$1::uuid AND address=$2", [
-      a.userId,
-      current,
-    ]);
+    await sa.query(
+      "UPDATE computer_routes SET withdrawn_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1 AND address=$2",
+      [a.userId, current],
+    );
     expect((await peer(a)).routes.find((r) => r.address === current)!.withdrawnAtMs).toBeGreaterThan(0n);
     await restart("b");
     await eventually(async () => (await peer(a)).routes.find((r) => r.address === current)?.withdrawnAtMs === 0n);

@@ -3,7 +3,6 @@ import { createClient, Code, ConnectError } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { github, ui } from "@canopy/contracts";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
@@ -23,7 +22,7 @@ const code = (promise: Promise<object>) =>
     (e) => ConnectError.from(e).code,
   );
 
-describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynchronous commands", () => {
+describe("GitHub CI owner boundaries and durable asynchronous commands", () => {
   const fixture = ciFixture(),
     browser = githubBrowser();
 
@@ -225,7 +224,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
     const abandoned = request();
     await gw.api.preparePullRequestMutation(abandoned, browser);
     await sql(
-      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=now()-interval '1 second' WHERE request_id=$1::uuid",
+      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
       [abandoned.clientRequestId],
     );
 
@@ -238,7 +237,7 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
     });
 
     try {
-      const client = await sql("SELECT client_binding FROM github_mutation_receipts WHERE request_id=$1::uuid", [
+      const client = await sql("SELECT client_binding FROM github_mutation_receipts WHERE request_id=$1", [
         abandoned.clientRequestId,
       ]);
 
@@ -330,9 +329,10 @@ describe.skipIf(!dockerAvailable)("GitHub CI owner boundaries and durable asynch
     fixture.state.status = "in_progress";
     const r = request({ action: "cancel_run", rerunMode: mode.UNSPECIFIED });
     const prepared = await gw.api.preparePullRequestMutation(r, browser);
-    await sql("UPDATE github_mutation_receipts SET expires_at=now()-interval '1 second' WHERE request_id=$1::uuid", [
-      r.clientRequestId,
-    ]);
+    await sql(
+      "UPDATE github_mutation_receipts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
+      [r.clientRequestId],
+    );
     const before = fixture.state.writes.length;
     expect(
       await code(gw.api.cancelPullRequestCheckRun({ ...r, confirmationId: prepared.confirmationId }, browser)),

@@ -9,7 +9,6 @@ import {
   ui,
   type AgentPreviewEvent,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -113,7 +112,7 @@ const acknowledgements = (previewId: string) =>
 const ack = (previewId: string, frameId: bigint, id = threadId) =>
   gateway.api.ackAgentPreview({ threadId: id, previewId, frameId });
 
-describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () => {
+describe("preview client paint acknowledgements", () => {
   beforeAll(async () => {
     gateway = await startTestGateway({ worker: { hello: { capabilities } } });
     gateway.worker.previewHandler = (command) => {
@@ -355,8 +354,8 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
     const privateId = crypto.randomUUID();
     await query(
       `INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,depth,runtime,provider,worker_id,workspace_id,cwd,title,status)
-      SELECT $1::uuid,project_id,$2::uuid,'main',$1::uuid,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
-      FROM threads WHERE id=$3::uuid`,
+      SELECT $1,project_id,$2,'main',$1,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
+      FROM threads WHERE id=$3`,
       [privateId, owner, threadId],
     );
     expect(await code(ack(current.previewId, 1n, privateId))).toBe(Code.NotFound);
@@ -398,18 +397,14 @@ describe.skipIf(!dockerAvailable)("preview client paint acknowledgements", () =>
     ).toBe(1n);
 
     const [registered] = await query<{ epoch: string; instance_id: string }>(
-      "SELECT epoch::text, instance_id FROM worker_connections WHERE worker_id=$1::uuid",
+      "SELECT CAST(epoch AS TEXT) AS epoch, instance_id FROM worker_connections WHERE worker_id=$1",
       [workerId],
     );
 
     if (!registered) throw new Error("The worker has no stored registration");
 
     const setRegistration = (epoch: string, instance: string) =>
-      query("UPDATE worker_connections SET epoch=$2::bigint, instance_id=$3 WHERE worker_id=$1::uuid", [
-        workerId,
-        epoch,
-        instance,
-      ]);
+      query("UPDATE worker_connections SET epoch=$2, instance_id=$3 WHERE worker_id=$1", [workerId, epoch, instance]);
 
     const open = () => {
       const abort = controller();

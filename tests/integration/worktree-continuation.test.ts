@@ -4,7 +4,6 @@ import { join, resolve } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { ACP_THREADS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
@@ -13,7 +12,7 @@ import { eventually, failure } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
 /** Real PostgreSQL, Git and WorkerHost: a fresh provider session sees a seed before its creation. */
-describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () => {
+describe("continue a removed worktree over gRPC", () => {
   const dir = tempDir("canopy-worktree-continuation-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   beforeAll(async () => {
@@ -35,17 +34,17 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
     await f.sql(
       (sql) => sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,
       first_seq,last_seq,provider_turn_ref,completed_at)
-      VALUES(${id}::uuid,${thread.id}::uuid,${ordinal},'completed','user',${f.gw.userId}::uuid,
-        ${JSON.stringify({ text })}::jsonb,${seq},${seq + 1},${`provider-${ordinal}`},now())`,
+      VALUES(${id},${thread.id},${ordinal},'completed','user',${f.gw.userId},
+        ${JSON.stringify({ text })},${seq},${seq + 1},${`provider-${ordinal}`},strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
     );
     await f.sql(
       (sql) => sql`INSERT INTO thread_items(thread_id,item_id,turn_id,type,status,content,first_seq,last_seq)
-      VALUES(${thread.id}::uuid,${`answer-${ordinal}`},${id}::uuid,'agent_message','completed',
-        ${JSON.stringify({ agentMessage: { text: `Answer: ${text}` } })}::jsonb,${seq + 1},${seq + 1}),
-      (${thread.id}::uuid,${`tool-${ordinal}`},${id}::uuid,'tool_call','completed',
-        '{"toolCall":{"output":"PRIVATE_TOOL_PAYLOAD"}}'::jsonb,${seq},${seq})`,
+      VALUES(${thread.id},${`answer-${ordinal}`},${id},'agent_message','completed',
+        ${JSON.stringify({ agentMessage: { text: `Answer: ${text}` } })},${seq + 1},${seq + 1}),
+      (${thread.id},${`tool-${ordinal}`},${id},'tool_call','completed',
+        '{"toolCall":{"output":"PRIVATE_TOOL_PAYLOAD"}}',${seq},${seq})`,
     );
-    await f.sql((sql) => sql`UPDATE threads SET last_seq=greatest(last_seq,${seq + 1}) WHERE id=${thread.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE threads SET last_seq=greatest(last_seq,${seq + 1}) WHERE id=${thread.id}`);
 
     return id;
   }
@@ -58,8 +57,8 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
     await f.sql(
       (sql) => sql`UPDATE threads SET settings=settings || '{"model":"custom-recovery-model",
       "effort":"high","instructions":"Keep the original project conventions.","permissionMode":"FULL_ACCESS",
-      "permissionModeNote":"old escalation","branchNote":"obsolete branch instruction"}'::jsonb
-      WHERE id=${source.id}::uuid`,
+      "permissionModeNote":"old escalation","branchNote":"obsolete branch instruction"}'
+      WHERE id=${source.id}`,
     );
     expect((await f.remove(source.worktree!.id, true)).removed).toBe(true);
     expect(
@@ -117,8 +116,8 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
 
     const rows = await f.sql(
       (sql) => sql<{ commands: number; turns: number }>`SELECT
-      (SELECT count(*)::int FROM worker_commands WHERE thread_id=${continued.id}::uuid AND kind='createThread') AS commands,
-      (SELECT count(*)::int FROM turns WHERE thread_id=${continued.id}::uuid) AS turns`,
+      (SELECT count(*) FROM worker_commands WHERE thread_id=${continued.id} AND kind='createThread') AS commands,
+      (SELECT count(*) FROM turns WHERE thread_id=${continued.id}) AS turns`,
     );
 
     expect(rows[0]).toEqual({ commands: 1, turns: 0 });
@@ -283,12 +282,14 @@ describe.skipIf(!dockerAvailable)("continue a removed worktree over gRPC", () =>
     const before = git(f.repo, "worktree", "list", "--porcelain");
     expect(await failure(resume(live.id))).toContain("removed managed worktree");
     await f.sql(
-      (sql) => sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()}::uuid,removal_started_at=now()
-      WHERE id=${live.worktree!.id}::uuid`,
+      (
+        sql,
+      ) => sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()},removal_started_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+      WHERE id=${live.worktree!.id}`,
     );
     expect(await failure(resume(live.id))).toContain("removed managed worktree");
     await f.sql(
-      (sql) => sql`UPDATE worktrees SET removal_token=NULL,removal_started_at=NULL WHERE id=${live.worktree!.id}::uuid`,
+      (sql) => sql`UPDATE worktrees SET removal_token=NULL,removal_started_at=NULL WHERE id=${live.worktree!.id}`,
     );
     expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(before);
     await f.remove(live.worktree!.id, true);

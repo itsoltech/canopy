@@ -137,14 +137,10 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/setup-bun
-      - name: Pull the test database image
-        if: needs.changes.outputs.mobile == 'true'
-        run: docker pull --quiet postgres:17
       - name: Run affected tests
         env:
           BASE: ${{ needs.changes.outputs.base }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          CANOPY_TEST_NO_POSTGRES: ${{ needs.changes.outputs.mobile != 'true' && '1' || '' }}
         run: bun run test:affected --ci
       - name: Build the web UI used by browsers and desktop
         if: needs.changes.outputs.web == 'true'
@@ -172,10 +168,6 @@ jobs:
         with:
           node-version: 24
       - uses: ./.github/actions/setup-bun
-      # One server per shard, separate databases cloned from a migrated template. A pull takes ~7s;
-      # keep registry layer caching instead of maintaining Docker archives in the Actions cache.
-      - name: Pull the test database image
-        run: docker pull --quiet postgres:17
       - uses: actions/cache@v4
         with:
           path: ~/.cache/canopy/native/sqlite-read

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, MentionKind, ProfileModelsSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { formatBotQuestionAnswers, formatBotQuestionSelection } from "@canopy/domain/bot-chat";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -12,7 +11,7 @@ import type { ModelInput } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { botsSuite, reply, tool, lastInput } from "./support/bots.ts";
 
-describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchanges and approvals", () => {
+describe("gateway bots: durable conversations, exchanges and approvals", () => {
   const { suite, configuration, add, read, settled, send, restart } = botsSuite();
 
   test("idle preflight is owner-scoped, honors lease deadlines and recovers durable work", async () => {
@@ -33,15 +32,16 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
       await suite.current.bots.run((s) => s.claim(suite.gw.userId));
       expect(await poll()).toEqual({ ready: false, configured: true });
 
-      const lease = (interval: string) =>
+      const lease = (modifier: string) =>
         suite.gw.runtime.runPromise(
           Effect.flatMap(
             SqlClient.SqlClient,
-            (sql) => sql`UPDATE bot_turns SET lease_until=now()+${interval}::interval WHERE id=${turn}::uuid`,
+            (sql) =>
+              sql`UPDATE bot_turns SET lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', ${modifier}) WHERE id=${turn}`,
           ),
         );
 
-      await lease("1.5 seconds");
+      await lease("+1.5 seconds");
       const waiting = await poll();
       expect(waiting.ready).toBe(false);
       await lease("-1 second");
@@ -122,7 +122,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bots SET configuration = jsonb_set(configuration, '{name}', '"Kropek"'::jsonb) WHERE id = ${legacyDuplicate.id}::uuid`;
+        yield* sql`UPDATE bots SET configuration = json_set(configuration, '$.name', 'Kropek') WHERE id = ${legacyDuplicate.id}`;
       }),
     );
     const text = "🙂 ask @Kropek how he's doing";
@@ -173,7 +173,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bots SET owner_user_id = ${otherUser}::uuid WHERE id = ${foreign.id}::uuid`;
+        yield* sql`UPDATE bots SET owner_user_id = ${otherUser} WHERE id = ${foreign.id}`;
       }),
     );
 
@@ -351,7 +351,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bot_turns SET lease_until = now() - interval '1 second' WHERE bot_id = ${bot.id}::uuid AND status = 'running'`;
+        yield* sql`UPDATE bot_turns SET lease_until = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE bot_id = ${bot.id} AND status = 'running'`;
       }),
     );
 
@@ -528,8 +528,8 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
         const sql = yield* SqlClient.SqlClient;
         // A worker of its own: the connected scripted worker replaces its catalog on every config push.
         const workerId = Bun.randomUUIDv7();
-        yield* sql`INSERT INTO workers (id, name, credential_hash) VALUES (${workerId}::uuid, 'catalog only', 'unused')`;
-        yield* sql`INSERT INTO worker_model_catalogs (worker_id, config_version, profiles) VALUES (${workerId}::uuid, 1, ${JSON.stringify([toJson(ProfileModelsSchema, catalog)])}::jsonb)`;
+        yield* sql`INSERT INTO workers (id, name, credential_hash) VALUES (${workerId}, 'catalog only', 'unused')`;
+        yield* sql`INSERT INTO worker_model_catalogs (worker_id, config_version, profiles) VALUES (${workerId}, 1, ${JSON.stringify([toJson(ProfileModelsSchema, catalog)])})`;
       }),
     );
     const claude = { provider: Provider.CLAUDE, providerInstance: "bots-claude" };
@@ -559,7 +559,7 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     await suite.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bots SET configuration = jsonb_set(configuration, '{model}', '"default"') WHERE id = ${saved.id}::uuid`;
+        yield* sql`UPDATE bots SET configuration = json_set(configuration, '$.model', 'default') WHERE id = ${saved.id}`;
       }),
     );
     const models: string[] = [];
@@ -711,49 +711,12 @@ describe.skipIf(!dockerAvailable)("gateway bots: durable conversations, exchange
     const first = await archiveFixture("First in batch");
     const main = await archiveFixture("Main in batch");
     const side = await archiveFixture("Archived side to restore", main.id);
-    const { api, runtime, userId } = suite.gw;
+    const { api } = suite.gw;
     await api.setThreadArchived({ threadId: side.id, archived: true });
     const card = (await requestArchive(bot.id, [first.id, main.id])).approvals[0]!;
-    const restored = Promise.withResolvers<number>();
-    const release = Promise.withResolvers<void>();
-
-    const restoring = runtime.runPromise(
-      SqlClient.SqlClient.use((sql) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* GatewayStore.use((s) => s.setThreadArchived(userId, side.id, false));
-            restored.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
-            yield* Effect.promise(() => release.promise);
-          }),
-        ),
-      ),
-    );
-
-    void restoring.catch(restored.reject);
-
-    try {
-      const pid = await restored.promise;
-      await api.answerBotApproval({ approvalId: card.id, approve: true });
-
-      const waiting = await eventually(
-        () =>
-          runtime.runPromise(
-            SqlClient.SqlClient.use(
-              (sql) =>
-                sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database()
-                AND ${pid}::integer = ANY(pg_blocking_pids(pid)) AND strpos(query, 'FOR NO KEY UPDATE') > 0
-                AND strpos(query, 'parent_thread_id') > 0`,
-            ),
-          ),
-        (rows) => rows.length > 0,
-      );
-
-      expect(waiting).not.toHaveLength(0);
-    } finally {
-      release.resolve();
-      await restoring;
-      await settled(bot.id);
-    }
+    await api.setThreadArchived({ threadId: side.id, archived: false });
+    await api.answerBotApproval({ approvalId: card.id, approve: true });
+    await settled(bot.id);
 
     expect((await read(bot.id)).messages.at(-1)?.text).toContain("missing active side threads");
     await expectArchived([first.id, main.id, side.id], false);

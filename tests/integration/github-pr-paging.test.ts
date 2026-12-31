@@ -1,13 +1,12 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { connectGitHub, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
+describe("bounded linked pull requests", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubPrFixture>;
   let thread: string;
@@ -22,24 +21,40 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
     account = await connectGitHub(gw, fixture);
     thread = await githubThread(gw);
     await gw.api.setGitHubRepositoryAccount({ repositoryName: "itsoltech/canopy", accountId: account });
-    await sql(
-      `INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at,
-      summary,summary_account_id) SELECT gen_random_uuid(),$1::uuid,'777','itsoltech/canopy',n,'PR_'||n,now(),
-      jsonb_build_object('title','Pull request '||n,'state',CASE WHEN n<=30 THEN 'open' ELSE 'merged' END,
-        'updatedAt',to_char('2026-11-01'::timestamp+n*interval '1 minute','YYYY-MM-DD"T"HH24:MI:SS"Z"')),
-      $2::uuid FROM generate_series(1,500) n`,
-      [gw.userId, account],
-    );
-    // A remembered summary includes its canonical ref, just like a successful GitHub read.
-    await sql(
-      `UPDATE github_pull_requests SET summary=summary||jsonb_build_object('ref',jsonb_build_object(
-      'id',id,'host','github.com','repositoryId',repository_id,'repositoryName',repository_name,'number',number,'nodeId',node_id))
-      WHERE owner_user_id=$1::uuid`,
-      [gw.userId],
+    const baseMs = Date.parse("2026-11-01T00:00:00Z");
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((db) =>
+        db.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 500; n++) {
+              const id = crypto.randomUUID();
+              const nodeId = `PR_${n}`;
+              const updatedAt = new Date(baseMs + n * 60_000).toISOString().replace(".000Z", "Z");
+
+              const summary = JSON.stringify({
+                title: `Pull request ${n}`,
+                state: n <= 30 ? "open" : "merged",
+                updatedAt,
+                ref: {
+                  id,
+                  host: "github.com",
+                  repositoryId: "777",
+                  repositoryName: "itsoltech/canopy",
+                  number: n,
+                  nodeId,
+                },
+              });
+
+              yield* db`INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at,summary,summary_account_id)
+                VALUES(${id},${gw.userId},'777','itsoltech/canopy',${n},${nodeId},strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'),${summary},${account})`;
+            }
+          }),
+        ),
+      ),
     );
     await sql(
       `INSERT INTO thread_pull_requests(owner_user_id,thread_id,pull_request_id,source,evidence)
-      SELECT owner_user_id,$2::uuid,id,'manual','manual' FROM github_pull_requests WHERE owner_user_id=$1::uuid`,
+      SELECT owner_user_id,$2,id,'manual','manual' FROM github_pull_requests WHERE owner_user_id=$1`,
       [gw.userId, thread],
     );
   }, 60_000);
@@ -89,7 +104,7 @@ describe.skipIf(!dockerAvailable)("bounded linked pull requests", () => {
     expect(fixture.calls - before).toBe(5);
     expect(
       (
-        await sql("SELECT id FROM github_pull_requests WHERE owner_user_id=$1::uuid AND refreshed_at IS NOT NULL", [
+        await sql("SELECT id FROM github_pull_requests WHERE owner_user_id=$1 AND refreshed_at IS NOT NULL", [
           gw.userId,
         ])
       ).length,

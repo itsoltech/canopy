@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PermissionMode, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { connectGitHub, githubPrFixture } from "./support/github-pr.ts";
 
-describe.skipIf(!dockerAvailable)("repository-scoped GitHub agent tools", () => {
+describe("repository-scoped GitHub agent tools", () => {
   const fixture = githubPrFixture();
   const repo = { repositoryId: "777", repositoryName: "itsoltech/canopy" };
   const writes: { path: string; body: string }[] = [];

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Provider, PermissionMode } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -36,13 +35,13 @@ const proxyKey = privateKeyFile
   ? (await Bun.file(privateKeyFile).text()).trim()
   : (connection.key ?? process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"]);
 
-if (process.env["CANOPY_LIVE"] === "1" && (!proxyUrl || !proxyKey || !dockerAvailable)) {
+if (process.env["CANOPY_LIVE"] === "1" && (!proxyUrl || !proxyKey)) {
   throw new Error(
     "Live scratch verification requires private proxy credentials and Docker; refusing to silently skip it",
   );
 }
 
-describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || !dockerAvailable)(
+describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey)(
   "no-project real worker through CLIProxyAPI",
   () => {
     const makeTemp = tempDirs();

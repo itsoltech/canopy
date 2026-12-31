@@ -3,13 +3,12 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PermissionMode, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("schedule editing with a scripted worker", () => {
+describe("schedule editing with a scripted worker", () => {
   let gw: TestGateway;
   let project: ui.Project;
   let workspace: ui.Workspace;

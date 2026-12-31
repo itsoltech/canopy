@@ -4,51 +4,24 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable, startPostgres, type TestPostgres } from "@canopy/db/testing";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { sqliteLayer } from "@canopy/db/sqlite-client";
 import type { SqlClient, SqlError } from "effect/sql";
 import type { Layer } from "effect";
 import { createGrpcClientTransport } from "@canopy/transport";
-import { PgClient } from "@effect/sql-pg";
-import { Effect, ManagedRuntime } from "effect";
 import { healthcheck } from "../../../apps/gateway/src/healthcheck.ts";
 import { bun, gatewayCommand, relocationEntry } from "./gateway-relocation-entry.ts";
 import { loopbackPort, relocationSsh } from "./gateway-relocation-ssh.ts";
 
 const sshTools = ["flock", "ssh", "ssh-keygen", "sshd", "false"];
-const postgresTools = ["psql", "pg_dump", "pg_restore"];
-
-const postgresMajor = (tool: string) => {
-  const result = Bun.spawnSync([tool, "--version"], { stderr: "ignore" });
-
-  return Number(/\(PostgreSQL\) (\d+)/.exec(result.stdout.toString())?.[1]);
-};
 
 export const sqliteRelocationAvailable =
   process.env["CANOPY_LIVE"] === "1" && process.platform === "linux" && sshTools.every((tool) => Bun.which(tool));
 
-export const relocationAvailable =
-  sqliteRelocationAvailable &&
-  dockerAvailable &&
-  postgresTools.every((tool) => Bun.which(tool) && postgresMajor(tool) >= 17);
+export const relocationAvailable = sqliteRelocationAvailable;
 
 export function privateFile(path: string, value: string) {
   return writeFile(path, value, { mode: 0o600 });
-}
-
-async function databaseUrl(db: TestPostgres) {
-  const runtime = ManagedRuntime.make(db.layer);
-
-  try {
-    const { database, port } = await runtime.runPromise(
-      PgClient.PgClient.use((client) => Effect.succeed(client.config)),
-    );
-
-    return `postgres://postgres:test@127.0.0.1:${port}/${database}`;
-  } finally {
-    await runtime.dispose();
-  }
 }
 
 function command(args: string[], env: NodeJS.ProcessEnv, timeoutMs: number) {
@@ -68,10 +41,9 @@ function command(args: string[], env: NodeJS.ProcessEnv, timeoutMs: number) {
 }
 
 type HostOptions = {
-  engine?: "postgres" | "sqlite";
+  engine?: "sqlite";
   migrated?: boolean;
   secretsKey?: string;
-  major?: 17 | 18;
   ownerEmail?: string;
 };
 
@@ -254,17 +226,14 @@ export async function createRelocationSandbox(directory: string) {
   const path = join(directory, "bin");
   await mkdir(path, { mode: 0o700 });
 
-  for (const tool of ["ssh", "flock", "false", ...postgresTools]) {
+  for (const tool of ["ssh", "flock", "false"]) {
     const location = Bun.which(tool);
-
-    if (!location && postgresTools.includes(tool)) continue;
 
     if (!location) throw new Error(`Relocation fixtures require ${tool}`);
     await symlink(location, join(path, tool === "false" ? "tailscale" : tool));
   }
 
   const hosts = new Map<string, RelocationHost>();
-  const databases: TestPostgres[] = [];
   const sshServers: Awaited<ReturnType<typeof relocationSsh>>[] = [];
   const socket = join(directory, "supervisor.sock");
 
@@ -291,22 +260,14 @@ export async function createRelocationSandbox(directory: string) {
       if (!/^[a-z][a-z0-9-]*$/.test(name) || hosts.has(name)) throw new Error("Use a unique fixture host name");
 
       const location = join(directory, name);
-      let db: FixtureDatabase;
+      const file = join(location, "gateway.sqlite");
 
-      if (options.engine === "sqlite") {
-        const file = join(location, "gateway.sqlite");
+      if (options.migrated) await bootstrapSqlite({ sqlitePath: file });
 
-        if (options.migrated) await bootstrapSqlite({ sqlitePath: file });
-        db = { layer: sqliteLayer(file, { existing: true }), environment: { CANOPY_SQLITE_PATH: file } };
-      } else {
-        const pg = await startPostgres({
-          migrated: options.migrated ?? false,
-          ...(options.major && { major: options.major }),
-        });
-
-        databases.push(pg);
-        db = { layer: pg.layer, environment: { CANOPY_DATABASE_URL: await databaseUrl(pg) } };
-      }
+      const db: FixtureDatabase = {
+        layer: sqliteLayer(file, { existing: true }),
+        environment: { CANOPY_SQLITE_PATH: file },
+      };
 
       const host = await provisionHost(location, path, socket, name, options, db);
       hosts.set(name, host);
@@ -325,7 +286,6 @@ export async function createRelocationSandbox(directory: string) {
       results.push(...(await Promise.allSettled(sshServers.map((server) => server.close()))));
       results.push(...(await Promise.allSettled([...hosts.values()].map((host) => host.stop()))));
       await supervisor.stop(true);
-      results.push(...(await Promise.allSettled(databases.map((database) => database.stop()))));
       const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
 
       if (failures.length) throw new AggregateError(failures, "Relocation fixture cleanup failed");

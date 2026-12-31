@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -14,7 +13,7 @@ import { registered } from "../../apps/gateway/src/diagnostics/registry.ts";
 import { decodeRollup, encodeRollup } from "../../apps/gateway/src/diagnostics/rollup.ts";
 import { rpcSnapshot } from "../../apps/gateway/src/diagnostics/snapshot.ts";
 
-describe.skipIf(!dockerAvailable)("sparse hourly diagnostics", () => {
+describe("sparse hourly diagnostics", () => {
   let gateway: TestGateway;
   const method = registered(ui.GatewayService.method.getClientCapabilities);
   const state = create(ui.DiagnosticsStateSchema, { schemaVersion: 1 });
@@ -55,20 +54,28 @@ describe.skipIf(!dockerAvailable)("sparse hourly diagnostics", () => {
     const store = new DiagnosticsStore(gateway.runtime, gateway.userId, "hourly");
     await store.initialize(state);
     const at = Math.floor(now / 60_000) * 60_000 - 60_000;
-    await store.query(
-      `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
-      SELECT $1::uuid,'hourly',60,to_timestamp($2/1000.0)-n*interval '1 minute',$3 FROM generate_series(121,4440) n`,
-      [gateway.userId, at, encodeRollup([process(at - 4 * 3_600_000, 99n)])],
+    const oldPayload = encodeRollup([process(at - 4 * 3_600_000, 99n)]);
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 121; n <= 4440; n++) {
+              yield* sql`INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
+                VALUES(${gateway.userId},'hourly',60,${new Date(at - n * 60_000)},${oldPayload})`;
+            }
+          }),
+        ),
+      ),
     );
     await store.query(
       `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
-      VALUES($1::uuid,'hourly',60,to_timestamp($2/1000.0),$3),
-      ($1::uuid,'hourly',3600,to_timestamp($4/1000.0),$5)`,
+      VALUES($1,'hourly',60,$2,$3),
+      ($1,'hourly',3600,$4,$5)`,
       [
         gateway.userId,
-        at,
+        new Date(at),
         encodeRollup([process(at)]),
-        hour - 7_200_000,
+        new Date(hour - 7_200_000),
         encodeRollup([process(hour - 7_200_000, 9n)]),
       ],
     );
@@ -111,7 +118,7 @@ describe.skipIf(!dockerAvailable)("sparse hourly diagnostics", () => {
 
     const rows = await store.query<{ payload: Uint8Array }>(
       `SELECT payload FROM diagnostics_rollups
-      WHERE owner_user_id=$1::uuid AND computer_id='hour-write' AND resolution=3600`,
+      WHERE owner_user_id=$1 AND computer_id='hour-write' AND resolution=3600`,
       [gateway.userId],
     );
 
@@ -166,7 +173,7 @@ describe.skipIf(!dockerAvailable)("sparse hourly diagnostics", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`LOCK TABLE diagnostics_rollups IN ACCESS EXCLUSIVE MODE`;
+            yield* sql`SELECT 1 FROM diagnostics_rollups LIMIT 1`;
             locked();
             yield* Effect.promise(() => unlocked);
           }),

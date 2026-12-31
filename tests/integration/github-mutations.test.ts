@@ -1,7 +1,6 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -11,7 +10,7 @@ import { linkedRead } from "./support/github-read.ts";
 import { githubBrowser, connectGitHub } from "./support/github-pr.ts";
 import { mutationFixture, fixturePath } from "./support/github-mutations.ts";
 
-describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
+describe("durable GitHub user mutations", () => {
   const fixture = mutationFixture();
   const browser = githubBrowser();
   let gw: TestGateway;
@@ -70,12 +69,12 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
       await restarted.stop();
     }
 
-    const audit = await sql<{ action: string; details: Record<string, string> }>(
+    const audit = await sql<{ action: string; details: string }>(
       "SELECT action,details FROM audit_log WHERE details->>'requestId'=$1 ORDER BY created_at",
       [r.clientRequestId],
     );
 
-    expect(audit.map((a) => a.details["outcome"])).toEqual(["prepared", "in_flight", "succeeded"]);
+    expect(audit.map((a) => JSON.parse(a.details)["outcome"])).toEqual(["prepared", "in_flight", "succeeded"]);
     expect(JSON.stringify(audit)).not.toContain(r.body);
     expect(JSON.stringify(audit)).not.toContain(fixture.secrets.at(-1)!);
   }, 30_000);
@@ -132,7 +131,7 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
     const abandoned = request("create_comment", { body: "Crashed intent" });
     await gw.api.preparePullRequestMutation(abandoned, browser);
     await sql(
-      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=now()-interval '1 second' WHERE request_id=$1::uuid",
+      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
       [abandoned.clientRequestId],
     );
     expect((await gw.api.createPullRequestComment(abandoned, browser)).state).toBe("uncertain");
@@ -142,9 +141,10 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
   test("expired deletion confirmation cannot send an HTTP mutation", async () => {
     const r = request("delete_comment", { resourceId: "OWN", commentKind: "issue" });
     const prepared = await gw.api.preparePullRequestMutation(r, browser);
-    await sql("UPDATE github_mutation_receipts SET expires_at=now()-interval '1 second' WHERE request_id=$1::uuid", [
-      r.clientRequestId,
-    ]);
+    await sql(
+      "UPDATE github_mutation_receipts SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
+      [r.clientRequestId],
+    );
     const before = fixture.writes;
     expect(
       await code(gw.api.deletePullRequestComment({ ...r, confirmationId: prepared.confirmationId }, browser)),
@@ -211,7 +211,7 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
 
   test("receipt migration enforces owner foreign keys and retains only structural parameters", async () => {
     const columns = await sql<{ column_name: string }>(
-      "SELECT column_name FROM information_schema.columns WHERE table_name='github_mutation_receipts'",
+      "SELECT name AS column_name FROM pragma_table_info('github_mutation_receipts')",
     );
 
     expect(columns.map((c) => c.column_name)).not.toContain("body");
@@ -219,7 +219,7 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
     expect(rows.map((r) => r.state)).toContain("uncertain");
 
     const mismatch = await sql(
-      "INSERT INTO github_mutation_receipts(owner_user_id,request_id,account_id,pull_request_id,client_binding,fingerprint,action,access_revision,mapping_revision,head_sha,expected_state,confirmation_id) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,'client','hash','viewed',1,1,'sha','open',$5::uuid)",
+      "INSERT INTO github_mutation_receipts(owner_user_id,request_id,account_id,pull_request_id,client_binding,fingerprint,action,access_revision,mapping_revision,head_sha,expected_state,confirmation_id) VALUES ($1,$2,$3,$4,'client','hash','viewed',1,1,'sha','open',$5)",
       [crypto.randomUUID(), crypto.randomUUID(), snapshot.accountId, pr, crypto.randomUUID()],
     ).catch(() => "refused");
 

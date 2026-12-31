@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -12,7 +11,7 @@ import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { selectScopedConnectorTools } from "../../apps/gateway/src/connectors/catalog-limits.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway boundary", () => {
+describe("connector test diagnostics at the gateway boundary", () => {
   let gw: TestGateway;
   let fake: ReturnType<typeof fakeConnector>;
   let app: { clientId: string; clientSecret: string };
@@ -46,7 +45,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
 
         return (yield* sql<{
           error: { kind: string; message: string; detail: string } | null;
-        }>`SELECT error FROM connector_accounts WHERE id=${id}::uuid`)[0]!.error;
+        }>`SELECT error FROM connector_accounts WHERE id=${id}`)[0]!.error;
       }),
     );
 
@@ -564,7 +563,7 @@ describe.skipIf(!dockerAvailable)("connector test diagnostics at the gateway bou
               const sql = yield* SqlClient.SqlClient;
 
               return yield* sql<{ id: string; status: string }>`
-                SELECT id, status FROM turns WHERE thread_id=${thread.id}::uuid`;
+                SELECT id, status FROM turns WHERE thread_id=${thread.id}`;
             }),
           ),
         (rows) => rows[0]?.status === "running",

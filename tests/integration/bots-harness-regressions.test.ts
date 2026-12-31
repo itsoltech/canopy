@@ -2,12 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fromBinary } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, MentionKind, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { fakeConnector } from "./support/connector.ts";
 
-describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () => {
+describe("bot capabilities on the harness runtime", () => {
   let f: HarnessBots;
   let clock = new Date("2030-01-07T08:14:59.999Z");
   const connector = fakeConnector({ call: (_name, args) => ({ received: args }) });
@@ -54,7 +53,10 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
     });
     const scheduled = await f.settled(bot.id);
     expect(scheduled.reminders).toHaveLength(1);
-    await f.query("UPDATE bot_wakeups SET run_at = now() - interval '1 minute' WHERE bot_id=$1", [bot.id]);
+    await f.query(
+      "UPDATE bot_wakeups SET run_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE bot_id=$1",
+      [bot.id],
+    );
     await f.gw.core.bots.tick();
 
     const awake = await eventually(
@@ -64,10 +66,9 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
 
     expect(awake.messages.at(-1)?.text).toBe("FIXTURE_OK");
 
-    const turns = await f.query<{ total: number }>(
-      "SELECT count(*)::int total FROM bot_harness_turns WHERE bot_id=$1",
-      [bot.id],
-    );
+    const turns = await f.query<{ total: number }>("SELECT count(*) total FROM bot_harness_turns WHERE bot_id=$1", [
+      bot.id,
+    ]);
 
     expect(turns[0]?.total).toBe(4);
     await f.gw.api.deleteBotRoutine({ botId: bot.id, routineId: routine.id });
@@ -202,21 +203,24 @@ describe.skipIf(!dockerAvailable)("bot capabilities on the harness runtime", () 
     const turn = crypto.randomUUID();
     await f.query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'running', 'Release build')`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'running', 'Release build')`,
       [thread, project, f.gw.userId],
     );
     await f.query(
       `INSERT INTO turns(id, thread_id, ordinal, trigger, author_user_id, input, status)
-       VALUES($1::uuid, $2::uuid, 1, 'user', $3::uuid, '{}', 'running')`,
+       VALUES($1, $2, 1, 'user', $3, '{}', 'running')`,
       [turn, thread, f.gw.userId],
     );
-    await f.query("UPDATE turns SET status = 'failed', completed_at = now(), last_seq = 0 WHERE id = $1::uuid", [turn]);
+    await f.query(
+      "UPDATE turns SET status = 'failed', completed_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'), last_seq = 0 WHERE id = $1",
+      [turn],
+    );
 
     const done = await eventually(
       () =>
         f.query<{ id: string; status: string; command_id: string }>(
           `SELECT t.id, t.status, h.command_id FROM bot_turns t JOIN bot_harness_turns h ON h.turn_id = t.id
-           WHERE t.routine_id = $1::uuid`,
+           WHERE t.routine_id = $1`,
           [trigger.id],
         ),
       (rows) => rows[0]?.status === "completed",

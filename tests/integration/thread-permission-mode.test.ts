@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { composerChoices, composerMessagePermission } from "@canopy/client-state/composer-choices";
 import { CLAUDE_LIVE_PERMISSIONS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -25,11 +24,11 @@ const modes = (threadId: string) =>
       const sql = yield* SqlClient.SqlClient;
 
       return yield* sql<{ id: string; status: string; permission_mode: string }>`
-        SELECT id, status, permission_mode FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`;
+        SELECT id, status, permission_mode FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`;
     }),
   );
 
-describe.skipIf(!dockerAvailable)("thread permission mode (gateway + scripted worker)", () => {
+describe("thread permission mode (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway({
       worker: { claude: true, hello: { capabilities: ["full_access", CLAUDE_LIVE_PERMISSIONS_CAPABILITY] } },

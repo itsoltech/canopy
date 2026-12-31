@@ -4,7 +4,6 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
 
@@ -27,7 +26,7 @@ function request(
   };
 }
 
-describe.skipIf(!dockerAvailable)("thread provider switching over WorkerLink", () => {
+describe("thread provider switching over WorkerLink", () => {
   let f: InstanceFixture;
 
   beforeAll(async () => {

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { fakeConnector } from "./support/connector.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
@@ -7,7 +6,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import type { JsonValue } from "@canopy/domain";
 import type { connectors, ui } from "@canopy/contracts";
 
-describe.skipIf(!dockerAvailable)("GitHub merged PR evidence for worktree cleanup", () => {
+describe("GitHub merged PR evidence for worktree cleanup", () => {
   const dir = tempDir("canopy-worktree-github-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   let fake: ReturnType<typeof fakeConnector>;
@@ -127,7 +126,7 @@ describe.skipIf(!dockerAvailable)("GitHub merged PR evidence for worktree cleanu
       (sql) =>
         sql<{
           removal_command: Uint8Array | null;
-        }>`SELECT removal_command FROM worktrees WHERE id = ${thread.worktree!.id}::uuid`,
+        }>`SELECT removal_command FROM worktrees WHERE id = ${thread.worktree!.id}`,
     );
 
     expect(JSON.stringify(rows)).not.toContain(fake.secret);

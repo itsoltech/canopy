@@ -3,14 +3,13 @@ import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { ComposerSync } from "@canopy/client-state/composer-sync";
 import { MobileRemoteDrafts } from "../../apps/mobile/src/features/drafts/remote.ts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { listComposerDrafts } from "../../apps/gateway/src/drafts/query.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("automatic composer sync and take-over receipts", () => {
+describe("automatic composer sync and take-over receipts", () => {
   let gw: TestGateway;
   let threadId: string;
   beforeAll(async () => {

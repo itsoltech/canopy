@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { inspect } from "node:util";
 import { toJson } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -12,7 +11,7 @@ import { GatewayStore } from "@canopy/gateway/store";
 import { connectGitHub, githubPrData, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HTTP", () => {
+describe("manual GitHub PRs over gRPC and controlled HTTP", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubPrFixture>;
   let account: string;
@@ -167,8 +166,8 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
         } else {
           await gw.runtime.runPromise(
             SqlClient.SqlClient.use(
-              (sql) => sql`UPDATE github_pr_cache SET expires_at=now()-interval '1 minute'
-              WHERE owner_user_id=${gw.userId}::uuid AND cache_key IN (${`summary:777:${number}`},${`summary:777:${number - 1}`})`,
+              (sql) => sql`UPDATE github_pr_cache SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute')
+              WHERE owner_user_id=${gw.userId} AND cache_key IN (${`summary:777:${number}`},${`summary:777:${number - 1}`})`,
             ),
           );
         }
@@ -425,7 +424,7 @@ describe.skipIf(!dockerAvailable)("manual GitHub PRs over gRPC and controlled HT
     await gw.runtime.runPromise(
       SqlClient.SqlClient.use(
         (sql) => sql`UPDATE github_pull_requests SET refreshed_at=NULL
-        WHERE owner_user_id=${gw.userId}::uuid AND repository_name='itsoltech/canopy' AND number IN (42,43)`,
+        WHERE owner_user_id=${gw.userId} AND repository_name='itsoltech/canopy' AND number IN (42,43)`,
       ),
     );
 

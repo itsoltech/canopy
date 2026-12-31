@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { copySelectable } from "@canopy/domain/workspace-copy";
 import { tempDir } from "@canopy/testing";
 import { randomBytes } from "node:crypto";
@@ -14,7 +13,7 @@ import { git, worktreeFixture } from "./support/worktrees.ts";
  * Opt-in throughput measurement (CANOPY_PERF=1): a realistic checkout of thousands of small files, a few large ones
  * and a packed .git, copied between two real workers on one gateway. Prints files/s and MB/s.
  */
-describe.skipIf(!dockerAvailable || process.env["CANOPY_PERF"] !== "1")("workspace copy throughput", () => {
+describe.skipIf(process.env["CANOPY_PERF"] !== "1")("workspace copy throughput", () => {
   const dir = tempDir("canopy-copy-perf-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   let target: Awaited<ReturnType<typeof workspaceWorker>>;

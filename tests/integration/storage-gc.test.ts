@@ -1,15 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { bots } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore } from "@canopy/gateway/store";
 import { createHash } from "node:crypto";
-import { Effect } from "effect";
+import { Effect, ManagedRuntime, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { pruneStorage } from "../../apps/gateway/src/maintenance/storage.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", () => {
+describe("storage garbage collection", () => {
   let gateway: TestGateway;
   let foreignOwner: string;
 
@@ -30,7 +29,7 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     const hash = createHash("sha256").update(data).digest("hex");
     await query(
       `INSERT INTO blobs(sha256,size_bytes,data,created_at,retention_exempt)
-      VALUES($1,$2,$3,now()-make_interval(days=>$4),$5)`,
+      VALUES($1,$2,$3,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-' || $4 || ' days'),$5)`,
       [hash, data.length, data, days, exempt],
     );
 
@@ -41,7 +40,7 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO attachments(id,owner_user_id,sha256,thumb_sha256,name,mime_type,kind,size_bytes,created_at)
-      VALUES($1::uuid,$2::uuid,$3,$4,'upload.txt','text/plain','file',36,now()-make_interval(days=>$5))`,
+      VALUES($1,$2,$3,$4,'upload.txt','text/plain','file',36,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-' || $5 || ' days'))`,
       [id, owner, hash, thumbnail ?? null, days],
     );
 
@@ -49,19 +48,16 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
   };
 
   const exists = async (table: "attachments" | "blobs", id: string) =>
-    (await query(`SELECT 1 FROM ${table} WHERE ${table === "blobs" ? "sha256" : "id::text"}=$1`, [id])).length > 0;
+    (await query(`SELECT 1 FROM ${table} WHERE ${table === "blobs" ? "sha256" : "id"}=$1`, [id])).length > 0;
 
   const draft = async (attachment: string) => {
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO composer_drafts(id,owner_user_id,device_id,target_key,payload,revision,mutation_id)
-      VALUES($1::uuid,$2::uuid,'gc-test','new-thread',''::bytea,1,$1)`,
+      VALUES($1,$2,'gc-test','new-thread',X'',1,$1)`,
       [id, gateway.userId],
     );
-    await query("INSERT INTO composer_draft_attachments(draft_id,attachment_id) VALUES($1::uuid,$2::uuid)", [
-      id,
-      attachment,
-    ]);
+    await query("INSERT INTO composer_draft_attachments(draft_id,attachment_id) VALUES($1,$2)", [id, attachment]);
 
     return id;
   };
@@ -70,10 +66,10 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
-      VALUES($1::uuid,$2::uuid,$1,'{}','codex','native')`,
+      VALUES($1,$2,$1,'{}','codex','native')`,
       [id, gateway.userId],
     );
-    await query("INSERT INTO bot_composer_drafts(bot_id,owner_user_id,payload) VALUES($1::uuid,$2::uuid,$3)", [
+    await query("INSERT INTO bot_composer_drafts(bot_id,owner_user_id,payload) VALUES($1,$2,$3)", [
       id,
       gateway.userId,
       payload,
@@ -88,7 +84,7 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
   beforeAll(async () => {
     gateway = await startTestGateway();
     foreignOwner = crypto.randomUUID();
-    await query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Foreign owner','user')", [
+    await query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Foreign owner','user')", [
       foreignOwner,
       `${foreignOwner}@example.test`,
     ]);
@@ -115,18 +111,17 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     };
 
     const staged = () =>
-      query<{ n: number }>("SELECT count(*)::int AS n FROM worker_preview_uploads WHERE worker_id=$1::uuid", [
-        gateway.workerId,
-      ]);
+      query<{ n: number }>("SELECT count(*) AS n FROM worker_preview_uploads WHERE worker_id=$1", [gateway.workerId]);
 
     for (let i = 0; i < 64; i++) await stage(i, "original");
     await stage(0, "original");
     await stage(64, "reconnected");
     expect((await staged())[0]?.n).toBe(64);
     expect(await query("SELECT 1 FROM worker_preview_uploads WHERE journal_id='reconnected'")).toHaveLength(0);
-    await query("UPDATE worker_preview_uploads SET expires_at=now()-interval '1 second' WHERE worker_id=$1::uuid", [
-      gateway.workerId,
-    ]);
+    await query(
+      "UPDATE worker_preview_uploads SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE worker_id=$1",
+      [gateway.workerId],
+    );
     await collect();
     expect((await staged())[0]?.n).toBe(0);
     await stage(64, "reconnected");
@@ -146,8 +141,14 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     const freshOrphan = await blob(6);
     const legacy = await blob(90, true);
     const expiredLegacy = await blob(90, true);
-    await query("UPDATE blobs SET legacy_retention_until=now()+interval '1 day' WHERE sha256=$1", [legacy]);
-    await query("UPDATE blobs SET legacy_retention_until=now()-interval '1 day' WHERE sha256=$1", [expiredLegacy]);
+    await query(
+      "UPDATE blobs SET legacy_retention_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 day') WHERE sha256=$1",
+      [legacy],
+    );
+    await query(
+      "UPDATE blobs SET legacy_retention_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE sha256=$1",
+      [expiredLegacy],
+    );
     await collect();
     expect(await exists("attachments", own)).toBe(false);
     expect(await exists("attachments", abandoned)).toBe(false);
@@ -171,23 +172,29 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     await collect();
 
     for (const id of [composerUpload, botUpload]) expect(await exists("attachments", id)).toBe(true);
+
+    const decodeIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+    const parseIds = (value: string | null) => (value === null ? null : decodeIds(value));
+
     expect(
-      (
-        await query<{ attachment_ids: string[] }>(
-          "SELECT attachment_ids FROM bot_composer_drafts WHERE bot_id=$1::uuid",
-          [bot],
-        )
-      )[0]!.attachment_ids,
+      parseIds(
+        (
+          await query<{ attachment_ids: string | null }>(
+            "SELECT attachment_ids FROM bot_composer_drafts WHERE bot_id=$1",
+            [bot],
+          )
+        )[0]!.attachment_ids,
+      ),
     ).toEqual([botUpload]);
-    await query("DELETE FROM composer_drafts WHERE id=$1::uuid", [composer]);
-    await query("UPDATE bot_composer_drafts SET payload=$2 WHERE bot_id=$1::uuid", [
+    await query("DELETE FROM composer_drafts WHERE id=$1", [composer]);
+    await query("UPDATE bot_composer_drafts SET payload=$2 WHERE bot_id=$1", [
       bot,
       toBinary(bots.BotComposerDraftSchema, create(bots.BotComposerDraftSchema)),
     ]);
     expect(
       (
-        await query<{ attachment_ids: string[] | null }>(
-          "SELECT attachment_ids FROM bot_composer_drafts WHERE bot_id=$1::uuid",
+        await query<{ attachment_ids: string | null }>(
+          "SELECT attachment_ids FROM bot_composer_drafts WHERE bot_id=$1",
           [bot],
         )
       )[0]!.attachment_ids,
@@ -209,16 +216,26 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
     expect(await exists("attachments", id)).toBe(true);
     expect(await exists("blobs", hash)).toBe(true);
 
-    const rows = await query<{ bot_id: string; attachment_ids: string[] | null; deferred: boolean }>(
-      "SELECT bot_id,attachment_ids,attachment_index_retry_at>now() AS deferred FROM bot_composer_drafts WHERE bot_id=ANY($1::uuid[])",
-      [[corrupt, invalidId, good]],
+    const rows = await query<{ bot_id: string; attachment_ids: string | null; deferred: number }>(
+      "SELECT bot_id,attachment_ids,attachment_index_retry_at>strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') AS deferred FROM bot_composer_drafts WHERE bot_id IN (SELECT value FROM json_each($1))",
+      [JSON.stringify([corrupt, invalidId, good])],
     );
 
+    const decodeIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+    const parsed = rows.map((row) => ({
+      bot_id: row.bot_id,
+      attachment_ids: row.attachment_ids === null ? null : decodeIds(row.attachment_ids),
+      deferred: Boolean(row.deferred),
+    }));
+
     for (const bot of [corrupt, invalidId])
-      expect(rows.find((row) => row.bot_id === bot)).toMatchObject({ attachment_ids: null, deferred: true });
-    expect(rows.find((row) => row.bot_id === good)?.attachment_ids).toEqual([]);
+      expect(parsed.find((row) => row.bot_id === bot)).toMatchObject({ attachment_ids: null, deferred: true });
+    expect(parsed.find((row) => row.bot_id === good)?.attachment_ids).toEqual([]);
     expect(await collect()).toBe(0);
-    await query("DELETE FROM bot_composer_drafts WHERE bot_id=ANY($1::uuid[])", [[corrupt, invalidId, good]]);
+    await query("DELETE FROM bot_composer_drafts WHERE bot_id IN (SELECT value FROM json_each($1))", [
+      JSON.stringify([corrupt, invalidId, good]),
+    ]);
     await collect();
     expect(await exists("attachments", id)).toBe(false);
   });
@@ -233,24 +250,24 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
 
     await query(
       `INSERT INTO threads(id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,status)
-      VALUES($1::uuid,$1::uuid,$2::uuid,$3::uuid,'main','gateway','openai','idle')`,
+      VALUES($1,$1,$2,$3,'main','gateway','openai','idle')`,
       [thread, project, gateway.userId],
     );
     await query(
       `INSERT INTO turns(id,thread_id,ordinal,status,trigger,input,first_seq,last_seq,author_user_id)
-      VALUES($1::uuid,$2::uuid,1,'completed','user','{}',1,2,$3::uuid)`,
+      VALUES($1,$2,1,'completed','user','{}',1,2,$3)`,
       [turn, thread, gateway.userId],
     );
     await query(
       `INSERT INTO thread_rewinds(id,thread_id,owner_user_id,turn_id,client_request_id,status,
-      source_provider_thread_id,command_id,draft) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$1::text,
-      'completed','source-session',$5::uuid,$6::jsonb)`,
+      source_provider_thread_id,command_id,draft) VALUES($1,$2,$3,$4,$1,
+      'completed','source-session',$5,$6)`,
       [rewind, thread, gateway.userId, turn, crypto.randomUUID(), JSON.stringify({ attachments: [{ id }] })],
     );
     await collect();
     expect(await exists("attachments", id)).toBe(true);
     expect(await exists("blobs", hash)).toBe(true);
-    await query("DELETE FROM thread_rewinds WHERE id=$1::uuid", [rewind]);
+    await query("DELETE FROM thread_rewinds WHERE id=$1", [rewind]);
     await collect();
     expect(await exists("attachments", id)).toBe(false);
     expect(await exists("blobs", hash)).toBe(false);
@@ -259,22 +276,42 @@ describe.skipIf(!dockerAvailable)("storage garbage collection on PostgreSQL", ()
   test("skips an upload locked by a draft writer and observes its committed reference on retry", async () => {
     const hash = await blob();
     const id = await upload(hash);
-    await gateway.runtime.runPromise(
+    const writer = ManagedRuntime.make(gateway.db.layer);
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const writing = writer.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT id FROM attachments WHERE id=${id}::uuid FOR UPDATE`;
-            yield* Effect.promise(collect);
-            expect(yield* Effect.promise(() => exists("attachments", id))).toBe(true);
+            yield* sql`SELECT id FROM attachments WHERE id=${id}`;
+            locked.resolve();
+            yield* Effect.promise(() => release.promise);
             const draftId = crypto.randomUUID();
             yield* sql`INSERT INTO composer_drafts(id,owner_user_id,device_id,target_key,payload,revision,mutation_id)
-          VALUES(${draftId}::uuid,${gateway.userId}::uuid,'gc-race','new-thread',''::bytea,1,${draftId})`;
-            yield* sql`INSERT INTO composer_draft_attachments(draft_id,attachment_id) VALUES(${draftId}::uuid,${id}::uuid)`;
+              VALUES(${draftId},${gateway.userId},'gc-race','new-thread',X'',1,${draftId})`;
+            yield* sql`INSERT INTO composer_draft_attachments(draft_id,attachment_id) VALUES(${draftId},${id})`;
           }),
         );
       }),
     );
+
+    void writing.catch(locked.reject);
+    let collecting: Promise<number> | undefined;
+
+    try {
+      await locked.promise;
+      collecting = collect();
+      await Bun.sleep(50);
+      release.resolve();
+      await Promise.all([writing, collecting]);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([writing, collecting]);
+      await writer.dispose();
+    }
+
     await collect();
     expect(await exists("attachments", id)).toBe(true);
     expect(await exists("blobs", hash)).toBe(true);

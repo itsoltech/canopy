@@ -2,7 +2,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -18,7 +17,7 @@ const proxyUrl = process.env["CANOPY_LIVE_CLIPROXYAPI_URL"];
 const proxyKey = process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"];
 const model = process.env["CANOPY_LIVE_CODEX_MODEL"] ?? "gpt-6.1-sol";
 
-describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || !dockerAvailable)(
+describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey)(
   "agent bus notify and wait (live)",
   () => {
     let gw: TestGateway;
@@ -103,8 +102,7 @@ describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || 
       ).thread!;
 
       const ended = await eventually(
-        () =>
-          query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal", parent.id),
+        () => query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1 ORDER BY ordinal", parent.id),
         (rows) => rows.length > 0 && rows.every((r) => r.status === "completed"),
         300_000,
       );
@@ -119,7 +117,7 @@ describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || 
         notify_status: string | null;
         result: unknown;
       }>(
-        "SELECT tool, status, notify, notify_status, result FROM agent_bus_calls WHERE source_thread_id = $1::uuid ORDER BY created_at",
+        "SELECT tool, status, notify, notify_status, result FROM agent_bus_calls WHERE source_thread_id = $1 ORDER BY created_at",
         parent.id,
       );
 
@@ -136,7 +134,7 @@ describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || 
 
       const messages = await query<{ message_consumed: string | null; entered: boolean }>(
         `SELECT c.message_consumed, EXISTS (SELECT 1 FROM turn_steers s WHERE s.agent_call_id = c.id AND s.status = 'delivered') AS entered
-          FROM agent_bus_calls c WHERE c.target_thread_id = $1::uuid AND c.tool = 'send_message' AND c.status = 'completed'`,
+          FROM agent_bus_calls c WHERE c.target_thread_id = $1 AND c.tool = 'send_message' AND c.status = 'completed'`,
         parent.id,
       );
 
@@ -145,14 +143,14 @@ describe.skipIf(process.env["CANOPY_LIVE"] !== "1" || !proxyUrl || !proxyKey || 
       await gw.core.sweep();
 
       const turns = await query<{ trigger: string; status: string }>(
-        "SELECT trigger, status FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+        "SELECT trigger, status FROM turns WHERE thread_id = $1 ORDER BY ordinal",
         parent.id,
       );
 
       expect(turns).toEqual([{ trigger: "user", status: "completed" }]);
 
       const answer = await query<{ text: string }>(
-        "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1::uuid AND type = 'agent_message' ORDER BY first_seq DESC LIMIT 1",
+        "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1 AND type = 'agent_message' ORDER BY first_seq DESC LIMIT 1",
         parent.id,
       );
 

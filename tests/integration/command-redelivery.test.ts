@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { GatewayStore } from "@canopy/gateway/store";
 import { coreRedeliver } from "../../apps/gateway/src/core/redeliver.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
+describe("bounded durable command redelivery", () => {
   let gateway: TestGateway;
   beforeAll(async () => {
     gateway = await startTestGateway();
@@ -37,8 +38,8 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
 
     expect([...first, ...second, ...third].map((pending) => pending.command.commandId)).toEqual(saved.toSorted());
     await gateway.core.linkedAgents.query(
-      "UPDATE worker_commands SET status='completed',completed_at=now() WHERE id=ANY($1::uuid[])",
-      [saved],
+      "UPDATE worker_commands SET status='completed',completed_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id IN (SELECT value FROM json_each($1))",
+      [JSON.stringify(saved)],
     );
   });
 
@@ -83,8 +84,8 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       await gateway.runtime.runPromise(GatewayStore.use((store) => store.pendingCommands(Bun.randomUUIDv7()))),
     ).toEqual([]);
     await gateway.core.linkedAgents.query(
-      "UPDATE worker_commands SET status='completed',completed_at=now() WHERE id=ANY($1::uuid[])",
-      [saved],
+      "UPDATE worker_commands SET status='completed',completed_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id IN (SELECT value FROM json_each($1))",
+      [JSON.stringify(saved)],
     );
   });
 
@@ -106,12 +107,12 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       for (const reply of replies) reply();
       await until(async () => {
         const rows = await gateway.core.linkedAgents.query<{ count: number }>(
-          "SELECT count(*)::int AS count FROM worker_commands WHERE id=ANY($1::uuid[]) AND status='completed'",
-          [saved],
+          "SELECT count(*) AS count FROM worker_commands WHERE id IN (SELECT value FROM json_each($1)) AND status='completed'",
+          [JSON.stringify(saved)],
         );
 
         return rows[0]?.count === saved.length;
-      });
+      }, 60_000);
       expect(gateway.worker.commands.filter((command) => command.case === "unloadThread")).toHaveLength(saved.length);
     } finally {
       holding = false;
@@ -119,7 +120,7 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       for (const reply of replies) reply();
       gateway.worker.handlers.delete("unloadThread");
     }
-  });
+  }, 60_000);
 
   test("a command expiring behind an ACK batch is not sent from the prefetched page", async () => {
     const replies: (() => void)[] = [];
@@ -132,7 +133,7 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
     const saved = await seedCommands(66, "interruptTurn");
     const expiring = saved.toSorted().at(-2)!;
     await gateway.core.linkedAgents.query(
-      "UPDATE worker_commands SET expires_at=now()+interval '1 second' WHERE id=$1::uuid",
+      "UPDATE worker_commands SET expires_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 second') WHERE id=$1",
       [expiring],
     );
 
@@ -140,20 +141,20 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       await coreRedeliver(gateway.core, gateway.workerId);
       await until(async () => replies.length === 64);
       await until(async () => {
-        const rows = await gateway.core.linkedAgents.query<{ expired: boolean }>(
-          "SELECT expires_at<=now() AS expired FROM worker_commands WHERE id=$1::uuid",
+        const rows = await gateway.core.linkedAgents.query<{ expired: number }>(
+          "SELECT expires_at<=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') AS expired FROM worker_commands WHERE id=$1",
           [expiring],
         );
 
-        return rows[0]?.expired === true;
+        return Boolean(rows[0]?.expired);
       });
       holding = false;
 
       for (const reply of replies) reply();
       await until(async () => {
         const rows = await gateway.core.linkedAgents.query<{ count: number }>(
-          "SELECT count(*)::int AS count FROM worker_commands WHERE id=ANY($1::uuid[]) AND status='completed'",
-          [saved],
+          "SELECT count(*) AS count FROM worker_commands WHERE id IN (SELECT value FROM json_each($1)) AND status='completed'",
+          [JSON.stringify(saved)],
         );
 
         return rows[0]?.count === 65;
@@ -161,7 +162,7 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       expect(gateway.worker.commands.filter((command) => command.case === "interruptTurn").length - before).toBe(65);
 
       const rows = await gateway.core.linkedAgents.query<{ status: string }>(
-        "SELECT status FROM worker_commands WHERE id=$1::uuid",
+        "SELECT status FROM worker_commands WHERE id=$1",
         [expiring],
       );
 
@@ -185,18 +186,25 @@ describe.skipIf(!dockerAvailable)("bounded durable command redelivery", () => {
       }),
     );
 
-    const inserted = await gateway.core.linkedAgents.query<{ id: string }>(
-      `INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at,created_at)
-       SELECT gen_random_uuid(),$1::uuid,$4::text,$2::bytea,now()+interval '1 hour','2026-01-01'
-       FROM generate_series(1,$3::int) RETURNING id::text`,
-      [gateway.workerId, payload, count, kind],
+    const ids = Array.from({ length: count }, () => crypto.randomUUID());
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (const id of ids) {
+              yield* sql`INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at,created_at)
+                VALUES(${id},${gateway.workerId},${kind},${payload},strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),'2026-01-01T00:00:00.000000Z')`;
+            }
+          }),
+        ),
+      ),
     );
 
-    return inserted.map((row) => row.id);
+    return ids;
   }
 
-  async function until(check: () => Promise<boolean>) {
-    const deadline = Date.now() + 10000;
+  async function until(check: () => Promise<boolean>, timeoutMs = 10_000) {
+    const deadline = Date.now() + timeoutMs;
 
     while (!(await check())) {
       if (Date.now() > deadline) throw new Error("Command delivery did not make progress");

@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -13,7 +12,7 @@ import { worktreeFixture, git } from "./support/worktrees.ts";
 import { eventually } from "./support/gateway.ts";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 
-describe.skipIf(!dockerAvailable)("thread preparation progress through real worker links", () => {
+describe("thread preparation progress through real worker links", () => {
   const dir = tempDir("canopy-thread-progress-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   let older: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -326,7 +325,7 @@ describe.skipIf(!dockerAvailable)("thread preparation progress through real work
   }, 20_000);
 });
 
-describe.skipIf(!dockerAvailable)("linked thread creation progress", () => {
+describe("linked thread creation progress", () => {
   const dir = tempDir("canopy-linked-thread-progress-");
   let f: Awaited<ReturnType<typeof linkedProjectFixture>>;
   beforeAll(async () => {

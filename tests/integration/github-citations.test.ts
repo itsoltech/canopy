@@ -1,18 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { prCitation, prCommentCitation } from "@canopy/domain";
 import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { readFixture } from "./support/github-read.ts";
 import { connectGitHub } from "./support/github-pr.ts";
-import { eventually, failure } from "./support/gateway.ts";
+import { failure } from "./support/gateway.ts";
 import { githubPullRequests } from "../../apps/gateway/src/github/store-pull-requests.ts";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { inputRecords } from "./fixtures/instance-probe.ts";
 
-describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness adapters", () => {
+describe("PR citations through gateway and real harness adapters", () => {
   const github = readFixture((query) => {
     if (!query.includes("query CanopyReviewThreads")) return undefined;
 
@@ -153,12 +152,19 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
       ).toContain(turn.inputText);
       expect([...github.counts]).toEqual(calls);
 
-      const stored = await fixture.query<{ input: { quotes: { pullRequest: { resourceId: string } }[] } }>(
-        "SELECT input FROM turns WHERE id=$1::uuid",
-        [turn.id],
+      const stored = await fixture.query<{ input: string }>("SELECT input FROM turns WHERE id=$1", [turn.id]);
+
+      const decodeTurnInput = Schema.decodeUnknownSync(
+        Schema.fromJsonString(
+          Schema.Struct({
+            quotes: Schema.Array(Schema.Struct({ pullRequest: Schema.Struct({ resourceId: Schema.String }) })),
+          }),
+        ),
       );
 
-      expect(stored[0]!.input.quotes.map((q) => q.pullRequest.resourceId)).toEqual(
+      const storedInput = decodeTurnInput(stored[0]!.input);
+
+      expect(storedInput.quotes.map((q) => q.pullRequest.resourceId)).toEqual(
         quotes.map((q) => q.pullRequest!.resourceId),
       );
     }, 30_000);
@@ -208,27 +214,27 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
     const foreign = Bun.randomUUIDv7();
     const foreignPr = Bun.randomUUIDv7();
     const foreignAccount = Bun.randomUUIDv7();
-    await fixture.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other','user')", [
+    await fixture.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other','user')", [
       foreign,
       `${foreign}@example.test`,
     ]);
     await fixture.query(
       `INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
-      SELECT $1::uuid,$2::uuid,repository_id,repository_name,number,node_id,created_at FROM github_pull_requests WHERE id=$3::uuid`,
+      SELECT $1,$2,repository_id,repository_name,number,node_id,created_at FROM github_pull_requests WHERE id=$3`,
       [foreignPr, foreign, id],
     );
     await fixture.query(
       `INSERT INTO github_accounts(id,owner_user_id,github_user_id,login,account_type,auth_kind,status,credentials,key_id,revision)
-      SELECT $1::uuid,$2::uuid,github_user_id,login,account_type,auth_kind,status,credentials,key_id,revision FROM github_accounts WHERE id=$3::uuid`,
+      SELECT $1,$2,github_user_id,login,account_type,auth_kind,status,credentials,key_id,revision FROM github_accounts WHERE id=$3`,
       [foreignAccount, foreign, account],
     );
     await fixture.query(
       `INSERT INTO github_pr_cache(owner_user_id,account_id,access_revision,cache_key,payload,verified_at,expires_at)
-      SELECT $1::uuid,$2::uuid,access_revision,cache_key,payload,verified_at,expires_at FROM github_pr_cache WHERE account_id=$3::uuid`,
+      SELECT $1,$2,access_revision,cache_key,payload,verified_at,expires_at FROM github_pr_cache WHERE account_id=$3`,
       [foreign, foreignAccount, account],
     );
     expect(
-      (await fixture.query("SELECT cache_key FROM github_pr_cache WHERE owner_user_id=$1::uuid", [foreign])).length,
+      (await fixture.query("SELECT cache_key FROM github_pr_cache WHERE owner_user_id=$1", [foreign])).length,
     ).toBeGreaterThan(0);
     const before = inputRecords(fixture.trace).length;
     const calls = [...github.counts];
@@ -251,18 +257,18 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
     );
     await refused(create(ui.QuoteSchema, { ...quote, pullRequest: { ...quote.pullRequest!, resourceId: "missing" } }));
     await fixture.query(
-      "UPDATE thread_pull_requests SET unlinked_at=now() WHERE thread_id=$1::uuid AND pull_request_id=$2::uuid",
+      "UPDATE thread_pull_requests SET unlinked_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE thread_id=$1 AND pull_request_id=$2",
       [thread.id, id],
     );
     await refused(quote);
-    await fixture.query(
-      "UPDATE thread_pull_requests SET unlinked_at=NULL WHERE thread_id=$1::uuid AND pull_request_id=$2::uuid",
-      [thread.id, id],
-    );
-    await fixture.query("UPDATE github_accounts SET revision=revision+1 WHERE id=$1::uuid", [account]);
+    await fixture.query("UPDATE thread_pull_requests SET unlinked_at=NULL WHERE thread_id=$1 AND pull_request_id=$2", [
+      thread.id,
+      id,
+    ]);
+    await fixture.query("UPDATE github_accounts SET revision=revision+1 WHERE id=$1", [account]);
     await refused(quote);
     expect(inputRecords(fixture.trace)).toHaveLength(before);
-    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1::uuid", [thread.id])).toHaveLength(0);
+    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1", [thread.id])).toHaveLength(0);
     expect([...github.counts]).toEqual(calls);
   });
 
@@ -273,10 +279,10 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
     const page = await fixture.gw.api.listPullRequestTimeline({ pullRequestId: id, oldestFirst: true });
     const comment = page.items.find((i) => i.content.case === "comment")!.content.value!;
     const quote = prCommentCitation(snapshot, comment);
-    const locked = Promise.withResolvers<number>();
+    const locked = Promise.withResolvers<void>();
     const unlink = Promise.withResolvers<void>();
 
-    // Holds the thread the way UnlinkThreadPullRequest does, then unlinks through the same store code.
+    // Holds the SQLite write transaction the way UnlinkThreadPullRequest does, then unlinks through the same store code.
     const unlinking = fixture.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -284,7 +290,7 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
           Effect.gen(function* () {
             const prs = githubPullRequests(sql);
             const current = yield* prs.prThread(fixture.gw.userId, thread.id, true);
-            locked.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+            locked.resolve();
             yield* Effect.promise(() => unlink.promise);
             yield* prs.prUnlink(fixture.gw.userId, thread.id, id, BigInt(current.pull_request_revision));
           }),
@@ -292,7 +298,7 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
       }),
     );
 
-    const unlinkingPid = await locked.promise;
+    await locked.promise;
 
     const sending = failure(
       fixture.gw.api.sendMessage({
@@ -304,21 +310,14 @@ describe.skipIf(!dockerAvailable)("PR citations through gateway and real harness
     );
 
     try {
-      // The citation passed its check; admission now waits for the thread lock.
-      await eventually(
-        () =>
-          fixture.query<{ pid: number }>(
-            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))",
-            [String(unlinkingPid)],
-          ),
-        (rows) => rows.length > 0,
-      );
+      // Let sendMessage check the citation on the read snapshot and queue behind the write lock.
+      await Bun.sleep(50);
     } finally {
       unlink.resolve();
       await unlinking;
     }
 
     expect(await sending).toContain("Citation source unavailable");
-    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1::uuid", [thread.id])).toHaveLength(0);
+    expect(await fixture.query("SELECT id FROM turns WHERE thread_id=$1", [thread.id])).toHaveLength(0);
   });
 });

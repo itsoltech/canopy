@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { GatewayCore } from "@canopy/gateway/core";
 import { ownerUserId, serviceTokenAuth, uiHandlers } from "@canopy/gateway/api";
@@ -148,7 +147,7 @@ async function canceledCreation(fixture: Awaited<ReturnType<typeof linkedProject
     await home.settled((await home.gw.api.getThread({ threadId: localThreadId })).thread!);
 
     const rows = await home.sql(
-      (sql) => sql<{ count: number }>`SELECT count(*)::int AS count FROM threads
+      (sql) => sql<{ count: number }>`SELECT count(*) AS count FROM threads
       WHERE creation_request_id=${input.clientRequestId}`,
     );
 
@@ -166,7 +165,7 @@ async function canceledCreation(fixture: Awaited<ReturnType<typeof linkedProject
   }
 }
 
-describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
+describe("read-only creation recovery", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -272,7 +271,7 @@ describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
       const thread = (await gw.api.createThread(input)).thread!;
 
       const turns = await gw.runtime.runPromise(
-        Effect.flatMap(SqlClient.SqlClient, (sql) => sql`SELECT id FROM turns WHERE thread_id=${thread.id}::uuid`),
+        Effect.flatMap(SqlClient.SqlClient, (sql) => sql`SELECT id FROM turns WHERE thread_id=${thread.id}`),
       );
 
       expect(turns).toHaveLength(0);
@@ -312,8 +311,10 @@ describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
     await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) => sql`UPDATE composer_drafts SET sent=false,send_active_until=now()+interval '1 minute'
-          WHERE id=${input.draftId}::uuid`,
+        (
+          sql,
+        ) => sql`UPDATE composer_drafts SET sent=false,send_active_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 minute')
+          WHERE id=${input.draftId}`,
       ),
     );
 
@@ -322,11 +323,11 @@ describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
     const receipts = await gw.runtime.runPromise(
       Effect.flatMap(
         SqlClient.SqlClient,
-        (sql) => sql<{ sent: boolean }>`SELECT sent FROM composer_drafts WHERE id=${input.draftId}::uuid`,
+        (sql) => sql<{ sent: number }>`SELECT sent FROM composer_drafts WHERE id=${input.draftId}`,
       ),
     );
 
-    expect(receipts[0]?.sent).toBe(false);
+    expect(receipts[0]?.sent).toBe(0);
     expect((await gw.api.getThread({ threadId: thread.id })).thread?.id).toBe(thread.id);
   });
 
@@ -366,7 +367,7 @@ describe.skipIf(!dockerAvailable)("read-only creation recovery", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("linked creation recovery", () => {
+describe("linked creation recovery", () => {
   const directory = tempDir("canopy-creation-recovery-linked-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
 
@@ -414,8 +415,8 @@ describe.skipIf(!dockerAvailable)("linked creation recovery", () => {
 
       const rows = await b.sql(
         (sql) => sql<{ turns: number; receipts: number }>`SELECT
-          (SELECT count(*)::int FROM turns WHERE client_request_id=${input.clientRequestId}) AS turns,
-          (SELECT count(*)::int FROM composer_drafts WHERE delivery_request_id=${input.clientRequestId}) AS receipts`,
+          (SELECT count(*) FROM turns WHERE client_request_id=${input.clientRequestId}) AS turns,
+          (SELECT count(*) FROM composer_drafts WHERE delivery_request_id=${input.clientRequestId}) AS receipts`,
       );
 
       expect(rows[0]).toEqual({ turns: 0, receipts: 0 });

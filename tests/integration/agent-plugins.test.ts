@@ -162,7 +162,7 @@ describe("owner-approved plugin marketplaces over WorkerLink", () => {
 
         return yield* sql<{
           details: { checksum: string; commit: string };
-        }>`SELECT details FROM audit_log WHERE target_id = ${pluginId}::uuid AND action = 'environment.plugin.confirm'`;
+        }>`SELECT details FROM audit_log WHERE target_id = ${pluginId} AND action = 'environment.plugin.confirm'`;
       }),
     );
 

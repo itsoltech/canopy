@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { AgentTool, ItemStatus, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { type JsonObject } from "@canopy/domain";
 import { qualifyId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -167,7 +166,7 @@ async function watch(
   };
 }
 
-describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over WorkerLink and UI gRPC", () => {
+describe("ephemeral approved automation activity over WorkerLink and UI gRPC", () => {
   let gateway: TestGateway;
   beforeAll(async () => {
     gateway = await startTestGateway({ watchProbeMs: 50, worker: { hello: { capabilities: ["agent_tools_v1"] } } });
@@ -286,8 +285,8 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
         expect(toJsonString(ui.ThreadAutomationActivitySchema, activity)).not.toContain("private-");
 
       const durable = await store.query<{ events: number; calls: number }>(
-        `SELECT (SELECT count(*)::int FROM thread_events WHERE thread_id=$1::uuid AND raw::text LIKE '%authorize_local_automation%') AS events,
-        (SELECT count(*)::int FROM agent_bus_calls WHERE source_thread_id=$1::uuid) AS calls`,
+        `SELECT (SELECT count(*) FROM thread_events WHERE thread_id=$1 AND raw LIKE '%authorize_local_automation%') AS events,
+        (SELECT count(*) FROM agent_bus_calls WHERE source_thread_id=$1) AS calls`,
         [scope.threadId],
       );
 
@@ -710,97 +709,93 @@ describe.skipIf(!dockerAvailable)("ephemeral approved automation activity over W
   });
 });
 
-test.skipIf(!dockerAvailable)(
-  "linked live activity qualifies Canopy scope and preserves opaque targets without mirror replay",
-  async () => {
-    const viewer = await configComputer("Automation activity viewer");
-    const home = await configComputer("Automation activity home");
-    let live: Awaited<ReturnType<typeof watch>> | undefined;
+test("linked live activity qualifies Canopy scope and preserves opaque targets without mirror replay", async () => {
+  const viewer = await configComputer("Automation activity viewer");
+  const home = await configComputer("Automation activity home");
+  let live: Awaited<ReturnType<typeof watch>> | undefined;
 
-    try {
-      await pairConfig(viewer, home);
-      const gateway = await completionWorker(home.gateway, "Live automation");
-      const { worker, workerId, credential } = gateway;
-      const scope = await running(gateway);
-      const threadId = qualifyId(scope.threadId, home.node);
-      live = await watch(viewer.gateway.api, threadId);
-      const windowId = crypto.randomUUID();
-      const callId = crypto.randomUUID();
-      expect(
-        (
-          await authorize(
-            gateway,
-            scope,
-            AgentTool.DESKTOP,
-            "desktop_snapshot",
-            { app: "Background App", window_id: windowId },
-            callId,
-          )
-        ).isError,
-      ).toBe(false);
-      worker.link.send({ case: "localAutomationFinished", value: { callId } });
-      await live.until(1, 1);
-      expect(live.finished).toEqual(live.activities);
-      expect(live.activities[0]).toMatchObject({
-        id: callId,
-        turnId: qualifyId(scope.turnId, home.node),
-        workerId: qualifyId(workerId, home.node),
-        tool: AgentTool.DESKTOP,
-        app: "Background App",
-        windowId,
-      });
-      expect(toJsonString(ui.ThreadSnapshotSchema, live.snapshot)).not.toContain(callId);
-      expect(
-        await eventually(
-          async () => (await viewer.links.mirror.snapshot(home.node, scope.threadId))?.thread?.id,
-          (id) => id === threadId,
-          20_000,
-        ),
-      ).toBe(threadId);
-      expect(
-        toJsonString(ui.ThreadSnapshotSchema, (await viewer.links.mirror.snapshot(home.node, scope.threadId))!),
-      ).not.toContain(callId);
-      await live.close();
-      live = await watch(viewer.gateway.api, threadId);
-      expect(live.activities).toEqual([]);
-      expect(live.finished).toEqual([]);
-      expect(live.resets).toEqual([]);
-      const deviceCall = crypto.randomUUID();
-      expect(
-        (
-          await authorize(
-            gateway,
-            scope,
-            AgentTool.DEVICE,
-            "snapshot",
-            { platform: "android", serial: windowId },
-            deviceCall,
-          )
-        ).isError,
-      ).toBe(false);
-      await live.until(1);
-      await live.close();
-      live = await watch(viewer.gateway.api, threadId, undefined, true);
-      await live.until(1);
-      expect(live.activities[0]).toMatchObject({
-        id: deviceCall,
-        deviceId: windowId,
-        platform: "android",
-        workerId: qualifyId(workerId, home.node),
-      });
+  try {
+    await pairConfig(viewer, home);
+    const gateway = await completionWorker(home.gateway, "Live automation");
+    const { worker, workerId, credential } = gateway;
+    const scope = await running(gateway);
+    const threadId = qualifyId(scope.threadId, home.node);
+    live = await watch(viewer.gateway.api, threadId);
+    const windowId = crypto.randomUUID();
+    const callId = crypto.randomUUID();
+    expect(
+      (
+        await authorize(
+          gateway,
+          scope,
+          AgentTool.DESKTOP,
+          "desktop_snapshot",
+          { app: "Background App", window_id: windowId },
+          callId,
+        )
+      ).isError,
+    ).toBe(false);
+    worker.link.send({ case: "localAutomationFinished", value: { callId } });
+    await live.until(1, 1);
+    expect(live.finished).toEqual(live.activities);
+    expect(live.activities[0]).toMatchObject({
+      id: callId,
+      turnId: qualifyId(scope.turnId, home.node),
+      workerId: qualifyId(workerId, home.node),
+      tool: AgentTool.DESKTOP,
+      app: "Background App",
+      windowId,
+    });
+    expect(toJsonString(ui.ThreadSnapshotSchema, live.snapshot)).not.toContain(callId);
+    expect(
+      await eventually(
+        async () => (await viewer.links.mirror.snapshot(home.node, scope.threadId))?.thread?.id,
+        (id) => id === threadId,
+        20_000,
+      ),
+    ).toBe(threadId);
+    expect(
+      toJsonString(ui.ThreadSnapshotSchema, (await viewer.links.mirror.snapshot(home.node, scope.threadId))!),
+    ).not.toContain(callId);
+    await live.close();
+    live = await watch(viewer.gateway.api, threadId);
+    expect(live.activities).toEqual([]);
+    expect(live.finished).toEqual([]);
+    expect(live.resets).toEqual([]);
+    const deviceCall = crypto.randomUUID();
+    expect(
+      (
+        await authorize(
+          gateway,
+          scope,
+          AgentTool.DEVICE,
+          "snapshot",
+          { platform: "android", serial: windowId },
+          deviceCall,
+        )
+      ).isError,
+    ).toBe(false);
+    await live.until(1);
+    await live.close();
+    live = await watch(viewer.gateway.api, threadId, undefined, true);
+    await live.until(1);
+    expect(live.activities[0]).toMatchObject({
+      id: deviceCall,
+      deviceId: windowId,
+      platform: "android",
+      workerId: qualifyId(workerId, home.node),
+    });
 
-      const replacement = await home.gateway.connect(workerId, credential, undefined, {
-        hello: completionHello,
-        resumeJournal: true,
-      });
+    const replacement = await home.gateway.connect(workerId, credential, undefined, {
+      hello: completionHello,
+      resumeJournal: true,
+    });
 
-      await live.until(1, 0, 1);
-      expect(live.resets).toEqual([deviceCall]);
-      replacement.finish(scope.threadId, scope.turnId);
-    } finally {
-      await live?.close();
-      await Promise.allSettled([viewer.close(), home.close()]);
-    }
-  },
-  60_000,
-);
+    await live.until(1, 0, 1);
+    expect(live.resets).toEqual([deviceCall]);
+    replacement.finish(scope.threadId, scope.turnId);
+  } finally {
+    await live?.close();
+    await Promise.allSettled([viewer.close(), home.close()]);
+  }
+}, 60_000);

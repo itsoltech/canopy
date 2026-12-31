@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import type { Client } from "@connectrpc/connect";
 import { NoticeLevel, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { BffWarming } from "../../apps/web/src/lib/server/bff-warming.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -17,7 +16,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-describe.skipIf(!dockerAvailable)("BFF thread warming", () => {
+describe("BFF thread warming", () => {
   let gateway: TestGateway;
   let store: ComputerStore;
   let threadId: string;
@@ -46,10 +45,15 @@ describe.skipIf(!dockerAvailable)("BFF thread warming", () => {
     ).thread!.id;
 
     await store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-       SELECT $1::uuid,'bff-tail-' || n,'agentMessage','completed',
-         jsonb_build_object('itemId','bff-tail-' || n,'agentMessage',jsonb_build_object('text','tail ' || n)),n,n
-       FROM generate_series(1,180) n`,
+      `WITH RECURSIVE series(n) AS (
+         SELECT 1
+         UNION ALL
+         SELECT n + 1 FROM series WHERE n < 180
+       )
+       INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+       SELECT $1,'bff-tail-' || n,'agentMessage','completed',
+         json_object('itemId','bff-tail-' || n,'agentMessage',json_object('text','tail ' || n)),n,n
+       FROM series`,
       [threadId],
     );
   }, 20_000);

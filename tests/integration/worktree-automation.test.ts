@@ -7,7 +7,6 @@ import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure } from "./support/gateway.ts";
 import { git, worktreeFixture } from "./support/worktrees.ts";
@@ -20,7 +19,7 @@ import {
 } from "@canopy/domain/worktree-timing";
 import type { ModelReply } from "../../apps/gateway/src/bots/types.ts";
 
-describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
+describe("automation worktrees over gRPC", () => {
   const dir = tempDir("canopy-worktree-automation-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   const botRequests = new Map<string, JsonObject>();
@@ -152,9 +151,7 @@ describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
       }
 
       expect(attempts).toEqual(failures.map(([ref]) => ref));
-      expect(
-        await f.sql((sql) => sql`SELECT id FROM threads WHERE parent_thread_id = ${parent.id}::uuid`),
-      ).toHaveLength(0);
+      expect(await f.sql((sql) => sql`SELECT id FROM threads WHERE parent_thread_id = ${parent.id}`)).toHaveLength(0);
     } finally {
       worker.mockRestore();
     }
@@ -420,13 +417,13 @@ describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
         const [result] = await eventually(
           () =>
             f.sql(
-              (sql) => sql<{ status: string; finished: boolean; thread_id: string | null; error: string | null }>`
+              (sql) => sql<{ status: string; finished: number; thread_id: string | null; error: string | null }>`
             SELECT t.status, t.finished_at IS NOT NULL AS finished,
                    c.result->>'thread_id' AS thread_id, c.result->>'error' AS error
             FROM bot_turns t LEFT JOIN bot_tool_calls c ON c.turn_id=t.id AND c.tool->>'name'='start_thread'
-            WHERE t.id=${turnId}::uuid`,
+            WHERE t.id=${turnId}`,
             ),
-          ([row]) => row?.finished === true,
+          ([row]) => row?.finished === 1,
         );
 
         if (!result?.finished || result.status !== "completed" || !result.thread_id)
@@ -448,7 +445,7 @@ describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
         (sql) =>
           sql<{
             payload: Uint8Array;
-          }>`SELECT payload FROM worker_commands WHERE thread_id=${isolated.id}::uuid AND kind='createThread'`,
+          }>`SELECT payload FROM worker_commands WHERE thread_id=${isolated.id} AND kind='createThread'`,
       );
 
       const command = fromBinary(CommandSchema, start!.payload);
@@ -536,7 +533,8 @@ describe.skipIf(!dockerAvailable)("automation worktrees over gRPC", () => {
     rmSync(join(thread.cwd, "worker-started.txt"));
     await f.gw.api.setThreadArchived({ threadId: thread.id, archived: true });
     await f.sql(
-      (sql) => sql`UPDATE threads SET archived_at = now() - interval '24 hours' WHERE id = ${thread.id}::uuid`,
+      (sql) =>
+        sql`UPDATE threads SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-24 hours') WHERE id = ${thread.id}`,
     );
     await f.settings({ cleanupSettled: true, cleanupDeletedThreads: false });
     expect((await f.entry(thread.worktree!.id)).wouldRemove).toBe(true);

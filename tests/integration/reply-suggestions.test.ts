@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { suggestedReplyMessage } from "@canopy/client-state/composer-choices";
 import { ItemStatus, PermissionMode, Provider, TurnOutcome, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore, SteerStore, toUiSteer } from "@canopy/gateway/store";
@@ -13,7 +12,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 
 const answer = "The change is ready.\n\n[Create the PR](canopy:reply)\n\n[Review the diff](canopy:reply)";
 
-describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + worker)", () => {
+describe("authoritative suggested replies (gateway + worker)", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -540,7 +539,7 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
           const sql = yield* SqlClient.SqlClient;
           // Released platform notes can retain dropped status after later answers have been generated.
           yield* sql`UPDATE turn_steers SET status='dropped',background_note=true,author_user_id=NULL,
-          input=CASE WHEN ${legacy} THEN input-'admittedAfterSeq' ELSE input END WHERE id=${steer.id}::uuid`;
+          input=CASE WHEN ${legacy} THEN input-'admittedAfterSeq' ELSE input END WHERE id=${steer.id}`;
         }),
       );
       const stored = await gw.runtime.runPromise(SteerStore.use((store) => store.steer(steer.id)));
@@ -615,11 +614,11 @@ describe.skipIf(!dockerAvailable)("authoritative suggested replies (gateway + wo
         const runId = crypto.randomUUID();
         const itemId = crypto.randomUUID();
         yield* sql`INSERT INTO import_runs(id,owner_user_id,worker_id,status,mode)
-        VALUES(${runId}::uuid,${gw.userId}::uuid,${gw.workerId}::uuid,'completed','history')`;
+        VALUES(${runId},${gw.userId},${gw.workerId},'completed','history')`;
         yield* sql`INSERT INTO import_items(id,run_id,owner_user_id,worker_id,position,agent_cli,root_id,native_id,source_key,snapshot,target,status,thread_id)
-        VALUES(${itemId}::uuid,${runId}::uuid,${gw.userId}::uuid,${gw.workerId}::uuid,0,'codex','fixture',${source.threadId},${source.threadId},'{}','{}','done',${source.threadId}::uuid)`;
+        VALUES(${itemId},${runId},${gw.userId},${gw.workerId},0,'codex','fixture',${source.threadId},${source.threadId},'{}','{}','done',${source.threadId})`;
         yield* sql`INSERT INTO thread_imports(thread_id,owner_user_id,item_id,agent_cli,native_id,mode)
-        VALUES(${source.threadId}::uuid,${gw.userId}::uuid,${itemId}::uuid,'codex',${source.threadId},'history')`;
+        VALUES(${source.threadId},${gw.userId},${itemId},'codex',${source.threadId},'history')`;
       }),
     );
     expect(await failure(send(source))).toContain("imported as history");

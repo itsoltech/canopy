@@ -162,15 +162,7 @@ jobs:
         env:
           CANOPY_LIVE: "1"
           CANOPY_LIVE_REMOTE_IOS: "1"
-        run: |
-          if brew list --versions postgresql@18 >/dev/null; then
-            pg=postgresql@18
-          else
-            pg=postgresql@17
-            brew list --versions "$pg" >/dev/null || brew install "$pg"
-          fi
-          export PATH="$(brew --prefix "$pg")/bin:$PATH"
-          bun test ./tests/integration/remote-device-ios.live.test.ts
+        run: bun test ./tests/integration/remote-device-ios.live.test.ts
       - name: Check the Windows desktop gateway size
         if: matrix.target == 'windows-x64'
         shell: bash

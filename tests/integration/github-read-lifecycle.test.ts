@@ -2,7 +2,6 @@ import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect, Metric } from "effect";
 import { SqlClient } from "effect/sql";
 import { githubMetrics } from "../../apps/gateway/src/github/metrics.ts";
@@ -11,7 +10,7 @@ import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
+describe("GitHub read leases and retention", () => {
   const fixture = pollingFixture();
   let gw: TestGateway;
   let pr: string;
@@ -87,7 +86,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO github_git_contexts(owner_user_id,thread_id,context)
-        VALUES (${gw.userId}::uuid,${thread}::uuid,'{}'::jsonb)`;
+        VALUES (${gw.userId},${thread},'{}')`;
       }),
     );
     await gw.api.linkThreadPullRequest({
@@ -115,10 +114,12 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
           ["timeline:expired", 8 * 24],
           ["patches:expired", 25],
           ["logs:expired", 2],
-        ] as const)
+        ] as const) {
+          const offset = `-${age} hours`;
           yield* sql`INSERT INTO github_pr_cache(owner_user_id,account_id,access_revision,cache_key,payload,verified_at,last_read_at)
-          VALUES (${gw.userId}::uuid,${account}::uuid,${row.revision}::bigint,${key},'{}'::jsonb,
-            now()-${age}*interval '1 hour',now()-${age}*interval '1 hour')`;
+          VALUES (${gw.userId},${account},${row.revision},${key},'{}',
+            strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', ${offset}),strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', ${offset}))`;
+        }
       }),
     );
     expect(await gw.core.github.accounts.run((s) => s.cachePrune(gw.userId))).toBeGreaterThanOrEqual(4);
@@ -168,8 +169,8 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          return (yield* sql<{ bytes: string }>`SELECT sum(octet_length(payload::text))::text AS bytes
-          FROM github_pr_cache WHERE owner_user_id=${gw.userId}::uuid AND cache_key LIKE 'logs:%'`)[0]!.bytes;
+          return (yield* sql<{ bytes: number }>`SELECT sum(length(CAST(payload AS BLOB))) AS bytes
+          FROM github_pr_cache WHERE owner_user_id=${gw.userId} AND cache_key LIKE 'logs:%'`)[0]!.bytes;
         }),
       );
 
@@ -178,7 +179,7 @@ describe.skipIf(!dockerAvailable)("GitHub read leases and retention", () => {
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${gw.userId}::uuid AND cache_key IN ('logs:quota-a','logs:quota-b')`;
+          yield* sql`DELETE FROM github_pr_cache WHERE owner_user_id=${gw.userId} AND cache_key IN ('logs:quota-a','logs:quota-b')`;
         }),
       );
     }

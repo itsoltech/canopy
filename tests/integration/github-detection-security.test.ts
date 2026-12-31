@@ -1,6 +1,5 @@
 import { GitHubDetection, githubCleanupProof } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
@@ -11,7 +10,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { eventually } from "./support/gateway.ts";
 import { detectionPull, githubDetectionFixture } from "./support/github-detection.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup authorization", () => {
+describe("GitHub detection races, replay and cleanup authorization", () => {
   const dir = tempDir("canopy-github-detection-security-");
   const fixture = githubDetectionFixture();
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -117,11 +116,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
 
     f.send({ case: "threadEvent", value: event });
     await eventually(
-      () =>
-        f.sql(
-          (sql) =>
-            sql`SELECT 1 FROM thread_events WHERE thread_id=${thread.id}::uuid AND event_id=${event.eventId}::uuid`,
-        ),
+      () => f.sql((sql) => sql`SELECT 1 FROM thread_events WHERE thread_id=${thread.id} AND event_id=${event.eventId}`),
       (rows) => rows.length === 1,
     );
     await detection.stop();
@@ -139,7 +134,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     expect((await request()).links).toHaveLength(0);
 
     const rows = await f.sql(
-      (sql) => sql`SELECT 1 FROM thread_events WHERE thread_id=${thread.id}::uuid AND event_id=${event.eventId}::uuid`,
+      (sql) => sql`SELECT 1 FROM thread_events WHERE thread_id=${thread.id} AND event_id=${event.eventId}`,
     );
 
     expect(rows).toHaveLength(1);
@@ -193,7 +188,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
 
       f.send({ case: "threadEvent", value: event });
       await eventually(
-        () => f.sql((sql) => sql`SELECT 1 FROM thread_events WHERE event_id=${event.eventId}::uuid`),
+        () => f.sql((sql) => sql`SELECT 1 FROM thread_events WHERE event_id=${event.eventId}`),
         (rows) => rows.length === 1,
       );
     }
@@ -213,8 +208,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
 
     expect(await proof()).toBe(false);
     await f.sql(
-      (sql) =>
-        sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${f.gw.userId}::uuid AND repository_id='777'`,
+      (sql) => sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${f.gw.userId} AND repository_id='777'`,
     );
     const access = await f.gw.api.setGitHubAgentAccess({ ...repo, projectIds: [f.project.id] });
     expect(await proof()).toBe(true);
@@ -293,7 +287,7 @@ describe.skipIf(!dockerAvailable)("GitHub detection races, replay and cleanup au
     expect(await proof()).toBe(false);
 
     const commands = await f.sql(
-      (sql) => sql<{ kind: string }>`SELECT kind FROM worker_commands WHERE thread_id=${thread.id}::uuid`,
+      (sql) => sql<{ kind: string }>`SELECT kind FROM worker_commands WHERE thread_id=${thread.id}`,
     );
 
     expect(commands.every((c) => c.kind !== "readGitPrContext")).toBe(true);

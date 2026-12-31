@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { proxyCapacityGroups } from "@canopy/domain/proxy-capacity";
 import { GatewayStore, InstanceStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -49,14 +48,14 @@ async function fresh() {
   await gw.runtime.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE proxies SET management_read_at = NULL WHERE id = ${proxyId}::uuid`;
+      yield* sql`UPDATE proxies SET management_read_at = NULL WHERE id = ${proxyId}`;
     }),
   );
 
   return new ProxyAccountsMonitor(gw.core).refresh(proxyId, true);
 }
 
-describe.skipIf(!dockerAvailable)("manual proxy plans through the gateway", () => {
+describe("manual proxy plans through the gateway", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
 

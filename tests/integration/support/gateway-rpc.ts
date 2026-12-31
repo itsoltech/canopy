@@ -3,6 +3,7 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
 import type { AttachmentLimits } from "@canopy/domain";
 import { GatewayCore, type GatewayCoreOptions } from "@canopy/gateway/core";
+import { sqliteStorageRoots } from "@canopy/logs/desktop-storage";
 import { startGrpcServer } from "@canopy/transport";
 import { ServerSqliteMigration } from "../../../apps/gateway/src/api/server-sqlite-migration.ts";
 import { gatewayProcessApi } from "../../../apps/gateway/src/api/process-routes.ts";
@@ -58,6 +59,20 @@ export async function startGatewayRpc(
           fetch: () => Response.json({ latest: "0.0.0", version: "0.0.0" }),
         });
 
+  const diagnosticsStorage =
+    options.diagnosticsStorage && options.sqlitePath
+      ? {
+          ...options.diagnosticsStorage,
+          roots: () => {
+            const roots = options.diagnosticsStorage!.roots();
+
+            return roots.some((root) => root.category === "database")
+              ? roots
+              : [...roots, ...sqliteStorageRoots(options.sqlitePath!)];
+          },
+        }
+      : options.diagnosticsStorage;
+
   const core = new GatewayCore({
     ...(options.role && { role: options.role }),
     serverSqliteMigration: ServerSqliteMigration.open(
@@ -76,7 +91,7 @@ export async function startGatewayRpc(
     ...(options.messengerTransport && { messengerTransport: options.messengerTransport }),
     ...(options.logSources && { logSources: options.logSources }),
     ...(options.diagnosticsLogDirectory && { diagnosticsLogDirectory: options.diagnosticsLogDirectory }),
-    ...(options.diagnosticsStorage && { diagnosticsStorage: options.diagnosticsStorage }),
+    ...(diagnosticsStorage && { diagnosticsStorage }),
     ...(cliRegistry && {
       cliLatest: {
         sources: {

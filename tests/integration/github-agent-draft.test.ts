@@ -1,7 +1,6 @@
 import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import { TurnOutcome } from "@canopy/contracts";
 import { ConnectError } from "@connectrpc/connect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { draftPullRequest } from "@canopy/domain/github-agent-draft";
 import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
@@ -14,7 +13,7 @@ const failure = (pending: Promise<object>) =>
     (cause) => ConnectError.from(cause).rawMessage,
   );
 
-describe.skipIf(!dockerAvailable)("User-requested PR draft through the thread transport", () => {
+describe("User-requested PR draft through the thread transport", () => {
   const fixture = lifecycleFixture();
   let gw: TestGateway, thread: string;
 

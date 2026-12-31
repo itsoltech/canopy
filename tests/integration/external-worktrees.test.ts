@@ -2,13 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure } from "./support/gateway.ts";
 import { git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("external worktrees over the worker link", () => {
+describe("external worktrees over the worker link", () => {
   const dir = tempDir("canopy-external-worktrees-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   const path = join(dir, "outside Canopy");
@@ -84,9 +83,7 @@ describe.skipIf(!dockerAvailable)("external worktrees over the worker link", () 
     const again = (await pick(external.id)).thread!;
     expect(again.worktree?.id).toBe(t.worktree?.id);
 
-    const record = await f.sql(
-      (sql) => sql`SELECT external, branch_source FROM worktrees WHERE id=${external.id}::uuid`,
-    );
+    const record = await f.sql((sql) => sql`SELECT external, branch_source FROM worktrees WHERE id=${external.id}`);
 
     expect(record).toEqual([{ external: true, branch_source: "fixed" }]);
   });
@@ -133,7 +130,7 @@ describe.skipIf(!dockerAvailable)("external worktrees over the worker link", () 
     expect(existsSync(path)).toBe(true);
     expect(git(path, "branch", "--show-current")).toBe("external/live-branch");
     expect(await f.gw.runtime.runPromise(GatewayStore.use((s) => s.claimBranchName(tree.id, 3)))).toBeUndefined();
-    await expect(f.sql((sql) => sql`UPDATE worktrees SET external=false WHERE id=${tree.id}::uuid`)).rejects.toThrow();
+    await expect(f.sql((sql) => sql`UPDATE worktrees SET external=false WHERE id=${tree.id}`)).rejects.toThrow();
   });
 
   test("owner and repository scoping reject foreign workspaces, ids and substituted paths", async () => {

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { InteractionKind, Provider } from "@canopy/contracts";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { initializeModuleExecution } from "../../apps/gateway/src/store/module-transitions.ts";
@@ -10,7 +9,7 @@ import { moduleDisabledMessage } from "../../apps/gateway/src/store/module-acces
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, failure } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => {
+describe("owner module settings on the gateway", () => {
   const { suite, add, read, send, settled } = botsSuite();
 
   async function modules(...enabled: string[]) {
@@ -136,7 +135,7 @@ describe.skipIf(!dockerAvailable)("owner module settings on the gateway", () => 
           SqlClient.SqlClient,
           (sql) =>
             sql`UPDATE user_settings SET settings = (settings - 'suspendedModule') ||
-          '{"modules":{"enabled":["threads"]}}'::jsonb WHERE user_id = ${userId}::uuid`,
+          '{"modules":{"enabled":["threads"]}}' WHERE user_id = ${userId}`,
         ),
       );
       await runtime.runPromise(initializeModuleExecution(userId));

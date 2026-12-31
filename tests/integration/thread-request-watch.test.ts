@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toBinary } from "@bufbuild/protobuf";
 import { InteractionKind, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code } from "@connectrpc/connect";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("thread request watch", () => {
+describe("thread request watch", () => {
   let gateway: TestGateway;
   let store: ComputerStore;
   let thread: string;
@@ -27,19 +26,19 @@ describe.skipIf(!dockerAvailable)("thread request watch", () => {
     ).thread!.id;
     turn = (
       await eventually(
-        () =>
-          store.query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1::uuid AND status='running'", [thread]),
+        () => store.query<{ id: string }>("SELECT id FROM turns WHERE thread_id=$1 AND status='running'", [thread]),
         (rows) => rows.length === 1,
       )
     )[0]!.id;
     await store.query(
-      `INSERT INTO thread_items(thread_id,turn_id,item_id,type,status,first_seq,last_seq,content)
-       SELECT $1::uuid,$2::uuid,'cmd-' || n,'command_execution','completed',n,n,jsonb_build_object(
-         'itemId','cmd-' || n,'commandExecution',jsonb_build_object('command','review','output',repeat('x',32768),
-         'outputBlob',jsonb_build_object('sha256',repeat('a',64)))) FROM generate_series(1,384) n`,
-      [thread, turn],
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 384)
+      INSERT INTO thread_items(thread_id,turn_id,item_id,type,status,first_seq,last_seq,content)
+       SELECT $1,$2,'cmd-' || n,'command_execution','completed',n,n,json_object(
+         'itemId','cmd-' || n,'commandExecution',json_object('command','review','output',$3,
+         'outputBlob',json_object('sha256',$4))) FROM s`,
+      [thread, turn, "x".repeat(32_768), "a".repeat(64)],
     );
-    await store.query("UPDATE threads SET last_seq=384 WHERE id=$1::uuid", [thread]);
+    await store.query("UPDATE threads SET last_seq=384 WHERE id=$1", [thread]);
   }, 30_000);
 
   afterAll(async () => gateway?.close());
@@ -157,8 +156,8 @@ describe.skipIf(!dockerAvailable)("thread request watch", () => {
     );
     await store.query(
       `INSERT INTO interaction_requests(id,thread_id,item_id,kind,tool_name,request,routed_to)
-       VALUES(gen_random_uuid(),$1,'cmd-1','permission','shell','{}','human')`,
-      [privateThread],
+       VALUES($1,$2,'cmd-1','permission','shell','{}','human')`,
+      [crypto.randomUUID(), privateThread],
     );
     await store.query(
       `INSERT INTO thread_items(thread_id,item_id,type,status,first_seq,last_seq,content)

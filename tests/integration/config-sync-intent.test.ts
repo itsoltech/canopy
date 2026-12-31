@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
@@ -15,7 +14,7 @@ async function notice(computer: ConfigComputer, field: string) {
   return (await computer.links.snapshot()).configNotices.find((n) => n.reason === "choice" && n.field === field);
 }
 
-describe.skipIf(!dockerAvailable)("configuration intent and explicit conflict choices", () => {
+describe("configuration intent and explicit conflict choices", () => {
   test("choosing an alternative preserves its transitive observations across three computers", async () => {
     const a = await configComputer("Computer A");
     let b: ConfigComputer | undefined;

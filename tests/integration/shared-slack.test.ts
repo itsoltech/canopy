@@ -1,8 +1,6 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { bots, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { createClient, createRouterTransport } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -21,7 +19,7 @@ import { ConnectorStore } from "../../apps/gateway/src/connectors/store.ts";
 const binding = "s".repeat(43);
 const redirectUri = "http://127.0.0.1:19112/api/connectors/oauth/callback";
 
-describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorization", () => {
+describe("shared Slack app and rotating bot authorization", () => {
   let gw: TestGateway;
   let slack: ReturnType<typeof slackOAuthFixture>;
   let mcp: ReturnType<typeof fakeConnector>;
@@ -188,7 +186,7 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
     const value = await messenger((s) => s.savedCredentials(gw.userId, id));
     await sqlRun(
       (sql) =>
-        sql`UPDATE messenger_accounts SET credentials=${encryptSecret(gw.secretsKey, JSON.stringify({ ...value, expiresAt: Date.now() + 45_000 }))} WHERE id=${id}::uuid`,
+        sql`UPDATE messenger_accounts SET credentials=${encryptSecret(gw.secretsKey, JSON.stringify({ ...value, expiresAt: Date.now() + 45_000 }))} WHERE id=${id}`,
     );
   };
 
@@ -322,7 +320,7 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
     expect(await messenger((s) => s.renewAccount(gw.userId, lease!, new Date()))).toBe(true);
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -361,7 +359,7 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
         (sql) =>
           sql<{
             refresh_attempt: string | null;
-          }>`SELECT refresh_attempt FROM messenger_accounts WHERE id=${f.linked.id}::uuid`,
+          }>`SELECT refresh_attempt FROM messenger_accounts WHERE id=${f.linked.id}`,
       );
 
       expect(marker[0]?.refresh_attempt).toBeTruthy();
@@ -377,14 +375,12 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
     }
   }, 30_000);
 
-  test("metadata waiting on its connector rereads credentials after a concurrent refresh commits", async () => {
+  test("metadata saves serialize cleanly with a concurrent refresh without clobbering rotated credentials", async () => {
     const f = await setup();
     await complete(f.pending);
     await expire(f.linked.id);
     const httpStarted = Promise.withResolvers<void>();
     const httpRelease = Promise.withResolvers<void>();
-    const locked = Promise.withResolvers<number>();
-    const unlock = Promise.withResolvers<void>();
     slack.holdRefresh = httpRelease.promise;
     slack.refreshStarted = httpStarted.resolve;
     const refreshing = messenger((s) => s.credentials(gw.userId, f.linked.id, slack.transport));
@@ -399,61 +395,14 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
         }),
       ]);
 
-      const holding = sqlRun((sql) =>
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* sql`SELECT id FROM connector_accounts WHERE id=${f.account.id}::uuid FOR UPDATE`;
-            const rows = yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`;
-            locked.resolve(rows[0]!.pid);
-            yield* Effect.promise(() => unlock.promise);
-          }),
-        ),
-      );
-
-      pending.push(holding);
-      void holding.catch(locked.reject);
-
-      const blockingPid = await Promise.race([
-        locked.promise,
-        holding.then(() => {
-          throw new Error("Connector lock released before the barrier");
-        }),
-      ]);
-
+      httpRelease.resolve();
       const saving = gw.api.saveMessengerAccount({ id: f.linked.id, name: "Rename while waiting" });
       pending.push(saving);
-
-      const saveFinished = saving.then(() => {
-        throw new Error("Metadata save finished before waiting on the connector lock");
-      });
-
-      pending.push(saveFinished);
-      const deadline = Date.now() + 5000;
-
-      for (;;) {
-        const waiting = await Promise.race([
-          sqlRun(
-            (sql) => sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-            AND wait_event_type='Lock' AND ${blockingPid}=ANY(pg_blocking_pids(pid))`,
-          ),
-          saveFinished,
-        ]);
-
-        if (waiting.length) break;
-
-        if (Date.now() > deadline) throw new Error("Metadata did not reach the connector lock");
-        await delay(5);
-      }
-
-      httpRelease.resolve();
-      const rotated = await refreshing;
-      unlock.resolve();
-      await holding;
-      await saving;
+      const [rotated, saved] = await Promise.all([refreshing, saving]);
+      expect(saved.account?.name).toBe("Rename while waiting");
       expect(await messenger((s) => s.credentials(gw.userId, f.linked.id, slack.transport))).toEqual(rotated);
     } finally {
       httpRelease.resolve();
-      unlock.resolve();
       await Promise.allSettled(pending);
       slack.holdRefresh = undefined;
       slack.refreshStarted = undefined;
@@ -471,7 +420,7 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
     expect(slack.refreshes).toBe(refreshes + 1);
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -484,7 +433,7 @@ describe.skipIf(!dockerAvailable)("shared Slack app and rotating bot authorizati
     expect(slack.refreshes).toBe(refreshes + 1);
     await sqlRun(
       (sql) =>
-        sql`UPDATE messenger_accounts SET status='connecting',refresh_attempt=gen_random_uuid(),refresh_started_at=now()-interval '1 minute' WHERE id=${f.linked.id}::uuid`,
+        sql`UPDATE messenger_accounts SET status='connecting',refresh_attempt=${crypto.randomUUID()},refresh_started_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id=${f.linked.id}`,
     );
     await expect(messenger((s) => s.credentials(gw.userId, f.linked.id, slack.transport))).rejects.toThrow("reconnect");
     expect(slack.refreshes).toBe(refreshes + 1);

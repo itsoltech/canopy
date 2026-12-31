@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, toUiTurn } from "@canopy/gateway/store";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
@@ -8,7 +7,7 @@ import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { botPdf } from "./support/bot-files.ts";
 
-describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
+describe("bot files and forwarding", () => {
   let f: HarnessBots;
   let png: Uint8Array;
   const text = new TextEncoder();

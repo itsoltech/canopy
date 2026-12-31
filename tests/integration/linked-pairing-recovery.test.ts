@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { LAN_ROUTES, REMOTE_APP_UPDATE } from "@canopy/domain/computers";
 import { AsyncChannel } from "@canopy/transport";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -15,7 +14,7 @@ import { linkedUpdates } from "../../apps/gateway/src/updates/linked.ts";
 import { linkedComputers, listenLink } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("pairing recovery over gateway TLS links", () => {
+describe("pairing recovery over gateway TLS links", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -128,8 +127,8 @@ describe.skipIf(!dockerAvailable)("pairing recovery over gateway TLS links", () 
   beforeEach(async () => {
     sa = new ComputerStore(a.runtime, a.userId, a.secretsKey);
     sb = new ComputerStore(b.runtime, b.userId, b.secretsKey);
-    await sa.query("DELETE FROM computer_peers WHERE owner_user_id=$1::uuid", [sa.owner]);
-    await sb.query("DELETE FROM computer_peers WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sa.query("DELETE FROM computer_peers WHERE owner_user_id=$1", [sa.owner]);
+    await sb.query("DELETE FROM computer_peers WHERE owner_user_id=$1", [sb.owner]);
     la = computer(a, sa);
     lb = computer(b, sb);
     await la.start();
@@ -183,7 +182,7 @@ describe.skipIf(!dockerAvailable)("pairing recovery over gateway TLS links", () 
   test("startup authentication failures keep a discovered LAN route for retry", async () => {
     const pinned = await peer();
     await stopB();
-    await sa.query("UPDATE computer_routes SET source='lan' WHERE owner_user_id=$1::uuid AND node_id=$2", [
+    await sa.query("UPDATE computer_routes SET source='lan' WHERE owner_user_id=$1 AND node_id=$2", [
       sa.owner,
       pinned.node_id,
     ]);
@@ -437,15 +436,15 @@ describe.skipIf(!dockerAvailable)("pairing recovery over gateway TLS links", () 
     await stopB();
     const calls = await rejectConnect(await generateIdentity());
     await failedDial();
-    await sb.query("UPDATE network_access SET port=NULL WHERE owner_user_id=$1::uuid", [sb.owner]);
-    await sb.query("DELETE FROM computer_routes WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE network_access SET port=NULL WHERE owner_user_id=$1", [sb.owner]);
+    await sb.query("DELETE FROM computer_routes WHERE owner_user_id=$1", [sb.owner]);
     lb = computer(b, sb);
     await lb.start();
     const current = lb.addresses[0]!;
     await new Routes(sa).add(pinned.node_id, [current], "announced");
     // Try the stale manual path first even though a new path is available.
     await sa.query(
-      "UPDATE computer_routes SET last_failure=NULL,last_success=now() WHERE owner_user_id=$1::uuid AND address=$2",
+      "UPDATE computer_routes SET last_failure=NULL,last_success=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1 AND address=$2",
       [sa.owner, address],
     );
     await reconnect();

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -13,7 +12,7 @@ import {
 import { libraryItems, type NewLibraryItem } from "../../apps/gateway/src/imports/library-store.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bulk import admission durability", () => {
+describe("bulk import admission durability", () => {
   let gateway: TestGateway;
   beforeAll(async () => {
     gateway = await startTestGateway();
@@ -78,7 +77,7 @@ describe.skipIf(!dockerAvailable)("bulk import admission durability", () => {
     await setThreads(false);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -88,7 +87,7 @@ describe.skipIf(!dockerAvailable)("bulk import admission durability", () => {
     // Preserve the on-disk state an earlier gateway could leave behind with Threads disabled.
     await Effect.runPromise(
       Effect.flatMap(SqlClient.SqlClient, (sql) => setRunStatus(sql, id, "running")).pipe(
-        Effect.provide(storage.pg.layer),
+        Effect.provide(storage.db.layer),
       ),
     );
     gateway = await startTestGateway({ storage });
@@ -141,9 +140,9 @@ describe.skipIf(!dockerAvailable)("bulk import admission durability", () => {
 
     const rows = await gateway.core.linkedAgents.query(
       `SELECT
-      (SELECT count(*)::int FROM import_runs WHERE id=$1::uuid) AS runs,
-      (SELECT count(*)::int FROM import_items WHERE run_id=$1::uuid) AS items,
-      (SELECT count(*)::int FROM import_library_items WHERE run_id=$1::uuid) AS library`,
+      (SELECT count(*) FROM import_runs WHERE id=$1) AS runs,
+      (SELECT count(*) FROM import_items WHERE run_id=$1) AS items,
+      (SELECT count(*) FROM import_library_items WHERE run_id=$1) AS library`,
       [id],
     );
 
@@ -153,17 +152,24 @@ describe.skipIf(!dockerAvailable)("bulk import admission durability", () => {
   test("progress preserves mixed statuses, exact bytes, first importing title and owner scope", async () => {
     const id = Bun.randomUUIDv7();
     await admit(id, newItems(id).slice(0, 7), library(id).slice(0, 3));
-    await gateway.core.linkedAgents.query(
-      `UPDATE import_items SET status =
-      (ARRAY['done','failed','cancelled','importing','superseded','undone','importing'])[position+1],
-      bytes_done=17, base=jsonb_build_object('large',repeat('x',100000)) WHERE run_id=$1::uuid`,
-      [id],
-    );
-    await gateway.core.linkedAgents.query(
-      `UPDATE import_library_items SET status =
-      (ARRAY['done','failed','cancelled'])[position+1] WHERE run_id=$1::uuid`,
-      [id],
-    );
+    const itemStatuses = ["done", "failed", "cancelled", "importing", "superseded", "undone", "importing"];
+    const largeBase = JSON.stringify({ large: "x".repeat(100_000) });
+
+    for (const [position, status] of itemStatuses.entries()) {
+      await gateway.core.linkedAgents.query(
+        "UPDATE import_items SET status=$1, bytes_done=17, base=$2 WHERE run_id=$3 AND position=$4",
+        [status, largeBase, id, position],
+      );
+    }
+
+    const libraryStatuses = ["done", "failed", "cancelled"];
+
+    for (const [position, status] of libraryStatuses.entries()) {
+      await gateway.core.linkedAgents.query(
+        "UPDATE import_library_items SET status=$1 WHERE run_id=$2 AND position=$3",
+        [status, id, position],
+      );
+    }
 
     const result = await gateway.runtime.runPromise(
       Effect.gen(function* () {

@@ -10,7 +10,6 @@ import {
   ui,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Ingest } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -43,8 +42,7 @@ async function running(gw: TestGateway, { worker, workerId }: Pick<TestGateway, 
   ).thread!;
 
   const turns = await eventually(
-    () =>
-      query<{ id: string; status: string }>(gw, "SELECT id,status FROM turns WHERE thread_id=$1::uuid", [thread.id]),
+    () => query<{ id: string; status: string }>(gw, "SELECT id,status FROM turns WHERE thread_id=$1", [thread.id]),
     (rows) => rows[0]?.status === "running",
   );
 
@@ -65,12 +63,10 @@ const usage = (inputTokens: bigint, reportedCostUsd?: number) =>
 
 async function speedFixture(gw: TestGateway) {
   const target = await running(gw);
-  await query(
-    gw,
-    "UPDATE threads SET settings=jsonb_set(settings,'{serviceTier}','\"fast\"'::jsonb) WHERE id=$1::uuid",
-    [target.threadId],
-  );
-  await query(gw, "UPDATE turns SET service_tier='' WHERE id=$1::uuid", [target.turnId]);
+  await query(gw, "UPDATE threads SET settings=json_set(settings,'$.serviceTier','fast') WHERE id=$1", [
+    target.threadId,
+  ]);
+  await query(gw, "UPDATE turns SET service_tier='' WHERE id=$1", [target.turnId]);
   const turns = [target.turnId];
 
   for (const tier of ["default", "fast", "ultrafast", "priority"]) {
@@ -79,8 +75,8 @@ async function speedFixture(gw: TestGateway) {
       SqlClient.SqlClient.use(
         (sql) => sql`INSERT INTO turns
       (id,thread_id,ordinal,status,trigger,input,first_seq,last_seq,service_tier)
-      SELECT ${turn}::uuid,${target.threadId}::uuid,coalesce(max(ordinal),0)+1,'completed','provider','{}'::jsonb,1,1,${tier}
-      FROM turns WHERE thread_id=${target.threadId}::uuid`,
+      SELECT ${turn},${target.threadId},coalesce(max(ordinal),0)+1,'completed','provider','{}',1,1,${tier}
+      FROM turns WHERE thread_id=${target.threadId}`,
       ),
     );
     turns.push(turn);
@@ -108,7 +104,7 @@ async function speedFixture(gw: TestGateway) {
   return { target, event, ingest, samples };
 }
 
-describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
+describe("durable usage accounting", () => {
   test("one gateway reports threads on two workers separately for the same model and activity", async () => {
     const gw = await startTestGateway();
 
@@ -270,7 +266,7 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
 
       // A process restart restores the same independent aggregates and counter watermarks.
       const storage = {
-        pg: gw.pg,
+        db: gw.db,
         secretsKey: gw.secretsKey,
         workerId: gw.workerId,
         workerCredential: gw.workerCredential,
@@ -284,7 +280,7 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
       await gw.api.deleteThread({ threadId: target.threadId });
       expect((await gw.api.getUsageStats({ days: 7 })).totals).toEqual(totals);
       // Purging transcript rows does not affect the accounting tables.
-      await query(gw, "DELETE FROM thread_events WHERE thread_id=$1::uuid", [target.threadId]);
+      await query(gw, "DELETE FROM thread_events WHERE thread_id=$1", [target.threadId]);
       expect((await gw.api.getUsageStats({ days: 7 })).totals).toEqual(totals);
     } finally {
       await gw.close();
@@ -392,13 +388,13 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
           sql.withTransaction(
             Effect.gen(function* () {
               yield* sql`INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
-          VALUES(${bot}::uuid,${gw.userId}::uuid,${bot},'{"name":"Release bot","serviceTier":"ultrafast"}'::jsonb,'codex','native')`;
+          VALUES(${bot},${gw.userId},${bot},'{"name":"Release bot","serviceTier":"ultrafast"}','codex','native')`;
               yield* sql`INSERT INTO bot_turns(id,bot_id,client_request_id,input,status)
-          VALUES(${turn}::uuid,${bot}::uuid,${turn},'Wait','running')`;
+          VALUES(${turn},${bot},${turn},'Wait','running')`;
               yield* sql`INSERT INTO worker_commands(id,worker_id,kind,payload,status,expires_at)
-          VALUES(${commandId}::uuid,${gw.workerId}::uuid,'runBotTurn',${toBinary(CommandSchema, command)},'completed',now())`;
+          VALUES(${commandId},${gw.workerId},'runBotTurn',${toBinary(CommandSchema, command)},'completed',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`;
               yield* sql`INSERT INTO bot_harness_turns(turn_id,bot_id,worker_id,command_id)
-          VALUES(${turn}::uuid,${bot}::uuid,${gw.workerId}::uuid,${commandId}::uuid)`;
+          VALUES(${turn},${bot},${gw.workerId},${commandId})`;
             }),
           ),
         ),
@@ -413,8 +409,7 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
         value: { outcome: TurnOutcome.FAILED, usage: usage(100n, 2) },
       });
       await eventually(
-        () =>
-          query<{ outcome: number | null }>(gw, "SELECT outcome FROM bot_harness_turns WHERE turn_id=$1::uuid", [turn]),
+        () => query<{ outcome: number | null }>(gw, "SELECT outcome FROM bot_harness_turns WHERE turn_id=$1", [turn]),
         (rows) => rows[0]?.outcome === TurnOutcome.FAILED,
       );
       // Terminal watermarks still admit a late larger observation without reconstructing raw events.
@@ -520,27 +515,25 @@ describe.skipIf(!dockerAvailable)("durable usage accounting", () => {
       );
       expect((await gw.api.getUsageStats({ days: 7, requestedServiceTier: "fast" })).totals?.inputTokens).toBe(405n);
 
-      const tombstones = await query<{ reports: bigint; input_tokens: bigint }>(
+      const tombstones = await query<{ reports: number; input_tokens: number }>(
         gw,
-        "SELECT reports,input_tokens FROM usage_buckets WHERE owner_user_id=$1::uuid AND requested_service_tier=''",
+        "SELECT reports,input_tokens FROM usage_buckets WHERE owner_user_id=$1 AND requested_service_tier=''",
         [gw.userId],
       );
 
       expect(tombstones).toEqual([
-        { reports: 0n, input_tokens: 0n },
-        { reports: 0n, input_tokens: 0n },
+        { reports: 0, input_tokens: 0 },
+        { reports: 0, input_tokens: 0 },
       ]);
-      await query(
-        gw,
-        "UPDATE threads SET settings=jsonb_set(settings,'{serviceTier}','\"ultrafast\"'::jsonb) WHERE id=$1::uuid",
-        [fixture.target.threadId],
-      );
+      await query(gw, "UPDATE threads SET settings=json_set(settings,'$.serviceTier','ultrafast') WHERE id=$1", [
+        fixture.target.threadId,
+      ]);
       const conflicting = fixture.event(fixture.target.turnId, { ...usage(100n, 1), requestedServiceTier: "priority" });
       await fixture.ingest([...fixture.samples, correction, conflicting]);
       expect((await gw.api.getUsageStats({ days: 7 })).speeds).toEqual(corrected.speeds);
 
       const storage = {
-        pg: gw.pg,
+        db: gw.db,
         secretsKey: gw.secretsKey,
         workerId: gw.workerId,
         workerCredential: gw.workerCredential,

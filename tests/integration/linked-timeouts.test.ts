@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { eventually } from "./support/gateway.ts";
 import { linkedTimeouts, networkPath } from "./support/linked-timeouts.ts";
 import { computersAdvertise } from "../../apps/gateway/src/computers/runtime-lan.ts";
@@ -14,7 +13,7 @@ import type { AddressInfo } from "node:net";
 import { isolatedGatewayTransport } from "../../apps/web/src/lib/server/gateway-transport.ts";
 import { SERVICE_TOKEN } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked computer read deadlines and recovery", () => {
+describe("linked computer read deadlines and recovery", () => {
   let f: Awaited<ReturnType<typeof linkedTimeouts>>;
   let backoffOffset = 0;
 

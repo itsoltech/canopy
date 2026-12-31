@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, PermissionMode, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -15,7 +14,7 @@ import { decode, encode } from "../../apps/web/src/lib/shared/wire.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, watchUntil } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("approval review regressions through the gateway", () => {
+describe("approval review regressions through the gateway", () => {
   const { suite, add, read, send, settled } = botsSuite();
 
   const request = (name: string, args: JsonObject) => {
@@ -300,7 +299,7 @@ describe.skipIf(!dockerAvailable)("approval review regressions through the gatew
     await suite.gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE bots SET moved_to = 'another-home' WHERE id = ${bot.id}::uuid`;
+        yield* sql`UPDATE bots SET moved_to = 'another-home' WHERE id = ${bot.id}`;
       }),
     );
     expect((await match()).matched).toBeUndefined();

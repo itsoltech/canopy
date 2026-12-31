@@ -8,7 +8,6 @@ import {
   ProviderProfileKind,
   ProviderUserConfigurationSchema,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { REJECTED_LOGIN_DETAIL } from "@canopy/domain/provider-accounts";
 import { statusAcross } from "@canopy/domain/provider-instances";
 import { CODEX_CLI_HOME_CAPABILITY } from "@canopy/domain/release/protocol";
@@ -26,7 +25,7 @@ import { snapshot } from "./support/thread-move.ts";
  * `codex login status` says "Logged in" while the refresh token is expired; only a turn finds out. The rejected turn
  * marks the account on the gateway, and a new sign-in or a successful turn clears it.
  */
-describe.skipIf(!dockerAvailable)("expired provider sign-in over the gateway↔worker link", () => {
+describe("expired provider sign-in over the gateway↔worker link", () => {
   const dir = tempDir("canopy-sign-in-expired-");
   const deviceCodex = join(dir, "device-codex");
   const executable = resolve(import.meta.dir, "fixtures/login-codex.ts");
@@ -70,7 +69,7 @@ describe.skipIf(!dockerAvailable)("expired provider sign-in over the gateway↔w
 
   const finished = (id: string) =>
     eventually(
-      async () => (await sql((s) => s<{ status: string }>`SELECT status FROM turns WHERE id = ${id}::uuid`))[0]?.status,
+      async () => (await sql((s) => s<{ status: string }>`SELECT status FROM turns WHERE id = ${id}`))[0]?.status,
       (status) => status === "completed" || status === "failed" || status === "interrupted",
       15_000,
     );
@@ -255,7 +254,7 @@ describe.skipIf(!dockerAvailable)("expired provider sign-in over the gateway↔w
       await gw.api.refreshProviders({ ...target, accountOnly: true });
       const signedOut = await send("Try after signing out", thread.id);
       expect(await finished(signedOut)).toBe("failed");
-      const failure = await sql((s) => s<{ error: string }>`SELECT error FROM turns WHERE id = ${signedOut}::uuid`);
+      const failure = await sql((s) => s<{ error: string }>`SELECT error FROM turns WHERE id = ${signedOut}`);
       expect(failure[0]?.error).toBe(ownLogin ? "not signed in" : "no Codex login on this device");
     }, 75_000);
   }
@@ -325,7 +324,7 @@ describe.skipIf(!dockerAvailable)("expired provider sign-in over the gateway↔w
 
   test("a platform-wide worker is visible to owners, but none of them can replace its CLI login", async () => {
     const platform = await gw.addWorker("platform worker");
-    await sql((s) => s`UPDATE workers SET owner_user_id = NULL WHERE id = ${platform.workerId}::uuid RETURNING id`);
+    await sql((s) => s`UPDATE workers SET owner_user_id = NULL WHERE id = ${platform.workerId} RETURNING id`);
     expect((await gw.api.getOverview({})).workers.some((w) => w.id === platform.workerId)).toBe(true);
     expect(
       await failure(gw.api.startProviderLogin({ harness: Provider.CODEX, id: "native", workerId: platform.workerId })),

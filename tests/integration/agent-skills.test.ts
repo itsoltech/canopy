@@ -825,12 +825,12 @@ test("a local copy requires a current owner-scoped report and its confirmation i
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
-      return yield* sql<{ events: number; queued: boolean }>`SELECT (SELECT count(*)::int FROM audit_log
-      WHERE actor_user_id=${gateway.userId}::uuid AND target_id=${workerId}::uuid AND action='environment.skill.archive'
-      AND details->>'targetId'=${targetId}) AS events, resolutions ? 'skillResolutions' AS queued
-      FROM worker_environments WHERE worker_id=${workerId}::uuid`;
+      return yield* sql<{ events: number; queued: number }>`SELECT (SELECT count(*) FROM audit_log
+      WHERE actor_user_id=${gateway.userId} AND target_id=${workerId} AND action='environment.skill.archive'
+      AND details->>'targetId'=${targetId}) AS events, json_type(resolutions, '$.skillResolutions') IS NOT NULL AS queued
+      FROM worker_environments WHERE worker_id=${workerId}`;
     }),
   );
 
-  expect(audit).toEqual({ events: 1, queued: false });
+  expect(audit).toEqual({ events: 1, queued: 0 });
 });

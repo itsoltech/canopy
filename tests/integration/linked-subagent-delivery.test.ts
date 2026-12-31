@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ItemStatus, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonValue } from "@canopy/domain";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { Schema } from "effect";
@@ -17,7 +16,7 @@ const result = (reply: AgentToolResult) => {
   );
 };
 
-describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
+describe("linked parent-child messages", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let workspaceA: string;
@@ -29,25 +28,21 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
 
   const turns = (home: ConfigComputer, thread: string) =>
     home.store.query<{ id: string; status: string }>(
-      "SELECT id,status FROM turns WHERE thread_id=$1::uuid ORDER BY ordinal",
+      "SELECT id,status FROM turns WHERE thread_id=$1 ORDER BY ordinal",
       [thread],
     );
 
   const receivedReport = async (parent: string, childTurn: string) => {
     const params = [parent, `report:${nodeRef(b.node)}:thread:${childTurn}`];
     await eventually(
-      () =>
-        a.store.query(
-          "SELECT 1 FROM thread_message_receipts WHERE thread_id=$1::uuid AND client_request_id=$2",
-          params,
-        ),
+      () => a.store.query("SELECT 1 FROM thread_message_receipts WHERE thread_id=$1 AND client_request_id=$2", params),
       (rows) => rows.length === 1,
     );
 
     return a.store.query(
       `SELECT input->>'message' AS message,input->>'sourceStatus' AS status,input->>'sourceKind' AS kind
-       FROM (SELECT input FROM turns WHERE thread_id=$1::uuid AND client_request_id=$2
-             UNION ALL SELECT input FROM turn_steers WHERE thread_id=$1::uuid AND client_request_id=$2) delivery`,
+       FROM (SELECT input FROM turns WHERE thread_id=$1 AND client_request_id=$2
+             UNION ALL SELECT input FROM turn_steers WHERE thread_id=$1 AND client_request_id=$2) delivery`,
       params,
     );
   };
@@ -81,7 +76,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
     const spawnId = crypto.randomUUID();
 
     if (hops)
-      await a.store.query("UPDATE turns SET trigger='background_task',author_user_id=NULL,hops=$2 WHERE id=$1::uuid", [
+      await a.store.query("UPDATE turns SET trigger='background_task',author_user_id=NULL,hops=$2 WHERE id=$1", [
         running!.id,
         hops,
       ]);
@@ -365,8 +360,8 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
     );
 
     expect(splitId(unrelated.turn_id).id).not.toBe(pair.childTurn);
-    await a.store.query("UPDATE computer_agent_calls SET detached=true WHERE call_id=$1::uuid", [pair.spawnId]);
-    await b.store.query("UPDATE threads SET remote_parent_detached=true WHERE id=$1::uuid", [pair.child]);
+    await a.store.query("UPDATE computer_agent_calls SET detached=true WHERE call_id=$1", [pair.spawnId]);
+    await b.store.query("UPDATE threads SET remote_parent_detached=true WHERE id=$1", [pair.child]);
 
     for (const [source, target, from, into, sourceTurn, active] of [
       [a, b, pair.parent, pair.child, pair.parentTurn, pair.childTurn],
@@ -387,7 +382,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
 
   test("long chains preserve hops and deduplicate spawn and follow-up reports after recipient restart", async () => {
     const pair = await start(true, 100);
-    expect(await b.store.query("SELECT hops FROM turns WHERE id=$1::uuid", [pair.childTurn])).toEqual([{ hops: 101 }]);
+    expect(await b.store.query("SELECT hops FROM turns WHERE id=$1", [pair.childTurn])).toEqual([{ hops: 101 }]);
     const followups = [crypto.randomUUID(), crypto.randomUUID()];
 
     for (const callId of followups) {
@@ -408,7 +403,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
     }
 
     await eventually(
-      () => b.store.query("SELECT id FROM turn_steers WHERE thread_id=$1::uuid AND status='delivered'", [pair.child]),
+      () => b.store.query("SELECT id FROM turn_steers WHERE thread_id=$1 AND status='delivered'", [pair.child]),
       (rows) => rows.length === 2,
     );
     b.gateway.worker.finish(pair.child, pair.childTurn, "one linked result");
@@ -419,14 +414,14 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
     await b.gateway.core.linkedAgents.tick();
     expect(
       await b.store.query(
-        "SELECT call_id FROM computer_agent_calls WHERE target_turn_id=$1::uuid AND direction='incoming' AND report_status='delivered'",
+        "SELECT call_id FROM computer_agent_calls WHERE target_turn_id=$1 AND direction='incoming' AND report_status='delivered'",
         [pair.childTurn],
       ),
     ).toHaveLength(3);
 
     const reports = () =>
       a.store.query<{ hops: number; message: string }>(
-        "SELECT hops,input->>'message' AS message FROM turns WHERE thread_id=$1::uuid AND input->>'sourceKind'='report'",
+        "SELECT hops,input->>'message' AS message FROM turns WHERE thread_id=$1 AND input->>'sourceKind'='report'",
         [pair.parent],
       );
 
@@ -453,7 +448,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
     expect(await reports()).toHaveLength(1);
     expect(
       await a.store.query(
-        "SELECT thread_id FROM thread_message_receipts WHERE thread_id=$1::uuid AND client_request_id LIKE $2",
+        "SELECT thread_id FROM thread_message_receipts WHERE thread_id=$1 AND client_request_id LIKE $2",
         [pair.parent, `report:%:thread:${pair.childTurn}`],
       ),
     ).toHaveLength(1);
@@ -472,7 +467,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
       });
 
       await eventually(
-        () => b.store.query("SELECT 1 FROM turn_steers WHERE id=$1::uuid AND status='delivered'", [accepted.steer!.id]),
+        () => b.store.query("SELECT 1 FROM turn_steers WHERE id=$1 AND status='delivered'", [accepted.steer!.id]),
         (rows) => rows.length === 1,
       );
       const deliveries = spyOn(a.gateway.core.linkedAgents, "deliver");
@@ -524,7 +519,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
   test("the 256-step guard reserves the final linked reply and rejects further automated work", async () => {
     const pair = await start();
     const limit = "This automated conversation reached its limit (256 steps). Send a new message to continue.";
-    await a.store.query("UPDATE turns SET trigger='background_task',author_user_id=NULL,hops=255 WHERE id=$1::uuid", [
+    await a.store.query("UPDATE turns SET trigger='background_task',author_user_id=NULL,hops=255 WHERE id=$1", [
       pair.parentTurn,
     ]);
 
@@ -568,9 +563,7 @@ describe.skipIf(!dockerAvailable)("linked parent-child messages", () => {
       ),
     ).toEqual({ delivered: true });
     expect(
-      await a.store.query("SELECT hops FROM turns WHERE thread_id=$1::uuid AND input->>'sourceKind'='report'", [
-        pair.parent,
-      ]),
+      await a.store.query("SELECT hops FROM turns WHERE thread_id=$1 AND input->>'sourceKind'='report'", [pair.parent]),
     ).toEqual([{ hops: 256 }]);
     expect(
       await failure(

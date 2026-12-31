@@ -3,7 +3,6 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { computerLink as link, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
@@ -19,7 +18,7 @@ const rejectedCode = (promise: Promise<object>) =>
     (error) => ConnectError.from(error).code,
   );
 
-describe.skipIf(!dockerAvailable)("owner diagnostics over real gRPC and one relay", () => {
+describe("owner diagnostics over real gRPC and one relay", () => {
   const storageDirectory = tempDir("canopy-linked-diagnostics-storage-");
   let a: TestGateway;
   let b: TestGateway;

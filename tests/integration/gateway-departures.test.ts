@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ownerUserId, serviceTokenAuth, uiRoutes, remoteServe, uiHandlers } from "@canopy/gateway/api";
@@ -30,7 +29,7 @@ async function departure(api: TestGateway["api"], state: string, signal: AbortSi
   throw new Error("Overview ended before the departure");
 }
 
-describe.skipIf(!dockerAvailable)("gateway planned departures", () => {
+describe("gateway planned departures", () => {
   test("linked presence carries the target and outcome to clients of the peer gateway", async () => {
     const a = await startTestGateway({ role: "desktop", updates: updates("1.0.0") });
     cleanups.push(() => a.close());
@@ -131,7 +130,7 @@ describe.skipIf(!dockerAvailable)("gateway planned departures", () => {
     await gateway.core.departures.announce("restarting", "1.1.0");
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

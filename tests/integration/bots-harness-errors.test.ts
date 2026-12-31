@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJsonString } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot harness failures through worker gRPC", () => {
+describe("bot harness failures through worker gRPC", () => {
   let f: HarnessBots;
   const logs: string[] = [];
   beforeAll(async () => {

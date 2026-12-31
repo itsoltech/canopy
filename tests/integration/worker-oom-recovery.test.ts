@@ -9,7 +9,6 @@ import {
   TurnOutcome,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SHELL_INPUT_CAPABILITY, WORKER_OOM_CONTINUATION } from "@canopy/domain";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore, Ingest, SteerStore } from "@canopy/gateway/store";
@@ -37,7 +36,7 @@ const turns = (threadId: string) =>
           goal_id: string | null;
           resumes_turn_id: string | null;
           interrupt_reason: string | null;
-        }>`SELECT id, status, trigger, goal_id, resumes_turn_id, interrupt_reason FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`,
+        }>`SELECT id, status, trigger, goal_id, resumes_turn_id, interrupt_reason FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`,
     ),
   );
 
@@ -86,7 +85,7 @@ async function ingest(event: ReturnType<typeof finish>) {
   const recorded = await gw.runtime.runPromise(
     SqlClient.SqlClient.use(
       (sql) =>
-        sql`SELECT 1 FROM thread_events WHERE thread_id = ${event.threadId}::uuid AND event_id = ${event.eventId}::uuid AND origin = 'worker' AND kind = 'turn_finished'`,
+        sql`SELECT 1 FROM thread_events WHERE thread_id = ${event.threadId} AND event_id = ${event.eventId} AND origin = 'worker' AND kind = 'turn_finished'`,
     ),
   );
 
@@ -130,7 +129,7 @@ async function toggleThreads(enabled: boolean) {
   });
 }
 
-describe.skipIf(!dockerAvailable)("worker OOM continuation over the gateway queue", () => {
+describe("worker OOM continuation over the gateway queue", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ worker: { hello: { capabilities } } });
     worker = gw.worker;
@@ -256,7 +255,7 @@ describe.skipIf(!dockerAvailable)("worker OOM continuation over the gateway queu
           (sql) =>
             sql<{
               target_turn_id: string | null;
-            }>`SELECT target_turn_id FROM agent_bus_calls WHERE id = ${callId}::uuid`,
+            }>`SELECT target_turn_id FROM agent_bus_calls WHERE id = ${callId}`,
         ),
       );
 
@@ -382,7 +381,7 @@ describe.skipIf(!dockerAvailable)("worker OOM continuation over the gateway queu
         sql.withTransaction(
           Effect.gen(function* () {
             const receipt = yield* Ingest.use((store) => store.ingest(gw.workerId, "oom-journal", [report]));
-            const queue = yield* sql`SELECT status FROM turns WHERE resumes_turn_id = ${original.turnId}::uuid`;
+            const queue = yield* sql`SELECT status FROM turns WHERE resumes_turn_id = ${original.turnId}`;
             yield* GatewayStore.use((store) => store.updateThreadSettings(threadId, { permissionMode: "FULL_AUTO" }));
 
             return { receipt, queue };

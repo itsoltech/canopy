@@ -1,6 +1,5 @@
 import { GitHubAccounts } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,7 +12,7 @@ import { connectGitHub } from "./support/github-pr.ts";
 import { repositoryAccessFixture } from "./support/github-repository-access.ts";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-scoped gRPC", () => {
+describe("automatic repository accounts through owner-scoped gRPC", () => {
   const fixture = repositoryAccessFixture();
   let gw: TestGateway;
   let first = "";
@@ -32,7 +31,7 @@ describe.skipIf(!dockerAvailable)("automatic repository accounts through owner-s
     gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${gw.userId}::uuid AND repository_id='777'`;
+        yield* sql`DELETE FROM github_repository_accounts WHERE owner_user_id=${gw.userId} AND repository_id='777'`;
       }),
     );
 

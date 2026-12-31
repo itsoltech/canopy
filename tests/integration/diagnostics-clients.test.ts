@@ -9,7 +9,6 @@ import {
   recordThreadWatchFailure,
   threadWatchMetric,
 } from "@canopy/domain/diagnostics";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { SqlClient } from "effect/sql";
 import { processGovernor } from "@canopy/process-governor";
@@ -81,7 +80,7 @@ test("RPC memory pressure preserves client admission and the minute checkpoints 
   expect(dropped.measures).toHaveLength(0);
 });
 
-describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explicit actions", () => {
+describe("client diagnostics auth, redaction and explicit actions", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -106,7 +105,7 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
 
   async function restart() {
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
@@ -442,13 +441,13 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
     const preview = await report();
     const foreign = crypto.randomUUID();
     await query(
-      "INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Foreign','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Foreign','user')",
       foreign,
       `${foreign}@example.test`,
     );
     const foreignProject = crypto.randomUUID();
     await query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Foreign','foreign')",
+      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Foreign','foreign')",
       foreignProject,
       foreign,
     );
@@ -467,7 +466,7 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
     );
 
     const receipt = await query<{ n: number }>(
-      "SELECT count(*)::int n FROM diagnostics_investigations WHERE owner_user_id=$1::uuid AND request_id=$2::uuid",
+      "SELECT count(*) n FROM diagnostics_investigations WHERE owner_user_id=$1 AND request_id=$2",
       gw.userId,
       request.clientRequestId,
     );
@@ -488,11 +487,11 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
     const governor = processGovernor.snapshot();
 
     await gw.core.diagnostics.persistence!.flush(true);
-    const history = await query<{ n: number }>("SELECT count(*)::int n FROM diagnostics_rollups");
-    await query(`CREATE FUNCTION reject_diagnostics_reset() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'private diagnostics payload and parameters'; END $$`);
-    await query(`CREATE TRIGGER reject_reset BEFORE INSERT OR UPDATE ON diagnostics_state
-      FOR EACH ROW EXECUTE FUNCTION reject_diagnostics_reset()`);
+    const history = await query<{ n: number }>("SELECT count(*) n FROM diagnostics_rollups");
+    await query(`CREATE TRIGGER reject_reset BEFORE INSERT ON diagnostics_state
+      FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'private diagnostics payload and parameters'); END`);
+    await query(`CREATE TRIGGER reject_reset_update BEFORE UPDATE ON diagnostics_state
+      FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'private diagnostics payload and parameters'); END`);
     const printed: string[] = [];
 
     const warnings = spyOn(console, "error").mockImplementation((...values: unknown[]) => {
@@ -512,12 +511,12 @@ describe.skipIf(!dockerAvailable)("client diagnostics auth, redaction and explic
       ).toBe(Code.Internal);
       expect((await detail()).epoch).toBe(before.epoch);
       expect((await new DiagnosticsStore(gw.runtime, gw.userId, "local").state())?.epoch).toBe(before.epoch);
-      expect(await query("SELECT count(*)::int n FROM diagnostics_rollups")).toEqual(history);
+      expect(await query("SELECT count(*) n FROM diagnostics_rollups")).toEqual(history);
       expect(printed.join(" ")).not.toContain("private diagnostics payload");
     } finally {
       warnings.mockRestore();
-      await query("DROP TRIGGER reject_reset ON diagnostics_state");
-      await query("DROP FUNCTION reject_diagnostics_reset()");
+      await query("DROP TRIGGER IF EXISTS reject_reset");
+      await query("DROP TRIGGER IF EXISTS reject_reset_update");
     }
 
     const reset = await gw.api.resetDiagnostics({

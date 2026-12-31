@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { homeWorktreesPath, resolveWorktreeRoots } from "../../apps/worker/src/git/worktree-roots.ts";
 import { eventually } from "./support/gateway.ts";
@@ -58,7 +57,7 @@ describe("worktree root resolution", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("worktree roots over gRPC", () => {
+describe("worktree roots over gRPC", () => {
   const dir = tempDir("canopy-worktree-roots-grpc-");
   const home = join(dir, "home");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;

@@ -3,7 +3,6 @@ import { toBinary, toJsonString } from "@bufbuild/protobuf";
 import { ui, computerLink } from "@canopy/contracts";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
-import { dockerAvailable } from "@canopy/db/testing";
 import { DiagnosticsTrace, TRACE_LIMITS, governorMetric, traceState } from "@canopy/domain/diagnostics";
 import { processGovernor } from "@canopy/process-governor";
 import { SqlClient } from "effect/sql";
@@ -65,7 +64,7 @@ test("trace sampling, rate, ring, monotonic expiry and restart limits are enforc
   expect(new DiagnosticsTrace().state().active).toBe(false);
 });
 
-describe.skipIf(!dockerAvailable)("owner-scoped opt-in tracing over gRPC and WorkerLink", () => {
+describe("owner-scoped opt-in tracing over gRPC and WorkerLink", () => {
   const gateways: TestGateway[] = [];
   const nodes: ReturnType<typeof linkedComputers>[] = [];
   const worker = new WorkerTracing();
@@ -130,8 +129,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped opt-in tracing over gRPC and Wor
     expect(gateways[1]!.core.diagnostics.tracing.state().active).toBe(false);
     const secret = "SELECT private_parameter /home/private secret-token";
 
-    const query = () =>
-      gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT $1::text", [secret])));
+    const query = () => gateway.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT $1", [secret])));
 
     for (let i = 0; i < 200; i++) {
       await gateway.api.getDiagnostics({});
@@ -140,7 +138,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped opt-in tracing over gRPC and Wor
 
     for (let i = 0; i < 202; i++)
       await gateway.runtime
-        .runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT $1::uuid", [secret])))
+        .runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe("SELECT $1", [secret])))
         .catch(() => {});
 
     const snapshot = await gateway.api.getComputerDiagnostics(request());
@@ -270,7 +268,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped opt-in tracing over gRPC and Wor
     const audits = await gateway.runtime.runPromise(
       SqlClient.SqlClient.use((sql) =>
         sql.unsafe<{ result: string }>(
-          "SELECT details->>'result' AS result FROM audit_log WHERE actor_user_id=$1::uuid AND action='diagnostics.tracing'",
+          "SELECT details->>'result' AS result FROM audit_log WHERE actor_user_id=$1 AND action='diagnostics.tracing'",
           [gateway.userId],
         ),
       ),
@@ -286,7 +284,7 @@ describe.skipIf(!dockerAvailable)("owner-scoped opt-in tracing over gRPC and Wor
     expect(state.active).toBe(true);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

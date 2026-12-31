@@ -10,7 +10,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, PermissionMode, Provider, type Mention } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { mentionPlaceholder } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
@@ -52,7 +51,7 @@ function message(...parts: Part[]) {
   return { text, mentions };
 }
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("mentions with a real worker (live)", () => {
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)("mentions with a real worker (live)", () => {
   let gw: TestGateway;
   let workerId = "";
   let workspaceId = "";
@@ -70,7 +69,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("mentions w
 
   const answers = (threadId: string) =>
     query<{ text: string }>(
-      "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1::uuid AND type = 'agent_message' ORDER BY first_seq",
+      "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1 AND type = 'agent_message' ORDER BY first_seq",
       threadId,
     );
 
@@ -86,7 +85,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("mentions w
 
   const toolsOf = (threadId: string) =>
     query<{ type: string; name: string | null }>(
-      "SELECT type, coalesce(content->'toolCall'->>'name', content->'agentBusCall'->>'toolName') AS name FROM thread_items WHERE thread_id = $1::uuid AND type IN ('tool_call', 'agent_bus_call') ORDER BY first_seq",
+      "SELECT type, coalesce(content->'toolCall'->>'name', content->'agentBusCall'->>'toolName') AS name FROM thread_items WHERE thread_id = $1 AND type IN ('tool_call', 'agent_bus_call') ORDER BY first_seq",
       threadId,
     );
 

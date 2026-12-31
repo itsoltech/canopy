@@ -40,11 +40,14 @@ async function assertTrialLeftTargetEmpty(target: RelocationHost) {
   try {
     const tables = await db.runPromise(
       SqlClient.SqlClient.use(
-        (sql) => sql<{ present: boolean }>`SELECT to_regclass('public.threads') IS NOT NULL AS present`,
+        (sql) =>
+          sql<{
+            present: number;
+          }>`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='threads') AS present`,
       ),
     );
 
-    expect(tables).toEqual([{ present: false }]);
+    expect(tables).toEqual([{ present: 0 }]);
     expect(target.starts).toBe(0);
   } finally {
     await db.dispose();

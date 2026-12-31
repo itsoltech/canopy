@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJsonString, type JsonValue } from "@bufbuild/protobuf";
 import { ItemSchema, ItemStatus, Provider, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { THREAD_VISUALS_CAPABILITY, THREAD_HTML_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect } from "effect";
@@ -32,7 +31,7 @@ interface Published {
 
 const json = (reply: AgentToolResult) => JSON.parse(reply.content) as Published;
 
-describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
+describe("interactive visuals over WorkerLink", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -105,7 +104,7 @@ describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
     expect(read.versions).toEqual([1]);
 
     expect(json(await render(source, { height: 420 }, callId))).toEqual(published);
-    expect(await query("SELECT 1 FROM thread_visuals WHERE visual_id=$1::uuid", [published.visual_id])).toHaveLength(1);
+    expect(await query("SELECT 1 FROM thread_visuals WHERE visual_id=$1", [published.visual_id])).toHaveLength(1);
   });
 
   test("HTML is durable, owner-scoped, versioned and cannot change format", async () => {
@@ -142,17 +141,17 @@ describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
       ),
     ).rejects.toThrow("visual not found");
     expect((await publish({ html: "x".repeat(512 * 1024 + 1) })).isError).toBe(true);
-    const before = await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1::uuid", [source.threadId]);
+    const before = await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1", [source.threadId]);
     const scripts = await publish({ html: "<script></script>".repeat(65) });
     expect(scripts.isError).toBe(true);
     expect(scripts.content).toContain("64 scripts");
     const depth = await publish({ html: "<div>".repeat(101) + "x" + "</div>".repeat(101) });
     expect(depth.isError).toBe(true);
     expect(depth.content).toContain("100 levels");
-    expect(await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1::uuid", [source.threadId])).toHaveLength(
+    expect(await query("SELECT 1 FROM thread_visuals WHERE thread_id=$1", [source.threadId])).toHaveLength(
       before.length,
     );
-    expect(await query("SELECT 1 FROM thread_visuals WHERE visual_id=$1::uuid", [first.visual_id])).toHaveLength(2);
+    expect(await query("SELECT 1 FROM thread_visuals WHERE visual_id=$1", [first.visual_id])).toHaveLength(2);
   });
 
   test("updates in place with an expected version and rejects conflicts and foreign visuals", async () => {
@@ -167,12 +166,12 @@ describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
 
     expect(json(second)).toMatchObject({ version: 2, item_id: first.item_id, visual_id: first.visual_id });
 
-    const items = await query<{ c: string }>(
-      "SELECT count(*)::text AS c FROM thread_items WHERE thread_id=$1::uuid AND type='visual'",
+    const items = await query<{ c: number }>(
+      "SELECT count(*) AS c FROM thread_items WHERE thread_id=$1 AND type='visual'",
       [source.threadId],
     );
 
-    expect(items[0]!.c).toBe("1");
+    expect(items[0]!.c).toBe(1);
     const latest = await gw.api.getVisual({ threadId: source.threadId, visualId: first.visual_id });
     expect(latest.versions).toEqual([1, 2]);
     expect(latest.specJson).toContain("Remove worker");
@@ -207,7 +206,7 @@ describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
         Effect.flatMap(SqlClient.SqlClient, (sql) => readVisual(sql, owner, source.threadId, published.visual_id, 0)),
       );
 
-    const [thread] = await query<{ owner_user_id: string }>("SELECT owner_user_id FROM threads WHERE id=$1::uuid", [
+    const [thread] = await query<{ owner_user_id: string }>("SELECT owner_user_id FROM threads WHERE id=$1", [
       source.threadId,
     ]);
 
@@ -258,7 +257,7 @@ describe.skipIf(!dockerAvailable)("interactive visuals over WorkerLink", () => {
     });
 
     await eventually(
-      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", [source.threadId]),
+      () => query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", [source.threadId]),
       (rows) => rows.length === 1,
     );
 

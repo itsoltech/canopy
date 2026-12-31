@@ -2,13 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { WORKTREE_CHECKOUT_DEADLINE } from "@canopy/domain/worktree-timing";
 import { tempDir } from "@canopy/testing";
 import { git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("agent starts a thread in a worktree", () => {
+describe("agent starts a thread in a worktree", () => {
   const dir = tempDir("canopy-start-worktree-");
   let fixture: Awaited<ReturnType<typeof worktreeFixture>>;
 

@@ -2,7 +2,6 @@ import { beforeAll, afterAll, describe, test, expect } from "bun:test";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui, type github } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { mutationRequest } from "@canopy/domain/github-mutations";
 import { reviewRevision } from "@canopy/domain/github-review";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -36,7 +35,7 @@ function caller(url: string, token = SERVICE_TOKEN) {
   );
 }
 
-describe.skipIf(!dockerAvailable)("GitHub full review security", () => {
+describe("GitHub full review security", () => {
   const fixture = reviewFixture(),
     browser = githubBrowser();
 

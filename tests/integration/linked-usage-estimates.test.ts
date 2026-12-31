@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { computerLink as link, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { saveUsagePage, usageCursor } from "../../apps/gateway/src/computers/usage-store.ts";
 import { exportUsageBuckets } from "../../apps/gateway/src/usage/export.ts";
@@ -14,7 +13,7 @@ const hour = new Date(new Date().toISOString().slice(0, 13) + ":00:00.000Z");
 const botId = Bun.randomUUIDv7();
 const workerId = Bun.randomUUIDv7();
 
-describe.skipIf(!dockerAvailable)("estimated API costs across pinned computer links", () => {
+describe("estimated API costs across pinned computer links", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -55,14 +54,14 @@ describe.skipIf(!dockerAvailable)("estimated API costs across pinned computer li
     await sb.query(
       `INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,requested_service_tier,activity_key,bot_name,worker_key,worker_name,input_tokens,
        reports,unknown_cost_reports,estimated_cost_usd,effective_cost_usd,effective_estimated_cost_reports,revision)
-       VALUES($1::uuid,$2,'codex','gpt-6.1-sol','fast',$3,'Build bot',$4,'Mac Studio',100,1,1,1.5,1.5,1,1),
-         ($1::uuid,$2,'codex','gpt-6.1-sol','fast','thread','',$4,'Mac Studio',140,1,0,0,0,0,1),
-         ($1::uuid,$2,'codex','gpt-6.1-sol','fast','thread','','','',60,1,0,0,0,0,1)`,
+       VALUES($1,$2,'codex','gpt-6.1-sol','fast',$3,'Build bot',$4,'Mac Studio',100,1,1,1.5,1.5,1,1),
+         ($1,$2,'codex','gpt-6.1-sol','fast','thread','',$4,'Mac Studio',140,1,0,0,0,0,1),
+         ($1,$2,'codex','gpt-6.1-sol','fast','thread','','','',60,1,0,0,0,0,1)`,
       [sb.owner, hour, `bot:${botId}`, workerId],
     );
     await sb.query(
       `INSERT INTO usage_state(owner_user_id,computer_id,revision)
-       SELECT $1::uuid,node_id,1 FROM computer_identity WHERE owner_user_id=$1::uuid
+       SELECT $1,node_id,1 FROM computer_identity WHERE owner_user_id=$1
        ON CONFLICT(owner_user_id) DO UPDATE SET revision=excluded.revision`,
       [sb.owner],
     );
@@ -99,10 +98,10 @@ describe.skipIf(!dockerAvailable)("estimated API costs across pinned computer li
     await sb.query(
       `UPDATE usage_buckets SET reported_cost_usd=1.2,unknown_cost_reports=0,effective_cost_usd=1.2,
        effective_reported_cost_reports=1,effective_estimated_cost_reports=0,revision=2
-       WHERE owner_user_id=$1::uuid AND activity_key=$2`,
+       WHERE owner_user_id=$1 AND activity_key=$2`,
       [sb.owner, `bot:${botId}`],
     );
-    await sb.query("UPDATE usage_state SET revision=2 WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE usage_state SET revision=2 WHERE owner_user_id=$1", [sb.owner]);
     await synced(2n);
     const corrected = await a.api.getUsageStats(request);
 

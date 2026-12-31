@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { nodeRef } from "@canopy/domain/computers";
 import { ui, type CloneProgress } from "@canopy/contracts";
@@ -9,7 +8,7 @@ import { create } from "@bufbuild/protobuf";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("clone progress over linked computers", () => {
+describe("clone progress over linked computers", () => {
   const dir = tempDir("canopy-clone-linked-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
   let workerId = "";

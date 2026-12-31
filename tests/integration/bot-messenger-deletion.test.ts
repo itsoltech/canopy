@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import type { MessengerAccountSession } from "../../apps/gateway/src/messengers/account-session.ts";
@@ -30,32 +29,32 @@ function deletionRecords(gw: TestGateway, botId: string, routeId: string) {
     outbound: () =>
       query<{ text: string; status: string; lease_token: string | null }>(
         `SELECT o.text, o.status, o.lease_token FROM messenger_outbound o
-         JOIN bot_turns t ON t.id=o.turn_id WHERE t.bot_id=$1::uuid ORDER BY o.text`,
+         JOIN bot_turns t ON t.id=o.turn_id WHERE t.bot_id=$1 ORDER BY o.text`,
         botId,
       ),
     messages: () =>
-      query<{ id: string; text: string; state: string; deleted: boolean }>(
+      query<{ id: string; text: string; state: string; deleted: number }>(
         `SELECT m.id, m.text, m.state, m.deleted FROM bot_channel_messages m
-         JOIN bot_channel_conversations c ON c.id=m.conversation_id WHERE c.route_id=$1::uuid ORDER BY m.id`,
+         JOIN bot_channel_conversations c ON c.id=m.conversation_id WHERE c.route_id=$1 ORDER BY m.id`,
         routeId,
       ),
     inputs: () =>
       query<{ id: string; text: string; status: string }>(
         `SELECT i.id, i.text, i.status FROM bot_channel_inputs i
-         JOIN bot_channel_conversations c ON c.id=i.conversation_id WHERE c.route_id=$1::uuid ORDER BY i.id`,
+         JOIN bot_channel_conversations c ON c.id=i.conversation_id WHERE c.route_id=$1 ORDER BY i.id`,
         routeId,
       ),
-    history: () => query("SELECT id, text FROM bot_messages WHERE bot_id=$1::uuid ORDER BY seq", botId),
+    history: () => query("SELECT id, text FROM bot_messages WHERE bot_id=$1 ORDER BY seq", botId),
     turns: () =>
       query<{ id: string; status: string }>(
-        "SELECT id, status FROM bot_turns WHERE bot_id=$1::uuid ORDER BY created_at, id",
+        "SELECT id, status FROM bot_turns WHERE bot_id=$1 ORDER BY created_at, id",
         botId,
       ),
     conversations: () =>
       query(
-        `SELECT c.id, r.deleted_at IS NOT NULL AS retired, c.open_until <= now() AS closed,
+        `SELECT c.id, r.deleted_at IS NOT NULL AS retired, c.open_until <= strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') AS closed,
            c.first_received_at, c.last_received_at FROM bot_channel_conversations c
-         JOIN bot_channel_routes r ON r.id=c.route_id WHERE r.id=$1::uuid`,
+         JOIN bot_channel_routes r ON r.id=c.route_id WHERE r.id=$1`,
         routeId,
       ),
   };
@@ -149,8 +148,8 @@ async function exerciseDeletion(
   ]);
 
   expect(messages.slice(-2)).toMatchObject([
-    { text: "Attempted update", state: "attempted", deleted: false },
-    { text: "Buffered update", state: "buffered", deleted: false },
+    { text: "Attempted update", state: "attempted", deleted: 0 },
+    { text: "Buffered update", state: "buffered", deleted: 0 },
   ]);
   expect(inputs.at(-1)).toMatchObject({ id: steers[0]!.id, status: "attempted" });
   expect(outbound).toMatchObject([
@@ -193,9 +192,9 @@ async function exerciseDeletion(
     { text: "Pending reply", status: "failed", lease_token: null },
   ]);
   expect(await records.conversations()).toEqual([
-    { id: active.conversation_id, retired: true, closed: true, first_received_at: null, last_received_at: null },
+    { id: active.conversation_id, retired: 1, closed: 1, first_received_at: null, last_received_at: null },
   ]);
-  expect(await records.messages()).toEqual(messages.map((m) => ({ ...m, deleted: m.state !== "consumed" })));
+  expect(await records.messages()).toEqual(messages.map((m) => ({ ...m, deleted: m.state === "consumed" ? 0 : 1 })));
   expect(await records.inputs()).toEqual(
     inputs.map((i) => ({ ...i, status: i.status === "attempted" ? "dropped" : i.status })),
   );
@@ -205,95 +204,91 @@ async function exerciseDeletion(
   expect(await records.history()).toEqual(history);
 }
 
-test.skipIf(!dockerAvailable)(
-  "deleting an active Slack bot retires its route and keeps a shared account usable",
-  async () => {
-    const slack = slackMessengerFixture();
-    const release = Promise.withResolvers<void>();
-    let holdReplies = false;
+test("deleting an active Slack bot retires its route and keeps a shared account usable", async () => {
+  const slack = slackMessengerFixture();
+  const release = Promise.withResolvers<void>();
+  let holdReplies = false;
 
-    const transport = {
-      ...slack.transport,
-      fetch: async (input: string | URL | Request, init?: RequestInit) => {
-        const response = await fetch(input, init);
+  const transport = {
+    ...slack.transport,
+    fetch: async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await fetch(input, init);
 
-        if (holdReplies && input instanceof URL && input.pathname.endsWith("/chat.postMessage")) await release.promise;
+      if (holdReplies && input instanceof URL && input.pathname.endsWith("/chat.postMessage")) await release.promise;
 
-        return response;
+      return response;
+    },
+  };
+
+  let gw: TestGateway | undefined;
+  let session: MessengerAccountSession | undefined;
+
+  try {
+    const gateway = await startTestGateway({ messengerTransport: transport });
+    gw = gateway;
+    await gateway.core.bots.stop();
+    const bot = (await addBot(gateway, "Delete Slack bot")).bot!;
+    const survivor = (await addBot(gateway, "Keep Slack bot")).bot!;
+
+    const accountId = (
+      await gateway.api.saveMessengerAccount({
+        name: "Shared Slack",
+        appToken: "xapp-fixture",
+        botToken: "xoxb-fixture",
+      })
+    ).account!.id;
+
+    const saveRoute = (botId: string, channelId: string) =>
+      gateway.api.saveBotMessengerRoute({
+        route: {
+          botId,
+          accountId,
+          channelIds: [channelId],
+          channelContext: false,
+          userIds: ["UOWNER"],
+          mentions: true,
+          delivery: "reply",
+        },
+      });
+
+    const deletedRoute = (await saveRoute(bot.id, "CGENERAL")).route!;
+    const survivingRoute = (await saveRoute(survivor.id, "COTHER")).route!;
+    const runtime = gateway.core.messengers;
+    const lease = (await runtime.run((s) => s.claimAccount(gateway.userId, accountId, "test", runtime.now())))!;
+    const account = (await runtime.run((s) => s.accounts(gateway.userId))).find((item) => item.id === accountId)!;
+    const credentials = await runtime.run((s) => s.credentials(gateway.userId, accountId, transport));
+
+    // Run the real account session and drive dispatch and pumping explicitly instead of using polling timers.
+    session = runtime.openAccountSession(account, lease, credentials);
+    expect(
+      await eventually(
+        async () => (await gateway.api.listMessengerAccounts({})).accounts[0]?.status,
+        (status) => status === "connected",
+      ),
+    ).toBe("connected");
+
+    await exerciseDeletion(
+      gateway,
+      slack,
+      session,
+      deletedRoute,
+      survivingRoute,
+      () => {
+        holdReplies = true;
       },
-    };
-
-    let gw: TestGateway | undefined;
-    let session: MessengerAccountSession | undefined;
+      release.resolve,
+    );
+  } finally {
+    release.resolve();
 
     try {
-      const gateway = await startTestGateway({ messengerTransport: transport });
-      gw = gateway;
-      await gateway.core.bots.stop();
-      const bot = (await addBot(gateway, "Delete Slack bot")).bot!;
-      const survivor = (await addBot(gateway, "Keep Slack bot")).bot!;
-
-      const accountId = (
-        await gateway.api.saveMessengerAccount({
-          name: "Shared Slack",
-          appToken: "xapp-fixture",
-          botToken: "xoxb-fixture",
-        })
-      ).account!.id;
-
-      const saveRoute = (botId: string, channelId: string) =>
-        gateway.api.saveBotMessengerRoute({
-          route: {
-            botId,
-            accountId,
-            channelIds: [channelId],
-            channelContext: false,
-            userIds: ["UOWNER"],
-            mentions: true,
-            delivery: "reply",
-          },
-        });
-
-      const deletedRoute = (await saveRoute(bot.id, "CGENERAL")).route!;
-      const survivingRoute = (await saveRoute(survivor.id, "COTHER")).route!;
-      const runtime = gateway.core.messengers;
-      const lease = (await runtime.run((s) => s.claimAccount(gateway.userId, accountId, "test", runtime.now())))!;
-      const account = (await runtime.run((s) => s.accounts(gateway.userId))).find((item) => item.id === accountId)!;
-      const credentials = await runtime.run((s) => s.credentials(gateway.userId, accountId, transport));
-
-      // Run the real account session and drive dispatch and pumping explicitly instead of using polling timers.
-      session = runtime.openAccountSession(account, lease, credentials);
-      expect(
-        await eventually(
-          async () => (await gateway.api.listMessengerAccounts({})).accounts[0]?.status,
-          (status) => status === "connected",
-        ),
-      ).toBe("connected");
-
-      await exerciseDeletion(
-        gateway,
-        slack,
-        session,
-        deletedRoute,
-        survivingRoute,
-        () => {
-          holdReplies = true;
-        },
-        release.resolve,
-      );
+      await session?.close();
     } finally {
-      release.resolve();
-
       try {
-        await session?.close();
+        await gw?.close();
       } finally {
-        try {
-          await gw?.close();
-        } finally {
-          await slack.close();
-        }
+        await slack.close();
       }
     }
-  },
-  30_000,
-);
+  }
+}, 30_000);

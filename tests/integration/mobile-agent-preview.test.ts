@@ -14,7 +14,6 @@ import {
 import { ThreadPreviewActivity } from "@canopy/client-state/thread-preview-activity";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
@@ -123,7 +122,7 @@ async function setupPhone() {
   ).toBe("idle");
 }
 
-describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
+describe("paired mobile Connect agent preview", () => {
   beforeAll(async () => {
     gw = await startTestGateway({
       worker: {
@@ -583,8 +582,8 @@ describe.skipIf(!dockerAvailable)("paired mobile Connect agent preview", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.unsafe(
           `INSERT INTO threads (id,project_id,owner_user_id,kind,root_thread_id,depth,runtime,provider,worker_id,workspace_id,cwd,title,status)
-          SELECT $1::uuid,project_id,$2::uuid,'main',$1::uuid,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
-          FROM threads WHERE id=$3::uuid`,
+          SELECT $1,project_id,$2,'main',$1,0,runtime,provider,worker_id,workspace_id,cwd,'Private preview','idle'
+          FROM threads WHERE id=$3`,
           [foreignId, owner, threadId],
         );
       }),

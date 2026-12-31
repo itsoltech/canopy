@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -12,7 +11,7 @@ import { failItem, resumePaused, resumeRun, runnerRunStatus } from "../../apps/g
 import { importFixture } from "./support/imports.ts";
 
 /** CLI import, stage 2 (docs/import.md): Claude Code history into Canopy threads over the worker link. */
-describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
+describe("CLI import: Claude history", () => {
   const dir = tempDir("canopy-import-claude-");
   const CANARY = "sk-ant-api03-CANARYcanaryCANARYcanary0123456789xyz";
   let f: Awaited<ReturnType<typeof importFixture>>;
@@ -33,7 +32,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
           id: string;
           status: string;
           thread_id: string | null;
-        }>`SELECT id, status, thread_id FROM import_items WHERE run_id = ${runId}::uuid ORDER BY id`,
+        }>`SELECT id, status, thread_id FROM import_items WHERE run_id = ${runId} ORDER BY id`,
     );
 
   const all = { allMatching: true, filter: { includeSubagents: true } };
@@ -106,14 +105,14 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     const count = async () =>
       f.sql(
         (sql) => sql<{ turns: number; events: number }>`
-        SELECT (SELECT count(*)::int FROM turns WHERE thread_id = ${thread}::uuid) AS turns,
-               (SELECT count(*)::int FROM thread_events WHERE thread_id = ${thread}::uuid) AS events`,
+        SELECT (SELECT count(*) FROM turns WHERE thread_id = ${thread}) AS turns,
+               (SELECT count(*) FROM thread_events WHERE thread_id = ${thread}) AS events`,
       );
 
     const before = (await count())[0];
     // Back to the start: every page is read and ingested again.
-    await f.sql((sql) => sql`UPDATE import_items SET status = 'failed', cursor = '' WHERE thread_id = ${thread}::uuid`);
-    await f.sql((sql) => sql`UPDATE import_runs SET status = 'completed' WHERE id = ${runId}::uuid`);
+    await f.sql((sql) => sql`UPDATE import_items SET status = 'failed', cursor = '' WHERE thread_id = ${thread}`);
+    await f.sql((sql) => sql`UPDATE import_runs SET status = 'completed' WHERE id = ${runId}`);
     await f.gw.api.resumeImportRun({ runId });
     expect((await finished(runId)).status).toBe("completed");
     expect((await count())[0]).toEqual(before);
@@ -127,8 +126,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     await eventually(
       () =>
         f.sql(
-          (sql) =>
-            sql<{ cursor: string }>`SELECT cursor FROM import_items WHERE run_id = ${run.id}::uuid AND cursor <> ''`,
+          (sql) => sql<{ cursor: string }>`SELECT cursor FROM import_items WHERE run_id = ${run.id} AND cursor <> ''`,
         ),
       (rows) => rows.length > 0,
     );
@@ -180,7 +178,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
       const checkpoint = () =>
         f.sql(
           (sql) => sql<{ cursor: string; turns: number; bytes_done: string }>`
-        SELECT cursor, turns, bytes_done FROM import_items WHERE run_id = ${run.id}::uuid`,
+        SELECT cursor, turns, bytes_done FROM import_items WHERE run_id = ${run.id}`,
         );
 
       const saved = await checkpoint();
@@ -225,7 +223,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     const after = await f.sql(
       (sql) => sql<{ id: string; status: string; deleted: boolean }>`
         SELECT i.id, i.status, t.deleted_at IS NOT NULL AS deleted FROM import_items i
-          LEFT JOIN threads t ON t.id = i.thread_id WHERE i.run_id = ${run.id}::uuid`,
+          LEFT JOIN threads t ON t.id = i.thread_id WHERE i.run_id = ${run.id}`,
     );
 
     // A thread already imported stays; the one being imported and the pending ones are cancelled.
@@ -236,8 +234,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
 
     // Nothing more is written for a cancelled run once its worker is back.
     const events = await f.sql(
-      (sql) =>
-        sql<{ n: number }>`SELECT count(*)::int AS n FROM thread_events WHERE thread_id = ${half[0]!.thread_id}::uuid`,
+      (sql) => sql<{ n: number }>`SELECT count(*) AS n FROM thread_events WHERE thread_id = ${half[0]!.thread_id}`,
     );
 
     await f.connect();
@@ -245,8 +242,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     await f.gw.core.imports.runner.drive(run.id);
 
     const again = await f.sql(
-      (sql) =>
-        sql<{ n: number }>`SELECT count(*)::int AS n FROM thread_events WHERE thread_id = ${half[0]!.thread_id}::uuid`,
+      (sql) => sql<{ n: number }>`SELECT count(*) AS n FROM thread_events WHERE thread_id = ${half[0]!.thread_id}`,
     );
 
     expect(again[0]!.n).toBe(events[0]!.n);
@@ -269,9 +265,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     await f.gw.api.cancelImportRun({ runId: run.id });
     const cancelled = await runItems(run.id);
 
-    const itemIds = await f.sql(
-      (sql) => sql<{ id: string }>`SELECT id FROM import_items WHERE run_id = ${run.id}::uuid`,
-    );
+    const itemIds = await f.sql((sql) => sql<{ id: string }>`SELECT id FROM import_items WHERE run_id = ${run.id}`);
 
     // What the runner does when a page it sent before the cancel comes back with an error, or the worker goes away.
     for (const { id } of itemIds)
@@ -342,9 +336,9 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
 
     const leaks = await f.sql(
       (sql) => sql`
-      SELECT 1 FROM thread_events WHERE payload::text LIKE ${`%${CANARY}%`} OR coalesce(raw::text, '') LIKE ${`%${CANARY}%`}
-      UNION ALL SELECT 1 FROM thread_items WHERE content::text LIKE ${`%${CANARY}%`}
-      UNION ALL SELECT 1 FROM turns WHERE input::text LIKE ${`%${CANARY}%`}
+      SELECT 1 FROM thread_events WHERE payload LIKE ${`%${CANARY}%`} OR coalesce(raw, '') LIKE ${`%${CANARY}%`}
+      UNION ALL SELECT 1 FROM thread_items WHERE content LIKE ${`%${CANARY}%`}
+      UNION ALL SELECT 1 FROM turns WHERE input LIKE ${`%${CANARY}%`}
       UNION ALL SELECT 1 FROM import_items WHERE title LIKE ${`%${CANARY}%`}`,
     );
 
@@ -362,7 +356,7 @@ describe.skipIf(!dockerAvailable)("CLI import: Claude history", () => {
     const runId = Bun.randomUUIDv7();
     await f.sql(
       (sql) => sql`
-      INSERT INTO import_runs (id, owner_user_id, worker_id, status, mode) VALUES (${runId}::uuid, ${other}::uuid, ${f.workerId}::uuid, 'completed', 'history')`,
+      INSERT INTO import_runs (id, owner_user_id, worker_id, status, mode) VALUES (${runId}, ${other}, ${f.workerId}, 'completed', 'history')`,
     );
     expect(await failure(f.gw.api.getImportRun({ runId }))).toContain("Import not found");
     expect(await failure(f.gw.api.undoImportRun({ runId }))).toContain("Import not found");

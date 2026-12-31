@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code } from "@connectrpc/connect";
 import { Effect, Exit, Stream } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
@@ -23,7 +22,7 @@ import { diagnosticErrorCode } from "../../apps/gateway/src/diagnostics/error-co
 import { decodeRollup } from "../../apps/gateway/src/diagnostics/rollup.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private operations", () => {
+describe("gateway diagnostics preserve durable, private operations", () => {
   let gateway: TestGateway;
   let thread: string;
   const secret = "private-SQL-parameter-and-error-detail";
@@ -54,7 +53,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     thread = (await gateway.api.createThread({ projectId: project, workspaceId: workspace, provider: Provider.CODEX }))
       .thread!.id;
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM threads WHERE id=$1::uuid", [thread]),
+      () => query<{ status: string }>("SELECT status FROM threads WHERE id=$1", [thread]),
       (rows) => rows[0]?.status === "idle",
     );
   }, 60_000);
@@ -153,13 +152,13 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
         .calls.find((row) => row.method.endsWith("/WatchThread"))
         ?.database.some((family) => family.family === "thread.page"),
     ).toBe(true);
-    await query("SELECT $1::text AS sensitive", [secret]);
+    await query("SELECT $1 AS sensitive", [secret]);
     // PostgreSQL includes a failed cast's input in its driver error message.
-    await query("SELECT $1::integer AS sensitive", [secret.repeat(4096)]).catch(() => undefined);
+    await query("SELECT $1 AS sensitive", [secret.repeat(4096)]).catch(() => undefined);
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* Effect.ignore(sql.unsafe(`SELECT '${secret}'::int`));
+        yield* Effect.ignore(sql.unsafe(`SELECT '${secret}'`));
       }).pipe(queryFamily("thread.read")),
     );
     expect(snapshot().database.find((family) => family.family === "thread.read")?.executeErrors).toBeGreaterThan(0n);
@@ -169,7 +168,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     await gateway.core.diagnostics.persistence!.flush(true);
 
     const stored = await gateway.core.diagnostics.persistence!.store.query<{ payload: Uint8Array }>(
-      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1::uuid",
+      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1",
       [gateway.userId],
     );
 
@@ -354,7 +353,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const select = sql<{ value: number }>`SELECT 7::integer AS value`;
+        const select = sql<{ value: number }>`SELECT 7 AS value`;
         expect(yield* select.values).toEqual([[7]]);
         expect(yield* select.valuesUnprepared).toEqual([[7]]);
         expect(yield* select.unprepared).toEqual([{ value: 7 }]);
@@ -434,8 +433,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     await watch.next();
     const slow = gateway.core.hub.subscribeThread(thread);
 
-    const before = (await query<{ seq: bigint }>("SELECT last_seq AS seq FROM threads WHERE id=$1::uuid", [thread]))[0]!
-      .seq;
+    const before = (await query<{ seq: bigint }>("SELECT last_seq AS seq FROM threads WHERE id=$1", [thread]))[0]!.seq;
 
     try {
       for (let index = 0; index < 300; index++)
@@ -446,10 +444,10 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
 
       const stored = await eventually(
         () =>
-          query<{ count: number }>(
-            "SELECT count(*)::int AS count FROM thread_events WHERE thread_id=$1::uuid AND seq>$2",
-            [thread, Number(before)],
-          ),
+          query<{ count: number }>("SELECT count(*) AS count FROM thread_events WHERE thread_id=$1 AND seq>$2", [
+            thread,
+            Number(before),
+          ]),
         (rows) => (rows[0]?.count ?? 0) >= 300,
         45_000,
       );
@@ -469,7 +467,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
       expect(measures.find((row) => row.metricId === 34)?.max).toBe(256);
 
       const cursor = await query<{ seq: bigint }>(
-        "SELECT acked_seq AS seq FROM worker_journal_cursors WHERE worker_id=$1::uuid AND thread_id=$2::uuid",
+        "SELECT acked_seq AS seq FROM worker_journal_cursors WHERE worker_id=$1 AND thread_id=$2",
         [gateway.workerId, thread],
       );
 
@@ -543,7 +541,7 @@ describe.skipIf(!dockerAvailable)("gateway diagnostics preserve durable, private
     expect(other).toEqual([]);
 
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,

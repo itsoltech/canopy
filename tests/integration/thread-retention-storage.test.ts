@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { ItemStatus, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { pruneDatabase } from "../../apps/gateway/src/maintenance/prune.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
+describe("archived storage lifecycle", () => {
   let gateway: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -24,33 +23,37 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
   };
 
   const age = (thread: string) =>
-    query("UPDATE threads SET archived_at=now()-interval '32 days' WHERE id=$1::uuid", [thread]);
+    query("UPDATE threads SET archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-32 days') WHERE id=$1", [thread]);
 
   const prune = async () => {
-    await query("UPDATE database_maintenance SET next_run_at=now() WHERE owner_user_id=$1::uuid", [gateway.userId]);
+    await query(
+      "UPDATE database_maintenance SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE owner_user_id=$1",
+      [gateway.userId],
+    );
     await gateway.runtime.runPromise(pruneDatabase(gateway.userId));
   };
 
   const purge = async (thread: string) => {
-    for (let attempt = 0; attempt < 40; attempt++) {
-      await prune();
-      const rows = await query("SELECT 1 FROM threads WHERE id=$1::uuid AND purge_completed_at IS NOT NULL", [thread]);
+    await eventually(
+      async () => {
+        await prune();
 
-      if (rows.length) return;
-    }
-
-    throw new Error("Storage purge did not finish");
+        return query("SELECT 1 FROM threads WHERE id=$1 AND purge_completed_at IS NOT NULL", [thread]);
+      },
+      (rows) => rows.length > 0,
+      10_000,
+    );
   };
 
   const count = async (thread: string) =>
     (
       await query<{ events: number; items: number; journal: number; content: number; blobs: number }>(
         `SELECT
-        (SELECT count(*)::int FROM thread_events WHERE thread_id=$1::uuid) AS events,
-        (SELECT count(*)::int FROM thread_items WHERE thread_id=$1::uuid) AS items,
-        (SELECT count(*)::int FROM thread_replication_journal WHERE thread_id=$1::uuid) AS journal,
-        (SELECT count(*)::int FROM thread_replication_content WHERE thread_id=$1::uuid) AS content,
-        (SELECT count(*)::int FROM thread_blobs WHERE thread_id=$1::uuid) AS blobs`,
+        (SELECT count(*) FROM thread_events WHERE thread_id=$1) AS events,
+        (SELECT count(*) FROM thread_items WHERE thread_id=$1) AS items,
+        (SELECT count(*) FROM thread_replication_journal WHERE thread_id=$1) AS journal,
+        (SELECT count(*) FROM thread_replication_content WHERE thread_id=$1) AS content,
+        (SELECT count(*) FROM thread_blobs WHERE thread_id=$1) AS blobs`,
         [thread],
       )
     )[0]!;
@@ -103,7 +106,7 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
     ).turn!.id;
 
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turn]),
+      () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn]),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -137,7 +140,7 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
 
     gateway.worker.finish(thread, turn);
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turn]),
+      () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turn]),
       (rows) => rows[0]?.status === "completed",
     );
 
@@ -153,12 +156,12 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
       abort.abort();
     }
 
-    const stored = await query<{ raw: object }>(
-      "SELECT raw FROM thread_events WHERE thread_id=$1::uuid AND item_id='large-output' AND kind='item_completed'",
+    const stored = await query<{ raw: string }>(
+      "SELECT raw FROM thread_events WHERE thread_id=$1 AND item_id='large-output' AND kind='item_completed'",
       [thread],
     );
 
-    expect(stored[0]?.raw).toEqual(JSON.parse(raw));
+    expect(JSON.parse(stored[0]!.raw)).toEqual(JSON.parse(raw));
     const before = await count(thread);
     expect(before.events).toBeGreaterThan(0);
     expect(before.items).toBeGreaterThan(0);
@@ -180,8 +183,8 @@ describe.skipIf(!dockerAvailable)("archived storage lifecycle", () => {
     await purge(shared);
     expect(await query("SELECT 1 FROM blobs WHERE sha256=$1", [sha256])).toHaveLength(0);
     expect(
-      await query("SELECT 1 FROM threads WHERE id=ANY($1::uuid[]) AND purged_at IS NOT NULL", [
-        `{${thread},${shared}}`,
+      await query("SELECT 1 FROM threads WHERE id IN (SELECT value FROM json_each($1)) AND purged_at IS NOT NULL", [
+        JSON.stringify([thread, shared]),
       ]),
     ).toHaveLength(2);
   }, 20_000);

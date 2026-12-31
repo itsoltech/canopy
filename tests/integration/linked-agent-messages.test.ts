@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { InteractionKind, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -12,7 +11,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
 import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeups", () => {
+describe("linked message authors and bot harness wakeups", () => {
   let fixture: InstanceFixture;
   let a: TestGateway;
   let b: TestGateway;
@@ -120,9 +119,7 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
       input: { text: string; message: string; note: string; sender: JsonValue };
       author_user_id: string | null;
       trigger: string;
-    }>("SELECT id,input,author_user_id,trigger FROM turns WHERE thread_id=$1::uuid ORDER BY ordinal DESC LIMIT 1", [
-      thread,
-    ]);
+    }>("SELECT id,input,author_user_id,trigger FROM turns WHERE thread_id=$1 ORDER BY ordinal DESC LIMIT 1", [thread]);
 
     const stored = rows[0]!;
     expect(stored.trigger).toBe("linked_agent");
@@ -174,7 +171,7 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
     expect(conversation.messages.at(-1)?.text).toBe("FIXTURE_OK");
 
     const turns = await fixture.query<BotTurn>(
-      "SELECT * FROM bot_turns WHERE bot_id=$1::uuid ORDER BY created_at DESC LIMIT 1",
+      "SELECT * FROM bot_turns WHERE bot_id=$1 ORDER BY created_at DESC LIMIT 1",
       [bot],
     );
 
@@ -319,10 +316,10 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
 
       expect((await read()).messages.some((m) => m.text.includes(request.text))).toBe(false);
 
-      const turns = await b.core.linkedAgents.query(
-        "SELECT id FROM turns WHERE thread_id=$1::uuid AND input::text LIKE $2",
-        [thread, `%${request.text}%`],
-      );
+      const turns = await b.core.linkedAgents.query("SELECT id FROM turns WHERE thread_id=$1 AND input LIKE $2", [
+        thread,
+        `%${request.text}%`,
+      ]);
 
       expect(turns).toHaveLength(0);
     } finally {
@@ -460,7 +457,7 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
 
     expect(
       await b.core.linkedAgents.query(
-        "SELECT id FROM turns WHERE thread_id=$1::uuid UNION ALL SELECT id FROM turn_steers WHERE thread_id=$1::uuid",
+        "SELECT id FROM turns WHERE thread_id=$1 UNION ALL SELECT id FROM turn_steers WHERE thread_id=$1",
         [restricted.id],
       ),
     ).toHaveLength(0);
@@ -490,7 +487,7 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
 
         const child = (
           await b.core.linkedAgents.query<{ target_id: string; target_turn_id: string }>(
-            "SELECT target_id,target_turn_id FROM computer_agent_calls WHERE call_id=$1::uuid AND direction='incoming'",
+            "SELECT target_id,target_turn_id FROM computer_agent_calls WHERE call_id=$1 AND direction='incoming'",
             [call],
           )
         )[0]!;
@@ -504,7 +501,7 @@ describe.skipIf(!dockerAvailable)("linked message authors and bot harness wakeup
           async () =>
             (
               await b.core.linkedAgents.query<{ report_status: string }>(
-                "SELECT report_status FROM computer_agent_calls WHERE call_id=$1::uuid AND direction='incoming'",
+                "SELECT report_status FROM computer_agent_calls WHERE call_id=$1 AND direction='incoming'",
                 [call],
               )
             )[0]?.report_status,

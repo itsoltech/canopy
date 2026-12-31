@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider, ProviderProfileKind, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { Predicate, Schema } from "effect";
 import { projectSecretModel } from "../../apps/worker/src/providers/fixtures/project-secret-model.ts";
@@ -222,11 +221,7 @@ function checkClaude(requests: string[], cwd: string, receipt: string, turnId: s
 }
 
 test.skipIf(
-  process.env["CANOPY_LIVE"] !== "1" ||
-    !dockerAvailable ||
-    !Bun.which("codex") ||
-    !Bun.which("claude") ||
-    process.platform === "win32",
+  process.env["CANOPY_LIVE"] !== "1" || !Bun.which("codex") || !Bun.which("claude") || process.platform === "win32",
 )(
   "Continue with Claude after a Codex HTTP 429 preserves the executed command and its receipt",
   async () => {

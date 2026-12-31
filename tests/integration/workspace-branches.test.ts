@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { tempDir } from "@canopy/testing";
@@ -16,7 +15,7 @@ const capabilities = [
   "git_worktree_discovery",
 ];
 
-describe.skipIf(!dockerAvailable)("composer branch selection and consented stash recovery over WorkerLink", () => {
+describe("composer branch selection and consented stash recovery over WorkerLink", () => {
   const dir = tempDir("canopy-workspace-branches-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
 
@@ -127,7 +126,7 @@ describe.skipIf(!dockerAvailable)("composer branch selection and consented stash
     const result = await f.gw.api.switchWorkspaceBranch({ ...request, branch: "external/choice" });
     expect(result.refs?.currentBranch).toBe("external/choice");
     expect(git(f.repo, "branch", "--show-current")).toBe("main");
-    const rows = await f.sql((sql) => sql`SELECT id FROM worktrees WHERE id=${tree.id}::uuid`);
+    const rows = await f.sql((sql) => sql`SELECT id FROM worktrees WHERE id=${tree.id}`);
     expect(rows).toHaveLength(0);
     expect(
       await failure(f.gw.api.switchWorkspaceBranch({ ...request, worktreeId: Bun.randomUUIDv7(), branch: "main" })),
@@ -242,15 +241,12 @@ describe.skipIf(!dockerAvailable)("composer branch selection and consented stash
 
     expect(await failure(f.gw.api.switchWorkspaceBranch(request))).toContain("using this directory");
     await f.gw.runtime.runPromise(GatewayStore.use((store) => store.failTurn(turn.id, "fixture finished", "platform")));
-    await f.sql(
-      (sql) =>
-        sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()}::uuid WHERE id=${thread.worktree!.id}::uuid`,
-    );
+    await f.sql((sql) => sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()} WHERE id=${thread.worktree!.id}`);
 
     try {
       expect(await failure(f.gw.api.switchWorkspaceBranch(request))).toContain("Worktree unavailable");
     } finally {
-      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}::uuid`);
+      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}`);
     }
   });
 

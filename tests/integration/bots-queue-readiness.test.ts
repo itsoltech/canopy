@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
@@ -9,7 +8,7 @@ import { BotsRuntime } from "../../apps/gateway/src/bots/runtime.ts";
 import { eventually } from "./support/gateway.ts";
 import { botsSuite } from "./support/bots.ts";
 
-describe.skipIf(!dockerAvailable)("bot queue readiness and concurrent wakes", () => {
+describe("bot queue readiness and concurrent wakes", () => {
   const { suite, add } = botsSuite();
   const ids: string[] = [];
   const poll = (now = new Date()) => suite.current.bots.run((s) => s.poll(suite.gw.userId, now));
@@ -86,7 +85,7 @@ describe.skipIf(!dockerAvailable)("bot queue readiness and concurrent wakes", ()
     ]);
 
     expect(notices).toEqual([{ bot_id: turn.bot_id, input: expect.stringContaining(requestId) }]);
-    expect(await query("SELECT delivered FROM bot_thread_watches WHERE call_id=$1::uuid", [call.id])).toEqual([
+    expect(await query("SELECT delivered FROM bot_thread_watches WHERE call_id=$1", [call.id])).toEqual([
       { delivered: false },
     ]);
     const notification = (await suite.current.bots.run((s) => s.claim(suite.gw.userId)))!;
@@ -119,11 +118,14 @@ describe.skipIf(!dockerAvailable)("bot queue readiness and concurrent wakes", ()
     await suite.current.bots.run((s) => s.wakeup(turn, call));
     await suite.current.bots.run((s) => s.finish(turn, "completed", "scheduled"));
     expect((await poll()).ready).toBe(false);
-    await query("UPDATE bot_wakeups SET run_at=now()-interval '1 second',cancelled=true WHERE id=$1::uuid", [call.id]);
+    await query(
+      "UPDATE bot_wakeups SET run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second'),cancelled=true WHERE id=$1",
+      [call.id],
+    );
     expect((await poll()).ready).toBe(false);
-    await query("UPDATE bot_wakeups SET cancelled=false,delivered=true WHERE id=$1::uuid", [call.id]);
+    await query("UPDATE bot_wakeups SET cancelled=false,delivered=true WHERE id=$1", [call.id]);
     expect((await poll()).ready).toBe(false);
-    await query("UPDATE bot_wakeups SET delivered=false WHERE id=$1::uuid", [call.id]);
+    await query("UPDATE bot_wakeups SET delivered=false WHERE id=$1", [call.id]);
     expect((await poll()).ready).toBe(true);
     await suite.current.bots.run((s) => s.deliver(suite.gw.userId));
     await suite.current.bots.run((s) => s.deliver(suite.gw.userId));
@@ -157,26 +159,30 @@ describe.skipIf(!dockerAvailable)("bot queue readiness and concurrent wakes", ()
       configured: false,
       ready: false,
     });
-    await query("UPDATE bot_routines SET enabled=false WHERE id=$1::uuid", [routine.id]);
+    await query("UPDATE bot_routines SET enabled=false WHERE id=$1", [routine.id]);
     expect((await poll(due)).ready).toBe(false);
-    await query("UPDATE bot_routines SET enabled=true,deleted_at=now() WHERE id=$1::uuid", [routine.id]);
+    await query(
+      "UPDATE bot_routines SET enabled=true,deleted_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1",
+      [routine.id],
+    );
     expect((await poll(due)).ready).toBe(false);
-    await query("UPDATE bot_routines SET deleted_at=NULL WHERE id=$1::uuid", [routine.id]);
+    await query("UPDATE bot_routines SET deleted_at=NULL WHERE id=$1", [routine.id]);
     await suite.current.bots.run((s) => s.deliverRoutines(suite.gw.userId, due));
     await suite.current.bots.run((s) => s.deliverRoutines(suite.gw.userId, due));
-    expect(await query("SELECT id FROM bot_turns WHERE routine_id=$1::uuid", [routine.id])).toHaveLength(1);
+    expect(await query("SELECT id FROM bot_turns WHERE routine_id=$1", [routine.id])).toHaveLength(1);
   });
 
   test("queued work behind a waiting or live running turn is idle until the barrier clears", async () => {
     const { bot, turn } = await source("Waiting readiness");
-    await query("UPDATE bot_turns SET status='waiting',lease_until=NULL WHERE id=$1::uuid", [turn.id]);
+    await query("UPDATE bot_turns SET status='waiting',lease_until=NULL WHERE id=$1", [turn.id]);
     await suite.current.bots.run((s) => s.enqueue(suite.gw.userId, bot.id, "next", crypto.randomUUID()));
     expect((await poll()).ready).toBe(false);
-    await query("UPDATE bot_turns SET status='running',lease_until=now()+interval '30 seconds' WHERE id=$1::uuid", [
-      turn.id,
-    ]);
+    await query(
+      "UPDATE bot_turns SET status='running',lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+30 seconds') WHERE id=$1",
+      [turn.id],
+    );
     expect((await poll()).ready).toBe(false);
-    await query("UPDATE bot_turns SET status='completed',lease_until=NULL WHERE id=$1::uuid", [turn.id]);
+    await query("UPDATE bot_turns SET status='completed',lease_until=NULL WHERE id=$1", [turn.id]);
     expect((await poll()).ready).toBe(true);
   });
 

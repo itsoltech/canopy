@@ -1,6 +1,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ReplySuggestionExpired, RequestExpired } from "../store/errors.ts";
-import { Predicate } from "effect";
+import { Predicate, Option, Schema } from "effect";
 import { isErrorObject } from "../errors.ts";
 import { ConnectorFailure } from "../connectors/store.ts";
 import { InvalidError, UnavailableError } from "../core/core-context.ts";
@@ -126,11 +126,48 @@ export function unwrap(cause: unknown) {
   return cause instanceof InstanceConflict ? cause : undefined;
 }
 
-export function constraintOf(cause: unknown): string | undefined {
-  for (let current = cause, i = 0; i < 6 && isErrorObject(current); i++, current = current.cause) {
-    const constraint = current.constraint;
+function sqliteTriggerConstraint(message: string): string | undefined {
+  switch (message) {
+    case "worktree removed or cleanup in progress":
+      return "worktree_available";
+    case "Worktree cleanup is in progress. Wait for it to finish, then retry.":
+      return "worktree_branch_available";
+    case "This thread is still preparing its worktree.":
+      return "thread_worktree_preparing";
+    default:
+      return undefined;
+  }
+}
 
-    if (Predicate.isString(constraint)) return constraint;
+const decodeSqliteTrigger = Schema.decodeUnknownOption(
+  Schema.Struct({ code: Schema.Literal("SQLITE_CONSTRAINT_TRIGGER"), message: Schema.String }),
+);
+
+const decodeReason = Schema.decodeUnknownOption(Schema.Struct({ reason: Schema.Unknown }));
+
+export function constraintOf(cause: unknown): string | undefined {
+  const queue: unknown[] = [cause];
+
+  for (let i = 0; i < 12 && queue.length > 0; i++) {
+    const current = queue.shift();
+
+    if (!isErrorObject(current)) continue;
+
+    if (Predicate.isString(current.constraint)) return current.constraint;
+
+    const trigger = decodeSqliteTrigger(current);
+
+    if (Option.isSome(trigger)) {
+      const mapped = sqliteTriggerConstraint(trigger.value.message);
+
+      if (mapped) return mapped;
+    }
+
+    const reason = decodeReason(current);
+
+    if (Option.isSome(reason) && reason.value.reason !== undefined) queue.push(reason.value.reason);
+
+    if (current.cause !== undefined) queue.push(current.cause);
   }
 
   return undefined;

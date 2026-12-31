@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -20,7 +19,7 @@ const tempDir = tempDirs();
 const proxyUrl = process.env["CANOPY_LIVE_CLIPROXYAPI_URL"],
   proxyKey = process.env["CANOPY_LIVE_CLIPROXYAPI_KEY"];
 
-const enabled = process.env["CANOPY_LIVE"] === "1" && !!proxyUrl && !!proxyKey && dockerAvailable;
+const enabled = process.env["CANOPY_LIVE"] === "1" && !!proxyUrl && !!proxyKey;
 
 describe.skipIf(!enabled)("connectors (Codex + Claude, live CLIProxyAPI)", () => {
   let gw: TestGateway, fake: ReturnType<typeof fakeConnector>;
@@ -137,29 +136,37 @@ describe.skipIf(!enabled)("connectors (Codex + Claude, live CLIProxyAPI)", () =>
       expect(fake.calls.slice(before)).toEqual([{ name: "read_marker", args: { marker } }]);
 
       const audit = await query<{ outcome: string }>(
-        "SELECT outcome FROM connector_audit WHERE thread_id=$1::uuid AND tool='read_marker'",
+        "SELECT outcome FROM connector_audit WHERE thread_id=$1 AND tool='read_marker'",
         thread.id,
       );
 
       expect(audit.map((r) => r.outcome)).toContain("completed");
 
-      const items = await query<{ content: unknown }>(
-        "SELECT content FROM thread_items WHERE thread_id=$1::uuid",
-        thread.id,
-      );
+      const items = await query<{ content: string }>("SELECT content FROM thread_items WHERE thread_id=$1", thread.id);
 
       expect(JSON.stringify(items)).toContain(marker);
       expect(JSON.stringify(items)).toContain("connectorAccountId");
 
-      for (const table of ["thread_items", "thread_events", "worker_commands", "interaction_requests"])
-        expect(
-          (
-            await query<{ n: number }>(
-              `SELECT count(*)::int AS n FROM ${table} r WHERE row_to_json(r)::text LIKE $1`,
-              `%${fake.secret}%`,
-            )
-          )[0]!.n,
-        ).toBe(0);
+      for (const table of [
+        "thread_items",
+        "thread_events",
+        "thread_event_storage",
+        "worker_commands",
+        "interaction_requests",
+      ]) {
+        const rows = await query<Record<string, string | number | bigint | Uint8Array | null>>(
+          `SELECT * FROM ${table}`,
+        );
+
+        const leaked = rows.some((row) =>
+          Object.values(row).some((cell) =>
+            (cell instanceof Uint8Array ? Buffer.from(cell).toString("utf8") : String(cell)).includes(fake.secret),
+          ),
+        );
+
+        expect(leaked, table).toBe(false);
+      }
+
       expect(logs.join("\n")).not.toContain(fake.secret);
 
       for (const file of readdirSync(data, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".jsonl")))

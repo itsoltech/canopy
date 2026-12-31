@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
 import { Provider, ProviderProfileKind, ProviderUsageReportSchema, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { failurePresentation } from "@canopy/client-state/failure-presentation";
 import { noticePresentation } from "@canopy/domain/notice-presentation";
@@ -13,7 +12,7 @@ import { startInstanceFixture } from "./support/instance-fixture.ts";
 import { usageReset } from "./fixtures/provider-usage.ts";
 import { providerUsageGate } from "./support/provider-usage-gate.ts";
 
-describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLink", () => {
+describe("official harness account limits over WorkerLink", () => {
   let f: Awaited<ReturnType<typeof startInstanceFixture>>;
   let gate: ReturnType<typeof providerUsageGate>;
 
@@ -158,7 +157,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
       GatewayStore.use((store) => store.ensureUser("usage-foreign@example.test", "Foreign")),
     );
 
-    await f.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [f.workerId, foreign]);
+    await f.query("UPDATE workers SET owner_user_id=$2 WHERE id=$1", [f.workerId, foreign]);
     expect((await f.gw.core.usage.read()).size).toBe(0);
     report.configVersion = current.configVersion;
     await f.gw.core.usage.report(connection, report);
@@ -169,7 +168,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
     );
 
     expect(rows[0]?.account_key).not.toBe(report.accountKey);
-    await f.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [f.workerId, f.gw.userId]);
+    await f.query("UPDATE workers SET owner_user_id=$2 WHERE id=$1", [f.workerId, f.gw.userId]);
   });
 
   test("an account refresh reads limits again after notifications and a changed runtime starts fresh", async () => {
@@ -239,7 +238,7 @@ describe.skipIf(!dockerAvailable)("official harness account limits over WorkerLi
   }, 60_000);
 });
 
-describe.skipIf(!dockerAvailable)("dedicated bot harness account limits", () => {
+describe("dedicated bot harness account limits", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();

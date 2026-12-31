@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ItemDeltaField, ItemStatus, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { loadThreadItem } from "@canopy/domain/thread-content";
 import { Effect } from "effect";
@@ -11,7 +10,7 @@ import { retainCurrentContent } from "../../apps/gateway/src/computers/range-lea
 import { readClientWindow } from "../../apps/gateway/src/core/client-window.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", () => {
+describe("sequence replay of repeated lazy entities", () => {
   let gateway: TestGateway;
   let store: ComputerStore;
   let projectId: string;
@@ -59,7 +58,7 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
           (
             await store.query<{ size: number }>(
               `SELECT length(coalesce(content->'commandExecution'->>'output','')) AS size
-              FROM thread_items WHERE thread_id=$1::uuid AND item_id='output'`,
+              FROM thread_items WHERE thread_id=$1 AND item_id='output'`,
               [id],
             )
           )[0]?.size,
@@ -106,8 +105,8 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
     await append(id, "b".repeat(1000), 31_000);
 
     const pending = await store.query<{ seq: string }>(
-      `SELECT seq::text FROM thread_replication_journal WHERE thread_id=$1::uuid
-        AND epoch=$2::uuid AND kind='item' AND entity_id='output' AND payload IS NULL AND seq>$3::bigint
+      `SELECT seq FROM thread_replication_journal WHERE thread_id=$1
+        AND epoch=$2 AND kind='item' AND entity_id='output' AND payload IS NULL AND seq>$3
         ORDER BY seq`,
       [id, base.syncCursor!.epoch, base.syncCursor!.appliedSeq.toString()],
     );
@@ -118,7 +117,7 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
     const hash = state.items.find((item) => item.item?.itemId === "output")!.contentRef!.sha256;
 
     const pointers = await store.query<{ sha256: string; seq: string }>(
-      "SELECT sha256,seq::text FROM thread_replication_entity_content WHERE thread_id=$1::uuid AND entity_key='item:output'",
+      "SELECT sha256,seq FROM thread_replication_entity_content WHERE thread_id=$1 AND entity_key='item:output'",
       [id],
     );
 
@@ -133,8 +132,8 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
     const hashes = ["a".repeat(64), "b".repeat(64)];
     await store.query(
       `INSERT INTO thread_replication_content(thread_id,sha256,data)
-      SELECT $1::uuid,hash,decode('00','hex') FROM unnest($2::text[]) hash`,
-      [id, hashes],
+      SELECT $1,value,X'00' FROM json_each($2)`,
+      [id, JSON.stringify(hashes)],
     );
 
     const record = (key: string, seq: bigint, hash?: string, removed = false) =>
@@ -165,11 +164,11 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
     ]);
     await retain([record("item:latest", 10n, hashes[0]), record("item:latest", 20n, undefined, true)]);
     expect(
-      await store.query<{ entity_key: string; sha256: string; seq: string }>(
-        "SELECT entity_key,sha256,seq::text FROM thread_replication_entity_content WHERE thread_id=$1::uuid",
+      await store.query<{ entity_key: string; sha256: string; seq: number }>(
+        "SELECT entity_key,sha256,seq FROM thread_replication_entity_content WHERE thread_id=$1",
         [id],
       ),
-    ).toEqual([{ entity_key: "item:latest", sha256: hashes[1]!, seq: "30" }]);
+    ).toEqual([{ entity_key: "item:latest", sha256: hashes[1]!, seq: 30 }]);
   });
 
   test("a large diff window and its sealed replay share the complete content", async () => {
@@ -197,7 +196,7 @@ describe.skipIf(!dockerAvailable)("sequence replay of repeated lazy entities", (
     });
 
     await eventually(
-      () => store.query("SELECT 1 FROM thread_items WHERE thread_id=$1::uuid AND item_id='patch'", [id]),
+      () => store.query("SELECT 1 FROM thread_items WHERE thread_id=$1 AND item_id='patch'", [id]),
       (rows) => rows.length === 1,
     );
     const checkpoint = await window(id);

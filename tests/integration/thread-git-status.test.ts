@@ -11,13 +11,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("thread git summary and origin pull over the worker link", () => {
+describe("thread git summary and origin pull over the worker link", () => {
   const dir = tempDir("canopy-thread-git-");
   const capabilities = ["git_heads", "git_branch_switch_v1", "git_status_v1"];
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -362,15 +361,12 @@ process.exit(result.exitCode);
     });
 
     expect(stale).toMatchObject({ ok: false, errorCode: "INVALID_CHECKOUT" });
-    await f.sql(
-      (sql) =>
-        sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()}::uuid WHERE id=${thread.worktree!.id}::uuid`,
-    );
+    await f.sql((sql) => sql`UPDATE worktrees SET removal_token=${Bun.randomUUIDv7()} WHERE id=${thread.worktree!.id}`);
 
     try {
       expect(await failure(f.gw.api.pullThreadOrigin({ threadId: thread.id }))).toContain("Worktree unavailable");
     } finally {
-      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}::uuid`);
+      await f.sql((sql) => sql`UPDATE worktrees SET removal_token=NULL WHERE id=${thread.worktree!.id}`);
     }
 
     expect(git(thread.cwd, "rev-parse", "HEAD")).toBe(before);

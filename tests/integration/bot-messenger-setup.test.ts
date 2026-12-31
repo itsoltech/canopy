@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Effect, Match, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -35,7 +34,7 @@ const reportSection = {
   ],
 };
 
-describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", () => {
+describe("private owner messenger subscription tools", () => {
   let gw: TestGateway;
   let server: ReturnType<typeof Bun.serve>;
   const requests: { path: string; method: string; fields: Record<string, string>; authenticated: boolean }[] = [];
@@ -376,12 +375,17 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
     const failed = await f.start("COPS", "200.1", "Inspect sync failures");
     await botStore((s) => s.finish(failed, "failed", "The provider session expired", "session_expired", "harness"));
 
-    const older = await query<{ id: string }>(
-      `WITH past AS (INSERT INTO bot_turns(id,bot_id,client_request_id,conversation_id,input,status,created_at)
-       SELECT gen_random_uuid(),$1::uuid,'past-' || n,$2::uuid,'Past request','completed',now() - n * interval '1 day'
-       FROM generate_series(1, 9) n RETURNING id,created_at) SELECT id FROM past ORDER BY created_at DESC`,
-      [f.bot.id, first.conversation_id!],
-    );
+    const older: { id: string }[] = [];
+
+    for (let n = 1; n <= 9; n++) {
+      const id = crypto.randomUUID();
+      await query(
+        `INSERT INTO bot_turns(id,bot_id,client_request_id,conversation_id,input,status,created_at)
+         VALUES($1,$2,$3,$4,'Past request','completed',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-' || $5 || ' days'))`,
+        [id, f.bot.id, `past-${n}`, first.conversation_id!, String(n)],
+      );
+      older.push({ id });
+    }
 
     const owner = await claimOwnerTurn(f.bot.id, "What happened in Slack?");
 
@@ -589,7 +593,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       await started.promise;
       await gw.runtime.runPromise(
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
-          sql.withTransaction(sql`SELECT id FROM bot_turns WHERE id=${f.turn.id}::uuid FOR UPDATE NOWAIT`),
+          sql.withTransaction(sql`SELECT id FROM bot_turns WHERE id=${f.turn.id}`),
         ),
       );
       release.resolve();
@@ -680,9 +684,9 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
       for (const change of [
         "hops=1",
-        "handoff_configuration='{}'::jsonb",
+        "handoff_configuration='{}'",
         "reply_to_bot_id=bot_id",
-        "exchange_id=gen_random_uuid()",
+        `exchange_id='${crypto.randomUUID()}'`,
         "remote_recipient_ref='remote-bot'",
       ]) {
         await query(`UPDATE bot_turns SET ${change} WHERE id=$1`, [f.turn.id]);
@@ -750,8 +754,8 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
 
       const conversation = (
         await query<{ id: string }>(
-          "INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until) VALUES(gen_random_uuid(),$1,'CPRODUCT','100.1',now()) RETURNING id",
-          [route.id],
+          "INSERT INTO bot_channel_conversations(id,route_id,channel_id,thread_id,open_until) VALUES($1,$2,'CPRODUCT','100.1',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')) RETURNING id",
+          [crypto.randomUUID(), route.id],
         )
       )[0]!;
 
@@ -826,7 +830,7 @@ describe.skipIf(!dockerAvailable)("private owner messenger subscription tools", 
       ).rejects.toThrow("not found");
       const otherId = Bun.randomUUIDv7();
       await query(
-        "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) SELECT $1::uuid,owner_user_id,$1,configuration,provider,provider_instance FROM bots WHERE id=$2",
+        "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) SELECT $1,owner_user_id,$1,configuration,provider,provider_instance FROM bots WHERE id=$2",
         [otherId, f.bot.id],
       );
 

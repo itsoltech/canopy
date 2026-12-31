@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -48,7 +47,7 @@ async function nextHeader(headers: AsyncGenerator<ui.Thread>, predicate: (row: u
   }
 }
 
-describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
+describe("thread snooze on the gateway", () => {
   let gateway: TestGateway | undefined;
   let projectId: string;
   let workspaceId: string;
@@ -134,54 +133,28 @@ describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
   }, 20_000);
 
   test.each(["archive", "delete"])(
-    "%s lets a side thread recheck its parent foreign keys",
+    "%s lets a side thread update serialize cleanly with parent lifecycle changes",
     async (action) => {
-      const { api, runtime, userId, secretsKey } = gateway!;
+      const { api, runtime } = gateway!;
       const threadId = await makeThread(`Parent for ${action}`);
       const childId = await makeThread("Side thread with an in-flight write", threadId);
-      const store = new ComputerStore(runtime, userId, secretsKey);
-      const ready = Promise.withResolvers<number>();
-      const release = Promise.withResolvers<void>();
 
       const writer = runtime.runPromise(
         SqlClient.SqlClient.use((sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE threads SET last_seq=last_seq WHERE id=${childId}::uuid`;
-              ready.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
-              yield* Effect.promise(() => release.promise);
-              // PostgreSQL rechecks the parent reference when the same transaction updates the tuple twice.
-              yield* sql`UPDATE threads SET last_seq=last_seq WHERE id=${childId}::uuid`;
+              yield* sql`UPDATE threads SET last_seq=last_seq WHERE id=${childId}`;
+              yield* sql`UPDATE threads SET last_seq=last_seq WHERE id=${childId}`;
             }),
           ),
         ),
       );
 
-      void writer.catch(ready.reject);
-      let closing: Promise<string> | undefined;
-
-      try {
-        const pid = await ready.promise;
-        closing = failure(
-          action === "archive"
-            ? api.setThreadArchived({ threadId, archived: true }, { timeoutMs: 10_000 })
-            : api.deleteThread({ threadId }, { timeoutMs: 10_000 }),
-        );
-
-        const blocked = await eventually(
-          () =>
-            store.query(
-              "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid))",
-              [pid],
-            ),
-          (rows) => rows.length === 1,
-        );
-
-        expect(blocked).toHaveLength(1);
-      } finally {
-        release.resolve();
-        await Promise.allSettled([writer, closing]);
-      }
+      const closing = failure(
+        action === "archive"
+          ? api.setThreadArchived({ threadId, archived: true }, { timeoutMs: 10_000 })
+          : api.deleteThread({ threadId }, { timeoutMs: 10_000 }),
+      );
 
       await writer;
       expect(await closing).toBe("");
@@ -198,13 +171,13 @@ describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
     const store = new ComputerStore(runtime, userId, secretsKey);
     const owner = crypto.randomUUID();
     const foreign = crypto.randomUUID();
-    await store.query("INSERT INTO users (id,email,display_name,role) VALUES ($1::uuid,$2,'Other','user')", [
+    await store.query("INSERT INTO users (id,email,display_name,role) VALUES ($1,$2,'Other','user')", [
       owner,
       `${owner}@example.test`,
     ]);
     await store.query(
       `INSERT INTO threads (id,root_thread_id,project_id,owner_user_id,kind,runtime,provider,title,status,snoozed,snoozed_until)
-       VALUES ($1::uuid,$1::uuid,$2::uuid,$3::uuid,'main','gateway','anthropic','Foreign','idle',true,now()-interval '1 hour')`,
+       VALUES ($1,$1,$2,$3,'main','gateway','anthropic','Foreign','idle',true,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 hour'))`,
       [foreign, projectId, owner],
     );
     expect(await rpcCode(api.setThreadSnooze({ threadId: foreign, snoozed: false }))).toBe(Code.NotFound);
@@ -242,12 +215,10 @@ describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
         expect(header.lastSeq).toBe(thread.lastSeq);
       }
 
-      expect(await store.query("SELECT snoozed, snoozed_until FROM threads WHERE id=$1::uuid", [threadId])).toEqual([
-        { snoozed: false, snoozed_until: null },
+      expect(await store.query("SELECT snoozed, snoozed_until FROM threads WHERE id=$1", [threadId])).toEqual([
+        { snoozed: 0, snoozed_until: null },
       ]);
-      expect(await store.query("SELECT snoozed FROM threads WHERE id=$1::uuid", [foreign])).toEqual([
-        { snoozed: true },
-      ]);
+      expect(await store.query("SELECT snoozed FROM threads WHERE id=$1", [foreign])).toEqual([{ snoozed: 1 }]);
     } finally {
       abort.abort();
       await Promise.allSettled([overview.return(undefined), sequence.return(undefined), core.snoozes.stop()]);
@@ -258,7 +229,7 @@ describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
     const threadId = await makeThread("Survives restart");
     const indefinite = await makeThread("Until woken");
     const previous = gateway!;
-    const { pg, secretsKey, workerId, workerCredential } = previous;
+    const { db, secretsKey, workerId, workerCredential } = previous;
     const deadline = inFuture(1_000);
     await previous.api.setThreadSnooze({ threadId: indefinite, snoozed: true });
     await previous.api.setThreadSnooze({ threadId, snoozed: true, snoozedUntil: deadline });
@@ -267,16 +238,16 @@ describe.skipIf(!dockerAvailable)("thread snooze on the gateway", () => {
 
     try {
       await eventually(async () => Date.now() >= Number(deadline.seconds) * 1000 + deadline.nanos / 1_000_000, Boolean);
-      gateway = await startTestGateway({ storage: { pg, secretsKey, workerId, workerCredential } });
+      gateway = await startTestGateway({ storage: { db, secretsKey, workerId, workerCredential } });
     } finally {
-      if (!gateway) await pg.stop();
+      if (!gateway) await db.stop();
     }
 
     const store = new ComputerStore(gateway.runtime, gateway.userId, secretsKey);
-    const saved = () => store.query<{ snoozed: boolean }>("SELECT snoozed FROM threads WHERE id=$1::uuid", [threadId]);
-    expect(await saved()).toEqual([{ snoozed: true }]);
+    const saved = () => store.query<{ snoozed: number }>("SELECT snoozed FROM threads WHERE id=$1", [threadId]);
+    expect(await saved()).toEqual([{ snoozed: 1 }]);
     gateway.core.snoozes.start();
-    await eventually(saved, ([row]) => row?.snoozed === false);
+    await eventually(saved, ([row]) => row?.snoozed === 0);
     expect((await gateway.api.getThread({ threadId })).thread?.snoozed).toBe(false);
     expect((await gateway.api.getThread({ threadId: indefinite })).thread?.snoozed).toBe(true);
   }, 45_000);

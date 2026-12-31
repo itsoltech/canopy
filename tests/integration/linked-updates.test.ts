@@ -6,7 +6,6 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, ui } from "@canopy/contracts";
 import { nodeRef, REMOTE_APP_UPDATE, REMOTE_THREADS } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -108,7 +107,7 @@ class FakeApp {
 }
 
 /** docs/updates.md, "Połączone komputery": computer A sees and updates computer B's Canopy app over the link. */
-describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
+describe("linked computers' app updates", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: LinkedComputers;
@@ -437,7 +436,7 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
     const key = la.options.store.key;
     await stopWatchingUpdates();
     await la.close();
-    const storage = { pg: a.pg, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
+    const storage = { db: a.db, secretsKey: a.secretsKey, workerId: a.workerId, workerCredential: a.workerCredential };
     await a.close(true);
     a = await startTestGateway({ role: "desktop", storage });
     la = linkedComputers({
@@ -529,7 +528,7 @@ describe.skipIf(!dockerAvailable)("linked computers' app updates", () => {
       a.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE users SET role = ${role} WHERE id = ${a.userId}::uuid`;
+          yield* sql`UPDATE users SET role = ${role} WHERE id = ${a.userId}`;
         }),
       );
 

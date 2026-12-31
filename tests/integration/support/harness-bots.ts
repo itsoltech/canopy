@@ -1,11 +1,9 @@
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { startInstanceFixture, startSqliteBotFixture, type InstanceFixture } from "./instance-fixture.ts";
 import { eventually, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 
-export const botTestDatabases: ("postgres" | "sqlite")[] =
-  process.env["CANOPY_TEST_DUAL_DB"] === "1" && dockerAvailable ? ["postgres", "sqlite"] : ["sqlite"];
+export const botTestDatabases: "sqlite"[] = ["sqlite"];
 
 /** Real WorkerHost and gRPC; only the provider CLIs are scripted. */
 export function harnessBots(
@@ -15,10 +13,8 @@ export function harnessBots(
   return startInstanceFixture(true, gatewayOptions, workerOptions).then(withBotCalls<TestGateway>);
 }
 
-export function harnessBotsFor(database: "postgres" | "sqlite", options: Parameters<typeof harnessBots>[0] = {}) {
-  return database === "sqlite"
-    ? startSqliteBotFixture(options).then(withBotCalls<ScriptedTestGateway>)
-    : harnessBots(options);
+export function harnessBotsFor(_database: "sqlite" = "sqlite", options: Parameters<typeof harnessBots>[0] = {}) {
+  return startSqliteBotFixture(options).then(withBotCalls<ScriptedTestGateway>);
 }
 
 async function withBotCalls<Gateway extends ScriptedTestGateway>(f: InstanceFixture<Gateway>) {

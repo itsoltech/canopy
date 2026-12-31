@@ -4,13 +4,12 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { eventually, watchUntil } from "./support/gateway.ts";
 import { git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("live git heads over the worker link", () => {
+describe("live git heads over the worker link", () => {
   const dir = tempDir("canopy-git-heads-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
 

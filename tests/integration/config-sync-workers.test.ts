@@ -6,14 +6,15 @@ import { nodeRef } from "@canopy/domain/computers";
 import { ACP_THREADS_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY } from "@canopy/domain/release/protocol";
 import { uiRoutes } from "@canopy/gateway/api";
 import { GatewayStore } from "@canopy/gateway/store";
-import { dockerAvailable } from "@canopy/db/testing";
 import { isBigInt } from "@canopy/testing";
+import { Schema } from "effect";
 import { PROJECT_CONNECTOR_ACCESS } from "../../apps/gateway/src/computers/capabilities.ts";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { linkedMessage, methodNamed } from "../../apps/gateway/src/computers/remote.ts";
 import { single } from "../../apps/gateway/src/api/routed-context.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
+import { readDeleted, readFields } from "../../apps/gateway/src/config-sync/record-query.ts";
 import { decryptSecret } from "@canopy/db/secrets";
 import { versionKey } from "../../apps/gateway/src/config-sync/secrets.ts";
 import { configComputer, createInstance, instanceOf, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
@@ -28,128 +29,146 @@ const json = <T>(value: T) => JSON.stringify(value, (_name, v) => (isBigInt(v) ?
 
 const records = async (c: ConfigComputer) => (await c.gateway.api.listWorkerRecords({})).records;
 
-const audits = (c: ConfigComputer, action: string, worker: string) =>
-  c.store.query<{ details: { method: string; node: string } }>(
-    "SELECT details FROM audit_log WHERE actor_user_id=$1::uuid AND action=$2 AND target_id=$3::uuid",
-    [c.gateway.userId, action, worker],
-  );
+type RawConfigRow = Omit<ConfigRow, "fields" | "deleted" | "revision"> & {
+  fields: string;
+  deleted: string;
+  revision: number | string;
+};
 
-const row = async (c: ConfigComputer, id: string) =>
+const parseConfigRow = ({ fields, deleted, revision, ...rest }: RawConfigRow): ConfigRow => ({
+  ...rest,
+  revision: String(revision),
+  fields: readFields(fields),
+  deleted: readDeleted(deleted),
+});
+
+const decodeAuditDetails = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ method: Schema.String, node: Schema.String })),
+);
+
+const audits = async (c: ConfigComputer, action: string, worker: string) =>
   (
-    await c.store.query<ConfigRow>(
-      "SELECT * FROM config_items WHERE owner_user_id=$1::uuid AND kind='worker' AND global_id=$2",
+    await c.store.query<{ details: string }>(
+      "SELECT details FROM audit_log WHERE actor_user_id=$1 AND action=$2 AND target_id=$3",
+      [c.gateway.userId, action, worker],
+    )
+  ).map((r) => ({ details: decodeAuditDetails(r.details) }));
+
+const row = async (c: ConfigComputer, id: string) => {
+  const raw = (
+    await c.store.query<RawConfigRow>(
+      "SELECT * FROM config_items WHERE owner_user_id=$1 AND kind='worker' AND global_id=$2",
       [c.gateway.userId, id],
     )
   )[0];
 
-test.skipIf(!dockerAvailable)(
-  "an older linked home refuses CLI settings and accepts ordinary worker edits",
-  async () => {
-    const caller = await configComputer("Current computer");
-    let home: ConfigComputer | undefined;
+  return raw ? parseConfigRow(raw) : undefined;
+};
 
-    try {
-      const capabilities = caller.links.hello().capabilities;
-      expect(capabilities).toContain(PROVIDER_SETTINGS_CAPABILITY);
+test("an older linked home refuses CLI settings and accepts ordinary worker edits", async () => {
+  const caller = await configComputer("Current computer");
+  let home: ConfigComputer | undefined;
 
-      const legacy = await configComputer(
-        "Older computer",
-        capabilities.filter(
-          (capability) =>
-            ![ACP_THREADS_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY, PROJECT_CONNECTOR_ACCESS].includes(capability),
-        ),
-      );
+  try {
+    const capabilities = caller.links.hello().capabilities;
+    expect(capabilities).toContain(PROVIDER_SETTINGS_CAPABILITY);
 
-      home = legacy;
-      await pairConfig(caller, legacy);
-      await wait(() => configAllowed(caller.links, legacy.node) && configAllowed(legacy.links, caller.node));
-      expect(caller.links.capabilities(legacy.node)).not.toContain(PROVIDER_SETTINGS_CAPABILITY);
+    const legacy = await configComputer(
+      "Older computer",
+      capabilities.filter(
+        (capability) =>
+          ![ACP_THREADS_CAPABILITY, PROVIDER_SETTINGS_CAPABILITY, PROJECT_CONNECTOR_ACCESS].includes(capability),
+      ),
+    );
 
-      const local = (await caller.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
-      const target = (await legacy.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
+    home = legacy;
+    await pairConfig(caller, legacy);
+    await wait(() => configAllowed(caller.links, legacy.node) && configAllowed(legacy.links, caller.node));
+    expect(caller.links.capabilities(legacy.node)).not.toContain(PROVIDER_SETTINGS_CAPABILITY);
 
-      const source = (
-        await caller.gateway.api.createThread({
-          projectId: local.id,
-          workspaceId: local.workspaces.find((w) => w.workerId === caller.gateway.workerId)!.id,
-          provider: Provider.CODEX,
-        })
-      ).thread!;
+    const local = (await caller.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
+    const target = (await legacy.gateway.core.overview()).projects.find((p) => p.kind === "scratch")!;
 
-      const workspace = target.workspaces.find((w) => w.workerId === legacy.gateway.workerId)!;
+    const source = (
+      await caller.gateway.api.createThread({
+        projectId: local.id,
+        workspaceId: local.workspaces.find((w) => w.workerId === caller.gateway.workerId)!.id,
+        provider: Provider.CODEX,
+      })
+    ).thread!;
 
-      const spawn = (provider: string) =>
-        caller.gateway.worker.callTool({
-          threadId: source.id,
-          tool: "spawn_thread",
-          args: {
-            title: "Review",
-            prompt: "Review the folder",
-            provider,
-            workspace_id: `${workspace.id}~${nodeRef(legacy.node)}`,
-            notify: false,
-          },
-        });
+    const workspace = target.workspaces.find((w) => w.workerId === legacy.gateway.workerId)!;
 
-      const unsupported = await spawn("acp/remote-reviewer");
-      expect(unsupported.isError).toBe(true);
-      expect(unsupported.content).toContain("needs an update to run configured ACP agents");
-
-      await createInstance(legacy, {
-        harness: Provider.CODEX,
-        id: "old-review",
-        label: "Review",
-        kind: ProviderProfileKind.NATIVE,
+    const spawn = (provider: string) =>
+      caller.gateway.worker.callTool({
+        threadId: source.id,
+        tool: "spawn_thread",
+        args: {
+          title: "Review",
+          prompt: "Review the folder",
+          provider,
+          workspace_id: `${workspace.id}~${nodeRef(legacy.node)}`,
+          notify: false,
+        },
       });
-      const ambiguous = await spawn("old-review");
-      expect(ambiguous.isError).toBe(true);
-      expect(ambiguous.content).toContain("Use the full provider/instance ID");
 
-      expect(
-        await failure(
-          caller.gateway.api.setThreadConnectorGrant({
-            threadId: `${crypto.randomUUID()}~${nodeRef(legacy.node)}`,
-            accountId: `${crypto.randomUUID()}~${nodeRef(legacy.node)}`,
-            projectScope: true,
-            granted: true,
-            expectedRevision: 1n,
-          }),
-        ),
-      ).toContain("needs an update for this action");
+    const unsupported = await spawn("acp/remote-reviewer");
+    expect(unsupported.isError).toBe(true);
+    expect(unsupported.content).toContain("needs an update to run configured ACP agents");
 
-      const instance = { harness: Provider.CODEX, id: "native" };
-      const remote = { ...instance, workerId: `${legacy.gateway.workerId}~${nodeRef(legacy.node)}` };
+    await createInstance(legacy, {
+      harness: Provider.CODEX,
+      id: "old-review",
+      label: "Review",
+      kind: ProviderProfileKind.NATIVE,
+    });
+    const ambiguous = await spawn("old-review");
+    expect(ambiguous.isError).toBe(true);
+    expect(ambiguous.content).toContain("Use the full provider/instance ID");
 
-      const read = async () =>
-        (await legacy.gateway.api.getInstanceWorker({ ...instance, workerId: legacy.gateway.workerId })).worker;
-
-      const error = await failure(
-        caller.gateway.api.setInstanceWorker({
-          ...remote,
-          enabled: false,
-          overrides: { settingsText: 'model_verbosity = "low"' },
+    expect(
+      await failure(
+        caller.gateway.api.setThreadConnectorGrant({
+          threadId: `${crypto.randomUUID()}~${nodeRef(legacy.node)}`,
+          accountId: `${crypto.randomUUID()}~${nodeRef(legacy.node)}`,
+          projectScope: true,
+          granted: true,
+          expectedRevision: 1n,
         }),
-      );
+      ),
+    ).toContain("needs an update for this action");
 
-      expect(error).toContain("[failed_precondition] Update the worker's home computer to edit its CLI settings.");
-      expect((await read())?.enabled).toBe(true);
-      expect(await audits(legacy, "computer.config.worker.received", legacy.gateway.workerId)).toHaveLength(0);
+    const instance = { harness: Provider.CODEX, id: "native" };
+    const remote = { ...instance, workerId: `${legacy.gateway.workerId}~${nodeRef(legacy.node)}` };
 
-      await caller.gateway.api.setInstanceWorker({ ...remote, enabled: false });
-      await caller.gateway.api.setInstanceWorker({
+    const read = async () =>
+      (await legacy.gateway.api.getInstanceWorker({ ...instance, workerId: legacy.gateway.workerId })).worker;
+
+    const error = await failure(
+      caller.gateway.api.setInstanceWorker({
         ...remote,
-        overrides: { binaryPath: "/opt/codex", settingsText: " \n" },
-      });
-      expect(await read()).toMatchObject({ enabled: false, overrides: { binaryPath: "/opt/codex" } });
-      expect((await read())?.overrides?.settingsText).toBeUndefined();
-    } finally {
-      await Promise.all([caller.close(), home?.close()]);
-    }
-  },
-  60_000,
-);
+        enabled: false,
+        overrides: { settingsText: 'model_verbosity = "low"' },
+      }),
+    );
 
-describe.skipIf(!dockerAvailable)("worker records and remote worker settings across separate databases", () => {
+    expect(error).toContain("[failed_precondition] Update the worker's home computer to edit its CLI settings.");
+    expect((await read())?.enabled).toBe(true);
+    expect(await audits(legacy, "computer.config.worker.received", legacy.gateway.workerId)).toHaveLength(0);
+
+    await caller.gateway.api.setInstanceWorker({ ...remote, enabled: false });
+    await caller.gateway.api.setInstanceWorker({
+      ...remote,
+      overrides: { binaryPath: "/opt/codex", settingsText: " \n" },
+    });
+    expect(await read()).toMatchObject({ enabled: false, overrides: { binaryPath: "/opt/codex" } });
+    expect((await read())?.overrides?.settingsText).toBeUndefined();
+  } finally {
+    await Promise.all([caller.close(), home?.close()]);
+  }
+}, 60_000);
+
+describe("worker records and remote worker settings across separate databases", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let worker = "";
@@ -196,9 +215,9 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
 
   test("A edits B's worker at its home: only B's database changes, and both computers audit it", async () => {
     await a.gateway.api.renameWorker({ workerId: q(), name: "Studio" });
-    const named = await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1::uuid", [worker]);
+    const named = await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1", [worker]);
     expect(named[0]?.name).toBe("Studio");
-    expect(await a.store.query("SELECT 1 FROM workers WHERE id=$1::uuid", [worker])).toHaveLength(0);
+    expect(await a.store.query("SELECT 1 FROM workers WHERE id=$1", [worker])).toHaveLength(0);
 
     const live = (await a.gateway.api.getOverview({})).workers.find((w) => w.id === q())!;
     await a.gateway.api.setWorkerCliUpdateSettings({
@@ -210,22 +229,24 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
     await a.gateway.api.setInstanceWorker({ harness: Provider.CODEX, id: "native", workerId: q(), enabled: false });
 
     const config = await b.store.query<{ minutes: number }>(
-      "SELECT (config->>'cliUpdateCheckMinutes')::int AS minutes FROM worker_configs WHERE worker_id=$1::uuid",
+      "SELECT (config->>'cliUpdateCheckMinutes') AS minutes FROM worker_configs WHERE worker_id=$1",
       [worker],
     );
 
     expect(config[0]?.minutes).toBe(60);
     expect(
-      (
-        await b.store.query<{ manual_tags: string[] }>(
-          "SELECT manual_tags FROM worker_environments WHERE worker_id=$1::uuid",
-          [worker],
-        )
-      )[0]?.manual_tags,
+      JSON.parse(
+        (
+          await b.store.query<{ manual_tags: string }>(
+            "SELECT manual_tags FROM worker_environments WHERE worker_id=$1",
+            [worker],
+          )
+        )[0]!.manual_tags,
+      ),
     ).toEqual(["gpu"]);
     expect(
       await b.store.query(
-        "SELECT 1 FROM provider_instance_workers WHERE worker_id=$1::uuid AND harness='codex' AND NOT enabled",
+        "SELECT 1 FROM provider_instance_workers WHERE worker_id=$1 AND harness='codex' AND NOT enabled",
         [worker],
       ),
     ).toHaveLength(1);
@@ -415,7 +436,7 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
 
     const plain = async (c: ConfigComputer) =>
       (
-        await c.store.query<{ ciphertext: Uint8Array }>("SELECT ciphertext FROM secrets WHERE owner_user_id=$1::uuid", [
+        await c.store.query<{ ciphertext: Uint8Array }>("SELECT ciphertext FROM secrets WHERE owner_user_id=$1", [
           c.gateway.userId,
         ])
       ).map((s) => decryptSecret(c.gateway.secretsKey, s.ciphertext));
@@ -449,12 +470,12 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
       workerIds: [a.gateway.workerId],
     });
 
-    const team = await b.store.query<{ enabled: boolean }>(
-      "SELECT enabled FROM provider_instance_workers WHERE worker_id=$1::uuid AND harness='codex' AND instance_id='team'",
+    const team = await b.store.query<{ enabled: number }>(
+      "SELECT enabled FROM provider_instance_workers WHERE worker_id=$1 AND harness='codex' AND instance_id='team'",
       [worker],
     );
 
-    expect(team[0]?.enabled).toBe(false);
+    expect(team[0]?.enabled).toBe(0);
   }, 45_000);
 
   test("ids of another computer, or of nobody's worker, are refused", async () => {
@@ -481,9 +502,9 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
 
     expect(await failure(call(crypto.randomUUID()))).toContain("isn't on this computer");
     expect(await failure(call(""))).toContain("Choose a worker");
-    expect(
-      (await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1::uuid", [worker]))[0]?.name,
-    ).toBe("Studio");
+    expect((await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1", [worker]))[0]?.name).toBe(
+      "Studio",
+    );
   }, 30_000);
 
   test("a linked computer cannot start a sign-in that replaces another computer's CLI login", async () => {
@@ -542,16 +563,16 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
 
     for (const c of [a, b])
       await c.store.query(
-        "INSERT INTO users(id,email,display_name,role) VALUES ($1::uuid,'other-owner@localhost','Other owner','user')",
+        "INSERT INTO users(id,email,display_name,role) VALUES ($1,'other-owner@localhost','Other owner','user')",
         [other],
       );
 
-    await b.store.query(
-      "INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES ($1::uuid,$2::uuid,'Theirs','x')",
-      [foreign, other],
-    );
+    await b.store.query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES ($1,$2,'Theirs','x')", [
+      foreign,
+      other,
+    ]);
     await a.store.query(
-      "INSERT INTO config_items(owner_user_id,kind,global_id,home_node_id,fields,revision) VALUES ($1::uuid,'worker',$2,$3,$4::jsonb,1)",
+      "INSERT INTO config_items(owner_user_id,kind,global_id,home_node_id,fields,revision) VALUES ($1,'worker',$2,$3,$4,1)",
       [
         other,
         crypto.randomUUID(),
@@ -587,9 +608,9 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
     await wait(() => configAllowed(a.links, b.node) && configAllowed(b.links, a.node));
     await wait(async () => (await records(a)).find((r) => r.workerId === q())?.readOnlyReason === "");
     await Bun.sleep(500);
-    expect(
-      (await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1::uuid", [worker]))[0]?.name,
-    ).toBe("Studio");
+    expect((await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1", [worker]))[0]?.name).toBe(
+      "Studio",
+    );
   }, 60_000);
 
   test("registry reads and installs require an authenticated owner, a private worker and current capability", async () => {
@@ -600,7 +621,7 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
     );
 
     const owner = (id: string | null) =>
-      b.store.query("UPDATE workers SET owner_user_id=$2::uuid WHERE id=$1::uuid", [workerId, id]);
+      b.store.query("UPDATE workers SET owner_user_id=$2 WHERE id=$1", [workerId, id]);
 
     const refuses = async (target: string, reason: string, api = b.gateway.api) => {
       const headers = { "canopy-linked-peer": a.node };
@@ -702,9 +723,11 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
         5000,
       );
       expect(commandIds).toHaveLength(3);
-      expect(await b.store.query("SELECT id FROM worker_commands WHERE id=ANY($1::uuid[])", [commandIds])).toHaveLength(
-        0,
-      );
+      expect(
+        await b.store.query("SELECT id FROM worker_commands WHERE id IN (SELECT value FROM json_each($1))", [
+          JSON.stringify(commandIds),
+        ]),
+      ).toHaveLength(0);
     } finally {
       controller.abort();
       await result;
@@ -735,8 +758,8 @@ describe.skipIf(!dockerAvailable)("worker records and remote worker settings acr
     );
 
     expect(direct).toContain("Configuration sharing is off");
-    expect(
-      (await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1::uuid", [worker]))[0]?.name,
-    ).toBe("Studio");
+    expect((await b.store.query<{ name: string }>("SELECT name FROM workers WHERE id=$1", [worker]))[0]?.name).toBe(
+      "Studio",
+    );
   }, 45_000);
 });

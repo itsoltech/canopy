@@ -69,10 +69,10 @@ export function startInstanceFixture(
   return instanceFixture(
     async (_dir, previous?: TestGateway) => {
       if (!previous) return startTestGateway(gatewayOptions);
-      const { pg, secretsKey, workerId, workerCredential } = previous;
+      const { db, secretsKey, workerId, workerCredential } = previous;
       await previous.close(true);
 
-      return startTestGateway({ ...gatewayOptions, storage: { pg, secretsKey, workerId, workerCredential } });
+      return startTestGateway({ ...gatewayOptions, storage: { db, secretsKey, workerId, workerCredential } });
     },
     bots,
     workerOptions,

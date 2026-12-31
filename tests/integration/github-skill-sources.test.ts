@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { connectors, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { eligibleSourceAccounts } from "@canopy/domain/source-access";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { librarySkill } from "./support/agent-skills.ts";
@@ -30,7 +29,7 @@ function file(path: string, content: string) {
   };
 }
 
-describe.skipIf(!dockerAvailable)("private sources through the selected GitHub account", () => {
+describe("private sources through the selected GitHub account", () => {
   const fixture = githubPrFixture();
   let gw: TestGateway;
   let home: ConfigComputer;

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -9,7 +8,7 @@ import { SqlClient } from "effect/sql";
 import { connectGitHub, githubPrData, githubPrFixture, githubThread } from "./support/github-pr.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merges", () => {
+describe("automatic archival after every linked PR merges", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubPrFixture>;
   let account: string;
@@ -78,15 +77,11 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     expect(await archived(thread.id)).toBe(true);
     expect((await gw.api.getThread({ threadId: thread.id })).thread!.archivedBy).toBe("merge");
     expect(
-      await sql("SELECT id FROM audit_log WHERE target_id=$1::uuid AND action='thread.auto_archive_on_merge'", [
-        thread.id,
-      ]),
+      await sql("SELECT id FROM audit_log WHERE target_id=$1 AND action='thread.auto_archive_on_merge'", [thread.id]),
     ).toHaveLength(1);
     await sweep();
     expect(
-      await sql("SELECT id FROM audit_log WHERE target_id=$1::uuid AND action='thread.auto_archive_on_merge'", [
-        thread.id,
-      ]),
+      await sql("SELECT id FROM audit_log WHERE target_id=$1 AND action='thread.auto_archive_on_merge'", [thread.id]),
     ).toHaveLength(1);
   });
 
@@ -101,7 +96,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     await waitFor(async () =>
       (await gw.core.github.accounts.run((s) => s.mergeArchiveThreads(gw.userId))).some((t) => t.id === thread.id),
     );
-    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1", [gw.userId]);
     await sweep();
     expect(await archived(thread.id)).toBe(true);
   });
@@ -110,8 +105,8 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     await globalPolicy(true);
     const thread = await linked(43);
     await sql(
-      `UPDATE github_pull_requests SET summary=jsonb_set(summary,'{state}','"open"')
-       WHERE owner_user_id=$1::uuid AND number=43`,
+      `UPDATE github_pull_requests SET summary=json_set(summary,'$.state','open')
+       WHERE owner_user_id=$1 AND number=43`,
       [gw.userId],
     );
     fixture.partial(true);
@@ -218,7 +213,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
       await sweep();
       expect(await archived(thread.id)).toBe(true);
       expect(
-        await sql("SELECT id FROM worker_commands WHERE thread_id=$1::uuid AND kind='interruptTurn'", [thread.id]),
+        await sql("SELECT id FROM worker_commands WHERE thread_id=$1 AND kind='interruptTurn'", [thread.id]),
       ).toHaveLength(0);
     } finally {
       gw.worker.holdTurns = false;
@@ -242,12 +237,12 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
 
     await waitFor(async () => (await gw.api.getThread({ threadId: child.id })).thread!.status === "idle");
     await sql(
-      "INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq) VALUES ($1::uuid,'background','background_task','in_progress','{}'::jsonb,1,1)",
+      "INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq) VALUES ($1,'background','background_task','in_progress','{}',1,1)",
       [child.id],
     );
     await sweep();
     expect(await archived(parent.id)).toBe(false);
-    await sql("DELETE FROM thread_items WHERE thread_id=$1::uuid", [child.id]);
+    await sql("DELETE FROM thread_items WHERE thread_id=$1", [child.id]);
     await sweep();
     expect(await archived(parent.id)).toBe(true);
     expect((await gw.api.getThread({ threadId: child.id })).thread!.archivedBy).toBe("cascade");
@@ -263,18 +258,17 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     const thread = await linked(43);
     fixture.status(403);
     await sql(
-      "UPDATE github_pull_requests SET refresh_detail='Access unavailable' WHERE owner_user_id=$1::uuid AND number=43",
+      "UPDATE github_pull_requests SET refresh_detail='Access unavailable' WHERE owner_user_id=$1 AND number=43",
       [gw.userId],
     );
     await sweep();
     expect(await archived(thread.id)).toBe(false);
     fixture.status(200);
     fixture.partial(true);
-    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1::uuid", [gw.userId]);
-    await sql(
-      "UPDATE github_pull_requests SET refresh_detail='', summary=NULL WHERE owner_user_id=$1::uuid AND number=43",
-      [gw.userId],
-    );
+    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1", [gw.userId]);
+    await sql("UPDATE github_pull_requests SET refresh_detail='', summary=NULL WHERE owner_user_id=$1 AND number=43", [
+      gw.userId,
+    ]);
     await sweep();
     expect(await archived(thread.id)).toBe(false);
     fixture.partial(false);
@@ -285,7 +279,7 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
     expect(await archived(thread.id)).toBe(false);
     account = await connectGitHub(gw, fixture);
     await gw.api.getPullRequest({ pullRequestId: pr, refresh: true });
-    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1::uuid", [gw.userId]);
+    await sql("DELETE FROM github_pr_cache WHERE owner_user_id=$1", [gw.userId]);
     await sweep();
     expect(await archived(thread.id)).toBe(true);
   });
@@ -311,14 +305,14 @@ describe.skipIf(!dockerAvailable)("automatic archival after every linked PR merg
 
         if (access === "removed")
           await sql(
-            "DELETE FROM github_installation_repositories WHERE owner_user_id=$1::uuid AND account_id=$2::uuid AND repository_id='777'",
+            "DELETE FROM github_installation_repositories WHERE owner_user_id=$1 AND account_id=$2 AND repository_id='777'",
             [gw.userId, account],
           );
         else
-          await sql(
-            "UPDATE github_installations SET suspended=true WHERE owner_user_id=$1::uuid AND account_id=$2::uuid",
-            [gw.userId, account],
-          );
+          await sql("UPDATE github_installations SET suspended=1 WHERE owner_user_id=$1 AND account_id=$2", [
+            gw.userId,
+            account,
+          ]);
 
         gw.worker.finish(thread.id, turn.id);
         await waitFor(async () => (await gw.api.getThread({ threadId: thread.id })).thread!.status === "idle");

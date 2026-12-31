@@ -5,13 +5,12 @@ import { MentionKind, Provider, ui } from "@canopy/contracts";
 import { mentionPlaceholder } from "@canopy/domain";
 import { create } from "@bufbuild/protobuf";
 import { Effect } from "effect";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { eventually, failure, watchUntil } from "./support/gateway.ts";
 import { git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("thread branch selection over the worker link", () => {
+describe("thread branch selection over the worker link", () => {
   const dir = tempDir("canopy-thread-branches-");
   const capabilities = ["git_heads", "git_branch_switch_v1"];
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
@@ -185,7 +184,7 @@ describe.skipIf(!dockerAvailable)("thread branch selection over the worker link"
     expect(await failure(f.gw.api.switchThreadBranch({ threadId: thread.id, branch: "remote-choice" }))).toContain(
       "using this directory",
     );
-    await f.sql((sql) => sql`UPDATE turns SET status='running' WHERE id=${queued.id}::uuid`);
+    await f.sql((sql) => sql`UPDATE turns SET status='running' WHERE id=${queued.id}`);
     expect(await failure(f.gw.api.switchThreadBranch({ threadId: thread.id, branch: "remote-choice" }))).toContain(
       "using this directory",
     );
@@ -254,7 +253,7 @@ describe.skipIf(!dockerAvailable)("thread branch selection over the worker link"
     // Seed an already-running turn so the post-create queue pump cannot dispatch it during the assertion.
     await f.sql(
       (sql) => sql`INSERT INTO turns(id,thread_id,ordinal,status,trigger,author_user_id,input,started_at)
-        VALUES(${turnId}::uuid,${shared.id}::uuid,1,'running','user',${f.gw.userId}::uuid,'{}',now())`,
+        VALUES(${turnId},${shared.id},1,'running','user',${f.gw.userId},'{}',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
     );
 
     try {

@@ -9,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDirs } from "@canopy/testing";
 import { journalHello, openGatewayLink } from "@canopy/worker/gateway-link";
@@ -42,7 +41,7 @@ async function screenshot(): Promise<Uint8Array> {
   return new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer());
 }
 
-describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("attachments with a real worker (live)", () => {
+describe.skipIf(!LIVE || !proxyUrl || !proxyKey)("attachments with a real worker (live)", () => {
   let gw: TestGateway;
   let workerId = "";
   let workspaceId = "";
@@ -138,7 +137,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("attachment
       const answer = await eventually(
         () =>
           query<{ text: string }>(
-            "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1::uuid AND type = 'agent_message' ORDER BY first_seq",
+            "SELECT content->'agentMessage'->>'text' AS text FROM thread_items WHERE thread_id = $1 AND type = 'agent_message' ORDER BY first_seq",
             thread.id,
           ),
         (rows) => rows.some((r) => /NUMBER:\s*4721/.test(r.text ?? "") && /PELICAN/.test(r.text ?? "")),
@@ -160,7 +159,7 @@ describe.skipIf(!LIVE || !proxyUrl || !proxyKey || !dockerAvailable)("attachment
           toolCall?: { name?: string; images?: { sha256: string }[] };
         };
       }>(
-        "SELECT type, content FROM thread_items WHERE thread_id = $1::uuid AND type IN ('image', 'tool_call') ORDER BY first_seq",
+        "SELECT type, content FROM thread_items WHERE thread_id = $1 AND type IN ('image', 'tool_call') ORDER BY first_seq",
         thread.id,
       );
 

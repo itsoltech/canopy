@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inspect } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import {
   GITHUB_AGENT_ACCESS,
@@ -18,7 +17,7 @@ import { connectGitHub, githubPrFixture, githubThread } from "./support/github-p
 import { readFixture } from "./support/github-read.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("linked PR summaries without replicated credentials", () => {
+describe("linked PR summaries without replicated credentials", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: ReturnType<typeof linkedComputers>;
@@ -113,8 +112,8 @@ describe.skipIf(!dockerAvailable)("linked PR summaries without replicated creden
       (id) => id === qualified(pr),
     );
     expect((await a.api.listGitHubAccounts({})).accounts).toHaveLength(0);
-    const privateRows = await la.store.query<{ count: string }>("SELECT count(*)::text AS count FROM github_accounts");
-    expect(privateRows[0]!.count).toBe("0");
+    const privateRows = await la.store.query<{ count: number }>("SELECT count(*) AS count FROM github_accounts");
+    expect(privateRows[0]!.count).toBe(0);
     const output = inspect(data, { depth: null });
 
     for (const secret of fixture.secrets) expect(output).not.toContain(secret);

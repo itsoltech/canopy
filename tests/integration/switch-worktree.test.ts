@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { AgentBusArgs } from "@canopy/domain";
 import { THREAD_WORKTREE_SWITCH_CAPABILITY } from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
@@ -12,7 +11,7 @@ import { eventually } from "./support/gateway.ts";
 import { followThread } from "./support/thread-watch.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("switch_worktree from a running Codex turn", () => {
+describe("switch_worktree from a running Codex turn", () => {
   const dir = tempDir("canopy-switch-worktree-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   const previousTrace = process.env["INSTANCE_TRACE"];
@@ -164,7 +163,7 @@ describe.skipIf(!dockerAvailable)("switch_worktree from a running Codex turn", (
 
       const [record] = await f.sql(
         (sql) => sql<{ id: string }>`SELECT id FROM agent_bus_calls
-        WHERE source_thread_id=${threadId}::uuid AND source_turn_id=${turnId}::uuid AND tool='switch_worktree'`,
+        WHERE source_thread_id=${threadId} AND source_turn_id=${turnId} AND tool='switch_worktree'`,
       );
 
       const before = git(f.repo, "worktree", "list", "--porcelain");

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AdvisorConfigSchema, computerLink, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -14,9 +13,18 @@ import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { projectTransaction } from "../../apps/gateway/src/config-sync/project-records.ts";
 import { wireItem } from "../../apps/gateway/src/config-sync/merge.ts";
 import { projectAgentRolesEnabled } from "../../apps/gateway/src/project-agent-roles/settings.ts";
-import type { ConfigRow } from "../../apps/gateway/src/config-sync/persistence.ts";
+import { configRows } from "../../apps/gateway/src/config-sync/record-query.ts";
 import { configComputer, pairConfig, type ConfigComputer } from "./support/config-sync.ts";
 import { eventually, failure } from "./support/gateway.ts";
+
+const projectItem = (c: ConfigComputer, id: string) =>
+  c.gateway.runtime
+    .runPromise(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        configRows(sql, sql`config_items WHERE kind='project' AND local_id=${id}`),
+      ),
+    )
+    .then((rows) => rows[0]);
 
 const ORIGIN = "code.example.test/team/canopy";
 
@@ -41,7 +49,7 @@ async function project(c: ConfigComputer, name: string, path: string, origin = "
   if (origin)
     await c.gateway.runtime.runPromise(
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
-        projectTransaction(sql, sql`UPDATE project_workspaces SET git_origin=${origin} WHERE id=${workspace.id}::uuid`),
+        projectTransaction(sql, sql`UPDATE project_workspaces SET git_origin=${origin} WHERE id=${workspace.id}`),
       ),
     );
 
@@ -82,7 +90,7 @@ async function policy(c: ConfigComputer, projectId: string, change: Partial<ui.W
   });
 }
 
-describe.skipIf(!dockerAvailable)("projects and worktree policy across separate linked databases", () => {
+describe("projects and worktree policy across separate linked databases", () => {
   let a: ConfigComputer;
   let b: ConfigComputer;
   let pa: Awaited<ReturnType<typeof project>>;
@@ -416,9 +424,13 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     const before = await b.gateway.api.getSettings({});
     const projectBefore = before.projects.find((p) => p.projectId === pb.project.id)?.threadDefaults;
 
-    const rows = await b.store.query<ConfigRow>(
-      "SELECT * FROM config_items WHERE (kind='settings' AND global_id='account') OR (kind='project_settings' AND local_id=$1)",
-      [pb.project.id],
+    const rows = await b.gateway.runtime.runPromise(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        configRows(
+          sql,
+          sql`config_items WHERE (kind='settings' AND global_id='account') OR (kind='project_settings' AND local_id=${pb.project.id})`,
+        ),
+      ),
     );
 
     expect(rows).toHaveLength(2);
@@ -489,9 +501,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     expect(saved?.imageBase64).toBeTruthy();
     await wait(async () => (await localImage(b, pb.project.id)) === saved?.imageBase64);
 
-    const [older] = await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='project' AND local_id=$1", [
-      pb.project.id,
-    ]);
+    const older = await projectItem(b, pb.project.id);
 
     const name = older!.fields["name"]!;
     older!.fields["name"] = { value: "Renamed by an older computer", hlc: nextClock(name.hlc, b.node), prev: name.hlc };
@@ -521,7 +531,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
 
     expect(response.thread?.projectId).toBe(pa.project.id);
 
-    const row = await b.store.query<{ project_id: string }>("SELECT project_id::text FROM threads WHERE id=$1::uuid", [
+    const row = await b.store.query<{ project_id: string }>("SELECT project_id FROM threads WHERE id=$1", [
       response.thread!.id.split("~")[0],
     ]);
 
@@ -542,7 +552,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     const branch = "feat/trigger-material-matching";
     await home.store.query(
       `INSERT INTO worktrees(id,owner_user_id,project_id,workspace_id,worker_id,repo_root,path,branch)
-        VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7,$8)`,
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
       [
         tree,
         home.gateway.userId,
@@ -717,7 +727,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     const local = (await a.gateway.api.createProject({ name: "Private while apart" })).project!;
     await policy(a, "", { branchPrefix: "apart" });
     await Bun.sleep(1000);
-    expect(await b.store.query("SELECT 1 FROM projects WHERE id=$1::uuid", [local.id])).toHaveLength(0);
+    expect(await b.store.query("SELECT 1 FROM projects WHERE id=$1", [local.id])).toHaveLength(0);
     expect((await b.gateway.api.getWorktreeSettings({})).settings?.branchPrefix).toBe("shared");
     await b.sharing(a.node, true);
     await wait(async () => (await named(b, local.id)) === "Private while apart");
@@ -732,7 +742,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         projectTransaction(
           sql,
-          sql`UPDATE projects SET config_deleted=true,archived_at=now() WHERE id=${pa.project.id}::uuid`,
+          sql`UPDATE projects SET config_deleted=true,archived_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=${pa.project.id}`,
         ),
       ),
     );
@@ -749,14 +759,14 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
   test("archiving propagates and another owner's project cannot be read or edited", async () => {
     const owner = crypto.randomUUID();
     const foreign = crypto.randomUUID();
-    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$2,'Other owner','user')", [
+    await a.store.query("INSERT INTO users(id,email,display_name,role) VALUES($1,$2,'Other owner','user')", [
       owner,
       `${owner}@example.test`,
     ]);
-    await a.store.query(
-      "INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Foreign project','foreign')",
-      [foreign, owner],
-    );
+    await a.store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Foreign project','foreign')", [
+      foreign,
+      owner,
+    ]);
     expect(await failure(a.gateway.api.renameProject({ projectId: foreign, name: "Stolen" }))).toContain("not found");
     expect(
       await failure(
@@ -764,9 +774,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
       ),
     ).toContain("not found");
 
-    const source = (
-      await b.store.query<ConfigRow>("SELECT * FROM config_items WHERE kind='project' AND local_id=$1", [pb.project.id])
-    )[0]!;
+    const source = (await projectItem(b, pb.project.id))!;
 
     const incoming = structuredClone(source);
     incoming.global_id = foreign;
@@ -776,13 +784,13 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
       create(computerLink.ConfigUpdateSchema, { items: [wireItem(incoming)] }),
       () => true,
     );
-    expect((await a.store.query("SELECT name FROM projects WHERE id=$1::uuid", [foreign]))[0]).toMatchObject({
+    expect((await a.store.query("SELECT name FROM projects WHERE id=$1", [foreign]))[0]).toMatchObject({
       name: "Foreign project",
     });
     expect(
       (
         await a.store.query(
-          "SELECT unsupported FROM config_items WHERE owner_user_id=$1::uuid AND kind='project' AND global_id=$2",
+          "SELECT unsupported FROM config_items WHERE owner_user_id=$1 AND kind='project' AND global_id=$2",
           [a.gateway.userId, foreign],
         )
       )[0],
@@ -790,14 +798,18 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     await a.gateway.api.archiveProject({ projectId: pa.project.id });
     await wait(async () => !(await named(b, pb.project.id)));
     expect(JSON.stringify(await b.store.query("SELECT fields FROM config_items"))).not.toContain("Foreign project");
-    expect(await a.store.query("SELECT 1 FROM config_items WHERE owner_user_id=$1::uuid", [owner])).toHaveLength(0);
+    expect(await a.store.query("SELECT 1 FROM config_items WHERE owner_user_id=$1", [owner])).toHaveLength(0);
     expect(await b.store.query("SELECT 1 FROM projects WHERE name='Foreign project'")).toHaveLength(0);
   }, 30_000);
 
   test("adding a directory attaches to the shared origin before this computer has a workspace", async () => {
     const origin = "code.example.test/team/shared-before-directory";
     const source = await project(a, "Shared before directory", "/repo/shared-before-directory", origin);
-    await wait(async () => (await named(b, source.project.id)) === "Shared before directory");
+    await wait(
+      async () =>
+        (await named(b, source.project.id)) === "Shared before directory" &&
+        (await projectItem(b, source.project.id))?.fields["origin"]?.value === origin,
+    );
     const worker = await b.gateway.addWorker("Origin worker", ["/repo"]);
 
     const scripted = await b.gateway.connect(worker.workerId, worker.credential, "linux", {
@@ -840,9 +852,10 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
 
     for (const c of [a, b]) {
       expect(
-        await c.store.query("SELECT * FROM config_aliases WHERE kind='project' AND alias_id=ANY($1::text[])", [
-          [one.project.id, two.project.id, third.project.id, plainA.id, plainB.id],
-        ]),
+        await c.store.query(
+          "SELECT * FROM config_aliases WHERE kind='project' AND alias_id IN (SELECT value FROM json_each($1))",
+          [JSON.stringify([one.project.id, two.project.id, third.project.id, plainA.id, plainB.id])],
+        ),
       ).toHaveLength(0);
       expect(
         (await projects(c)).filter((p) => [one.project.id, two.project.id, third.project.id].includes(p.id)),
@@ -873,14 +886,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     expect(
       await b.store.query("SELECT 1 FROM config_aliases WHERE kind='project' AND alias_id=$1", [duplicate.project.id]),
     ).toHaveLength(0);
-    expect(
-      (
-        await b.store.query<{ fields: ConfigRow["fields"] }>(
-          "SELECT fields FROM config_items WHERE kind='project' AND local_id=$1",
-          [other.project.id],
-        )
-      )[0]?.fields[`originAmbiguous.${a.node}`]?.value,
-    ).toBe(origin);
+    expect((await projectItem(b, other.project.id))?.fields[`originAmbiguous.${a.node}`]?.value).toBe(origin);
     await a.gateway.api.archiveProject({ projectId: duplicate.project.id });
     await wait(async () => !(await named(b, duplicate.project.id)));
     await b.gateway.api.renameProject({ projectId: other.project.id, name: "Original stays active" });
@@ -906,10 +912,7 @@ describe.skipIf(!dockerAvailable)("projects and worktree policy across separate 
     ] as const)
       await c.gateway.runtime.runPromise(
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
-          projectTransaction(
-            sql,
-            sql`UPDATE project_workspaces SET git_origin=${origin} WHERE id=${p.workspace.id}::uuid`,
-          ),
+          projectTransaction(sql, sql`UPDATE project_workspaces SET git_origin=${origin} WHERE id=${p.workspace.id}`),
         ),
       );
     await a.gateway.api.renameProject({ projectId: first.project.id, name: "Discovered project" });

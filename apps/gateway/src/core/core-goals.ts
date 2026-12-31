@@ -116,46 +116,70 @@ export async function coreStopTask(hostContext: GatewayCore, threadId: string, i
 export async function coreGoalAnswered(core: GatewayCore, command: SetGoal, result: CommandResult): Promise<void> {
   const { threadId, goalId } = command;
 
-  if (!goalId) return;
+  if (!threadId) return;
+
+  if (!goalId) {
+    await core.pump(threadId);
+
+    return;
+  }
+
   const { actions } = core[coreState];
   await actions.transaction(async () => {
-    const binding = command.thread?.providerBindingId ?? "";
+    let broadcastGoal = false;
+    let broadcastThread = false;
+    let pumped = false;
 
-    const [current] = await actions.run(lockGoalBinding(threadId, binding));
+    const settle = async () => {
+      const binding = command.thread?.providerBindingId ?? "";
 
-    if (!current) return;
+      const [current] = await actions.run(lockGoalBinding(threadId, binding));
 
-    if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
-      const [receipt] = await actions.run(clearGoalControl(goalId, binding, result.commandId));
+      if (!current) return;
 
-      if (!receipt) return;
+      if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
+        const [receipt] = await actions.run(clearGoalControl(goalId, binding, result.commandId));
+
+        if (!receipt) return;
+      }
+
+      if (result.ok) {
+        broadcastGoal = Boolean(await coreGoals(core, (s) => s.commandSucceeded(goalId)));
+
+        return;
+      }
+
+      const error = result.errorMessage ? `${result.errorCode}: ${result.errorMessage}` : result.errorCode;
+      coreLog(core, `goal command for thread ${threadId} failed: ${error}`);
+
+      if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
+        const [paused] = await actions.run(
+          recordGoalControlFailure(goalId, binding, command.resetForProviderSwitch, error),
+        );
+
+        if (paused) {
+          const thread = await coreRun(core, (s) => s.thread(threadId));
+          await coreGoalToHarness(core, thread, paused, GoalDirective.PAUSE);
+          pumped = thread.provider === "claude";
+        }
+      } else await coreGoals(core, (s) => s.commandFailed(goalId, error));
+
+      broadcastGoal = true;
+      broadcastThread = true;
+    };
+
+    await settle();
+
+    // Any settled SetGoal unblocks prepareProviderSwitch; pump once after commit and broadcasts.
+    if (broadcastGoal || broadcastThread || !pumped) {
+      actions.defer(async () => {
+        if (broadcastGoal) await coreBroadcastGoal(core, threadId);
+
+        if (broadcastThread) await coreBroadcastThread(core, threadId);
+
+        if (!pumped) await core.pump(threadId);
+      });
     }
-
-    if (result.ok) {
-      if (await coreGoals(core, (s) => s.commandSucceeded(goalId)))
-        actions.defer(() => coreBroadcastGoal(core, threadId));
-
-      if (binding && command.directive === GoalDirective.PAUSE) actions.defer(() => core.pump(threadId));
-
-      return;
-    }
-
-    const error = result.errorMessage ? `${result.errorCode}: ${result.errorMessage}` : result.errorCode;
-    coreLog(core, `goal command for thread ${threadId} failed: ${error}`);
-
-    if (command.resetForProviderSwitch || command.directive === GoalDirective.ADJUST_BUDGET) {
-      const [paused] = await actions.run(
-        recordGoalControlFailure(goalId, binding, command.resetForProviderSwitch, error),
-      );
-
-      if (paused)
-        await coreGoalToHarness(core, await coreRun(core, (s) => s.thread(threadId)), paused, GoalDirective.PAUSE);
-    } else await coreGoals(core, (s) => s.commandFailed(goalId, error));
-
-    actions.defer(async () => {
-      await coreBroadcastGoal(core, threadId);
-      await coreBroadcastThread(core, threadId);
-    });
   });
 }
 

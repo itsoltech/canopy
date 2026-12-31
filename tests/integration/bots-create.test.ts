@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DEFAULT_BUS_LIMITS, type JsonObject } from "@canopy/domain";
 import { create, toJson } from "@bufbuild/protobuf";
 import { bots, ProfileModelsSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -10,12 +9,13 @@ import { SqlClient } from "effect/sql";
 import { botPlatform } from "../../apps/gateway/src/bots/platform.ts";
 import { coreBotPlatformHost } from "../../apps/gateway/src/core/core-bots-host.ts";
 import { MAX_BOTS_PER_USER } from "../../apps/gateway/src/bots/store.ts";
+import { callRows } from "../../apps/gateway/src/bots/storage.ts";
 import type { BotModel, ModelReply, StoredCall } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 const reply = (text: string): ModelReply => ({ text, calls: [] });
 
-describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop", () => {
+describe("create_bot through the durable gateway loop", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let model: BotModel = async () => reply("Hello");
@@ -109,13 +109,11 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
       });
 
       const worker = Bun.randomUUIDv7();
-      await query("INSERT INTO workers(id, name, credential_hash) VALUES ($1::uuid, 'creation catalog', 'unused')", [
+      await query("INSERT INTO workers(id, name, credential_hash) VALUES ($1, 'creation catalog', 'unused')", [worker]);
+      await query("INSERT INTO worker_model_catalogs(worker_id, config_version, profiles) VALUES ($1, 1, $2)", [
         worker,
+        JSON.stringify([toJson(ProfileModelsSchema, catalog)]),
       ]);
-      await query(
-        "INSERT INTO worker_model_catalogs(worker_id, config_version, profiles) VALUES ($1::uuid, 1, $2::jsonb)",
-        [worker, JSON.stringify([toJson(ProfileModelsSchema, catalog)])],
-      );
     }
 
     core.bots.start();
@@ -173,15 +171,26 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
     expect(child.createdByBotName).toBe("Creator");
     expect((await read(child.id)).messages).toHaveLength(0);
     expect(
-      (await query<{ owner_user_id: string }>("SELECT owner_user_id FROM bots WHERE id = $1::uuid", [child.id]))[0]
+      (await query<{ owner_user_id: string }>("SELECT owner_user_id FROM bots WHERE id = $1", [child.id]))[0]
         ?.owner_user_id,
     ).toBe(gw.userId);
 
     // Simulate the crash window after action/result commit but before the tool checkpoint was appended.
     await core.bots.stop();
-    await query("DELETE FROM bot_messages WHERE turn_id = $1::uuid AND message_key = 'answer'", [card.turnId]);
+    await query("DELETE FROM bot_messages WHERE turn_id = $1 AND message_key = 'answer'", [card.turnId]);
     await query(
-      "UPDATE bot_turns SET status = 'queued', finished_at = NULL, lease_token = NULL, lease_until = NULL, checkpoint = (SELECT jsonb_agg(v ORDER BY n) FROM jsonb_array_elements(checkpoint) WITH ORDINALITY x(v,n) WHERE v ->> 'role' <> 'tool') WHERE id = $1::uuid",
+      `UPDATE bot_turns
+       SET status = 'queued',
+           finished_at = NULL,
+           lease_token = NULL,
+           lease_until = NULL,
+           checkpoint = COALESCE(
+             (SELECT json_group_array(json(value) ORDER BY CAST(key AS INTEGER))
+              FROM json_each(bot_turns.checkpoint)
+              WHERE json_extract(value, '$.role') <> 'tool'),
+             '[]'
+           )
+       WHERE id = $1`,
       [card.turnId],
     );
     core = new GatewayCore(options());
@@ -215,10 +224,18 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
       /^(round|cloud|diamond|spark|clover|blob|flower|droplet|pill|triangle|square|star|hexagon|pumpkin)$/,
     );
     expect(card.proposedBot?.color).toMatch(/^#[a-f0-9]{6}$/);
-    const call = (await query<StoredCall>("SELECT * FROM bot_tool_calls WHERE id = $1::uuid", [card.id]))[0]!;
+
+    const call = (
+      await gw.runtime.runPromise(
+        SqlClient.SqlClient.use((sql) =>
+          sql<StoredCall>`SELECT * FROM bot_tool_calls WHERE id = ${card.id}`.pipe(callRows(sql)),
+        ),
+      )
+    )[0]!;
+
     // The turn is waiting, so claim it without granting approval to probe the storage guard.
     await core.bots.stop();
-    await query("UPDATE bot_turns SET status = 'queued' WHERE id = $1::uuid", [card.turnId]);
+    await query("UPDATE bot_turns SET status = 'queued' WHERE id = $1", [card.turnId]);
     const turn = (await core.bots.run((s) => s.claim(gw.userId)))!;
     expect(await botPlatform(coreBotPlatformHost(core, options()), turn, call)).toMatchObject({
       error: "creating a bot requires user approval of its configuration",
@@ -341,7 +358,7 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
     await core.bots.stop();
     propose({ name: "Continued creation" });
     const turnId = await send(parent.id);
-    await query("UPDATE bot_turns SET hops = 8 WHERE id = $1::uuid", [turnId]);
+    await query("UPDATE bot_turns SET hops = 8 WHERE id = $1", [turnId]);
     core.bots.start();
     await answer((await waiting(parent.id)).approvals.find((a) => a.status === "pending")!.id, true);
     expect((await settled(parent.id)).messages.at(-1)?.text).not.toContain("error");
@@ -355,7 +372,7 @@ describe.skipIf(!dockerAvailable)("create_bot through the durable gateway loop",
 
     core.bots.start();
     expect((await settled(parent.id)).messages.at(-1)?.text).toContain("Send a new message to continue.");
-    expect(await query("SELECT id FROM bot_approvals WHERE turn_id=$1::uuid", [exhaustedTurn])).toHaveLength(0);
+    expect(await query("SELECT id FROM bot_approvals WHERE turn_id=$1", [exhaustedTurn])).toHaveLength(0);
     expect((await core.bots.list()).some((b) => b.configuration?.name === "Exhausted creation")).toBe(false);
   }, 20_000);
 

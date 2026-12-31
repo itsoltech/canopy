@@ -11,7 +11,6 @@ import {
   ProviderProfileKind,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { BotStore } from "../../apps/gateway/src/bots/store.ts";
@@ -21,7 +20,7 @@ import { PLATFORM_TOOLS } from "../../apps/gateway/src/bots/policy.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { eventually, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot platform tools through the UI core", () => {
+describe("bot platform tools through the UI core", () => {
   let gw: TestGateway;
   let projectId = "";
   let workspaceId = "";
@@ -355,6 +354,11 @@ describe.skipIf(!dockerAvailable)("bot platform tools through the UI core", () =
       forkSourceThreadId: threadId,
       cwd: "/repo",
     });
+
+    await eventually(
+      () => gw.api.getThread({ threadId: fork.thread_id }),
+      (s) => s.thread?.status === "idle",
+    );
 
     for (const action of ["set", "pause", "resume", "clear"]) {
       const result = await invoke("set_goal", {

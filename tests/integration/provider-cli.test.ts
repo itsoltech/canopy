@@ -18,7 +18,6 @@ import {
   ACP_THREADS_CAPABILITY,
   CLI_INSTALL_UPGRADE_ONLY_CAPABILITY,
 } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
@@ -167,7 +166,7 @@ const reportCodex = async (method: CliInstallMethod, installable: boolean, versi
   );
 };
 
-describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake CLIs and registry)", () => {
+describe("provider CLIs (gateway + real worker + fake CLIs and registry)", () => {
   beforeAll(async () => {
     // Claude: native installer layout. Codex: npm global under its own prefix (with its npm). Grok: absent.
     sh(join(home, ".local/share/claude/versions/1.0.0"), claudeScript("1.0.0"));
@@ -781,7 +780,7 @@ describe.skipIf(!dockerAvailable)("provider CLIs (gateway + real worker + fake C
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET owner_user_id=NULL WHERE id=${workerId}::uuid`;
+        yield* sql`UPDATE workers SET owner_user_id=NULL WHERE id=${workerId}`;
       }),
     );
     const shared = await workerOf(workerId);

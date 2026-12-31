@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { computerLink as link, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
+import { sqliteTimestamp } from "@canopy/db/sqlite-client";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { usageCursor, saveUsagePage } from "../../apps/gateway/src/computers/usage-store.ts";
 import { computersServeRemote } from "../../apps/gateway/src/computers/runtime-serving.ts";
@@ -14,9 +14,10 @@ import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 const hour = new Date(new Date().toISOString().slice(0, 13) + ":00:00.000Z");
+const hourKey = sqliteTimestamp(hour);
 const since = timestampFromDate(hour);
 
-describe.skipIf(!dockerAvailable)("durable accounting between authenticated computer links", () => {
+describe("durable accounting between authenticated computer links", () => {
   let a: TestGateway;
   let b: TestGateway;
   let sa: ComputerStore;
@@ -37,14 +38,14 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
   async function setSource(store: ComputerStore, revision: number, input: number) {
     await store.query(
       `INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,input_tokens,output_tokens,reports,unknown_cost_reports,revision)
-       VALUES($1::uuid,$2,'codex','test-model',$3,4,1,1,$4)
+       VALUES($1,$2,'codex','test-model',$3,4,1,1,$4)
        ON CONFLICT(owner_user_id,bucket_start,provider,model,requested_service_tier,activity_key,worker_key)
        DO UPDATE SET input_tokens=excluded.input_tokens,revision=excluded.revision`,
-      [store.owner, hour, input, revision],
+      [store.owner, hourKey, input, revision],
     );
     await store.query(
       `INSERT INTO usage_state(owner_user_id,computer_id,revision)
-       SELECT $1::uuid,node_id,$2 FROM computer_identity WHERE owner_user_id=$1::uuid
+       SELECT $1,node_id,$2 FROM computer_identity WHERE owner_user_id=$1
        ON CONFLICT(owner_user_id) DO UPDATE SET revision=excluded.revision`,
       [store.owner, revision],
     );
@@ -52,8 +53,10 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
 
   async function imported(store: ComputerStore, node: string) {
     const rows = await store.query<{ payload: Parameters<typeof fromJson>[1] }>(
-      "SELECT payload FROM remote_usage_buckets WHERE owner_user_id=$1::uuid AND node_id=$2",
+      "SELECT payload FROM remote_usage_buckets WHERE owner_user_id=$1 AND node_id=$2",
       [store.owner, node],
+      undefined,
+      { json: ["payload"] },
     );
 
     return rows.map((row) => fromJson(ui.UsageBucketSchema, row.payload));
@@ -221,11 +224,12 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
 
   test("large revisions are fetched in bounded pages without skipping changed hours", async () => {
     await sb.query(
-      `INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,input_tokens,reports,revision)
-       SELECT $1::uuid,$2,'codex','page-' || n::text,1,1,n+3 FROM generate_series(1,260) n`,
-      [sb.owner, hour],
+      `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 260)
+       INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,input_tokens,reports,revision)
+       SELECT $1,$2,'codex','page-' || n,1,1,n+3 FROM s`,
+      [sb.owner, hourKey],
     );
-    await sb.query("UPDATE usage_state SET revision=263 WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE usage_state SET revision=263 WHERE owner_user_id=$1", [sb.owner]);
 
     for await (const message of la.remote(
       nodeB,
@@ -243,8 +247,10 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
     expect(
       (
         await sa.query<{ has_more: boolean }>(
-          "SELECT has_more FROM remote_usage_state WHERE owner_user_id=$1::uuid AND node_id=$2",
+          "SELECT has_more FROM remote_usage_state WHERE owner_user_id=$1 AND node_id=$2",
           [sa.owner, nodeB],
+          undefined,
+          { flags: ["has_more"] },
         )
       )[0]?.has_more,
     ).toBe(true);
@@ -255,8 +261,10 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
     expect(
       (
         await sa.query<{ has_more: boolean }>(
-          "SELECT has_more FROM remote_usage_state WHERE owner_user_id=$1::uuid AND node_id=$2",
+          "SELECT has_more FROM remote_usage_state WHERE owner_user_id=$1 AND node_id=$2",
           [sa.owner, nodeB],
+          undefined,
+          { flags: ["has_more"] },
         )
       )[0]?.has_more,
     ).toBe(false);
@@ -272,17 +280,20 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
 
   test("same-hour model buckets preserve requested speeds and native tiers on sync and replay", async () => {
     await sb.query(
-      `UPDATE usage_buckets SET input_tokens=45,revision=264 WHERE owner_user_id=$1::uuid
+      `UPDATE usage_buckets SET input_tokens=45,revision=264 WHERE owner_user_id=$1
        AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier=''`,
-      [sb.owner, hour],
+      [sb.owner, hourKey],
     );
     await sb.query(
       `INSERT INTO usage_buckets(owner_user_id,bucket_start,provider,model,requested_service_tier,input_tokens,reports,revision)
-       SELECT $1::uuid,$2,'codex','test-model',tier,tokens,1,revision
-       FROM (VALUES('fast',10,265),('ultrafast',20,266),('default',5,267),('priority',30,268)) b(tier,tokens,revision)`,
-      [sb.owner, hour],
+       VALUES
+         ($1,$2,'codex','test-model','fast',10,1,265),
+         ($1,$2,'codex','test-model','ultrafast',20,1,266),
+         ($1,$2,'codex','test-model','default',5,1,267),
+         ($1,$2,'codex','test-model','priority',30,1,268)`,
+      [sb.owner, hourKey],
     );
-    await sb.query("UPDATE usage_state SET revision=268 WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE usage_state SET revision=268 WHERE owner_user_id=$1", [sb.owner]);
     la.usage.connected(nodeB);
     await waitCursor(sa, nodeB, 268n);
 
@@ -333,11 +344,11 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
     expect(cached.sources.find((source) => source.computerId === nodeB)?.online).toBe(false);
     expect(cached.partial).toBe(true);
     await sb.query(
-      `UPDATE usage_buckets SET input_tokens=100,revision=269 WHERE owner_user_id=$1::uuid
+      `UPDATE usage_buckets SET input_tokens=100,revision=269 WHERE owner_user_id=$1
        AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier='fast'`,
-      [sb.owner, hour],
+      [sb.owner, hourKey],
     );
-    await sb.query("UPDATE usage_state SET revision=269 WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE usage_state SET revision=269 WHERE owner_user_id=$1", [sb.owner]);
     lb = attach(b, sb, portB);
     await lb.start();
     await waitCursor(sa, nodeB, 269n);
@@ -359,15 +370,15 @@ describe.skipIf(!dockerAvailable)("durable accounting between authenticated comp
   test("zero replacement snapshots clear unknown speed when its usage moves to a known tier", async () => {
     await sb.query(
       `UPDATE usage_buckets SET input_tokens=0,output_tokens=0,reports=0,unknown_cost_reports=0,revision=270
-       WHERE owner_user_id=$1::uuid AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier=''`,
-      [sb.owner, hour],
+       WHERE owner_user_id=$1 AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier=''`,
+      [sb.owner, hourKey],
     );
     await sb.query(
       `UPDATE usage_buckets SET input_tokens=75,output_tokens=4,reports=2,unknown_cost_reports=1,revision=271
-       WHERE owner_user_id=$1::uuid AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier='priority'`,
-      [sb.owner, hour],
+       WHERE owner_user_id=$1 AND bucket_start=$2 AND provider='codex' AND model='test-model' AND requested_service_tier='priority'`,
+      [sb.owner, hourKey],
     );
-    await sb.query("UPDATE usage_state SET revision=271 WHERE owner_user_id=$1::uuid", [sb.owner]);
+    await sb.query("UPDATE usage_state SET revision=271 WHERE owner_user_id=$1", [sb.owner]);
     la.usage.connected(nodeB);
     await waitCursor(sa, nodeB, 271n);
     const tiers = (await imported(sa, nodeB)).filter((bucket) => bucket.model === "test-model");

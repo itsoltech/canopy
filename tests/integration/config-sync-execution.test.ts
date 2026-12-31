@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Provider, ProviderProfileKind, bots, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { configAllowed } from "../../apps/gateway/src/computers/runtime-config.ts";
 import { decryptSecret } from "@canopy/db/secrets";
@@ -14,7 +13,7 @@ const wait = async (predicate: () => boolean | Promise<boolean>) =>
 
 const future = () => timestampFromDate(new Date(Date.now() + 3600_000));
 
-describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their linked home", () => {
+describe("bots, schedules and worker settings at their linked home", () => {
   let f: LinkedExecutionFixture;
   let bot: bots.Bot;
   let thread: ui.Thread;
@@ -50,10 +49,10 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
     expect(bot.nodeId).toBe(f.node);
     expect(bot.configuration?.workerId).toBe(worker());
     const id = splitId(bot.id).id;
-    expect(await f.a.store.query("SELECT 1 FROM bots WHERE id=$1::uuid", [id])).toHaveLength(0);
-    expect(
-      await f.store.query("SELECT 1 FROM bots WHERE id=$1::uuid AND owner_user_id=$2::uuid", [id, f.b.userId]),
-    ).toHaveLength(1);
+    expect(await f.a.store.query("SELECT 1 FROM bots WHERE id=$1", [id])).toHaveLength(0);
+    expect(await f.store.query("SELECT 1 FROM bots WHERE id=$1 AND owner_user_id=$2", [id, f.b.userId])).toHaveLength(
+      1,
+    );
     await f.a.gateway.api.sendBotMessage({
       botId: bot.id,
       text: "Hello from the other computer",
@@ -116,9 +115,7 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
       })
     ).schedule!;
     expect(splitId(scheduled.id).node).toBe(nodeRef(f.node));
-    expect(await f.a.store.query("SELECT 1 FROM schedules WHERE id=$1::uuid", [splitId(scheduled.id).id])).toHaveLength(
-      0,
-    );
+    expect(await f.a.store.query("SELECT 1 FROM schedules WHERE id=$1", [splitId(scheduled.id).id])).toHaveLength(0);
     expect((await f.b.api.listSchedules({})).schedules.some((s) => s.id === splitId(scheduled.id).id)).toBe(true);
     scheduled = (
       await f.a.gateway.api.updateSchedule({
@@ -249,7 +246,7 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
     });
 
     const stored = await f.store.query<{ proxy_id: string }>(
-      "SELECT proxy_id::text FROM provider_instance_workers WHERE worker_id=$1::uuid AND harness='codex' AND instance_id='remote-proxy'",
+      "SELECT proxy_id FROM provider_instance_workers WHERE worker_id=$1 AND harness='codex' AND instance_id='remote-proxy'",
       [f.fixture.workerId],
     );
 
@@ -270,10 +267,9 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
     });
 
     const scoped = (
-      await f.store.query<{ id: string }>(
-        "SELECT id::text FROM proxies WHERE owner_user_id=$1::uuid AND worker_scoped",
-        [f.b.userId],
-      )
+      await f.store.query<{ id: string }>("SELECT id FROM proxies WHERE owner_user_id=$1 AND worker_scoped", [
+        f.b.userId,
+      ])
     )[0]!.id;
 
     expect(toJsonString(ui.SetInstanceWorkerResponseSchema, response)).not.toContain(scoped);
@@ -296,7 +292,7 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
         }),
       ),
     ).toMatch(/same computer|shared proxy/);
-    expect(await f.a.store.query("SELECT 1 FROM proxies WHERE id=$1::uuid", [scoped])).toHaveLength(0);
+    expect(await f.a.store.query("SELECT 1 FROM proxies WHERE id=$1", [scoped])).toHaveLength(0);
     expect(await f.a.store.query("SELECT 1 FROM config_items WHERE global_id=$1", [scoped])).toHaveLength(0);
     const secrets = await f.a.store.query<{ ciphertext: Uint8Array }>("SELECT ciphertext FROM secrets");
     expect(secrets.map((s) => decryptSecret(f.a.gateway.secretsKey, s.ciphertext))).not.toContain(secret);
@@ -307,13 +303,13 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
     const owner = crypto.randomUUID();
     const foreign = crypto.randomUUID();
     await f.store.query(
-      "INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,'other-execution@localhost','Other','user')",
+      "INSERT INTO users(id,email,display_name,role) VALUES($1,'other-execution@localhost','Other','user')",
       [owner],
     );
-    await f.store.query(
-      "INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES($1::uuid,$2::uuid,'Other worker','x')",
-      [foreign, owner],
-    );
+    await f.store.query("INSERT INTO workers(id,owner_user_id,name,credential_hash) VALUES($1,$2,'Other worker','x')", [
+      foreign,
+      owner,
+    ]);
     expect(await failure(f.a.gateway.api.createBot(request("Foreign", onB(foreign))))).toContain("Choose a worker");
     expect(await failure(f.a.gateway.api.getWorkerEnvironment({ workerId: onB(foreign) }))).toContain(
       "isn't on this computer",
@@ -322,20 +318,21 @@ describe.skipIf(!dockerAvailable)("bots, schedules and worker settings at their 
     const foreignWorkspace = crypto.randomUUID();
     const foreignThread = crypto.randomUUID();
     const foreignSchedule = crypto.randomUUID();
-    await f.store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1::uuid,$2::uuid,'Other','other')", [
+    await f.store.query("INSERT INTO projects(id,owner_user_id,name,slug) VALUES($1,$2,'Other','other')", [
       foreignProject,
       owner,
     ]);
+    await f.store.query("INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1,$2,$3,'/other')", [
+      foreignWorkspace,
+      foreignProject,
+      foreign,
+    ]);
     await f.store.query(
-      "INSERT INTO project_workspaces(id,project_id,worker_id,root_path) VALUES($1::uuid,$2::uuid,$3::uuid,'/other')",
-      [foreignWorkspace, foreignProject, foreign],
-    );
-    await f.store.query(
-      "INSERT INTO threads(id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,worker_id,workspace_id,cwd,status) VALUES($1::uuid,$2::uuid,$3::uuid,'main',$1::uuid,'worker','codex',$4::uuid,$5::uuid,'/other','idle')",
+      "INSERT INTO threads(id,project_id,owner_user_id,kind,root_thread_id,runtime,provider,worker_id,workspace_id,cwd,status) VALUES($1,$2,$3,'main',$1,'worker','codex',$4,$5,'/other','idle')",
       [foreignThread, foreignProject, owner, foreign, foreignWorkspace],
     );
     await f.store.query(
-      "INSERT INTO schedules(id,thread_id,created_by_user_id,project_id,kind,prompt,run_at,next_run_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,'once','Other schedule',now()+interval '1 hour',now()+interval '1 hour')",
+      "INSERT INTO schedules(id,thread_id,created_by_user_id,project_id,kind,prompt,run_at,next_run_at) VALUES($1,$2,$3,$4,'once','Other schedule',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'))",
       [foreignSchedule, foreignThread, owner, foreignProject],
     );
     expect(

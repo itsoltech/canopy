@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { PermissionMode, Provider, ui, type AgentToolResult } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { AgentToolCallSchema } from "@canopy/contracts";
@@ -72,7 +71,7 @@ const turns = (threadId: string) =>
         error: string | null;
         error_code: string | null;
       }>`
-        SELECT id, status, permission_mode, error, error_code FROM turns WHERE thread_id = ${threadId}::uuid ORDER BY ordinal`;
+        SELECT id, status, permission_mode, error, error_code FROM turns WHERE thread_id = ${threadId} ORDER BY ordinal`;
     }),
   );
 
@@ -84,7 +83,7 @@ const settled = (threadId: string, count: number) =>
 
 const json = (result: AgentToolResult) => JSON.parse(result.content) as { thread_id: string; permission_mode: string };
 
-describe.skipIf(!dockerAvailable)("full access mode (gateway + scripted workers)", () => {
+describe("full access mode (gateway + scripted workers)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     const added = await gw.addWorker("modern");
@@ -223,7 +222,7 @@ describe.skipIf(!dockerAvailable)("full access mode (gateway + scripted workers)
     await gw.runtime.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}'::jsonb WHERE id = ${thread.id}::uuid`;
+        yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}' WHERE id = ${thread.id}`;
       }),
     );
     expect(await failure(gw.api.createThread({ forkThreadId: thread.id, forkAtTurnId: first!.id }))).toContain(REFUSED);
@@ -402,7 +401,7 @@ describe.skipIf(!dockerAvailable)("full access mode (gateway + scripted workers)
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}'::jsonb WHERE id=${legacy.id}::uuid`;
+          yield* sql`UPDATE threads SET settings = settings || '{"permissionMode":"FULL_ACCESS"}' WHERE id=${legacy.id}`;
         }),
       );
       const clamped = await spawn(legacy.id, gw.worker);

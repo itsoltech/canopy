@@ -3,7 +3,6 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
 import { URL_BOUNDARIES } from "../../apps/worker/src/import/fixtures/url-boundaries.ts";
@@ -17,7 +16,7 @@ import { importFixture } from "./support/imports.ts";
  * header's value leaves the worker only for a slot the owner chose, with a one-time confirmation, and is kept only in
  * the account's encrypted credentials.
  */
-describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts", () => {
+describe("CLI import: MCP servers as connected accounts", () => {
   const dir = tempDir("canopy-import-connectors-");
   const fake = fakeConnector();
   let f: Awaited<ReturnType<typeof importFixture>>;
@@ -42,18 +41,25 @@ describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts
   /** Every row of every table of the gateway's database, as text, that contains `text`. */
   const stored = async (text: string) => {
     const tables = await f.sql(
-      (sql) => sql<{ name: string }>`SELECT table_name AS name FROM information_schema.tables
-                                      WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+      (sql) => sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
     );
 
     const found: string[] = [];
 
     for (const { name } of tables) {
-      const rows = await f.sql(
-        (sql) => sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql(name)} t WHERE t::text LIKE ${`%${text}%`}`,
+      const rows = await f.sql((sql) =>
+        sql.unsafe<Record<string, string | number | bigint | Uint8Array | null>>(`SELECT * FROM "${name}"`),
       );
 
-      if (rows[0]!.n > 0) found.push(name);
+      const matched = rows.some((row) =>
+        Object.values(row).some((value) => {
+          if (value instanceof Uint8Array) return Buffer.from(value).toString("utf8").includes(text);
+
+          return String(value).includes(text);
+        }),
+      );
+
+      if (matched) found.push(name);
     }
 
     return found;
@@ -182,7 +188,7 @@ describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts
           (sql) =>
             sql<{
               c: string | null;
-            }>`SELECT confirmation AS c FROM import_library_items WHERE run_id = ${run.id}::uuid`,
+            }>`SELECT confirmation AS c FROM import_library_items WHERE run_id = ${run.id}`,
         )
       )[0]?.c,
     ).toBeNull();
@@ -216,9 +222,7 @@ describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts
     expect(await f.gw.core.connectors.remove(account.id, { expectedRevision: account.revision })).toBe("changed");
     expect((await accounts()).some((a) => a.id === account.id)).toBe(true);
 
-    const [row] = await f.sql(
-      (sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}::uuid`,
-    );
+    const [row] = await f.sql((sql) => sql<LibraryRow>`SELECT * FROM import_library_items WHERE run_id = ${run.id}`);
 
     // A failure after the kept receipt rolls it back with the revision-checking transaction.
     expect(
@@ -239,7 +243,7 @@ describe.skipIf(!dockerAvailable)("CLI import: MCP servers as connected accounts
     ).toBe("rolled back");
 
     const [unchanged] = await f.sql(
-      (sql) => sql<{ status: string }>`SELECT status FROM import_library_items WHERE id = ${row!.id}::uuid`,
+      (sql) => sql<{ status: string }>`SELECT status FROM import_library_items WHERE id = ${row!.id}`,
     );
 
     expect(unchanged?.status).toBe("done");

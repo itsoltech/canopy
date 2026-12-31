@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { create, isMessage } from "@bufbuild/protobuf";
 import { ExportThreadImageSchema, InteractionKind, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { botEntries } from "@canopy/domain/bot-chat";
 import { THREAD_IMAGE_REPLIES_CAPABILITY } from "@canopy/domain/release/protocol";
 import { Effect, Schema } from "effect";
@@ -23,7 +22,7 @@ import { botsSuite } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 import { mp4 } from "./support/video-fixtures.ts";
 
-describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
+describe("messenger work callback origin", () => {
   const { suite, add, read } = botsSuite({
     worker: {
       hello: { capabilities: [THREAD_IMAGE_REPLIES_CAPABILITY, "bot_workspace_v1", "bot_files_v1", "bot_images_v1"] },
@@ -183,7 +182,7 @@ describe.skipIf(!dockerAvailable)("messenger work callback origin", () => {
   async function expectStatus(turnId: string, status: "running" | "completed" | "failed") {
     expect(
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1::uuid", [turnId]),
+        () => query<{ status: string }>("SELECT status FROM turns WHERE id=$1", [turnId]),
         (r) => r[0]?.status === status,
       ),
     ).toEqual([{ status }]);

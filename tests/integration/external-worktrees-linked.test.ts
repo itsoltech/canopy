@@ -11,7 +11,6 @@ import {
   REMOTE_BRANCH_STASH,
   REMOTE_WORKSPACE_BRANCH_SWITCH,
 } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { tempDir } from "@canopy/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -20,7 +19,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { eventually, failure, startTestGateway, watchUntil } from "./support/gateway.ts";
 import { commit, git, worktreeFixture } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("external worktrees on a linked computer", () => {
+describe("external worktrees on a linked computer", () => {
   const dir = tempDir("canopy-linked-worktrees-");
   let home: Awaited<ReturnType<typeof worktreeFixture>>;
   let caller: Awaited<ReturnType<typeof startTestGateway>>;
@@ -94,7 +93,7 @@ describe.skipIf(!dockerAvailable)("external worktrees on a linked computer", () 
     expect(result.detail).toBe("");
     expect(readFileSync(join(external, "composer-work.txt"), "utf8")).toBe("linked local work\n");
     expect(git(home.repo, "branch", "--show-current")).toBe("main");
-    const stored = await home.sql((sql) => sql`SELECT id FROM worktrees WHERE id=${splitId(tree.id).id}::uuid`);
+    const stored = await home.sql((sql) => sql`SELECT id FROM worktrees WHERE id=${splitId(tree.id).id}`);
     expect(stored).toHaveLength(0);
     rmSync(join(external, "composer-work.txt"));
     await caller.api.switchWorkspaceBranch({ ...request, branch: "external/linked" });

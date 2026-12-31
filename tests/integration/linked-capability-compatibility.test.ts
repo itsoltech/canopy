@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, isMessage } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { computerLink as link, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   CONFIG_SYNC,
   qualifyId,
@@ -121,8 +120,8 @@ async function moveLegacyFamily(
     expect(completed.moves.find((m) => m.id === move.id)?.state).toBe("done");
 
     const members = await target.store.query<{ memory_audience: string }>(
-      "SELECT memory_audience FROM threads WHERE id=ANY($1::uuid[])",
-      [[main.id, side.id]],
+      "SELECT memory_audience FROM threads WHERE id IN (SELECT value FROM json_each($1))",
+      [JSON.stringify([main.id, side.id])],
     );
 
     expect(members).toEqual(Array.from({ length: 2 }, () => ({ memory_audience: `legacy:move:${move.id}` })));
@@ -133,7 +132,7 @@ async function moveLegacyFamily(
   }
 }
 
-describe.skipIf(!dockerAvailable)("production desktop capability compatibility", () => {
+describe("production desktop capability compatibility", () => {
   let a: Awaited<ReturnType<typeof desktop>>;
   let b: Awaited<ReturnType<typeof desktop>>;
 

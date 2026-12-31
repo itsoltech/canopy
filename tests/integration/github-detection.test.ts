@@ -1,6 +1,5 @@
 import { GitHubDetection } from "../../apps/gateway/src/github/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampNow } from "@bufbuild/protobuf/wkt";
@@ -11,7 +10,7 @@ import { detectionPull, githubDetectionFixture } from "./support/github-detectio
 import { GatewayStore } from "@canopy/gateway/store";
 import { coreGitHubHost } from "../../apps/gateway/src/core/core-composition.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", () => {
+describe("GitHub branch discovery through WorkerHost", () => {
   const dir = tempDir("canopy-github-detection-");
   let f: Awaited<ReturnType<typeof worktreeFixture>>;
   const api = githubDetectionFixture();
@@ -23,7 +22,10 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
 
   const run = async () => {
     await detection.tick();
-    await f.sql((sql) => sql`UPDATE github_detection_jobs SET next_at=now() WHERE thread_id=${thread.id}::uuid`);
+    await f.sql(
+      (sql) =>
+        sql`UPDATE github_detection_jobs SET next_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE thread_id=${thread.id}`,
+    );
     await detection.tick();
 
     return f.gw.core.github.accounts.prs.list(thread.id);
@@ -176,8 +178,8 @@ describe.skipIf(!dockerAvailable)("GitHub branch discovery through WorkerHost", 
 
     await f.sql(
       (sql) => sql`INSERT INTO thread_events(thread_id,seq,event_id,origin,kind,item_id,payload,occurred_at)
-      SELECT ${thread.id}::uuid,coalesce(max(seq),0)+1,${event.eventId}::uuid,'worker','item_completed','created-pr',${JSON.stringify(toJson(ThreadEventSchema, event))}::jsonb,now()
-      FROM thread_events WHERE thread_id=${thread.id}::uuid`,
+      SELECT ${thread.id},coalesce(max(seq),0)+1,${event.eventId},'worker','item_completed','created-pr',${JSON.stringify(toJson(ThreadEventSchema, event))},strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+      FROM thread_events WHERE thread_id=${thread.id}`,
     );
     const linked = await run();
     expect((await f.gw.core.github.accounts.run((s) => s.detectionDetail(f.gw.userId, thread.id)))[0]?.detail).toBe("");

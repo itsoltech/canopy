@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore, ModelStore } from "@canopy/gateway/store";
@@ -38,7 +37,7 @@ async function modelUpdates(
   return models;
 }
 
-describe.skipIf(!dockerAvailable)("owner-scoped worker model catalogs", () => {
+describe("owner-scoped worker model catalogs", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     otherOwner = await gw.runtime.runPromise(
@@ -102,8 +101,8 @@ describe.skipIf(!dockerAvailable)("owner-scoped worker model catalogs", () => {
         yield* store.save({ workerId: shared.workerId, configVersion: 1n, profiles });
         yield* store.save({ workerId: archived.workerId, configVersion: 1n, profiles });
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE workers SET owner_user_id = NULL WHERE id = ${shared.workerId}::uuid`;
-        yield* sql`UPDATE workers SET archived_at = now() WHERE id = ${archived.workerId}::uuid`;
+        yield* sql`UPDATE workers SET owner_user_id = NULL WHERE id = ${shared.workerId}`;
+        yield* sql`UPDATE workers SET archived_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id = ${archived.workerId}`;
       }),
     );
 

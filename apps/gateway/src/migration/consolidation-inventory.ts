@@ -17,19 +17,23 @@ function homeRecords(sql: SqlClient.SqlClient, source: Source) {
   return Effect.gen(function* () {
     const owner = source.ownerUserId;
 
-    const projects = yield* sql<{ id: string; slug: string; archived: boolean; configDeleted: boolean }>`
+    const projects = (yield* sql<{ id: string; slug: string; archived: boolean; configDeleted: boolean }>`
       SELECT id,slug,archived_at IS NOT NULL AS archived,config_deleted AS "configDeleted"
-      FROM projects WHERE owner_user_id=${owner} ORDER BY id`;
+      FROM projects WHERE owner_user_id=${owner} ORDER BY id`).map((r) => ({
+      ...r,
+      archived: Boolean(r.archived),
+      configDeleted: Boolean(r.configDeleted),
+    }));
 
-    const workspaces = yield* sql<{ id: string; projectId: string; workerId: string | null; archived: boolean }>`
+    const workspaces = (yield* sql<{ id: string; projectId: string; workerId: string | null; archived: boolean }>`
       SELECT pw.id,p.id AS "projectId",w.id AS "workerId",pw.archived_at IS NOT NULL AS archived
       FROM project_workspaces pw JOIN projects p ON p.id=pw.project_id
       LEFT JOIN workers w ON w.id=pw.worker_id AND (w.owner_user_id=p.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE p.owner_user_id=${owner} ORDER BY pw.id`;
+      WHERE p.owner_user_id=${owner} ORDER BY pw.id`).map((r) => ({ ...r, archived: Boolean(r.archived) }));
 
     // Retained local tombstones are part of FK mapping. Moved-away rows and frozen moves
     // are handled through verified redirects and unfinished-move blockers.
-    const threads = yield* sql<{
+    const threads = (yield* sql<{
       id: string;
       projectId: string | null;
       workerId: string | null;
@@ -54,20 +58,35 @@ function homeRecords(sql: SqlClient.SqlClient, source: Source) {
       LEFT JOIN workers w ON w.id=t.worker_id AND (w.owner_user_id=t.owner_user_id OR w.owner_user_id IS NULL)
       LEFT JOIN threads root ON root.id=t.root_thread_id AND root.owner_user_id=t.owner_user_id
       LEFT JOIN threads parent ON parent.id=t.parent_thread_id AND parent.owner_user_id=t.owner_user_id
-      WHERE t.owner_user_id=${owner} AND t.moved_to IS NULL ORDER BY t.id`;
+      WHERE t.owner_user_id=${owner} AND t.moved_to IS NULL ORDER BY t.id`).map((r) => ({
+      ...r,
+      remoteParentDetached: Boolean(r.remoteParentDetached),
+      deleted: Boolean(r.deleted),
+      purged: Boolean(r.purged),
+      hasProviderSession: Boolean(r.hasProviderSession),
+    }));
 
-    const bots = yield* sql<{ id: string; workerId: string | null; archived: boolean; deleted: boolean }>`
+    const bots = (yield* sql<{ id: string; workerId: string | null; archived: boolean; deleted: boolean }>`
       SELECT b.id,w.id AS "workerId",b.archived_at IS NOT NULL AS archived,b.deleted_at IS NOT NULL AS deleted
       FROM bots b LEFT JOIN workers w ON CAST(w.id AS text)=b.configuration->>'workerId'
         AND (w.owner_user_id=b.owner_user_id OR w.owner_user_id IS NULL)
-      WHERE b.owner_user_id=${owner} AND b.moved_to IS NULL ORDER BY b.id`;
+      WHERE b.owner_user_id=${owner} AND b.moved_to IS NULL ORDER BY b.id`).map((r) => ({
+      ...r,
+      archived: Boolean(r.archived),
+      deleted: Boolean(r.deleted),
+    }));
 
     const referencedWorkers = [...new Set([...workspaces, ...threads, ...bots].flatMap((r) => r.workerId ?? []))];
 
-    const workers = yield* sql<{ id: string; name: string; shared: boolean; revoked: boolean; archived: boolean }>`
+    const workers = (yield* sql<{ id: string; name: string; shared: boolean; revoked: boolean; archived: boolean }>`
       SELECT id,name,owner_user_id IS NULL AS shared,revoked_at IS NOT NULL AS revoked,archived_at IS NOT NULL AS archived
       FROM workers WHERE owner_user_id=${owner}
-        OR (owner_user_id IS NULL AND id IN (${uuidSet(sql, referencedWorkers)})) ORDER BY id`;
+        OR (owner_user_id IS NULL AND id IN (${uuidSet(sql, referencedWorkers)})) ORDER BY id`).map((r) => ({
+      ...r,
+      shared: Boolean(r.shared),
+      revoked: Boolean(r.revoked),
+      archived: Boolean(r.archived),
+    }));
 
     const schedules = yield* sql<{
       id: string;

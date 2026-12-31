@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { CommandSchema, PermissionMode, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
@@ -20,7 +19,7 @@ import { commit, git } from "./support/worktrees.ts";
  * move that fails after the freeze rolls back and leaves the thread working where it was.
  */
 
-describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
+describe("moving a thread to another worker", () => {
   const dir = tempDir("canopy-thread-transfer-");
   const previousTrace = process.env["INSTANCE_TRACE"];
   let gw: TestGateway;
@@ -134,8 +133,7 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
 
   async function waitForCleanup(id: string) {
     const [row] = await eventually(
-      () =>
-        sql((q) => q<{ cleanup_pending: boolean }>`SELECT cleanup_pending FROM thread_transfers WHERE id=${id}::uuid`),
+      () => sql((q) => q<{ cleanup_pending: boolean }>`SELECT cleanup_pending FROM thread_transfers WHERE id=${id}`),
       ([move]) => move?.cleanup_pending === false,
       20_000,
     );
@@ -297,7 +295,7 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
 
     const notices = await sql(
       (q) => q<{ message: string }>`SELECT payload->'notice'->>'message' AS message FROM thread_events
-        WHERE thread_id = ${created.id}::uuid AND payload ? 'notice' AND payload->'notice'->>'code' = 'transferred'`,
+        WHERE thread_id = ${created.id} AND payload ? 'notice' AND payload->'notice'->>'code' = 'transferred'`,
     );
 
     expect(notices.map((n) => n.message)).toEqual(["Moved from Laptop to Office"]);
@@ -311,7 +309,7 @@ describe.skipIf(!dockerAvailable)("moving a thread to another worker", () => {
       (q) =>
         q<{
           payload: Uint8Array;
-        }>`SELECT payload FROM worker_commands WHERE turn_id=${claude.id}::uuid AND kind='prepareThreadProvider'`,
+        }>`SELECT payload FROM worker_commands WHERE turn_id=${claude.id} AND kind='prepareThreadProvider'`,
     );
 
     const { kind } = fromBinary(CommandSchema, commands[0]!.payload);

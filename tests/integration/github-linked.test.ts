@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { GITHUB_ACCOUNTS, GITHUB_HOME, REMOTE_THREADS, qualifyId } from "@canopy/domain/computers";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -9,7 +8,7 @@ import { linkedComputers } from "./support/computers.ts";
 import { githubFixture } from "./support/github.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub auth on a linked home", () => {
+describe("GitHub auth on a linked home", () => {
   let a: TestGateway;
   let b: TestGateway;
   let la: ReturnType<typeof linkedComputers>;

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { startTestGateway, type TestGateway } from "./support/gateway.ts";
@@ -17,7 +16,7 @@ import { BucketBudget } from "../../apps/gateway/src/diagnostics/buckets.ts";
 import { Findings } from "../../apps/gateway/src/diagnostics/findings.ts";
 import { DATABASE_FAMILIES, DATABASE_PHASES, databaseMetric } from "@canopy/domain/diagnostics";
 
-describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention", () => {
+describe("diagnostics durability and bounded retention", () => {
   let gateway: TestGateway;
   let store: DiagnosticsStore;
   let persistence: DiagnosticsPersistence;
@@ -61,33 +60,34 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     }
 
     const privateFailure = "private-failed-write-parameter-and-stack";
-    await query(`CREATE FUNCTION reject_diagnostics() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION '${privateFailure} SELECT sensitive_payload'; END $$`);
-    await query(
-      "CREATE TRIGGER reject_diagnostics BEFORE INSERT ON diagnostics_rollups FOR EACH ROW EXECUTE FUNCTION reject_diagnostics()",
-    );
-    await persistence.flush();
-    expect(persistence.status).toBe("unavailable");
-    expect(persistence.pending.size).toBe(1);
+    await query(`CREATE TRIGGER reject_diagnostics BEFORE INSERT ON diagnostics_rollups
+      FOR EACH ROW BEGIN SELECT RAISE(ABORT, '${privateFailure} SELECT sensitive_payload'); END`);
 
-    for (let attempt = 0; attempt < 5; attempt++) await persistence.flush();
-    expect(persistence.pending.size).toBe(1);
+    try {
+      await persistence.flush();
+      expect(persistence.status).toBe("unavailable");
+      expect(persistence.pending.size).toBe(1);
 
-    for (const entry of persistence.pending.values()) {
-      const wire = toJsonString(ui.DiagnosticsRollupSchema, decodeRollup(entry.minute.payload));
+      for (let attempt = 0; attempt < 5; attempt++) await persistence.flush();
+      expect(persistence.pending.size).toBe(1);
+
+      for (const entry of persistence.pending.values()) {
+        const wire = toJsonString(ui.DiagnosticsRollupSchema, decodeRollup(entry.minute.payload));
+
+        for (const forbidden of [privateFailure, "SELECT", "sensitive_payload", "stack", "params"])
+          expect(wire).not.toContain(forbidden);
+      }
+
+      const failureMetrics = toJsonString(ui.ComputerDiagnosticsSchema, await gateway.api.getComputerDiagnostics({}));
 
       for (const forbidden of [privateFailure, "SELECT", "sensitive_payload", "stack", "params"])
-        expect(wire).not.toContain(forbidden);
+        expect(failureMetrics).not.toContain(forbidden);
+      expect((await store.state())?.persistedThroughMs).toBe(0n);
+      expect((await query<{ count: number }>("SELECT count(*) count FROM diagnostics_rollups"))[0]?.count).toBe(0);
+    } finally {
+      await query("DROP TRIGGER IF EXISTS reject_diagnostics");
     }
 
-    const failureMetrics = toJsonString(ui.ComputerDiagnosticsSchema, await gateway.api.getComputerDiagnostics({}));
-
-    for (const forbidden of [privateFailure, "SELECT", "sensitive_payload", "stack", "params"])
-      expect(failureMetrics).not.toContain(forbidden);
-    expect((await store.state())?.persistedThroughMs).toBe(0n);
-    expect((await query<{ count: number }>("SELECT count(*)::int count FROM diagnostics_rollups"))[0]?.count).toBe(0);
-    await query("DROP TRIGGER reject_diagnostics ON diagnostics_rollups");
-    await query("DROP FUNCTION reject_diagnostics()");
     await persistence.flush();
     expect(persistence.status).toBe("saved");
     expect((await store.state())?.persistedThroughMs).toBe(BigInt(minute + 60_000));
@@ -113,7 +113,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
 
   test("a real gateway restart restores 15 min, 1 h and 24 h counts and marks downtime", async () => {
     const storage = {
-      pg: gateway.pg,
+      db: gateway.db,
       secretsKey: gateway.secretsKey,
       workerId: gateway.workerId,
       workerCredential: gateway.workerCredential,
@@ -161,12 +161,12 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect((await storage.state())?.persistenceGap).toBe(true);
 
     const rows = await storage.query<{ bucket_start: Date }>(
-      "SELECT bucket_start FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id='expired-retry'",
+      "SELECT bucket_start FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id='expired-retry'",
       [gateway.userId],
     );
 
     expect(rows.some((row) => new Date(row.bucket_start).getTime() === at)).toBe(false);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='expired-retry'", [
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='expired-retry'", [
       gateway.userId,
     ]);
   });
@@ -213,7 +213,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(writer.status).toBe("saved");
 
     const rows = await storage.query<{ payload: Uint8Array }>(
-      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id='restore-budget' ORDER BY bucket_start DESC LIMIT 1",
+      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id='restore-budget' ORDER BY bucket_start DESC LIMIT 1",
       [gateway.userId],
     );
 
@@ -226,7 +226,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(live.historyMinutes.slots.every((slot) => !slot)).toBe(true);
     expect(budget.used).toBeLessThan(allocated);
     expect(rpcSnapshot(live, 15).calls).toEqual([]);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='restore-budget'", [
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='restore-budget'", [
       gateway.userId,
     ]);
   });
@@ -268,9 +268,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(call.durationMs?.max).toBe(5e8);
     expect(call.requestBytes?.overflowQuantiles).toBe(7);
     expect(call.requestBytes?.p95).toBe(2 ** 30);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='overflow'", [
-      gateway.userId,
-    ]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='overflow'", [gateway.userId]);
   });
 
   test("compacts an hour without double counting, respects owner scope and rolls pruning back", async () => {
@@ -279,8 +277,8 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     );
 
     const rows = () =>
-      query<{ resolution: number; payload: Uint8Array; bucket_start: Date }>(
-        "SELECT resolution,payload,bucket_start FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id='prune-retention'",
+      query<{ resolution: number; payload: Uint8Array; bucket_start: string | Date }>(
+        "SELECT resolution,payload,bucket_start FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id='prune-retention'",
         [gateway.userId],
       );
 
@@ -300,10 +298,19 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
       }),
     ]);
 
-    await query(
-      `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
-      SELECT $1::uuid,'prune-retention',60,date_trunc('hour',now()-interval '4 days')+n*interval '1 minute',$2 FROM generate_series(0,59) n`,
-      [gateway.userId, payload],
+    const ts = (ms: number) => new Date(ms).toISOString().replace(/Z$/, "000Z");
+    const fourDaysAgoHour = Math.floor((Date.now() - 4 * 86_400_000) / 3_600_000) * 3_600_000;
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 0; n < 60; n++) {
+              yield* sql`INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
+                VALUES(${gateway.userId},'prune-retention',60,${ts(fourDaysAgoHour + n * 60_000)},${payload})`;
+            }
+          }),
+        ),
+      ),
     );
     await gateway.runtime.runPromise(
       Effect.gen(function* () {
@@ -342,14 +349,17 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
       decodeRollup((await rows()).find((row) => row.resolution === 3600)!.payload).processes[0]!.series[0]!.started,
     ).toBe(60n);
     expect((await rows()).filter((row) => row.resolution === 60)).toHaveLength(0);
+    const thirtyOneDaysAgoHour = Math.floor((Date.now() - 31 * 86_400_000) / 3_600_000) * 3_600_000;
     await query(
       `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload,compacted)
-      VALUES($1::uuid,'prune-retention',3600,date_trunc('hour',now()-interval '31 days'),$2,true)`,
-      [gateway.userId, payload],
+      VALUES($1,'prune-retention',3600,$2,$3,1)`,
+      [gateway.userId, ts(thirtyOneDaysAgoHour), payload],
     );
     await prune(gateway.userId);
-    expect((await rows()).filter((row) => row.bucket_start.getTime() < Date.now() - 30 * 86_400_000)).toHaveLength(0);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='prune-retention'", [
+    expect(
+      (await rows()).filter((row) => new Date(row.bucket_start).getTime() < Date.now() - 30 * 86_400_000),
+    ).toHaveLength(0);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='prune-retention'", [
       gateway.userId,
     ]);
   });
@@ -380,9 +390,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(rpcSnapshot(third, 60).calls[0]?.completed).toBe(2n);
     expect(rpcSnapshot(third, 1440).calls[0]?.durationMs?.samples).toBe(2n);
     expect(third.rollup(at)).toBeUndefined();
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='same-minute'", [
-      gateway.userId,
-    ]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='same-minute'", [gateway.userId]);
   });
 
   test("concurrent writers and pruning preserve each session exactly once", async () => {
@@ -418,14 +426,12 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     ]);
 
     const minute = await storage.query<{ payload: Uint8Array }>(
-      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id='concurrent' AND resolution=60",
+      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id='concurrent' AND resolution=60",
       [gateway.userId],
     );
 
     expect(decodeRollup(minute[0]!.payload).processes.reduce((n, p) => n + p.series[0]!.started, 0n)).toBe(3n);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='concurrent'", [
-      gateway.userId,
-    ]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='concurrent'", [gateway.userId]);
   });
 
   test("restored findings suspend downtime and require fresh recovery evidence", async () => {
@@ -474,9 +480,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     limited.droppedSamples = 2n;
     afterLoss.evaluate(limited, limited);
     expect(afterLoss.snapshot()[0]?.suspended).toBe(true);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='findings'", [
-      gateway.userId,
-    ]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='findings'", [gateway.userId]);
   });
 
   test("report checkpoints survive failed writes and two worker sessions in one minute", async () => {
@@ -526,9 +530,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
       restored.report(create(ui.WorkerLinkDiagnosticsSchema, { ...report, session: "second", sequence: 1n })),
     ).toBe(false);
     expect(restored.snapshot(15, "Worker", true, true).rttMs?.samples).toBe(6n);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='checkpoints'", [
-      gateway.userId,
-    ]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='checkpoints'", [gateway.userId]);
   });
 
   test("allows replacement at the minute quota, rejects growth and preserves wide counters", async () => {
@@ -552,10 +554,18 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     });
 
     const payload = encodeRollup([process]);
-    await query(
-      `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
-      SELECT $1::uuid,'quota',60,to_timestamp($2/1000.0)-n*interval '1 minute',$3 FROM generate_series(1,180) n`,
-      [gateway.userId, at, payload],
+    const ts = (ms: number) => new Date(ms).toISOString().replace(/Z$/, "000Z");
+    await gateway.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = 1; n <= 180; n++) {
+              yield* sql`INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
+                VALUES(${gateway.userId},'quota',60,${ts(at - n * 60_000)},${payload})`;
+            }
+          }),
+        ),
+      ),
     );
     await storage.write([{ at: at - 60_000, processes: [process] }], state);
     await expect(storage.write([{ at, processes: [process] }], state)).rejects.toThrow("quota");
@@ -567,11 +577,11 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(
       (
         await query<{ n: number }>(
-          "SELECT count(*)::int n FROM diagnostics_rollups WHERE computer_id='quota' AND resolution=60",
+          "SELECT count(*) n FROM diagnostics_rollups WHERE computer_id='quota' AND resolution=60",
         )
       )[0]?.n,
     ).toBe(180);
-    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1::uuid AND computer_id='quota'", [gateway.userId]);
+    await query("DELETE FROM diagnostics_state WHERE owner_user_id=$1 AND computer_id='quota'", [gateway.userId]);
   });
 
   test("failed dense writes retain bounded encoded minutes, report drops and recover atomically", async () => {
@@ -611,16 +621,15 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect(encodeRollup([wide]).length).toBeLessThanOrEqual(65536);
 
     await writer.start();
-    await query(`CREATE FUNCTION reject_bounded_diagnostics() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'private-bounded-failure SELECT secret_parameter'; END $$`);
     await query(`CREATE TRIGGER reject_bounded_diagnostics BEFORE INSERT ON diagnostics_rollups
-      FOR EACH ROW WHEN (NEW.computer_id='bounded-failure') EXECUTE FUNCTION reject_bounded_diagnostics()`);
+      FOR EACH ROW WHEN NEW.computer_id='bounded-failure'
+      BEGIN SELECT RAISE(ABORT, 'private-bounded-failure SELECT secret_parameter'); END`);
 
     try {
       for (let minute = 1; minute <= 72; minute++) {
         live.start(method.id)!.finish();
 
-        // Accumulate several minutes per write while PostgreSQL rejects each batch.
+        // Accumulate several minutes per write while SQLite rejects each batch.
         if (minute % 12 === 0) {
           await writer.flush(true);
           expect(writer.status).toBe("unavailable");
@@ -650,8 +659,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
 
       expect((await storage.state())?.persistedThroughMs).toBe(0n);
     } finally {
-      await query("DROP TRIGGER reject_bounded_diagnostics ON diagnostics_rollups");
-      await query("DROP FUNCTION reject_bounded_diagnostics()");
+      await query("DROP TRIGGER IF EXISTS reject_bounded_diagnostics");
     }
 
     await writer.flush();
@@ -662,7 +670,7 @@ describe.skipIf(!dockerAvailable)("diagnostics durability and bounded retention"
     expect((await storage.state())?.persistedThroughMs).toBe(BigInt(now));
 
     const rows = await storage.query<{ payload: Uint8Array }>(
-      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1::uuid AND computer_id=$2 AND resolution=60",
+      "SELECT payload FROM diagnostics_rollups WHERE owner_user_id=$1 AND computer_id=$2 AND resolution=60",
       [gateway.userId, "bounded-failure"],
     );
 

@@ -11,7 +11,6 @@ import {
   type AgentToolCall,
   type ThreadEvent,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import { coalesceDeltas } from "@canopy/domain/coalesce";
 import type { JsonObject } from "@canopy/domain";
@@ -39,7 +38,7 @@ interface StreamFixtureEvent {
   delta?: { type: string; text?: string; partial_json?: string };
 }
 
-describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, PostgreSQL and gRPC", () => {
+describe("agent bus whitespace through harnesses, PostgreSQL and gRPC", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -69,7 +68,7 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
     ).thread!;
 
     const [turn] = await eventually(
-      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1::uuid", parent.id),
+      () => query<{ id: string; status: string }>("SELECT id, status FROM turns WHERE thread_id = $1", parent.id),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -83,7 +82,7 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
     expect(spawned.isError).toBe(false);
     const child: { thread_id: string; turn_id: string } = JSON.parse(spawned.resultJson);
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1::uuid", child.thread_id),
+      () => query<{ status: string }>("SELECT status FROM turns WHERE thread_id = $1", child.thread_id),
       (rows) => rows[0]?.status === "running",
     );
 
@@ -328,7 +327,7 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
         const callId = calls[0]!.callId;
 
         const [stored] = await query<{ arguments: { prompt: string }; hops: number }>(
-          "SELECT arguments, hops FROM agent_bus_calls WHERE id = $1::uuid",
+          "SELECT arguments, hops FROM agent_bus_calls WHERE id = $1",
           callId,
         );
 
@@ -337,8 +336,8 @@ describe.skipIf(!dockerAvailable)("agent bus whitespace through harnesses, Postg
 
         const [input] = await query<{ input: { message: string; text: string; note: string }; id: string }>(
           delivery === "steer"
-            ? "SELECT id, input FROM turn_steers WHERE agent_call_id = $1::uuid"
-            : "SELECT id, input FROM turns WHERE agent_call_id = $1::uuid",
+            ? "SELECT id, input FROM turn_steers WHERE agent_call_id = $1"
+            : "SELECT id, input FROM turns WHERE agent_call_id = $1",
           callId,
         );
 

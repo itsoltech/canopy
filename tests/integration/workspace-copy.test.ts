@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { GatewayStore } from "@canopy/gateway/store";
 import { WorkspaceCopyOperationSchema, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { nodeRef, qualifyId } from "@canopy/domain/computers";
 import { COPY_FRAME_BYTES, copyTotals } from "@canopy/domain/workspace-copy";
 import { tempDir } from "@canopy/testing";
@@ -29,7 +28,7 @@ import { workspaceWorker } from "./support/workspace-worker.ts";
 import { eventually, failure } from "./support/gateway.ts";
 import { git } from "./support/worktrees.ts";
 
-describe.skipIf(!dockerAvailable)("workspace copies over real worker and computer links", () => {
+describe("workspace copies over real worker and computer links", () => {
   const dir = tempDir("canopy-workspace-copy-");
   let fixture: Awaited<ReturnType<typeof linkedProjectFixture>>;
   let target: Awaited<ReturnType<typeof workspaceWorker>>;
@@ -221,7 +220,7 @@ describe.skipIf(!dockerAvailable)("workspace copies over real worker and compute
     const hash = (path: string) => createHash("sha256").update(path).digest("hex");
     await fixture.a.sql(
       (sql) =>
-        sql`UPDATE workspace_copy_presets SET included=${JSON.stringify([hash("node_modules/generated"), hash("ignored.txt")])}::jsonb, excluded=${JSON.stringify([hash("README.md"), hash("untracked.txt"), hash("settings.local")])}::jsonb`,
+        sql`UPDATE workspace_copy_presets SET included=${JSON.stringify([hash("node_modules/generated"), hash("ignored.txt")])}, excluded=${JSON.stringify([hash("README.md"), hash("untracked.txt"), hash("settings.local")])}`,
     );
     const manifest = await plan();
     expect(manifest.entries.find((e) => e.path === "README.md")?.included).toBe(true);

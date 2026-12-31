@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { computerLink as link, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { THREAD_TRANSFER_CAPABILITY } from "@canopy/domain/release/protocol";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -15,7 +14,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
  * discard nor decide it, a step can't name a folder the move did not create, and once the move is staged only its
  * decision removes the files.
  */
-describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target", () => {
+describe("files of a linked-computer move on the target", () => {
   let gw: TestGateway;
   let computers: LinkedComputers;
   let store: ComputerStore;
@@ -65,7 +64,7 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
   const reservation = async (moveId: string) =>
     (
       await store.query<{ peer_node_id: string; state: string }>(
-        `SELECT peer_node_id, state FROM computer_move_files WHERE move_id = $1::uuid`,
+        `SELECT peer_node_id, state FROM computer_move_files WHERE move_id = $1`,
         [moveId],
       )
     )[0];
@@ -88,10 +87,7 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
 
     // A valid reservation for a new session still cannot replace an existing local thread's worker binding.
     const local = (await gw.api.createThread({ projectId, workspaceId, provider: Provider.CODEX })).thread!;
-    await store.query("UPDATE computer_move_files SET worktree_path=$2 WHERE move_id=$1::uuid", [
-      moveId,
-      "/repo/moved",
-    ]);
+    await store.query("UPDATE computer_move_files SET worktree_path=$2 WHERE move_id=$1", [moveId, "/repo/moved"]);
 
     const collision = await failure(
       serve("node-a", {
@@ -117,14 +113,12 @@ describe.skipIf(!dockerAvailable)("files of a linked-computer move on the target
     );
 
     expect(collision).toContain("This computer already has a thread or session from this move.");
-    expect(
-      await store.query("SELECT 1 FROM computer_move_file_sessions WHERE move_id=$1::uuid", [moveId]),
-    ).toHaveLength(0);
+    expect(await store.query("SELECT 1 FROM computer_move_file_sessions WHERE move_id=$1", [moveId])).toHaveLength(0);
 
     // Once the move is staged here, its files take no more steps, not even from A.
     await store.query(
       `INSERT INTO computer_moves (owner_user_id, id, role, kind, item_id, peer_node_id, state, title)
-      VALUES ($1::uuid, $2::uuid, 'target', 'thread', $2::uuid, 'node-a', 'prepared', 'Moved')`,
+      VALUES ($1, $2, 'target', 'thread', $2, 'node-a', 'prepared', 'Moved')`,
       [gw.userId, moveId],
     );
     expect(await failure(serve("node-a", { moveId, ...apply }))).toContain("This move is already staged.");

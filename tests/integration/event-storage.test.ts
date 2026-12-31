@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { create, fromBinary, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { ItemDeltaField, ItemStatus, Provider, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, Ingest } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { applyAck, journalHello, openGatewayLink, resendPending } from "@canopy/worker/gateway-link";
@@ -98,7 +97,7 @@ async function connectJournal(path: string) {
   };
 }
 
-describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC", () => {
+describe("worker event storage on SQLite and gRPC", () => {
   beforeAll(async () => {
     gw = await startTestGateway({ log: (message) => logs.push(message) });
     const project = (await gw.api.createProject({ name: "Event storage" })).project!;
@@ -225,7 +224,7 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
         expect(ack - (session.acks[index - 1] ?? 0n)).toBeLessThanOrEqual(32n);
 
       const projections = await query<{ item_id: string; output: string }>(
-        "SELECT item_id, content->'commandExecution'->>'output' AS output FROM thread_items WHERE thread_id=$1::uuid AND item_id IN ($2,$3)",
+        "SELECT item_id, content->'commandExecution'->>'output' AS output FROM thread_items WHERE thread_id=$1 AND item_id IN ($2,$3)",
         [threadId, firstItem, secondItem],
       );
 
@@ -245,9 +244,7 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
     const raw = { "key\0": ["value\0", "\ud800", "\udc00", "😀", "literal \\u0000"] };
 
     const previous = (
-      await query<{ provider_thread_id: string }>("SELECT provider_thread_id FROM threads WHERE id=$1::uuid", [
-        threadId,
-      ])
+      await query<{ provider_thread_id: string }>("SELECT provider_thread_id FROM threads WHERE id=$1", [threadId])
     )[0]!.provider_thread_id;
 
     const session = await replay([
@@ -278,13 +275,13 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
     try {
       await session.empty();
 
-      const rows = await query<{ payload: JsonValue; raw: JsonValue }>(
-        "SELECT payload,raw FROM thread_events WHERE event_id=$1::uuid",
+      const rows = await query<{ payload: string; raw: string }>(
+        "SELECT payload,raw FROM thread_events WHERE event_id=$1",
         [session.originals[1]!.eventId],
       );
 
-      expect(rows[0]!.raw).toEqual({ "key�": ["value�", "�", "�", "😀", "literal \\u0000"] });
-      expect(rows[0]!.payload).toMatchObject({
+      expect(JSON.parse(rows[0]!.raw)).toEqual({ "key�": ["value�", "�", "�", "😀", "literal \\u0000"] });
+      expect(JSON.parse(rows[0]!.payload)).toMatchObject({
         itemCompleted: {
           item: {
             itemId: "tool�id",
@@ -294,31 +291,29 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
         },
       });
 
-      const projection = await query<{ item_id: string; parent_item_id: string; content: JsonValue }>(
-        "SELECT item_id,parent_item_id,content FROM thread_items WHERE thread_id=$1::uuid AND item_id='tool�id'",
+      const projection = await query<{ item_id: string; parent_item_id: string; content: string }>(
+        "SELECT item_id,parent_item_id,content FROM thread_items WHERE thread_id=$1 AND item_id='tool�id'",
         [threadId],
       );
 
-      expect(projection[0]).toMatchObject({
+      expect({ ...projection[0], content: JSON.parse(projection[0]!.content) }).toMatchObject({
         item_id: "tool�id",
         parent_item_id: "parent�id",
         content: { toolCall: { output: "out�put" } },
       });
       expect(
         (
-          await query<{ provider_thread_id: string }>("SELECT provider_thread_id FROM threads WHERE id=$1::uuid", [
-            threadId,
-          ])
+          await query<{ provider_thread_id: string }>("SELECT provider_thread_id FROM threads WHERE id=$1", [threadId])
         )[0]!.provider_thread_id,
       ).toBe("provider�id");
 
       const later = await session.runtime.runPromise(Journal.use((j) => j.append(threadId, output("later output"))));
       session.link.send({ case: "threadEvent", value: later });
       await session.empty();
-      expect(await query("SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [later.eventId])).toHaveLength(1);
+      expect(await query("SELECT 1 FROM thread_events WHERE event_id=$1", [later.eventId])).toHaveLength(1);
       expect(session.drains()).toBe(0);
       expect(session.closed()).toBe(false);
-      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1::uuid", [threadId])).toHaveLength(0);
+      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE thread_id=$1", [threadId])).toHaveLength(0);
     } finally {
       await session.close();
     }
@@ -336,26 +331,25 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       const bad = session.originals[1]!;
 
       const [quarantined] = await query<{ sqlstate: string; payload: Uint8Array }>(
-        "SELECT sqlstate,payload FROM worker_event_quarantine WHERE event_id=$1::uuid",
+        "SELECT sqlstate,payload FROM worker_event_quarantine WHERE event_id=$1",
         [bad.eventId],
       );
 
-      expect(quarantined!.sqlstate).toBe("22P02");
+      expect(quarantined!.sqlstate).toBe("23514");
       expect(fromBinary(ThreadEventSchema, quarantined!.payload)).toEqual(bad);
 
-      const [marker] = await query<{ payload: JsonValue }>(
-        "SELECT payload FROM thread_events WHERE event_id=$1::uuid",
-        [bad.eventId],
-      );
+      const [marker] = await query<{ payload: string }>("SELECT payload FROM thread_events WHERE event_id=$1", [
+        bad.eventId,
+      ]);
 
-      expect(marker!.payload).toMatchObject({
+      expect(JSON.parse(marker!.payload)).toMatchObject({
         notice: {
           code: "event_quarantined",
           message: "Some output could not be saved. Later output will still appear.",
         },
       });
       expect(
-        await query("SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [session.originals[2]!.eventId]),
+        await query("SELECT 1 FROM thread_events WHERE event_id=$1", [session.originals[2]!.eventId]),
       ).toHaveLength(1);
 
       // Replay after a lost ACK uses the same identity; neither marker nor quarantine duplicates.
@@ -364,9 +358,7 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       expect(result.failedThreads).toEqual([]);
       expect(result.stored).toEqual([]);
       expect(result.acks.get(threadId)).toBe(bad.journalSeq);
-      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1::uuid", [bad.eventId])).toHaveLength(
-        1,
-      );
+      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1", [bad.eventId])).toHaveLength(1);
       expect(session.drains()).toBe(0);
     } finally {
       await session.close();
@@ -380,14 +372,14 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       await session.empty();
       const event = session.originals[0]!;
       expect(
-        await query(
-          "SELECT octet_length(payload) AS size,payload_discarded FROM worker_event_quarantine WHERE event_id=$1::uuid",
-          [event.eventId],
-        ),
-      ).toEqual([{ size: 0, payload_discarded: true }]);
-      await query("UPDATE worker_event_quarantine SET created_at=now()-interval '8 days' WHERE event_id=$1::uuid", [
-        event.eventId,
-      ]);
+        await query("SELECT length(payload) AS size,payload_discarded FROM worker_event_quarantine WHERE event_id=$1", [
+          event.eventId,
+        ]),
+      ).toEqual([{ size: 0, payload_discarded: 1 }]);
+      await query(
+        "UPDATE worker_event_quarantine SET created_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-8 days') WHERE event_id=$1",
+        [event.eventId],
+      );
       await gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.withTransaction(pruneStorage(sql, gw.userId))));
 
       const duplicate = await gw.runtime.runPromise(
@@ -396,27 +388,19 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
 
       expect(duplicate.acks.get(threadId)).toBe(event.journalSeq);
       expect(duplicate.stored).toEqual([]);
+      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1", [event.eventId])).toHaveLength(0);
       expect(
-        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1::uuid", [event.eventId]),
-      ).toHaveLength(0);
-      expect(
-        await query("SELECT 1 FROM thread_events WHERE event_id=$1::uuid AND kind='notice'", [event.eventId]),
+        await query("SELECT 1 FROM thread_events WHERE event_id=$1 AND kind='notice'", [event.eventId]),
       ).toHaveLength(1);
     } finally {
       await session.close();
     }
   }, 20_000);
 
-  test("a serialization failure retries its journal without draining the worker", async () => {
-    await query(`CREATE FUNCTION reject_transient_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.payload->'notice'->>'code' = 'transient_test' THEN
-        RAISE EXCEPTION 'temporary serialization failure' USING ERRCODE = '40001';
-      END IF;
-      RETURN NEW;
-    END $$`);
-    await query(
-      "CREATE TRIGGER reject_transient_event BEFORE INSERT ON thread_events FOR EACH ROW EXECUTE FUNCTION reject_transient_event()",
-    );
+  test("a transient database failure retries its journal without draining the worker", async () => {
+    await query(`CREATE TRIGGER reject_transient_event BEFORE INSERT ON thread_events
+      FOR EACH ROW WHEN json_extract(NEW.payload, '$.notice.code') = 'transient_test'
+      BEGIN SELECT json('{'); END`);
 
     const before = logs.length;
 
@@ -436,17 +420,17 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       expect(session.closed()).toBe(false);
       expect((await session.runtime.runPromise(journalHello())).threads).toHaveLength(1);
       expect(
-        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1::uuid", [session.originals[0]!.eventId]),
+        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1", [session.originals[0]!.eventId]),
       ).toHaveLength(0);
-      await query("DROP TRIGGER reject_transient_event ON thread_events");
-      await query("DROP FUNCTION reject_transient_event()");
+      await query("DROP TRIGGER IF EXISTS reject_transient_event");
       await session.empty();
       expect(
-        await query("SELECT 1 FROM thread_events WHERE event_id=$1::uuid", [session.originals[1]!.eventId]),
+        await query("SELECT 1 FROM thread_events WHERE event_id=$1", [session.originals[1]!.eventId]),
       ).toHaveLength(1);
       expect(session.drains()).toBe(0);
       expect(session.closed()).toBe(false);
     } finally {
+      await query("DROP TRIGGER IF EXISTS reject_transient_event");
       await session.close();
     }
   }, 20_000);
@@ -482,13 +466,13 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       GatewayStore.use((s) => s.commandDone(command.commandId, true, { generatedText: "title\0\ud800😀" })),
     );
 
-    const [result] = await query<{ result: JsonValue }>("SELECT result FROM worker_commands WHERE id=$1::uuid", [
+    const [result] = await query<{ result: string }>("SELECT result FROM worker_commands WHERE id=$1", [
       command.commandId,
     ]);
 
-    expect(result!.result).toEqual({ generatedText: "title��😀" });
+    expect(JSON.parse(result!.result)).toEqual({ generatedText: "title��😀" });
 
-    const [thread] = await query<{ title_revision: string }>("SELECT title_revision FROM threads WHERE id=$1::uuid", [
+    const [thread] = await query<{ title_revision: string }>("SELECT title_revision FROM threads WHERE id=$1", [
       threadId,
     ]);
 
@@ -505,30 +489,26 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
     const turn = Bun.randomUUIDv7();
     const command = Bun.randomUUIDv7();
     await query(
-      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1::uuid,$2::uuid,$1,'{}','codex','native')",
+      "INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance) VALUES($1,$2,$1,'{}','codex','native')",
       [bot, gw.userId],
     );
+    await query("INSERT INTO bot_turns(id,bot_id,client_request_id,input,status) VALUES($1,$2,$1,'test','running')", [
+      turn,
+      bot,
+    ]);
     await query(
-      "INSERT INTO bot_turns(id,bot_id,client_request_id,input,status) VALUES($1::uuid,$2::uuid,$1,'test','running')",
-      [turn, bot],
-    );
-    await query(
-      "INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at) VALUES($1::uuid,$2::uuid,'runBotTurn',''::bytea,now()+interval '1 hour')",
+      "INSERT INTO worker_commands(id,worker_id,kind,payload,expires_at) VALUES($1,$2,'runBotTurn',X'',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'))",
       [command, gw.workerId],
     );
-    await query(
-      "INSERT INTO bot_harness_turns(turn_id,bot_id,worker_id,command_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid)",
-      [turn, bot, gw.workerId, command],
-    );
-    await query(`CREATE FUNCTION reject_bot_output() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF position('reject payload' in NEW.text) > 0 THEN
-        RAISE EXCEPTION 'invalid output encoding' USING ERRCODE = '22021';
-      END IF;
-      RETURN NEW;
-    END $$`);
-    await query(
-      "CREATE TRIGGER reject_bot_output BEFORE UPDATE ON bot_harness_turns FOR EACH ROW EXECUTE FUNCTION reject_bot_output()",
-    );
+    await query("INSERT INTO bot_harness_turns(turn_id,bot_id,worker_id,command_id) VALUES($1,$2,$3,$4)", [
+      turn,
+      bot,
+      gw.workerId,
+      command,
+    ]);
+    await query(`CREATE TRIGGER reject_bot_output BEFORE UPDATE ON bot_harness_turns
+      FOR EACH ROW WHEN instr(NEW.text, 'reject payload') > 0
+      BEGIN SELECT RAISE(ABORT, 'invalid output encoding'); END`);
 
     const session = await replay(
       [
@@ -550,7 +530,7 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       await session.empty();
 
       const [stored] = await query<{ text: string; reason: string; outcome: number }>(
-        "SELECT text,reason,outcome FROM bot_harness_turns WHERE turn_id=$1::uuid",
+        "SELECT text,reason,outcome FROM bot_harness_turns WHERE turn_id=$1",
         [turn],
       );
 
@@ -569,7 +549,7 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       expect(stored!.reason).toBe("done�reason");
       expect(stored!.outcome).toBe(TurnOutcome.COMPLETED);
       expect(
-        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1::uuid AND sqlstate='22021'", [
+        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1 AND sqlstate='23514'", [
           session.originals[1]!.eventId,
         ]),
       ).toHaveLength(1);
@@ -577,18 +557,13 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       session.link.send({ case: "threadEvent", value: session.originals[1]! });
     } finally {
       await session.close();
-      await query("DROP TRIGGER reject_bot_output ON bot_harness_turns");
-      await query("DROP FUNCTION reject_bot_output()");
+      await query("DROP TRIGGER IF EXISTS reject_bot_output");
     }
   }, 20_000);
 
   test("failure to persist quarantine rolls back the marker, earlier events and the journal cursor", async () => {
-    await query(`CREATE FUNCTION fail_quarantine() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      RAISE EXCEPTION 'temporary quarantine failure' USING ERRCODE = '40001';
-    END $$`);
-    await query(
-      "CREATE TRIGGER fail_quarantine BEFORE INSERT ON worker_event_quarantine FOR EACH ROW EXECUTE FUNCTION fail_quarantine()",
-    );
+    await query(`CREATE TRIGGER fail_quarantine BEFORE INSERT ON worker_event_quarantine
+      FOR EACH ROW BEGIN SELECT json('{'); END`);
 
     const events = [
       output("before quarantine failure"),
@@ -611,17 +586,16 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
       expect(result.acks.size).toBe(0);
       expect(result.stored).toEqual([]);
       expect(
-        await query("SELECT 1 FROM thread_events WHERE event_id=ANY($1::uuid[])", [
-          `{${events.map((e) => e.eventId).join(",")}}`,
+        await query("SELECT 1 FROM thread_events WHERE event_id IN (SELECT value FROM json_each($1))", [
+          JSON.stringify(events.map((e) => e.eventId)),
         ]),
       ).toHaveLength(0);
       expect(await query("SELECT 1 FROM worker_journal_cursors WHERE journal_id=$1", [journalId])).toHaveLength(0);
-      expect(
-        await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1::uuid", [events[1]!.eventId]),
-      ).toHaveLength(0);
+      expect(await query("SELECT 1 FROM worker_event_quarantine WHERE event_id=$1", [events[1]!.eventId])).toHaveLength(
+        0,
+      );
     } finally {
-      await query("DROP TRIGGER fail_quarantine ON worker_event_quarantine");
-      await query("DROP FUNCTION fail_quarantine()");
+      await query("DROP TRIGGER IF EXISTS fail_quarantine");
     }
 
     const recovered = await gw.runtime.runPromise(Ingest.use((i) => i.ingest(gw.workerId, journalId, events)));
@@ -631,15 +605,9 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
   });
 
   test("a reconnect replays a failed text batch and quarantines only the failing delta", async () => {
-    await query(`CREATE FUNCTION reject_text_delta() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-      IF NEW.payload->'itemDelta'->>'chunk' = 'reject-test' THEN
-        RAISE EXCEPTION 'serialization failure' USING ERRCODE = '40001';
-      END IF;
-      RETURN NEW;
-    END $$`);
-    await query(
-      "CREATE TRIGGER reject_text_delta BEFORE INSERT ON thread_events FOR EACH ROW EXECUTE FUNCTION reject_text_delta()",
-    );
+    await query(`CREATE TRIGGER reject_text_delta BEFORE INSERT ON thread_events
+      FOR EACH ROW WHEN json_extract(NEW.payload, '$.itemDelta.chunk') = 'reject-test'
+      BEGIN SELECT json('{'); END`);
 
     const itemId = Bun.randomUUIDv7();
 
@@ -668,25 +636,24 @@ describe.skipIf(!dockerAvailable)("worker event storage on PostgreSQL and gRPC",
     try {
       await resumed.empty(12_000);
       expect(resumed.acks.at(-1)).toBe(12n);
-      const ids = `{${session.originals.map((event) => event.eventId).join(",")}}`;
+      const ids = JSON.stringify(session.originals.map((event) => event.eventId));
 
       const quarantine = await query<{ event_id: string; sqlstate: string }>(
-        "SELECT event_id,sqlstate FROM worker_event_quarantine WHERE event_id=ANY($1::uuid[])",
+        "SELECT event_id,sqlstate FROM worker_event_quarantine WHERE event_id IN (SELECT value FROM json_each($1))",
         [ids],
       );
 
-      expect(quarantine).toEqual([{ event_id: session.originals[6]!.eventId, sqlstate: "40001" }]);
+      expect(quarantine).toEqual([{ event_id: session.originals[6]!.eventId, sqlstate: "58000" }]);
 
       const stored = await query<{ event_id: string }>(
-        "SELECT event_id FROM thread_events WHERE event_id=ANY($1::uuid[]) ORDER BY seq",
+        "SELECT event_id FROM thread_events WHERE event_id IN (SELECT value FROM json_each($1)) ORDER BY seq",
         [ids],
       );
 
       expect(stored.map((row) => row.event_id)).toEqual(session.originals.map((event) => event.eventId));
     } finally {
       await resumed.close();
-      await query("DROP TRIGGER reject_text_delta ON thread_events");
-      await query("DROP FUNCTION reject_text_delta()");
+      await query("DROP TRIGGER IF EXISTS reject_text_delta");
     }
   }, 20_000);
 });

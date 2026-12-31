@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createClient, Code, ConnectError } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { ThreadWatchRecovery, threadUpdateFailure, readThreadWatchFailure } from "@canopy/domain/thread-watch-recovery";
 import { ConnectionRecovery } from "@canopy/client-state/connection-recovery";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
@@ -16,7 +15,7 @@ import { uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("thread failures stay scoped over real gRPC", () => {
+describe("thread failures stay scoped over real gRPC", () => {
   let gateway: Awaited<ReturnType<typeof startTestGateway>>;
   let thread: string;
   beforeAll(async () => {
@@ -331,11 +330,12 @@ describe.skipIf(!dockerAvailable)("thread failures stay scoped over real gRPC", 
 
       const checkpoint = state!.syncCursor!;
       await store.query(
-        `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,$2 || n,'agentMessage','completed',
-        jsonb_build_object('itemId',$2 || n,'agentMessage',jsonb_build_object('text',repeat('x',2000))),n+10,n+10
-      FROM generate_series(1,100) n`,
-        [target, `${kind}-gap-`],
+        `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 100)
+      INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+      SELECT $1,$2 || n,'agentMessage','completed',
+        json_object('itemId',$2 || n,'agentMessage',json_object('text',$3)),n+10,n+10
+      FROM s`,
+        [target, `${kind}-gap-`, "x".repeat(2000)],
       );
       let dropped = false;
 
@@ -593,8 +593,8 @@ describe.skipIf(!dockerAvailable)("thread failures stay scoped over real gRPC", 
     const store = new ComputerStore(gateway.runtime, gateway.userId, gateway.secretsKey);
     await store.query(
       `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq) VALUES
-      ($1::uuid,'unknown','future','completed',$2::jsonb,1,1),
-      ($1::uuid,'malformed','agentMessage','completed',$3::jsonb,2,2)`,
+      ($1,'unknown','future','completed',$2,1,1),
+      ($1,'malformed','agentMessage','completed',$3,2,2)`,
       [
         thread,
         JSON.stringify({ itemId: "unknown", futureItem: { introduced: true } }),

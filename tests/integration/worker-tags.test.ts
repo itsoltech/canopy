@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui, WorkerEnrollmentService } from "@canopy/contracts";
+import { parseJson } from "@canopy/domain/json";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
 import { Effect } from "effect";
@@ -111,16 +112,16 @@ describe("worker tags from enrollment through assignment reconcile", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql<{ tags: string[]; manual_tags: string[]; owner_user_id: string; used: boolean }>`
+        return yield* sql<{ tags: string; manual_tags: string; owner_user_id: string; used: number }>`
           SELECT e.tags, w.manual_tags, e.owner_user_id, e.used_at IS NOT NULL AS used
           FROM worker_enrollments e JOIN worker_environments w ON w.worker_id = e.worker_id
-          WHERE e.id = ${invitation.enrollment!.id}::uuid`;
+          WHERE e.id = ${invitation.enrollment!.id}`;
       }),
     );
 
-    expect(records).toEqual([
-      { tags: ["build", "team"], manual_tags: ["build", "team"], owner_user_id: gateway.userId, used: true },
-    ]);
+    expect(
+      records.map((row) => ({ ...row, tags: parseJson(row.tags), manual_tags: parseJson(row.manual_tags) })),
+    ).toEqual([{ tags: ["build", "team"], manual_tags: ["build", "team"], owner_user_id: gateway.userId, used: 1 }]);
     machine = await skillMachine(gateway, root, host.hostname, "linux", true, {
       workerId: enrolled.workerId,
       credential: enrolled.workerCredential,
@@ -167,8 +168,8 @@ describe("worker tags from enrollment through assignment reconcile", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
-        return yield* sql`SELECT id FROM audit_log WHERE actor_user_id = ${gateway.userId}::uuid
-          AND target_id = ${machine.workerId}::uuid AND action = 'environment.tags.save'`;
+        return yield* sql`SELECT id FROM audit_log WHERE actor_user_id = ${gateway.userId}
+          AND target_id = ${machine.workerId} AND action = 'environment.tags.save'`;
       }),
     );
 

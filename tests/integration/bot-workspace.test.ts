@@ -4,7 +4,6 @@ import { create } from "@bufbuild/protobuf";
 import { CommandSchema } from "@canopy/contracts";
 import { claimedBotAction, heldBotReply } from "./support/bot-action.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Provider } from "@canopy/contracts";
 import { join } from "node:path";
 import { existsSync, readFileSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
@@ -12,7 +11,7 @@ import { BOT_FILE_BYTES } from "../../apps/worker/src/bots/workspace.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("isolated bot workspaces through gateway and worker", () => {
+describe("isolated bot workspaces through gateway and worker", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();

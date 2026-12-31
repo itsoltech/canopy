@@ -13,7 +13,6 @@ import {
   TurnOutcome,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { botEvent, botSeen } from "@canopy/domain/bot-chat";
 import { uiRoutes } from "@canopy/gateway/api";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -29,7 +28,7 @@ import { eventually, failure, startTestGateway, type ScriptedWorker, type TestGa
 
 const capabilities = ["bot_harness_v1", "bot_web_v1", "bot_workspace_v1", "bot_steer_v1"];
 
-describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
+describe("bot execution summaries over gRPC", () => {
   let gw: TestGateway;
   let worker: ScriptedWorker;
 
@@ -124,7 +123,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
   async function expectCommandAcknowledged(turnId: string) {
     expect(
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId]),
+        () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1", [turnId]),
         ([command]) => command?.status === "completed",
       ),
     ).toEqual([{ status: "completed" }]);
@@ -147,7 +146,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       })
     ).thread!;
 
-    await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1::uuid,$2::uuid)", [thread.id, botId]);
+    await query("INSERT INTO bot_started_threads(thread_id,bot_id) VALUES($1,$2)", [thread.id, botId]);
     worker.holdTurns = true;
 
     const beforeStart = stream.updates.length;
@@ -207,7 +206,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       await stream.expectSummary(false);
       await disconnect();
       const turnId = await gw.core.bots.run((s) => s.enqueue(gw.userId, id, "Controlled work", crypto.randomUUID()));
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "queued" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "queued" }]);
       expect(await listed(id)).toMatchObject({ executing: false });
       await gw.core.bots.tick();
 
@@ -247,7 +246,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       );
 
       expect(approval).toMatchObject({ executing: false, pendingApproval: { turnId, kind: "approval" } });
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "running" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "running" }]);
       await stream.expectSummary(false, beforeApproval);
 
       const beforeAnswer = stream.updates.length;
@@ -305,7 +304,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
 
       const beforeResume = stream.updates.length;
       // A pre-upgrade start already exists in the event journal, but has no projection yet.
-      await query("UPDATE bot_harness_turns SET started_journal_id=NULL WHERE turn_id=$1::uuid", [turnId]);
+      await query("UPDATE bot_harness_turns SET started_journal_id=NULL WHERE turn_id=$1", [turnId]);
       await connect();
       expect(await listed(id, api)).toMatchObject({ executing: false });
       worker.link.send({ case: "threadEvent", value: started });
@@ -317,7 +316,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       // The disconnected worker had written a finish. The next Hello advertises its unacknowledged event.
       await connect([{ threadId: id, lastSeq: 2n }]);
       expect(await listed(id, api)).toMatchObject({ executing: false });
-      expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([{ status: "running" }]);
+      expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "running" }]);
       worker.link.send({ case: "threadEvent", value: started });
       worker.link.send({
         case: "threadEvent",
@@ -351,24 +350,20 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     await disconnect();
     const { turnId } = await gw.api.sendBotMessage({ botId: id, text: "Wait", clientRequestId: crypto.randomUUID() });
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId]),
+      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE id=$1", [turnId]),
       ([command]) => command?.status === "pending",
     );
 
     await gw.api.deleteBot({ botId: id });
 
     const [stop] = await query<{ id: string; status: string }>(
-      "SELECT id,status FROM worker_commands WHERE worker_id=$1::uuid AND kind='interruptBotTurn' AND status='pending'",
+      "SELECT id,status FROM worker_commands WHERE worker_id=$1 AND kind='interruptBotTurn' AND status='pending'",
       [gw.workerId],
     );
 
     expect(stop).toBeDefined();
-    expect(await query("SELECT status FROM worker_commands WHERE id=$1::uuid", [turnId])).toEqual([
-      { status: "expired" },
-    ]);
-    expect(await query("SELECT status FROM bot_turns WHERE id=$1::uuid", [turnId])).toEqual([
-      { status: "interrupted" },
-    ]);
+    expect(await query("SELECT status FROM worker_commands WHERE id=$1", [turnId])).toEqual([{ status: "expired" }]);
+    expect(await query("SELECT status FROM bot_turns WHERE id=$1", [turnId])).toEqual([{ status: "interrupted" }]);
     await connect();
     await expectCommandAcknowledged(stop!.id);
     expect(worker.commands).toContainEqual({ case: "interruptBotTurn", value: expect.objectContaining({ turnId }) });
@@ -387,10 +382,10 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
     worker.emit(id, turnId, { case: "turnStarted", value: {} });
     worker.emit(id, turnId, { case: "turnFinished", value: { outcome: TurnOutcome.COMPLETED } });
     await eventually(
-      () => query<{ seq: number }>("SELECT last_seq::int AS seq FROM bot_harness_cursors WHERE bot_id=$1::uuid", [id]),
+      () => query<{ seq: number }>("SELECT last_seq AS seq FROM bot_harness_cursors WHERE bot_id=$1", [id]),
       ([cursor]) => cursor?.seq === 2,
     );
-    expect(await query("SELECT outcome FROM bot_harness_turns WHERE turn_id=$1::uuid", [turnId])).toEqual([
+    expect(await query("SELECT outcome FROM bot_harness_turns WHERE turn_id=$1", [turnId])).toEqual([
       { outcome: TurnOutcome.INTERRUPTED },
     ]);
     expect(await listed(id)).toBeUndefined();
@@ -438,7 +433,7 @@ describe.skipIf(!dockerAvailable)("bot execution summaries over gRPC", () => {
       ).toBe("Scheduled");
       await core.bots.run((s) => s.deliverRoutines(userId, timestampDate(routine.nextRunAt!)));
 
-      const turns = await query<{ id: string }>("SELECT id FROM bot_turns WHERE routine_id=$1::uuid", [routine.id]);
+      const turns = await query<{ id: string }>("SELECT id FROM bot_turns WHERE routine_id=$1", [routine.id]);
 
       expect(turns).toHaveLength(1);
       const turnId = turns[0]!.id;

@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import type { JsonObject } from "@canopy/domain";
 import { create } from "@bufbuild/protobuf";
 import { bots, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -11,7 +10,7 @@ import { eventually, startTestGateway, type TestGateway } from "./support/gatewa
 
 const reply = (text: string): ModelReply => ({ text, calls: [] });
 
-describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usage limits and habits", () => {
+describe("bot event trigger sources: CI, schedules, usage limits and habits", () => {
   let gw: TestGateway;
   let core: GatewayCore;
   let clock: Date;
@@ -110,7 +109,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     const id = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'running', 'Ship it')`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'running', 'Ship it')`,
       [id, project, gw.userId],
     );
 
@@ -172,7 +171,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     const pr = crypto.randomUUID();
     await query(
       `INSERT INTO github_pull_requests(id,owner_user_id,repository_id,repository_name,number,node_id,created_at)
-       VALUES ($1::uuid,$2::uuid,'1','acme/app',7,'n',now())`,
+       VALUES ($1,$2,'1','acme/app',7,'n',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       [pr, gw.userId],
     );
 
@@ -184,28 +183,25 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     const watch = crypto.randomUUID();
     await query(
       `INSERT INTO pr_check_watches(id, owner_user_id, thread_id, pull_request_id, call_id, notify_on, hops, expires_at, head_sha)
-       VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$1::uuid,ARRAY['complete'],1,now()+interval '1 hour','abc')`,
+       VALUES ($1,$2,$3,$4,$1,'["complete"]',1,strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),'abc')`,
       [watch, gw.userId, threadId, pr],
     );
 
     const note = (failed: number) =>
-      query(
-        `INSERT INTO pr_check_notes(id, watch_id, thread_id, body, wake, hops) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::jsonb,false,1)`,
-        [
-          crypto.randomUUID(),
-          watch,
-          threadId,
-          JSON.stringify({
-            watch_id: watch,
-            pull_request_id: pr,
-            repository: "acme/app",
-            number: 7,
-            event: "complete",
-            reason: "",
-            counts: { total: 2, passed: 2 - failed, failed, skipped: 0, pending: 0 },
-          }),
-        ],
-      );
+      query(`INSERT INTO pr_check_notes(id, watch_id, thread_id, body, wake, hops) VALUES ($1,$2,$3,$4,false,1)`, [
+        crypto.randomUUID(),
+        watch,
+        threadId,
+        JSON.stringify({
+          watch_id: watch,
+          pull_request_id: pr,
+          repository: "acme/app",
+          number: 7,
+          event: "complete",
+          reason: "",
+          counts: { total: 2, passed: 2 - failed, failed, skipped: 0, pending: 0 },
+        }),
+      ]);
 
     await note(0);
     expect(await runs(botId, t.id)).toHaveLength(0);
@@ -221,7 +217,7 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     const schedule = crypto.randomUUID();
     await query(
       `INSERT INTO schedules(id,thread_id,project_id,kind,prompt,run_at,next_run_at,created_by_user_id)
-       VALUES ($1::uuid,$2::uuid,$3::uuid,'once','Nightly',now()+interval '1 hour',now()+interval '1 hour',$4::uuid)`,
+       VALUES ($1,$2,$3,'once','Nightly',strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 hour'),$4)`,
       [schedule, threadId, project, gw.userId],
     );
 
@@ -230,24 +226,31 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       where: { phase: { in: ["skipped", "expired"] } },
     });
 
-    await query("INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1::uuid, now(), 'running')", [
-      schedule,
-    ]);
+    await query(
+      "INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'), 'running')",
+      [schedule],
+    );
     const [run] = await runs(botId, t.id);
     expect(run!.input).toContain("phase=skipped");
 
     // The occurrence that ends a schedule still reports after the schedule is marked completed.
-    await query(
-      `WITH r AS (INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1::uuid, now() + interval '2 minutes', 'expired'))
-       UPDATE schedules SET status = 'completed', next_run_at = NULL WHERE id = $1::uuid`,
-      [schedule],
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome)
+              VALUES (${schedule}, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+2 minutes'), 'expired')`;
+            yield* sql`UPDATE schedules SET status = 'completed', next_run_at = NULL WHERE id = ${schedule}`;
+          }),
+        ),
+      ),
     );
     expect(await runs(botId, t.id)).toHaveLength(2);
 
     // A schedule working for an external conversation never reports to the owner's triggers.
-    await query("UPDATE threads SET memory_audience = $2 WHERE id = $1::uuid", [threadId, `conversation:${botId}:x`]);
+    await query("UPDATE threads SET memory_audience = $2 WHERE id = $1", [threadId, `conversation:${botId}:x`]);
     await query(
-      "INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1::uuid, now() + interval '1 minute', 'missed')",
+      "INSERT INTO schedule_runs(schedule_id, scheduled_for, outcome) VALUES ($1, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '+1 minute'), 'missed')",
       [schedule],
     );
     expect(await runs(botId, t.id)).toHaveLength(2);
@@ -262,14 +265,14 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
       start: (percent: number) =>
         query(
           `INSERT INTO provider_usage(worker_id, provider, profile_id, account_key, config_version, snapshot, observed_at)
-           VALUES ($1::uuid, $2, $3, $4, coalesce((SELECT version FROM worker_configs WHERE worker_id = $1::uuid), 1),
-             $5::jsonb, now())`,
+           VALUES ($1, $2, $3, $4, coalesce((SELECT version FROM worker_configs WHERE worker_id = $1), 1),
+             $5, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
           [worker, provider, profile, "a".repeat(64), snapshot(percent)],
         ),
       observe: (percent: number) =>
         query(
-          `UPDATE provider_usage SET snapshot = $4::jsonb, observed_at = now()
-           WHERE worker_id = $1::uuid AND provider = $2 AND profile_id = $3`,
+          `UPDATE provider_usage SET snapshot = $4, observed_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+           WHERE worker_id = $1 AND provider = $2 AND profile_id = $3`,
           [worker, provider, profile, snapshot(percent)],
         ),
     };
@@ -305,10 +308,9 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
   });
 
   test("two windows of one report cross on their own; a window that already reset reports nothing", async () => {
-    await query(
-      "DELETE FROM provider_usage WHERE worker_id = $1::uuid AND provider = 2 AND profile_id = 'usage-native'",
-      [gw.workerId],
-    );
+    await query("DELETE FROM provider_usage WHERE worker_id = $1 AND provider = 2 AND profile_id = 'usage-native'", [
+      gw.workerId,
+    ]);
 
     const report = (short: number, long: number, resetsAt = "2031-01-01T00:00:00Z") =>
       JSON.stringify({
@@ -321,15 +323,15 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     const { botId, trigger: t } = await trigger("Usage", "provider.limit", limitFilter(gw.workerId));
     await query(
       `INSERT INTO provider_usage(worker_id, provider, profile_id, account_key, config_version, snapshot, observed_at)
-       VALUES ($1::uuid, 2, 'usage-native', $2, coalesce((SELECT version FROM worker_configs WHERE worker_id = $1::uuid), 1),
-         $3::jsonb, now())`,
+       VALUES ($1, 2, 'usage-native', $2, coalesce((SELECT version FROM worker_configs WHERE worker_id = $1), 1),
+         $3, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       [gw.workerId, "a".repeat(64), report(10, 70)],
     );
 
     const observe = (snapshot: string) =>
       query(
-        `UPDATE provider_usage SET snapshot = $2::jsonb, observed_at = now()
-         WHERE worker_id = $1::uuid AND provider = 2 AND profile_id = 'usage-native'`,
+        `UPDATE provider_usage SET snapshot = $2, observed_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now')
+         WHERE worker_id = $1 AND provider = 2 AND profile_id = 'usage-native'`,
         [gw.workerId, snapshot],
       );
 
@@ -369,23 +371,37 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
   test("a rise on a shared worker is an event of every owner subscribed to it", async () => {
     const shared = crypto.randomUUID();
     const other = crypto.randomUUID();
-    await query(
-      `WITH u AS (INSERT INTO users(id, email, display_name, role) VALUES ($2::uuid, $3, 'Other', 'user'))
-       INSERT INTO workers SELECT (jsonb_populate_record(NULL::workers, to_jsonb(w) || jsonb_build_object('id', $1::uuid,
-         'owner_user_id', NULL, 'name', 'Shared worker', 'credential_hash', md5($1::text)))).* FROM workers w WHERE w.id = $4::uuid`,
-      [shared, other, `other-${other}@example.test`, gw.workerId],
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO users(id, email, display_name, role)
+              VALUES (${other}, ${`other-${other}@example.test`}, 'Other', 'user')`;
+            yield* sql`INSERT INTO workers(id, owner_user_id, name, os, arch, version, credential_hash, capabilities, last_seen_at, revoked_at, created_at, archived_at)
+              SELECT ${shared}, NULL, 'Shared worker', os, arch, version, ${shared.replaceAll("-", "")}, capabilities, last_seen_at, revoked_at, created_at, archived_at
+              FROM workers WHERE id = ${gw.workerId}`;
+          }),
+        ),
+      ),
     );
     const { botId, trigger: t } = await trigger("Usage", "provider.limit", limitFilter(shared));
     const copy = crypto.randomUUID();
     const copyTrigger = crypto.randomUUID();
-    await query(
-      `WITH b AS (INSERT INTO bots SELECT (jsonb_populate_record(NULL::bots, to_jsonb(x) || jsonb_build_object('id', $3::uuid,
-          'owner_user_id', $2::uuid, 'client_request_id', $3::text))).* FROM bots x WHERE x.id = $1::uuid),
-       r AS (INSERT INTO bot_routines SELECT (jsonb_populate_record(NULL::bot_routines, to_jsonb(y)
-          || jsonb_build_object('id', $5::uuid, 'bot_id', $3::uuid))).* FROM bot_routines y WHERE y.id = $4::uuid)
-       INSERT INTO bot_trigger_scopes(trigger_id, owner_user_id, event, kind, ref_id)
-         SELECT $5::uuid, $2::uuid, event, kind, ref_id FROM bot_trigger_scopes WHERE trigger_id = $4::uuid`,
-      [botId, other, copy, t.id, copyTrigger],
+    await gw.runtime.runPromise(
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO bots(id, owner_user_id, client_request_id, configuration, provider, provider_instance, revision, status_line, created_at, updated_at, deleted_at, archived_at, last_read_seq, created_by_bot_id, created_by_bot_name, moved_to, move_notes)
+              SELECT ${copy}, ${other}, ${copy}, configuration, provider, provider_instance, revision, status_line, created_at, updated_at, deleted_at, archived_at, last_read_seq, created_by_bot_id, created_by_bot_name, moved_to, move_notes
+              FROM bots WHERE id = ${botId}`;
+            yield* sql`INSERT INTO bot_routines(id, bot_id, title, instructions, cron, timezone, schedule_text, enabled, hops, created_at, updated_at, deleted_at, last_run_at, next_run_at, last_outcome, run_count, kind, event, filter, revision, revised_at, auto_paused, limit_hits, limit_hour)
+              SELECT ${copyTrigger}, ${copy}, title, instructions, cron, timezone, schedule_text, enabled, hops, created_at, updated_at, deleted_at, last_run_at, next_run_at, last_outcome, run_count, kind, event, filter, revision, revised_at, auto_paused, limit_hits, limit_hour
+              FROM bot_routines WHERE id = ${t.id}`;
+            yield* sql`INSERT INTO bot_trigger_scopes(trigger_id, owner_user_id, event, kind, ref_id)
+              SELECT ${copyTrigger}, ${other}, event, kind, ref_id FROM bot_trigger_scopes WHERE trigger_id = ${t.id}`;
+          }),
+        ),
+      ),
     );
 
     // A profile without a creator is everyone's, as a built-in one.
@@ -399,14 +415,14 @@ describe.skipIf(!dockerAvailable)("bot event trigger sources: CI, schedules, usa
     );
 
     expect(owners.map((o) => o.owner_user_id).sort()).toEqual([gw.userId, other].sort());
-    await query("DELETE FROM bot_trigger_events WHERE owner_user_id = $1::uuid", [other]);
+    await query("DELETE FROM bot_trigger_events WHERE owner_user_id = $1", [other]);
   });
 
   test("a habit suggestion ready for review runs a trigger scoped to its project", async () => {
     const { botId, trigger: t } = await trigger("Habits", "habit.suggested", { scope: { project: [project] } });
 
     await query(
-      `INSERT INTO memory_habits(id, owner_user_id, project_id, habit_key, rule, state) VALUES ($1::uuid,$2::uuid,$3::uuid,'k','Rule','pending')`,
+      `INSERT INTO memory_habits(id, owner_user_id, project_id, habit_key, rule, state) VALUES ($1,$2,$3,'k','Rule','pending')`,
       [crypto.randomUUID(), gw.userId, project],
     );
     const [run] = await runs(botId, t.id);

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, fromBinary, toBinary, toJsonString } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Measure, harnessMetric, diagnosticsFindings } from "@canopy/domain/diagnostics";
-import { dockerAvailable } from "@canopy/db/testing";
 import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
 import { DiagnosticsStore } from "../../apps/gateway/src/diagnostics/store.ts";
 import { DiagnosticsHistory } from "../../apps/gateway/src/diagnostics/history.ts";
@@ -14,7 +13,7 @@ import { diagnosticsResponse } from "../../apps/gateway/src/diagnostics/response
 import { Findings } from "../../apps/gateway/src/diagnostics/findings.ts";
 import { WorkerDiagnostics } from "../../apps/worker/src/diagnostics/worker.ts";
 
-describe.skipIf(!dockerAvailable)("worker reports across real gRPC and persisted windows", () => {
+describe("worker reports across real gRPC and persisted windows", () => {
   let gateway: TestGateway;
   const session = crypto.randomUUID();
   const metric = harnessMetric("codex", "turn");
@@ -121,8 +120,8 @@ describe.skipIf(!dockerAvailable)("worker reports across real gRPC and persisted
     const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 7_200_000;
     await storage.query(
       `INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload)
-      VALUES($1::uuid,$2,3600,to_timestamp($3/1000.0),$4)`,
-      [gateway.userId, "worker-hourly", hour, encodeRollup([process])],
+      VALUES($1,$2,3600,$3,$4)`,
+      [gateway.userId, "worker-hourly", new Date(hour).toISOString().replace("Z", "000Z"), encodeRollup([process])],
     );
     const history = new DiagnosticsHistory(storage, (id) => id === `worker:${gateway.workerId}`);
     await history.load(Date.now());

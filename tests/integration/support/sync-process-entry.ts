@@ -19,10 +19,7 @@ async function main() {
 
   const memoryScenario = process.env["CANOPY_SYNC_MEMORY"] === "1";
 
-  const computer =
-    role === "bff"
-      ? undefined
-      : await scenarioComputer(false, memoryScenario ? 100 : undefined, memoryScenario ? "postgres" : "sqlite");
+  const computer = role === "bff" ? undefined : await scenarioComputer(false, memoryScenario ? 100 : undefined);
 
   const memory =
     process.env["CANOPY_SYNC_MEMORY"] === "1" && computer

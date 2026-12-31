@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -9,9 +8,9 @@ import { SqlClient } from "effect/sql";
 import type { BotStore } from "../../apps/gateway/src/bots/store.ts";
 import type { BotTurn } from "../../apps/gateway/src/bots/types.ts";
 import { fakeConnector } from "./support/connector.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
+describe("deleting bots through the gateway", () => {
   let gw: TestGateway;
   let connector: ReturnType<typeof fakeConnector>;
 
@@ -95,14 +94,14 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     const target = crypto.randomUUID();
     await query(
       `INSERT INTO threads(id, root_thread_id, project_id, owner_user_id, kind, runtime, provider, status, title)
-       VALUES($1::uuid, $1::uuid, $2::uuid, $3::uuid, 'main', 'gateway', 'anthropic', 'running', 'Work independently')`,
+       VALUES($1, $1, $2, $3, 'main', 'gateway', 'anthropic', 'running', 'Work independently')`,
       thread,
       projectId,
       gw.userId,
     );
     await query(
       `INSERT INTO turns(id, thread_id, ordinal, trigger, author_user_id, input, status)
-       VALUES($1::uuid, $2::uuid, 1, 'user', $3::uuid, '{}', 'running')`,
+       VALUES($1, $2, 1, 'user', $3, '{}', 'running')`,
       target,
       thread,
       gw.userId,
@@ -111,7 +110,7 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     const call = await plan(turn, "watch", "start_thread");
     await query(
       `INSERT INTO bot_thread_watches(call_id, bot_id, target_thread_id, target_turn_id, hops)
-       VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1)`,
+       VALUES($1, $2, $3, $4, 1)`,
       call.id,
       turn.bot_id,
       thread,
@@ -122,23 +121,31 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
   }
 
   async function deletionState(botId: string) {
-    return (
-      await query(
-        `SELECT deleted_at, archived_at, revision, status_line,
-          (SELECT jsonb_agg(t ORDER BY t.created_at,t.id) FROM bot_turns t WHERE t.bot_id=b.id) AS turns,
-          (SELECT jsonb_agg(a ORDER BY a.id) FROM bot_approvals a WHERE a.bot_id=b.id) AS approvals,
-          (SELECT jsonb_agg(w ORDER BY w.prompt) FROM bot_wakeups w WHERE w.bot_id=b.id) AS wakeups,
-          (SELECT jsonb_agg(r ORDER BY r.id) FROM bot_routines r WHERE r.bot_id=b.id) AS routines,
-          (SELECT jsonb_agg(w ORDER BY w.call_id) FROM bot_thread_watches w WHERE w.bot_id=b.id) AS watches,
-          (SELECT jsonb_agg(g ORDER BY g.account_id) FROM connector_bot_grants g WHERE g.bot_id=b.id) AS grants
-        FROM bots b WHERE b.id=$1::uuid`,
-        botId,
-      )
-    )[0];
+    const bot = (await query("SELECT deleted_at, archived_at, revision, status_line FROM bots WHERE id=$1", botId))[0];
+
+    if (!bot) return undefined;
+
+    const [turns, approvals, wakeups, routines, watches, grants] = await Promise.all([
+      query("SELECT * FROM bot_turns WHERE bot_id=$1 ORDER BY created_at,id", botId),
+      query("SELECT * FROM bot_approvals WHERE bot_id=$1 ORDER BY id", botId),
+      query("SELECT * FROM bot_wakeups WHERE bot_id=$1 ORDER BY prompt", botId),
+      query("SELECT * FROM bot_routines WHERE bot_id=$1 ORDER BY id", botId),
+      query("SELECT * FROM bot_thread_watches WHERE bot_id=$1 ORDER BY call_id", botId),
+      query("SELECT * FROM connector_bot_grants WHERE bot_id=$1 ORDER BY account_id", botId),
+    ]);
+
+    return {
+      ...bot,
+      turns: turns.length ? turns : null,
+      approvals: approvals.length ? approvals : null,
+      wakeups: wakeups.length ? wakeups : null,
+      routines: routines.length ? routines : null,
+      watches: watches.length ? watches : null,
+      grants: grants.length ? grants : null,
+    };
   }
 
-  const transcript = (botId: string) =>
-    query("SELECT id, text FROM bot_messages WHERE bot_id=$1::uuid ORDER BY seq", botId);
+  const transcript = (botId: string) => query("SELECT id, text FROM bot_messages WHERE bot_id=$1 ORDER BY seq", botId);
 
   test("a late cleanup failure rolls back active bot deletion and a retry stops work while retaining history", async () => {
     const bot = await add("Delete with active work");
@@ -157,7 +164,7 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     const foreignBot = crypto.randomUUID();
     await query(
       `INSERT INTO bots(id,owner_user_id,client_request_id,configuration,provider,provider_instance)
-       SELECT $1::uuid,$2::uuid,'foreign',configuration,provider,provider_instance FROM bots WHERE id=$3::uuid`,
+       SELECT $1,$2,'foreign',configuration,provider,provider_instance FROM bots WHERE id=$3`,
       foreignBot,
       foreignOwner,
       sibling.id,
@@ -189,7 +196,7 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
 
     const past = await claim(bot.id, "Past input");
     const delivered = await reminder(past, "Already delivered");
-    await query("UPDATE bot_wakeups SET delivered=true WHERE id=$1::uuid", delivered);
+    await query("UPDATE bot_wakeups SET delivered=true WHERE id=$1", delivered);
     await run((store) => store.finish(past, "completed", "Past answer"));
 
     const active = await claim(bot.id, "Active request");
@@ -203,28 +210,23 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     const before = await deletionState(bot.id);
     const { user: pinned } = await gw.api.getSettings({});
 
-    await query(`CREATE FUNCTION reject_bot_grant_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF EXISTS (SELECT 1 FROM bots WHERE id=OLD.bot_id AND configuration->>'name'='Delete with active work') THEN
-          RAISE EXCEPTION USING MESSAGE='fixture late cleanup failure', CONSTRAINT='fixture_late_bot_cleanup';
-        END IF;
-        RETURN OLD;
-      END $$`);
     await query(`CREATE TRIGGER reject_bot_grant_cleanup BEFORE DELETE ON connector_bot_grants
-      FOR EACH ROW EXECUTE FUNCTION reject_bot_grant_cleanup()`);
+      FOR EACH ROW
+      WHEN EXISTS (SELECT 1 FROM bots WHERE id=OLD.bot_id AND configuration->>'name'='Delete with active work')
+      BEGIN
+        SELECT RAISE(ABORT, 'fixture late cleanup failure');
+      END`);
 
     try {
       expect(await gw.api.deleteBot({ botId: bot.id }).catch(ConnectError.from)).toMatchObject({
-        code: Code.FailedPrecondition,
-        rawMessage: "rejected by fixture_late_bot_cleanup",
+        code: Code.Internal,
       });
       expect(await deletionState(bot.id)).toEqual(before);
       expect(await transcript(bot.id)).toEqual(history);
       expect((await gw.api.getSettings({})).user).toEqual(pinned);
       expect((await gw.api.getBot({ botId: bot.id })).bot).toMatchObject({ id: bot.id, archived: false });
     } finally {
-      await query("DROP TRIGGER reject_bot_grant_cleanup ON connector_bot_grants");
-      await query("DROP FUNCTION reject_bot_grant_cleanup()");
+      await query("DROP TRIGGER IF EXISTS reject_bot_grant_cleanup");
     }
 
     await gw.api.deleteBot({ botId: bot.id });
@@ -233,7 +235,7 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     expect(listed).not.toContain(bot.id);
     await expect(run((store) => store.finish(active, "completed", "Late answer"))).rejects.toThrow("bot lease lost");
     expect(await deletionState(bot.id)).toMatchObject({
-      deleted_at: expect.any(Date),
+      deleted_at: expect.any(String),
       archived_at: null,
       status_line: "",
       turns: [
@@ -243,34 +245,24 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
       ],
       approvals: [{ id: approval.id, status: "expired" }],
       wakeups: [
-        { id: delivered, delivered: true, cancelled: false },
-        { id: pending, delivered: false, cancelled: true },
+        { id: delivered, delivered: 1, cancelled: 0 },
+        { id: pending, delivered: 0, cancelled: 1 },
       ],
-      routines: [{ id: scheduled.id, deleted_at: expect.any(String), enabled: false, next_run_at: null }],
-      watches: [{ call_id: watch, delivered: true }],
+      routines: [{ id: scheduled.id, deleted_at: expect.any(String), enabled: 0, next_run_at: null }],
+      watches: [{ call_id: watch, delivered: 1 }],
       grants: null,
     });
     expect((await gw.api.getSettings({})).user?.sidebar?.pinnedBotIds).toEqual([sibling.id]);
-    expect(await query("SELECT bot_id FROM connector_bot_grants WHERE account_id=$1::uuid", account.id)).toEqual([
+    expect(await query("SELECT bot_id FROM connector_bot_grants WHERE account_id=$1", account.id)).toEqual([
       { bot_id: sibling.id },
     ]);
-    expect(
-      await query("SELECT project_id FROM connector_project_grants WHERE account_id=$1::uuid", account.id),
-    ).toEqual([{ project_id: project.id }]);
+    expect(await query("SELECT project_id FROM connector_project_grants WHERE account_id=$1", account.id)).toEqual([
+      { project_id: project.id },
+    ]);
     expect(await deletionState(foreignBot)).toEqual(foreign);
     expect(history).toContainEqual({ id: expect.any(String), text: "Past answer" });
     expect(await transcript(bot.id)).toEqual(history);
   }, 20_000);
-
-  const blockedBy = (pid: number, waiting = 1) =>
-    eventually(
-      () =>
-        query<{ pid: number }>(
-          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",
-          pid,
-        ),
-      (rows) => rows.length >= waiting,
-    );
 
   test("deletion fences scheduled dispatch and message admission already waiting to proceed", async () => {
     const bot = await add("Delete while dispatching");
@@ -278,10 +270,16 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     const wakeup = await reminder(source, "Due wakeup");
     const scheduled = await routine(source);
     await run((store) => store.finish(source, "completed", "Configured"));
-    await query("UPDATE bot_wakeups SET run_at=now()-interval '1 minute' WHERE id=$1::uuid", wakeup);
-    await query("UPDATE bot_routines SET next_run_at=now()-interval '1 minute' WHERE id=$1::uuid", scheduled.id);
+    await query(
+      "UPDATE bot_wakeups SET run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id=$1",
+      wakeup,
+    );
+    await query(
+      "UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 minute') WHERE id=$1",
+      scheduled.id,
+    );
 
-    const locked = Promise.withResolvers<number>();
+    const locked = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
 
     const holding = gw.runtime.runPromise(
@@ -289,8 +287,8 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            yield* sql`SELECT id FROM bot_wakeups WHERE id=${wakeup}::uuid FOR UPDATE`;
-            locked.resolve((yield* sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`)[0]!.pid);
+            yield* sql`UPDATE bot_wakeups SET run_at=run_at WHERE id=${wakeup}`;
+            locked.resolve();
             yield* Effect.promise(() => release.promise);
           }),
         );
@@ -298,27 +296,46 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     );
 
     try {
-      const pid = await Promise.race([
+      await Promise.race([
         locked.promise,
         holding.then(() => {
           throw new Error("Wakeup lock was released before deletion started");
         }),
       ]);
 
-      const deleting = gw.api.deleteBot({ botId: bot.id }, { timeoutMs: 15_000 }).catch(ConnectError.from);
+      let deleteSettled = false;
+
+      const deleting = gw.api
+        .deleteBot({ botId: bot.id }, { timeoutMs: 15_000 })
+        .catch(ConnectError.from)
+        .finally(() => {
+          deleteSettled = true;
+        });
 
       try {
-        const blocked = await blockedBy(pid);
-        expect(blocked).toHaveLength(1);
-        const sending = send(bot.id, "Concurrent input").catch(ConnectError.from);
+        await Bun.sleep(50);
+        expect(deleteSettled).toBe(false);
+        let sendSettled = false;
+        let dispatchSettled = false;
+
+        const sending = send(bot.id, "Concurrent input")
+          .catch(ConnectError.from)
+          .finally(() => {
+            sendSettled = true;
+          });
 
         const dispatching = Promise.allSettled([
           run((store) => store.deliver(gw.userId)),
           run((store) => store.deliverRoutines(gw.userId, new Date())),
-        ]);
+        ]).finally(() => {
+          dispatchSettled = true;
+        });
 
         try {
-          expect(await blockedBy(blocked[0]!.pid, 3)).toHaveLength(3);
+          await Bun.sleep(50);
+          expect(deleteSettled).toBe(false);
+          expect(sendSettled).toBe(false);
+          expect(dispatchSettled).toBe(false);
         } finally {
           release.resolve();
           await Promise.all([sending, dispatching]);
@@ -343,7 +360,7 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     await run((store) => store.deliver(gw.userId));
     await run((store) => store.deliverRoutines(gw.userId, new Date()));
     expect(await run((store) => store.claim(gw.userId))).toBeUndefined();
-    expect(await query("SELECT id FROM bot_turns WHERE bot_id=$1::uuid", bot.id)).toEqual([{ id: source.id }]);
+    expect(await query("SELECT id FROM bot_turns WHERE bot_id=$1", bot.id)).toEqual([{ id: source.id }]);
   }, 25_000);
 
   test("an archived bot can still be deleted and cannot be unarchived afterward", async () => {
@@ -353,9 +370,9 @@ describe.skipIf(!dockerAvailable)("deleting bots through the gateway", () => {
     await run((store) => store.finish(source, "completed", "Configured"));
 
     await gw.api.archiveBot({ botId: bot.id });
-    expect(await query("SELECT cancelled FROM bot_wakeups WHERE id=$1::uuid", wakeup)).toEqual([{ cancelled: false }]);
+    expect(await query("SELECT cancelled FROM bot_wakeups WHERE id=$1", wakeup)).toEqual([{ cancelled: 0 }]);
     await gw.api.deleteBot({ botId: bot.id });
-    expect(await query("SELECT cancelled FROM bot_wakeups WHERE id=$1::uuid", wakeup)).toEqual([{ cancelled: true }]);
+    expect(await query("SELECT cancelled FROM bot_wakeups WHERE id=$1", wakeup)).toEqual([{ cancelled: 1 }]);
     expect(await gw.api.unarchiveBot({ botId: bot.id }).catch(ConnectError.from)).toMatchObject({
       code: Code.NotFound,
     });

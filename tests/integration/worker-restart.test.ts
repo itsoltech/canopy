@@ -14,7 +14,6 @@ import {
   type SetGoal,
   type StartTurn,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -43,7 +42,7 @@ const query = <A extends object>(text: string, ...params: unknown[]) =>
 
 const turns = (threadId: string) =>
   query<{ id: string; status: string; text: string; interrupt_reason: string | null }>(
-    "SELECT id, status, input->>'text' AS text, interrupt_reason FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, status, input->>'text' AS text, interrupt_reason FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
@@ -106,7 +105,7 @@ async function runningThread(title: string) {
     () =>
       query<{ id: string }>(
         `SELECT t.id FROM turns t JOIN worker_commands c ON c.turn_id = t.id
-         WHERE t.thread_id = $1::uuid AND t.status = 'running' AND t.provider_turn_ref IS NOT NULL
+         WHERE t.thread_id = $1 AND t.status = 'running' AND t.provider_turn_ref IS NOT NULL
            AND c.kind = 'startTurn' AND c.status = 'completed'`,
         thread.id,
       ),
@@ -118,7 +117,7 @@ async function runningThread(title: string) {
   return { threadId: thread.id, turnId: turn!.id };
 }
 
-describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scripted worker)", () => {
+describe("worker restart and lost turns (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     edge = await gw.addWorker("edge", ["/edge"]);
@@ -152,13 +151,13 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
     ).steer!;
 
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM turn_steers WHERE id = $1::uuid", steer.id),
+      () => query<{ status: string }>("SELECT status FROM turn_steers WHERE id = $1", steer.id),
       (r) => r[0]?.status === "accepted",
     );
     const requestId = Bun.randomUUIDv7();
     worker.ask({ requestId, threadId, turnId, kind: InteractionKind.PERMISSION, toolName: "shell", requestJson: "{}" });
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId),
+      () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", requestId),
       (r) => r[0]?.status === "pending",
     );
 
@@ -192,7 +191,7 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
       () =>
         query<{ id: string; turn_id: string; status: string }>(
           `SELECT c.id, c.turn_id, c.status FROM worker_commands c JOIN turns t ON t.id = c.turn_id
-           WHERE c.thread_id = $1::uuid AND c.kind = 'startTurn' AND c.turn_id <> $2::uuid ORDER BY t.ordinal`,
+           WHERE c.thread_id = $1 AND c.kind = 'startTurn' AND c.turn_id <> $2 ORDER BY t.ordinal`,
           threadId,
           turnId,
         ),
@@ -207,13 +206,12 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
       [...starts].map(([id, start]) => ({ id, turn_id: start.turnId, status: "completed" })),
     );
     expect(
-      (await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId))[0]
-        ?.status,
+      (await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", requestId))[0]?.status,
     ).toBe("expired");
     expect(
       (
         await query<{ status: string; reason: string }>(
-          "SELECT status, reason FROM turn_steers WHERE id = $1::uuid",
+          "SELECT status, reason FROM turn_steers WHERE id = $1",
           steer.id,
         )
       )[0],
@@ -427,10 +425,7 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
 
     const stored = async () =>
       (
-        await query<{ provider_thread_id: string }>(
-          "SELECT provider_thread_id FROM threads WHERE id = $1::uuid",
-          thread.id,
-        )
+        await query<{ provider_thread_id: string }>("SELECT provider_thread_id FROM threads WHERE id = $1", thread.id)
       )[0]?.provider_thread_id;
 
     const first = await stored();
@@ -465,7 +460,7 @@ describe.skipIf(!dockerAvailable)("worker restart and lost turns (gateway + scri
       (rows) => rows[0]?.status === "completed",
     );
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id = $1::uuid", thread.id),
+      () => query<{ status: string }>("SELECT status FROM worker_commands WHERE thread_id = $1", thread.id),
       (rows) => rows.length > 0 && rows.every((row) => row.status === "completed"),
     );
   }, 30_000);

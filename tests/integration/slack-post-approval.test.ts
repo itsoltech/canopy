@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { botEntries, layoutChat } from "@canopy/domain/bot-chat";
 import { oauthRedirectUrl } from "../../apps/gateway/src/connectors/catalog.ts";
 import { eventually } from "./support/gateway.ts";
@@ -9,7 +8,7 @@ import { fakeConnector } from "./support/connector.ts";
 import { harnessBots, type HarnessBots } from "./support/harness-bots.ts";
 import { slackOAuthFixture } from "./support/slack-oauth.ts";
 
-describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker", () => {
+describe("direct Slack posts through gateway and worker", () => {
   const mcp = fakeConnector({ userToken: true });
   const slack = slackOAuthFixture();
   const standaloneToken = "xoxb-standalone-fixture";
@@ -182,7 +181,9 @@ describe.skipIf(!dockerAvailable)("direct Slack posts through gateway and worker
     const routine = (await f.settled(bot.id)).routines[0]!;
 
     const runRoutine = async () => {
-      await f.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1", [routine.id]);
+      await f.query("UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now') WHERE id=$1", [
+        routine.id,
+      ]);
       await core.bots.tick();
     };
 

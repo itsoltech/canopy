@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inspect } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { ImportPageSchema } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
+import { Effect } from "effect";
 import { ThreadContinued } from "../../apps/gateway/src/imports/append.ts";
 import { ingestPage } from "../../apps/gateway/src/imports/ingest.ts";
-import { createRun, type ItemRow, type NewItem } from "../../apps/gateway/src/imports/store.ts";
+import { createRun, items as readRunItems, type ItemRow, type NewItem } from "../../apps/gateway/src/imports/store.ts";
 import {
   cancelRun,
   failItem,
@@ -16,13 +16,13 @@ import {
   runnerRunStatus,
   undoRun,
 } from "../../apps/gateway/src/imports/transitions.ts";
+import { jsonRows } from "../../apps/gateway/src/sql-values.ts";
 import { eventually } from "./support/gateway.ts";
 import { importFixture } from "./support/imports.ts";
 
 /**
- * Lock order of the CLI import (docs/import.md, "Blokady"), on PostgreSQL: append creation, undo, cancel, resume,
- * page writes, failures and the release of deleted threads run against the same threads at once, many rounds. None
- * of them may deadlock (40P01), and every thread keeps exactly one import that owns it.
+ * Concurrent CLI import operations against the same SQLite database. Writes must finish without escaping lock
+ * errors, and every thread keeps exactly one import that owns it.
  */
 /** What the transactions below return; only failures matter here. */
 type Outcome =
@@ -33,7 +33,7 @@ type Outcome =
   | { readonly undone: boolean }
   | { readonly failed: boolean };
 
-describe.skipIf(!dockerAvailable)("CLI import: concurrent transactions", () => {
+describe("CLI import: concurrent transactions", () => {
   const dir = tempDir("canopy-import-locks-");
   let f: Awaited<ReturnType<typeof importFixture>>;
   let threads: string[] = [];
@@ -59,9 +59,29 @@ describe.skipIf(!dockerAvailable)("CLI import: concurrent transactions", () => {
   });
 
   const owning = (threadId: string) =>
-    f.sql(
-      (sql) => sql<ItemRow>`
-        SELECT * FROM import_items WHERE thread_id = ${threadId}::uuid AND status = 'done' ORDER BY id DESC LIMIT 1`,
+    f.sql((sql) =>
+      sql<
+        Pick<
+          ItemRow,
+          | "id"
+          | "agent_cli"
+          | "root_id"
+          | "native_id"
+          | "source_key"
+          | "title"
+          | "cwd"
+          | "snapshot"
+          | "target"
+          | "cursor"
+          | "bytes_total"
+          | "bytes_done"
+        >
+      >`
+        SELECT id, agent_cli, root_id, native_id, source_key, title, cwd, snapshot, target, cursor,
+               CAST(bytes_total AS TEXT) AS bytes_total, CAST(bytes_done AS TEXT) AS bytes_done
+          FROM import_items WHERE thread_id = ${threadId} AND status = 'done' ORDER BY id DESC LIMIT 1`.pipe(
+        Effect.map(jsonRows(sql, "snapshot", "target")),
+      ),
     );
 
   /** Append items continuing each thread from the item that owns it now. */
@@ -117,15 +137,18 @@ describe.skipIf(!dockerAvailable)("CLI import: concurrent transactions", () => {
     await run();
   };
 
-  const runItems = (runId: string) =>
-    f.sql((sql) => sql<ItemRow>`SELECT * FROM import_items WHERE run_id = ${runId}::uuid ORDER BY id`);
+  const runItems = (runId: string) => f.sql((sql) => readRunItems(sql, runId));
 
-  const deadlocked = (results: readonly PromiseSettledResult<unknown>[]) =>
-    results.filter((r) => r.status === "rejected" && /40P01|deadlock/i.test(inspect(r.reason, { depth: 8 })));
+  const lockFailures = (results: readonly PromiseSettledResult<unknown>[]) =>
+    results.filter(
+      (r) =>
+        r.status === "rejected" &&
+        /SQLITE_BUSY|SQLITE_LOCKED|database (?:table )?is locked/i.test(inspect(r.reason, { depth: 8 })),
+    );
 
-  test("append creation, undo, cancel, resume and page writes never deadlock", async () => {
+  test("append creation, undo, cancel, resume and page writes handle SQLite lock contention", async () => {
     let current = await appendRun();
-    let deadlocks = 0;
+    expect(current).toBeDefined();
 
     for (let round = 0; round < 40 && current; round++) {
       const runId = current;
@@ -152,12 +175,12 @@ describe.skipIf(!dockerAvailable)("CLI import: concurrent transactions", () => {
         ].map(jittered),
       );
 
-      deadlocks += deadlocked(results).length;
+      expect(lockFailures(results)).toEqual([]);
 
       // Whatever won, settle it the way the runner and the owner would, and go on from what owns the threads now.
       const open = await f.sql(
         (sql) => sql<{ id: string }>`
-          SELECT id FROM import_runs WHERE worker_id = ${f.workerId}::uuid AND status IN ('running', 'paused')`,
+          SELECT id FROM import_runs WHERE worker_id = ${f.workerId} AND status IN ('running', 'paused')`,
       );
 
       for (const { id } of open) {
@@ -168,22 +191,20 @@ describe.skipIf(!dockerAvailable)("CLI import: concurrent transactions", () => {
       current = await appendRun();
     }
 
-    expect(deadlocks).toBe(0);
-
     // Each thread is owned by exactly one live import, and its timeline ends where the thread says.
     for (const threadId of threads) {
       const live = await f.sql(
         (sql) => sql<{ n: number }>`
-          SELECT count(*)::int AS n FROM import_items
-           WHERE thread_id = ${threadId}::uuid AND status IN ('pending', 'importing', 'done', 'failed')`,
+          SELECT count(*) AS n FROM import_items
+           WHERE thread_id = ${threadId} AND status IN ('pending', 'importing', 'done', 'failed')`,
       );
 
       expect(live[0]!.n).toBe(1);
 
       const seq = await f.sql(
         (sql) => sql<{ last: string; max: string }>`
-          SELECT t.last_seq::text AS last, coalesce((SELECT max(seq) FROM thread_events WHERE thread_id = t.id), 0)::text AS max
-            FROM threads t WHERE t.id = ${threadId}::uuid`,
+          SELECT CAST(t.last_seq AS TEXT) AS last, CAST(coalesce((SELECT max(seq) FROM thread_events WHERE thread_id = t.id), 0) AS TEXT) AS max
+            FROM threads t WHERE t.id = ${threadId}`,
       );
 
       expect(seq[0]!.last).toBe(seq[0]!.max);

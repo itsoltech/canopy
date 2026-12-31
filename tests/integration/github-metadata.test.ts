@@ -7,7 +7,6 @@ import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { ownerUserId, serviceTokenAuth, uiRoutes } from "@canopy/gateway/api";
 import { startGrpcServer } from "@canopy/transport";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { mutationRequest } from "@canopy/domain/github-mutations";
@@ -23,7 +22,7 @@ const code = (promise: Promise<object>) =>
     (e) => ConnectError.from(e).code,
   );
 
-describe.skipIf(!dockerAvailable)("GitHub metadata ownership, conflicts and durable effects", () => {
+describe("GitHub metadata ownership, conflicts and durable effects", () => {
   const fixture = metadataFixture(),
     browser = githubBrowser();
 
@@ -189,7 +188,7 @@ describe.skipIf(!dockerAvailable)("GitHub metadata ownership, conflicts and dura
     const abandoned = await request("set_labels", { metadataIds: ["LABEL_0"] });
     await gw.api.preparePullRequestMutation(abandoned, browser);
     await sql(
-      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=now()-interval '1 second' WHERE request_id=$1::uuid",
+      "UPDATE github_mutation_receipts SET state='in_flight',lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE request_id=$1",
       [abandoned.clientRequestId],
     );
     expect((await gw.api.setPullRequestLabels(abandoned, browser)).state).toBe("uncertain");

@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import { Schema } from "effect";
 import { nodeRef, qualifyId, splitId } from "@canopy/domain/computers";
 import { AgentBusStore } from "@canopy/gateway/store";
 import type { BotModel, BotTurn } from "../../../apps/gateway/src/bots/types.ts";
@@ -84,12 +85,15 @@ export async function checkLinkedDelegatingBot(
   b.worker.holdTurns = true;
 
   try {
-    await a.core.linkedAgents.query("UPDATE bot_routines SET next_run_at=now() WHERE id=$1::uuid", [routine.id]);
+    await a.core.linkedAgents.query(
+      "UPDATE bot_routines SET next_run_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now') WHERE id=$1",
+      [routine.id],
+    );
 
     const [spawn] = await eventually(
       () =>
-        a.core.linkedAgents.query<{ target_id: string; call_id: string; result: { turn_id: string } }>(
-          "SELECT target_id,call_id,result FROM computer_agent_calls WHERE actor_id=$1::uuid AND source_routine_id=$2::uuid AND direction='outgoing' AND operation='spawn' AND result IS NOT NULL",
+        a.core.linkedAgents.query<{ target_id: string; call_id: string; result: string }>(
+          "SELECT target_id,call_id,result FROM computer_agent_calls WHERE actor_id=$1 AND source_routine_id=$2 AND direction='outgoing' AND operation='spawn' AND result IS NOT NULL",
           [bot, routine.id],
         ),
       (rows) => rows.length === 1,
@@ -97,7 +101,12 @@ export async function checkLinkedDelegatingBot(
 
     const threadId = spawn!.target_id;
     target = route(threadId);
-    const turnId = splitId(spawn!.result.turn_id).id;
+
+    const spawnResult = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ turn_id: Schema.String })))(
+      spawn!.result,
+    );
+
+    const turnId = splitId(spawnResult.turn_id).id;
 
     const expectTurnContext = async (expected: string) => {
       const context = await eventually(
@@ -117,7 +126,7 @@ export async function checkLinkedDelegatingBot(
     expect(response).toMatchObject({ bot_id: qualifyId(bot, aNode), delivery: "queue" });
     expect((await b.worker.callTool(request)).resultJson).toBe(sent.resultJson);
 
-    const callback = await a.core.linkedAgents.query<BotTurn>("SELECT * FROM bot_turns WHERE id=$1::uuid", [
+    const callback = await a.core.linkedAgents.query<BotTurn>("SELECT * FROM bot_turns WHERE id=$1", [
       splitId(response.turn_id).id,
     ]);
 
@@ -180,7 +189,7 @@ export async function checkLinkedDelegatingBot(
     const finals = await eventually(
       () =>
         a.core.linkedAgents.query<BotTurn>(
-          "SELECT * FROM bot_turns WHERE bot_id=$1::uuid AND client_request_id LIKE $2 AND status='completed'",
+          "SELECT * FROM bot_turns WHERE bot_id=$1 AND client_request_id LIKE $2 AND status='completed'",
           [bot, `report:${nodeRef(bNode)}:%:${turnId}`],
         ),
       (rows) => rows.length === (mixed ? 2 : 1),
@@ -227,7 +236,7 @@ export async function checkLinkedDelegatingBot(
 
     const [privateCallback] = await eventually(
       () =>
-        a.core.linkedAgents.query<BotTurn>("SELECT * FROM bot_turns WHERE id=$1::uuid", [
+        a.core.linkedAgents.query<BotTurn>("SELECT * FROM bot_turns WHERE id=$1", [
           splitId(privateResponse.turn_id).id,
         ]),
       (rows) => rows[0]?.status === "completed",

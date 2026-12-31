@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { create } from "@bufbuild/protobuf";
 import { CommandResultSchema, Provider, UsageScope, ui } from "@canopy/contracts";
-import { dockerAvailable, startPostgres } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { hasEffectiveCost, usageReport } from "@canopy/domain/usage-report";
@@ -18,6 +17,7 @@ import { gatewayServices } from "../../apps/gateway/src/runtime.ts";
 import { accountGeneration } from "../../apps/gateway/src/usage/generation.ts";
 import { routedMobileClient, type PinnedTransport } from "../../apps/mobile/src/api/routes.ts";
 import { requestUsageReport } from "../../apps/mobile/src/features/usage/request.ts";
+import { startTestDatabase } from "./support/gateway.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 
 const usageMethods = ["GetUsageStats"];
@@ -173,83 +173,79 @@ describe("native Usage report over pinned Connect", () => {
   });
 });
 
-test.skipIf(!dockerAvailable)(
-  "a paired mobile device reads filtered Usage and loses access after revocation",
-  async () => {
-    const pg = await startPostgres({ migrated: true });
-    const key = randomBytes(32);
-    const runtime = ManagedRuntime.make(gatewayServices(key).pipe(Layer.provideMerge(pg.layer)));
-    let core: GatewayCore | undefined;
-    let unmount: (() => void) | undefined;
+test("a paired mobile device reads filtered Usage and loses access after revocation", async () => {
+  const db = await startTestDatabase();
+  const key = randomBytes(32);
+  const runtime = ManagedRuntime.make(gatewayServices(key).pipe(Layer.provideMerge(db.layer)));
+  let core: GatewayCore | undefined;
+  let unmount: (() => void) | undefined;
 
-    try {
-      const userId = await runtime.runPromise(
-        GatewayStore.use((store) => store.ensureUser("usage@example.test", "Usage")),
+  try {
+    const userId = await runtime.runPromise(
+      GatewayStore.use((store) => store.ensureUser("usage@example.test", "Usage")),
+    );
+
+    core = new GatewayCore({ runtime, userId, instanceId: "mobile-usage" });
+    const network = new NetworkAccess({ store: new ComputerStore(runtime, userId, key), host: "127.0.0.1", port: 0 });
+    core.network = network;
+    unmount = mountMobileNetwork(core, network);
+    await network.start();
+    await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
+    const transport = nodePinnedTransport();
+    const connection = core.mobile.networkRoutes();
+    const invitation = await core.mobile.create();
+
+    const paired = await routedMobileClient({ connection, transport }).pairing.exchangeMobilePairing({
+      code: invitation.code,
+      name: "Fixture phone",
+      platform: "ios",
+    });
+
+    const { api } = routedMobileClient({ connection, token: paired.deviceToken, transport });
+    const worker = { id: Bun.randomUUIDv7(), name: "Studio" };
+
+    for (const [provider, requestedServiceTier, inputTokens] of [
+      [Provider.CODEX, "", 17n],
+      [Provider.CODEX, "fast", 29n],
+      [Provider.CLAUDE, "", 41n],
+    ] as const) {
+      await accountGeneration(
+        runtime,
+        userId,
+        provider,
+        "fixture-model",
+        create(CommandResultSchema, {
+          commandId: Bun.randomUUIDv7(),
+          ok: true,
+          consumedUsage: { scope: UsageScope.TURN, requestedServiceTier, inputTokens, estimatedCostUsd: 0.25 },
+        }),
+        worker,
       );
-
-      core = new GatewayCore({ runtime, userId, instanceId: "mobile-usage" });
-      const network = new NetworkAccess({ store: new ComputerStore(runtime, userId, key), host: "127.0.0.1", port: 0 });
-      core.network = network;
-      unmount = mountMobileNetwork(core, network);
-      await network.start();
-      await network.update(create(ui.UpdateNetworkAccessRequestSchema, { action: "set_enabled", enabled: true }));
-      const transport = nodePinnedTransport();
-      const connection = core.mobile.networkRoutes();
-      const invitation = await core.mobile.create();
-
-      const paired = await routedMobileClient({ connection, transport }).pairing.exchangeMobilePairing({
-        code: invitation.code,
-        name: "Fixture phone",
-        platform: "ios",
-      });
-
-      const { api } = routedMobileClient({ connection, token: paired.deviceToken, transport });
-      const worker = { id: Bun.randomUUIDv7(), name: "Studio" };
-
-      for (const [provider, requestedServiceTier, inputTokens] of [
-        [Provider.CODEX, "", 17n],
-        [Provider.CODEX, "fast", 29n],
-        [Provider.CLAUDE, "", 41n],
-      ] as const) {
-        await accountGeneration(
-          runtime,
-          userId,
-          provider,
-          "fixture-model",
-          create(CommandResultSchema, {
-            commandId: Bun.randomUUIDv7(),
-            ok: true,
-            consumedUsage: { scope: UsageScope.TURN, requestedServiceTier, inputTokens, estimatedCostUsd: 0.25 },
-          }),
-          worker,
-        );
-      }
-
-      const request = { days: 7, provider: "codex", requestedServiceTier: "", activityKind: "generation" };
-      const signal = new AbortController().signal;
-      const report = await requestUsageReport(api, request, signal);
-
-      expect(report.status).toBe("ready");
-
-      if (report.status !== "ready") throw new Error("Expected a Usage report from the paired gateway");
-      expect(report.data.days).toHaveLength(7);
-      expect(report.data.totals).toMatchObject({ inputTokens: 17n, reports: 1n, effectiveCostUsd: 0.25 });
-      expect(report.data.providers).toMatchObject([{ key: "codex", totals: { inputTokens: 17n } }]);
-      expect(report.data.speeds).toMatchObject([{ key: "", totals: { inputTokens: 17n } }]);
-      expect(report.data.activities).toMatchObject([{ key: "generation", totals: { inputTokens: 17n } }]);
-      expect(usageReport(report.data).workers).toMatchObject([
-        { key: worker.id, label: "Studio", amounts: { input: 17n, effectiveCost: 0.25 } },
-      ]);
-
-      await core.mobile.revoke(paired.device!.id, "device");
-      await expect(requestUsageReport(api, request, signal)).rejects.toMatchObject({ code: Code.Unauthenticated });
-    } finally {
-      unmount?.();
-      await core?.network?.close();
-      await core?.stopSweep();
-      await runtime.dispose();
-      await pg.stop();
     }
-  },
-  60_000,
-);
+
+    const request = { days: 7, provider: "codex", requestedServiceTier: "", activityKind: "generation" };
+    const signal = new AbortController().signal;
+    const report = await requestUsageReport(api, request, signal);
+
+    expect(report.status).toBe("ready");
+
+    if (report.status !== "ready") throw new Error("Expected a Usage report from the paired gateway");
+    expect(report.data.days).toHaveLength(7);
+    expect(report.data.totals).toMatchObject({ inputTokens: 17n, reports: 1n, effectiveCostUsd: 0.25 });
+    expect(report.data.providers).toMatchObject([{ key: "codex", totals: { inputTokens: 17n } }]);
+    expect(report.data.speeds).toMatchObject([{ key: "", totals: { inputTokens: 17n } }]);
+    expect(report.data.activities).toMatchObject([{ key: "generation", totals: { inputTokens: 17n } }]);
+    expect(usageReport(report.data).workers).toMatchObject([
+      { key: worker.id, label: "Studio", amounts: { input: 17n, effectiveCost: 0.25 } },
+    ]);
+
+    await core.mobile.revoke(paired.device!.id, "device");
+    await expect(requestUsageReport(api, request, signal)).rejects.toMatchObject({ code: Code.Unauthenticated });
+  } finally {
+    unmount?.();
+    await core?.network?.close();
+    await core?.stopSweep();
+    await runtime.dispose();
+    await db.stop();
+  }
+}, 60_000);

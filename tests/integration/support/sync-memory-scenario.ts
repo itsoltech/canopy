@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { qualifyId } from "@canopy/domain/computers";
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { heapStats } from "bun:jsc";
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { computersState } from "../../../apps/gateway/src/computers/runtime-context.ts";
 import { computersSyncMirror } from "../../../apps/gateway/src/computers/runtime-mirrors.ts";
 import { readThreadRange } from "../../../apps/gateway/src/computers/range-source.ts";
@@ -60,7 +63,7 @@ export class SyncMemoryScenario {
         break;
       case "memory-suppressed": {
         const rows = await this.computer.links.store.query<{ attempts: number }>(
-          "SELECT attempts FROM thread_publication_failures WHERE thread_id=$1::uuid",
+          "SELECT attempts FROM thread_publication_failures WHERE thread_id=$1",
           [this.computer.threads[0]],
         );
 
@@ -92,9 +95,10 @@ export class SyncMemoryScenario {
       ).workspace!.id;
     }
 
-    await links.store.query("UPDATE threads SET deleted_at=now() WHERE owner_user_id=$1::uuid AND deleted_at IS NULL", [
-      gateway.userId,
-    ]);
+    await links.store.query(
+      "UPDATE threads SET deleted_at=strftime('%Y-%m-%dT%H:%M:%f000Z','now') WHERE owner_user_id=$1 AND deleted_at IS NULL",
+      [gateway.userId],
+    );
     threads.length = 0;
 
     for (let n = 0; n < count; n++) {
@@ -114,14 +118,30 @@ export class SyncMemoryScenario {
   }
 
   async items(thread: string, first: number, last: number) {
-    await this.computer.links.store.query(
-      `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-      SELECT $1::uuid,'item-'||n,'commandExecution','completed',jsonb_build_object('itemId','item-'||n,
-        'status','COMPLETED','commandExecution',jsonb_build_object('command','synthetic','output',repeat(md5(n::text),1024))),n,n
-      FROM generate_series($2::int,$3::int) n`,
-      [thread, first, last],
+    await this.computer.gateway.runtime.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            for (let n = first; n <= last; n++) {
+              const content = JSON.stringify({
+                itemId: `item-${n}`,
+                status: "COMPLETED",
+                commandExecution: {
+                  command: "synthetic",
+                  output: createHash("md5").update(String(n)).digest("hex").repeat(1024),
+                },
+              });
+
+              yield* sql`INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+                VALUES(${thread},${`item-${n}`},'commandExecution','completed',${content},${n},${n})`;
+            }
+
+            yield* sql`UPDATE threads SET last_seq=${last} WHERE id=${thread}`;
+          }),
+        );
+      }),
     );
-    await this.computer.links.store.query("UPDATE threads SET last_seq=$2 WHERE id=$1::uuid", [thread, last]);
   }
 
   async watch(command: Control) {
@@ -199,7 +219,7 @@ export class SyncMemoryScenario {
     const failedAt = async () =>
       (
         await links.store.query<{ at: string | null }>(
-          "SELECT failed_at::text AS at FROM thread_range_failures WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid",
+          "SELECT failed_at AS at FROM thread_range_failures WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3",
           [links.store.owner, node, thread],
         )
       )[0]?.at;
@@ -231,9 +251,9 @@ export class SyncMemoryScenario {
     const ready = await eventually(
       async () => {
         const rows = await store.query<{ count: number }>(
-          `SELECT count(*)::integer AS count FROM thread_range_state
-        WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=ANY($3::uuid[]) AND applied_seq=head_seq`,
-          [store.owner, command.node, command.threads],
+          `SELECT count(*) AS count FROM thread_range_state
+        WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id IN (SELECT value FROM json_each($3)) AND applied_seq=head_seq`,
+          [store.owner, command.node, JSON.stringify(command.threads)],
         );
 
         const thread = command.code
@@ -254,11 +274,15 @@ export class SyncMemoryScenario {
     const thread = this.computer.threads[0]!;
     await readThreadRange(store, create(ui.ThreadSyncCursorSchema, { threadId: thread }));
 
-    const rows = await store.query<{ seq: string }>(
-      `WITH next AS (UPDATE thread_replication_clock SET head_seq=head_seq+1 WHERE thread_id=$1::uuid RETURNING epoch,head_seq)
-      INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,payload)
-      SELECT $1::uuid,epoch,head_seq,'future','broken',decode('0f','hex') FROM next RETURNING seq::text`,
+    const [next] = await store.query<{ epoch: string; head_seq: string | number }>(
+      "UPDATE thread_replication_clock SET head_seq=head_seq+1 WHERE thread_id=$1 RETURNING epoch,head_seq",
       [thread],
+    );
+
+    const rows = await store.query<{ seq: string | number }>(
+      `INSERT INTO thread_replication_journal(thread_id,epoch,seq,kind,entity_id,payload)
+      VALUES($1,$2,$3,'future','broken',$4) RETURNING seq`,
+      [thread, next!.epoch, next!.head_seq, Uint8Array.of(0x0f)],
     );
 
     this.#brokenSeq = BigInt(rows[0]!.seq);
@@ -270,7 +294,7 @@ export class SyncMemoryScenario {
     const failed = await eventually(
       async () => {
         const rows = await store.query<{ reason: string }>(
-          `SELECT reason FROM thread_range_failures WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid`,
+          `SELECT reason FROM thread_range_failures WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3`,
           [store.owner, command.node, command.threads[0]],
         );
 
@@ -288,7 +312,7 @@ export class SyncMemoryScenario {
     try {
       await store.query(
         `UPDATE thread_range_state SET applied_seq=head_seq+1
-        WHERE owner_user_id=$1::uuid AND origin_node_id=$2 AND thread_id=$3::uuid`,
+        WHERE owner_user_id=$1 AND origin_node_id=$2 AND thread_id=$3`,
         [store.owner, command.node, command.threads[0]],
       );
     } catch {
@@ -311,7 +335,7 @@ export class SyncMemoryScenario {
     );
 
     await this.computer.links.store.query(
-      "UPDATE thread_replication_journal SET payload=$3 WHERE thread_id=$1::uuid AND seq=$2",
+      "UPDATE thread_replication_journal SET payload=$3 WHERE thread_id=$1 AND seq=$2",
       [thread, this.#brokenSeq, payload],
     );
     await this.computer.gateway.api.updateThread({ threadId: thread, title });

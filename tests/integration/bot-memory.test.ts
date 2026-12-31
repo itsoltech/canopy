@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { fromBinary } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { CommandSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -29,7 +28,7 @@ function result(text: string) {
   return toolObject(mcpResult(text.slice("TOOL_RESULT:".length)).result.content[0]!.text);
 }
 
-describe.skipIf(!dockerAvailable)("durable bot memory through the worker harness", () => {
+describe("durable bot memory through the worker harness", () => {
   let f: HarnessBots;
   let clock = new Date();
   beforeAll(async () => {

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { PrChecksNote } from "@canopy/domain";
 import { createRequest } from "@canopy/domain/github-lifecycle";
 import { Effect } from "effect";
@@ -35,7 +34,7 @@ const deliveries = (gw: TestGateway, threadId: string) =>
         SELECT w.call_id IS NULL AS automatic, n.body, n.status, t.status AS "turnStatus", t.input->>'text' AS text
         FROM pr_check_notes n JOIN pr_check_watches w ON w.id=n.watch_id
         LEFT JOIN turns t ON t.id=n.turn_id
-        WHERE n.thread_id=${threadId}::uuid ORDER BY n.created_at, n.id`;
+        WHERE n.thread_id=${threadId} ORDER BY n.created_at, n.id`;
     }),
   );
 
@@ -196,7 +195,7 @@ test("a PR linked by a subagent notifies the main agent once, including when bot
   }
 }, 30_000);
 
-describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pull requests", () => {
+describe("automatic GitHub notifications for linked pull requests", () => {
   test("waits through check fanout, deduplicates across a restart and follows new heads", async () => {
     const fixture = pollingFixture();
     fixture.state.mergeable = "UNKNOWN";
@@ -246,9 +245,9 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
       expect(failed?.text).toContain("run 123");
       expect(failed?.text).not.toContain("watch_id");
 
-      const { pg, secretsKey, workerId, workerCredential } = gw;
+      const { db, secretsKey, workerId, workerCredential } = gw;
       await gw.close(true);
-      gw = await startTestGateway({ github: fixture.options, storage: { pg, secretsKey, workerId, workerCredential } });
+      gw = await startTestGateway({ github: fixture.options, storage: { db, secretsKey, workerId, workerCredential } });
       await idle(gw, thread);
       await tick(gw, fixture, 150_000);
       await tick(gw, fixture, 150_000);
@@ -461,7 +460,7 @@ describe.skipIf(!dockerAvailable)("automatic GitHub notifications for linked pul
           await gw.runtime.runPromise(
             Effect.gen(function* () {
               const sql = yield* SqlClient.SqlClient;
-              yield* sql`UPDATE project_workspaces SET git_origin=${gitRepository} WHERE id=${thread.workspaceId}::uuid`;
+              yield* sql`UPDATE project_workspaces SET git_origin=${gitRepository} WHERE id=${thread.workspaceId}`;
             }),
           );
 

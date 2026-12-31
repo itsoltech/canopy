@@ -14,7 +14,6 @@ import {
   TurnOutcome,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore, Ingest } from "@canopy/gateway/store";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -48,18 +47,18 @@ interface TurnState {
 
 const turns = (threadId: string) =>
   query<TurnState>(
-    "SELECT id, status, input->>'text' AS text, interrupt_source, interrupt_reason, error_source, error_code, error FROM turns WHERE thread_id = $1::uuid ORDER BY ordinal",
+    "SELECT id, status, input->>'text' AS text, interrupt_source, interrupt_reason, error_source, error_code, error FROM turns WHERE thread_id = $1 ORDER BY ordinal",
     threadId,
   );
 
 const items = (threadId: string) =>
   query<{ item_id: string; status: string }>(
-    "SELECT item_id, status FROM thread_items WHERE thread_id = $1::uuid AND type <> 'interaction_prompt' ORDER BY first_seq",
+    "SELECT item_id, status FROM thread_items WHERE thread_id = $1 AND type <> 'interaction_prompt' ORDER BY first_seq",
     threadId,
   );
 
 const threadStatus = async (threadId: string) =>
-  (await query<{ status: string }>("SELECT status FROM threads WHERE id = $1::uuid", threadId))[0]?.status;
+  (await query<{ status: string }>("SELECT status FROM threads WHERE id = $1", threadId))[0]?.status;
 
 const snapshotOf = async (threadId: string) => {
   const updates = await watchUntil(gw.api, threadId, (u) => u.some((x) => x.change.case === "snapshot"));
@@ -122,7 +121,7 @@ async function usable(threadId: string, text: string) {
   return all;
 }
 
-describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)", () => {
+describe("durable threads (gateway + scripted worker)", () => {
   beforeAll(async () => {
     gw = await startTestGateway();
     edge = await gw.addWorker("edge", ["/edge"]);
@@ -155,7 +154,7 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
 
       worker.ask(request);
       await eventually(
-        () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId),
+        () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", requestId),
         (r) => r[0]?.status === "pending",
       );
       worker.link.close();
@@ -166,10 +165,16 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
         ),
       ).toBe(false);
       // A day without traffic exceeds the gateway's stale threshold, but the worker process still owns its turn.
-      await query("UPDATE threads SET updated_at = now() - interval '1 day' WHERE id = $1::uuid", running.threadId);
-      await query("UPDATE turns SET started_at = now() - interval '1 day' WHERE id = $1::uuid", running.turnId);
       await query(
-        "UPDATE interaction_requests SET created_at = now() - interval '1 day' WHERE id = $1::uuid",
+        "UPDATE threads SET updated_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
+        running.threadId,
+      );
+      await query(
+        "UPDATE turns SET started_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
+        running.turnId,
+      );
+      await query(
+        "UPDATE interaction_requests SET created_at = strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 day') WHERE id = $1",
         requestId,
       );
       expect(await gw.core.sweep()).not.toContain(running.threadId);
@@ -196,7 +201,7 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
       expect((await snapshotOf(running.threadId)).interactions).toEqual([]);
       expect(
         await query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM thread_items WHERE thread_id = $1::uuid AND type = 'interaction_prompt'",
+          "SELECT count(*) AS n FROM thread_items WHERE thread_id = $1 AND type = 'interaction_prompt'",
           running.threadId,
         ),
       ).toEqual([{ n: 1 }]);
@@ -259,7 +264,7 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
       (i) => i.length === 4,
     );
     await eventually(
-      () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId),
+      () => query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", requestId),
       (r) => r[0]?.status === "pending",
     );
 
@@ -292,14 +297,13 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
     await live;
     // Nothing waits any more: the question expired, the thread is idle.
     expect(
-      (await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1::uuid", requestId))[0]
-        ?.status,
+      (await query<{ status: string }>("SELECT status FROM interaction_requests WHERE id = $1", requestId))[0]?.status,
     ).toBe("expired");
     expect(await threadStatus(threadId)).toBe("idle");
 
     // The audit trail of what the gateway closed.
     const audit = await query<{ item_id: string; reason: string }>(
-      "SELECT item_id, raw->>'reason' AS reason FROM thread_events WHERE thread_id = $1::uuid AND origin = 'gateway' AND raw->>'reason' IS NOT NULL ORDER BY seq",
+      "SELECT item_id, raw->>'reason' AS reason FROM thread_events WHERE thread_id = $1 AND origin = 'gateway' AND raw->>'reason' IS NOT NULL ORDER BY seq",
       threadId,
     );
 
@@ -462,7 +466,7 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
     const turnId = Bun.randomUUIDv7();
     await query(
       `INSERT INTO turns (id, thread_id, ordinal, status, trigger, input, last_seq, completed_at)
-       VALUES ($1::uuid, $2::uuid, 1, 'completed', 'provider', '{}', 1, now())`,
+       VALUES ($1, $2, 1, 'completed', 'provider', '{}', 1, strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))`,
       turnId,
       threadId,
     );
@@ -470,13 +474,13 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
     // a question of a finished turn still pending.
     await query(
       `INSERT INTO thread_items (thread_id, item_id, turn_id, type, status, content, first_seq, last_seq)
-       VALUES ($1::uuid, 'stale-cmd', $2::uuid, 'command_execution', 'in_progress', '{"itemId":"stale-cmd","status":"ITEM_STATUS_IN_PROGRESS","commandExecution":{"command":"sleep 40"}}', 1, 1)`,
+       VALUES ($1, 'stale-cmd', $2, 'command_execution', 'in_progress', '{"itemId":"stale-cmd","status":"ITEM_STATUS_IN_PROGRESS","commandExecution":{"command":"sleep 40"}}', 1, 1)`,
       threadId,
       turnId,
     );
-    await query("UPDATE threads SET status = 'interrupted' WHERE id = $1::uuid", threadId);
+    await query("UPDATE threads SET status = 'interrupted' WHERE id = $1", threadId);
     await query(
-      `INSERT INTO interaction_requests (id, thread_id, turn_id, kind, tool_name, request, routed_to) VALUES ($1::uuid, $2::uuid, $3::uuid, 'permission', 'shell', '{}', 'human')`,
+      `INSERT INTO interaction_requests (id, thread_id, turn_id, kind, tool_name, request, routed_to) VALUES ($1, $2, $3, 'permission', 'shell', '{}', 'human')`,
       Bun.randomUUIDv7(),
       threadId,
       turnId,
@@ -487,14 +491,14 @@ describe.skipIf(!dockerAvailable)("durable threads (gateway + scripted worker)",
     expect(
       (
         await query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM interaction_requests WHERE thread_id = $1::uuid AND status = 'pending'",
+          "SELECT count(*) AS n FROM interaction_requests WHERE thread_id = $1 AND status = 'pending'",
           threadId,
         )
       )[0]?.n,
     ).toBe(0);
 
     const [audit] = await query<{ reason: string }>(
-      "SELECT raw->>'reason' AS reason FROM thread_events WHERE thread_id = $1::uuid AND origin = 'gateway' AND raw->>'reason' LIKE '%sweep%'",
+      "SELECT raw->>'reason' AS reason FROM thread_events WHERE thread_id = $1 AND origin = 'gateway' AND raw->>'reason' LIKE '%sweep%'",
       threadId,
     );
 

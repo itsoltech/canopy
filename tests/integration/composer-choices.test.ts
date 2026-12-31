@@ -9,7 +9,6 @@ import {
   ui,
 } from "@canopy/contracts";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
 import { composerChoices, composerModelSettings } from "@canopy/client-state/composer-choices";
 import { latestThreadChoices } from "@canopy/domain/new-thread-choices";
 import { GatewayCore } from "@canopy/gateway/core";
@@ -111,7 +110,7 @@ test("a fork keeps the selected turn's history and uses the composer after the o
   }
 });
 
-describe.skipIf(!dockerAvailable)("durable composer choices", () => {
+describe("durable composer choices", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -193,13 +192,19 @@ describe.skipIf(!dockerAvailable)("durable composer choices", () => {
     expect(completed.turns.find((turn) => turn.id === sent.turn!.id)?.status).toBe("completed");
     // A long provider continuation fills the history page without replacing the user's choices.
     await gw.runtime.runPromise(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,model,effort,permission_mode,last_seq)
-          SELECT gen_random_uuid(),${thread.id}::uuid,n,'provider','completed','{}'::jsonb,
-            'gpt-5.5','low','FULL_AUTO',last_seq FROM threads
-            CROSS JOIN generate_series(2,2048) n WHERE id=${thread.id}::uuid`;
-      }),
+      SqlClient.SqlClient.use((sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const [row] = yield* sql<{ last_seq: number }>`SELECT last_seq FROM threads WHERE id=${thread.id}`;
+            const lastSeq = row!.last_seq;
+
+            for (let n = 2; n <= 2048; n++) {
+              yield* sql`INSERT INTO turns(id,thread_id,ordinal,trigger,status,input,model,effort,permission_mode,last_seq)
+                VALUES(${crypto.randomUUID()},${thread.id},${n},'provider','completed','{}','gpt-5.5','low','FULL_AUTO',${lastSeq})`;
+            }
+          }),
+        ),
+      ),
     );
     const fresh = new GatewayCore({ runtime: gw.runtime, instanceId: "composer-restart", userId: gw.userId });
     const view = await snapshot(fresh, thread.id);

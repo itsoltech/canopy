@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { AgentToolCallSchema, Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import { botContexts } from "./fixtures/bot-probe.ts";
@@ -34,7 +33,7 @@ const handover = {
 
 const sampleOutput = "Customers can now filter orders by date.";
 
-describe.skipIf(!dockerAvailable)("learned bot skills through the worker harness", () => {
+describe("learned bot skills through the worker harness", () => {
   let f: HarnessBots;
   beforeAll(async () => {
     f = await harnessBots();
@@ -264,10 +263,10 @@ describe.skipIf(!dockerAvailable)("learned bot skills through the worker harness
         await f.query("SELECT status FROM bot_tool_calls WHERE turn_id=$1 AND tool->>'name'='preview_skill'", [turnId]),
       ).toEqual([{ status: "running" }]);
       // Simulate loss of the executing gateway lease before its waiting command can record a result.
-      await f.query("UPDATE bot_turns SET lease_token=$2,lease_until=now()-interval '1 second' WHERE id=$1", [
-        turnId,
-        crypto.randomUUID(),
-      ]);
+      await f.query(
+        "UPDATE bot_turns SET lease_token=$2,lease_until=strftime('%Y-%m-%dT%H:%M:%f000Z', 'now', '-1 second') WHERE id=$1",
+        [turnId, crypto.randomUUID()],
+      );
       await f.restartGateway();
       await f.reconnect();
       f.gw.core.bots.start();

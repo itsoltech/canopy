@@ -4,7 +4,6 @@ import { PermissionMode, Provider, SandboxProfileSchema, ui } from "@canopy/cont
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { nodeRef } from "@canopy/domain/computers";
-import { dockerAvailable } from "@canopy/db/testing";
 import { SANDBOX_PROFILES_CAPABILITY } from "@canopy/domain/sandbox-profiles";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +11,7 @@ import { join } from "node:path";
 import { linkedProjectFixture } from "./support/linked-projects.ts";
 import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("sandbox selections on composer drafts", () => {
+describe("sandbox selections on composer drafts", () => {
   let gw: TestGateway;
   let projectId: string;
   let workspaceId: string;
@@ -160,89 +159,85 @@ describe.skipIf(!dockerAvailable)("sandbox selections on composer drafts", () =>
   });
 });
 
-test.skipIf(!dockerAvailable)(
-  "a linked home rejects a different snapshot at the point of creation",
-  async () => {
-    const directory = mkdtempSync(join(tmpdir(), "canopy-draft-sandbox-"));
-    let fixture: Awaited<ReturnType<typeof linkedProjectFixture>> | undefined;
+test("a linked home rejects a different snapshot at the point of creation", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "canopy-draft-sandbox-"));
+  let fixture: Awaited<ReturnType<typeof linkedProjectFixture>> | undefined;
 
-    try {
-      fixture = await linkedProjectFixture(directory, { shared: true });
-      const { a, b, lb } = fixture;
-      const profile = { id: Bun.randomUUIDv7(), name: "Offline at origin", allowedDomains: [] };
+  try {
+    fixture = await linkedProjectFixture(directory, { shared: true });
+    const { a, b, lb } = fixture;
+    const profile = { id: Bun.randomUUIDv7(), name: "Offline at origin", allowedDomains: [] };
 
-      for (const [home, name] of [
-        [a, profile.name],
-        [b, "Different snapshot at the linked home"],
-      ] as const) {
-        const settings = JSON.stringify({ sandboxProfiles: { profiles: [{ ...profile, name }] } });
-        await home.gw.runtime.runPromise(
-          Effect.flatMap(
-            SqlClient.SqlClient,
-            (sql) =>
-              sql`INSERT INTO user_settings (user_id, settings, version)
-            VALUES (${home.gw.userId}::uuid, ${settings}::jsonb, 1)
+    for (const [home, name] of [
+      [a, profile.name],
+      [b, "Different snapshot at the linked home"],
+    ] as const) {
+      const settings = JSON.stringify({ sandboxProfiles: { profiles: [{ ...profile, name }] } });
+      await home.gw.runtime.runPromise(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) =>
+            sql`INSERT INTO user_settings (user_id, settings, version)
+            VALUES (${home.gw.userId}, ${settings}, 1)
             ON CONFLICT (user_id) DO UPDATE SET settings=user_settings.settings || excluded.settings`,
-          ),
-        );
-      }
-
-      const peer = nodeRef(lb.hello().nodeId);
-      const workspaceId = `${b.workspace.id}~${peer}`;
-      const overview = await a.gw.api.getOverview({});
-
-      const workspace = overview.projects
-        .flatMap((project) => project.workspaces)
-        .find((item) => item.id === workspaceId);
-
-      if (!workspace) throw new Error("The linked workspace is missing from the overview.");
-      const target = { projectId: workspace.projectId, workspaceId };
-      const clientRequestId = Bun.randomUUIDv7();
-
-      const saved = await a.gw.api.saveComposerDraft({
-        draft: {
-          id: Bun.randomUUIDv7(),
-          deviceId: "desktop",
-          deviceName: "Desktop",
-          target,
-          content: {
-            text: "Send with the saved snapshot.",
-            clientRequestId,
-            sandboxProfile: profile,
-          },
-        },
-        mutationId: Bun.randomUUIDv7(),
-      });
-
-      let receivedAtHome = "";
-      const createThread = b.gw.core.createThread;
-      b.gw.core.createThread = (input, ...args) => {
-        receivedAtHome = input.sandboxProfileDigest;
-
-        return createThread.call(b.gw.core, input, ...args);
-      };
-
-      expect(
-        await failure(
-          a.gw.api.createThread({
-            ...target,
-            provider: Provider.CODEX,
-            permissionMode: PermissionMode.FULL_AUTO,
-            sandboxProfileId: profile.id,
-            clientRequestId,
-            initialMessage: saved.content!.text,
-            draftId: saved.id,
-            draftRevision: saved.revision,
-          }),
         ),
-      ).toContain("Reselect the profile");
-
-      expect(receivedAtHome).toHaveLength(64);
-      expect((await b.gw.api.listThreads({ projectId: b.project.id })).threads).toHaveLength(0);
-    } finally {
-      await fixture?.close();
-      rmSync(directory, { recursive: true, force: true });
+      );
     }
-  },
-  60_000,
-);
+
+    const peer = nodeRef(lb.hello().nodeId);
+    const workspaceId = `${b.workspace.id}~${peer}`;
+    const overview = await a.gw.api.getOverview({});
+
+    const workspace = overview.projects
+      .flatMap((project) => project.workspaces)
+      .find((item) => item.id === workspaceId);
+
+    if (!workspace) throw new Error("The linked workspace is missing from the overview.");
+    const target = { projectId: workspace.projectId, workspaceId };
+    const clientRequestId = Bun.randomUUIDv7();
+
+    const saved = await a.gw.api.saveComposerDraft({
+      draft: {
+        id: Bun.randomUUIDv7(),
+        deviceId: "desktop",
+        deviceName: "Desktop",
+        target,
+        content: {
+          text: "Send with the saved snapshot.",
+          clientRequestId,
+          sandboxProfile: profile,
+        },
+      },
+      mutationId: Bun.randomUUIDv7(),
+    });
+
+    let receivedAtHome = "";
+    const createThread = b.gw.core.createThread;
+    b.gw.core.createThread = (input, ...args) => {
+      receivedAtHome = input.sandboxProfileDigest;
+
+      return createThread.call(b.gw.core, input, ...args);
+    };
+
+    expect(
+      await failure(
+        a.gw.api.createThread({
+          ...target,
+          provider: Provider.CODEX,
+          permissionMode: PermissionMode.FULL_AUTO,
+          sandboxProfileId: profile.id,
+          clientRequestId,
+          initialMessage: saved.content!.text,
+          draftId: saved.id,
+          draftRevision: saved.revision,
+        }),
+      ),
+    ).toContain("Reselect the profile");
+
+    expect(receivedAtHome).toHaveLength(64);
+    expect((await b.gw.api.listThreads({ projectId: b.project.id })).threads).toHaveLength(0);
+  } finally {
+    await fixture?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 60_000);

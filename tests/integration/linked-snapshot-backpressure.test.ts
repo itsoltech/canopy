@@ -4,13 +4,12 @@ import { ItemSchema, ItemStatus, Provider, ui } from "@canopy/contracts";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { discoverCertificate } from "../../apps/gateway/src/computers/transport.ts";
 import { certificateIdentity } from "@canopy/transport/computer-identity";
-import { dockerAvailable } from "@canopy/db/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("large initial mirrors over real gateway links", () => {
+describe("large initial mirrors over real gateway links", () => {
   test("a large timeline converges without retiring the shared connection", async () => {
     const a = await startTestGateway({ role: "desktop" });
     const b = await startTestGateway({ role: "desktop" });
@@ -42,12 +41,13 @@ describe.skipIf(!dockerAvailable)("large initial mirrors over real gateway links
       });
 
       await sb.query(
-        `INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
-        SELECT $1::uuid,'item-' || n,'commandExecution','completed',
-        $2::jsonb || jsonb_build_object('itemId','item-' || n),n,n FROM generate_series(1,3000) n`,
+        `WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 3000)
+        INSERT INTO thread_items(thread_id,item_id,type,status,content,first_seq,last_seq)
+        SELECT $1,'item-' || n,'commandExecution','completed',
+        json_patch($2, json_object('itemId','item-' || n)),n,n FROM s`,
         [thread, JSON.stringify(toJson(ItemSchema, item))],
       );
-      await sb.query("UPDATE threads SET last_seq=3000 WHERE id=$1::uuid", [thread]);
+      await sb.query("UPDATE threads SET last_seq=3000 WHERE id=$1", [thread]);
       a.core.computers = local;
       a.core.network = local.options.network;
       b.core.computers = home;

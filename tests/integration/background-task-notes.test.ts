@@ -20,7 +20,6 @@ import {
   TurnOutcome,
   ui,
 } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { DEFAULT_BUS_LIMITS } from "@canopy/domain";
 import { SqlClient } from "effect/sql";
 import { Effect } from "effect";
@@ -31,7 +30,7 @@ const GRACE_MS = 1_500;
 
 let gw: TestGateway;
 
-describe.skipIf(!dockerAvailable)("background task notes (gateway)", () => {
+describe("background task notes (gateway)", () => {
   let projectId = "";
   let codexWorkspace = "";
   let claudeWorkspace = "";
@@ -555,7 +554,7 @@ describe.skipIf(!dockerAvailable)("background task notes (gateway)", () => {
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`UPDATE turns SET trigger = 'background_task', author_user_id = NULL, hops = ${startingHops} WHERE id = ${turnId}::uuid`;
+          yield* sql`UPDATE turns SET trigger = 'background_task', author_user_id = NULL, hops = ${startingHops} WHERE id = ${turnId}`;
         }),
       );
       worker.emit(threadId, "", {
@@ -571,14 +570,14 @@ describe.skipIf(!dockerAvailable)("background task notes (gateway)", () => {
 
               return (yield* sql<{
                 hops: number;
-                wake: boolean;
-              }>`SELECT hops, wake FROM background_task_notes WHERE thread_id = ${threadId}::uuid AND item_id = 'bg:exec-7'`)[0];
+                wake: number;
+              }>`SELECT hops, wake FROM background_task_notes WHERE thread_id = ${threadId} AND item_id = 'bg:exec-7'`)[0];
             }),
           ),
         (row) => row !== undefined,
       );
 
-      expect(note).toEqual({ hops: startingHops + 1, wake: startingHops < DEFAULT_BUS_LIMITS.maxHops });
+      expect(note).toEqual({ hops: startingHops + 1, wake: startingHops < DEFAULT_BUS_LIMITS.maxHops ? 1 : 0 });
       await gw.core.backgroundTasks.tick();
 
       const allTurns = await eventually(

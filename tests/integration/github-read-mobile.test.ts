@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
@@ -11,7 +10,7 @@ import { failure, startTestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 
-describe.skipIf(!dockerAvailable)("GitHub full read over paired mobile transport", () => {
+describe("GitHub full read over paired mobile transport", () => {
   test("reads pages, logs and code, watches and prepares context through a revocable pinned device", async () => {
     const fixture = pollingFixture(true);
     const gw = await startTestGateway({ github: fixture.options });

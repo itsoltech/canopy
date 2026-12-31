@@ -1,13 +1,12 @@
 import { setModules } from "./support/module-settings.ts";
 import { describe, expect, test } from "bun:test";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually, startTestGateway } from "./support/gateway.ts";
 import { linkedRead } from "./support/github-read.ts";
 import { pollingFixture } from "./support/github-polling.ts";
 
-describe.skipIf(!dockerAvailable)("durable merge archival without a visible client", () => {
+describe("durable merge archival without a visible client", () => {
   for (const initial of ["OPEN", "CLOSED"])
     test(`${initial}: discovers merge after a gateway restart`, async () => {
       const fixture = pollingFixture();
@@ -41,7 +40,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
         }
 
         const storage = {
-          pg: gw.pg,
+          db: gw.db,
           secretsKey: gw.secretsKey,
           workerId: gw.workerId,
           workerCredential: gw.workerCredential,
@@ -57,9 +56,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
         fixture.advance(70_000);
         await gw.core.github.accounts.background.tick();
 
-        const stillOpen = await gw.core.linkedAgents.query("SELECT archived_at FROM threads WHERE id=$1::uuid", [
-          thread,
-        ]);
+        const stillOpen = await gw.core.linkedAgents.query("SELECT archived_at FROM threads WHERE id=$1", [thread]);
 
         expect(stillOpen).toEqual([{ archived_at: null }]);
         await setModules(gw, "threads", "bots");
@@ -73,7 +70,7 @@ describe.skipIf(!dockerAvailable)("durable merge archival without a visible clie
                   const sql = yield* SqlClient.SqlClient;
 
                   return yield* sql<{ status: string; text: string }>`SELECT status, input->>'text' AS text
-                  FROM turns WHERE thread_id=${thread}::uuid AND trigger='pr_checks'`;
+                  FROM turns WHERE thread_id=${thread} AND trigger='pr_checks'`;
                 }),
               ),
             (turns) => turns.some((turn) => turn.status === "completed"),

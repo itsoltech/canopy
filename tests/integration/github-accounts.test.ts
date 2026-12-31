@@ -3,7 +3,6 @@ import { GitHubDeviceFlow } from "../../apps/gateway/src/github/device.ts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -13,7 +12,7 @@ import { eventually, failure, startTestGateway, type TestGateway } from "./suppo
 const client = { headers: { "canopy-github-client": randomBytes(32).toString("base64url") } };
 const otherClient = { headers: { "canopy-github-client": randomBytes(32).toString("base64url") } };
 
-describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", () => {
+describe("GitHub accounts over gRPC with local HTTP", () => {
   let gw: TestGateway;
   let fixture: ReturnType<typeof githubFixture>;
   beforeAll(async () => {
@@ -196,7 +195,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
       await gw.runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO users(id,email,display_name,role) VALUES (${other}::uuid,${`${other}@example.test`},'Other','user')`;
+          yield* sql`INSERT INTO users(id,email,display_name,role) VALUES (${other},${`${other}@example.test`},'Other','user')`;
         }),
       );
       const foreign = new GitHubAccounts(gw.runtime, other, fixture.options);
@@ -351,7 +350,7 @@ describe.skipIf(!dockerAvailable)("GitHub accounts over gRPC with local HTTP", (
     const started = await begin();
 
     const storage = {
-      pg: gw.pg,
+      db: gw.db,
       secretsKey: gw.secretsKey,
       workerId: gw.workerId,
       workerCredential: gw.workerCredential,
