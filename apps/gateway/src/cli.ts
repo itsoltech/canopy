@@ -1,8 +1,10 @@
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
 import { gatewayDatabaseEnvironment } from "./database-path.ts";
+import { prepareStartupSqlite } from "./sqlite-migrate.ts";
 import { parseArgs } from "node:util";
 import { DeviceLogin } from "@canopy/contracts";
 import { GatewayStore, InstanceStore, loadSecretsKey } from "./store/index.ts";
-import { ensureDevUser, gatewayRuntime, migrateDatabase } from "./runtime.ts";
+import { ensureDevUser, gatewayRuntime } from "./runtime.ts";
 
 /**
  * Administration until the UI has these screens:
@@ -34,19 +36,18 @@ if (!values.name) {
   process.exit(64);
 }
 
-if (env["CANOPY_SQLITE_PATH"]) {
-  loadSecretsKey(env);
+loadSecretsKey(env);
 
-  const { prepareGatewaySqlite, preparePublishedGatewaySqlite } = await import("./sqlite-migrate.ts");
-  const prepare = (env["CANOPY_MIGRATE"] ?? "1") === "1" ? prepareGatewaySqlite : preparePublishedGatewaySqlite;
-  await prepare(env, env["CANOPY_SQLITE_PATH"]).catch(() => {
-    throw new Error("Could not verify or prepare the SQLite database.");
-  });
+try {
+  await prepareStartupSqlite(env);
+} catch (error) {
+  console.error(
+    error instanceof DatabaseMigrationError ? error.message : "Could not verify or prepare the SQLite database.",
+  );
+  process.exit(1);
 }
 
 const runtime = gatewayRuntime(env);
-
-if ((env["CANOPY_MIGRATE"] ?? "1") === "1") await migrateDatabase(runtime, env);
 
 const userId = await ensureDevUser(runtime, process.env["CANOPY_DEV_USER_EMAIL"] ?? "dev@localhost");
 

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { targetTables } from "../src/sqlite-import/catalog.ts";
 import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { upgradeSqliteSchema } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
@@ -18,7 +17,6 @@ test.each([
   db.query(`INSERT INTO messenger_accounts(id,owner_user_id,name,external_id,credentials)
     VALUES(?,?,'Work','TWORK:BAPP',X'00')`).run(account, owner);
   upgradeSqliteSchema(db);
-  expect(targetTables(db)).not.toContain("messenger_display_names");
 
   const save = db.query(`INSERT INTO messenger_display_names(account_id,owner_user_id,channel_id,author_id,name)
     VALUES(?,?,'CTEAM','UANA','Ana')`);

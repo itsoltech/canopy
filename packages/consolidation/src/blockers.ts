@@ -1,6 +1,6 @@
 import type { SqlClient } from "effect/sql";
 
-import { databaseNow, isSqlite } from "@canopy/db/sql-dialect";
+import { databaseNow } from "@canopy/db/sql-dialect";
 
 type Blocker = {
   kind: "thread" | "bot" | "schedule" | "worker" | "move" | "copy" | "connector" | "channel" | "worker_pool";
@@ -18,14 +18,12 @@ type Blocker = {
 /** A source-side check for known execution state that requires drain or review. */
 export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
   // Worker credentials travel with history, but the lease that restricts their access stays local.
-  const pools = isSqlite(sql)
-    ? sql`UNION ALL
+  const pools = sql`UNION ALL
         SELECT DISTINCT 'worker_pool',l.pool_id,'pool_in_use' FROM worker_pool_leases l
           WHERE l.owner_user_id=${owner} AND (l.state NOT IN ('deleted','failed','missing')
             OR EXISTS (SELECT 1 FROM workers w WHERE w.id=l.worker_id AND w.revoked_at IS NULL))
         UNION ALL
-        SELECT 'worker_pool',b.pool_id,'boat_base' FROM worker_pool_boat_bases b WHERE b.owner_user_id=${owner}`
-    : sql``;
+        SELECT 'worker_pool',b.pool_id,'boat_base' FROM worker_pool_boat_bases b WHERE b.owner_user_id=${owner}`;
 
   return sql<Blocker>`
     WITH live_threads AS (
@@ -55,7 +53,7 @@ export function consolidationBlockers(sql: SqlClient.SqlClient, owner: string) {
     UNION ALL
     SELECT 'bot',b.id,'active_work' FROM live_bots b
       WHERE EXISTS (SELECT 1 FROM bot_turns t WHERE t.bot_id=b.id AND t.status IN ('queued','running','waiting'))
-        ${isSqlite(sql) ? sql`OR EXISTS (SELECT 1 FROM bot_history_resets r WHERE r.bot_id=b.id AND r.lease_until>${databaseNow(sql)})` : sql``}
+        OR EXISTS (SELECT 1 FROM bot_history_resets r WHERE r.bot_id=b.id AND r.lease_until>${databaseNow(sql)})
         OR EXISTS (SELECT 1 FROM bot_approvals a WHERE a.bot_id=b.id AND a.status='pending')
         OR EXISTS (SELECT 1 FROM bot_thread_watches w WHERE w.bot_id=b.id AND NOT w.delivered)
     UNION ALL

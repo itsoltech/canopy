@@ -25,15 +25,8 @@ export async function assertSameScope(pid: number) {
 
 export const swapDisabledStage = () => ["2", "3", "4", "5", "6"].includes(process.env["CANOPY_BENCH_STAGE"] ?? "");
 
-export async function monitorScopes(postgresScope: string | undefined, reject: (kind: string, value: string) => void) {
-  const scopes: string[] = [];
-
-  if (swapDisabledStage()) {
-    scopes.push(await userScope());
-
-    if (!postgresScope) throw new Error("PostgreSQL must run in a swap-disabled user scope");
-    scopes.push(postgresScope);
-  }
+export async function monitorScopes(reject: (kind: string, value: string) => void) {
+  const scopes = swapDisabledStage() ? [await userScope()] : [];
 
   return () => checkScopes(scopes, reject);
 }

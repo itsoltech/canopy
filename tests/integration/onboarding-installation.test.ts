@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { bootstrapSqlite } from "@canopy/db/sqlite-bootstrap";
 import { tempDir } from "@canopy/testing";
 import { offerGatewayOnboarding } from "../../apps/gateway/src/store/gateway-onboarding.ts";
-import { recordTarget } from "../../packages/db/src/sqlite-import/publication.ts";
+import { legacyReceipt } from "../../packages/db/test/support/legacy-sqlite.ts";
 import { startSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 test("the first SQLite launch enables tips once, independently of the welcome offer", async () => {
@@ -56,7 +56,7 @@ test.each(["restart of the initial version", "PostgreSQL import"] as const)(
     {
       using db = new Database(file);
 
-      if (scenario === "PostgreSQL import") recordTarget(db, crypto.randomUUID());
+      if (scenario === "PostgreSQL import") legacyReceipt(db, crypto.randomUUID());
       else db.run("UPDATE gateway_onboarding SET first_version = '1.0.0'");
     }
 

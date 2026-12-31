@@ -29,7 +29,7 @@ export class DiagnosticsMirrorWorkload {
   async start() {
     await this.store.query(
       `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint)
-      VALUES($1::uuid,$2,'Benchmark mirror','fixture','fixture') ON CONFLICT DO NOTHING`,
+      VALUES($1,$2,'Benchmark mirror','fixture','fixture') ON CONFLICT DO NOTHING`,
       [this.store.owner, this.node],
     );
   }

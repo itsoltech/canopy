@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { waitForSystemJobs } from "./diagnostics-host.ts";
 import { MemberResult, pairResult } from "./diagnostics-series-result.ts";
 
-/** Every member gets a fresh driver VM, PG cluster, database and gateway/worker filesystem state. */
+/** Every member gets a fresh driver VM, SQLite database and gateway/worker filesystem state. */
 const shutdown = new AbortController();
 let active: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -58,7 +58,7 @@ const series = Number(process.env["CANOPY_BENCH_SERIES"] ?? 4);
 console.info(
   JSON.stringify({
     phase: "protocol",
-    isolation: "fresh-driver-cluster-state-per-member",
+    isolation: "fresh-driver-database-state-per-member",
     control: process.env["CANOPY_BENCH_CONTROL"] === "1",
     series,
   }),

@@ -357,7 +357,7 @@ test("SQLite join binds the approved file and owner, rekeys selected secrets and
       "changed since review",
     );
     const targetDatabaseUrl = consolidationDatabase(target.env);
-    await withTrialDatabase(target.env, operationId, async (trial) => {
+    await withTrialDatabase(target.env, async (trial) => {
       await materializeConsolidationProjection(trial, archive, { operationId, targetDatabaseUrl });
       {
         using db = new Database(trial["CANOPY_SQLITE_PATH"], { readonly: true });

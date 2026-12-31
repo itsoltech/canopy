@@ -1,19 +1,11 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { sqliteStatus } from "@canopy/db/sqlite-bootstrap";
-import { isSqlite } from "@canopy/db/sql-dialect";
+import { sqliteLayer } from "@canopy/db/sqlite-client";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
 import { sqlitePath } from "@canopy/db/migration-source";
 import { decryptSecret, loadSecretsKey } from "@canopy/db/secrets";
-import {
-  consolidationCatalog,
-  consolidationDatabase,
-  databaseLayer,
-  ident,
-  keySql,
-  publicTable,
-  type Database,
-} from "./catalog.ts";
+import { consolidationCatalog, ident, keySql, publicTable, type Database } from "./catalog.ts";
 import {
   projectionFrames,
   projectionOperation,
@@ -77,7 +69,6 @@ function loadEnvelopes(
   markers: ReadonlyMap<string, SecretMarker>,
 ) {
   return Effect.gen(function* () {
-    if (!isSqlite(sql)) yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
     yield* assertProjectionOffline(sql, manifest.operationId, true);
 
     const { ownerUserId, nodeId, ownerEmail } = manifest.source;
@@ -110,7 +101,7 @@ function loadEnvelopes(
       const [row] = yield* sql.unsafe<{ envelope: Uint8Array }>(
         `SELECT s.${column} AS envelope
         FROM ${publicTable(table.name, sql)} s WHERE (${table.filter}) AND ${keySql("s", table)}=$2
-          AND ${isSqlite(sql) ? `canopy_sha256(s.${column})` : `encode(sha256(s.${column}),'hex')`}=$3`,
+          AND canopy_sha256(s.${column})=$3`,
         [ownerUserId, marker.source_key, marker.envelope_sha256],
       );
 
@@ -150,16 +141,14 @@ export function loadApprovedConsolidationSecrets(
 
     const path = sqlitePath(env);
 
-    const sqliteManifest = "sqliteSchemaVersion" in manifest.database;
-
-    if (Boolean(path) !== sqliteManifest || (path && sqliteStatus(path) !== "ready"))
+    if (!path || sqliteStatus(path) !== "ready")
       throw consolidationError("Use the authoritative source database matching this projection.");
-    using _lease = path ? acquireSqliteLifecycle(path) : undefined;
+    using _lease = acquireSqliteLifecycle(path);
     const markers = await approvedMarkers(directory, manifest, options.approvedSecretIds);
 
     return await Effect.runPromise(
       SqlClient.SqlClient.use((sql) => sql.withTransaction(loadEnvelopes(sql, env, manifest, markers))).pipe(
-        Effect.provide(databaseLayer(consolidationDatabase(env), "canopy-projection-secrets")),
+        Effect.provide(sqliteLayer(path, { existing: true })),
       ),
     );
   });

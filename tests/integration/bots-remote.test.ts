@@ -7,7 +7,6 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { eventually } from "./support/gateway.ts";
 import { botsSuite, reply, tool, lastInput } from "./support/bots.ts";
-import republishBotSteers from "../../packages/db/src/migrations/0200_bot_steer_senders.sql" with { type: "text" };
 
 const caughtUpBotSteer = (state: ui.ThreadSnapshot, text: string, update: ui.ThreadUpdate) =>
   update.change.case === "batch" &&
@@ -97,7 +96,12 @@ describe("gateway bots: remote MCP capabilities and worker threads", () => {
 
     // An older app already acknowledged this checkpoint with the delivered item and no sender.
     steer.sender = undefined;
-    await runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe(republishBotSteers)));
+    await runtime.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) =>
+          sql`UPDATE turn_steers SET bot_call_id = bot_call_id WHERE bot_call_id IS NOT NULL AND status = 'delivered'`,
+      ),
+    );
 
     const resume = new AbortController();
 

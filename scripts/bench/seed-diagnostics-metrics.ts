@@ -13,7 +13,7 @@ import type { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 
 export async function seedDiagnosticWorker(computers: ComputerStore, owner: string) {
   const worker = (
-    await computers.query<{ id: string }>("SELECT id FROM workers WHERE owner_user_id=$1::uuid ORDER BY name LIMIT 1", [
+    await computers.query<{ id: string }>("SELECT id FROM workers WHERE owner_user_id=$1 ORDER BY name LIMIT 1", [
       owner,
     ])
   )[0];
@@ -21,7 +21,7 @@ export async function seedDiagnosticWorker(computers: ComputerStore, owner: stri
   if (worker)
     await computers.query(
       `UPDATE workers SET name='Worker with a deliberately long diagnostic name',
-    capabilities=capabilities || '{"diagnosticsV1":true,"workerDiagnosticsV1":true}'::jsonb WHERE id=$1::uuid AND owner_user_id=$2::uuid`,
+    capabilities=json_patch(capabilities, '{"diagnosticsV1":true,"workerDiagnosticsV1":true}') WHERE id=$1 AND owner_user_id=$2`,
       [worker.id, owner],
     );
 

@@ -32,7 +32,7 @@ export function prepareDirectory(path: string) {
 
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
-  // Persist the directory entries leading to a newly provisioned installation before fencing PG.
+  // Persist the new directory entries before publishing the installation authority.
   for (const entry of missing) syncDirectory(entry);
 }
 

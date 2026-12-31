@@ -18,7 +18,7 @@ import indexes from "./indexes.sql" with { type: "text" };
 import views from "./views.sql" with { type: "text" };
 import usageActivityView from "./usage-activity-view.sql" with { type: "text" };
 import supplemental from "./supplemental.sql" with { type: "text" };
-import importConstraints from "./import-constraints.sql" with { type: "text" };
+import writeConstraints from "./behavior/write-constraints.sql" with { type: "text" };
 import searchMaintenance from "./search-maintenance.sql" with { type: "text" };
 import { replicationBehavior } from "./behavior/replication.ts";
 import { purgeGuards } from "./behavior/purge.ts";
@@ -57,7 +57,7 @@ export const sqliteV1Base = [
 ].join("\n");
 
 export const sqliteV1Derived = [
-  importConstraints,
+  writeConstraints,
   searchMaintenance,
   threadInvariants,
   threadAdmission,

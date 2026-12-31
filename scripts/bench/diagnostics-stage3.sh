@@ -13,8 +13,8 @@ if [[ -n $(git status --porcelain) ]]; then
   printf '%s\n' 'Commit or stash changes before measuring an immutable revision.' >&2
   exit 1
 fi
-if [[ -n $(ss -H -ltn '( sport = :18191 or sport = :18192 )') ]]; then
-  printf '%s\n' 'Benchmark ports 18191/18192 are occupied; do not stop another stack.' >&2
+if [[ -n $(ss -H -ltn '( sport = :18192 )') ]]; then
+  printf '%s\n' 'Benchmark port 18192 is occupied; do not stop another stack.' >&2
   exit 1
 fi
 command -v bun taskset vmstat git jq ss systemd-run systemctl >/dev/null
@@ -35,7 +35,7 @@ unset CANOPY_BENCH_FORENSICS_DIR CANOPY_BENCH_FORENSIC_PHASE
 unset CANOPY_BENCH_FORENSIC_CHECKPOINTS
 unset CANOPY_BENCH_FORENSIC_SNAPSHOT_POINT
 unset CANOPY_BENCH_FORENSIC_FORMAT CANOPY_BENCH_RETENTION_PROBE
-unset CANOPY_BENCH_ONLY_PHASE CANOPY_BENCH_SOURCE_ROOT CANOPY_BENCH_BLOCKED_UPDATES CANOPY_BENCH_POOL_TRACE
+unset CANOPY_BENCH_ONLY_PHASE CANOPY_BENCH_SOURCE_ROOT CANOPY_BENCH_BLOCKED_UPDATES
 export CANOPY_BENCH_CONTROL=${CANOPY_DIAGNOSTICS_CONTROL:-0}
 export CANOPY_BENCH_SERIES=4
 if [[ $CANOPY_BENCH_CONTROL == 1 ]]; then export CANOPY_BENCH_SERIES=2; fi
@@ -51,8 +51,6 @@ export CANOPY_BENCH_CHECKPOINT=1
 export CANOPY_BENCH_COMPACTION=1
 export CANOPY_BENCH_GATEWAY_CPU=${CANOPY_DIAGNOSTICS_GATEWAY_CPU:-2}
 export CANOPY_BENCH_WORKER_CPU=${CANOPY_DIAGNOSTICS_WORKER_CPU:-3}
-export CANOPY_BENCH_PG_CPU=${CANOPY_DIAGNOSTICS_PG_CPU:-4}
-export CANOPY_BENCH_PG_PORT=18191
 export CANOPY_BENCH_GATEWAY_PORT=18192
 printf '%s\n' "Revision: $(cat "$task_output/head.txt")" "Evidence: $task_output" "Controller PID: $$"
 if [[ $CANOPY_BENCH_CONTROL == 1 ]]; then
@@ -61,5 +59,5 @@ else
   printf '%s\n' 'Order: AB / BA / AB / BA (A=stage 3 off, B=on; stages 1 and 2 on throughout).'
 fi
 printf '%s\n' 'Worker load: real journal, ACK/replay, deterministic ACP turns and git; no inference.'
-printf '%s\n' 'Workload: 96 minutes; approximately 110 minutes with fresh clusters and startup, longer after rejected pairs.'
+printf '%s\n' 'Workload: 96 minutes; approximately 110 minutes with fresh SQLite databases and startup, longer after rejected pairs.'
 diagnostics_recording "$task_output" "${task_priority[@]}" taskset -c "${CANOPY_DIAGNOSTICS_DRIVER_CPU:-1}" bun scripts/bench/diagnostics-series.ts

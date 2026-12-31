@@ -1,5 +1,5 @@
 import { sqliteColumnValue, sqliteObject } from "@canopy/consolidation/sqlite-row";
-import { rebaseAgentMemory } from "./consolidation-memory.ts";
+import { rebaseSqliteMemory } from "./consolidation-sqlite-memory.ts";
 import { Effect } from "effect";
 import {
   ident,
@@ -58,7 +58,7 @@ export function mergeConsolidation(
       if (counts[table.name]) blockers.push(...(yield* rewriteScope(sql, table, tables, input)));
     }
 
-    blockers.push(...(yield* rebaseAgentMemory(sql, input)));
+    blockers.push(...(yield* rebaseSqliteMemory(sql, input)));
 
     for (const table of tables) {
       if (table.matchAfterRebase && counts[table.name]) yield* matchMerge(sql, table, input.target.ownerUserId);
@@ -102,12 +102,10 @@ function matchMerge(sql: Database, table: SelectedTable, owner: string) {
   const sourceId = table.key.length === 1 && table.key[0] === "id" ? "s.id" : "NULL";
   const targetId = table.key.length === 1 && table.key[0] === "id" ? "d.id" : "NULL";
 
-  const digest = table.sqlite
-    ? `canopy_sha256(${sqliteObject(
-        table.columns,
-        table.columns.map((c, i) => sqliteColumnValue("d." + ident(c), table.types[i]!)),
-      )})`
-    : "encode(sha256(convert_to(to_jsonb(d)::text,'UTF8')),'hex')";
+  const digest = `canopy_sha256(${sqliteObject(
+    table.columns,
+    table.columns.map((c, i) => sqliteColumnValue("d." + ident(c), table.types[i]!)),
+  )})`;
 
   // owner uses parameter $2 to keep the same parameter numbering as other target predicates.
   return sql.unsafe(

@@ -15,11 +15,9 @@ if (command === "migrate" || command === "migration" || command === "storage" ||
 // Neither `canopy-gateway web` (the web alone, src/web/serve.ts) nor the supervisor of a standalone binary loads the
 // gateway: the supervisor stays a small watchdog process next to the one process that runs gateway and web.
 if (command === "migrate") {
-  if (Bun.argv.length === 3) await checkSqliteUpgrade("migrate");
+  const { migrateSqliteCli } = await import("./sqlite-migrate.ts");
 
-  const { migrateCli } = await import("./migrate-cli.ts");
-
-  process.exit(await migrateCli(Bun.argv.slice(3), env));
+  process.exit(await migrateSqliteCli(Bun.argv.slice(3), env));
 } else if (command === "migration") {
   const { migrationCli } = await import("./migration-cli.ts");
 
@@ -45,24 +43,7 @@ if (command === "migrate") {
       await superviseBinary({ binaryPath: process.execPath, args: Bun.argv.slice(2), log: (m) => console.warn(m) }),
     );
 
-  if (!oneShot) {
-    await import("./sqlite-native.ts");
-    await checkSqliteUpgrade("serve");
-  }
+  if (!oneShot) await import("./sqlite-native.ts");
 
   await import("./gateway.ts");
-}
-
-async function checkSqliteUpgrade(operation: "migrate" | "serve") {
-  const path = env["CANOPY_SQLITE_PATH"];
-
-  if (!path) return;
-  const { protectGatewaySqliteUpgrade } = await import("./updates/sqlite-upgrade.ts");
-
-  try {
-    await protectGatewaySqliteUpgrade(env, path, operation);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : "Could not prepare the gateway database upgrade.");
-    process.exit(1);
-  }
 }

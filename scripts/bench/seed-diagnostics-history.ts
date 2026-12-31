@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Histogram } from "@canopy/domain/diagnostics";
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { gatewayRuntime, ensureDevUser } from "../../apps/gateway/src/runtime.ts";
 import { DiagnosticsStore } from "../../apps/gateway/src/diagnostics/store.ts";
@@ -43,7 +43,7 @@ export async function seedDiagnosticsHistory(env: Record<string, string | undefi
     ] as const) {
       const boundary = Math.floor(Date.now() / (resolution * 1000)) * resolution * 1000;
 
-      const values = Array.from({ length: count }, (_, index) => {
+      const values = Arr.makeBy(count, (index) => {
         const at = boundary - (index + 1) * resolution * 1000;
         const factor = resolution / 60;
 
@@ -71,23 +71,28 @@ export async function seedDiagnosticsHistory(env: Record<string, string | undefi
         const bytes = encodeRollup([value]);
         payloadBytes += bytes.length;
 
-        return { at, bytes: Buffer.from(bytes).toString("hex") };
+        return {
+          owner_user_id: owner,
+          computer_id: "local",
+          resolution,
+          bucket_start: new Date(at),
+          payload: bytes,
+          compacted: true,
+        };
       });
 
       await runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO diagnostics_rollups(owner_user_id,computer_id,resolution,bucket_start,payload,compacted)
-          SELECT ${owner}::uuid,'local',${resolution},to_timestamp(v.at::double precision/1000.0),decode(v.bytes,'hex'),true
-          FROM unnest(${values.map((value) => value.at.toString())}::text[],${values.map((value) => value.bytes)}::text[]) v(at,bytes)`;
+          yield* sql`INSERT INTO diagnostics_rollups ${sql.insert(values)}`;
         }),
       );
     }
 
     if (env["CANOPY_BENCH_COMPACTION"] === "1")
       await store.query(
-        `UPDATE diagnostics_rollups SET compacted=false WHERE owner_user_id=$1::uuid AND resolution=60
-        AND bucket_start>=date_trunc('hour',now())-interval '1 hour' AND bucket_start<date_trunc('hour',now())`,
+        `UPDATE diagnostics_rollups SET compacted=false WHERE owner_user_id=$1 AND resolution=60
+        AND bucket_start>=strftime('%Y-%m-%dT%H:00:00.000000Z','now','-1 hour') AND bucket_start<strftime('%Y-%m-%dT%H:00:00.000000Z','now')`,
         [owner],
       );
 

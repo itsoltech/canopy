@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { ManagedRuntime } from "effect";
@@ -17,8 +18,8 @@ import {
   sqliteStatus,
 } from "../src/sqlite-bootstrap/index.ts";
 import { sqliteLayer } from "../src/sqlite-client/index.ts";
-import { recordTarget } from "../src/sqlite-import/publication.ts";
-import { createSqliteImportTables, createSqliteSchema, finishSqliteImportSchema } from "../src/sqlite-schema/index.ts";
+import { legacyReceipt, legacyV3Snapshot } from "./support/legacy-sqlite.ts";
+import { createSqliteSchema } from "../src/sqlite-schema/index.ts";
 
 const directory = tempDirs();
 
@@ -46,6 +47,42 @@ function installLegacyIdentity(db: Database, installationId: string) {
   db.query("INSERT INTO canopy_database_identity VALUES(1,?)").run(installationId);
 }
 
+test("legacy configuration blocks fresh initialization but leaves an existing installation usable", async () => {
+  const sqlitePath = join(directory("canopy-sqlite-legacy-config-"), "gateway.sqlite");
+  const options = { sqlitePath, legacyPostgresConfigured: true };
+  await expect(bootstrapSqlite(options)).rejects.toThrow("unmigrated PostgreSQL configuration");
+  expect(existsSync(sqlitePath)).toBe(false);
+  expect(existsSync(sqlitePath + ".authority")).toBe(false);
+
+  await bootstrapSqlite({ sqlitePath });
+  const installationId = sqliteInstallationId(sqlitePath);
+  await bootstrapSqlite(options);
+  expect(sqliteInstallationId(sqlitePath)).toBe(installationId);
+});
+
+test("incomplete legacy imports block startup even after removing the old configuration", async () => {
+  const sqlitePath = join(directory("canopy-sqlite-incomplete-"), "gateway.sqlite");
+  const installationId = randomUUID();
+  {
+    using authority = openAuthority(sqlitePath + ".authority");
+    authority.transaction(() => recordIntent(authority, "postgres", installationId)).immediate();
+  }
+
+  await expect(bootstrapSqlite({ sqlitePath })).rejects.toThrow("last migration-capable Canopy release");
+  expect(existsSync(sqlitePath)).toBe(false);
+
+  // The old release could crash after publication and before marking the record ready.
+  {
+    using db = new Database(sqlitePath, { create: true });
+    createSqliteSchema(db);
+    legacyReceipt(db, installationId);
+    installLegacyIdentity(db, installationId);
+  }
+
+  await expect(bootstrapSqlite({ sqlitePath })).rejects.toThrow("last migration-capable Canopy release");
+  expect(() => sqliteStatus(sqlitePath)).toThrow("migration is incomplete");
+});
+
 test("an already-migrated v3 SQLite database with postgres authority and import marker upgrades and restarts without PostgreSQL", async () => {
   const sqlitePath = join(directory("canopy-sqlite-legacy-v3-"), "gateway.sqlite");
   const installationId = randomUUID();
@@ -55,7 +92,7 @@ test("an already-migrated v3 SQLite database with postgres authority and import 
   {
     using db = new Database(sqlitePath, { create: true, readwrite: true });
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
-    createSqliteImportTables(db);
+    const finishSnapshot = legacyV3Snapshot(db);
     db.query("INSERT INTO users(id,email,display_name,role) VALUES(?,?,'Owner','admin')").run(
       owner,
       owner + "@example.test",
@@ -69,8 +106,8 @@ test("an already-migrated v3 SQLite database with postgres authority and import 
       SAMPLE_JSON,
       owner,
     );
-    finishSqliteImportSchema(db);
-    recordTarget(db, installationId);
+    finishSnapshot();
+    legacyReceipt(db, installationId);
     installLegacyIdentity(db, installationId);
   }
 
@@ -80,7 +117,7 @@ test("an already-migrated v3 SQLite database with postgres authority and import 
   expect(sqliteInstallation(sqlitePath, installationId)).toEqual({ id: installationId, version: 3 });
   expect(serverSqliteMigrationNotice(sqlitePath)).toEqual({ installationId });
 
-  await bootstrapSqlite({ sqlitePath, installationId });
+  await bootstrapSqlite({ sqlitePath, installationId, legacyPostgresConfigured: true });
 
   expect(sqliteStatus(sqlitePath, installationId)).toBe("ready");
   expect(sqliteInstallationId(sqlitePath, installationId)).toBe(installationId);
@@ -130,7 +167,7 @@ test("an already-migrated v3 SQLite database with postgres authority and import 
   await bootstrapSqlite({
     sqlitePath,
     installationId,
-    postgresUrl: "postgres://127.0.0.1:1/unreachable",
+    legacyPostgresConfigured: true,
   });
 
   expect(sqliteStatus(sqlitePath, installationId)).toBe("ready");
@@ -169,7 +206,7 @@ test("an already-migrated current-version SQLite database opens and restarts cle
     using db = new Database(sqlitePath, { create: true, readwrite: true });
     db.exec("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
     createSqliteSchema(db);
-    recordTarget(db, installationId);
+    legacyReceipt(db, installationId);
     installLegacyIdentity(db, installationId);
     assertSqliteSchema(db);
   }

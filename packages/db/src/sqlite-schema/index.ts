@@ -114,24 +114,19 @@ export {
   sqliteV44,
 };
 
-export { restoreSqliteSequence } from "./sequences.ts";
-
-export const POSTGRES_BASELINE_MIGRATION = 246;
 export const SQLITE_APPLICATION_ID = 0x434e5059;
 export const SQLITE_SCHEMA_VERSION = 44;
 
-const v1 = { version: 1, postgresMigration: 243, base: sqliteV1Base, derived: sqliteV1Derived };
+const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
 
 const v2 = {
   version: 2,
-  postgresMigration: POSTGRES_BASELINE_MIGRATION,
   base: v1.base + "\n" + sqliteV2Base,
   derived: v1.derived + "\n" + sqliteV2Derived,
 };
 
 const v3 = {
   version: 3,
-  postgresMigration: POSTGRES_BASELINE_MIGRATION,
   base: v2.base + "\n" + sqliteV3Base,
   derived: v2.derived + "\n" + sqliteV3Derived,
 };
@@ -236,10 +231,6 @@ const schemas = [
 
 type Schema = typeof current;
 
-export function sqlitePostgresMigration(version: number) {
-  return schemas.find((schema) => schema.version === version)?.postgresMigration;
-}
-
 export { isSqliteSchemaInternalTable } from "./internal-tables.ts";
 
 function header(db: Database) {
@@ -265,20 +256,18 @@ function objects(db: Database) {
     .all();
 }
 
-const manifests = new Map<string, Map<string, SchemaObject>>();
+const manifests = new Map<number, Map<string, SchemaObject>>();
 
-function expectedSchema(schema: Schema, complete: boolean) {
-  const key = schema.version + (complete ? "/complete" : "/tables");
-  const cached = manifests.get(key);
+function expectedSchema(schema: Schema) {
+  const cached = manifests.get(schema.version);
 
   if (cached) return cached;
   using db = new Database(":memory:");
   registerSqliteSchemaFunctions(db);
   db.exec(schema.base);
-
-  if (complete) db.exec(schema.derived);
+  db.exec(schema.derived);
   const manifest = new Map(objects(db).map((o) => [o.name, o]));
-  manifests.set(key, manifest);
+  manifests.set(schema.version, manifest);
 
   return manifest;
 }
@@ -294,8 +283,8 @@ export function assertStorageColumnLayout(name: string, source: string, target: 
 
 /** Both definitions come from executing the original migrations on empty SQLite databases. */
 export function storageTableDefinitions() {
-  const before = expectedSchema(v21, true);
-  const after = expectedSchema(v22, true);
+  const before = expectedSchema(v21);
+  const after = expectedSchema(v22);
 
   return ["thread_events", "thread_replication_content", "thread_replication_journal"].map((name) => {
     const source = before.get(name)?.sql;
@@ -309,14 +298,14 @@ export function storageTableDefinitions() {
   });
 }
 
-function assertObjects(db: Database, schema: Schema, complete: boolean) {
-  const expected = new Map(expectedSchema(schema, complete));
+function assertObjects(db: Database, schema: Schema) {
+  const expected = new Map(expectedSchema(schema));
 
   for (const object of objects(db)) {
     const known = expected.get(object.name);
 
     if (!known) {
-      // The bootstrap and importer each install a receipt after validating the data schema.
+      // Installation receipts may include a completed legacy import.
       if (
         (object.type === "table" || (object.type === "index" && object.sql === null)) &&
         ["canopy_database_identity", "canopy_postgres_import"].includes(object.tbl_name)
@@ -333,14 +322,14 @@ function assertObjects(db: Database, schema: Schema, complete: boolean) {
   if (expected.size) throw new Error(`Missing SQLite schema object ${expected.keys().next().value}`);
 }
 
-/** Validate the installed DDL without scanning user data. The importer independently verifies every copied row. */
+/** Validate the installed DDL without scanning user data. */
 function assertVersion(db: Database, schema: Schema) {
   registerSqliteSchemaFunctions(db);
   const version = header(db);
 
   if (version.application_id !== SQLITE_APPLICATION_ID || version.user_version !== schema.version)
     throw new Error("Unrecognized or incomplete Canopy SQLite schema");
-  assertObjects(db, schema, true);
+  assertObjects(db, schema);
 }
 
 export function assertSqliteSchema(db: Database) {
@@ -366,26 +355,17 @@ function configure(db: Database) {
     throw new Error("SQLite schema creation requires foreign key enforcement");
 }
 
-/** Create fresh native tables, or an import target without seeds or behavior triggers. */
-function createSchema(db: Database, schema: Schema, forImport = false) {
+function createSchema(db: Database, schema: Schema) {
   configure(db);
   db.transaction(() => {
     const version = header(db);
 
-    if (version.application_id === SQLITE_APPLICATION_ID) {
-      if (!forImport) return assertVersion(db, schema);
-
-      if (version.user_version !== 0) throw new Error("Cannot import into an initialized SQLite database");
-
-      return assertObjects(db, schema, false);
-    }
+    if (version.application_id === SQLITE_APPLICATION_ID) return assertVersion(db, schema);
 
     if (version.application_id || version.user_version || objects(db).length)
       throw new Error("Refusing to initialize a nonempty or unrecognized SQLite database");
     db.exec(schema.base);
     db.exec(`PRAGMA application_id=${SQLITE_APPLICATION_ID}`);
-
-    if (forImport) return;
     db.exec(sqliteV1Seeds);
     db.exec(schema.derived);
     db.exec(`PRAGMA user_version=${schema.version}`);
@@ -469,27 +449,3 @@ export const createSqliteSchemaV41 = (db: Database) => createSchema(db, v41);
 export const createSqliteSchemaV42 = (db: Database) => createSchema(db, v42);
 
 export const createSqliteSchemaV43 = (db: Database) => createSchema(db, v43);
-
-// PostgreSQL 0246 rows are verified against this layout before installing SQLite-only tables and backfills.
-export function createSqliteImportTables(db: Database) {
-  createSchema(db, v3, true);
-}
-
-export function finishSqliteImportSchema(db: Database) {
-  const schema = v3;
-  configure(db);
-  db.transaction(() => {
-    const version = header(db);
-
-    if (version.application_id !== SQLITE_APPLICATION_ID || version.user_version !== 0)
-      throw new Error("Expected an incomplete Canopy SQLite import");
-    assertObjects(db, schema, false);
-
-    // The epoch-change trigger resets this bound on future writes. Validate it on the imported snapshot.
-    if (db.query("SELECT 1 FROM thread_replication_clock WHERE replay_floor_seq > head_seq LIMIT 1").get())
-      throw new Error("Imported replication replay floor exceeds head sequence");
-    db.exec(schema.derived);
-    db.exec(`PRAGMA user_version=${schema.version}`);
-    assertVersion(db, schema);
-  }).immediate();
-}

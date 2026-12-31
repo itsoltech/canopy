@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
-import { targetTables } from "../src/sqlite-import/catalog.ts";
 import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaFileSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
@@ -37,7 +36,6 @@ VALUES(?,?,'create','{}','codex','native')`).run(bot, owner);
     addAccount.run(account, owner, "one");
     addAccount.run(otherAccount, other, "two");
     await upgradeSqliteFile(db);
-    expect(targetTables(db)).not.toContain("bot_connector_batches");
 
     const save =
       db.query(`INSERT INTO bot_connector_batches(id,owner_user_id,bot_id,account_id,account_revision,operation,fingerprint,items_json,call_id)

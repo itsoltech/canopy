@@ -11,7 +11,6 @@ import {
   updateResearch,
 } from "../../../apps/gateway/src/store/autoresearch.ts";
 import { sqliteLayer, sqliteTimestamp } from "../src/sqlite-client/index.ts";
-import { targetTables } from "../src/sqlite-import/catalog.ts";
 import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaFileSnapshot, openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
@@ -45,16 +44,6 @@ test.each([
     }
 
     expect(sqliteArchiveVersion(db)).toBe(SQLITE_SCHEMA_VERSION);
-    const imported = targetTables(db);
-    expect(imported).not.toContain("autoresearch_cleanup");
-    expect(imported).not.toContain("autoresearch_deleted");
-    expect(imported).not.toContain("autoresearch_plans");
-    expect(imported).not.toContain("autoresearch_runs");
-    expect(imported).not.toContain("autoresearch_sources");
-    expect(imported).not.toContain("autoresearch_templates");
-    expect(imported).not.toContain("autoresearch_threads");
-    expect(imported).not.toContain("autoresearch_trials");
-    expect(imported).not.toContain("autoresearch_worktrees");
     const id = randomUUID();
 
     const save = db.query(`INSERT INTO autoresearch_runs(owner_user_id,id,project_id,status,revision,state_json,cache)

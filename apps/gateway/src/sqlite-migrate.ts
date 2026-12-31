@@ -1,9 +1,8 @@
-import { sqliteRuntimeReady } from "./database-path.ts";
+import { DatabaseMigrationError } from "@canopy/db/migration-source";
+import { legacyPostgresConfigured, legacyPostgresError, requiredSqlitePath } from "./database-path.ts";
 import { bootstrapSqlite, sqliteInstallation, SQLITE_SCHEMA_VERSION } from "@canopy/db/sqlite-bootstrap";
-import { databaseUrl, legacyRuntimeRole } from "@canopy/db/database-credentials";
-import { applyPostgresMigrations } from "./migrate-cli.ts";
 
-type Environment = Readonly<Record<string, string | undefined>>;
+type Environment = NodeJS.ProcessEnv;
 
 /** The host may bind a service to an installation independently of its database volume. */
 function gatewayInstallation(env: Environment, path: string, bootstrapId?: string, inspectOnly = false) {
@@ -28,9 +27,12 @@ export function gatewayInstallationId(env: Environment, path: string, bootstrapI
   return installation?.id;
 }
 
-/** Even with PG auto-migration disabled, a released gateway upgrades its already-authoritative SQLite file. */
+/** Even with CANOPY_MIGRATE disabled, a released gateway upgrades its already-authoritative SQLite file.
+ * Leftover PostgreSQL settings matter only while that file is missing: they mark data left to migrate. */
 export async function preparePublishedGatewaySqlite(env: Environment, path: string, bootstrapId?: string) {
   const installation = gatewayInstallation(env, path, bootstrapId);
+
+  if (!installation && legacyPostgresConfigured(env)) throw legacyPostgresError();
 
   if (installation && installation.version !== SQLITE_SCHEMA_VERSION)
     await bootstrapSqlite({ sqlitePath: path, installationId: installation.id });
@@ -38,8 +40,8 @@ export async function preparePublishedGatewaySqlite(env: Environment, path: stri
   return installation?.id;
 }
 
-/** Packaged desktops run preflight before starting their old database process. */
-export async function migrateSqliteCli(args: readonly string[], env: Environment, path: string): Promise<number> {
+/** A deploy step that never starts the gateway or its supervisor. Packaged desktops also use its status preflight. */
+export async function migrateSqliteCli(args: readonly string[], env: Environment): Promise<number> {
   const statusOnly = args.length === 1 && args[0] === "--sqlite-status";
 
   if (!statusOnly && args.length) {
@@ -49,35 +51,33 @@ export async function migrateSqliteCli(args: readonly string[], env: Environment
   }
 
   try {
+    const path = requiredSqlitePath(env);
     const installationId = env["CANOPY_SQLITE_BOOTSTRAP_ID"];
 
-    // Compose verifies the installation UUID while the previous gateway can still hold its lease.
-    const id = statusOnly
-      ? gatewayInstallation(env, path, installationId, true)?.id
-      : await preparePublishedGatewaySqlite(env, path, installationId);
+    if (statusOnly) {
+      // Compose verifies the installation UUID while the previous gateway can still hold its lease.
+      const id = gatewayInstallation(env, path, installationId, true)?.id;
 
-    if (id) {
-      if (statusOnly) console.info(id);
+      // Launchers read 3 as a gateway that supports SQLite and has no database yet.
+      if (!id) return 3;
+      console.info(id);
 
       return 0;
     }
 
-    if (env["CANOPY_DATABASE_URL"] && !sqliteRuntimeReady) {
-      console.error("This gateway build does not support upgrading a PostgreSQL installation to SQLite.");
-
-      return 78;
-    }
-
-    if (statusOnly) return 3;
-    await prepareGatewaySqlite(env, path, {
-      isolatedSource: env["CANOPY_SQLITE_ISOLATED_SOURCE"] === "1",
-      installationId,
-    });
+    if (await preparePublishedGatewaySqlite(env, path, installationId)) return 0;
+    await prepareGatewaySqlite(env, path, installationId);
     console.info("SQLite database ready.");
 
     return 0;
-  } catch {
-    // PostgreSQL failures may include query parameters or credentials.
+  } catch (error) {
+    if (error instanceof DatabaseMigrationError) {
+      console.error(error.message);
+
+      // Launchers read 78 from the status preflight as a gateway without SQLite support.
+      return statusOnly ? 1 : 78;
+    }
+
     console.error(
       "Could not verify or prepare the SQLite database. Check database access, free disk space and the installation's authority record.",
     );
@@ -87,29 +87,15 @@ export async function migrateSqliteCli(args: readonly string[], env: Environment
 }
 
 /** May run in the standalone server process when its own deploy step is enabled. */
-export async function prepareGatewaySqlite(
-  env: Environment,
-  path: string,
-  options: { isolatedSource?: boolean; installationId?: string | undefined } = {},
-) {
-  if (await preparePublishedGatewaySqlite(env, path, options.installationId)) return;
+export async function prepareGatewaySqlite(env: Environment, path: string, installationId?: string) {
+  if (await preparePublishedGatewaySqlite(env, path, installationId)) return;
+  await bootstrapSqlite({ sqlitePath: path, ...(installationId && { installationId }) });
+}
 
-  if (env["CANOPY_DATABASE_URL"] && !sqliteRuntimeReady)
-    throw new Error("This build does not support switching an existing installation to SQLite.");
-  const source = env["CANOPY_DATABASE_URL"] ? databaseUrl(env) : undefined;
-  const role = source && legacyRuntimeRole(env, source);
-  await bootstrapSqlite({
-    sqlitePath: path,
-    ...(options.installationId && { installationId: options.installationId }),
-    ...(source && {
-      postgresUrl: source,
-      ...(role && { legacyRuntimeRole: role }),
-      prepareSource: async () => {
-        await applyPostgresMigrations(env, source);
-      },
-      isolatedLegacySource:
-        options.isolatedSource ||
-        (env["CANOPY_GATEWAY_ROLE"] === "desktop" && new URL(source).hostname === "127.0.0.1"),
-    }),
-  });
+/** Startup preparation of the gateway and its admin CLI. CANOPY_MIGRATE=0 leaves creation to the deploy step. */
+export async function prepareStartupSqlite(env: Environment) {
+  const path = requiredSqlitePath(env);
+
+  if ((env["CANOPY_MIGRATE"] ?? "1") === "1") await prepareGatewaySqlite(env, path);
+  else await preparePublishedGatewaySqlite(env, path);
 }

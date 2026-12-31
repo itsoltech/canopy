@@ -16,7 +16,7 @@ export async function failedParameterWrite(runtime: CoreRuntime, owner: string) 
       return Exit.isFailure(
         yield* Effect.exit(sql`
         INSERT INTO diagnostics_state(owner_user_id,computer_id,payload,persisted_through)
-        VALUES (${owner}::uuid,'retention-probe',${new Uint8Array(0)},${payload}::timestamptz)`),
+        VALUES (${owner},'retention-probe',${new Uint8Array(0)},${payload})`),
       );
     }).pipe(queryFamily("diagnostics.write")),
   );

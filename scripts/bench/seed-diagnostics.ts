@@ -20,7 +20,7 @@ export async function seedDiagnostics(env: Readonly<Record<string, string | unde
     const self = await computers.identity();
 
     const worker = await seedDiagnosticWorker(computers, owner);
-    await computers.query("UPDATE computer_identity SET name=$1,lan_discovery=false WHERE owner_user_id=$2::uuid", [
+    await computers.query("UPDATE computer_identity SET name=$1,lan_discovery=false WHERE owner_user_id=$2", [
       "Development workstation with a deliberately long computer name for diagnostic layout review",
       owner,
     ]);
@@ -33,7 +33,7 @@ export async function seedDiagnostics(env: Readonly<Record<string, string | unde
     ] as const)
       await computers.query(
         `INSERT INTO computer_peers(owner_user_id,node_id,name,certificate,fingerprint,capabilities,app_version)
-      VALUES($1::uuid,$2,$3,$4,$5,$6::jsonb,$7)`,
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,
         [
           owner,
           identity.nodeId,

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { targetTables } from "../src/sqlite-import/catalog.ts";
 import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
 import { openSqliteSchemaSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
@@ -34,7 +33,6 @@ test.each([
   await upgradeSqliteFile(db);
   expect(db.query("SELECT enabled FROM memory_reflection_settings").values()).toEqual([[1]]);
   expect(db.query("SELECT enabled FROM memory_note_reviews").values()).toEqual([]);
-  expect(targetTables(db).filter((name) => name.startsWith("memory_note_"))).toEqual([]);
 
   const insert =
     db.query(`INSERT INTO memory_note_suggestions(id,owner_user_id,scope_key,note_id,note_revision,evidence_id,evidence_revision,action,reason,proposed_body)

@@ -316,7 +316,6 @@
     "packages/client-state/src/composer-connection.test.ts": 2,
     "packages/client-state/src/connection-recovery.test.ts": 1,
     "packages/client-state/src/linked-snapshot.test.ts": 3,
-    "packages/db/src/migrations/split.test.ts": 0,
     "packages/db/test/schema.test.ts": 1735,
     "packages/db/test/sqlite-advisor-usage-upgrade.test.ts": 671,
     "packages/db/test/sqlite-autoresearch-upgrade.test.ts": 4095,

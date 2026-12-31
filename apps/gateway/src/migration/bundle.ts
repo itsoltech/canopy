@@ -4,63 +4,41 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readFile, rename, rm, wri
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CANOPY_VERSION } from "@canopy/domain/release/version";
-import {
-  publishSqliteRestore,
-  sqliteStatus,
-  sqlitePostgresMigration,
-  SQLITE_SCHEMA_VERSION,
-} from "@canopy/db/sqlite-bootstrap";
+import { publishSqliteRestore, sqliteStatus, SQLITE_SCHEMA_VERSION } from "@canopy/db/sqlite-bootstrap";
 import { Schema } from "effect";
 import { loadSecretsKey } from "@canopy/db/secrets";
-import {
-  dumpDatabase,
-  requireOfflineSource,
-  restoreDatabase,
-  type DatabaseSnapshot as PostgresSnapshot,
-} from "./postgres.ts";
-
 import { inspectDatabase, readRestoreReceipt } from "./migration-database.ts";
-import { sqlitePath } from "@canopy/db/migration-source";
+import { requiredSqlitePath } from "../database-path.ts";
 import { acquireSqliteLifecycle } from "@canopy/db/sqlite-lifecycle";
-import { dumpSqlite, inspectSqliteArchive, restoreSqliteArchive, type SqliteSnapshot } from "./sqlite-archive.ts";
-
-type DatabaseSnapshot = PostgresSnapshot | SqliteSnapshot;
+import {
+  dumpSqlite,
+  inspectSqliteArchive,
+  restoreSqliteArchive,
+  sqliteSchemaMigration,
+  type SqliteSnapshot,
+} from "./sqlite-archive.ts";
 
 const ARCHIVE = "database.dump";
 const MANIFEST = "manifest.json";
 const hexDigest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const positiveInteger = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
 
-const snapshotFields = {
-  schemaMigration: positiveInteger,
-  nodeId: Schema.NullOr(hexDigest),
-  certificateSha256: Schema.NullOr(hexDigest),
-  encryptedKeySha256: Schema.NullOr(hexDigest),
-};
-
-const manifestFields = {
+// Format 1 carried PostgreSQL dumps. No supported gateway reads them anymore.
+const manifestSchema = Schema.Struct({
+  format: Schema.Literal(2),
   version: Schema.String.check(Schema.isMaxLength(100)),
   ownerBinding: hexDigest,
   archiveBytes: positiveInteger,
   archiveSha256: hexDigest,
-};
-
-const manifestSchema = Schema.Union([
-  Schema.Struct({
-    ...manifestFields,
-    format: Schema.Literal(1),
-    database: Schema.Struct({ ...snapshotFields, postgresMajor: positiveInteger }),
+  database: Schema.Struct({
+    engine: Schema.Literal("sqlite"),
+    sqliteSchemaVersion: positiveInteger,
+    schemaMigration: positiveInteger,
+    nodeId: Schema.NullOr(hexDigest),
+    certificateSha256: Schema.NullOr(hexDigest),
+    encryptedKeySha256: Schema.NullOr(hexDigest),
   }),
-  Schema.Struct({
-    ...manifestFields,
-    format: Schema.Literal(2),
-    database: Schema.Struct({
-      ...snapshotFields,
-      engine: Schema.Literal("sqlite"),
-      sqliteSchemaVersion: positiveInteger,
-    }),
-  }),
-]);
+});
 
 const decodeEnvelope = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ manifest: Schema.String, signature: hexDigest })),
@@ -118,11 +96,9 @@ async function sync(path: string) {
   }
 }
 
-function sameSnapshot(source: DatabaseSnapshot, target: DatabaseSnapshot) {
+function sameSnapshot(source: SqliteSnapshot, target: SqliteSnapshot) {
   return (
-    ("postgresMajor" in source
-      ? "postgresMajor" in target && source.postgresMajor === target.postgresMajor
-      : "sqliteSchemaVersion" in target && source.sqliteSchemaVersion === target.sqliteSchemaVersion) &&
+    source.sqliteSchemaVersion === target.sqliteSchemaVersion &&
     source.schemaMigration === target.schemaMigration &&
     source.nodeId === target.nodeId &&
     source.certificateSha256 === target.certificateSha256 &&
@@ -134,21 +110,15 @@ async function buildBundle(
   env: NodeJS.ProcessEnv,
   directory: string,
   secret: Buffer,
-  before: DatabaseSnapshot,
-  offline: boolean,
+  before: SqliteSnapshot,
 ): Promise<MigrationManifest> {
   const archive = join(directory, ARCHIVE);
   // Publish the manifest last, so an incomplete export is never seen as a complete bundle.
   await writeFile(archive, "", { flag: "wx", mode: 0o600 });
-  const path = sqlitePath(env);
-
-  if (path) dumpSqlite(path, archive);
-  else await dumpDatabase(env, archive);
+  dumpSqlite(requiredSqlitePath(env), archive);
   await chmod(archive, 0o600);
 
-  if (offline && !path) await requireOfflineSource(env);
-
-  const database = path ? inspectSqliteArchive(archive, env) : await inspectDatabase(env);
+  const database = inspectSqliteArchive(archive, env);
 
   if (!sameSnapshot(before, database))
     throw new MigrationBundleError(
@@ -156,7 +126,8 @@ async function buildBundle(
     );
 
   const manifest = {
-    ...("postgresMajor" in database ? { format: 1 as const, database } : { format: 2 as const, database }),
+    format: 2,
+    database,
     version: CANOPY_VERSION,
     ownerBinding: ownerBinding(env, secret),
     ...(await digest(archive)),
@@ -191,10 +162,7 @@ export async function exportBundle(
 ): Promise<MigrationManifest> {
   const secret = key(env);
 
-  const path = sqlitePath(env);
-  using _lease = offline && path ? acquireSqliteLifecycle(path) : undefined;
-
-  if (offline && !path) await requireOfflineSource(env);
+  using _lease = offline ? acquireSqliteLifecycle(requiredSqlitePath(env)) : undefined;
 
   const before = await inspectDatabase(env);
 
@@ -203,7 +171,7 @@ export async function exportBundle(
   await mkdir(directory, { mode: 0o700 });
 
   try {
-    return await buildBundle(env, directory, secret, before, offline);
+    return await buildBundle(env, directory, secret, before);
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;
@@ -233,11 +201,10 @@ async function readManifest(env: NodeJS.ProcessEnv, directory: string) {
   const manifest = decodeManifest(envelope.manifest);
 
   // Each supported historical SQLite image has a validated data/DDL upgrade.
-  // PG bundles and moves between current-schema gateways retain the same-release requirement.
+  // Moves between current-schema gateways retain the same-release requirement.
   const legacySqlite =
-    manifest.format === 2 &&
     manifest.database.sqliteSchemaVersion < SQLITE_SCHEMA_VERSION &&
-    sqlitePostgresMigration(manifest.database.sqliteSchemaVersion) === manifest.database.schemaMigration;
+    sqliteSchemaMigration(manifest.database.sqliteSchemaVersion) === manifest.database.schemaMigration;
 
   if (manifest.version !== CANOPY_VERSION && !legacySqlite)
     throw new MigrationBundleError("Use the same Canopy release to export and import the gateway.");
@@ -272,13 +239,9 @@ export async function importBundle(
 ): Promise<MigrationManifest> {
   const { manifest, archive } = await readManifest(env, directory);
 
-  const target = sqlitePath(env);
-
-  if (Boolean(target) !== (manifest.format === 2))
-    throw new MigrationBundleError("The destination engine does not match the archive.");
-
-  if (target) await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-  using _lease = target ? acquireSqliteLifecycle(target) : undefined;
+  const target = requiredSqlitePath(env);
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  using _lease = acquireSqliteLifecycle(target);
 
   const staging = await mkdtemp(
     join(operation?.stagingDirectory ?? env["TMPDIR"] ?? tmpdir(), "canopy-migration-import-"),
@@ -299,7 +262,7 @@ export async function importBundle(
 
       if (existing?.archiveSha256 === receipt.archiveSha256) {
         // This destination can still hold the v1 publication whose commit the caller is retrying.
-        if (target && sqliteStatus(target) === "upgrade") await publishSqliteRestore(target, stagedArchive, receipt);
+        if (sqliteStatus(target) === "upgrade") await publishSqliteRestore(target, stagedArchive, receipt);
 
         return manifest;
       }
@@ -308,13 +271,9 @@ export async function importBundle(
     }
 
     try {
-      if (manifest.format === 2 && target) {
-        if (!sameSnapshot(inspectSqliteArchive(stagedArchive, env), manifest.database))
-          throw new MigrationBundleError("The SQLite archive does not match its signed gateway metadata.");
-        await restoreSqliteArchive(target, stagedArchive, manifest.archiveSha256, receipt);
-      } else if (manifest.format === 1) {
-        await restoreDatabase(env, stagedArchive, manifest.database, receipt);
-      }
+      if (!sameSnapshot(inspectSqliteArchive(stagedArchive, env), manifest.database))
+        throw new MigrationBundleError("The SQLite archive does not match its signed gateway metadata.");
+      await restoreSqliteArchive(target, stagedArchive, manifest.archiveSha256, receipt);
     } catch (error) {
       if (!receipt) throw error;
       // Only a matching receipt can supersede the original restore error.

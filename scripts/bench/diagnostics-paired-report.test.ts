@@ -27,7 +27,6 @@ function measurements(pair: number, selected = phases) {
       attempt: 1,
       on,
       rpcP95Ms: phase === "idle" ? null : on ? 3 : 2,
-      pgCpuPercent: 0,
       worker: resource,
     })),
   );
