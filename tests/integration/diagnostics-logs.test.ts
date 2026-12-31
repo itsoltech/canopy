@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Code, ConnectError, createClient } from "@connectrpc/connect";
 import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Logs, LogExporter, LogPullSource, logChecksum, registeredLogs } from "@canopy/logs";
 import { tempDir } from "@canopy/testing";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { wireHello } from "../../apps/gateway/src/computers/hello.ts";
-import { startTestGateway, eventually, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -45,8 +45,8 @@ function archiveEntries(bytes: Buffer) {
   return entries;
 }
 
-describe.skipIf(!dockerAvailable)("owner log collection over gRPC, worker link and a relay", () => {
-  const gateways: TestGateway[] = [];
+describe("owner log collection over gRPC, worker link and a relay", () => {
+  const gateways: ScriptedTestGateway[] = [];
   const nodes: ReturnType<typeof linkedComputers>[] = [];
   let workerSource: LogPullSource;
   const messages: string[] = [];
@@ -106,7 +106,7 @@ describe.skipIf(!dockerAvailable)("owner log collection over gRPC, worker link a
       logs.write("gateway", "gateway listening private-token /home/private private-host.internal");
       logs.write("gateway", "STATEMENT: INSERT INTO secret VALUES ('private prompt')");
 
-      const gateway = await startTestGateway({
+      const gateway = await startScriptedSqliteTestGateway({
         role: "desktop",
         diagnostics: true,
         ...(index === 0 && { log: (message: string) => messages.push(message) }),

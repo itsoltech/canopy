@@ -2,25 +2,25 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJsonString } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { routedPinnedTransport } from "@canopy/transport";
 import { pairDesktop } from "../../apps/desktop/src/remote-client.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { watchSequenceThread } from "../../apps/gateway/src/core/sequence-thread-watch.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("worker schedules in a local thread sequence watch", () => {
-  let gw: TestGateway;
-  let desktop: TestGateway["api"];
+describe("worker schedules in a local thread sequence watch", () => {
+  let gw: ScriptedTestGateway;
+  let desktop: ScriptedTestGateway["api"];
   let network: NetworkAccess;
   let unmount: () => void;
   let projectId: string;
   let workspaceId: string;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     projectId = (await gw.api.createProject({ name: "Schedule watch" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo/schedule-watch" }))
       .workspace!.id;

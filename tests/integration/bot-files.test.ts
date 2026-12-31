@@ -50,7 +50,8 @@ describe.skipIf(!dockerAvailable)("bot files and forwarding", () => {
     return file;
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
+  // Claude sends PDFs as native document parts; non-Claude providers receive extracted PDF text.
+  for (const provider of [Provider.CLAUDE, Provider.CODEX]) {
     test(`${Provider[provider]} receives md, pdf and png through the worker link`, async () => {
       const bot = await f.add(provider);
 

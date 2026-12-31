@@ -6,12 +6,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create, toJson, toJsonString } from "@bufbuild/protobuf";
 import { MentionKind, MentionSchema, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { citationPlaceholder } from "@canopy/domain";
 import sharp from "sharp";
 import { parseThreadForm } from "../../apps/web/src/lib/features/threads/server/thread-form.ts";
 import { eventually, watchUntil } from "./support/gateway.ts";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 
 const badge = (text: string, id: string, name: string) => {
   const start = text.indexOf(`[${name}]`);
@@ -25,12 +24,12 @@ const badge = (text: string, id: string, name: string) => {
   });
 };
 
-describe.skipIf(!dockerAvailable)("files placed in the text reach each harness in the user's order", () => {
-  let f: InstanceFixture;
+describe("files placed in the text reach each harness in the user's order", () => {
+  let f: SqliteInstanceFixture;
   let png: Uint8Array;
 
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
     png = new Uint8Array(
       await sharp({ create: { width: 16, height: 8, channels: 3, background: "#3366cc" } })
         .png()

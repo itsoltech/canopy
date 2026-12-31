@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bots as contracts, Provider } from "@canopy/contracts";
 import { notificationEvent } from "@canopy/domain/thread-notification";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { SqlClient } from "effect/sql";
 import type { MessengerTransport } from "../../apps/gateway/src/messengers/provider.ts";
@@ -11,9 +10,9 @@ import { failAfterCommentary } from "./support/agent-report.ts";
 import { botsSuite, lastInput, reply, tool } from "./support/bots.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("local bot thread notices", () => {
+describe("local bot thread notices", () => {
   const transport: MessengerTransport = {};
-  const { suite, add, read, send } = botsSuite({ messengerTransport: transport });
+  const { suite, add, read, send } = botsSuite({ database: "sqlite", messengerTransport: transport });
 
   const query = <T extends object>(text: string, values: string[]) =>
     suite.gw.runtime.runPromise(SqlClient.SqlClient.use((sql) => sql.unsafe<T>(text, values)));

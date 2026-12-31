@@ -88,6 +88,7 @@ async function* sequenceView(
   const metadata = sequenceMetadata(core, input.threadId, input.includePreviewActivity);
   const close = () => metadata.close();
   signal.addEventListener("abort", close, { once: true });
+  const refreshMs = core[coreState].options.sequenceWatchRefreshMs ?? 5000;
   let lastSent = 0;
   let controlsAt = Date.now();
 
@@ -113,7 +114,7 @@ async function* sequenceView(
 
       for (const update of metadata.drain()) yield update;
 
-      if (Date.now() - controlsAt >= 5000) {
+      if (Date.now() - controlsAt >= refreshMs) {
         yield await sequenceControls(core, input.threadId);
         controlsAt = Date.now();
       }
@@ -133,7 +134,7 @@ async function* sequenceView(
         continue;
       }
 
-      if (batch.records.length || Date.now() - lastSent >= 5000) {
+      if (batch.records.length || Date.now() - lastSent >= refreshMs) {
         yield create(ui.ThreadUpdateSchema, { change: { case: "batch", value: batch } });
         cursor = create(ui.ThreadSyncCursorSchema, {
           threadId: batch.threadId,

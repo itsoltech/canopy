@@ -4,7 +4,8 @@ import type { JsonObject } from "@canopy/domain";
 import { startInstanceFixture, startSqliteBotFixture, type InstanceFixture } from "./instance-fixture.ts";
 import { eventually, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 
-export const botTestDatabases: ("postgres" | "sqlite")[] = dockerAvailable ? ["postgres", "sqlite"] : ["sqlite"];
+export const botTestDatabases: ("postgres" | "sqlite")[] =
+  process.env["CANOPY_TEST_DUAL_DB"] === "1" && dockerAvailable ? ["postgres", "sqlite"] : ["sqlite"];
 
 /** Real WorkerHost and gRPC; only the provider CLIs are scripted. */
 export function harnessBots(

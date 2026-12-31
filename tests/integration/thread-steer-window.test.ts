@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import { Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { prependThreadPage } from "@canopy/domain/history-pages";
 import { threadCacheTail } from "@canopy/client-state/thread-cache-tail";
 import { GatewayStore, SteerStore } from "@canopy/gateway/store";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("historical agent steers in client windows", () => {
-  let gateway: TestGateway;
+describe("historical agent steers in client windows", () => {
+  let gateway: ScriptedTestGateway;
   let parentId: string;
   let parentTurnId: string;
   let childId: string;
@@ -19,7 +19,7 @@ describe.skipIf(!dockerAvailable)("historical agent steers in client windows", (
   const steers = () => gateway.runtime.runPromise(SteerStore.use((store) => store.ofThread(parentId)));
 
   beforeAll(async () => {
-    gateway = await startTestGateway();
+    gateway = await startScriptedSqliteTestGateway();
     gateway.worker.holdTurns = true;
     const projectId = (await gateway.api.createProject({ name: "Historical steers" })).project!.id;
 

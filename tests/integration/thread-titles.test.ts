@@ -1,25 +1,19 @@
 import { setModules } from "./support/module-settings.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, type GenerateText } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayStore } from "@canopy/gateway/store";
-import {
-  eventually,
-  startTestGateway,
-  watchUntil,
-  type CommandReplyExtra,
-  type TestGateway,
-} from "./support/gateway.ts";
+import { eventually, watchUntil, type CommandReplyExtra, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("thread titles through the worker link", () => {
-  let gw: TestGateway;
+describe("thread titles through the worker link", () => {
+  let gw: ScriptedTestGateway;
   let projectId = "";
   let workspaceId = "";
   const requests: GenerateText[] = [];
   let lastCommandId = "";
   let answer: ((ok: boolean, extra?: CommandReplyExtra) => void) | undefined;
   beforeAll(async () => {
-    gw = await startTestGateway({ worker: { hello: { capabilities: ["cancel_text_generation_v1"] } } });
+    gw = await startScriptedSqliteTestGateway({ worker: { hello: { capabilities: ["cancel_text_generation_v1"] } } });
     projectId = (await gw.api.createProject({ name: "Titles" })).project!.id;
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath: "/repo", label: "repo" }))
       .workspace!.id;

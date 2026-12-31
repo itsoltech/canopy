@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { toJsonString } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { usageSummary } from "@canopy/domain/usage-summary";
 import { Match } from "effect";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const KEY = "fixture-management-key";
 const NOW = new Date("2026-11-14T10:00:00Z");
@@ -34,7 +34,7 @@ let now = NOW.getTime();
 let mode = "ok";
 let requests: string[] = [];
 let calls = 0;
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let proxyId: string;
 let management: ReturnType<typeof Bun.serve>;
 
@@ -44,7 +44,7 @@ function refresh(at = now + 5_001) {
   return gw.api.refreshProxyAccounts({ id: proxyId, force: true });
 }
 
-describe.skipIf(!dockerAvailable)("Claude usage through the proxy management API", () => {
+describe("Claude usage through the proxy management API", () => {
   beforeAll(async () => {
     management = Bun.serve({
       hostname: "127.0.0.1",
@@ -92,7 +92,7 @@ describe.skipIf(!dockerAvailable)("Claude usage through the proxy management API
         });
       },
     });
-    gw = await startTestGateway({ proxyAccountsClock: () => new Date(now) });
+    gw = await startScriptedSqliteTestGateway({ proxyAccountsClock: () => new Date(now) });
 
     const saved = await gw.api.saveProxy({
       name: "Live usage proxy",

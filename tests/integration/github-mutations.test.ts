@@ -225,4 +225,25 @@ describe.skipIf(!dockerAvailable)("durable GitHub user mutations", () => {
 
     expect(mismatch).toBe("refused");
   });
+
+  test("mutation pacing enforces minimum spacing between consecutive mutations", async () => {
+    const paceMs = 150;
+    const paced = new GitHubAccounts(gw.runtime, gw.userId, { ...fixture.options, mutationPaceMs: paceMs });
+
+    try {
+      await sql("UPDATE github_api_budgets SET last_mutation_at=NULL WHERE resource='graphql'");
+      const before = fixture.writes;
+      const started = performance.now();
+      const first = await paced.mutations.run(request("create_comment", { body: "First paced comment" }), "paced");
+      const second = await paced.mutations.run(request("create_comment", { body: "Second paced comment" }), "paced");
+      const elapsed = performance.now() - started;
+
+      expect(first.state).toBe("succeeded");
+      expect(second.state).toBe("succeeded");
+      expect(fixture.writes - before).toBe(2);
+      expect(elapsed).toBeGreaterThanOrEqual(paceMs - 15);
+    } finally {
+      await paced.stop();
+    }
+  }, 15_000);
 });

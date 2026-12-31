@@ -9,7 +9,8 @@ import { AgentEnvironment } from "../../apps/gateway/src/agent-environment/servi
 import { ownUpdates } from "../../apps/gateway/src/updates/linked.ts";
 import { BffReads } from "../../apps/web/src/lib/server/bff-reads.ts";
 import { librarySkill, skillMachine } from "./support/agent-skills.ts";
-import { eventually, failure, startTestGateway } from "./support/gateway.ts";
+import { eventually, failure } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const origin = "https://skills.example";
 const directory = "/.well-known/skills";
@@ -36,7 +37,7 @@ const catalog = () =>
 const previewCommand = `npx skills add ${origin} --skill ui-design`;
 
 let server: ReturnType<typeof Bun.serve>;
-let gateway: Awaited<ReturnType<typeof startTestGateway>>;
+let gateway: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>>;
 let machine: Awaited<ReturnType<typeof skillMachine>>;
 const snapshot = () => gateway.api.getAgentEnvironment({});
 const preview = (command = previewCommand) => gateway.api.previewSkillSource({ command });
@@ -54,7 +55,7 @@ beforeAll(async () => {
       return response instanceof Response ? response.clone() : new Response(response, { status: response ? 200 : 404 });
     },
   });
-  gateway = await startTestGateway({
+  gateway = await startScriptedSqliteTestGateway({
     skillSources: { fixtureWebsite: (candidate) => (candidate === origin ? server.url : undefined) },
   });
   machine = await skillMachine(gateway, root, "website-skill-computer");

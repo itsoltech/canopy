@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
 import { SERVICE_TIERS_CAPABILITY } from "@canopy/domain/release/protocol";
-import { dockerAvailable } from "@canopy/db/testing";
-import { eventually, startTestGateway, watchUntil, type ScriptedWorker, type TestGateway } from "./support/gateway.ts";
+import { eventually, watchUntil, type ScriptedWorker, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("Claude goal rejected before worker dispatch", () => {
-  let gw: TestGateway;
+describe("Claude goal rejected before worker dispatch", () => {
+  let gw: ScriptedTestGateway;
   let worker: ScriptedWorker;
   let workspaceId: string;
   let projectId: string;
   let workerId: string;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const claude = await gw.addWorker("Goal speed", ["/studio"]);
     workerId = claude.workerId;
     worker = await gw.connect(workerId, claude.credential, undefined, {

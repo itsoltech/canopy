@@ -31,6 +31,10 @@ export interface GatewayRpcOptions {
   messengerTransport?: GatewayCoreOptions["messengerTransport"];
   secretTtlMs?: number;
   watchProbeMs?: number;
+  sequenceWatchRefreshMs?: number;
+  feedCheckMs?: number;
+  worktreeRefsTimeoutMs?: number;
+  connectorTestTimeoutMs?: number;
   log?: GatewayCoreOptions["log"];
   diagnostics?: boolean;
   logSources?: GatewayCoreOptions["logSources"];
@@ -92,6 +96,10 @@ export async function startGatewayRpc(
     ...(options.github && { github: options.github }),
     ...(options.secretTtlMs !== undefined && { secretTtlMs: options.secretTtlMs }),
     ...(options.watchProbeMs !== undefined && { watchProbeMs: options.watchProbeMs }),
+    ...(options.sequenceWatchRefreshMs !== undefined && { sequenceWatchRefreshMs: options.sequenceWatchRefreshMs }),
+    ...(options.feedCheckMs !== undefined && { feedCheckMs: options.feedCheckMs }),
+    ...(options.worktreeRefsTimeoutMs !== undefined && { worktreeRefsTimeoutMs: options.worktreeRefsTimeoutMs }),
+    ...(options.connectorTestTimeoutMs !== undefined && { connectorTestTimeoutMs: options.connectorTestTimeoutMs }),
     ...(options.botModel && { botModel: options.botModel }),
     ...(options.botClock && { botClock: options.botClock }),
     ...(options.proxyAccountsClock && { proxyAccountsClock: options.proxyAccountsClock }),

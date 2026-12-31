@@ -5,15 +5,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempDir } from "@canopy/testing";
 import { claudeSkillPlugins } from "../../apps/worker/src/providers/claude/skill-plugin.ts";
-import { eventually, startTestGateway } from "./support/gateway.ts";
+import { eventually } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { librarySkill, skillFiles, skillMachine, writeUserSkill } from "./support/agent-skills.ts";
 
 const root = tempDir("canopy-grouped-skills-");
-let gateway: Awaited<ReturnType<typeof startTestGateway>>;
+let gateway: Awaited<ReturnType<typeof startScriptedSqliteTestGateway>>;
 let machine: Awaited<ReturnType<typeof skillMachine>>;
 
 beforeAll(async () => {
-  gateway = await startTestGateway();
+  gateway = await startScriptedSqliteTestGateway();
   machine = await skillMachine(gateway, root, "local");
 }, 60_000);
 

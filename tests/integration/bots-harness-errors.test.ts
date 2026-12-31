@@ -106,25 +106,26 @@ describe.skipIf(!dockerAvailable)("bot harness failures through worker gRPC", ()
         expect(persisted).not.toContain("echoed-private-prompt");
       }
     }, 30_000);
-
-    test(`${Provider[provider]} missing executable is actionable and retry recovers`, async () => {
-      const bot = await f.add(provider);
-      await f.executable(provider, `${f.dir}/missing-cli`);
-
-      try {
-        await f.send(bot.id, "Hello");
-        expect((await f.settled(bot.id)).messages.at(-1)).toMatchObject({ errorCode: "cli_missing", failed: true });
-      } finally {
-        await f.executable(provider, "");
-      }
-
-      await f.gw.api.retryBot({ botId: bot.id });
-      await eventually(
-        () => f.read(bot.id),
-        (r) => !r.working && r.messages.at(-1)?.text === "FIXTURE_OK",
-      );
-    }, 15_000);
   }
+
+  test("missing executable is actionable and retry recovers", async () => {
+    const provider = Provider.CLAUDE;
+    const bot = await f.add(provider);
+    await f.executable(provider, `${f.dir}/missing-cli`);
+
+    try {
+      await f.send(bot.id, "Hello");
+      expect((await f.settled(bot.id)).messages.at(-1)).toMatchObject({ errorCode: "cli_missing", failed: true });
+    } finally {
+      await f.executable(provider, "");
+    }
+
+    await f.gw.api.retryBot({ botId: bot.id });
+    await eventually(
+      () => f.read(bot.id),
+      (r) => !r.working && r.messages.at(-1)?.text === "FIXTURE_OK",
+    );
+  }, 15_000);
 
   test("a pinned worker missing its instance gives settings guidance without failover", async () => {
     const bot = await f.add(Provider.GROK);

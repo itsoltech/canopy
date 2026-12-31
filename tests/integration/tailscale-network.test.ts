@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDirs } from "@canopy/testing";
 import type { LinkedComputers } from "../../apps/gateway/src/computers/runtime.ts";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -14,7 +13,8 @@ import { parseStatus } from "../../apps/gateway/src/network/tailscale/status.ts"
 import { Tailscale } from "../../apps/gateway/src/network/tailscale/tailscale.ts";
 import { routedMobileClient } from "../../apps/mobile/src/api/routes.ts";
 import { linkedComputers } from "./support/computers.ts";
-import { eventually as poll, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually as poll, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
 import { fakeTailscale, statusJson } from "./support/tailscale.ts";
 
@@ -81,8 +81,8 @@ describe("tailnet addresses first", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
-  let gw: TestGateway;
+describe("tailscale on a gateway", () => {
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   const fake = fakeTailscale(dirs("canopy-ts-net-"), "down");
@@ -90,7 +90,7 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
   let interfaces: DetectedAddress[] = [];
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     await tailscale.start();
     network = new NetworkAccess({
       store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey),
@@ -236,17 +236,17 @@ describe.skipIf(!dockerAvailable)("tailscale on a gateway", () => {
   });
 });
 
-describe.skipIf(!dockerAvailable)("two linked gateways on a tailnet", () => {
-  let a: TestGateway;
-  let b: TestGateway;
+describe("two linked gateways on a tailnet", () => {
+  let a: ScriptedTestGateway;
+  let b: ScriptedTestGateway;
   let la: LinkedComputers;
   let lb: LinkedComputers;
   const fake = fakeTailscale(dirs("canopy-ts-link-"), { dnsName: "desk.example-tailnet.ts.net", ips: ["192.0.2.20"] });
   const tailscale = detector(fake.path);
 
   beforeAll(async () => {
-    a = await startTestGateway({ role: "desktop" });
-    b = await startTestGateway({ role: "desktop" });
+    a = await startScriptedSqliteTestGateway({ role: "desktop" });
+    b = await startScriptedSqliteTestGateway({ role: "desktop" });
     await tailscale.start();
     la = linkedComputers({ store: new ComputerStore(a.runtime, a.userId, a.secretsKey), host: "127.0.0.1" });
     lb = linkedComputers({

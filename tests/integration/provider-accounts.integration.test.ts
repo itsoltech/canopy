@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Provider, ProviderProfileKind, ui } from "@canopy/contracts";
 import { toJsonString } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { providerLoginCommand } from "@canopy/domain/provider-accounts";
 import { GatewayStore } from "@canopy/gateway/store";
 import { tempDir } from "@canopy/testing";
@@ -13,16 +12,17 @@ import { Journal } from "@canopy/worker/journal";
 import { serveLink, WorkerHost } from "@canopy/worker/runtime";
 import { systemProbe } from "../../apps/worker/src/config/remote.ts";
 import { Effect, ManagedRuntime } from "effect";
-import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("provider accounts through authenticated gateway and WorkerHost", () => {
+describe("provider accounts through authenticated gateway and WorkerHost", () => {
   const dir = tempDir("canopy-provider-accounts-");
   const executable = join(dir, "claude");
   const countFile = join(dir, "count");
   const defaultLoginHome = join(homedir(), ".claude");
   const fixtureCredentials = join(dir, "device-claude", ".credentials.json");
   const shadowHome = join(dir, "different-home");
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let runtime: ManagedRuntime.ManagedRuntime<Journal, unknown>;
   let host: WorkerHost;
   let link: GatewayLink;
@@ -82,7 +82,7 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "qa
       { mode: 0o700 },
     );
     writeFileSync(join(dir, "plan"), "team");
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const worker = await gw.addWorker("account-worker");
     workerId = worker.workerId;
     await gw.runtime.runPromise(

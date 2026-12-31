@@ -249,7 +249,7 @@ export class ConnectorsRuntime {
     const connection = await this.#connection(user, id, true, account);
 
     try {
-      const catalog = await mcpTools(connection.server, AbortSignal.timeout(20_000));
+      const catalog = await mcpTools(connection.server, AbortSignal.timeout(this.#host.testTimeoutMs ?? 20_000));
 
       const tools = testedConnectorTools(connection.row, connection.value, catalog);
       await this.run((s) => s.saveTools(connection.row, tools));

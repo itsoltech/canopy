@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { bots, Provider, type ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import type { JsonObject } from "@canopy/domain";
 import { Schema } from "effect";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
 const decodeResult = Schema.decodeSync(Schema.fromJsonString(Schema.Json));
 const scopeDenied = { error: expect.stringMatching(/outside the bot.s access/i) };
 
-describe.skipIf(!dockerAvailable)("bot project scope through the gateway", () => {
-  let gw: TestGateway;
+describe("bot project scope through the gateway", () => {
+  let gw: ScriptedTestGateway;
   let allowed: ui.Project;
   let excluded: ui.Project;
   let sharedThread: ui.Thread;
@@ -94,7 +94,7 @@ describe.skipIf(!dockerAvailable)("bot project scope through the gateway", () =>
   }
 
   beforeAll(async () => {
-    gw = await startTestGateway({ botModel: model });
+    gw = await startScriptedSqliteTestGateway({ botModel: model });
     allowed = (await gw.api.createProject({ name: "Service desk" })).project!;
     excluded = (await gw.api.createProject({ name: "Private project" })).project!;
 

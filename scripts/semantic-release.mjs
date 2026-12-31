@@ -46,12 +46,16 @@ const output = (values) => {
   console.log(lines);
 };
 
-const sha = git("rev-parse", "HEAD");
+function checkedHeadSha() {
+  const head = git("rev-parse", "HEAD");
 
-if (process.env.EXPECTED_SHA && sha !== process.env.EXPECTED_SHA)
-  throw new Error("Checkout does not match EXPECTED_SHA; refusing a different commit");
+  if (process.env.EXPECTED_SHA && head !== process.env.EXPECTED_SHA)
+    throw new Error("Checkout does not match EXPECTED_SHA; refusing a different commit");
 
-function verifyAncestry(branch) {
+  return head;
+}
+
+function verifyAncestry(branch, sha) {
   git("fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
 
   try {
@@ -85,9 +89,11 @@ function notesPlugin(options, repositoryUrl, notesBaseTag) {
 // mirror gives it the pinned branch while preserving all other branches, tags and channel notes.
 export async function releasePinned({
   dryRun = false,
+  ci = !process.argv.includes("--no-ci"),
   createDraft = githubDraft,
   listReleases = listGithubReleases,
 } = {}) {
+  const sha = checkedHeadSha();
   const branch = process.env.RELEASE_BRANCH || process.env.GITHUB_REF_NAME;
   const mobileOnly = process.env.RELEASE_SCOPE === "mobile-only";
 
@@ -101,7 +107,7 @@ export async function releasePinned({
 
   const releases = listReleases();
   git("fetch", "--prune", "--tags", "origin", "+refs/heads/*:refs/remotes/origin/*", "+refs/notes/*:refs/notes/*");
-  verifyAncestry(branch);
+  verifyAncestry(branch, sha);
   const publicTags = publishedReleaseTags(releases);
   const reachableTags = tags("--merged", sha);
   const exactTags = tags("--points-at", sha);
@@ -148,7 +154,7 @@ export async function releasePinned({
     notesBaseTag,
     repositoryUrl,
     createDraft: async (body) => {
-      verifyAncestry(branch);
+      verifyAncestry(branch, sha);
       await stageDraft(body);
     },
   });
@@ -177,7 +183,7 @@ export async function releasePinned({
         ...config,
         ...options,
         dryRun,
-        ci: !process.argv.includes("--no-ci"),
+        ci,
         repositoryUrl: pathToFileURL(mirror).href,
         // GitHub needs the real owner/repo, and notes must keep their public compare/commit links.
         plugins: config.plugins
@@ -199,7 +205,7 @@ export async function releasePinned({
     );
 
     if (result?.nextRelease && !dryRun) {
-      verifyAncestry(branch);
+      verifyAncestry(branch, sha);
       const { gitTag, gitHead, notes, version } = result.nextRelease;
 
       if (gitHead !== sha) throw new Error("Release does not match EXPECTED_SHA");
@@ -226,31 +232,34 @@ export async function releasePinned({
   }
 }
 
-if (import.meta.main && process.env.GITHUB_REF_TYPE === "tag") {
-  const tag = process.env.GITHUB_REF_NAME;
+if (import.meta.main) {
+  const sha = checkedHeadSha();
 
-  if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) throw new Error("Manual tags must be stable vX.Y.Z");
-  git("merge-base", "--is-ancestor", sha, "origin/main");
-  output({ published: true, version: tag.slice(1), tag, channel: "stable" });
-} else if (
-  import.meta.main &&
-  !git("tag", "--merged", "HEAD", "--list", "v*")
-    .split("\n")
-    .some((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
-) {
-  console.log("No stable bootstrap tag: push v0.1.0 before automatic releases.");
-  output({ published: false });
-} else if (import.meta.main) {
-  const result = await releasePinned({ dryRun });
+  if (process.env.GITHUB_REF_TYPE === "tag") {
+    const tag = process.env.GITHUB_REF_NAME;
 
-  if (!result) output({ published: false });
-  else {
-    const { version, gitTag: tag } = result.nextRelease;
-    output({
-      published: true,
-      version,
-      tag,
-      channel: version.includes("-nightly.") ? "nightly" : version.includes("-beta.") ? "beta" : "stable",
-    });
+    if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(tag)) throw new Error("Manual tags must be stable vX.Y.Z");
+    git("merge-base", "--is-ancestor", sha, "origin/main");
+    output({ published: true, version: tag.slice(1), tag, channel: "stable" });
+  } else if (
+    !git("tag", "--merged", "HEAD", "--list", "v*")
+      .split("\n")
+      .some((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
+  ) {
+    console.log("No stable bootstrap tag: push v0.1.0 before automatic releases.");
+    output({ published: false });
+  } else {
+    const result = await releasePinned({ dryRun });
+
+    if (!result) output({ published: false });
+    else {
+      const { version, gitTag: tag } = result.nextRelease;
+      output({
+        published: true,
+        version,
+        tag,
+        channel: version.includes("-nightly.") ? "nightly" : version.includes("-beta.") ? "beta" : "stable",
+      });
+    }
   }
 }

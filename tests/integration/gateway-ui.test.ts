@@ -8,28 +8,27 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { create } from "@bufbuild/protobuf";
 import { InteractionKind, NoticeLevel, PermissionMode, Provider, TurnOrigin, TurnOutcome, ui } from "@canopy/contracts";
 import { GatewayStore } from "@canopy/gateway/store";
-import { dockerAvailable } from "@canopy/db/testing";
 import {
   answers,
   eventually,
   failure,
-  startTestGateway,
   watchUntil,
   type ScriptedWorker,
-  type TestGateway,
+  type ScriptedTestGateway,
 } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let api: Client<typeof ui.GatewayService>;
 let worker: ScriptedWorker;
 let grpcUrl = "";
 
-describe.skipIf(!dockerAvailable)("gateway end to end (UI API -> worker -> UI)", () => {
+describe("gateway end to end (UI API -> worker -> UI)", () => {
   let projectId = "";
   let workspaceId = "";
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     ({ api, worker, grpcUrl } = gw);
   }, 60_000);
 

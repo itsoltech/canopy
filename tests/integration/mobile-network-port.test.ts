@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { createServer, type AddressInfo } from "node:net";
 import { createClient } from "@connectrpc/connect";
 import { ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { routedPinnedTransport } from "@canopy/transport";
 import { routedMobileClient, type MobileConnection } from "../../apps/mobile/src/api/routes.ts";
@@ -11,16 +10,17 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { nodePinnedTransport } from "./support/phone.ts";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("paired phone port changes", () => {
-  let gw: TestGateway;
+describe("paired phone port changes", () => {
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   const transport = nodePinnedTransport();
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
     unmount = mountMobileNetwork(gw.core, network);

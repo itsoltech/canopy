@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { NetworkRoutesSchema, WorkerLinkService, ui, update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { tempDir } from "@canopy/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { Result } from "effect";
@@ -15,16 +14,17 @@ import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { loadLocalConfig, type LocalConfig } from "@canopy/domain/worker-local-config";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
 import { WorkerNetworkRoute } from "../../apps/worker/src/network-route.ts";
-import { eventually, failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("worker server-port compatibility and secure route migration", () => {
+describe("worker server-port compatibility and secure route migration", () => {
   const directory = tempDir("canopy-worker-route-migration-");
-  let gw: TestGateway;
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;
     unmount = mountMobileNetwork(gw.core, network);

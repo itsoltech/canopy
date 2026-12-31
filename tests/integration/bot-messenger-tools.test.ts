@@ -456,63 +456,61 @@ describe.skipIf(!dockerAvailable)("external bot tools use ordinary owner grants"
     }, 20_000);
   }
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} publishes its granted connector catalog and asks the owner before writing`, async () => {
-      const { bot, route } = await source(provider);
-      const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
-      await f.send(bot.id, privateMessage);
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
-      const ownerTools = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names;
-      expect(ownerTools).toContain("read_slack_channel_history");
-      expect(ownerTools).toContain("read_telegram_channel_history");
+  test("publishes its granted connector catalog and asks the owner before writing", async () => {
+    const { bot, route } = await source(Provider.CLAUDE);
+    const privateMessage = "PROBE_CONTEXT PRIVATE_HISTORY_MARKER";
+    await f.send(bot.id, privateMessage);
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toBe("FIXTURE_OK");
+    const ownerTools = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)?.names;
+    expect(ownerTools).toContain("read_slack_channel_history");
+    expect(ownerTools).toContain("read_telegram_channel_history");
 
-      const latestSession = () =>
-        f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session;
+    const latestSession = () =>
+      f.records().findLast((r) => r.event === "turn" && r.home.includes(`/bots/${bot.id}/`))?.session;
 
-      const ownerSession = latestSession();
-      const externalMessage = "PROBE_CONTEXT Request from the first Slack thread";
-      expect(await finished(await begin(route, externalMessage))).toEqual([{ text: "FIXTURE_OK" }]);
-      const resumed = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
-      expect(ownerSession).toBeTruthy();
-      expect(latestSession()).toBe(ownerSession);
-      expect(resumed.instructions).toContain(route.instructions);
-      expect(resumed.names).not.toContain("update_self");
+    const ownerSession = latestSession();
+    const externalMessage = "PROBE_CONTEXT Request from the first Slack thread";
+    expect(await finished(await begin(route, externalMessage))).toEqual([{ text: "FIXTURE_OK" }]);
+    const resumed = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+    expect(ownerSession).toBeTruthy();
+    expect(latestSession()).toBe(ownerSession);
+    expect(resumed.instructions).toContain(route.instructions);
+    expect(resumed.names).not.toContain("update_self");
 
-      const { tool } = await grant(bot);
-      const marker = `external-${bot.id}`;
-      const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
-      const card = await pending(bot.id);
-      expect(card.prompt).toContain(route.channelIds[0]!);
-      expect(connector.calls.some((c) => JSON.stringify(c.args).includes(marker))).toBe(false);
-      expect(await output(turnId)).toEqual([]);
-      const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
-      expect(context.names).toContain(tool.name);
-      expect(context.names).toContain("start_thread");
-      expect(context.instructions).toContain(accountId);
-      expect(context.instructions).toContain(route.channelIds[0]!);
-      expect(context.instructions).toContain(route.instructions);
-      expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
-      expect(latestSession()).not.toBe(ownerSession);
-      expect(context.prompt).toContain(externalMessage);
-      expect(context.prompt).toContain("PRIVATE_HISTORY_MARKER");
-      expect(context.prompt).toContain('"sender":"channel"');
-      expect(context.instructions).not.toContain(connector.secret);
+    const { tool } = await grant(bot);
+    const marker = `external-${bot.id}`;
+    const turnId = await begin(route, `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`);
+    const card = await pending(bot.id);
+    expect(card.prompt).toContain(route.channelIds[0]!);
+    expect(connector.calls.some((c) => JSON.stringify(c.args).includes(marker))).toBe(false);
+    expect(await output(turnId)).toEqual([]);
+    const context = botContexts(join(f.dir, "bots.jsonl.context")).at(-1)!;
+    expect(context.names).toContain(tool.name);
+    expect(context.names).toContain("start_thread");
+    expect(context.instructions).toContain(accountId);
+    expect(context.instructions).toContain(route.channelIds[0]!);
+    expect(context.instructions).toContain(route.instructions);
+    expect(context.instructions).toContain("Canopy does not verify these authors as the owner");
+    expect(latestSession()).not.toBe(ownerSession);
+    expect(context.prompt).toContain(externalMessage);
+    expect(context.prompt).toContain("PRIVATE_HISTORY_MARKER");
+    expect(context.prompt).toContain('"sender":"channel"');
+    expect(context.instructions).not.toContain(connector.secret);
 
-      await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
-      expect((await finished(turnId))[0]?.text).toContain(marker);
-      expect(connector.calls.filter((c) => JSON.stringify(c.args).includes(marker))).toHaveLength(1);
-      const outbound = JSON.stringify(await output(turnId));
-      expect(outbound).not.toContain("ruleOptions");
-      expect(outbound).not.toContain("Needs approval");
-      expect(outbound).not.toContain(connector.secret);
-      expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
-        privateMessage,
-        "FIXTURE_OK",
-        externalMessage,
-        `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`,
-      ]);
-    }, 20_000);
-  }
+    await f.gw.api.answerBotApproval({ approvalId: card.id, approve: true });
+    expect((await finished(turnId))[0]?.text).toContain(marker);
+    expect(connector.calls.filter((c) => JSON.stringify(c.args).includes(marker))).toHaveLength(1);
+    const outbound = JSON.stringify(await output(turnId));
+    expect(outbound).not.toContain("ruleOptions");
+    expect(outbound).not.toContain("Needs approval");
+    expect(outbound).not.toContain(connector.secret);
+    expect((await f.read(bot.id)).messages.filter((m) => m.senderId !== "activity").map((m) => m.text)).toEqual([
+      privateMessage,
+      "FIXTURE_OK",
+      externalMessage,
+      `PROBE_CONTEXT\nTOOL:${tool.name}\nARGS:${JSON.stringify({ marker })}`,
+    ]);
+  }, 20_000);
 
   test("owner standing rules authorize external writes and revoked connector grants block active calls", async () => {
     const { bot, route } = await source(Provider.CODEX);

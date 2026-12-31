@@ -122,7 +122,7 @@ export class LinkedComputers {
       options.store.actions = options.gateway.actions;
     }
 
-    this.reads = new PeerReads(options.backoffNow);
+    this.reads = new PeerReads(options.backoffNow, options.readTiming);
     this[computersState].routes = new Routes(options.store);
     const interceptors = options.gateway ? [options.gateway.diagnostics.interceptor] : [];
 

@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { MentionKind, Provider, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { coreState } from "../../apps/gateway/src/core/core-context.ts";
-import { startTestGateway, eventually, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("durable message admission receipts", () => {
-  let gateway: TestGateway;
+describe("durable message admission receipts", () => {
+  let gateway: ScriptedTestGateway;
   let projectId: string;
   let workspaceId: string;
 
   beforeAll(async () => {
-    gateway = await startTestGateway();
+    gateway = await startScriptedSqliteTestGateway();
     projectId = (await gateway.api.createProject({ name: "Receipts" })).project!.id;
     workspaceId = (
       await gateway.api.createWorkspace({ projectId, workerId: gateway.workerId, rootPath: "/repo/receipts" })

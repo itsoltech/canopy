@@ -295,7 +295,7 @@ export class GatewayCore {
       (metric, value) => this.diagnostics.collector.measure(metric, value),
       options.log,
     );
-    this.feeds = new OwnerFeeds(this);
+    this.feeds = new OwnerFeeds(this, options.feedCheckMs);
     this.departures = createGatewayDepartures(this, options);
     this.computersHost = coreComputersHost(this);
     this.linkedAgents = new LinkedAgents(coreLinkedAgentsHost(this), {

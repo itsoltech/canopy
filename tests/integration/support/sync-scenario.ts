@@ -1,3 +1,7 @@
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Provider, ui } from "@canopy/contracts";
 import { remoteServe, uiHandlers } from "@canopy/gateway/api";
 import {
@@ -10,10 +14,48 @@ import {
 import { applyThreadUpdate } from "@canopy/domain/thread-snapshot";
 import { ComputerStore } from "../../../apps/gateway/src/computers/store.ts";
 import { linkedComputers } from "./computers.ts";
-import { eventually, startTestGateway, type TestGateway } from "./gateway.ts";
+import { openScriptedSqliteTestGateway } from "./gateway-sqlite.ts";
+import { eventually, startTestGateway, type ScriptedTestGateway, type TestGateway } from "./gateway.ts";
 
-export async function scenarioComputer(legacy = false, watchProbeMs?: number) {
-  let gateway = await startTestGateway({ role: "desktop", ...(watchProbeMs !== undefined && { watchProbeMs }) });
+export async function scenarioComputer(
+  legacy = false,
+  watchProbeMs?: number,
+  database: "sqlite" | "postgres" = "sqlite",
+) {
+  const options = { role: "desktop", ...(watchProbeMs !== undefined && { watchProbeMs }) } as const;
+  const directory = database === "sqlite" ? await mkdtemp(join(tmpdir(), "canopy-sync-scenario-")) : undefined;
+  const sqliteFile = directory ? join(directory, "gateway.sqlite") : undefined;
+
+  let pgGateway: TestGateway | undefined;
+
+  async function open(previous?: ScriptedTestGateway): Promise<ScriptedTestGateway> {
+    if (sqliteFile) {
+      await previous?.close();
+
+      return openScriptedSqliteTestGateway(sqliteFile, previous?.secretsKey ?? randomBytes(32), options, previous);
+    }
+
+    if (!pgGateway) {
+      pgGateway = await startTestGateway(options);
+
+      return pgGateway;
+    }
+
+    const { pg, secretsKey, workerId, workerCredential } = pgGateway;
+    await pgGateway.close(true);
+    pgGateway = await startTestGateway({ ...options, storage: { pg, secretsKey, workerId, workerCredential } });
+
+    return pgGateway;
+  }
+
+  let gateway: ScriptedTestGateway;
+
+  try {
+    gateway = await open();
+  } catch (error) {
+    if (directory) await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
 
   const makeLinks = () =>
     linkedComputers({
@@ -34,55 +76,61 @@ export async function scenarioComputer(legacy = false, watchProbeMs?: number) {
     await links.start();
   };
 
-  await attach();
-  const project = (await gateway.api.createProject({ name: "Sync scenario" })).project!.id;
+  try {
+    await attach();
+    const project = (await gateway.api.createProject({ name: "Sync scenario" })).project!.id;
 
-  const workspace = (
-    await gateway.api.createWorkspace({ projectId: project, workerId: gateway.workerId, rootPath: "/repo/sync" })
-  ).workspace!.id;
+    const workspace = (
+      await gateway.api.createWorkspace({ projectId: project, workerId: gateway.workerId, rootPath: "/repo/sync" })
+    ).workspace!.id;
 
-  const threads: string[] = [];
+    const threads: string[] = [];
 
-  for (let i = 0; i < 3; i++) {
-    threads.push(
-      (
-        await gateway.api.createThread({
-          projectId: project,
-          workspaceId: workspace,
-          provider: Provider.CODEX,
-          title: `Scenario ${i}`,
-          clientRequestId: crypto.randomUUID(),
-        })
-      ).thread!.id,
-    );
+    for (let i = 0; i < 3; i++) {
+      threads.push(
+        (
+          await gateway.api.createThread({
+            projectId: project,
+            workspaceId: workspace,
+            provider: Provider.CODEX,
+            title: `Scenario ${i}`,
+            clientRequestId: crypto.randomUUID(),
+          })
+        ).thread!.id,
+      );
+    }
+
+    return {
+      get gateway() {
+        return gateway;
+      },
+      get links() {
+        return links;
+      },
+      threads,
+      restart: async () => {
+        await links.close();
+        gateway = await open(gateway);
+        links = makeLinks();
+        // Stay offline until the scenario explicitly starts the new link runtime.
+      },
+      attach,
+      close: async () => {
+        try {
+          await links.close();
+          await gateway.close();
+        } finally {
+          if (directory) await rm(directory, { recursive: true, force: true });
+        }
+      },
+    };
+  } catch (error) {
+    await links.close();
+    await gateway.close();
+
+    if (directory) await rm(directory, { recursive: true, force: true });
+    throw error;
   }
-
-  return {
-    get gateway() {
-      return gateway;
-    },
-    get links() {
-      return links;
-    },
-    threads,
-    restart: async () => {
-      await links.close();
-      const { pg, secretsKey, workerId, workerCredential } = gateway;
-      await gateway.close(true);
-      gateway = await startTestGateway({
-        role: "desktop",
-        ...(watchProbeMs !== undefined && { watchProbeMs }),
-        storage: { pg, secretsKey, workerId, workerCredential },
-      });
-      links = makeLinks();
-      // Stay offline until the scenario explicitly starts the new link runtime.
-    },
-    attach,
-    close: async () => {
-      await links.close();
-      await gateway.close();
-    },
-  };
 }
 
 export function scenarioWatch(source: AsyncIterable<ui.ThreadUpdate>) {
@@ -132,5 +180,5 @@ export async function scenarioMirror(
   if (result !== title) throw new Error("Scenario mirror did not converge");
 }
 
-export const remoteThread = (gateway: TestGateway, node: string, id: string, signal: AbortSignal) =>
+export const remoteThread = (gateway: ScriptedTestGateway, node: string, id: string, signal: AbortSignal) =>
   gateway.api.watchThread({ threadId: qualifyId(id, node), incremental: true }, { signal });

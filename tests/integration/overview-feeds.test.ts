@@ -3,7 +3,7 @@ import { Provider, type ui } from "@canopy/contracts";
 import { dockerAvailable } from "@canopy/db/testing";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
 
 /** One client's overview stream, collecting updates for the test to wait on. */
 function subscriber(gw: TestGateway) {
@@ -55,21 +55,22 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
   let gw: TestGateway;
 
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startTestGateway({ feedCheckMs: 100 });
   }, 60_000);
   afterAll(async () => {
     await gw?.close();
   });
 
   test("a stream announces what it pushes, and bot changes from another client arrive without ListBots", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
     using _closing = { [Symbol.dispose]: () => watcher.close() };
     const feeds = await watcher.next("feeds");
 
     if (feeds.change.case === "feeds")
       expect(feeds.change.value.pushed).toEqual(["bots", "connectors", "proxies", "updates"]);
-    // Let the feed take its baseline.
-    await Bun.sleep(300);
+    // Wait for the feed to take its baseline.
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     const bot = (
       await gw.api.createBot({
@@ -124,10 +125,11 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
   }, 20_000);
 
   test("connector and proxy writes invalidate both lists for every subscriber", async () => {
+    const baseline = gw.core.feeds.checks;
     const watchers = [subscriber(gw), subscriber(gw)];
     using _closing = { [Symbol.dispose]: () => watchers.forEach((w) => w.close()) };
     await Promise.all(watchers.map((w) => w.next("feeds")));
-    await Bun.sleep(300);
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     using nudge = spyOn(gw.core.feeds, "nudge");
     await gw.api.listProxies({});
@@ -154,9 +156,11 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
   }, 20_000);
 
   test("an idle stream sends no bot, connector or proxy updates", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
+    using _closing = { [Symbol.dispose]: () => watcher.close() };
     await watcher.next("feeds");
-    await Bun.sleep(4500);
+    await eventually(async () => gw.core.feeds.checks >= baseline + 3, Boolean);
     expect(
       watcher.updates.filter((u) =>
         ["bot", "botRemoved", "connectorsChanged", "proxiesChanged", "linkedReadCompleted"].includes(
@@ -164,14 +168,14 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
         ),
       ),
     ).toEqual([]);
-    watcher.close();
   }, 15_000);
 
   test("configuration revisions and resolved notices invalidate shared computer reads", async () => {
+    const baseline = gw.core.feeds.checks;
     const watcher = subscriber(gw);
     using _closing = { [Symbol.dispose]: () => watcher.close() };
     await watcher.next("feeds");
-    await Bun.sleep(300);
+    await eventually(async () => gw.core.feeds.checks > baseline, Boolean);
 
     const query = (text: string, params: string[] = [], owner = gw.userId) =>
       gw.runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(text, [owner, ...params])));
@@ -181,7 +185,8 @@ describe.skipIf(!dockerAvailable)("pushed bot, connector and proxy changes", () 
     const other = crypto.randomUUID();
     await query(`INSERT INTO users(id,email,display_name,role) VALUES($1::uuid,$1::text,'Other','user')`, [], other);
     await query("INSERT INTO config_clock(owner_user_id) VALUES($1::uuid)", [], other);
-    await Bun.sleep(2200);
+    const afterOther = gw.core.feeds.checks;
+    await eventually(async () => gw.core.feeds.checks >= afterOther + 2, Boolean);
     expect(watcher.updates.filter((u) => u.change.case === "linkedReadCompleted")).toEqual([]);
 
     await query(

@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { Provider, ProviderProfileKind } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { CLAUDE_PROXY_MODEL } from "./fixtures/claude-proxy.ts";
 import { eventually } from "./support/gateway.ts";
-import { startInstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture } from "./support/instance-fixture.ts";
 
 function proxyFixture() {
   const requests: string[] = [];
@@ -52,13 +51,13 @@ function proxyFixture() {
   };
 }
 
-test.skipIf(!dockerAvailable).each([
+test.each([
   { recovery: "after startup discovery", duringDiscovery: false },
   { recovery: "between Claude and worker discovery", duringDiscovery: true },
 ])(
   "Retry runs once through the saved proxy when it recovers $recovery",
   async ({ duringDiscovery }) => {
-    const f = await startInstanceFixture();
+    const f = await startSqliteInstanceFixture();
     let proxy: ReturnType<typeof proxyFixture> | undefined;
 
     const catalog = async (refresh = false) =>

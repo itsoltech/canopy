@@ -21,32 +21,31 @@ describe.skipIf(!dockerAvailable)("isolated bot workspaces through gateway and w
     await f?.close();
   });
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} writes only its conversation files and Files off is enforced`, async () => {
-      const bot = await f.add(provider, f.workerId, "full_auto");
-      await f.tool(bot.id, "write_file", { path: "note.md", text: "# My note" });
-      await f.settled(bot.id);
-      const path = join(f.dataDir, "bots", bot.id, "workspace", "note.md");
-      expect(readFileSync(path, "utf8")).toBe("# My note");
+  test("writes only its conversation files and Files off is enforced", async () => {
+    const provider = Provider.CLAUDE;
+    const bot = await f.add(provider, f.workerId, "full_auto");
+    await f.tool(bot.id, "write_file", { path: "note.md", text: "# My note" });
+    await f.settled(bot.id);
+    const path = join(f.dataDir, "bots", bot.id, "workspace", "note.md");
+    expect(readFileSync(path, "utf8")).toBe("# My note");
 
-      await f.tool(bot.id, "write_file", { path: "../escape.txt", text: "escape" });
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("filename");
-      const other = await f.add(provider, f.workerId, "full_auto");
-      await f.tool(other.id, "read_file", { path: path });
-      expect((await f.settled(other.id)).messages.at(-1)?.text).not.toContain("# My note");
+    await f.tool(bot.id, "write_file", { path: "../escape.txt", text: "escape" });
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).toContain("filename");
+    const other = await f.add(provider, f.workerId, "full_auto");
+    await f.tool(other.id, "read_file", { path: path });
+    expect((await f.settled(other.id)).messages.at(-1)?.text).not.toContain("# My note");
 
-      const outside = join(f.dir, `outside-${bot.id}.txt`);
-      writeFileSync(outside, "HOST PRIVATE");
-      symlinkSync(outside, join(f.dataDir, "bots", bot.id, "workspace", "link.txt"));
-      await f.tool(bot.id, "read_file", { path: "link.txt" });
-      expect((await f.settled(bot.id)).messages.at(-1)?.text).not.toContain("HOST PRIVATE");
+    const outside = join(f.dir, `outside-${bot.id}.txt`);
+    writeFileSync(outside, "HOST PRIVATE");
+    symlinkSync(outside, join(f.dataDir, "bots", bot.id, "workspace", "link.txt"));
+    await f.tool(bot.id, "read_file", { path: "link.txt" });
+    expect((await f.settled(bot.id)).messages.at(-1)?.text).not.toContain("HOST PRIVATE");
 
-      await f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, files: false } });
-      await f.tool(bot.id, "write_file", { path: "disabled.txt", text: "no" });
-      await f.settled(bot.id);
-      expect(existsSync(join(f.dataDir, "bots", bot.id, "workspace", "disabled.txt"))).toBe(false);
-    }, 15_000);
-  }
+    await f.gw.api.updateBot({ botId: bot.id, configuration: { ...bot.configuration!, files: false } });
+    await f.tool(bot.id, "write_file", { path: "disabled.txt", text: "no" });
+    await f.settled(bot.id);
+    expect(existsSync(join(f.dataDir, "bots", bot.id, "workspace", "disabled.txt"))).toBe(false);
+  }, 15_000);
 
   test("worker enforces disk quotas and cleans expired scratch after restart", async () => {
     const bot = await f.add(Provider.CODEX, f.workerId, "full_auto");

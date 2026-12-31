@@ -4,17 +4,17 @@ import { createGrpcTransport } from "@connectrpc/connect-node";
 import { ui } from "@canopy/contracts";
 import { toJsonString } from "@bufbuild/protobuf";
 import { clientMetric } from "@canopy/domain/diagnostics";
-import { dockerAvailable } from "@canopy/db/testing";
 import { qualifyId } from "@canopy/domain/computers";
 import { gatewayDeadlines } from "../../apps/web/src/lib/server/gateway-deadlines.ts";
 import { bffMeasurements } from "../../apps/web/src/lib/server/diagnostics.ts";
 import { sseResponse } from "../../apps/web/src/lib/server/sse.ts";
-import { SERVICE_TOKEN, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { SERVICE_TOKEN, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("bounded BFF delivery observations over real gRPC", () => {
-  let gateway: TestGateway;
+describe("bounded BFF delivery observations over real gRPC", () => {
+  let gateway: ScriptedTestGateway;
   beforeAll(async () => {
-    gateway = await startTestGateway();
+    gateway = await startScriptedSqliteTestGateway();
   }, 60_000);
   afterAll(async () => {
     await gateway?.close();

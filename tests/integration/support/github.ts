@@ -159,6 +159,7 @@ export function githubFixture() {
     slug: "canopy-fixture",
     fetch: fixtureFetch,
     now: () => now,
+    mutationPaceMs: 0,
   };
 
   return {

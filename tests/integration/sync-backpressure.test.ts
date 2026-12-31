@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { ItemDeltaField, ItemStatus, ui } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
 import { eventually } from "./support/gateway.ts";
 import { remoteThread, scenarioComputer, scenarioMirror, scenarioWatch } from "./support/sync-scenario.ts";
 
-describe.skipIf(!dockerAvailable)("linked sync isolation and negotiation", () => {
+describe("linked sync isolation and negotiation", () => {
   for (const [oldSubscriber, oldHome] of [
     [false, false],
     [true, false],

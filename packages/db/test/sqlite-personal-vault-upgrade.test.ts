@@ -4,15 +4,16 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tempDirs } from "@canopy/testing";
 import { targetTables } from "../src/sqlite-import/catalog.ts";
-import { createSqliteSchema, createSqliteSchemaV32, SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
+import { SQLITE_SCHEMA_VERSION } from "../src/sqlite-schema/index.ts";
 import { sqliteArchiveVersion, upgradeSqliteFile } from "../src/sqlite-schema/upgrade.ts";
+import { openSqliteSchemaFileSnapshot } from "./support/sqlite-upgrade-snapshots.ts";
 
 const directory = tempDirs();
 
 test.each([
-  { schema: "fresh", create: createSqliteSchema },
-  { schema: "v32", create: createSqliteSchemaV32 },
-])("$schema keeps vault permissions local and bound to the bot and entry owner", async ({ create }) => {
+  { schema: "fresh", version: SQLITE_SCHEMA_VERSION },
+  { schema: "v32", version: 32 },
+])("$schema keeps vault permissions local and bound to the bot and entry owner", async ({ version }) => {
   const path = join(directory("canopy-vault-"), "gateway.sqlite");
   const owner = randomUUID();
   const other = randomUUID();
@@ -23,8 +24,7 @@ test.each([
   const turn = randomUUID();
   const ciphertext = Uint8Array.of(0xff, 0, 1);
   {
-    using db = new Database(path, { create: true });
-    create(db);
+    using db = openSqliteSchemaFileSnapshot(path, version);
     db.query(`INSERT INTO users(id,email,display_name,role)
       VALUES(?,'dev@localhost','Owner','admin'),(?,'other@localhost','Other','user')`).run(owner, other);
 

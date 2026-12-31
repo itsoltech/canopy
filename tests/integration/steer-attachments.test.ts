@@ -3,20 +3,19 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MentionKind, Provider, ui, type BlobChunk } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AttachmentStore, GatewayStore } from "@canopy/gateway/store";
 import sharp from "sharp";
 import { eventually, failure } from "./support/gateway.ts";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-describe.skipIf(!dockerAvailable)("attachment steers through the worker and harness", () => {
-  let f: InstanceFixture;
+describe("attachment steers through the worker and harness", () => {
+  let f: SqliteInstanceFixture;
   let png: Uint8Array;
 
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
     png = new Uint8Array(
       await sharp({ create: { width: 16, height: 8, channels: 3, background: "#123456" } })
         .png()

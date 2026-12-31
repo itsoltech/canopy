@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { createClient } from "@connectrpc/connect";
 import { ui, update } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { createGrpcClientTransport } from "@canopy/transport";
 import { GatewayCore } from "@canopy/gateway/core";
 import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
@@ -13,15 +12,16 @@ import { NetworkAccess } from "../../apps/gateway/src/network/network.ts";
 import { mountMobileNetwork } from "../../apps/gateway/src/network/devices.ts";
 import { enrollWorker } from "@canopy/transport/worker-enrollment";
 import { openGatewayLink } from "../../apps/worker/src/gateway-link/index.ts";
-import { failure, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { failure, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-describe.skipIf(!dockerAvailable)("workers and persisted limits through Network access", () => {
-  let gw: TestGateway;
+describe("workers and persisted limits through Network access", () => {
+  let gw: ScriptedTestGateway;
   let network: NetworkAccess;
   let unmount: () => void;
   let directory = "";
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     directory = mkdtempSync(join(tmpdir(), "canopy-network-worker-"));
     network = new NetworkAccess({ store: new ComputerStore(gw.runtime, gw.userId, gw.secretsKey), host: "127.0.0.1" });
     gw.core.network = network;

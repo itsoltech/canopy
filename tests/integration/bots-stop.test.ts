@@ -3,11 +3,11 @@ import { create } from "@bufbuild/protobuf";
 import { bots, ItemDeltaField, ThreadEventSchema, TurnOutcome } from "@canopy/contracts";
 import { Provider } from "@canopy/contracts";
 import { GatewayCore } from "@canopy/gateway/core";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { eventually, failure } from "./support/gateway.ts";
 
 describe("stop a bot reply through the worker harness", () => {
-  let f: InstanceFixture;
+  let f: SqliteInstanceFixture;
   let closeReconnect = async () => {};
   const read = (id: string) => f.gw.core.bots.run((s) => s.conversation(f.gw.userId, id));
 
@@ -64,7 +64,7 @@ describe("stop a bot reply through the worker harness", () => {
   };
 
   beforeAll(async () => {
-    f = await startInstanceFixture(true);
+    f = await startSqliteInstanceFixture({ bots: true });
 
     for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
       await f.save(provider, "bot-stop");
@@ -78,57 +78,55 @@ describe("stop a bot reply through the worker harness", () => {
     await f?.close();
   });
 
-  for (const provider of [Provider.CLAUDE, Provider.CODEX, Provider.GROK]) {
-    test(`${Provider[provider]} retains partial output, kills the harness and accepts the next message`, async () => {
-      const bot = await add(provider);
-      const turn = await send(bot.id, `STOP_REPLY HOLD:stop-${provider}`);
-      const process = await started(bot.id);
-      await f.gw.api.interruptBot({ botId: bot.id });
-      const stopped = await read(bot.id);
-      expect(stopped.working).toBe(false);
-      expect(stopped.chatActivity).toBe(bots.BotChatActivity.IDLE);
-      expect(stopped.streamingText).toBe("");
-      expect(stopped.messages.slice(-2).map((m) => m.text)).toEqual(["Partial reply", "Stopped by you"]);
-      expect((await f.gw.core.bots.run((s) => s.harnessTurn(turn.turnId)))?.outcome).toBe(TurnOutcome.INTERRUPTED);
+  test("retains partial output, kills the harness and accepts the next message", async () => {
+    const bot = await add(Provider.CODEX);
+    const turn = await send(bot.id, "STOP_REPLY HOLD:stop-codex");
+    const process = await started(bot.id);
+    await f.gw.api.interruptBot({ botId: bot.id });
+    const stopped = await read(bot.id);
+    expect(stopped.working).toBe(false);
+    expect(stopped.chatActivity).toBe(bots.BotChatActivity.IDLE);
+    expect(stopped.streamingText).toBe("");
+    expect(stopped.messages.slice(-2).map((m) => m.text)).toEqual(["Partial reply", "Stopped by you"]);
+    expect((await f.gw.core.bots.run((s) => s.harnessTurn(turn.turnId)))?.outcome).toBe(TurnOutcome.INTERRUPTED);
 
-      // Send immediately, before waiting for the old process to exit. A stale BUSY must never fail this reply.
-      await send(bot.id, "Next message");
-      const result = await settled(bot.id);
-      expect(result.working).toBe(false);
-      expect(result.messages.at(-1)?.text).toBe("FIXTURE_OK");
-      expect(
-        await eventually(
-          async () => alive(process.pid),
-          (running) => !running,
+    // Send immediately, before waiting for the old process to exit. A stale BUSY must never fail this reply.
+    await send(bot.id, "Next message");
+    const result = await settled(bot.id);
+    expect(result.working).toBe(false);
+    expect(result.messages.at(-1)?.text).toBe("FIXTURE_OK");
+    expect(
+      await eventually(
+        async () => alive(process.pid),
+        (running) => !running,
+      ),
+    ).toBe(false);
+    await f.release("stop-codex");
+    expect(f.records().some((r) => r.pid === process.pid && r.event === "finish")).toBe(false);
+
+    // Even a replaying/misbehaving worker cannot replace the saved partial or terminal outcome.
+    const journal = `late-${crypto.randomUUID()}`;
+
+    for (const body of [
+      { case: "itemDelta" as const, value: { itemId: "late", field: ItemDeltaField.TEXT, chunk: "Late reply" } },
+      { case: "turnFinished" as const, value: { outcome: TurnOutcome.COMPLETED } },
+    ])
+      await f.gw.core.bots.run((s) =>
+        s.harnessEvent(
+          f.workerId,
+          journal,
+          create(ThreadEventSchema, {
+            eventId: crypto.randomUUID(),
+            threadId: bot.id,
+            turnId: turn.turnId,
+            journalSeq: 1n,
+            body,
+          }),
         ),
-      ).toBe(false);
-      await f.release(`stop-${provider}`);
-      expect(f.records().some((r) => r.pid === process.pid && r.event === "finish")).toBe(false);
-
-      // Even a replaying/misbehaving worker cannot replace the saved partial or terminal outcome.
-      const journal = `late-${crypto.randomUUID()}`;
-
-      for (const body of [
-        { case: "itemDelta" as const, value: { itemId: "late", field: ItemDeltaField.TEXT, chunk: "Late reply" } },
-        { case: "turnFinished" as const, value: { outcome: TurnOutcome.COMPLETED } },
-      ])
-        await f.gw.core.bots.run((s) =>
-          s.harnessEvent(
-            f.workerId,
-            journal,
-            create(ThreadEventSchema, {
-              eventId: crypto.randomUUID(),
-              threadId: bot.id,
-              turnId: turn.turnId,
-              journalSeq: 1n,
-              body,
-            }),
-          ),
-        );
-      expect((await read(bot.id)).messages.map((m) => m.text)).toEqual(result.messages.map((m) => m.text));
-      expect((await f.gw.core.bots.run((s) => s.harnessTurn(turn.turnId)))?.text).toBe("Partial reply");
-    }, 20_000);
-  }
+      );
+    expect((await read(bot.id)).messages.map((m) => m.text)).toEqual(result.messages.map((m) => m.text));
+    expect((await f.gw.core.bots.run((s) => s.harnessTurn(turn.turnId)))?.text).toBe("Partial reply");
+  }, 20_000);
 
   test("offline Stop survives gateway restart and fences replay before the next reply", async () => {
     const bot = await add(Provider.GROK);

@@ -47,6 +47,7 @@ export interface WorktreeHost {
   readonly userId: string;
   readonly actions: WorktreeActions;
   readonly github: GitHubAccounts;
+  readonly refsTimeoutMs?: number | undefined;
   log(message: string): void;
 
   /** The worker's link, open or not. */

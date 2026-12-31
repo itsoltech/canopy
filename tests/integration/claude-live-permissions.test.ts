@@ -2,17 +2,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { CommandSchema, InteractionKind, PermissionMode, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { permissionRecords } from "./fixtures/instance-permissions.ts";
 import { eventually, failure } from "./support/gateway.ts";
-import { startInstanceFixture, type InstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture, type SqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { followThread } from "./support/thread-watch.ts";
 
-describe.skipIf(!dockerAvailable)("Claude live permissions through the real SDK", () => {
-  let f: InstanceFixture;
+describe("Claude live permissions through the real SDK", () => {
+  let f: SqliteInstanceFixture;
 
   beforeAll(async () => {
-    f = await startInstanceFixture();
+    f = await startSqliteInstanceFixture();
     await f.save(Provider.CLAUDE, "live-permissions");
   }, 60_000);
 

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Provider, TurnOutcome, ui } from "@canopy/contracts";
 import { create } from "@bufbuild/protobuf";
-import { dockerAvailable } from "@canopy/db/testing";
 import { AgentBusStore, GatewayStore } from "@canopy/gateway/store";
 import { Effect } from "effect";
-import { eventually, failure, startTestGateway, watchUntil, type TestGateway } from "./support/gateway.ts";
+import { eventually, failure, watchUntil, type ScriptedTestGateway } from "./support/gateway.ts";
+import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
-let gw: TestGateway;
+let gw: ScriptedTestGateway;
 let parentId = "";
 
 async function snapshot(threadId: string) {
@@ -16,9 +16,9 @@ async function snapshot(threadId: string) {
   return snapshots[0]!;
 }
 
-describe.skipIf(!dockerAvailable)("owner follow-ups to finished subagents", () => {
+describe("owner follow-ups to finished subagents", () => {
   beforeAll(async () => {
-    gw = await startTestGateway();
+    gw = await startScriptedSqliteTestGateway();
     const project = (await gw.api.createProject({ name: "Follow-ups" })).project!;
 
     const workspace = (

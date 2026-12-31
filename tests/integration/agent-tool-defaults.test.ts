@@ -3,15 +3,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { tempDir } from "@canopy/testing";
-import { openScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
+import { openScriptedSqliteTestGateway, startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 import { enableDesktop } from "./support/desktop-automation.ts";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { AgentTool, AgentToolSessionDefaultsSchema, Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
 import { GatewayCore } from "@canopy/gateway/core";
 import { GatewayStore } from "@canopy/gateway/store";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { eventually, startTestGateway, type TestGateway } from "./support/gateway.ts";
+import { eventually, type ScriptedTestGateway } from "./support/gateway.ts";
 
 const defaults = create(AgentToolSessionDefaultsSchema, {
   browser: { viewportWidth: 1440, viewportHeight: 900, colorScheme: "dark", showWindow: true },
@@ -25,8 +24,8 @@ const code = (result: Promise<object>) =>
     (cause: unknown) => ConnectError.from(cause).code,
   );
 
-describe.skipIf(!dockerAvailable)("account agent-tool session defaults", () => {
-  let gateway: TestGateway;
+describe("account agent-tool session defaults", () => {
+  let gateway: ScriptedTestGateway;
 
   const save = async (agentToolDefaults: MessageInitShape<typeof AgentToolSessionDefaultsSchema>) =>
     (
@@ -37,7 +36,9 @@ describe.skipIf(!dockerAvailable)("account agent-tool session defaults", () => {
     ).settings!;
 
   beforeAll(async () => {
-    gateway = await startTestGateway({ worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1"] } } });
+    gateway = await startScriptedSqliteTestGateway({
+      worker: { hello: { capabilities: ["agent_tools_v1", "agent_preview_v1"] } },
+    });
   }, 60_000);
   afterAll(async () => {
     await gateway?.close();

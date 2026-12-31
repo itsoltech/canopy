@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { Provider } from "@canopy/contracts";
-import { dockerAvailable } from "@canopy/db/testing";
-import { startInstanceFixture } from "./support/instance-fixture.ts";
+import { startSqliteInstanceFixture } from "./support/instance-fixture.ts";
 import { eventually } from "./support/gateway.ts";
 
-describe.skipIf(!dockerAvailable)("bot Runs on defaults", () => {
+describe("bot Runs on defaults", () => {
   for (const role of ["desktop", "server"] as const) {
     test(`${role} selects the expected eligible worker and persists its choice`, async () => {
-      const f = await startInstanceFixture(true, {
-        role,
-        worker: { hello: { capabilities: ["bot_harness_v1", "bot_web_v1", "bot_workspace_v1"] } },
+      const f = await startSqliteInstanceFixture({
+        bots: true,
+        gatewayOptions: {
+          role,
+          worker: { hello: { capabilities: ["bot_harness_v1", "bot_web_v1", "bot_workspace_v1"] } },
+        },
       });
 
       try {
