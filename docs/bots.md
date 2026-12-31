@@ -1,5 +1,10 @@
 # Boty
 
+Status (2026-12-31, kod źródłowy). W gatewayu z SQLite powiadomienia
+[watchdogów procesów](execution.md#watchdogi-procesów) z tej samej tury
+nie blokują [raportu do bota](#wysyłanie-wiadomości-do-wątków-projektu).
+Dotyczy to też bezpośredniego subagenta. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Zgody na [operacje SSH](execution.md#stała-sesja-ssh)
 z wątków zleconych przez bota rozstrzyga wyłącznie właściciel w wątku
 lub w kolejce **Decisions**. Dostępność w kanałach zależy od [wydania](release.md).
@@ -639,6 +644,16 @@ potwierdza w `pr_check_notes`, że wysyła lub dostarczył tę notatkę przez
 ten sam `steer` w tym samym wątku. Pozostałe wejścia sprawdza osobno.
 Jeśli CI uruchomi osobną turę po zakończeniu pracy, obserwacja zleconej
 tury jej nie obejmuje.
+
+Powiadomienie watchdoga dołączone do trwającej tury pozwala nadal wysłać
+`message_delegating_bot` i przekazać automatyczny raport końcowy. Gateway
+sprawdza, czy każda notatka w tym samym `steer` pochodzi z wywołania
+`create_watchdog` w tej turze i w tym wątku. Przy obserwacji przez `task_id`
+również samo zadanie w tle musi pochodzić z tej tury. Te same zasady obowiązują
+w wątku bezpośredniego subagenta. Jeśli choć jedna notatka pochodzi z innej
+tury lub brakuje potwierdzenia jej pochodzenia, cała wiadomość podlega
+zwykłej kontroli źródeł. Osobna tura uruchomiona przez watchdog nie dziedziczy
+obserwacji zakończonej tury.
 
 Właściciel może w prywatnym czacie polecić botowi obserwowanie wskazanego
 lokalnego wątku przez `subscribe_thread`. Subskrypcja jest wyzwalaczem
