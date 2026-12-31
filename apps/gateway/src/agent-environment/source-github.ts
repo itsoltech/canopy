@@ -1,11 +1,12 @@
 import { Repository, githubFailure, type GitHubAccounts, waitForRead } from "../github/index.ts";
 import { createHash } from "node:crypto";
 import type { ui } from "@canopy/contracts";
-import { SKILL_FILE_BYTES, SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
+import { SKILL_FILE_BYTES } from "@canopy/domain/skill-artifact";
 import { gitHubSourceId, sourceGitHubRepository } from "@canopy/domain/source-access";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Schema } from "effect";
-import type { SourceReader, GitEntry } from "./source-git.ts";
+import type { SourceReader } from "./source-git.ts";
+import { SourceTree } from "./source-tree.ts";
 import { sourceInvalid } from "./source-command.ts";
 
 const Sha = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/));
@@ -34,28 +35,17 @@ const Blob = Schema.Struct({ sha: Sha, encoding: Schema.Literal("base64"), conte
 function gitHubTree(tree: typeof Tree.Type, treeSha: string, selective: boolean) {
   if (tree.sha !== treeSha || tree.truncated)
     sourceInvalid("The repository tree is incomplete. Choose a smaller repository.");
-  const sizes = new Map<string, number>();
-  const entries: GitEntry[] = [];
-  let total = 0;
+  const result = new SourceTree(selective);
 
   for (const item of tree.tree) {
     if (item.mode === "040000" && item.type === "tree") continue;
 
-    if (!(item.mode === "100644" || item.mode === "100755") || item.type !== "blob" || item.size === undefined)
-      sourceInvalid("Repositories containing symlinks, submodules or special entries are rejected.");
-
-    total += item.size;
-
-    if (entries.length >= 5000) sourceInvalid("The repository exceeds 5000 files. Use a smaller repository.");
-
-    if (!selective && (item.size > 16 * SKILL_FILE_BYTES || total > 2 * SKILL_TOTAL_BYTES))
-      sourceInvalid("The repository exceeds 16 MiB per file or 50 MiB total. Select a skill with --skill.");
-
-    sizes.set(item.sha, item.size);
-    entries.push({ path: item.path, oid: item.sha, executable: item.mode === "100755" });
+    if (item.type === "blob" && item.mode !== "120000" && item.size === undefined)
+      sourceInvalid("The repository tree is incomplete. Choose a smaller repository.");
+    result.add(item);
   }
 
-  return { entries, sizes };
+  return result;
 }
 
 /** Fetch only Git objects in the verified repository. URLs embedded in GitHub responses are never used. */
@@ -105,15 +95,15 @@ export class GitHubSource {
 
     const treeSha = commit.commit.tree.sha;
     const tree = Schema.decodeUnknownSync(Tree)(await this.get(`git/trees/${treeSha}?recursive=1`, signal));
-    const { entries, sizes } = gitHubTree(tree, treeSha, selective);
+    const files = gitHubTree(tree, treeSha, selective);
 
     // Every entry comes from this one tree. The tree carries sizes before the first blob read.
-    return read(commit.sha, entries, {
+    return read(commit.sha, files, {
       prepare: async () => {},
       // SAFETY: each returned tree entry has a validated size keyed by the same object ID.
-      size: (entry) => sizes.get(entry.oid)!,
+      size: (entry) => files.sizes.get(entry.oid)!,
       read: async (entry) => {
-        const size = sizes.get(entry.oid);
+        const size = files.sizes.get(entry.oid);
 
         if (size === undefined || size > SKILL_FILE_BYTES) sourceInvalid("Skill files exceed the 1 MiB file limit.");
         const blob = Schema.decodeUnknownSync(Blob)(await this.get(`git/blobs/${entry.oid}`, signal));

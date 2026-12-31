@@ -34,6 +34,7 @@ function sourceReference(input: string) {
 
   const shorthand = value.match(/^([\w.-]+)\/([\w.-]+)(?:@([\w-]+)|\/(.+))?$/);
   let path = "";
+  let skillFile = false;
 
   if (shorthand) {
     value = `https://github.com/${shorthand[1]}/${shorthand[2]!.replace(/\.git$/, "")}.git`;
@@ -63,19 +64,30 @@ function sourceReference(input: string) {
   } else if (url.hostname === "github.com") {
     if (segments.length < 2) sourceInvalid("Include the repository owner and name.");
 
-    if (segments[2] === "tree") {
+    if (segments[2] === "tree" || segments[2] === "blob") {
       ref = segments[3] ?? "";
       path = segments.slice(4).join("/");
+
+      if (segments[2] === "blob") {
+        if (!path) sourceInvalid("The GitHub link has no path. Include the skill directory or SKILL.md.");
+        skillFile = segments.at(-1) === "SKILL.md";
+      }
     } else if (segments.length > 2) path = segments.slice(2).join("/");
     url = new URL(`https://github.com/${segments[0]}/${segments[1]!.replace(/\.git$/, "")}.git`);
   }
 
   if (path) checkSkillPath(path);
 
+  if (skillFile) path = segments.slice(4, -1).join("/");
+
   if (!ref || ref.length > 200 || !/^[\w./-]+$/.test(ref) || ref.startsWith("-") || ref.includes(".."))
     sourceInvalid("Use a branch, tag or commit without revision operators.");
 
-  return { source: create(ui.SkillSourceSchema, { url: url.href, ref, path }), filter };
+  return {
+    source: create(ui.SkillSourceSchema, { url: url.href, ref, path }),
+    filter,
+    ...(skillFile && { skillFile }),
+  };
 }
 
 export function parseSourceCommand(command: string) {
@@ -148,7 +160,7 @@ export function marketplaceReference(command: string) {
     sourceInvalid("Paste one marketplace repository or marketplace add command.");
   const parsed = sourceReference(input);
 
-  if (parsed.filter || parsed.source.path)
+  if (parsed.filter || parsed.source.path || parsed.skillFile)
     sourceInvalid("Use the marketplace repository root, optionally pinned with #ref.");
 
   return parsed.source;

@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { SkillFileSchema, type ui } from "@canopy/contracts";
-import { SKILL_FILE_BYTES, SKILL_TOTAL_BYTES } from "@canopy/domain/skill-artifact";
+import { SKILL_FILE_BYTES } from "@canopy/domain/skill-artifact";
 import { GitHubSource } from "./source-github.ts";
+import { SourceTree, type GitEntry } from "./source-tree.ts";
 import { sourceInvalid } from "./source-command.ts";
 import { publicSourceAddress } from "./source-address.ts";
 
@@ -137,12 +138,6 @@ async function git(
   );
 }
 
-export interface GitEntry {
-  path: string;
-  oid: string;
-  executable: boolean;
-}
-
 type RunGit = (
   argv: string[],
   secret?: string,
@@ -152,35 +147,20 @@ type RunGit = (
 ) => Promise<Buffer>;
 
 function gitTree(tree: Buffer, selective: boolean) {
-  const entries: GitEntry[] = [];
-  const sizes = new Map<string, number>();
-  let total = 0;
+  const result = new SourceTree(selective);
 
   for (const record of tree.toString("utf8").split("\0")) {
     if (!record) continue;
-    const match = record.match(/^(\d+) (\w+) ([a-f0-9]{40,64})(?: +(\d+|-))?\t([\s\S]+)$/);
 
-    if (!match || !["100644", "100755"].includes(match[1]!) || match[2] !== "blob")
-      sourceInvalid("Repositories containing symlinks, submodules or special entries are rejected.");
-    const oid = match[3]!;
+    const [, mode, type, sha, size, path] =
+      record.match(/^(\d+) (\w+) ([a-f0-9]{40,64})(?: +(\d+|-))?\t([\s\S]+)$/) ?? [];
 
-    if (entries.length >= 5000) sourceInvalid("The repository exceeds 5000 files. Use a smaller repository.");
-
-    if (!selective) {
-      const size = Number(match[4]);
-      total += size;
-
-      if (!Number.isSafeInteger(size) || size > 16 * SKILL_FILE_BYTES || total > 2 * SKILL_TOTAL_BYTES)
-        sourceInvalid(
-          "The repository exceeds 16 MiB per file or 50 MiB total. Use a smaller source or select a skill with --skill.",
-        );
-      sizes.set(oid, size);
-    }
-
-    entries.push({ path: match[5]!, oid, executable: match[1] === "100755" });
+    if (!path || !mode || !type || !sha)
+      sourceInvalid("Git returned an invalid file list. Check the repository and try again.");
+    result.add({ path, mode, type, sha, size: selective ? undefined : Number(size) });
   }
 
-  return { entries, sizes };
+  return result;
 }
 
 function gitBlobs(run: RunGit, sizes: Map<string, number>, fetch: (oids: string) => Promise<void>) {
@@ -236,7 +216,7 @@ function gitBlobs(run: RunGit, sizes: Map<string, number>, fetch: (oids: string)
   };
 }
 
-export type SourceReader<A> = (commit: string, entries: GitEntry[], blobs: ReturnType<typeof gitBlobs>) => Promise<A>;
+export type SourceReader<A> = (commit: string, tree: SourceTree, blobs: ReturnType<typeof gitBlobs>) => Promise<A>;
 
 export type SourceAccess = string | GitHubSource;
 
@@ -323,13 +303,13 @@ export async function readGitSource<A>(
     if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("Invalid source commit.");
     // -z preserves hostile path bytes, unlike git's quoted display format. No checkout, submodules or filters run.
     const tree = await run(["ls-tree", "-r", "-z", ...(selective ? [] : ["-l"]), commit]);
-    const { entries, sizes } = gitTree(tree, selective);
+    const files = gitTree(tree, selective);
 
-    const blobs = gitBlobs(run, sizes, (oids) =>
+    const blobs = gitBlobs(run, files.sizes, (oids) =>
       fetch([...fetchArgs, "--no-write-fetch-head", "--stdin", "--", remote], oids),
     );
 
-    return await read(commit, entries, blobs);
+    return await read(commit, files, blobs);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
