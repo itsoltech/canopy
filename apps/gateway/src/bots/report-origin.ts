@@ -4,6 +4,7 @@ import { resetConversationScope } from "./reset-conversation-scope.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { approvedAnswerSteer, botCallForSteer } from "../store/approved-answer-steer.ts";
 import { browserReturnCall, browserReturnReceipt } from "./browser-handoff-receipt.ts";
+import { isSqlite } from "./storage.ts";
 import type { SqlClient, Statement } from "effect/sql";
 
 /** An interaction can add text to the model without producing a steer or a client message ID. */
@@ -37,12 +38,32 @@ function parentChildMessage(
   )`;
 }
 
-/** A gateway CI update for this thread adds no new audience. Other background notes may come from earlier work. */
-function prCheckSteer(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
-  return sql`(${steer}.background_note AND EXISTS (
+/** One steer can combine several watches. Count every note, including those without a verifiable source. */
+function sameTurnWatchdogs(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
+  if (!isSqlite(sql)) return sql`false`;
+
+  return sql`EXISTS (
+    SELECT count(*) FROM process_watchdog_notes n
+    LEFT JOIN process_watchdogs w ON w.id=n.watchdog_id AND w.thread_id=n.thread_id
+      AND n.thread_id=${steer}.thread_id AND n.status IN ('steering','delivered')
+    LEFT JOIN agent_bus_calls creator ON creator.id=w.call_id AND creator.tool='create_watchdog'
+      AND creator.status='completed' AND creator.result->>'watchdog_id'=w.id
+      AND creator.source_thread_id=w.thread_id AND creator.source_turn_id=${steer}.turn_id
+      AND (w.target_kind<>'task' OR EXISTS (
+        SELECT 1 FROM thread_items task WHERE task.thread_id=w.thread_id AND task.item_id=w.target_task_id
+          AND task.type='background_task' AND task.turn_id=${steer}.turn_id
+      ))
+    WHERE n.steer_id=${steer}.id
+    HAVING count(*)>0 AND count(creator.id)=count(*)
+  )`;
+}
+
+/** Only gateway receipts can establish that a background note adds no new audience. */
+function sameAudienceNote(sql: SqlClient.SqlClient, steer: Statement.Fragment) {
+  return sql`(${steer}.background_note AND (EXISTS (
     SELECT 1 FROM pr_check_notes n WHERE n.thread_id=${steer}.thread_id AND n.steer_id=${steer}.id
       AND n.status IN ('steering','delivered')
-  ))`;
+  ) OR ${sameTurnWatchdogs(sql, steer)}))`;
 }
 
 /** Every turn of the child through the replying turn has only the watched parent's audience. */
@@ -76,7 +97,7 @@ function cleanChildPrefix(sql: SqlClient.SqlClient) {
             SELECT 1 FROM turn_steers extra
             WHERE extra.thread_id=side.id AND extra.turn_id=u.id
               AND extra.status IN ('pending','accepted','delivered')
-              AND NOT ${prCheckSteer(sql, sql`extra`)}
+              AND NOT ${sameAudienceNote(sql, sql`extra`)}
               AND NOT (
                 extra.author_user_id IS NULL
                 AND extra.bot_call_id IS NULL
@@ -169,7 +190,7 @@ export function canReportBotTurn(
       UNION SELECT steer.thread_id,steer.author_user_id,${steerCall},steer.linked_call_id
         FROM turn_steers steer ${answer}
         WHERE steer.thread_id=${thread} AND steer.turn_id=${turn} AND steer.status IN ('pending','accepted','delivered')
-          AND NOT ${prCheckSteer(sql, sql`steer`)}
+          AND NOT ${sameAudienceNote(sql, sql`steer`)}
           ${browserReturnTo ? sql`AND NOT ${browserReturnSteer(sql, browserReturnTo, reportDismissal)}` : sql``}
           AND NOT ${inheritedChildSteer(sql)}
       UNION SELECT watch.target_thread_id,NULL,watch.call_id,NULL FROM bot_thread_watches watch
