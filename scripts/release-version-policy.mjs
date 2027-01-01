@@ -5,9 +5,9 @@ const NIGHTLY_TAG = /^v\d+\.\d+\.\d+-nightly\.\d+$/;
 const BETA_TAG = /^v\d+\.\d+\.\d+-beta\.\d+$/;
 
 export const directStablePromotion = Object.freeze({
-  tag: "v0.13.0",
-  nightlyTag: "v0.13.0-nightly.96",
-  sha: "440d78a751e84de9339e4bb0deb9dea7eebb2c29",
+  tag: "v0.16.0",
+  nightlyTag: "v0.16.0-nightly.131",
+  sha: "b3ef28b245b3a6eac236ea8289d0ef777d4b65b0",
 });
 
 const core = (tag) => tag.slice(1).split("-")[0];

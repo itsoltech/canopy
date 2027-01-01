@@ -293,25 +293,30 @@ test("stable can publish after the next nightly series opens and requires the te
   expect(f.release.draft).toBe(false);
 });
 
-test("direct stable 0.13.0 stays hidden until its published nightly tag resolves to the pinned commit", async () => {
-  const sha = "440d78a751e84de9339e4bb0deb9dea7eebb2c29";
+test("direct stable 0.16.0 stays hidden until its published nightly tag resolves to the pinned commit", async () => {
+  const sha = "b3ef28b245b3a6eac236ea8289d0ef777d4b65b0";
 
   const nightly = {
-    tag_name: "v0.13.0-nightly.96",
+    tag_name: "v0.16.0-nightly.131",
     draft: false,
     prerelease: true,
     assets: [{ name: "manifest.json", state: "uploaded", size: 125 }],
   };
 
-  const releases = [{ tag_name: "v0.11.0", draft: false, prerelease: false }, nightly];
-  const f = fixture("stable", true, undefined, "0.13.0", sha);
+  const releases = [
+    { tag_name: "v0.13.0", draft: false, prerelease: false },
+    { tag_name: "v0.14.0", draft: true, prerelease: false },
+    nightly,
+  ];
+
+  const f = fixture("stable", true, undefined, "0.16.0", sha);
   let nightlySha = "a".repeat(40);
 
   f.adapters.requireStableSource = (repo, tag, candidateSha) =>
     requireStableSource(repo, tag, candidateSha, {
       pages: () => releases,
       git: (...args) => {
-        expect(args.at(-1)).toContain("refs/tags/v0.13.0-nightly.96");
+        expect(args.at(-1)).toContain("refs/tags/v0.16.0-nightly.131");
 
         return nightlySha;
       },

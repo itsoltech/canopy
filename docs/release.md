@@ -1,5 +1,9 @@
 # Wydania: wersje, CI, artefakty
 
+Status (2027-01-01, kod źródłowy). [Ręczny Promote](#promocja-i-okres-stabilizacji-burn-in)
+obsługuje jednorazową promocję `v0.16.0-nightly.131` do stable `v0.16.0`.
+Publikacja wymaga osobnego uruchomienia Release z `dev`.
+
 Status (2026-12-31, kod źródłowy). Testy integracyjne używają SQLite
 (`startScriptedSqliteTestGateway` / `startSqliteInstanceFixture`), a CI nie pobiera
 i nie uruchamia serwera bazy. W `release.yml` job `images-build`
@@ -51,8 +55,7 @@ Status (2026-12-12, kod źródłowy). Gdy GitHub pomija godzinowe harmonogramy,
 **Release fallback** uruchamia nightly po udanym Push CI i ponawia ocenę promocji
 po pełnej publikacji nightly lub bety. [Konfiguracja opóźnień](#opóźnienia-w-release-fallback)
 
-Status (2026-12-10, kod źródłowy). Ręczne Promote obsługuje jednorazową promocję
-`v0.13.0-nightly.96` do stable `v0.13.0`. Publiczne wydanie serii `0.14.x`
+Status (2026-12-10, kod źródłowy). Publiczne wydanie serii `0.14.x`
 otwiera kolejne nightly od `0.16.0-nightly.1`. [Ręczna promocja](#promocja-i-okres-stabilizacji-burn-in)
 
 Status (2026-12-05, kod źródłowy). Nightly ze zmianami wyłącznie w Mobile
@@ -1325,22 +1328,26 @@ albo w przypadku zastąpionej rezerwacji bety automat może uruchomić jedną pr
 z `dev`, z wybraną gałęzią i dokładnym SHA. Aktywny przebieg odkłada wznowienie.
 Nieudane testy i pozostałe awarie Release wymagają usunięcia przyczyny przed publikacją.
 
-**Bezpośrednia promocja `v0.13.0`.** Ręczny Promote na `dev` z `promotion=nightly-main`
-sprawdza opublikowany `v0.13.0-nightly.96` i udane Release oraz Push CI dla SHA
-`440d78a751e84de9339e4bb0deb9dea7eebb2c29`. Przy `dry_run=false` i braku otwartych
-`release-blocker` wykonuje fast-forward `main` do tego commita. Ukończenie poprzedniej
-bety i publikacja bety na SHA kandydata są pomijane dla tego jednego wydania.
-Po potwierdzeniu pushu uruchom aktualny Release z chronionego `dev`:
+**Bezpośrednia promocja `v0.16.0`.** Ręczny Promote na chronionym `dev` z `promotion=nightly-main`
+sprawdza, czy `v0.16.0-nightly.131` jest nadal najnowszym publicznym nightly.
+Wymaga udanego [Release](https://github.com/itsoltech/canopy/actions/runs/53177280674)
+oraz Push CI dla SHA `b3ef28b245b3a6eac236ea8289d0ef777d4b65b0` i braku otwartych
+`release-blocker`. Po udanej próbie z `dry_run=true` powtórz Promote z `dry_run=false`,
+aby wykonać fast-forward `main` do tego commita. Tylko dla tego wydania pomijamy
+ukończenie poprzedniej bety i publikację bety na SHA kandydata.
+
+Push do `main` uruchamia Release z kodem nightly, który nie zawiera nowej reguły promocji.
+Po potwierdzeniu SHA na `main` uruchom Release z aktualną regułą z `dev`:
 
 ```sh
 gh workflow run release.yml --ref dev -f release_branch=main \
-  -f expected_sha=440d78a751e84de9339e4bb0deb9dea7eebb2c29
+  -f expected_sha=b3ef28b245b3a6eac236ea8289d0ef777d4b65b0
 ```
 
 Wydanie używa pełnego podpisywania i weryfikacji artefaktów stable.
-Pierwsze zmiany po `v0.13.0` otwierają serię nightly `0.14.0`, z której
-powstaje `0.14.0-beta.1`. Po publikacji bety kolejne nightly zaczynają się
-od `0.16.0-nightly.1`.
+Notatki obejmują zmiany od ostatniego publicznego stable `v0.13.0`, w tym zmiany
+z nieopublikowanego draftu `v0.14.0`. Po publikacji `v0.16.0` następna seria
+nightly zaczyna się od `0.17.0-nightly.1`.
 
 Po publikacji bety **Back-merge** przenosi jej opublikowany SHA z `next` do `dev`.
 Po stable zachowuje ścieżkę `main` → `next` → `dev` dla poprawek z `main`.
