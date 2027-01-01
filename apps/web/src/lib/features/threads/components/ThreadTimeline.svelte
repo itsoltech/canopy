@@ -223,7 +223,7 @@
     bind:borderBoxSize={summary.railSize}
   ></span>
   <div class="grid min-w-0 justify-items-end">
-    {#if thread}<ThreadSummary
+    {#if thread && !window.canopyConversation}<ThreadSummary
         {thread}
         {tree}
         floating={summary.floating}
@@ -266,7 +266,9 @@
         busy={working}
         onreaderscroll={(scroll) => composer.scroll(scroll)}
         onreaderscrollend={() => composer.rest()}
-        onlatest={() => composer.expand()}
+        onlatest={() => {
+          if (!window.canopyConversation) composer.expand();
+        }}
         onviewport={(viewport) => {
           feedViewport = viewport;
         }}

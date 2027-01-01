@@ -98,7 +98,7 @@
   const composer = $derived.by(() => {
     void threadId;
 
-    return new ComposerFold(() => feedFooter);
+    return new ComposerFold(() => feedFooter, Boolean(window.canopyConversation));
   });
 
   $effect(() => {
@@ -264,17 +264,19 @@
         data-plugin-content-background
         {@attach intake.zone}
       >
-        <ThreadTopBar
-          {thread}
-          {project}
-          {view}
-          {workspaceState}
-          {away}
-          {worktreeRemoved}
-          {working}
-          pending={blockingQuestions}
-          onsearch={() => (actions.searchOpen = true)}
-        />
+        {#if !window.canopyConversation || fileTab}
+          <ThreadTopBar
+            {thread}
+            {project}
+            {view}
+            {workspaceState}
+            {away}
+            {worktreeRemoved}
+            {working}
+            pending={blockingQuestions}
+            onsearch={() => (actions.searchOpen = true)}
+          />
+        {/if}
         <GatewayConnectionBanner />
         <ThreadSearch
           bind:open={actions.searchOpen}
@@ -341,7 +343,11 @@
           <WorkspaceContent
             state={workspaceState}
             module={renderModule}
-            unavailable={worktreeRemoved ? "This worktree was removed. Continue in a new worktree to edit files." : ""}
+            unavailable={worktreeRemoved
+              ? "This worktree was removed. Continue in a new worktree to edit files."
+              : window.canopyConversation
+                ? "Open the thread in the main window to edit files."
+                : ""}
           />
         </div>
         <FileDropOverlay {intake} />

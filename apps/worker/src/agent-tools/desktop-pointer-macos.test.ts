@@ -18,7 +18,7 @@ const targetWindow = z.object({
 });
 
 test.skipIf(!live)(
-  "macOS shows the native pointer over the requested point while the target keeps focus",
+  "macOS marks only the verified window while the target keeps focus",
   async () => {
     const binary = join(temporary("canopy-pointer-window-"), "window");
     const source = join(import.meta.dir, "fixtures/desktop-pointer-window.m");
@@ -45,8 +45,7 @@ test.skipIf(!live)(
     const fixture = spawn(binary, { stdio: ["ignore", "pipe", "inherit"], timeout: 25_000, killSignal: "SIGKILL" });
     const exited = once(fixture, "close");
     const lines = createInterface({ input: fixture.stdout })[Symbol.asyncIterator]();
-    const controller = new AbortController();
-    let rendering: Promise<void> | undefined;
+    let rendering: ReturnType<typeof showMacDesktopPointer>;
 
     try {
       const ready = await lines.next();
@@ -54,9 +53,10 @@ test.skipIf(!live)(
       if (ready.done || !fixture.pid) throw new Error("Missing focused target window");
       const target = targetWindow.parse(JSON.parse(ready.value));
       rendering = showMacDesktopPointer(
+        { id: target.windowId, pid: fixture.pid, process_instance: target.processInstance },
         {
-          ...target,
-          pid: fixture.pid,
+          width: target.width,
+          height: target.height,
           x: 120 / target.width,
           y: 208 / target.height,
           click: true,
@@ -70,14 +70,17 @@ test.skipIf(!live)(
             travelMaxMs: 0,
           },
         },
-        controller.signal,
       );
-      const [status] = await Promise.all([exited, rendering]);
+      const covered = await lines.next();
+      expect(covered.value).toBe("covered");
+      rendering?.update(null);
+      rendering?.update();
+      const [status] = await Promise.all([exited, rendering?.closed]);
       expect(status).toEqual([0, null]);
     } finally {
-      controller.abort();
+      rendering?.close();
       fixture.kill();
-      await Promise.allSettled([exited, rendering]);
+      await Promise.allSettled([exited, rendering?.closed]);
     }
   },
   90_000,

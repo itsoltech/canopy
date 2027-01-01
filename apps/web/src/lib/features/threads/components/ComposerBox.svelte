@@ -27,6 +27,7 @@
   import ComposerActions from "./ComposerActions.svelte";
   import ComposerFold from "./ComposerFold.svelte";
   import type { ComposerActivity } from "./composer-compaction.ts";
+  import { useConversationStop } from "#lib/features/desktop/conversation-stop.svelte.ts";
   import { tick } from "svelte";
   import type { github } from "@canopy/contracts";
   import { composerPending } from "@canopy/client-state/composer-pending";
@@ -281,6 +282,10 @@
 
   const stopMode = $derived(Boolean(onstop) && !hasContent);
 
+  useConversationStop(() =>
+    onstop && !stopDisabled ? { label: "Stop the turn", run: onstop, busy: stopping } : undefined,
+  );
+
   const steerMode = $derived(Boolean(onqueue) && !stopMode && hasContent);
   let dragging = $state(false);
   const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
@@ -369,10 +374,30 @@
   // From its observer, after layout: `bind:clientWidth` also reads the width as it mounts, which forces a
   // layout of the whole page in the middle of rendering it (the observer still reports before the first paint).
   const followSendWidth: Attachment<HTMLElement> = (node) => {
-    const observer = new ResizeObserver(() => (sendWidth = node.clientWidth));
+    let frame = 0;
+
+    const observer = new ResizeObserver(() => {
+      const width = node.clientWidth;
+
+      // When the floating editor unfolds, changing the Send inset can rewrap its toolbar and resize
+      // the footer being measured in this same observer pass.
+      if (!window.canopyConversation) {
+        sendWidth = width;
+
+        return;
+      }
+
+      cancelAnimationFrame(frame);
+
+      if (width) frame = requestAnimationFrame(() => (sendWidth = width));
+    });
+
     observer.observe(node);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   };
 
   let editor = $state<EditorControls>();
@@ -410,7 +435,12 @@
 </script>
 
 <div class={["@container/composer relative grid grid-cols-1", className]}>
-  {#if drafts}<div class="relative h-8" data-drafts-slot>{@render drafts()}</div>{/if}
+  {#if drafts}<div
+      class={["relative h-8", window.canopyConversation && "[&:not(:has([data-drafts-tab]))]:h-0"]}
+      data-drafts-slot
+    >
+      {@render drafts()}
+    </div>{/if}
   <div
     data-feed-edge={!answer || undefined}
     class={[

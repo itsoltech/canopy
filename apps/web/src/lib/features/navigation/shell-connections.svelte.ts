@@ -62,12 +62,12 @@ export function connectClientPreferences(capabilities: GatewayCapabilities, sett
       return untrack(() => {
         const offView = devicePreferences.connectView(scope);
         const offPlan = todayPlan.connect(scope);
-        const offWorkspace = connectWorkspace(scope);
+        const offWorkspace = window.canopyConversation ? undefined : connectWorkspace(scope);
 
         return () => {
           offView();
           offPlan();
-          offWorkspace();
+          offWorkspace?.();
         };
       });
   });

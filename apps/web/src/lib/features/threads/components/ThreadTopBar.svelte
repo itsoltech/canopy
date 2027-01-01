@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FloatConversation from "#lib/features/desktop/FloatConversation.svelte";
   import { projectHref } from "#lib/features/projects/project-list.ts";
   import type { ui } from "@canopy/contracts";
   import { SvelteSet } from "svelte/reactivity";
@@ -109,6 +110,7 @@
               label="Thread actions"
               {...props}
             />{/snippet}
+          <FloatConversation menu />
           <ThreadMenuItems {thread} omit={canArchive ? ["open", "archive"] : ["open"]} />
           <MenuItem icon="magnifying-glass" onselect={onsearch}>Search thread</MenuItem>
         </DropdownMenu>

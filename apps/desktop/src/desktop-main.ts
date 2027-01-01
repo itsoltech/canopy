@@ -40,7 +40,7 @@ import { configureDesktopApplication, registerDesktopLifecycle } from "./desktop
 import { desktopResourcePaths } from "./desktop-resources.ts";
 import { showShutdownWindow } from "./shutdown-window.ts";
 import { shutdownDesktop } from "./shutdown.ts";
-import { PreviewWindows } from "./preview-windows.ts";
+import { DetachedWindows } from "./detached-windows.ts";
 import { registerMigrationIpc } from "./migration-ipc.ts";
 import { NotificationBadge } from "./notification-badge.ts";
 import { DesktopOverlays } from "./desktop-overlays.ts";
@@ -94,9 +94,9 @@ const quitGuard = createDesktopQuitGuard(quitSettings.read(), quitKey.timing, qu
 const webSession = new DesktopWebSession(() => setupOrigin);
 const policy = new DocumentPolicy(webSession);
 const appRoutes = new AppRoutes();
-const previews = new PreviewWindows(iconPath, quitGuard, () => openRoute("/settings/agent-tools"));
+const detached = new DetachedWindows(iconPath, quitGuard, openRoute, webSession, policy);
 const mainContents = () => (quitting || controllerExited ? undefined : windowContents(window));
-const appContents = () => [windowContents(window), windowContents(settingsWindow), ...previews.contents()];
+const appContents = () => [windowContents(window), windowContents(settingsWindow), ...detached.contents()];
 
 function rpc(action: string, args: ControllerArguments = {}) {
   return connection
@@ -217,7 +217,7 @@ async function openApplication() {
     settingsWindow?.close();
   } catch {
     if (quitting) return;
-    previews.closeAll();
+    detached.closeAll();
     startupError = "Gateway unavailable. Check your connection and the Canopy web address, then try again.";
     status = { ...status, phase: "error", error: startupError };
     logs.write("desktop", "Web application unavailable; showing startup recovery");
@@ -270,7 +270,7 @@ app.on("before-quit", (event) => {
   notificationBadge.clear();
   overlays.clear();
   webSession.revoke(appContents());
-  previews.closeAll();
+  detached.closeAll();
   stopPower();
   quitGuard.cancel();
 
@@ -317,14 +317,14 @@ function startController() {
     logs,
     (next) => {
       if (next.needsPairing && !status.needsPairing) void history.clear();
-      previews.statusChanged(status, next);
+      detached.statusChanged(status, next);
       status = startupError ? { ...next, phase: "error", error: startupError } : next;
       broadcast();
     },
     () => {
       controllerExited = true;
       webSession.revoke(appContents());
-      previews.closeAll();
+      detached.closeAll();
 
       if (!quitting) {
         status = { ...status, phase: "error", worker: "offline", error: "Desktop services stopped. Restart Canopy." };
@@ -338,7 +338,7 @@ function startController() {
 }
 
 function registerIpc() {
-  previews.register(authorize, mainContents, () => status);
+  detached.register(authorize, mainContents, () => status);
   registerHtmlViewer(authorize);
   registerSystemIpc(authorize, mainContents, () => status);
   registerHistoryIpc(history, authorize, () => status.phase === "running" && !status.needsPairing);
@@ -369,7 +369,7 @@ function registerIpc() {
     avoidRestart: () => configurationLock.active || updates.installing || !!remoteUpdate?.active,
     onSwitch: async (client) => {
       overlays.invalidate();
-      previews.closeAll();
+      detached.closeAll();
       await history.clear();
       startupError = "";
       logs.protect(client.token);
@@ -396,7 +396,7 @@ function registerIpc() {
       openSettings,
       closeSettings: () => closeModeChooser(settingsWindow, window),
       apply: async (config, client) => {
-        previews.closeAll();
+        detached.closeAll();
         await history.clear();
         startupError = "";
         await rpc("configure", { configuration: config, remoteClient: client });

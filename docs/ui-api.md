@@ -1,5 +1,9 @@
 # API dla UI i architektura frontendu
 
+Status (2027-01-01, kod źródłowy). Canopy Desktop udostępnia
+[osobne okno rozmowy](desktop.md#okna-i-sesja) z bieżącym wątkiem lub czatem
+bota. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). [Proponowane odpowiedzi](#proponowane-odpowiedzi)
 wyróżniają skróty Playful mode przed wysłaniem. Po wyborze propozycji gateway
 przekazuje agentowi te same wskazówki co przy ręcznym wpisaniu wiadomości.
@@ -1448,6 +1452,13 @@ jawne klasy koloru nadal mają pierwszeństwo. Przycisk Thread details używa
 samego glifu w komendach i aplikacji mobilnej; `sidebar` używa `layout-sidebar`.
 
 ## Synchronizacja wątku
+
+W osobnym oknie rozmowy `FloatingConversation` korzysta z tych samych tras,
+strumieni i kontrolek rozmowy co główne okno. Wyświetla bieżące wiadomości
+bez nawigacji, powtórnego mini Preview i obsługi głosu. Pole wiadomości
+wątku rozwija się przy pisaniu lub pytaniu wymagającym odpowiedzi.
+Gdy okno przepuszcza kliknięcia, pasek tytułu korzysta z tej samej akcji
+zatrzymania co pole wiadomości. [Okna i sesja Desktop](desktop.md#okna-i-sesja)
 
 `GetThreadSyncDiagnostics` ma addytywny tryb `summary_only`: zwraca `computers`
 z pełnymi licznikami dla każdego domu oraz osiągalnością z runtime łącza.

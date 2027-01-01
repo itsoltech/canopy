@@ -61,6 +61,7 @@ const bridge: DesktopBridge = {
     recover: () => ipcRenderer.invoke("canopy:migration-recover"),
     abort: () => ipcRenderer.invoke("canopy:migration-abort"),
   },
+  openConversationWindow: (path) => ipcRenderer.invoke("canopy:open-conversation-window", path),
   openPreviewWindow: (path) => ipcRenderer.invoke("canopy:open-preview-window", path),
   onFileDownload: (listener) => subscribe<DesktopFileDownload>("canopy:file-download", listener),
   cancelFileDownload: (id) => ipcRenderer.send("canopy:cancel-file-download", id),

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FloatConversation from "#lib/features/desktop/FloatConversation.svelte";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { AgentTool, type AgentPreviewTarget, type ui } from "@canopy/contracts";
   import type { DirectBotPreview } from "#lib/features/bots/bot-previews.svelte.ts";
@@ -275,6 +276,7 @@
     {/if}
     <div class={["ml-auto flex shrink-0 items-center", !next && "gap-1"]}>
       {@render next?.()}
+      {#if tool === AgentTool.DESKTOP}<FloatConversation />{/if}
       <IconButton
         size="sm"
         icon="chevron-down"

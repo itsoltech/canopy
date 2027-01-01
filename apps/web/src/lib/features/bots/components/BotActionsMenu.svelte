@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FloatConversation from "#lib/features/desktop/FloatConversation.svelte";
   import type { bots } from "@canopy/contracts";
   import { botSummaryCopy, learnFromConversation } from "@canopy/domain/bot-chat";
   import { useGatewayCapabilities } from "#lib/features/desktop/gateway-capabilities.svelte.ts";
@@ -65,6 +66,7 @@
       label="Bot actions"
       {...props}
     />{/snippet}
+  <FloatConversation menu />
   {#if !bot.archived && hasMessages}
     <MenuItem icon="light-bulb" disabled={learnDisabled} onselect={onlearn}>
       {learnFromConversation.label}

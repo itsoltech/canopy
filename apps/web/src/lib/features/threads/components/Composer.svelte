@@ -426,7 +426,7 @@
       >
     </div>
   {/if}
-  <div class={["relative min-w-0", hideMessage && "hidden"]} inert={hideMessage}>
+  <div class={["conversation-editor relative min-w-0", hideMessage && "hidden"]} inert={hideMessage}>
     <PluginPoint
       target="threads.composerBody"
       model={{ running, compact: folded, disabled }}

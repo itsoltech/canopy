@@ -1,10 +1,9 @@
 // JavaScript for Automation, executed by the system osascript on macOS.
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
+ObjC.import("QuartzCore");
 ObjC.bindFunction("proc_pidinfo", ["int", ["int", "int", "unsigned long long", "void *", "int"]]);
 
-const idleMs = 6000;
-const ringMs = 340;
 const now = () => $.NSProcessInfo.processInfo.systemUptime * 1000;
 
 function sameProcess(action, info) {
@@ -20,34 +19,9 @@ function sameProcess(action, info) {
 }
 
 function boundsOf(b) {
-  if (!b || ![b.X, b.Y, b.Width, b.Height].every(Number.isFinite) || b.Width < 0 || b.Height < 0) return null;
+  if (!b || ![b.X, b.Y, b.Width, b.Height].every(Number.isFinite) || b.Width < 1 || b.Height < 1) return null;
+  if (b.Width > 8192 || b.Height > 8192 || b.Width * b.Height > 32000000) return null;
   return { left: b.X, top: b.Y, right: b.X + b.Width, bottom: b.Y + b.Height };
-}
-
-function intersect(a, b) {
-  const left = Math.max(a.left, b.left);
-  const top = Math.max(a.top, b.top);
-  const right = Math.min(a.right, b.right);
-  const bottom = Math.min(a.bottom, b.bottom);
-  return right > left && bottom > top ? { left, top, right, bottom } : null;
-}
-
-function contains(rect, x, y) {
-  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-}
-
-function screenAt(x, y, desktopTop, screens) {
-  for (let i = 0; i < screens.count; i++) {
-    const f = screens.objectAtIndex(i).frame;
-    const screen = {
-      left: f.origin.x,
-      right: f.origin.x + f.size.width,
-      top: desktopTop - f.origin.y - f.size.height,
-      bottom: desktopTop - f.origin.y,
-    };
-    if (contains(screen, x, y)) return screen;
-  }
-  return null;
 }
 
 function targetStack(targetId, action) {
@@ -64,12 +38,6 @@ function targetStack(targetId, action) {
       // The onscreen-only list is authoritative. kCGWindowIsOnscreen is an optional key.
       if (!bounds || layer !== 0 || alpha !== 1 || ObjC.unwrap(entry.objectForKey("kCGWindowOwnerPID")) !== action.pid)
         return null;
-      // AX and Quartz can round a logical dimension differently.
-      if (
-        Math.abs(bounds.right - bounds.left - action.width) > 1 ||
-        Math.abs(bounds.bottom - bounds.top - action.height) > 1
-      )
-        return null;
       return { bounds, neighbor };
     }
     neighbor = { id, layer };
@@ -77,11 +45,34 @@ function targetStack(targetId, action) {
   return null;
 }
 
-function makePanel(bounds, action) {
-  const x = bounds.left + action.x * (bounds.right - bounds.left);
-  const y = bounds.top + action.y * (bounds.bottom - bounds.top);
+function color(hex) {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return $.NSColor.colorWithSRGBRedGreenBlueAlpha(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1);
+}
+
+function appLabel(pid) {
+  // Never use the AX window title or a name supplied by the agent.
+  const owner = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  const name = owner.isNil() ? "" : ObjC.unwrap(owner.localizedName);
+  const app = (name || "").replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, " ").trim();
+  const label = $.NSTextField.labelWithString("Canopy is using " + (app || "this window"));
+  label.font = $.NSFont.systemFontOfSizeWeight(13, $.NSFontWeightMedium);
+  label.textColor = $.NSColor.whiteColor;
+  label.cell.usesSingleLineMode = true;
+  label.cell.lineBreakMode = $.NSLineBreakByTruncatingTail;
+  label.alignment = $.NSTextAlignmentCenter;
+  label.sizeToFit;
+  return label;
+}
+
+function panelRect(bounds) {
   const primary = $.NSScreen.screens.firstObject.frame;
-  const rect = $.NSMakeRect(x, primary.origin.y + primary.size.height - y - 1, 1, 1);
+  const bottom = primary.origin.y + primary.size.height - bounds.bottom;
+  return $.NSMakeRect(bounds.left, bottom, bounds.right - bounds.left, bounds.bottom - bounds.top);
+}
+
+function makePanel(bounds, action) {
+  const rect = panelRect(bounds);
   const panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer(
     rect,
     $.NSWindowStyleMaskNonactivatingPanel,
@@ -100,170 +91,103 @@ function makePanel(bounds, action) {
   panel.collectionBehavior =
     Number($.NSWindowCollectionBehaviorTransient) | Number($.NSWindowCollectionBehaviorIgnoresCycle);
   panel.alphaValue = 0;
-  const view = $.NSImageView.alloc.initWithFrame(rect);
+
+  // Keep the frame, label and optional cursor in one window, ordered together by WindowServer.
+  const root = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, rect.size.width, rect.size.height));
+  panel.contentView = root;
+  root.wantsLayer = true;
+  root.layer.borderColor = color(action.glyph.fill).CGColor;
+  root.layer.borderWidth = 2;
+  root.layer.cornerRadius = 12;
+  root.layer.masksToBounds = true;
+  const label = appLabel(action.pid);
+  const capsule = $.NSView.alloc.initWithFrame(label.frame);
+  root.addSubview(capsule);
+  capsule.wantsLayer = true;
+  capsule.layer.backgroundColor = color("#145CC2").CGColor;
+  capsule.layer.cornerRadius = 14;
+  capsule.layer.borderColor = $.NSColor.whiteColor.colorWithAlphaComponent(0.35).CGColor;
+  capsule.layer.borderWidth = 1;
+  capsule.addSubview(label);
+  const view = $.NSImageView.alloc.initWithFrame($.NSMakeRect(0, 0, 1, 1));
   view.imageScaling = $.NSImageScaleNone;
-  panel.contentView = view;
-  return { panel, view, id: Number(panel.windowNumber) };
+  view.hidden = true;
+  root.addSubview(view);
+  return { panel, view, capsule, label, natural: label.frame.size, id: Number(panel.windowNumber) };
 }
 
-function color(hex) {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return $.NSColor.colorWithSRGBRedGreenBlueAlpha(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1);
-}
-
-function drawArrow(glyph, colors, x, y, size) {
-  const arrow = $.NSBezierPath.bezierPath;
-  for (const [i, [dx, dy]] of glyph.points.entries()) {
-    const point = $.NSMakePoint(x + dx * size, y - dy * size);
-    if (i === 0) arrow.moveToPoint(point);
-    else arrow.lineToPoint(point);
+function alignPanel(marker, bounds) {
+  const { panel, capsule, label, natural } = marker;
+  const rect = panelRect(bounds);
+  const { width, height } = rect.size;
+  if (!$.NSEqualRects(panel.frame, rect)) {
+    panel.alphaValue = 0;
+    panel.setFrameDisplay(rect, false);
+    // AppKit can constrain a frame at display boundaries. Never paint a displaced panel.
+    if (!$.NSEqualRects(panel.frame, rect)) return false;
   }
-  arrow.closePath;
-  arrow.lineJoinStyle = $.NSRoundLineJoinStyle;
-
-  // Composite the complete glyph before applying its single shadow inside the image.
-  $.NSGraphicsContext.saveGraphicsState;
-  const context = $.NSGraphicsContext.currentContext.CGContext;
-  const shadow = $.NSShadow.alloc.init;
-  shadow.shadowOffset = $.NSMakeSize(glyph.shadow.x * size, -glyph.shadow.y * size);
-  shadow.shadowBlurRadius = glyph.shadow.blur * size;
-  shadow.shadowColor = $.NSColor.blackColor.colorWithAlphaComponent(glyph.shadow.opacity);
-  shadow.set;
-  $.CGContextBeginTransparencyLayer(context, null);
-  for (const [ink, stroke] of [
-    [colors.rim, glyph.rimStroke],
-    [colors.fill, glyph.fillStroke],
-  ]) {
-    ink.set;
-    arrow.fill;
-    arrow.lineWidth = stroke * size;
-    arrow.stroke;
-  }
-  $.CGContextEndTransparencyLayer(context);
-  $.NSGraphicsContext.restoreGraphicsState;
-}
-
-function paint(box, x, y, glyph, colors, size, ring, reduced) {
-  const image = $.NSImage.alloc.initWithSize($.NSMakeSize(box.right - box.left, box.bottom - box.top));
-  const tipX = x - box.left;
-  const tipY = box.bottom - y;
-  image.lockFocus;
-  try {
-    if (ring >= 0 && ring < 1) {
-      const radius = (reduced ? 15 : 5 + 15 * ring) * size;
-      const path = $.NSBezierPath.bezierPathWithOvalInRect(
-        $.NSMakeRect(tipX - radius, tipY - radius, 2 * radius, 2 * radius),
-      );
-      colors.accent.colorWithAlphaComponent(1 - ring).setStroke;
-      path.lineWidth = 2 * size;
-      path.stroke;
+  if (marker.width !== width || marker.height !== height) {
+    const w = Math.min(Math.ceil(natural.width) + 24, 360, width - 24);
+    capsule.hidden = width < 184 || height < 64;
+    if (!capsule.hidden) {
+      capsule.frame = $.NSMakeRect(Math.round((width - w) / 2), 12, w, 28);
+      label.frame = $.NSMakeRect(12, Math.round((28 - natural.height) / 2), w - 24, natural.height);
     }
-    drawArrow(glyph, colors, tipX, tipY, size);
-  } finally {
-    image.unlockFocus;
+    marker.width = width;
+    marker.height = height;
   }
-  return image;
+  return true;
 }
 
-function glyphInsets(glyph, size) {
-  // Allow the outer stroke, four blur radii and anti-aliasing before clipping against the window.
-  const halo = Math.max(glyph.rimStroke, glyph.fillStroke) / 2 + 4 * glyph.shadow.blur;
-  const extent = (axis, sign, offset) => {
-    const edge = Math.max(...glyph.points.map((p) => sign * p[axis])) + halo + sign * offset;
-    return Math.ceil(Math.max(21, edge) * size) + 1; // Maximum click ring including its stroke.
-  };
-  return {
-    left: extent(0, -1, glyph.shadow.x),
-    right: extent(0, 1, glyph.shadow.x),
-    top: extent(1, -1, glyph.shadow.y),
-    bottom: extent(1, 1, glyph.shadow.y),
-  };
-}
-
-function visibleFrame(bounds, point, insets, panelId, targetId) {
-  const screens = $.NSScreen.screens;
-  // The first screen has the menu-bar coordinate origin, even when the key window is on another screen.
-  const primary = screens.firstObject.frame;
-  const desktopTop = primary.origin.y + primary.size.height;
-  const x = Math.floor(bounds.left + point.x * (bounds.right - bounds.left));
-  const y = Math.floor(bounds.top + point.y * (bounds.bottom - bounds.top));
-  const screen = screenAt(x, y, desktopTop, screens);
-  if (!screen || !contains(bounds, x, y)) return null;
-  const windowAt = (px, py, below) =>
-    Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber($.NSMakePoint(px, desktopTop - py), below));
-  const top = windowAt(x + 0.5, y + 0.5, 0);
-  if (top !== targetId && top !== panelId) return null;
-
-  // WindowServer composites all higher surfaces over this panel. Their rectangular bounds can include
-  // transparent areas (including a whole display). Check the target's own shape below the adjacent panel.
-  const footprint = { left: x - insets.left, top: y - insets.top, right: x + insets.right, bottom: y + insets.bottom };
-  const box = intersect(intersect(footprint, bounds), screen);
-  for (const px of [box.left + 0.5, box.right - 0.5]) {
-    for (const py of [box.top + 0.5, box.bottom - 0.5]) {
-      const under = windowAt(px, py, panelId);
-      if (under !== targetId) return null;
-    }
-  }
-  return { x, y, box, desktopTop };
-}
-
-function showFrame(marker, frame, glyph, colors, style, ring, reduced) {
-  const { box, x, y, desktopTop } = frame;
-  const signature = JSON.stringify([frame, ring]);
-  if (marker.lastPaint !== signature) {
-    const image = paint(box, x, y, glyph, colors, style.size, ring, reduced);
-    const rect = $.NSMakeRect(box.left, desktopTop - box.bottom, box.right - box.left, box.bottom - box.top);
-    marker.panel.setFrameDisplay(rect, false);
-    if (!$.NSEqualRects(marker.panel.frame, rect)) {
-      marker.panel.alphaValue = 0;
-      marker.lastPaint = null;
-      return;
-    }
-    marker.view.image = image;
-    marker.panel.display;
-    marker.lastPaint = signature;
-  }
-  marker.panel.alphaValue = 1;
+function watchInput(marker, action) {
+  const input = $.NSFileHandle.fileHandleWithStandardInput;
+  const center = $.NSNotificationCenter.defaultCenter;
+  let buffer = "";
+  // Read only from this run loop. A synchronous read on an empty pipe would freeze window tracking.
+  const observer = center.addObserverForNameObjectQueueUsingBlock(
+    $.NSFileHandleDataAvailableNotification, input, null, () => {
+      const data = input.availableData;
+      if (!data.length) {
+        marker.until = 0;
+        return;
+      }
+      buffer += ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const { cursor } = JSON.parse(line);
+        if (cursor !== null) marker.until = now() + action.idleMs;
+        if (cursor !== undefined) marker.cursor = cursor && startCursor(cursor, marker.cursor, action.glyph);
+      }
+      input.waitForDataInBackgroundAndNotify;
+    },
+  );
+  input.waitForDataInBackgroundAndNotify;
+  return () => center.removeObserver(observer);
 }
 
 function animate(action, targetId, marker, info) {
   const { panel, id } = marker;
-  const { glyph, style } = action;
-  const insets = glyphInsets(glyph, style.size);
-  const from = action.from || action;
-  const distance = Math.hypot((action.x - from.x) * action.width, (action.y - from.y) * action.height);
-  const reduced = $.NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-  const travel =
-    reduced || !distance
-      ? 0
-      : style.travelMinMs + (style.travelMaxMs - style.travelMinMs) * Math.min(1, distance / 600);
-  const colors = { fill: color(style.fill), rim: color(style.rim), accent: color(style.accent) };
-  const start = now();
-  while (now() - start < travel + idleMs && sameProcess(action, info)) {
+  while (now() < marker.until && sameProcess(action, info)) {
+    const start = now();
     const stack = targetStack(targetId, action);
-    if (!stack) return;
+    if (!stack || !alignPanel(marker, stack.bounds)) return;
 
-    const elapsed = now() - start;
-    // The panel stays transparent until WindowServer confirms adjacency at the target's ordinary level.
+    // Never float the frame. Only reveal it immediately above the verified window at its own level,
+    // so anything covering the target also covers the corresponding part of the frame and caption.
     const { neighbor } = stack;
+    let moving = false;
     if (!neighbor || neighbor.id !== id || neighbor.layer !== 0 || !panel.onActiveSpace) {
       panel.alphaValue = 0;
       panel.orderWindowRelativeTo($.NSWindowAbove, targetId);
     } else {
-      const t = travel ? Math.min(1, elapsed / travel) : 1;
-      const ease = t * t * (3 - 2 * t);
-      const point = { x: from.x + (action.x - from.x) * ease, y: from.y + (action.y - from.y) * ease };
-      const frame = visibleFrame(stack.bounds, point, insets, id, targetId);
-      const ring =
-        action.click && style.ripple && elapsed >= travel && elapsed < travel + ringMs
-          ? (elapsed - travel) / ringMs
-          : -1;
-      if (frame) showFrame(marker, frame, glyph, colors, style, ring, reduced);
-      else panel.alphaValue = 0;
+      moving = drawCursor(marker, stack.bounds, targetId, action.glyph, action.idleMs);
+      panel.displayIfNeeded;
+      panel.alphaValue = 1;
     }
-    const frameMs = elapsed < travel + ringMs ? 1000 / 60 : 1000 / 30;
+    const frameMs = moving ? 1000 / 60 : 1000 / 30;
     $.NSRunLoop.currentRunLoop.runUntilDate(
-      $.NSDate.dateWithTimeIntervalSinceNow(Math.max(0.001, (frameMs - (now() - start - elapsed)) / 1000)),
+      $.NSDate.dateWithTimeIntervalSinceNow(Math.max(0.001, (frameMs - (now() - start)) / 1000)),
     );
   }
 }
@@ -282,9 +206,13 @@ function run(argv) {
   const initial = targetStack(targetId, action);
   if (!initial) return;
   const marker = makePanel(initial.bounds, action);
+  marker.until = now() + action.idleMs;
+  marker.cursor = action.cursor && startCursor(action.cursor, null, action.glyph);
+  const stop = watchInput(marker, action);
   try {
     animate(action, targetId, marker, info);
   } finally {
+    stop();
     marker.panel.orderOut(null);
   }
 }
