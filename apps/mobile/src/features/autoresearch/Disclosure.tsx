@@ -3,8 +3,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Chevron, Expand } from "../../ui/MotionViews";
 import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
 
-export function Disclosure({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Disclosure({
+  title,
+  detail,
+  children,
+  defaultOpen = false,
+}: {
+  title: string;
+  detail?: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const c = useColors();
   const type = useTypography();
 

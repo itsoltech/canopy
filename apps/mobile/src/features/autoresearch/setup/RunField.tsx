@@ -3,14 +3,17 @@ import {
   useContext,
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type ComponentRef,
   type ReactNode,
   type RefObject,
 } from "react";
-import { View, type ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { View, StyleSheet, useWindowDimensions } from "react-native";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { Field, Notice } from "../../../ui/components";
 import { useContentInsets } from "../../../ui/ScreenFrame";
+import { Disclosure } from "../Disclosure";
 import type { Issue, NumericField, RunDraft } from "./config";
 
 type Target = ComponentRef<typeof View>;
@@ -21,10 +24,15 @@ export interface Controls {
   busy: boolean;
 }
 
-export const Validation = createContext<{ issue?: Issue; target: RefObject<Target | null> } | null>(null);
+export const Validation = createContext<{
+  issue?: Issue;
+  attempt: number;
+  requested?: keyof RunDraft;
+  target: RefObject<Target | null>;
+} | null>(null);
 
-export function useValidation(attempt: number, issue?: Issue) {
-  const view = useRef<ComponentRef<typeof ScrollView>>(null);
+export function useValidation(attempt: number, requested?: keyof RunDraft, issue?: Issue) {
+  const view = useRef<KeyboardAwareScrollViewRef>(null);
   const inner = useRef<Target>(null);
   const target = useRef<Target>(null);
   const { top } = useContentInsets();
@@ -40,9 +48,20 @@ export function useValidation(attempt: number, issue?: Issue) {
   }, [attempt, top]);
 
   return {
-    scroll: { scrollViewRef: view, innerViewRef: inner },
-    validation: { target, issue: attempt ? issue : undefined },
+    scroll: { ref: view, innerViewRef: inner },
+    validation: { target, attempt, requested, issue: attempt ? issue : undefined },
   };
+}
+
+// Mount the invalid group expanded so its fields are measurable before the validation scroll.
+export function SetupGroup({ fields, ...props }: ComponentProps<typeof Disclosure> & { fields: (keyof RunDraft)[] }) {
+  const validation = useContext(Validation);
+  const [opened, setOpened] = useState(0);
+
+  if (validation?.requested && fields.includes(validation.requested) && validation.attempt !== opened)
+    setOpened(validation.attempt);
+
+  return <Disclosure {...props} key={opened} defaultOpen={!!opened || props.defaultOpen} />;
 }
 
 export function RunField({
@@ -90,9 +109,9 @@ export function RunInput({ controls, field, children, ...props }: InputProps) {
   );
 }
 
-export function Pair({ children }: { children: [ReactNode, ReactNode] }) {
+export function Pair({ children, compact }: { children: [ReactNode, ReactNode]; compact?: boolean }) {
   const { fontScale } = useWindowDimensions();
-  const column = [styles.column, { flexBasis: 184 * Math.max(1, fontScale) }];
+  const column = [styles.column, { flexBasis: (compact ? 136 : 184) * Math.max(1, fontScale) }];
 
   return (
     <View style={styles.pair}>

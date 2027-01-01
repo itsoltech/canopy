@@ -14,7 +14,7 @@
   import { useOverview } from "#lib/features/overview/overview-state.svelte.ts";
   import { researchApi, runHref } from "./api.ts";
   import NewRun from "./NewRun.svelte";
-  import { hasPlan } from "./planning.ts";
+  import { draftHref, researchDrafts } from "./drafts.svelte.ts";
   import RunDetail from "./RunDetail.svelte";
   import RunHistory from "./RunHistory.svelte";
 
@@ -28,21 +28,48 @@
   const clone = $derived(page.url.searchParams.get("clone"));
   const trial = $derived(page.url.searchParams.get("trial"));
   const inputs = $derived(page.url.searchParams.get("inputs"));
-  const home = $derived(!id && !page.url.searchParams.has("create") && clone === null);
-  let composing = $state(untrack(() => hasPlan(api.list.key, id)));
+  const book = untrack(() => researchDrafts(scope));
+  const draftId = $derived(page.url.searchParams.get("draft") ?? "");
+  const composing = $derived(!id && isUuid(draftId) && !draftId.includes("~"));
+  const drafts = $derived([...book.entries.values()]);
+  let visible = $state(!document.hidden);
 
-  // Pin the first choice so a background refresh never replaces a draft or changes the open run.
+  const active = $derived.by(() => {
+    const key = draftId;
+
+    return untrack(() => book.open(key));
+  });
+
+  // Give even a new form its own history entry before the first keystroke. Back,
+  // reload and a direct trip to the planning thread all return to the same draft.
   $effect(() => {
-    if (!home) {
-      composing = false;
+    if (id || composing) return;
 
-      return;
+    if (!page.url.searchParams.has("create") && clone === null) {
+      const latest = drafts.toSorted((a, b) => b.updated - a.updated)[0];
+
+      if (latest) {
+        void goto(draftHref(latest.id), { replace: true });
+
+        return;
+      }
+
+      if (!history.loaded && !history.error) return;
+
+      if (runs[0]) {
+        void goto(runHref(runs[0].id), { replace: true });
+
+        return;
+      }
     }
 
-    if (composing || (!history.loaded && !history.error)) return;
+    const url = new URL(page.url.href);
+    url.searchParams.set("draft", crypto.randomUUID());
+    void goto(url, { replace: true });
+  });
 
-    if (runs[0]) void goto(runHref(runs[0].id), { replaceState: true });
-    else composing = true;
+  $effect(() => {
+    if (visible) for (const draft of drafts) draft.follow(api, draft.id === draftId);
   });
 
   const read = $derived(id && isUuid(id) && !id.includes("~") ? api.detail(id) : undefined);
@@ -54,7 +81,7 @@
   function showHistory(outcome: "missing" | "deleted") {
     if (outcome === "deleted") toast("Run deleted");
     else toast("This run is no longer available. Choose another run.", { tone: "info" });
-    void goto("/autoresearch?create=1", { replaceState: true });
+    void goto("/autoresearch?create=1", { replace: true });
   }
 
   // Only the open run can navigate. A late reply for another run only updates its cache.
@@ -94,25 +121,27 @@
   }
 </script>
 
+<svelte:document onvisibilitychange={() => (visible = !document.hidden)} />
+
 <TopBar>
   <Crumb current>Autoresearch</Crumb>
 </TopBar>
-{#if home && !composing}
+{#if !id && !composing}
   <p role="status" class="px-6 py-3 text-sm/6 text-muted">Loading recent runs…</p>
 {:else}
   <div class={["@container/split min-h-0 min-w-0 flex-1", className]}>
     <div
       class="grid h-full min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] @4xl/split:grid-cols-[17rem_minmax(0,1fr)] @4xl/split:grid-rows-1"
     >
-      <RunHistory {id} {api} {refresh} />
-      {#key JSON.stringify([id, clone, trial, inputs])}
+      <RunHistory {id} {api} {refresh} {draftId} {drafts} />
+      {#key JSON.stringify([id, draftId])}
         <div class="min-h-0 min-w-0 scroll-stable overflow-y-auto overscroll-contain px-3 pb-6 sm:px-6 @5xl/split:px-8">
           <div
             in:pageIn={{ from: id ? 1 : -1 }}
             class={["mx-auto grid min-w-0 grid-cols-1 gap-4 pt-3 @5xl/split:pt-5", id ? "max-w-[92rem]" : "max-w-4xl"]}
           >
             {#if !id}
-              <NewRun {api} {clone} {trial} {inputs} onmissing={() => showHistory("missing")} />
+              <NewRun {api} draft={active} {clone} {trial} {inputs} onmissing={() => showHistory("missing")} />
             {:else if !read}
               <Alert tone="error">This link doesn’t identify a run. Choose a recent run.</Alert>
             {:else}

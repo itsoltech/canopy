@@ -3,9 +3,10 @@ import { roundLabel, stopLabel } from "@canopy/ui/autoresearch";
 import { isUuid } from "@canopy/domain/humanize";
 import { isString } from "@canopy/domain/json";
 import { statusLook } from "@canopy/domain/status-look";
-import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
 import { Pressable, StyleSheet, Text, View, type ScrollView } from "react-native";
+import { useSession } from "../../state/session";
 import { Badge } from "../../ui/Badge";
 import { Button, EmptyState, IconButton, Notice, ScreenHeader } from "../../ui/components";
 import { KeyboardViewport } from "../../ui/KeyboardViewport";
@@ -15,16 +16,21 @@ import { ScreenScroll } from "../../ui/ScreenScroll";
 import { SearchField } from "../../ui/SearchField";
 import { ListSkeleton } from "../../ui/Skeleton";
 import { styles, useColors, useTypography, weightedFont } from "../../ui/theme";
-import { useCloneSource, useResearchAction, useResearchHistory, useResearchRun } from "./resource";
+import { useCloneSource, useResearchRequest, useResearchHistory, useResearchRun } from "./resource";
 import { useOpenRunHistory } from "./navigation";
 import { Pager } from "./Pager";
 import { NewRun } from "./setup/NewRun";
 import { restoreDraft, type RunDraft } from "./setup/config";
+import { draftsFor, ResearchDraft } from "./setup/drafts";
+import { DiscardDraft, Drafts, useDrafts } from "./Drafts";
 import { RunDetail } from "./RunDetail";
 
 export function ResearchScreen() {
-  const { run, create, clone, trial, reuse } = useLocalSearchParams<{
+  const { queries } = useSession();
+
+  const { run, create, clone, trial, reuse, draft } = useLocalSearchParams<{
     run?: string;
+    draft?: string;
     create?: string;
     clone?: string;
     trial?: string;
@@ -34,7 +40,10 @@ export function ResearchScreen() {
   if (isString(run) && isUuid(run)) return <RunScreen key={run} id={run} />;
 
   if (create === "1") {
-    if (clone === undefined && trial === undefined && reuse === undefined) return <DraftScreen />;
+    const book = draftsFor(queries);
+
+    if (clone === undefined && trial === undefined && reuse === undefined)
+      return <DraftScreen key={book.key + draft} id={draft} />;
 
     const selection = trial ?? reuse;
 
@@ -50,7 +59,7 @@ export function ResearchScreen() {
 
     return (
       <CloneScreen
-        key={[clone, trial, reuse].join("/")}
+        key={[book.key, clone, trial, reuse].join("/")}
         id={clone}
         index={selection === undefined ? undefined : Number(selection)}
         files={reuse !== undefined}
@@ -146,7 +155,11 @@ function cloneDraft(run: ResearchRun, branch?: RunDraft["branch"]) {
 
 function CloneScreen({ id, index, files }: { id: string; index?: number; files: boolean }) {
   const source = useCloneSource(id, index, files);
-  const run = source.data;
+  // Once loaded, a copy can still be edited if the source is removed on another device.
+  const [copy, setCopy] = useState<ResearchRun>();
+  const run = copy ?? source.data;
+
+  if (run && !copy) setCopy(run);
 
   if (!run)
     return (
@@ -175,19 +188,55 @@ function CloneScreen({ id, index, files }: { id: string; index?: number; files: 
   return <DraftScreen initial={{ ...initial, fleet: { ...initial.fleet, enabled: true, dataPaths: "", reuse } }} />;
 }
 
-function DraftScreen({ initial }: { initial?: RunDraft }) {
-  const { history, pager } = useHistoryPages(true);
-  const action = useResearchAction();
-  const [started, setStarted] = useState(false);
+function DraftScreen({ initial, id }: { initial?: RunDraft; id?: string }) {
+  const { queries } = useSession();
+  const book = draftsFor(queries);
+  const [session] = useState(() => (id === undefined ? new ResearchDraft(book, initial) : book.entries.get(id)));
+  const history = useOpenRunHistory();
 
-  // Once open, keep form edits through page changes and history resets after deletion.
-  if (!started && history.data) setStarted(true);
+  if (session) return <DraftEditor session={session} />;
 
   return (
     <ScreenFrame fullWindow header={<ScreenHeader title="New run" subtitle="Autoresearch" />}>
-      {started ? (
+      <ScreenScroll>
+        <Notice error>This draft is no longer available.</Notice>
+        <Button title="Open run history" onPress={history} />
+      </ScreenScroll>
+    </ScreenFrame>
+  );
+}
+
+function DraftEditor({ session }: { session: ResearchDraft }) {
+  const { history, pager } = useHistoryPages(true);
+  const request = useResearchRequest();
+  const { online } = useSession();
+  const focused = useIsFocused();
+  const openHistory = useOpenRunHistory();
+  const { fields, editing, starting, error, closed, run } = useSyncExternalStore(session.subscribe, session.getSetup);
+  useEffect(() => session.save(), [session]);
+  useEffect(() => {
+    if (!closed || !focused) return;
+
+    if (run) router.replace({ pathname: "/autoresearch", params: { run } });
+    else openHistory();
+  }, [closed, focused, run, openHistory]);
+
+  return (
+    <ScreenFrame
+      fullWindow
+      header={
+        <ScreenHeader
+          title={editing ? "Edit setup" : "New run"}
+          subtitle="Autoresearch"
+          right={<DiscardDraft session={session} />}
+        />
+      }
+    >
+      {!closed && (
         <NewRun
-          initial={initial}
+          session={session}
+          draft={fields}
+          editing={editing}
           runs={history.data?.runs ?? []}
           cachePager={
             <>
@@ -195,16 +244,12 @@ function DraftScreen({ initial }: { initial?: RunDraft }) {
               {history.error ? <ReadState {...history} /> : !history.data && <Notice>Loading runs…</Notice>}
             </>
           }
-          busy={!!action.busy}
-          error={action.error}
-          onStart={(config) =>
-            action.create(config, (run) => router.replace({ pathname: "/autoresearch", params: { run } }))
-          }
+          busy={starting}
+          error={error}
+          onStart={(config) => {
+            if (online && focused && session.getSetup().fields === fields) void session.start(request, config);
+          }}
         />
-      ) : (
-        <ScreenScroll>
-          <ReadState {...history} />
-        </ScreenScroll>
       )}
     </ScreenFrame>
   );
@@ -238,6 +283,8 @@ function RunScreen({ id }: { id: string }) {
 
 function HistoryScreen() {
   const { history, pager, depth } = useHistoryPages(false);
+  const drafts = useDrafts();
+  const create = <Button icon="plus" title="New run" variant="primary" onPress={startDraft} />;
   const [query, setQuery] = useState("");
   const all = history.data?.runs;
   const paged = !!pager;
@@ -265,6 +312,8 @@ function HistoryScreen() {
       }
     >
       <ScreenScroll key={depth} keyboardShouldPersistTaps="handled" contentContainerStyle={layout.scroll}>
+        {!!drafts.length && <Drafts entries={drafts} action={create} />}
+        {!drafts.length && !all && !!history.error && create}
         {history.error || !all ? <ReadState {...history} /> : null}
         {pager}
         {all && (all.length || paged) ? (
@@ -273,7 +322,7 @@ function HistoryScreen() {
               <View style={styles.fill}>
                 <SearchField value={query} onChange={setQuery} label={paged ? "Search this page" : "Search runs"} />
               </View>
-              <Button icon="plus" title="New run" variant="primary" onPress={startDraft} />
+              {!drafts.length && create}
             </View>
             {results?.length ? (
               <View>
@@ -294,12 +343,13 @@ function HistoryScreen() {
             )}
           </>
         ) : (
+          !drafts.length &&
           all && (
             <EmptyState
               title="Start your first run"
               icon="flask"
               description="Check a question against web sources or measure a change with an evaluator."
-              action={<Button title="New run" variant="primary" icon="plus" onPress={startDraft} />}
+              action={create}
             />
           )
         )}

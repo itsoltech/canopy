@@ -7,6 +7,7 @@ export function ChoiceField<T extends string>({
   label,
   value,
   options,
+  inline,
   placeholder = "Choose",
   search,
   onChange,
@@ -14,6 +15,7 @@ export function ChoiceField<T extends string>({
   label: string;
   value: T;
   options: readonly PickerOption<T>[];
+  inline?: boolean;
   placeholder?: string;
   search?: string;
   onChange: (value: T) => void;
@@ -26,6 +28,7 @@ export function ChoiceField<T extends string>({
       <SelectField
         ref={anchor}
         label={label}
+        inline={inline}
         value={options.find((item) => item.value === value)?.label ?? placeholder}
         disabled={!options.length}
         expanded={!!open}
@@ -53,15 +56,18 @@ export function ChoiceField<T extends string>({
 export function ProjectField({
   projects,
   value,
+  inline,
   onChange,
 }: {
   projects: ui.Project[];
   value: string;
+  inline?: boolean;
   onChange: (project: ui.Project) => void;
 }) {
   return (
     <ChoiceField
       label="Project"
+      inline={inline}
       search="Search projects"
       placeholder={projects.length ? "Choose a project" : "No local projects"}
       value={value}

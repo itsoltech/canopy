@@ -187,6 +187,10 @@ appear only as the literal name used by an external tool).
 | event trigger | a bot's subscription to chosen Canopy events of named resources; each match starts a background run | webhook, listener, subscription |
 | Automations | the view for workflows and scheduled tasks | |
 | Autoresearch | the view for checking hypotheses against sources or measured results | |
+| research draft | a local copy of an unfinished research setup, including the planning thread’s replies | |
+| brief | the research question, method, project, worker, model and limits sent to the planning agent | |
+| item target | the minimum number of unique items in a research collection and its optional pass rate | |
+| pass rate | the percentage of unique items that pass independent review | |
 | primary worker | the worker that runs the research agents, measures the baseline and keeps the selected files | master node |
 | parallel trials | trials measured at the same time on different workers | parallelism |
 | saved inputs | versions of the files an evaluator can read in each trial | |

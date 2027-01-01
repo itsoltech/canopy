@@ -8,7 +8,7 @@ import { Expand } from "../../../ui/MotionViews";
 import { ChoiceField } from "../../automations/fields/ChoiceField";
 import { useClock } from "../../settings/display";
 import { cacheIssue } from "./config";
-import { Pair, RunField, RunInput, type Controls } from "./RunField";
+import { Pair, RunField, RunInput, SetupGroup, type Controls } from "./RunField";
 
 interface Caches {
   runs: readonly ResearchSummary[];
@@ -136,30 +136,36 @@ export function Experiment({ runs, saved, cachePager, restoring, ...controls }: 
           onChange={(direction) => change({ direction })}
         />
       </Pair>
-      <Pair>
-        <RunInput controls={controls} field="seed" label="Random seed" keyboardType="number-pad" />
-        <RunInput
-          controls={controls}
-          field="timeoutSeconds"
-          label="Time limit per evaluator call (s)"
-          keyboardType="number-pad"
-        />
-      </Pair>
-      <Guard {...controls} />
-      {!draft.branch && (
-        <View>
-          <Checkbox
-            label="Reuse a cache between trials"
-            description="Canopy saves one file up to 256 KiB on the gateway."
-            checked={draft.shareCache}
-            disabled={busy}
-            onChange={(shareCache) => change({ shareCache, cacheFromRunId: "" })}
+      <SetupGroup
+        title="Evaluator settings"
+        detail={draft.branch ? "Seed · Time limit · Metric limits" : "Seed · Time limit · Metric limits · Cache"}
+        fields={["seed", "timeoutSeconds", "guardMetric", "guardLimit", "cacheFromRunId"]}
+      >
+        <Pair>
+          <RunInput controls={controls} field="seed" label="Random seed" keyboardType="number-pad" />
+          <RunInput
+            controls={controls}
+            field="timeoutSeconds"
+            label="Time limit per evaluator call (s)"
+            keyboardType="number-pad"
           />
-          <Expand open={draft.shareCache} style={styles.fields}>
-            <StartingCache {...controls} runs={runs} saved={saved} cachePager={cachePager} restoring={restoring} />
-          </Expand>
-        </View>
-      )}
+        </Pair>
+        <Guard {...controls} />
+        {!draft.branch && (
+          <View>
+            <Checkbox
+              label="Reuse a cache between trials"
+              description="Canopy saves one file up to 256 KiB on the gateway."
+              checked={draft.shareCache}
+              disabled={busy}
+              onChange={(shareCache) => change({ shareCache, cacheFromRunId: "" })}
+            />
+            <Expand open={draft.shareCache} style={styles.fields}>
+              <StartingCache {...controls} runs={runs} saved={saved} cachePager={cachePager} restoring={restoring} />
+            </Expand>
+          </View>
+        )}
+      </SetupGroup>
     </>
   );
 }

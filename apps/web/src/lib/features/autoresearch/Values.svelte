@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ResearchSetting } from "@canopy/ui/autoresearch";
+  import type { SetupValue } from "./planning.ts";
   import type { ClassValue } from "svelte/elements";
   import CodeBlock from "#lib/shared/ui/CodeBlock.svelte";
   import CopyButton from "#lib/shared/ui/CopyButton.svelte";
@@ -10,7 +10,7 @@
     code = false,
     class: className,
   }: {
-    items: readonly ResearchSetting[];
+    items: readonly SetupValue[];
     code?: boolean;
     class?: ClassValue;
   } = $props();
@@ -18,11 +18,14 @@
 
 <dl class={["@container grid min-w-0 grid-cols-1 gap-1 wrap-anywhere tabular-nums select-text", className]}>
   {#each items as item, i (i)}
-    {#if item.markdown || item.value.includes("\n")}
+    {#if item.original || item.markdown || item.value.includes("\n")}
       <div class="grid min-w-0 grid-cols-1 gap-1 py-1 first:pt-0 last:pb-0">
         <dt class="flex items-center justify-between gap-2 font-medium">
           {item.name}
-          <CopyButton text={item.markdown ?? item.value} label="Copy {item.name}" />
+          <CopyButton
+            text={item.original ?? item.markdown ?? item.value}
+            label={item.original ? "Copy instructions with item target" : "Copy " + item.name}
+          />
         </dt>
         <dd class="min-w-0">
           {#if item.markdown}

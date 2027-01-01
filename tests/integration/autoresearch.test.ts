@@ -7,6 +7,7 @@ import { parseResearchList, type ResearchConfig, type ResearchRun } from "@canop
 import { parseJson } from "@canopy/domain/json";
 import { tempDirs } from "@canopy/testing";
 import { loadTrials, markTrial, reportParts, researchDocuments, syncRun } from "@canopy/ui/autoresearch-client";
+import { setItemTarget } from "@canopy/ui/autoresearch-plans";
 import { SqlClient } from "effect/sql";
 import {
   advance,
@@ -315,9 +316,12 @@ describe("autoresearch core runs, ranking, branching, and limits", () => {
 
   test("the latest cited checks count once across revisions, repairs and export", async () => {
     scriptWorker(gw);
-    const instructions = "Deliverables v1: 100 / 90%\nCollect 100 distinct methods.";
-    const { id } = await start(gw, { ...(await config(gw, "sources")), rounds: 2, instructions });
+    const updated = setItemTarget("Deliverables v1: 20\r\nCollect 100 distinct methods.", "100", "90");
+
+    if ("error" in updated) throw new Error(updated.error);
+    const { id } = await start(gw, { ...(await config(gw, "sources")), rounds: 2, instructions: updated.instructions });
     const first = await turn(gw, id, 1, "research");
+    expect(first.prompt).toContain("Deliverables v1: 100 / 90%\nCollect 100 distinct methods.");
 
     const items = Array.from(
       { length: 100 },

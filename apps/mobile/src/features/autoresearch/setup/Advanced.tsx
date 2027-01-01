@@ -5,8 +5,7 @@ import { Checkbox } from "../../../ui/Checkbox";
 import { AutoGrowingField } from "../../../ui/AutoGrowingField";
 import { Field, Notice } from "../../../ui/components";
 import { ChoiceField } from "../../automations/fields/ChoiceField";
-import { Disclosure } from "../Disclosure";
-import { RunField, type Controls } from "./RunField";
+import { RunField, SetupGroup, type Controls } from "./RunField";
 
 const descriptions = {
   auto: "Let the agent choose each round.",
@@ -53,6 +52,8 @@ export function Advanced(controls: Controls) {
   const measured = draft.mode === "measure";
 
   const fields = planFields.filter(({ key, measureOnly }) => {
+    if (key === "instructions") return false;
+
     if (key === "reviewerModel" || key === "reviewerEffort") return !measured && !draft.fleet.autoAgents;
 
     if (key === "implementerModel" || key === "implementerEffort")
@@ -61,39 +62,53 @@ export function Advanced(controls: Controls) {
     return measured || !measureOnly;
   });
 
-  const groups = Array.from(new Set(fields.map((field) => field.group)));
+  const roles = fields.filter((field) => field.group === "Agent roles");
+  const groups = Array.from(new Set(fields.map((field) => field.group))).filter((group) => group !== "Agent roles");
 
   return (
     <RunField field="advanced">
-      <ChoiceField<(typeof researchStrategies)[number]>
-        label="Search strategy"
-        options={strategies}
-        value={draft.strategy ?? "auto"}
-        onChange={(strategy) => change({ strategy })}
-      />
-      {measured && (
-        <Checkbox
-          checked={draft.fleet.autoAgents || !!draft.directed}
-          label="Use a separate implementer"
-          description="A second agent prepares each experiment from the research agent’s proposal."
-          disabled={busy || draft.fleet.autoAgents}
-          onChange={(directed) => change({ directed })}
+      <SetupGroup
+        title="Search strategy and agents"
+        detail={[
+          strategies.find(({ value }) => value === (draft.strategy ?? "auto"))?.label,
+          ...roles.filter((field) => draft.advanced[field.key]?.trim()).map((field) => field.label),
+        ].join(" · ")}
+        fields={["advanced"]}
+      >
+        <ChoiceField<(typeof researchStrategies)[number]>
+          label="Search strategy"
+          options={strategies}
+          value={draft.strategy ?? "auto"}
+          onChange={(strategy) => change({ strategy })}
         />
-      )}
-      <Checkbox
-        checked={draft.fleet.autoAgents}
-        label={measured ? "Choose the implementer automatically" : "Choose the reviewer automatically"}
-        description="Keep the selected researcher. Review both models before starting."
-        disabled={busy}
-        onChange={(autoAgents) => change({ fleet: { ...draft.fleet, autoAgents } })}
-      />
+        {measured && (
+          <Checkbox
+            checked={draft.fleet.autoAgents || !!draft.directed}
+            label="Use a separate implementer"
+            description="A second agent prepares each experiment from the research agent’s proposal."
+            disabled={busy || draft.fleet.autoAgents}
+            onChange={(directed) => change({ directed })}
+          />
+        )}
+        <Checkbox
+          checked={draft.fleet.autoAgents}
+          label={measured ? "Choose the implementer automatically" : "Choose the reviewer automatically"}
+          description="Keep the selected researcher. Review both models before starting."
+          disabled={busy}
+          onChange={(autoAgents) => change({ fleet: { ...draft.fleet, autoAgents } })}
+        />
+        {roles.map((field) => (
+          <PlanInput key={field.key} field={field} controls={controls} />
+        ))}
+      </SetupGroup>
       <View>
         {groups.map((group) => {
           const items = fields.filter((field) => field.group === group);
           const changed = items.filter((field) => draft.advanced[field.key]?.trim());
 
           return (
-            <Disclosure
+            <SetupGroup
+              fields={changed.length ? ["advanced"] : []}
               key={group}
               title={group}
               detail={(changed.length ? changed : items).map((field) => field.label).join(" · ")}
@@ -101,7 +116,7 @@ export function Advanced(controls: Controls) {
               {items.map((field) => (
                 <PlanInput key={field.key} field={field} controls={controls} />
               ))}
-            </Disclosure>
+            </SetupGroup>
           );
         })}
       </View>

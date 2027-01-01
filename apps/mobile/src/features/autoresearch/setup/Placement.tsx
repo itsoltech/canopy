@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import type { ui } from "@canopy/contracts";
+import { View } from "react-native";
+import type { PermissionMode, ui } from "@canopy/contracts";
 import { researchThreadMode } from "@canopy/ui/autoresearch-plans";
 import { useAppearance } from "../../../state/appearance";
 import { useOverview } from "../../../state/overview";
@@ -78,7 +79,10 @@ function fleetIssue(
     return "The worker count exceeds this pool’s limit. Choose fewer pool workers.";
 }
 
-export function usePlacement({ projectId, workspaceId, mode, agent, branch, fleet, permissionOverride }: RunDraft) {
+export function usePlacement(
+  { projectId, workspaceId, mode, agent, branch, fleet }: RunDraft,
+  permissionOverride?: PermissionMode,
+) {
   const overview = useOverview();
   const settings = useAppearance();
   const { client } = useSession();
@@ -164,14 +168,15 @@ export function usePlacement({ projectId, workspaceId, mode, agent, branch, flee
 
 type Target = ReturnType<typeof usePlacement>;
 
-export function Placement({ draft, target, change, busy }: Controls & { target: Target }) {
+export function Placement({ draft, target, change, busy, editing }: Controls & { target: Target; editing: boolean }) {
   const { project, projects, worker, workspace, places, models, onDemand } = target;
   const [requesting, setRequesting] = useState(false);
 
   return (
-    <>
+    <View>
       <RunField field="projectId">
         <ProjectField
+          inline
           projects={projects}
           value={draft.projectId}
           onChange={(next) => change({ projectId: next.id, ...selectWorkspace("") })}
@@ -180,6 +185,7 @@ export function Placement({ draft, target, change, busy }: Controls & { target: 
       </RunField>
       <RunField field="workspaceId" warning={target.workerIssue ?? target.accessIssue}>
         <ChoiceField
+          inline
           label={draft.mode === "measure" && draft.fleet.enabled ? "Primary worker" : "Worker"}
           value={draft.workspaceId}
           search={places.length > 6 ? "Search workers" : undefined}
@@ -194,7 +200,9 @@ export function Placement({ draft, target, change, busy }: Controls & { target: 
           placeholder={!project ? "Choose a project first" : places.length ? "Choose a worker" : "No local workspaces"}
           onChange={(id) => change(selectWorkspace(id))}
         />
-        {project && <WorkspaceNotes target={target} shared={draft.mode === "measure" && draft.fleet.enabled} />}
+        {project && (editing || !target.scratch || !places.length) && (
+          <WorkspaceNotes target={target} shared={draft.mode === "measure" && draft.fleet.enabled} />
+        )}
       </RunField>
       {project && onDemand && (
         <>
@@ -221,7 +229,7 @@ export function Placement({ draft, target, change, busy }: Controls & { target: 
           onChange={(agent) => change({ agent })}
         />
       </RunField>
-    </>
+    </View>
   );
 }
 
@@ -237,7 +245,7 @@ function WorkspaceNotes({ target, shared }: { target: Target; shared: boolean })
       </Notice>
     );
 
-  if (scratch) return <Notice>Canopy uses a private directory on the worker.</Notice>;
+  if (scratch) return workspace ? <Notice>Canopy uses a private directory on the worker.</Notice> : null;
 
   return (
     <>

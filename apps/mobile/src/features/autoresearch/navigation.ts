@@ -1,9 +1,10 @@
 import { router, useNavigation } from "expo-router";
+import { useCallback } from "react";
 
 export function useOpenRunHistory() {
   const navigation = useNavigation();
 
-  return () => {
+  return useCallback(() => {
     if (!navigation.isFocused()) return;
 
     // History, run details and clones share a route name. Return to the original
@@ -25,5 +26,5 @@ export function useOpenRunHistory() {
     }
 
     router.replace("/autoresearch");
-  };
+  }, [navigation]);
 }

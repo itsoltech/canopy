@@ -1,67 +1,55 @@
-import type { ResearchConfig, ResearchPlanReply } from "@canopy/domain/autoresearch";
-import { goal, requirement, score } from "@canopy/ui/autoresearch";
-import { planFields, planValues } from "@canopy/ui/autoresearch-plans";
+import { documentTarget, type ResearchConfig } from "@canopy/domain/autoresearch";
+import { goal, requirement, score, type ResearchSetting } from "@canopy/ui/autoresearch";
+import { displayInstructions, itemTargetLabel, planFields, planValues } from "@canopy/ui/autoresearch-plans";
 
-export interface Turn {
-  id: string;
-  draft: ResearchConfig;
-  reply: ResearchPlanReply;
+export type SetupValue = ResearchSetting & { original?: string };
+
+function showStrategy(strategy: ResearchConfig["strategy"]) {
+  if (!strategy || strategy === "auto") return "Automatic";
+
+  return strategy.charAt(0).toUpperCase() + strategy.slice(1);
 }
 
-export interface Message {
-  from: "You" | "Agent";
-  text: string;
-}
+function appendPlanFields(items: SetupValue[], config: ResearchConfig, previous?: ResearchConfig) {
+  const values = planValues(config);
+  const old = planValues(previous);
+  values.instructions = displayInstructions(config);
 
-interface PlanningDraft {
-  scope: string;
-  clone: string | null;
-  trial: string | null;
-  inputs: string | null;
-  config: ResearchConfig;
-  revision: string;
-  turn: Turn;
-  messages: readonly Message[];
-  input: string;
-}
+  if (previous) old.instructions = displayInstructions(previous);
 
-// A trip to the thread can be necessary to answer an approval. Keep just this
-// draft in the renderer, never a validation, permission, or saved browser state.
-let returning: PlanningDraft | undefined;
+  for (const { key, label } of planFields) {
+    if (!previous && config.assignments?.length && key === "effort") continue;
+    const value = values[key];
 
-export function rememberPlan(value: PlanningDraft) {
-  returning = value;
-}
+    if (previous ? old[key] === value : !value) continue;
 
-export function hasPlan(scope: string, run: string) {
-  if (run || returning?.scope !== scope) returning = undefined;
-
-  return !!returning;
-}
-
-export function takePlan(scope: string, clone: string | null, trial: string | null, inputs: string | null) {
-  const saved = returning;
-  returning = undefined;
-
-  if (!saved || saved.scope !== scope) return;
-
-  if (clone !== null && (saved.clone !== clone || saved.trial !== trial || saved.inputs !== inputs)) return;
-
-  return saved;
+    if (key === "instructions" && value && config.instructions && value !== config.instructions) {
+      items.push({ name: label, value, original: config.instructions });
+    } else items.push({ name: label, value: value || "Removed" });
+  }
 }
 
 export function proposalChanges(before: ResearchConfig, after: ResearchConfig) {
-  const changes: { name: string; value: string }[] = [];
+  const changes: SetupValue[] = [];
 
   function add(name: string, previous: string | undefined, next: string | undefined) {
     if (next !== previous) changes.push({ name, value: next || "None" });
   }
 
+  function limit(name: string, previous: number | undefined, next: number | undefined) {
+    if (previous === next) return;
+    const format = (value: number | undefined) => (value ? score(value) : "No limit");
+    changes.push({ name, value: format(previous) + " → " + format(next) });
+  }
+
   add("Research question", before.question, after.question);
-  add("Research strategy", before.strategy, after.strategy);
-  add("Rounds", score(before.rounds), score(after.rounds));
-  add("Time limit (min)", score(before.maxMinutes), score(after.maxMinutes));
-  add("Model budget (USD)", score(before.budgetUsd), score(after.budgetUsd));
+  const target = documentTarget(after);
+
+  if (target && !documentTarget(before)) changes.push({ name: "Item target", value: itemTargetLabel(target) });
+  add("Strategy", showStrategy(before.strategy), showStrategy(after.strategy));
+  limit("Rounds", before.rounds, after.rounds);
+  limit("Time limit (min)", before.maxMinutes, after.maxMinutes);
+  limit("Model budget (USD)", before.budgetUsd, after.budgetUsd);
 
   if (!!before.autoAgents !== !!after.autoAgents)
     changes.push({ name: "Choose agents automatically", value: after.autoAgents ? "Yes" : "No" });
@@ -72,14 +60,11 @@ export function proposalChanges(before: ResearchConfig, after: ResearchConfig) {
   if (after.mode === "measure") {
     add("Goal", goal(before), goal(after));
     add("Target", score(before.target), score(after.target));
-    add("Rounds without improvement", score(before.patience), score(after.patience));
+    limit("Rounds without improvement", before.patience, after.patience);
     add("Required metric", requirement(before), requirement(after));
   }
 
-  const old = planValues(before);
-  const next = planValues(after);
-
-  for (const { key, label } of planFields) add(label, old[key], next[key]);
+  appendPlanFields(changes, after, before);
 
   return changes;
 }
@@ -92,7 +77,10 @@ export function previewSettings(config: ResearchConfig, revision: string) {
       { name: "Rounds", value: config.rounds ? config.rounds.toLocaleString() : "Set by the scenario" },
     ];
 
-  const items = [
+  const target = documentTarget(config);
+
+  const items: SetupValue[] = [
+    ...(target ? [{ name: "Item target", value: itemTargetLabel(target) }] : []),
     ...(config.assignments?.length ? [] : [{ name: "Model", value: config.model }]),
     { name: "Rounds", value: config.rounds ? config.rounds.toLocaleString() : "No limit" },
     { name: "Model budget", value: config.budgetUsd ? score(config.budgetUsd) + " USD" : "No limit" },
@@ -102,7 +90,8 @@ export function previewSettings(config: ResearchConfig, revision: string) {
 
   if (config.stopOnExhaustion) items.push({ name: "Stop when out of hypotheses", value: "Yes" });
 
-  if (config.strategy && config.strategy !== "auto") items.push({ name: "Strategy", value: config.strategy });
+  if (config.strategy && config.strategy !== "auto")
+    items.push({ name: "Strategy", value: showStrategy(config.strategy) });
 
   if (config.directed) items.push({ name: "Implementation", value: "Separate agent thread" });
 
@@ -125,14 +114,7 @@ export function previewSettings(config: ResearchConfig, revision: string) {
       items.push({ name: "Starting cache", value: config.cacheFromRunId ? "From a previous run" : "Empty" });
   }
 
-  const values = planValues(config);
-
-  for (const { key, label } of planFields) {
-    if (config.assignments?.length && key === "effort") continue;
-    const value = values[key];
-
-    if (value) items.push({ name: label, value });
-  }
+  appendPlanFields(items, config);
 
   return items;
 }

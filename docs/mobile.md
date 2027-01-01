@@ -36,8 +36,10 @@ Status (2026-12-27, kod źródłowy). Przy [doczytywaniu historii](#wyświetlani
 telefon czeka na treść wcześniejszych tur celu, także gdy agent wznowił pracę
 bez nowego pytania. Dostępność zależy od [wydania](release.md).
 
-Status (2026-12-30, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
-i Androidzie obsługuje rozmowę o planie, walidację, szablony, scenariusze v2,
+Status (2027-01-01, kod źródłowy). Natywny [Autoresearch](#autoresearch) na iOS
+i Androidzie pozwala zacząć od celu badania i wybrać planowanie z agentem lub
+ręczną konfigurację. Obsługuje cele dla zbiorów, przewijanie długich wiadomości
+i powrót do szkicu w trakcie planowania. Udostępnia walidację, szablony, scenariusze v2,
 wybór uprawnień agentów, tysiące rund, warunki zakończenia, mapę z grupami,
 przypięcia i porównania hipotez oraz eksport wyników partiami. Obsługuje
 automatyczny dobór agentów, podgląd ich pracy na żywo, workery z puli, mapę maszyn i wersje plików.
@@ -1124,20 +1126,62 @@ ręcznie. Panel obserwuje tylko wybrany wątek i nie oznacza go jako przeczytane
 **Open thread** zamyka panel i otwiera pełną rozmowę. Opcja podglądu dotyczy
 metod **Web sources** i **Experiment**.
 
-**New run** otwiera formularz. Wybierz **Web sources** do sprawdzania hipotez
+W **New run → Research question** opisz cel badania i oczekiwany wynik.
+Wybierz **Web sources** do sprawdzania hipotez
 w źródłach, **Experiment** do pomiarów albo **Scenario file** do uruchomienia
 [scenariusza v2](autoresearch.md#scenariusz-v2) na istniejącym workerze.
 Wskaż projekt, workera, agenta i model. Do analizy źródeł możesz wybrać **No project**.
 W projekcie Git do obu metod natywnych możesz użyć **Request worker**, a po
 przygotowaniu maszyny wybrać **Use worker**. Kopia pomija lokalne zmiany poza commitem.
 
-**Plan with an agent** otwiera rozmowę w osobnym wątku. Możesz odpowiedzieć agentowi,
-zastosować propozycję przez **Apply proposal** albo od razu wpisać ustawienia
-pod rozmową. Gdy Canopy odrzuci propozycję, w pustym polu **Reply to the agent**
+W długim polu przewijaj tekst palcem. Aby przewinąć formularz z otwartą
+klawiaturą, zacznij gest poza polem.
+
+W **Web sources** przy pytaniu wybierz **Set item target**, aby określić
+minimalną liczbę różnych pozycji w [zbiorze](autoresearch.md#zbiór-z-ocenami).
+Możesz też podać odsetek pozycji, które mają przejść recenzję (1–100%).
+Canopy zapisuje cel w pierwszym wierszu **Research instructions**.
+**Edit item target** zmienia cel, a **Remove target** usuwa ten wiersz.
+W rozmowie o planie i na ekranie **Review setup** zobaczysz cel osobno
+od treści instrukcji. Gdy propozycja zmienia lub usuwa cel, zobaczysz
+ostrzeżenie. Przy ustawieniach, które agent proponuje usunąć, pojawi się
+**None**. W edytorze ręcznym nadal widać pełny tekst instrukcji z wierszem celu.
+
+**Plan with agent** wysyła pytanie do planowania w osobnym wątku.
+W **Message and run limits** możesz wcześniej dodać wskazówki dla agenta
+i ustawić limity. Agent może zaproponować niższe limity. Wyższe ustaw samodzielnie.
+W **Scenario file** limity pochodzą z pliku, a wskazówki dodasz w **Message for the agent**.
+Planowanie używa wybranego modelu i może kosztować.
+
+**Set up manually** otwiera edycję bez wysyłania wiadomości. W trakcie rozmowy
+możesz wybrać **Edit setup** albo przenieść proponowane zmiany do formularza
+przez **Apply proposal**. W **Web sources** i **Experiment** pod pytaniem znajdziesz
+**Research instructions**. Rozwiń **Search strategy and agents**, aby zmienić
+strategię lub role. **Return to planning** wraca do rozmowy bez wysyłania wiadomości.
+
+W sekcji **Drafts** na liście Autoresearch znajdziesz szkice nowych badań i kopie przebiegów.
+Canopy automatycznie zachowuje zmiany, w tym niedokończone liczby, rozmowę
+o planie i niewysłaną wiadomość. Pusty formularz nie tworzy szkicu. Szkice
+pozostają tylko w pamięci aplikacji na tym urządzeniu. Znikają po zakończeniu
+procesu aplikacji lub zmianie parowania. **Discard draft** wymaga potwierdzenia
+i usuwa tylko lokalny szkic. Agent może dalej pracować w wątku planowania.
+Po potwierdzeniu startu badania Canopy usuwa jego szkic automatycznie.
+
+Możesz wrócić do wątków zaraz po wybraniu **Plan with agent** lub **Send reply**.
+Wyjście z formularza nie przerywa wysyłania. Po powrocie do Autoresearch
+wybierz szkic w **Drafts**. Aplikacja sprawdza wynik bez ponownego wysłania
+wiadomości. Bez połączenia możesz edytować szkic. Połącz się z gatewayem,
+aby odebrać odpowiedź, wysłać wiadomość, zweryfikować ustawienia lub rozpocząć
+badanie. Po zmianie projektu, workera lub modelu kolejna wiadomość rozpocznie
+nową rozmowę. Propozycję możesz zastosować, jeśli wartości w formularzu
+odpowiadają tym z chwili wysłania wiadomości.
+
+Gdy Canopy odrzuci propozycję, w pustym polu **Reply to the agent**
 może pojawić się prośba o poprawkę. Możesz ją edytować lub usunąć. Wiadomość
 wyślesz przyciskiem **Send reply**. **Templates** przechowuje konfiguracje na gatewayu.
 **Clone run** kopiuje ustawienia, a **Branch from trial** tworzy eksperyment
-od wybranej zakończonej próby. Każdy nowy przebieg wymaga **Validate setup**
+od wybranej zakończonej próby. Po powrocie do szkicu sprawdź ponownie uprawnienia
+agentów i potwierdź wymagane zgody. Każdy nowy przebieg wymaga **Validate setup**
 i osobnego startu z ekranu **Review setup**.
 
 W **Web sources** i **Experiment** pole [**Agent permissions**](autoresearch.md#uprawnienia-agentów)
@@ -1146,7 +1190,8 @@ przed walidacją. Ekran **Review setup** pokazuje tryb dla wszystkich agentów b
 
 W badaniach Canopy ustaw [warunki zakończenia](autoresearch.md#kiedy-badanie-się-kończy).
 **Run without a round limit** wyłącza limit rund. W eksperymencie wybierz
-skrypt, metrykę, kierunek, opcjonalne progi i cache. Możesz określić role,
+skrypt, metrykę i kierunek. **Evaluator settings** zawiera ziarno losowe, czas
+na pomiar, opcjonalne ograniczenie metryki i cache. Możesz określić role,
 strategię, etapy, powtórzenia, serię parametrów i zakres plików.
 Pomiar wymaga **Full access**. Zmiany kodu wymagają obrazu Dockera.
 

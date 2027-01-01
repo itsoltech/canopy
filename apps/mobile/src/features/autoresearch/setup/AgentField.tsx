@@ -88,13 +88,15 @@ export function AgentField({
   const anchor = usePickerAnchor();
   const [open, setOpen] = useState<boolean>();
   const label = agent?.custom ? "Custom model" : agent?.name;
+  const choice = label && group && (sections.length > 1 ? `${label} · ${group.title}` : label);
 
   return (
     <>
       <SelectField
+        inline
         ref={anchor}
         label="Agent and model"
-        value={label && group ? `${label} · ${group.title}` : worker ? "Choose a model" : "Choose a worker first"}
+        value={choice || (worker ? "Choose a model" : "Choose a worker first")}
         leading={group && <ProviderIcon provider={group.provider} agentId={group.agentId} />}
         expanded={!!open}
         disabled={busy || !sections.length}

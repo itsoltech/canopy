@@ -15,15 +15,20 @@
   import { statusLook } from "#lib/shared/ui/status.ts";
   import StatusDot from "#lib/shared/ui/StatusDot.svelte";
   import TruncatedText from "#lib/shared/ui/TruncatedText.svelte";
+  import { draftHref, type ResearchDraft } from "./drafts.svelte.ts";
   import { runHref, type ResearchApi } from "./api.ts";
 
   let {
     id,
+    draftId,
+    drafts,
     api,
     refresh,
     class: className,
   }: {
     id: string;
+    draftId: string;
+    drafts: readonly ResearchDraft[];
     api: ResearchApi;
     refresh: () => void;
     class?: ClassValue;
@@ -45,6 +50,7 @@
   function turn(direction: string) {
     if (direction === "older" && next) cursors = [...cursors, next];
     else if (direction === "newer") cursors = cursors.slice(0, -1);
+    else if (direction.startsWith("draft:")) void goto(draftHref(direction.slice(6)));
     else void goto(runHref(direction));
   }
 
@@ -61,6 +67,20 @@
 
       return thread && !thread.deletedAt && needsYou(thread);
     });
+  }
+
+  function draftStatus(draft: ResearchDraft) {
+    const thread = draft.turn?.reply.threadId;
+
+    return draft.turn?.reply.status === "running" && thread && overview.threads.get(thread)?.status === "waiting_input"
+      ? "Needs input"
+      : draft.status;
+  }
+
+  function draftContext(draft: ResearchDraft) {
+    return [overview.project(draft.fields?.projectId ?? "")?.name, draft.fields?.selected?.model]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   const groups = $derived.by(() => {
@@ -92,6 +112,40 @@
   }
 </script>
 
+{#snippet entry(
+  href: string,
+  current: boolean,
+  title: string,
+  detail: string,
+  updated: number,
+  item: { run: ResearchSummary } | { status: string },
+)}
+  <li>
+    <a
+      class="grid grid-cols-1 gap-1 rounded-lg p-2 text-sm/5 focus-ring -outline-offset-2 hover:bg-hover aria-[current=page]:bg-hover"
+      {href}
+      aria-current={current ? "page" : undefined}
+    >
+      <p class="line-clamp-2 font-medium wrap-anywhere" {title}>{title}</p>
+      {#if detail}<div class="text-xs/4 text-muted"><TruncatedText text={detail} /></div>{/if}
+      <div class="flex flex-wrap items-center gap-1.5 text-xs/5 text-muted tabular-nums">
+        {#if "run" in item}
+          {@const run = item.run}
+          {@const look = statusLook(needsInput(run) ? "waiting_input" : run.status)}
+          <StatusDot tone={look.tone} active={look.active} />
+          <span class="grow">{look.label}</span>
+          <span>{roundLabel(run)}</span>
+        {:else}
+          <span class="grow">{item.status}</span>
+        {/if}
+        <time datetime={new Date(updated).toISOString()} title={formatLocalDateTime(new Date(updated))}>
+          <LiveTime active format={(now) => formatAge(timestampFromMs(updated), now)} />
+        </time>
+      </div>
+    </a>
+  </li>
+{/snippet}
+
 <nav
   aria-label="Run history"
   class={[
@@ -107,18 +161,28 @@
           inline="muted"
           name="run"
           aria-label="Run history"
-          placeholder={loading
-            ? "Loading runs…"
-            : failed
-              ? "Could not load runs"
-              : cursors.length
-                ? `Run history · Page ${(cursors.length + 1).toLocaleString()}`
-                : runs.length
-                  ? "Recent runs"
-                  : "No runs yet"}
-          disabled={!runs.length && !cursors.length}
+          placeholder={drafts.length
+            ? "Drafts and runs"
+            : loading
+              ? "Loading runs…"
+              : failed
+                ? "Could not load runs"
+                : cursors.length
+                  ? `Run history · Page ${(cursors.length + 1).toLocaleString()}`
+                  : runs.length
+                    ? "Recent runs"
+                    : "No runs yet"}
+          disabled={!drafts.length && !runs.length && !cursors.length}
           value=""
           options={[
+            ...drafts.map((draft) => ({
+              value: "draft:" + draft.id,
+              group: "Drafts",
+              label: draft.title,
+              online: !draft.error && (draft.sending || draft.turn?.reply.status === "running"),
+              status: draftStatus(draft),
+              description: draftContext(draft),
+            })),
             ...(cursors.length ? [{ value: "newer", label: "Show newer runs" }] : []),
             ...runs.map((run) => ({
               value: run.id,
@@ -135,7 +199,7 @@
       {/key}
     </div>
     <IconButton icon="arrow-path" label="Refresh runs" size="sm" onclick={reload} />
-    {#if id}<ButtonLink href="/autoresearch?create=1" icon="plus" size="sm">New run</ButtonLink>{/if}
+    <ButtonLink href="/autoresearch?create=1" icon="plus" size="sm">New run</ButtonLink>
   </div>
   {#if failed}
     <p role="alert" class="px-1 text-sm/5 text-rose-700 dark:text-rose-400">
@@ -163,42 +227,38 @@
   {/if}
   {#key page.key}
     <div class="min-h-0 overflow-y-auto overscroll-contain pb-4 @max-4xl/split:hidden">
+      {#if drafts.length}
+        <section class="mt-1">
+          <h3 class="px-2 pb-1 text-xs/5 font-medium text-muted">Drafts in this tab</h3>
+          <ul role="list" class="grid grid-cols-1 gap-0.5">
+            {#each drafts as draft (draft.id)}
+              {@render entry(
+                draftHref(draft.id),
+                draftId === draft.id,
+                draft.title,
+                draftContext(draft),
+                draft.updated,
+                { status: draftStatus(draft) },
+              )}
+            {/each}
+          </ul>
+        </section>
+      {/if}
       {#each groups as group (group.label)}
         {#if group.entries.length}
           <section class="mt-4 first:mt-1">
             <h3 class="px-2 pb-1 text-xs/5 font-medium text-muted">{group.label}</h3>
             <ul role="list" class="grid grid-cols-1 gap-0.5">
               {#each group.entries as run (run.id)}
-                {@const status = statusLook(needsInput(run) ? "waiting_input" : run.status)}
-                <li>
-                  <a
-                    class="grid grid-cols-1 gap-1 rounded-lg p-2 text-sm/5 focus-ring -outline-offset-2 hover:bg-hover aria-[current=page]:bg-hover"
-                    href={runHref(run.id)}
-                    aria-current={id === run.id ? "page" : undefined}
-                  >
-                    <p class="line-clamp-2 font-medium wrap-anywhere" title={run.config.question}>
-                      {run.config.question}
-                    </p>
-                    <div class="text-xs/4 text-muted"><TruncatedText text={context(run)} /></div>
-                    <div class="flex flex-wrap items-center gap-1.5 text-xs/5 text-muted tabular-nums">
-                      <StatusDot tone={status.tone} active={status.active} />
-                      <span class="grow">{status.label}</span>
-                      <span>{roundLabel(run)}</span>
-                      <time
-                        datetime={new Date(run.updatedAt).toISOString()}
-                        title={formatLocalDateTime(new Date(run.updatedAt))}
-                      >
-                        <LiveTime active format={(now) => formatAge(timestampFromMs(run.updatedAt), now)} />
-                      </time>
-                    </div>
-                  </a>
-                </li>
+                {@render entry(runHref(run.id), id === run.id, run.config.question, context(run), run.updatedAt, {
+                  run,
+                })}
               {/each}
             </ul>
           </section>
         {/if}
       {/each}
-      {#if !runs.length && !failed}
+      {#if !drafts.length && !runs.length && !failed}
         <p role="status" class="px-2 py-2 text-sm/5 text-muted">{loading ? "Loading runs…" : "No runs yet"}</p>
       {/if}
     </div>

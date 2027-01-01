@@ -1,13 +1,7 @@
-import {
-  parseResearchDelta,
-  type ResearchConfig,
-  type ResearchRun,
-  type ResearchTrial,
-} from "@canopy/domain/autoresearch";
+import { parseResearchDelta, type ResearchRun, type ResearchTrial } from "@canopy/domain/autoresearch";
 import { historyPage, loadTrials, markTrial, syncRun, type ResearchRequest } from "@canopy/ui/autoresearch-client";
 import { researchPlans } from "@canopy/ui/autoresearch-plans";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "../../state/session";
@@ -18,7 +12,7 @@ import { forgetRun, historyKey, historyPageKey, invalidateRun, runKey } from "./
 
 type Control = "pause" | "resume" | "stop";
 
-type Action = Control | "start" | "mark" | "enqueue" | "delete";
+type Action = Control | "mark" | "enqueue" | "delete";
 
 const unsupported = "Update Canopy on your gateway to use Autoresearch.";
 
@@ -70,7 +64,6 @@ function actionFailure(action: Action, cause: unknown) {
     action === "enqueue"
       ? "Couldn’t confirm the change. Check the queue before adding the hypothesis again."
       : "Couldn’t confirm the change. Check the run history before trying again.",
-    action === "start" ? "setup" : undefined,
   );
 }
 
@@ -304,7 +297,6 @@ export function useResearchAction() {
   const [busy, setBusy] = useState<Action>();
   const [error, setError] = useState("");
   const pending = useRef<AbortController | undefined>(undefined);
-  const start = useRef<{ configJson: string; id: string } | undefined>(undefined);
   const mounted = useRef(false);
   const focused = useIsFocused();
   const visible = useRef(focused);
@@ -399,13 +391,6 @@ export function useResearchAction() {
     control: (action: Control, id: string) => void send(action, id),
     mark: (id: string, trial: ResearchTrial) => void send("mark", id, "", undefined, trial),
     enqueue: (id: string, hypothesis: string, added: () => void) => void send("enqueue", id, hypothesis, added),
-    create: (config: ResearchConfig, created: (id: string) => void) => {
-      const configJson = JSON.stringify(config);
-
-      // A lost response can mean a successful start. Replay the same id until the draft changes.
-      if (start.current?.configJson !== configJson) start.current = { configJson, id: randomUUID() };
-      void send("start", start.current.id, configJson, created);
-    },
   };
 }
 

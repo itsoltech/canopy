@@ -1,5 +1,12 @@
 # API dla UI i architektura frontendu
 
+Status (2027-01-01, kod źródłowy). [Autoresearch](#autoresearch) pokazuje w historii
+lokalne szkice i odtwarza stan planowania po powrocie z innego widoku.
+Formularz pozwala ustawić cel zbioru, zmienić limity przed planowaniem
+i sprawdzić konfigurację w osobnym oknie przed startem. W szkicu można
+rozwinąć długie pytanie i wcześniejsze wiadomości niezależnie od siebie.
+Dostępność zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Canopy Desktop udostępnia
 [osobne okno rozmowy](desktop.md#okna-i-sesja) z bieżącym wątkiem lub czatem
 bota. Dostępność w kanałach zależy od [wydania](release.md).
@@ -3016,10 +3023,36 @@ Wyłączenie go lub reset wyglądu usuwa lokalną historię tej funkcji.
 Na komputerze widok `/autoresearch` (Mod+9) działa na gatewayu z metodą `Autoresearch`.
 Pozycja w nawigacji, jej widoczność w ustawieniach i polecenie w palecie zależą od
 negocjacji tej metody. Parametr `run` otwiera badanie po jego identyfikatorze.
-Bez parametrów widok otwiera pierwszą pozycję historii lub formularz pierwszego
-badania. Parametr `create=1` otwiera formularz z historią. Na wąskim ekranie
-lista badań w formularzu zmienia się w pole wyboru. Po przełączeniu gatewaya
-formularz i pamięć odczytów korzystają z zakresu nowego połączenia.
+Bez parametrów widok otwiera ostatnio zmieniony szkic, a w razie jego braku
+pierwszą pozycję historii lub formularz pierwszego badania. Parametr `create=1`
+otwiera nowy formularz. Klient dodaje do adresu parametr `draft` z lokalnym UUID
+szkicu, również przy kopiowaniu konfiguracji. Na wąskim ekranie pole wyboru
+pokazuje szkice przed badaniami.
+
+Web i Desktop przechowują [szkice badań](autoresearch.md#szkice-badań) w pamięci
+okna i w `sessionStorage` według `clientPreferencesScope`. Osobne wpisy zawierają
+edytowalne pola, rozmowę i identyfikatory planowania. Nie odtwarzają zgód,
+nadpisanych uprawnień ani wyniku walidacji. Przy braku miejsca w pamięci sesji
+formularz ostrzega przed odświeżeniem strony. Szkic pozostaje dostępny w pamięci okna.
+
+Szkic obsługuje wysyłkę `plan` niezależnie od widoku. Widoczna historia sprawdza
+przez `proposal` stan oczekujących odpowiedzi. Wyjście przerywa odczyty.
+Jeśli przeładowanie strony przerwie wysyłkę przed otrzymaniem identyfikatora
+wątku, klient czeka na decyzję właściciela. Ponowienie tej samej wiadomości
+z tymi samymi ustawieniami zachowuje UUID żądania. Spóźniona odpowiedź nie
+przywraca odrzuconego szkicu ani planu zastąpionego nowym.
+
+Formularz korzysta z tej samej konfiguracji w planowaniu i edycji ręcznej.
+**Set item target** aktualizuje rozpoznany pierwszy wiersz instrukcji
+[zbioru z ocenami](autoresearch.md#zbiór-z-ocenami). Edytor nie ma osobnej
+kopii celu. Po przekroczeniu limitu tekstu zachowuje treść i wskazuje pole
+do skrócenia. W podglądzie rozpoznany cel jest oddzielony od instrukcji.
+Edytor i przycisk kopiowania zachowują kompletny tekst.
+
+Propozycja pokazuje zmianę limitów i ostrzega o zmianie celu. Zmiana samego
+progu akceptacji też wymaga decyzji właściciela. **Apply proposal** jest
+dostępne tylko dla konfiguracji zgodnej z wysłaną. Walidacja otwiera okno
+**Review before starting**. Dopiero jawny start wysyła żądanie `start`.
 
 Przy walidacji metod **Web sources** i **Experiment** klient przesyła w konfiguracji
 `permissionMode` z ustawień nowych wątków lub z pola **Agent permissions**.
