@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { DESKTOP_ELEVATION_PERMISSION } from "./desktop-elevation.ts";
 import { toolEnabled } from "./device-sharing.ts";
 import { Invalid } from "./errors.ts";
-import { isSqlite } from "./storage-sql.ts";
+import { databaseNow, isSqlite, rowLock } from "./storage-sql.ts";
 
 export const DESKTOP_BACKGROUND = "desktop_background";
 export const DESKTOP_BACKGROUND_PERMISSION = `agent-desktop · ${DESKTOP_BACKGROUND}`;
@@ -30,26 +30,46 @@ export function saveDesktopGrant(
   enabled: boolean,
 ) {
   return SqlClient.SqlClient.use((sql) => {
-    const patch = JSON.stringify(
-      kind === "locked" ? { lockedUseGrant: enabled ? crypto.randomUUID() : "" } : { desktopPhysicalInput: enabled },
-    );
+    const patch = JSON.stringify({
+      desktopGrantRevision: crypto.randomUUID(),
+      ...(kind === "locked"
+        ? { lockedUseGrant: enabled ? crypto.randomUUID() : "" }
+        : { desktopPhysicalInput: enabled }),
+    });
 
     const capabilities = isSqlite(sql)
       ? sql`json_patch(capabilities,json(${patch}))`
       : sql`capabilities || ${patch}::jsonb`;
 
+    const granted =
+      kind === "locked"
+        ? sql`coalesce(capabilities->>'lockedUseGrant','')<>''`
+        : sql`(CAST(capabilities->'desktopPhysicalInput' AS TEXT)='true') IS TRUE`;
+
     // A disconnected owner can always revoke. Enabling requires the same live registration.
-    return sql`UPDATE workers SET capabilities=${capabilities}
-      WHERE id=${workerId} AND owner_user_id=${owner} AND archived_at IS NULL AND revoked_at IS NULL
-      ${kind === "locked" ? sql`AND os='darwin' AND CAST(capabilities->'lockedUseSupported' AS TEXT)='true'` : sql``}
-      ${
-        enabled
-          ? sql`AND ${toolEnabled(sql, sql`capabilities`, String(AgentTool.DESKTOP))}
-        AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${workerId}
-          AND instance_id=${instance} AND CAST(epoch AS TEXT)=${epoch})`
-          : sql``
-      }
-      RETURNING id`;
+    return sql.withTransaction(
+      Effect.gen(function* () {
+        const [target] = yield* sql<{ granted: boolean }>`SELECT ${granted} AS granted FROM workers
+          WHERE id=${workerId} AND owner_user_id=${owner} AND archived_at IS NULL AND revoked_at IS NULL
+          ${kind === "locked" ? sql`AND os='darwin' AND CAST(capabilities->'lockedUseSupported' AS TEXT)='true'` : sql``}
+          ${
+            enabled
+              ? sql`AND ${toolEnabled(sql, sql`capabilities`, String(AgentTool.DESKTOP))}
+              AND EXISTS (SELECT 1 FROM worker_connections WHERE worker_id=${workerId}
+                AND instance_id=${instance} AND CAST(epoch AS TEXT)=${epoch})`
+              : sql``
+          } ${rowLock(sql)}`;
+
+        if (!target) return "missing" as const;
+
+        if (Boolean(target.granted) === enabled) return "unchanged" as const;
+        yield* sql`UPDATE workers SET capabilities=${capabilities} WHERE id=${workerId} AND owner_user_id=${owner}`;
+        yield* sql`UPDATE bot_approval_rules SET revoked_at=${databaseNow(sql)}
+          WHERE owner_user_id=${owner} AND kind='desktop' AND target_id=${workerId} AND revoked_at IS NULL`;
+
+        return "changed" as const;
+      }),
+    );
   });
 }
 

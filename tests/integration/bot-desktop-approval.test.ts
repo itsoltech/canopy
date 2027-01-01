@@ -1,10 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentTool, InteractionKind, PermissionMode, Provider, type bots } from "@canopy/contracts";
-import { parseObject, str } from "@canopy/domain/json";
-import { DESKTOP_LOCKED_USE_CAPABILITY, LOCAL_AUTOMATION_COMPLETION_CAPABILITY } from "@canopy/domain/release/protocol";
+import { parseJson, parseObject, str, type JsonObject } from "@canopy/domain/json";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
+import {
+  DESKTOP_LOCKED_USE_CAPABILITY,
+  LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
+  REMOTE_DESKTOP_MCP_CAPABILITY,
+} from "@canopy/domain/release/protocol";
 import { GatewayStore } from "@canopy/gateway/store";
 import { SqlClient } from "effect/sql";
 import { waitForTurn } from "./fixtures/bot-room-finish.ts";
+import {
+  addDesktop,
+  automationCommands,
+  desktopRevision,
+  enableDesktop,
+  seedLegacyDesktopRule,
+} from "./support/desktop-automation.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
 
@@ -48,7 +60,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     LOCAL_AUTOMATION_COMPLETION_CAPABILITY,
   ];
 
-  if (os === "darwin") capabilities.push(DESKTOP_LOCKED_USE_CAPABILITY);
+  if (os === "darwin") capabilities.push(DESKTOP_LOCKED_USE_CAPABILITY, REMOTE_DESKTOP_MCP_CAPABILITY);
 
   const target = "@s123:e2";
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -62,27 +74,19 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     projectId = (await gw.api.createProject({ name: "Desktop" })).project!.id;
     const rootPath = os === "win32" ? "C:\\repo" : "/repo";
     workspaceId = (await gw.api.createWorkspace({ projectId, workerId: gw.workerId, rootPath })).workspace!.id;
-    gw.worker.link.send({
-      case: "agentToolsReport",
-      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, screenshot: true, version: "1.3.1" }] },
-    });
-
-    const worker = await eventually(
-      async () => (await gw.api.getOverview({})).workers.find((w) => w.id === gw.workerId),
-      (w) => !!w?.agentTools[0]?.tool?.screenshot,
-    );
-
-    expect(worker?.agentTools[0]?.tool?.screenshot).toBe(true);
-    await gw.api.setAgentToolEnabled({ workerId: gw.workerId, tool: AgentTool.DESKTOP, enabled: true });
+    await enableDesktop(gw, true);
     gw.core.bots.start();
     gw.worker.holdTurns = true;
     gw.worker.handlers.set("runAgentTool", (command, respond) => {
-      if (!("operation" in command)) throw new Error("Missing Desktop operation");
-      const { operation } = command;
+      if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop operation");
+      const { operation, desktopMcp } = command;
 
-      if (operation === "screenshot")
+      if (operation === "screenshot" || desktopMcp?.name === "desktop_screenshot")
         return respond(true, { agentTool: { operation, mimeType: "image/png", data: Buffer.from(png, "base64") } });
-      const text = operation === "snapshot" ? `Search field ${target}` : "Filled";
+
+      const text =
+        operation === "snapshot" || desktopMcp?.name === "desktop_snapshot" ? `Search field ${target}` : "Filled";
+
       respond(true, { agentTool: { operation, text } });
     });
   }, 20_000);
@@ -315,7 +319,7 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
     expect((await botChat(gw, botId)).previewTurns).toEqual([]);
   }, 30_000);
 
-  async function computerCard({ botId, turnId }: Scope & { botId: string }) {
+  async function computerCard({ botId, turnId }: Scope & { botId: string }, workerId = gw.workerId) {
     const { cards, previewTurns } = await botChat(gw, botId, (chat) =>
       chat.approvals.some((a) => a.turnId === turnId && a.status === "pending"),
     );
@@ -325,17 +329,17 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
       {
         turnId,
         kind: "approval",
-        ruleOptions: [{ kind: "desktop", targetId: gw.workerId }],
+        ruleOptions: [{ kind: "desktop", targetId: workerId }],
       },
     ]);
 
     return cards[0]!;
   }
 
-  const operations = () => gw.worker.commands.flatMap((c) => (c.case === "runAgentTool" ? [c.value] : []));
+  const operations = () => automationCommands(gw.worker);
   const snapshot = { operation: "snapshot", app: input.app, window_id: input.window_id };
 
-  function direct(source: Scope & { botId: string }, args: Record<string, string>, callId = crypto.randomUUID()) {
+  function direct(source: Scope & { botId: string }, args: JsonObject, callId = crypto.randomUUID()) {
     return gw.worker.callTool({ ...source, callId, tool: "use_desktop", args: { worker_id: gw.workerId, ...args } });
   }
 
@@ -392,10 +396,32 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
       expect(history).toHaveLength(1);
       expect(JSON.stringify(history)).not.toContain(fill.value);
       const session = `bot-${source.turnId}`;
-      expect(operations().slice(before)).toMatchObject([
-        { tool: AgentTool.DESKTOP, session, operation: "snapshot", app: input.app, windowId: input.window_id },
-        { tool: AgentTool.DESKTOP, session, ...fill, app: "", windowId: "" },
-      ]);
+      const actions = operations().slice(before);
+
+      if (os === "win32") {
+        expect(actions).toMatchObject([
+          { tool: AgentTool.DESKTOP, session, operation: "snapshot", app: input.app, windowId: input.window_id },
+          { tool: AgentTool.DESKTOP, session, ...fill, app: "", windowId: "" },
+        ]);
+        const request = { operation: "mcp", name: "desktop_list_windows", arguments: { app: input.app } };
+
+        for (const action of [{ operation: "catalog" }, request]) {
+          const blocked = await direct(source, action);
+          expect(blocked).toMatchObject({ isError: true, content: expect.stringContaining("Update Canopy") });
+        }
+
+        expect(operations()).toHaveLength(before + 2);
+      } else {
+        expect(actions).toMatchObject([
+          { tool: AgentTool.DESKTOP, session, operation: "mcp", desktopMcp: { name: "desktop_snapshot" } },
+          { tool: AgentTool.DESKTOP, session, operation: "mcp", desktopMcp: { name: "desktop_set_value" } },
+        ]);
+        expect(actions.map((action) => parseJson(action.desktopMcp!.argumentsJson))).toEqual([
+          { app: input.app, window_id: input.window_id, interactive_only: true },
+          { ref_id: target, value: fill.value },
+        ]);
+      }
+
       expect((await gw.api.listBotApprovalRules({ botId })).rules).toEqual([]);
       expect((await gw.api.listBotDelegatedThreads({ botId })).threads).toEqual([]);
       expect((await gw.api.listThreads({})).threads.map((t) => t.id)).toEqual(threads);
@@ -423,7 +449,175 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
   }, 20_000);
 
   if (os === "darwin")
-    test("revoking a remembered rule withholds an in-flight read and stops the next direct action", async () => {
+    test("a direct bot uses the target's Desktop grants and keeps only receipts on replay", async () => {
+      const { workerId, mac: office } = await addDesktop(gw, "mcp");
+      const grant = { workerId, tool: AgentTool.DESKTOP };
+      await gw.api.setAgentToolEnabled({ ...grant, enabled: true });
+      await gw.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: true });
+      const botId = await createBot("Remote editor");
+      const grantRevision = await desktopRevision(gw, workerId);
+      await seedLegacyDesktopRule(gw, botId, workerId, grantRevision);
+      const source = await begin(botId);
+      const name = "desktop_set_value";
+      const value = "Private entry in the editor";
+      const windowText = "Private window after edit";
+      const edit = { worker_id: workerId, operation: "mcp", name, arguments: { ref_id: target, value } };
+      const sent = () => automationCommands(office);
+      const local = operations().length;
+      office.handlers.set("runAgentTool", (command, respond) => {
+        if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop call");
+        const { operation } = command;
+        const text = operation === "catalog" ? JSON.stringify({ tools: [name] }) : windowText;
+        respond(true, { agentTool: { operation, text } });
+      });
+
+      try {
+        const catalog = direct(source, { worker_id: workerId, operation: "catalog" });
+        const card = await computerCard(source, workerId);
+        expect(card.ruleOptions[0]).toMatchObject({
+          toolName: `mcp-v1:${grantRevision}`,
+          desktopGrantRevision: grantRevision,
+        });
+        expect(sent()).toEqual([]);
+        await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
+        expect((await catalog).resultJson).toContain(name);
+        const rules = async () => (await gw.api.listBotApprovalRules({ botId: source.botId })).rules;
+        const savedRules = await rules();
+        expect(savedRules).toMatchObject([{ kind: "desktop", targetId: workerId }]);
+        await gw.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: true });
+        expect(await desktopRevision(gw, workerId)).toBe(grantRevision);
+        expect(await rules()).toEqual(savedRules);
+        const key = crypto.randomUUID();
+        const live = await direct(source, edit, key);
+        expect(live.isError, live.content).toBe(false);
+        expect(live.resultJson).toContain(windowText);
+        const replay = await direct(source, { ...edit, arguments: { value, ref_id: target } }, key);
+        expect(parseJson(replay.resultJson)).toEqual({ desktop: true, operation: "mcp", name });
+        expect(JSON.stringify(replay)).not.toContain(windowText);
+        const changed = await direct(source, { ...edit, arguments: { ...edit.arguments, value: "Different" } }, key);
+        expect(changed.isError).toBe(true);
+
+        office.handlers.set("runAgentTool", (_command, respond) => {
+          respond(true, { agentTool: { operation: "mcp", desktopError: desktopError.uncertain } });
+        });
+        const uncertainId = crypto.randomUUID();
+
+        for (let delivery = 0; delivery < 2; delivery++) {
+          const result = await direct(source, edit, uncertainId);
+          expect(result).toMatchObject({ isError: true, content: expect.stringContaining("Do not repeat") });
+        }
+
+        const rawError = "Native error with a private document title";
+        office.handlers.set("runAgentTool", (_command, respond) => {
+          respond(true, { agentTool: { operation: "mcp", desktopError: rawError } });
+        });
+        const malformed = await direct(source, edit);
+        expect(malformed).toMatchObject({ isError: true, content: expect.stringContaining("outcome unknown") });
+        expect(JSON.stringify(malformed)).not.toContain(rawError);
+
+        const session = `bot-${source.turnId}`;
+        const permissions = { grantRevision, allowPhysicalInput: true, allowLockedUse: false };
+        const write = { session, operation: "mcp", target: "", value: "", desktopMcp: { name, ...permissions } };
+        expect(sent()).toMatchObject([
+          { session, operation: "catalog", desktopMcp: { name: "desktop_tools", ...permissions } },
+          write,
+          write,
+          write,
+        ]);
+        expect(sent().map((action) => parseJson(action.desktopMcp!.argumentsJson))).toEqual([
+          {},
+          edit.arguments,
+          edit.arguments,
+          edit.arguments,
+        ]);
+        expect(operations()).toHaveLength(local);
+
+        const saved = await gw.runtime.runPromise(
+          SqlClient.SqlClient.use(
+            (sql) => sql`SELECT arguments, result FROM bot_tool_calls WHERE turn_id=${source.turnId}
+              AND tool->>'name'='use_desktop'`,
+          ),
+        );
+
+        expect(saved).toHaveLength(4);
+
+        for (const privateText of [value, target, windowText, rawError])
+          expect(JSON.stringify(saved)).not.toContain(privateText);
+
+        await gw.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: false });
+        expect(await desktopRevision(gw, workerId)).not.toBe(grantRevision);
+        expect(await rules()).toEqual([]);
+        const stale = await direct(source, edit);
+        expect(stale).toMatchObject({ isError: true, content: expect.stringContaining("needs approval") });
+        expect(sent()).toHaveLength(4);
+      } finally {
+        gw.worker.finish(source.botId, source.turnId);
+        await botChat(gw, source.botId, (chat) => !chat.working);
+        await gw.api.setAgentToolEnabled({ ...grant, enabled: false });
+      }
+    }, 20_000);
+
+  async function revokeDuringRead(active: Scope & { botId: string }, consent: "matched" | "new") {
+    const { botId } = active;
+    const handler = gw.worker.handlers.get("runAgentTool")!;
+    const start = operations().length;
+    const session = `bot-${active.turnId}`;
+    let deliver: (() => void) | undefined;
+    let activeId: string | undefined;
+    gw.worker.handlers.set("runAgentTool", (command, respond, commandId) => {
+      if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop operation");
+
+      if (command.operation === "cancel-desktop") return respond(true);
+      activeId = commandId;
+      deliver = () => respond(true, { agentTool: { operation: "mcp", text: "Private window after revoke" } });
+    });
+
+    const reading = direct(active, {
+      operation: "mcp",
+      name: "desktop_list_windows",
+      arguments: { app: input.app },
+    });
+
+    try {
+      if (consent === "new") {
+        const card = await computerCard(active);
+        await gw.api.answerBotApproval({ approvalId: card.id, approve: true, ruleOptionId: card.ruleOptions[0]!.id });
+      }
+
+      expect(await eventually(async () => !!deliver, Boolean)).toBe(true);
+      expect(activeId).toBeTruthy();
+      expect(operations().slice(start)).toMatchObject([
+        { session, operation: "mcp", desktopMcp: { name: "desktop_list_windows" } },
+      ]);
+      const { rules } = await gw.api.listBotApprovalRules({ botId });
+      expect(rules).toMatchObject([{ kind: "desktop", targetId: gw.workerId }]);
+      await gw.api.deleteBotApprovalRule({ botId, ruleId: rules[0]!.id });
+      expect(await eventually(async () => operations()[start + 1], Boolean)).toMatchObject({
+        tool: AgentTool.DESKTOP,
+        operation: "cancel-desktop",
+        session,
+        target: activeId,
+      });
+    } finally {
+      gw.worker.handlers.set("runAgentTool", handler);
+      deliver?.();
+    }
+
+    const withheld = await reading;
+    expect(withheld.isError).toBe(true);
+    expect(withheld.content).toContain("needs approval");
+    expect(withheld.content).toContain("outcome is unknown");
+    expect(withheld.content).toContain("Do not repeat");
+    expect(JSON.stringify(withheld)).not.toContain("Private window after revoke");
+    expect((await botChat(gw, botId)).previewTurns).toEqual([]);
+    const attempt = await direct(active, { operation: "click", target });
+    expect(attempt.isError).toBe(true);
+    expect(attempt.content).toContain("needs approval");
+    expect(operations()).toHaveLength(start + 2);
+  }
+
+  if (os === "darwin")
+    test("revoking a remembered rule cancels an active native read and stops the next direct action", async () => {
       const botId = await createBot("Remembered computer");
       const first = await begin(botId);
 
@@ -452,41 +646,25 @@ describe.each([mac, windows])("desktop permission in bot chat on $os", ({ os, na
       }
 
       await botChat(gw, botId, (chat) => !chat.working);
-      const { rules } = await gw.api.listBotApprovalRules({ botId });
-      expect(rules).toMatchObject([{ kind: "desktop", targetId: gw.workerId }]);
       const active = await begin(botId, 1);
 
       try {
         expect((await direct(active, snapshot)).resultJson).toContain(target);
         await gw.api.interruptBot({ botId, expectedTurnId: first.turnId });
         expect((await botChat(gw, botId)).previewTurns).toMatchObject([{ turnId: active.turnId }]);
-        const handler = gw.worker.handlers.get("runAgentTool")!;
-        let deliver: (() => void) | undefined;
-        gw.worker.handlers.set("runAgentTool", (_command, respond) => {
-          deliver = () => respond(true, { agentTool: { operation: "snapshot", text: "Private window after revoke" } });
-        });
-        const reading = direct(active, snapshot);
-
-        try {
-          expect(await eventually(async () => !!deliver, Boolean)).toBe(true);
-          await gw.api.deleteBotApprovalRule({ botId, ruleId: rules[0]!.id });
-        } finally {
-          gw.worker.handlers.set("runAgentTool", handler);
-          deliver?.();
-        }
-
-        const withheld = await reading;
-        expect(withheld.isError).toBe(true);
-        expect(withheld.content).toContain("needs approval");
-        expect(JSON.stringify(withheld)).not.toContain("Private window after revoke");
-        const before = operations().length;
-        expect((await botChat(gw, botId)).previewTurns).toEqual([]);
-        const attempt = await direct(active, { operation: "click", target });
-        expect(attempt.isError).toBe(true);
-        expect(attempt.content).toContain("needs approval");
-        expect(operations()).toHaveLength(before);
+        await revokeDuringRead(active, "matched");
       } finally {
         gw.worker.finish(botId, active.turnId);
+      }
+
+      await botChat(gw, botId, (chat) => !chat.working);
+      const fresh = await begin(botId, 2);
+
+      try {
+        // The card that saves a new rule must itself lose access when that rule is removed.
+        await revokeDuringRead(fresh, "new");
+      } finally {
+        gw.worker.finish(botId, fresh.turnId);
       }
 
       await botChat(gw, botId, (chat) => !chat.working);

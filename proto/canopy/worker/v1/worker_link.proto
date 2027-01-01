@@ -729,6 +729,8 @@ message ThreadSpec {
   bool browser_only = 524;
   // Direct access to another worker’s desktop through the gateway.
   bool remote_desktop_tools = 525;
+  // The thread gateway accepts the extended Desktop catalog and MCP calls.
+  bool remote_desktop_mcp = 526;
   // Utwórz zarządzany katalog scratch przed uruchomieniem harnessu.
   bool scratch = 410;
   string thread_id = 1;

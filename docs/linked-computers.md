@@ -1,5 +1,10 @@
 # Połączone komputery
 
+Status (2027-01-01, kod źródłowy). Bezpośrednie połączenie obsługuje
+[katalog zdalnego Agent Desktop](automation-tools.md#operacje-zdalne-agent-desktop)
+w wątkach i prywatnych rozmowach z botami.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-26, kod źródłowy). Przy wysyłaniu wiadomości do wątku na
 połączonym komputerze obowiązuje [Playful mode](ui-api.md#wskazówki-dla-agenta)
 urządzenia z kompozytorem. Domowy gateway wątku dodaje wskazówkę przy wysyłce
@@ -2265,8 +2270,17 @@ Wyłączenie i ponowne włączenie Agent Desktop unieważnia zgodę dla tej tury
 Bot nie dostanie również wyniku operacji, podczas której zmieniono dostęp.
 Reguła na komputerze bota może nadal zatwierdzić nową turę.
 
-Kolejne operacje korzystają z sesji `bot-<UUID tury>`,
-bez trybu fizycznej klawiatury i myszy. Ta sesja działa również po wyłączeniu
+Do wykonania operacji przez MCP oba gatewaye muszą dodatkowo obsługiwać
+`linked_desktop_mcp_v1` na tym samym łączu, a worker docelowy
+`remote_desktop_mcp_v1`. Zasady te obowiązują też dla wątków.
+Sterowanie fizyczne i praca przy blokadzie zależą od osobnych ustawień
+na komputerze docelowym. Ich zmiana unieważnia rewizję dostępu.
+Starsze połączenie z obsługą rewizji pozwala na podstawowe operacje w tle.
+Jeśli celem jest Linux lub nie udało się potwierdzić systemu, `press` i `open`
+wymagają [aktualnego protokołu MCP](protocol.md).
+
+Kolejne operacje bota korzystają z sesji `bot-<UUID tury>`.
+Ta sesja działa również po wyłączeniu
 modułu Threads na komputerze workera. Operacje na sesjach wątków
 z identyfikatorem UUID nadal wymagają tego modułu. Po utracie połączenia
 gateway nie ponawia akcji ani nie wybiera innego komputera. Zatrzymanie

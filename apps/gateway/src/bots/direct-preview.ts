@@ -22,6 +22,7 @@ interface LastAction {
 /** Select before checking the grant. A closed or revoked target must never reveal an older session. */
 function previewTarget(sql: SqlClient.SqlClient, owner: string, botId: string, turnId?: string) {
   return Effect.gen(function* () {
+    // Native arguments are private. End the previous preview scope instead of reusing its app or window.
     const [target] = yield* sql<LastAction>`
       WITH actions AS (
         SELECT c.id, t.id AS turn_id, c.arguments->>'worker_id' AS worker,
@@ -42,7 +43,7 @@ function previewTarget(sql: SqlClient.SqlClient, owner: string, botId: string, t
       SELECT l.turn_id AS "turnId", l.worker, l.kind, l.operation,
         coalesce(l.platform,'') AS platform, coalesce(l.device_id,'') AS "deviceId",
         (SELECT id FROM actions WHERE turn_id=l.turn_id
-          AND (kind<>l.kind OR worker<>l.worker OR operation='close'
+          AND (kind<>l.kind OR worker<>l.worker OR operation IN ('close','mcp','catalog')
             OR (l.kind='device' AND (platform<>l.platform OR device_id<>l.device_id)))
           ORDER BY id DESC LIMIT 1) AS "previousScopeId",
         coalesce(a.app,'') AS app, coalesce(a.window_id,'') AS "windowId"
@@ -71,7 +72,7 @@ function previewTarget(sql: SqlClient.SqlClient, owner: string, botId: string, t
       };
     }
 
-    const revision = yield* requireDirectDesktop(sql, owner, botId, turn, worker);
+    const { revision } = yield* requireDirectDesktop(sql, owner, botId, turn, worker);
 
     return {
       kind,

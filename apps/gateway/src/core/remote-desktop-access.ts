@@ -1,6 +1,7 @@
 import { remoteDesktopThread } from "./remote-desktop-session.ts";
 import { AgentTool, type AgentToolCall, type RunAgentTool } from "@canopy/contracts";
 import { splitId } from "@canopy/domain/computers";
+import { desktopAction, desktopDataNotice, desktopInputNotice, desktopOperation } from "../desktop-action.ts";
 import { botDesktopOrigin } from "../bots/desktop-origin.ts";
 import { directDesktopStatus } from "../desktop-status.ts";
 import { readDesktopScope } from "../remote-devices/access.ts";
@@ -63,31 +64,16 @@ export function desktopAccess(core: GatewayCore, source: WorkerConnection, call:
   };
 }
 
-const actions = new Map([
-  ["snapshot", "read controls"],
-  ["screenshot", "take a screenshot"],
-  ["click", "click a control"],
-  ["type", "type text"],
-  ["fill", "fill a field"],
-  ["press", "press a key"],
-  ["open", "open an app"],
-  ["close", "close an app"],
-]);
-
 function desktopDescription(computer: string, operation: RunAgentTool, single: boolean) {
-  const app = operation.app ? ` in “${operation.app}”` : ` (${operation.target})`;
-  const action = actions.get(operation.operation);
+  const request = `The agent wants to ${desktopAction(operation)} on “${computer}”.`;
 
-  const detail =
-    operation.operation === "open" || operation.operation === "close"
-      ? `${operation.operation} “${operation.app}”`
-      : `${action}${app}`;
+  if (single && operation.operation === "catalog") return request;
 
-  const request = `The agent wants to ${detail} on “${computer}”.`;
+  if (single && operation.desktopMcp?.name.startsWith("desktop_clipboard_")) return request;
 
-  return single
-    ? request
-    : `${request} For this turn, it can read and control all apps on that computer, including signed-in windows.`;
+  if (single) return `${request} ${desktopInputNotice}`;
+
+  return `${request} For this turn, it can read and control all apps on that computer. ${desktopDataNotice} ${desktopInputNotice}`;
 }
 
 // The source connection and the exact running turn own the decision. Never persist or replay it.
@@ -124,7 +110,7 @@ export async function approveDesktop(
             computer: target.name,
             scope: single ? "once" : "turn",
             worker_id: target.worker_id,
-            operation: operation.operation,
+            ...desktopOperation(operation),
             ...(operation.app && { app: operation.app }),
             ...(operation.windowId && { window_id: operation.windowId }),
             ...(operation.target && { target: operation.target }),

@@ -1,5 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { AgentToolResultSchema, type AgentToolOutput, type AgentToolCall } from "@canopy/contracts";
+import { REMOTE_DESKTOP_MCP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { desktopCommand } from "../desktop-command.ts";
 import { desktopRequests } from "./remote-desktop-session.ts";
 import type { Invocation } from "../remote-devices/requests.ts";
@@ -55,6 +56,9 @@ async function execute(core: GatewayCore, invocation: Invocation) {
   }
 
   const { worker, operation } = desktopCommand(`remote-${call.turnId}`, args, "list_desktops");
+
+  if (operation.desktopMcp && !source.hello.capabilities.includes(REMOTE_DESKTOP_MCP_CAPABILITY))
+    throw new Invalid("Update Canopy on the thread computer for this desktop action.");
   validateAgentToolOperation(operation);
   const target = (await desktopTargets(core, source, worker)).find((item) => item.worker_id === worker);
 
@@ -65,7 +69,11 @@ async function execute(core: GatewayCore, invocation: Invocation) {
 
   try {
     const output = await runDirectAutomation(core, worker, operation, signal, target.revision);
-    const resultJson = JSON.stringify({ content: screen(output) });
+
+    const result = output.desktopError
+      ? create(AgentToolResultSchema, { callId, isError: true, content: output.desktopError })
+      : create(AgentToolResultSchema, { callId, resultJson: JSON.stringify({ content: screen(output) }) });
+
     await source.sendAuthorizedResult(callId, signal, {
       authorize: async () => {
         if (
@@ -76,10 +84,10 @@ async function execute(core: GatewayCore, invocation: Invocation) {
           throw new Error("Desktop access changed.");
         await authorize(true);
       },
-      read: () => create(AgentToolResultSchema, { callId, resultJson }),
+      read: () => result,
     });
   } catch {
-    throw new Invalid("The desktop action may have run. Check the app before trying again.");
+    throw new Invalid("The desktop action may have run. Check the app and do not repeat an unconfirmed action.");
   }
 }
 

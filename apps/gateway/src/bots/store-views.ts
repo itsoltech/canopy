@@ -290,7 +290,10 @@ function visibleFields(row: ApprovalRow, desktop: bots.BotApprovalRule | undefin
     ? [
         { label: "Computer", value: desktopComputer(desktop) },
         { label: "Task", value: String(row.arguments["prompt"] ?? row.prompt.split("\n").slice(2).join("\n")) },
-        { label: "Access", value: row.arguments["operation"] ? directDesktopNotice : desktopAccessNotice },
+        {
+          label: "Access",
+          value: row.arguments["operation"] ? row.prompt.split("\n", 2)[1] || directDesktopNotice : desktopAccessNotice,
+        },
       ]
     : [
         ...(row.restricted_thread_id ? [{ label: "Sharing", value: threadSharingNotice }] : []),

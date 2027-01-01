@@ -1,6 +1,12 @@
 /** CLI daemons and npm prefixes are shared by every AgentTools instance in this worker. */
 const tails = new Map<string, Promise<void>>();
 
+export class AgentToolBusy extends Error {
+  constructor() {
+    super("Automation tool is busy; retry when the current operation finishes");
+  }
+}
+
 export function serializeAgentTool<T>(key: string, run: () => Promise<T>, maxQueueMs?: number): Promise<T> {
   let expired = false;
   let admitted = false;
@@ -8,7 +14,7 @@ export function serializeAgentTool<T>(key: string, run: () => Promise<T>, maxQue
   const task = (tails.get(key) ?? Promise.resolve()).then(() => {
     admitted = true;
 
-    if (expired) throw new Error("Automation tool is busy; retry when the current operation finishes");
+    if (expired) throw new AgentToolBusy();
 
     return run();
   });
@@ -29,7 +35,7 @@ export function serializeAgentTool<T>(key: string, run: () => Promise<T>, maxQue
     const timer = setTimeout(() => {
       if (!admitted) {
         expired = true;
-        reject(new Error("Automation tool is busy; retry when the current operation finishes"));
+        reject(new AgentToolBusy());
       }
     }, maxQueueMs);
 

@@ -380,7 +380,7 @@ export class CommandHandlers {
     }
 
     if (kind.case === "installAgentTool" || kind.case === "probeAgentTools" || kind.case === "runAgentTool")
-      return agentToolsCommand(this.ctx, kind);
+      return agentToolsCommand(this.ctx, kind, command.commandId, link);
 
     if (kind.case === "unloadThread") return this.ctx.ops.unloadThread(kind);
 

@@ -32,7 +32,7 @@ import { serveConfig } from "./runtime-config.ts";
 import { publishThreadWatch } from "./thread-watch-publish.ts";
 import { ui } from "@canopy/contracts";
 import { keyedCliInstall, supportsCliInstall, supportsGuardedCli } from "./cli-access.ts";
-import { automationGrantFeature } from "./capabilities.ts";
+import { automationGrantFeature, supportsAutomationGrant } from "./capabilities.ts";
 import { configAllowed } from "./runtime-config.ts";
 import { watchTiming } from "./watch-liveness.ts";
 import { readThreadRange } from "./range-source.ts";
@@ -63,7 +63,10 @@ function automationSignal(
         Code.PermissionDenied,
       );
 
-    if (!connection.capabilities?.has(grantFeature) || !hostContext.hello().capabilities.includes(grantFeature))
+    if (
+      !supportsAutomationGrant(grantFeature, connection.capabilities) ||
+      !supportsAutomationGrant(grantFeature, new Set(hostContext.hello().capabilities))
+    )
       throw new ConnectError("Update both computers to use automation in bot chat.", Code.FailedPrecondition);
     signal = AbortSignal.any([signal, connection.configAccess.signal]);
   }

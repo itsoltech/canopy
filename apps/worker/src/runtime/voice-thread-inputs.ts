@@ -34,6 +34,7 @@ function sameSession(active: ThreadSpec, spec: ThreadSpec) {
     connectorTools: active.connectorTools,
     localMcpTools: active.localMcpTools,
     remoteDesktopTools: active.remoteDesktopTools,
+    remoteDesktopMcp: active.remoteDesktopMcp,
     remoteDeviceTools: active.remoteDeviceTools,
     agentToolDefaults: active.agentToolDefaults,
   });

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { create } from "@bufbuild/protobuf";
 import { AgentTool, PermissionMode, Provider, RunAgentToolSchema, computerLink, ui } from "@canopy/contracts";
-import { CONFIG_SYNC, REMOTE_THREADS, qualifyId, splitId } from "@canopy/domain/computers";
+import { AGENT_BUS, CONFIG_SYNC, REMOTE_THREADS, qualifyId, splitId } from "@canopy/domain/computers";
 import { parseJson } from "@canopy/domain/json";
+import { REMOTE_DESKTOP_CAPABILITY, REMOTE_DESKTOP_MCP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { remoteServe, sharedHost, uiHandlers } from "@canopy/gateway/api";
 import { Schema } from "effect";
 import { linkedMessage } from "../../apps/gateway/src/computers/remote.ts";
@@ -12,7 +13,12 @@ import { ComputerStore } from "../../apps/gateway/src/computers/store.ts";
 import type { BotModel } from "../../apps/gateway/src/bots/types.ts";
 import { linkedComputers } from "./support/computers.ts";
 import { expectThreadDesktop } from "./support/thread-desktop.ts";
-import { enableDesktop } from "./support/desktop-automation.ts";
+import {
+  automationCommands,
+  desktopRevision,
+  enableDesktop,
+  seedLegacyDesktopRule,
+} from "./support/desktop-automation.ts";
 import { lastInput, reply, tool } from "./support/bots.ts";
 import { eventually, failure, type ScriptedTestGateway } from "./support/gateway.ts";
 import { startScriptedSqliteTestGateway } from "./support/gateway-sqlite.ts";
@@ -25,7 +31,7 @@ const readReceipt = Schema.decodeSync(Schema.fromJsonString(receiptSchema));
 const denied = { isError: true, content: expect.stringContaining("Automation action refused") };
 
 const png = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aGLsAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   "base64",
 );
 
@@ -86,27 +92,16 @@ describe("bot Desktop consent across a pinned gateway link", () => {
   beforeAll(async () => {
     a = await startScriptedSqliteTestGateway({
       role: "desktop",
-      worker: { hello: { capabilities: ["remote_desktop_v1"] } },
+      worker: { hello: { capabilities: [REMOTE_DESKTOP_CAPABILITY, REMOTE_DESKTOP_MCP_CAPABILITY] } },
       botModel: (input) => model(input),
     });
     b = await startScriptedSqliteTestGateway({
       role: "desktop",
-      worker: { hello: { host: { os: "darwin" }, capabilities: ["agent_tools_v1"] } },
+      worker: { hello: { host: { os: "darwin" }, capabilities: ["agent_tools_v1", REMOTE_DESKTOP_MCP_CAPABILITY] } },
     });
     a.worker.holdTurns = true;
     b.worker.holdTurns = true;
-    b.worker.link.send({
-      case: "agentToolsReport",
-      value: { tools: [{ tool: AgentTool.DESKTOP, installed: true, ready: true, screenshot: true, version: "1.3.1" }] },
-    });
-    expect(
-      await eventually(
-        async () =>
-          (await b.api.getOverview({})).workers.find((w) => w.id === b.workerId)?.agentTools[0]?.tool?.screenshot,
-        Boolean,
-      ),
-    ).toBe(true);
-    await b.api.setAgentToolEnabled({ workerId: b.workerId, tool: AgentTool.DESKTOP, enabled: true });
+    await enableDesktop(b, true);
     const home = await link(a);
     const other = await link(b);
     node = other.hello().nodeId;
@@ -218,14 +213,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     return { ...job, botTurnId: turnId };
   }
 
-  const operations = (gw: ScriptedTestGateway) =>
-    gw.worker.commands.flatMap((c) => (c.case === "runAgentTool" ? [c.value] : []));
-
-  async function desktopRevision(home = b) {
-    const worker = (await home.api.getOverview({})).workers.find((w) => w.id === home.workerId)!;
-
-    return worker.agentTools.find((tool) => tool.tool?.tool === AgentTool.DESKTOP)!.desktopGrantRevision;
-  }
+  const operations = (gw: ScriptedTestGateway) => automationCommands(gw.worker);
 
   async function linkedFrame(turnId: string) {
     const controller = new AbortController();
@@ -244,8 +232,15 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
   test("a thread uses the linked desktop on its own turn without creating a remote thread", async () => {
     const scope = await ownerTask();
-    await expectThreadDesktop(a, scope, b.worker, remote(b.workerId));
-    a.worker.finish(scope.threadId, scope.turnId);
+    const grant = { workerId: b.workerId, tool: AgentTool.DESKTOP };
+    await b.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: true });
+
+    try {
+      await expectThreadDesktop(a, scope, b.worker, remote(b.workerId), "mcp");
+    } finally {
+      a.worker.finish(scope.threadId, scope.turnId);
+      await b.api.setAgentToolEnabled({ ...grant, allowPhysicalInput: false });
+    }
   }, 15000);
 
   test("use_desktop runs on the approved linked worker with Threads off and no project access", async () => {
@@ -256,7 +251,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
 
     const worker_id = remote(b.workerId);
     const app = "Test Editor";
-    const window_id = id();
+    const window_id = "w-151";
     const target = "@s123:e2";
     const prompt = "Select the search field in the editor";
     const before = operations(b).length;
@@ -265,12 +260,13 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     let listing = "";
     const resume = Promise.withResolvers<void>();
     b.worker.handlers.set("runAgentTool", (command, respond) => {
-      if (!("operation" in command)) throw new Error("Missing Desktop operation");
+      if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop operation");
+      const { operation, desktopMcp } = command;
 
-      if (command.operation === "screenshot")
-        return respond(true, { agentTool: { operation: "screenshot", mimeType: "image/png", data: png } });
-      const text = command.operation === "snapshot" ? `Search field ${target}` : "Field selected";
-      respond(true, { agentTool: { operation: command.operation, text } });
+      if (desktopMcp?.name === "desktop_screenshot")
+        return respond(true, { agentTool: { operation, mimeType: "image/png", data: png } });
+      const text = desktopMcp?.name === "desktop_snapshot" ? `Search field ${target}` : "Field selected";
+      respond(true, { agentTool: { operation, text } });
     });
     model = async (input) => {
       if (lastInput(input) !== prompt) return reply("Received");
@@ -289,7 +285,12 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       if (results.length === 1 && last.text.includes(target)) {
         await resume.promise;
 
-        return tool("use_desktop", { worker_id, operation: "click", target });
+        return tool("use_desktop", {
+          worker_id,
+          operation: "mcp",
+          name: "desktop_click",
+          arguments: { ref_id: target },
+        });
       }
 
       return reply("Finished");
@@ -315,6 +316,8 @@ describe("bot Desktop consent across a pinned gateway link", () => {
           ),
         ),
       ).toContain(moduleDisabledMessage("threads"));
+      await seedLegacyDesktopRule(a, botId, worker_id, "linked");
+      const grantRevision = await desktopRevision(b);
       const { turnId } = await a.api.sendBotMessage({ botId, text: prompt, clientRequestId: id() });
 
       const card = await eventually(
@@ -327,7 +330,9 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       );
       expect(card, results.join(" ")).toMatchObject({
         threadId: "",
-        ruleOptions: [{ kind: "desktop", targetId: worker_id, desktopGrantRevision: await desktopRevision() }],
+        ruleOptions: [
+          { kind: "desktop", targetId: worker_id, toolName: "mcp-v1:linked", desktopGrantRevision: grantRevision },
+        ],
       });
       expect(operations(b)).toHaveLength(before);
       await a.api.answerBotApproval({ approvalId: card!.id, approve: true });
@@ -347,11 +352,17 @@ describe("bot Desktop consent across a pinned gateway link", () => {
       expect(await linkedFrame(turnId)).toMatchObject({ state: "frame", width: 1, height: 1, mimeType: "image/png" });
       resume.resolve();
       expect(await eventually(async () => results[1], Boolean)).toContain("Field selected");
-      const session = `bot-${turnId}`;
-      expect(operations(b).slice(before)).toMatchObject([
-        { tool: AgentTool.DESKTOP, session, operation: "snapshot", app, windowId: window_id },
-        { tool: AgentTool.DESKTOP, session, operation: "screenshot", app, windowId: window_id },
-        { tool: AgentTool.DESKTOP, session, operation: "click", target, app: "", windowId: "" },
+      const common = { tool: AgentTool.DESKTOP, session: `bot-${turnId}`, operation: "mcp" };
+      const actions = operations(b).slice(before);
+      expect(actions).toMatchObject([
+        { ...common, desktopMcp: { name: "desktop_snapshot", grantRevision } },
+        { ...common, desktopMcp: { name: "desktop_screenshot", grantRevision } },
+        { ...common, desktopMcp: { name: "desktop_click", grantRevision, allowPhysicalInput: false } },
+      ]);
+      expect(actions.map((action) => parseJson(action.desktopMcp!.argumentsJson))).toEqual([
+        { app, window_id, interactive_only: true },
+        { app, window_id },
+        { ref_id: target },
       ]);
       expect(operations(a)).toHaveLength(0);
       expect((await eventually(chat, (c) => !c.working)).working).toBe(false);
@@ -379,11 +390,14 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     });
 
     const run = (revision: string) => runBotAutomation(a.core, remote(b.workerId), operation, undefined, revision);
-    const approved = await desktopRevision();
+    const approved = await desktopRevision(b);
     const grant = { workerId: b.workerId, tool: AgentTool.DESKTOP };
     let deliver: (() => void) | undefined;
-    b.worker.handlers.set("runAgentTool", (_command, respond) => {
-      deliver = () => respond(true, { agentTool: { operation: "snapshot", text: "Stale window contents" } });
+    b.worker.handlers.set("runAgentTool", (command, respond) => {
+      if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop operation");
+
+      if (command.operation === "cancel-desktop") return respond(true);
+      deliver = () => respond(true, { agentTool: { operation: "mcp", text: "Stale window contents" } });
     });
     const pending = failure(run(approved));
 
@@ -400,7 +414,7 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     // Neither the in-flight response nor another request may cross the grant change.
     expect(await pending).toContain("Desktop access changed");
     expect(await failure(run(approved))).toContain("Desktop access changed");
-    const current = await desktopRevision();
+    const current = await desktopRevision(b);
     expect(current).not.toBe(approved);
     const share = (enabled: boolean) => a.api.manageComputer({ action: "share_config", nodeId: node, enabled });
     await share(false);
@@ -424,7 +438,11 @@ describe("bot Desktop consent across a pinned gateway link", () => {
           agent_tools: expect.objectContaining({ desktop: "share_configuration_required" }),
         }),
       );
-      expect(operations(b)).toHaveLength(before + 1);
+      expect(
+        operations(b)
+          .slice(before)
+          .filter((action) => action.operation !== "cancel-desktop"),
+      ).toHaveLength(1);
       expect(operations(a)).toHaveLength(0);
     } finally {
       await share(true);
@@ -732,43 +750,88 @@ describe("bot Desktop consent across a pinned gateway link", () => {
     }, 20000);
   }
 
-  test("a linked computer that cannot enforce Desktop revisions accepts only ordinary independent operations", async () => {
-    const legacy = await startScriptedSqliteTestGateway({
-      role: "desktop",
-      worker: { hello: { host: { os: "darwin" }, capabilities: ["agent_tools_v1"] } },
-    });
-
-    try {
-      await enableDesktop(legacy);
-      legacy.worker.handlers.set("runAgentTool", (_command, respond) => {
-        respond(true, { agentTool: { operation: "snapshot", text: "Ordinary result" } });
-      });
-      const peer = await link(legacy, [REMOTE_THREADS, CONFIG_SYNC]);
-      const home = a.core.computers!;
-      const invitation = await home.createPairing(true);
-      await peer.pair(home.addresses[0]!, invitation.code, true);
-      const target = peer.hello().nodeId;
-      expect(await eventually(async () => home.canCall(target) && peer.canCall(home.hello().nodeId), Boolean)).toBe(
-        true,
-      );
-      const workerId = qualifyId(legacy.workerId, target);
-
-      const operation = create(RunAgentToolSchema, {
-        tool: AgentTool.DESKTOP,
-        operation: "snapshot",
-        app: "Test Editor",
+  test.each([
+    { support: "no Desktop revisions", revisions: false, os: "darwin" },
+    { support: "Desktop revisions only on macOS", revisions: true, os: "darwin" },
+    { support: "Desktop revisions only on Linux", revisions: true, os: "linux" },
+  ])(
+    "a linked gateway with $support never upgrades a call to native Desktop",
+    async ({ revisions, os }) => {
+      const legacy = await startScriptedSqliteTestGateway({
+        role: "desktop",
+        worker: { hello: { host: { os }, capabilities: ["agent_tools_v1", REMOTE_DESKTOP_MCP_CAPABILITY] } },
       });
 
-      expect((await a.api.runAgentTool({ workerId, operation })).result?.text).toBe("Ordinary result");
-      const revision = await desktopRevision(legacy);
-      operation.session = `bot-${id()}`;
-      expect(await failure(runBotAutomation(a.core, workerId, operation, undefined, revision))).toContain(
-        "Update both computers to use Agent Desktop in bot chat",
-      );
-      expect(operations(legacy)).toHaveLength(1);
-    } finally {
-      await legacy.core.computers?.close();
-      await legacy.close();
-    }
-  }, 20000);
+      try {
+        await enableDesktop(legacy);
+        legacy.worker.handlers.set("runAgentTool", (command, respond) => {
+          if (command.$typeName !== "canopy.worker.v1.RunAgentTool") throw new Error("Missing Desktop operation");
+          respond(true, { agentTool: { operation: command.operation, text: "Ordinary result" } });
+        });
+        const features: string[] = [REMOTE_THREADS, CONFIG_SYNC, AGENT_BUS];
+
+        if (revisions) features.push("bot_desktop_grant_revision_v1");
+        const peer = await link(legacy, features);
+        const home = a.core.computers!;
+        const invitation = await home.createPairing(true);
+        await peer.pair(home.addresses[0]!, invitation.code, true);
+        const target = peer.hello().nodeId;
+        expect(await eventually(async () => home.canCall(target) && peer.canCall(home.hello().nodeId), Boolean)).toBe(
+          true,
+        );
+        const workerId = qualifyId(legacy.workerId, target);
+
+        const operation = create(RunAgentToolSchema, {
+          tool: AgentTool.DESKTOP,
+          operation: "snapshot",
+          app: "Test Editor",
+        });
+
+        expect((await a.api.runAgentTool({ workerId, operation })).result?.text).toBe("Ordinary result");
+        const revision = await desktopRevision(legacy);
+        operation.session = `bot-${id()}`;
+        const snapshot = runBotAutomation(a.core, workerId, operation, undefined, revision);
+
+        if (revisions) {
+          expect((await snapshot).text).toBe("Ordinary result");
+          expect(operations(legacy)[1]).toMatchObject({ operation: "snapshot", session: operation.session });
+          expect(operations(legacy)[1]!.desktopMcp).toBeUndefined();
+        } else {
+          expect(await failure(snapshot)).toContain("Update both computers to use Agent Desktop in bot chat");
+        }
+
+        const catalog = create(RunAgentToolSchema, {
+          tool: AgentTool.DESKTOP,
+          session: operation.session,
+          operation: "catalog",
+          desktopMcp: { name: "desktop_tools", argumentsJson: "{}" },
+        });
+
+        expect((await runBotAutomation(a.core, workerId, catalog, undefined, revision)).desktopError).toContain(
+          "Update",
+        );
+        expect(operations(legacy)).toHaveLength(revisions ? 2 : 1);
+
+        if (!revisions) return;
+
+        for (const action of ["press", "open"]) {
+          const call = { ...operation, operation: action, value: action === "press" ? "Tab" : "" };
+          const output = await runBotAutomation(a.core, workerId, call, undefined, revision);
+
+          if (os === "linux") expect(output.desktopError).toContain("Update");
+          else expect(output.text).toBe("Ordinary result");
+        }
+
+        expect(
+          operations(legacy)
+            .slice(2)
+            .map((cmd) => cmd.operation),
+        ).toEqual(os === "linux" ? [] : ["press", "open"]);
+      } finally {
+        await legacy.core.computers?.close();
+        await legacy.close();
+      }
+    },
+    20000,
+  );
 });

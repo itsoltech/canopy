@@ -145,7 +145,7 @@ message AgentToolProgress {
 // they are never assembled into a shell command.
 message RunAgentTool {
   AgentTool tool = 1;
-  string operation = 2; // open | snapshot | screenshot | click | fill | type | press | close
+  string operation = 2; // open | snapshot | screenshot | click | fill | type | press | close | catalog | mcp
   string target = 3;
   string value = 4;
   string platform = 5; // agent-device only: ios | android | web | ...
@@ -156,6 +156,18 @@ message RunAgentTool {
   string device_id = 9;
   // Filled by the gateway from the owner’s Agent Browser session defaults.
   bool show_browser_window = 10;
+  // Only for a direct, revision-bound Desktop session. The target gateway
+  // supplies the grants. No client or originating worker can set them.
+  RemoteDesktopCall desktop_mcp = 11;
+}
+
+message RemoteDesktopCall {
+  string name = 1;
+  string arguments_json = 2;
+  bool allow_physical_input = 3;
+  bool allow_locked_use = 4;
+  // Binds cached MCP processes and background evidence to this target grant.
+  string grant_revision = 5;
 }
 
 message AgentToolOutput {
@@ -164,6 +176,8 @@ message AgentToolOutput {
   string mime_type = 3;
   bytes data = 4;
   bool truncated = 5;
+  // Allowlisted guidance only. Never return the raw native error or screen data on failure.
+  string desktop_error = 6;
 }
 
 // Ephemeral, frame-acknowledged previews. These messages never enter a journal,

@@ -3,7 +3,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { backgroundArgs, type BackgroundGrant, type BackgroundRequest } from "../agent-tools-mcp/desktop-background.ts";
 import type { AutomationCall } from "../agent-tools-mcp/session-policy.ts";
 import type { ToolEnv } from "./paths.ts";
-import type { MacSessionReader, MacSessionState } from "./mac-session.ts";
+import type { MacSessionMonitor, MacSessionState } from "./mac-session.ts";
 import { backgroundFailure, backgroundWindows } from "./desktop-background-windows.ts";
 import {
   desktopWindowIdentity,
@@ -78,6 +78,8 @@ function backgroundOwner(result: CallToolResult | undefined, app: string) {
   return { owner };
 }
 
+export type DesktopReadGrant = BackgroundGrant & { interactiveOnly?: boolean };
+
 interface Observation {
   live: () => boolean;
   app: string;
@@ -85,6 +87,7 @@ interface Observation {
   window: WindowIdentity;
   snapshot: string;
   state: MacSessionState;
+  revision: number;
 }
 
 /** A ref action requires its own gateway decision and consumes one fresh snapshot. */
@@ -95,7 +98,7 @@ export class BackgroundDesktop {
   constructor(
     private readonly session: string,
     private readonly env: ToolEnv,
-    private readonly read: MacSessionReader,
+    private readonly monitor: MacSessionMonitor,
   ) {}
 
   #proof(previous: Observation | undefined, state: MacSessionState, app: string, windowId: string, ref: string) {
@@ -103,6 +106,7 @@ export class BackgroundDesktop {
       !previous?.live() ||
       previous.app !== app ||
       previous.state !== state ||
+      previous.revision !== this.monitor.revision ||
       previous.window.id !== windowId ||
       qualifiedDesktopRef.exec(ref)?.[1] !== previous.snapshot
     )
@@ -124,9 +128,9 @@ export class BackgroundDesktop {
   request(params: AutomationCall): BackgroundRequest {
     const input = backgroundArgs.parse(params.arguments);
     const { action, app } = input;
-    const state = this.read();
+    const state = this.monitor.read();
 
-    if (this.#last && this.#last.state !== state) this.#last = undefined;
+    if (this.#last && this.#last.revision !== this.monitor.revision) this.#last = undefined;
 
     if (state !== "locked" && state !== "on_console")
       return { refusal: refused("The Mac session is unavailable. Ask the owner to check the Mac.") };
@@ -145,7 +149,7 @@ export class BackgroundDesktop {
     return { input: { app, action, window_id, ref_id, locked, controlRole: proof.role } };
   }
 
-  async call(params: AutomationCall, signal: AbortSignal, next: DesktopNativeCall, grant?: BackgroundGrant) {
+  async call(params: AutomationCall, signal: AbortSignal, next: DesktopNativeCall, grant?: DesktopReadGrant) {
     if (this.#busy) return refused("Another background action is in progress. Wait for it to finish.");
     this.#busy = true;
 
@@ -156,7 +160,7 @@ export class BackgroundDesktop {
     }
   }
 
-  async #execute(params: AutomationCall, signal: AbortSignal, next: DesktopNativeCall, grant?: BackgroundGrant) {
+  async #execute(params: AutomationCall, signal: AbortSignal, next: DesktopNativeCall, grant?: DesktopReadGrant) {
     const input = backgroundArgs.parse(params.arguments);
     const { app, action } = input;
     const previous = this.#last;
@@ -165,7 +169,10 @@ export class BackgroundDesktop {
     if (!grant?.live()) return refused("Background access expired. Ask the owner for access.");
     const { live } = grant;
     const state = grant.locked ? "locked" : "on_console";
-    const active = () => !signal.aborted && live() && this.read() === state;
+    const revision = this.monitor.revision;
+
+    const active = () =>
+      !signal.aborted && live() && this.monitor.read() === state && this.monitor.revision === revision;
 
     if (!active()) return changed();
     const apps = await next({ name: "desktop_list_apps", arguments: { app } }, signal, active);
@@ -198,7 +205,8 @@ export class BackgroundDesktop {
     if (!window || matches.length !== 1) return changed();
 
     if (input.action === "snapshot") {
-      const result = await next({ name: "desktop_snapshot", arguments: { app, window_id } }, signal, active);
+      const args = { app, window_id, ...(grant.interactiveOnly && { interactive_only: true }) };
+      const result = await next({ name: "desktop_snapshot", arguments: args }, signal, active);
       const data = snapshot.safeParse(nativeData(result, "snapshot")).data;
 
       if (!active()) return changed();
@@ -208,7 +216,7 @@ export class BackgroundDesktop {
           backgroundFailure(result, grant.locked) ??
           refused("macOS did not return a verified window tree. Ask the owner to check the app.")
         );
-      this.#last = { app, window, snapshot: data.snapshot_id, bundle: owner.bundle_id, state, live };
+      this.#last = { app, window, snapshot: data.snapshot_id, bundle: owner.bundle_id, state, live, revision };
 
       return result;
     }
