@@ -62,14 +62,33 @@ write("end");
   };
 }
 
+function settingsOpener(f: ReturnType<typeof fixture>, exitCode = 0) {
+  return executable(
+    join(f.dir, "open"),
+    `
+import { appendFileSync } from "node:fs";
+const privateEnv = Boolean(process.env.CANOPY_WORKER_TOKEN || process.env.API_KEY || process.env.CANOPY_DESKTOP_APP_PATH);
+appendFileSync(${JSON.stringify(f.log)}, JSON.stringify({tool: "open", event: "start", args: process.argv.slice(2), privateEnv}) + "\\n");
+process.exit(${exitCode});
+`,
+  );
+}
+
 function updateWorker(f: ReturnType<typeof fixture>, tool: AgentTool, platform: NodeJS.Platform = "linux") {
   const spec = agentToolSpec(tool);
   const finished = Promise.withResolvers<AgentToolInfo>();
 
+  const paths = new Map([
+    ["npm", join(f.dir, "npm")],
+    [spec.executable, f.path(tool)],
+  ]);
+
+  if (platform === "darwin") paths.set("open", settingsOpener(f));
+
   const manager = new AgentTools({
     dataDir: f.dir,
     probe: {
-      which: (name) => (name === "npm" ? join(f.dir, "npm") : name === spec.executable ? f.path(tool) : null),
+      which: (name) => paths.get(name) ?? null,
       platform,
     },
     env: f.env,
@@ -280,7 +299,7 @@ test.each(["toolchain", "inventory"] as const)(
   },
 );
 
-test("macOS upgrades use the new managed Desktop permission guide before reporting setup required", async () => {
+test("macOS upgrades open Accessibility once without starting the floating guide", async () => {
   const f = fixture();
   const tool = AgentTool.DESKTOP;
   const spec = agentToolSpec(tool);
@@ -290,7 +309,13 @@ test("macOS upgrades use the new managed Desktop permission guide before reporti
   const worker = updateWorker(f, tool, "darwin");
   const info = await worker.install("1.4.0");
   expect(info).toMatchObject({ activeVersion: "1.4.0", managed: true, ready: false, install: { state: "succeeded" } });
-  expect(f.calls().some((call) => call.args.join(" ") === "permissions --guide")).toBe(true);
+  expect(
+    f
+      .calls()
+      .filter((call) => call.tool === "open")
+      .map((call) => call.args),
+  ).toEqual([[expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_Accessibility$/)]]);
+  expect(f.calls().some((call) => call.args[0] === "permissions")).toBe(false);
   await worker.manager.close();
 });
 
@@ -390,19 +415,27 @@ writeFileSync(join(pkg, "bin", "agent-desktop"), ${JSON.stringify(`#!/usr/bin/en
   await expect(installAgentTool(input)).rejects.toThrow(`expected version 1.3.1 (found ${Bun.version})`);
 });
 
-test("macOS desktop install opens the permission guide and stays unready until the user grants access", async () => {
+test("macOS desktop install reveals the app before the first missing pane and probes stay passive", async () => {
   const f = fixture();
   const npm = installer(f);
   const tool = AgentTool.DESKTOP;
   const install = command(tool);
   const lines: string[] = [];
   const finished = Promise.withResolvers<AgentToolInfo>();
+
+  const bundle = join(f.dir, "Canopy Nightly.app");
+
+  const paths = new Map([
+    ["npm", npm.path],
+    ["open", settingsOpener(f)],
+  ]);
+
   f.state(tool, { platform: "macos", denied: true, screenRecording: "denied" });
 
   const manager = new AgentTools({
     dataDir: f.dir,
-    probe: { which: (name) => (name === "npm" ? npm.path : null), platform: "darwin" },
-    env: f.env,
+    probe: { which: (name) => paths.get(name) ?? null, platform: "darwin" },
+    env: { ...f.env, CANOPY_DESKTOP_APP_PATH: bundle },
     send: (report) => {
       const info = report.tools?.find((item) => item.tool === tool);
 
@@ -421,32 +454,43 @@ test("macOS desktop install opens the permission guide and stays unready until t
   expect(installed.installed).toBe(true);
   expect(installed.ready).toBe(false);
   expect(installed.detail).toContain("Allow Accessibility and Screen Recording");
-  expect(lines).toContain("Follow the permission guide on the Mac running this worker.");
+  expect(lines).toContain(installed.detail);
+  expect(installed.detail).toContain("Finder");
+  expect(lines.join("\n")).not.toContain(f.dir);
 
+  f.state(tool, { platform: "macos", screenRecording: "denied" });
   expect((await manager.probe()).tools?.find((item) => item.tool === tool)?.ready).toBe(false);
   f.state(tool, { platform: "macos", screenRecording: "granted" });
   expect((await manager.probe()).tools?.find((item) => item.tool === tool)?.ready).toBe(true);
-  const guideCalls = f.calls().filter((call) => call.event === "start" && call.args[0] === "permissions");
+  const opens = f.calls().filter((call) => call.tool === "open");
 
-  expect(guideCalls.map((call) => call.args)).toEqual([["permissions", "--guide"]]);
-  expect(guideCalls[0]?.privateEnv).toBe(false);
+  expect(opens.map((call) => call.args)).toEqual([
+    ["-g", "-R", bundle],
+    [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_Accessibility$/)],
+  ]);
+  expect(opens.map((call) => call.privateEnv)).toEqual([false, false]);
+  expect(f.calls().some((call) => call.args[0] === "permissions")).toBe(false);
+  await manager.close();
 });
 
-test("macOS desktop repair reuses the installed CLI and gives manual steps if its guide cannot open", async () => {
+test("macOS desktop repair still tries Screen Recording after Finder fails and gives manual steps", async () => {
   const f = fixture();
   const spec = agentToolSpec(AgentTool.DESKTOP);
   const npm = executable(join(f.dir, "npm"), "process.exit(1);");
   const lines: string[] = [];
   executable(join(managedPrefix(f.dir, spec), "bin", spec.executable), f.script(spec.tool));
-  f.state(spec.tool, { platform: "macos", screenRecording: "denied", failPermissionGuide: true });
+  const open = settingsOpener(f, 1);
+  const bundle = join(f.dir, "Canopy.app");
+  f.state(spec.tool, { platform: "macos", screenRecording: "denied" });
 
   await installAgentTool({
     command: command(spec.tool),
     spec,
     npm,
     dataDir: f.dir,
-    env: f.env,
+    env: { ...f.env, CANOPY_DESKTOP_APP_PATH: bundle },
     platform: "darwin",
+    which: (name) => (name === "open" ? open : null),
     emit: async (line) => {
       lines.push(line);
     },
@@ -457,8 +501,16 @@ test("macOS desktop repair reuses the installed CLI and gives manual steps if it
       .calls()
       .filter((call) => call.event === "start")
       .map((call) => call.args),
-  ).toEqual([["--version"], ["status"], ["permissions", "--guide"]]);
-  expect(lines.at(-1)).toContain("Open System Settings → Privacy & Security");
+  ).toEqual([
+    ["--version"],
+    ["status"],
+    ["-g", "-R", bundle],
+    [expect.stringMatching(/^x-apple\.systempreferences:.*\?Privacy_ScreenCapture$/)],
+  ]);
+  expect(lines.some((line) => line.includes("Open System Settings → Privacy & Security"))).toBe(true);
+  expect(lines.some((line) => line.includes("Allow Screen Recording"))).toBe(true);
+  expect(lines.some((line) => line.includes("Finder") && line.includes("+"))).toBe(true);
+  expect(lines.join("\n")).not.toContain(f.dir);
 });
 
 test("all AgentTools instances serialize npm recipes sharing their installation resources", async () => {

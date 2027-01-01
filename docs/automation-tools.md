@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2027-01-01, kod źródłowy). Przy [konfiguracji Agent Desktop](#wykrywanie-instalacja-i-gotowość)
+na macOS można przeciągnąć zaznaczoną aplikację z Findera bezpośrednio do
+Ustawień systemowych. Pływający panel nie jest już potrzebny.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Na macOS Agent Desktop
 [oznacza okno używane przez agenta](#kursor-agenta) obrysem i nazwą aplikacji.
 W Canopy Desktop można [zostawić rozmowę na wierzchu](desktop.md#okna-i-sesja).
@@ -169,9 +174,6 @@ na pulpicie workera i w podglądzie wybranego okna. Automatyczny mini Preview
 pokazuje zrzut otrzymany przez agenta, a podczas pracy w oknie może odświeżać
 obraz również przy wyłączonym kursorze. Katalog narzędzi informuje
 agenta, kiedy kliknięcie może poruszyć wskaźnikiem użytkownika. [Kursor agenta](#kursor-agenta)
-
-Aktualizacja (2026-11-25). Instalacja i naprawa Agent Desktop na macOS otwierają
-kreator brakujących uprawnień na komputerze workera.
 
 Status (2026-11-23): **Settings → Agent tools na iOS i Androidzie obsługuje dostęp, instalacje i ustawienia nowych sesji**.
 
@@ -364,14 +366,23 @@ się dopiero po sprawdzeniu wersji i gotowości runtime'u.
 Instalator dopuszcza skrypt instalacyjny wyłącznie wybranego pakietu przez
 `--allow-scripts=<package>`; obsługuje też politykę skryptów npm 11.
 
-Jeśli na macOS brakuje Accessibility lub Screen Recording, worker uruchamia
-`agent-desktop permissions --guide`. Kreator otwiera odpowiedni panel Ustawień
-systemowych w sesji graficznej workera i wskazuje użytkownikowi aplikację, której
-trzeba udzielić dostępu. W Canopy zainstalowane narzędzie ma stan **Needs setup**.
-**Repair tool** lub **Retry install** po wcześniejszej nieudanej instalacji
-ponawia uruchomienie kreatora na zgodnej, zainstalowanej wersji.
-Użytkownik może też nadać uprawnienia w Ustawieniach systemowych na tym Macu.
-Po nadaniu uprawnień **Check tools** potwierdza gotowość.
+Na macOS, gdy brakuje uprawnień, instalacja, aktualizacja lub naprawa Agent
+Desktop otwiera Ustawienia systemowe na Macu workera. W pierwszej kolejności
+otwiera Accessibility, a jeśli dostęp jest już przyznany, Screen Recording.
+Jeśli ustawienia się nie otworzą, przejdź do **System Settings → Privacy & Security**.
+
+W zainstalowanym Canopy Desktop worker najpierw prosi Finder o zaznaczenie
+uruchomionej aplikacji Canopy. Jeśli na liście brakuje Canopy, przeciągnij
+zaznaczoną ikonę z Findera na listę. Po anulowaniu możesz powtórzyć przeciągnięcie.
+Jeżeli Finder nie zaznaczy aplikacji, użyj przycisku **+**. Przy samodzielnym
+workerze dodaj aplikację, która go uruchomiła.
+
+Worker nie uruchamia pływającego panelu, który mógłby przejąć fokus podczas
+potwierdzania zgody. Gdy brakuje obu zgód, po pierwszej przejdź do Screen
+Recording ręcznie albo wybierz **Repair tool**. Naprawa lub **Retry install**
+po nieudanej instalacji ponownie sprawdza uprawnienia i korzysta ze zgodnej
+wersji narzędzia. Do czasu uzyskania zgód narzędzie ma stan **Needs setup**.
+**Check tools** sprawdza gotowość bez otwierania okien.
 
 Gotowość jest raportowana przez `agent-tools` na podstawie rzeczywistego stanu
 runtime'u:
