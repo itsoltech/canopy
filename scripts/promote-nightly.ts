@@ -24,12 +24,12 @@ git("merge-base", "--is-ancestor", target, sha);
 git("merge-base", "--is-ancestor", sha, "origin/dev");
 
 // Verify the run that published the pinned nightly. The stable workflow checks Push CI again.
-const run = api(`repos/${repo}/actions/runs/48423255077`);
+const run = api(`repos/${repo}/actions/runs/53177280674`);
 
 if (
   !isJsonObject(run) ||
   run["path"] !== ".github/workflows/release.yml" ||
-  run["event"] !== "schedule" ||
+  run["event"] !== "workflow_dispatch" ||
   run["head_branch"] !== "dev" ||
   run["head_sha"] !== sha ||
   run["conclusion"] !== "success"
