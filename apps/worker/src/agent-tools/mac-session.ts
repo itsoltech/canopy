@@ -4,6 +4,29 @@ export type MacSessionState = "locked" | "off_console" | "on_console" | "unknown
 
 export type MacSessionReader = () => MacSessionState;
 
+/** A lock transition seen by any tool invalidates earlier window proofs, even after a relock. */
+export class MacSessionMonitor {
+  #last: MacSessionState | undefined;
+  #revision = 0;
+
+  constructor(private readonly sample: MacSessionReader) {}
+
+  get revision() {
+    return this.#revision;
+  }
+
+  readonly read = () => {
+    const state = this.sample();
+
+    if (state !== this.#last) {
+      this.#last = state;
+      this.#revision++;
+    }
+
+    return state;
+  };
+}
+
 function loadSessionReader(): MacSessionReader {
   const { symbols: cg } = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", {
     CGSessionCopyCurrentDictionary: { args: [], returns: "ptr" },

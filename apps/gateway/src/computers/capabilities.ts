@@ -12,6 +12,7 @@ export const USAGE_STATS = "usage_stats_v1";
 
 export const LINKED_BOT_DESKTOP = "bot_desktop_consent_v1";
 export const LINKED_DESKTOP_REVISION = "bot_desktop_grant_revision_v1";
+export const LINKED_DESKTOP_MCP = "linked_desktop_mcp_v1";
 export const LINKED_BOT_AUTOMATION = "bot_automation_grant_revision_v1";
 export const LINKED_DESKTOP_REPORT = "bot_desktop_scratch_report_v1";
 export const LINKED_BOT_PERMISSION = "bot_turn_permission_v1";
@@ -21,6 +22,7 @@ export const LINKED_BOT_CAPABILITIES = [
   LINKED_BOT_DESKTOP,
   LINKED_DESKTOP_REPORT,
   LINKED_DESKTOP_REVISION,
+  LINKED_DESKTOP_MCP,
   LINKED_BOT_AUTOMATION,
 ];
 
@@ -31,7 +33,16 @@ export function automationGrantFeature(request: Message) {
 
   if (request.expectedBotGrantRevision) return LINKED_BOT_AUTOMATION;
 
+  if (request.useDesktopMcp || request.operation?.desktopMcp) return LINKED_DESKTOP_MCP;
+
   return request.expectedDesktopGrantRevision ? LINKED_DESKTOP_REVISION : undefined;
+}
+
+/** Negotiate the grant revision on the very same connection as the extended Desktop call. */
+export function supportsAutomationGrant(feature: string, capabilities: ReadonlySet<string> | undefined) {
+  return Boolean(
+    capabilities?.has(feature) && (feature !== LINKED_DESKTOP_MCP || capabilities.has(LINKED_DESKTOP_REVISION)),
+  );
 }
 
 export const BOT_MASCOT_GENERATION = "bot_mascot_generation_v1";

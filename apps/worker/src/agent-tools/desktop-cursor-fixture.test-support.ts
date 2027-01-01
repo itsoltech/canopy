@@ -6,7 +6,10 @@ import { RpcRequest } from "../agent-tools-mcp/protocol.ts";
 
 const dir = process.argv[2]!;
 
+const catalog = join(dir, "desktop-catalog.json");
+
 const names = [
+  "desktop_status",
   "desktop_cursor_overlay_enable",
   "desktop_cursor_overlay_disable",
   "desktop_click",
@@ -41,14 +44,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
 
   if (rpc.method === "tools/list") {
-    send({ tools: names.map((name) => ({ name, inputSchema: { type: "object" } })) });
+    if (existsSync(catalog)) send(parseObject(readFileSync(catalog, "utf8")));
+    else send({ tools: names.map((name) => ({ name, inputSchema: { type: "object" } })) });
 
     return;
   }
 
   const name = str(rpc.params?.["name"]);
 
-  if (!names.includes(name)) throw new Error("Unexpected cursor fixture call");
+  if (!names.includes(name) && name !== "desktop_focus_window") throw new Error("Unexpected cursor fixture call");
   appendFileSync(join(dir, "cursor-calls"), name + "\n");
 
   if (process.argv.includes("--record-background"))

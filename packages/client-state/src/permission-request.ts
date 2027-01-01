@@ -1,5 +1,5 @@
 import { InteractionKind, ui, type InteractionPrompt } from "@canopy/contracts";
-import { REMOTE_DESKTOP_PERMISSION } from "@canopy/domain/remote-desktop-tools";
+import { REMOTE_DESKTOP_PERMISSION } from "@canopy/domain/remote-desktop-guidance";
 import { humanizeToolName } from "@canopy/domain/humanize";
 import { num, objectOf, parseObject, str } from "@canopy/domain/json";
 

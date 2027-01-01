@@ -151,14 +151,21 @@ export function rememberSuccess(command: Command): boolean {
   );
 }
 
+export function linkScoped({ kind }: Command) {
+  return (
+    kind.case === "remoteDevice" ||
+    kind.case === "deviceArtifact" ||
+    (kind.case === "runAgentTool" && (kind.value.desktopMcp !== undefined || kind.value.operation === "cancel-desktop"))
+  );
+}
+
 export function recordedResult(command: Command, runtime: WorkerHostOptions["runtime"]) {
   if (
     command.kind.case === "readFile" ||
     command.kind.case === "creativeEdit" ||
     command.kind.case === "previewLocalSkill" ||
     command.kind.case === "projectAgentRoles" ||
-    command.kind.case === "remoteDevice" ||
-    command.kind.case === "deviceArtifact" ||
+    linkScoped(command) ||
     command.kind.case === "dockerPool" ||
     command.kind.case === "evaluateResearch" ||
     command.kind.case === "startWatchdog" ||

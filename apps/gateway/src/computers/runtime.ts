@@ -62,6 +62,7 @@ export class LinkedComputers {
   declare manage: ComputersPresenceMethods["manage"];
   declare subscribe: ComputersMirrorsMethods["subscribe"];
   declare capabilities: ComputersRemoteMethods["capabilities"];
+  declare supportsDesktopMcp: ComputersRemoteMethods["supportsDesktopMcp"];
   declare reachable: ComputersRemoteMethods["reachable"];
   declare canCall: ComputersRemoteMethods["canCall"];
   declare computer: ComputersRemoteMethods["computer"];

@@ -27,9 +27,9 @@ import { AgentToolCleanup, closeBrowserSession, drainCleanup } from "./cleanup.t
 import { DeviceAutomation } from "./device-automation.ts";
 import { windowsInput } from "../agent-tools-mcp/windows-input.ts";
 import { DesktopCursors } from "./desktop-cursor.ts";
+import { RemoteDesktops } from "./remote-desktop.ts";
 import { macSessionReader } from "./mac-session.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
-import type { DesktopTarget } from "./desktop-window.ts";
 import { BrowserLaunches } from "./browser-launches.ts";
 import { browserDefaultsInitializer, settleBrowserOperation } from "./browser-defaults.ts";
 import { browserServer } from "./browser-server.ts";
@@ -50,6 +50,7 @@ export { AgentToolRefused, localMcpName, type AgentToolsOptions, type LocalAgent
 
 export class AgentTools {
   readonly browserHandoffs: BrowserHandoffs;
+  readonly remoteDesktops: RemoteDesktops;
   readonly #options: AgentToolsOptions;
   readonly #status = new Map<AgentTool, AgentToolInstallStatus>();
   readonly #installing = new Map<AgentTool, Promise<void>>();
@@ -67,12 +68,13 @@ export class AgentTools {
 
   constructor(options: AgentToolsOptions) {
     this.#options = options;
-    const readSession = options.macSessionReader ?? macSessionReader(options.probe?.platform);
-    this.#browsers = new BrowserLaunches(this.#probeOptions, readSession);
     this.#desktopCursors = new DesktopCursors(
       options.desktopPointer ?? new DesktopPointerPresentation(options.dataDir),
-      readSession,
+      options.macSessionReader ?? macSessionReader(options.probe?.platform),
     );
+    const readSession = this.#desktopCursors.macSession?.read;
+    this.#browsers = new BrowserLaunches(this.#probeOptions, readSession);
+    this.remoteDesktops = new RemoteDesktops(this, this.#lifecycle, this.#desktopCursors, options);
     this.#devices = new DeviceAutomation(options.dataDir, this.#probeOptions, () => {
       const report = this.#last;
 
@@ -332,6 +334,8 @@ export class AgentTools {
   }
 
   async run(command: RunAgentTool): Promise<Awaited<ReturnType<typeof runAgentToolOperation>>> {
+    if (command.desktopMcp) throw new AgentToolRefused("INVALID_SESSION", "Desktop requires an active connection.");
+
     if (botSession(command.session)) return this.#bots.run(command);
 
     return this.#lifecycle.run(command.session, () => {
@@ -398,6 +402,7 @@ export class AgentTools {
 
     try {
       await drainCleanup([
+        this.remoteDesktops.close(),
         this.#bots.close(),
         closeLoginBrowsers((session) => closeBrowserSession(this.#probeOptions(), session), false),
       ]);
@@ -454,15 +459,7 @@ export class AgentTools {
     return {
       ...(scope.tool === AgentTool.DESKTOP && {
         desktopDefaultApp,
-        desktopTarget: () => this.#desktopCursors.targets.current(session),
-        desktopObservation: () => this.#desktopCursors.targets.observation(session),
-        watchDesktopTarget: (signal: AbortSignal, changed: () => void) =>
-          this.#desktopCursors.targets.watch(session, signal, changed),
-        missingDesktopTarget: (target: DesktopTarget) => this.#desktopCursors.targets.missing(session, target),
-        desktopCursor: () => this.#desktopCursors.current(session),
-        missingCursorWindow: (actionId: string) => this.#desktopCursors.missingWindow(session, actionId),
-        prepareDesktopInput: (signal: AbortSignal) =>
-          this.#lifecycle.run(session, () => this.#desktopCursors.prepareCli(session, found.path, env, signal)),
+        ...this.#desktopCursors.preview(session, found.path, env, this.#lifecycle),
       }),
       ...(scope.tool === AgentTool.DEVICE && {
         devicePlatform: this.currentDevice(scope.session)?.platform ?? defaults?.device?.platform ?? "",

@@ -1,5 +1,9 @@
 # Boty
 
+Status (2027-01-01, kod źródłowy). W prywatnym czacie [dostęp bota do pulpitu](#dostęp-bota-do-pulpitu)
+obejmuje katalog MCP komputera docelowego. Właściciel ponownie zatwierdza
+rozszerzony zakres. Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). W Slacku, Telegramie i Discordzie bot może
 [aktualizować listę zadań i poprawiać własne wiadomości](#edycja-wiadomości-i-postęp-pracy).
 Wynik pracy wysyła osobno. Dostępność w nightly, beta i stable zależy od [wydania](release.md).
@@ -3003,6 +3007,14 @@ Na [połączonym komputerze](linked-computers.md#zgoda-na-agent-desktop-dla-bota
 wymagane są bezpośrednie połączenie, **Share configuration** i obsługa
 sprawdzania wersji uprawnienia przez oba gatewaye.
 
+Tak samo jak agent w wątku, bot może pobrać [katalog operacji](automation-tools.md#operacje-zdalne-agent-desktop)
+przez `operation="catalog"` i wykonać jedną z nich przez `operation="mcp"`.
+Może m.in. znaleźć okno, sprawdzić fokus i wybrać opcję w menu.
+Dostęp obejmuje także powiadomienia i schowek tekstowy. Na komputerze docelowym
+właściciel osobno włącza sterowanie fizyczne oraz pracę na zablokowanym Macu.
+Do potwierdzenia w historii bota trafiają nazwa operacji i skrót argumentów MCP.
+Po takim wywołaniu podgląd nie korzysta z okna poprzedniej operacji.
+
 Przed pierwszą operacją karta pokazuje komputer, polecenie i zakres dostępu.
 Bot może widzieć inne okna i używać zalogowanych kont. Dostęp obejmuje pulpit
 komputera, nawet gdy prośba dotyczy jednej aplikacji. Treść odczytanego okna
@@ -3022,13 +3034,17 @@ blokuje Desktop. Rozmowy zewnętrzne, rutyny i raporty wątków nie otrzymują
 bezpośredni. Zgoda na komputer nie rozszerza zakresu projektów bota.
 
 **Manage rule** przy automatycznej decyzji prowadzi do reguły w **Allowed actions**.
-**Remove rule** blokuje kolejne bezpośrednie operacje oparte na tej regule,
-także w trakcie odpowiedzi. Jeśli wynik odczytu wróci po usunięciu reguły,
-gateway nie przekaże go botowi. Aby przerwać bieżącą pracę, wybierz **Stop reply**.
-Operacja wysłana już do komputera może się zakończyć mimo zatrzymania.
+**Remove rule** blokuje kolejne bezpośrednie operacje oparte na tej regule
+i wysyła żądanie anulowania trwającej operacji MCP, także w trakcie odpowiedzi.
+Jeśli wynik odczytu wróci po usunięciu reguły, gateway nie przekaże go botowi.
+Aby przerwać całą odpowiedź, wybierz **Stop reply**.
+Operacja przekazana już do aplikacji może się zakończyć mimo zatrzymania.
 
-Wyłączenie i ponowne włączenie Agent Desktop na komputerze przerywa dostęp
-w bieżącej odpowiedzi. Jeśli komputer jest na innym gatewayu, zapamiętana
+Wcześniejsza reguła dla podstawowych operacji nie obejmuje rozszerzonego
+zakresu. Przy pierwszym użyciu po aktualizacji właściciel podejmuje nową decyzję.
+Wyłączenie Agent Desktop lub zmiana ustawień sterowania fizycznego albo
+pracy przy blokadzie przerywa dostęp w bieżącej odpowiedzi i usuwa regułę
+dla workera na tym samym gatewayu. Jeśli komputer jest na innym gatewayu, zapamiętana
 reguła w czacie bota może nadal zatwierdzać przyszłe odpowiedzi. Aby temu
 zapobiec, usuń regułę także w czacie.
 

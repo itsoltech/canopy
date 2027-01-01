@@ -16,8 +16,8 @@ import { DesktopTargets } from "./desktop-targets.ts";
 import { BACKGROUND, backgroundTool } from "../agent-tools-mcp/desktop-background.ts";
 import { BackgroundDesktop } from "./desktop-background.ts";
 import { desktopRefusal, desktopSessionState, observeDesktopSession } from "./desktop-session.ts";
-import type { MacSessionReader } from "./mac-session.ts";
-import { sameDesktopWindow } from "./desktop-window.ts";
+import { MacSessionMonitor, type MacSessionReader } from "./mac-session.ts";
+import { sameDesktopWindow, type DesktopTarget } from "./desktop-window.ts";
 import type { AgentToolLifecycle } from "./lifecycle.ts";
 import { toolArgv, type ToolEnv } from "./paths.ts";
 
@@ -46,15 +46,14 @@ interface Slot {
 /** Only the latest confirmed action for a fixed session and window can reach either renderer. */
 export class DesktopCursors {
   readonly targets = new DesktopTargets();
+  readonly macSession: MacSessionMonitor | undefined;
   readonly #slots = new Map<string, Slot>();
   readonly #stop = new AbortController();
   readonly #presentation: DesktopPresentation;
 
-  constructor(
-    presentation: DesktopPresentation,
-    private readonly readSession?: MacSessionReader,
-  ) {
+  constructor(presentation: DesktopPresentation, readSession?: MacSessionReader) {
     this.#presentation = presentation;
+    this.macSession = readSession && new MacSessionMonitor(readSession);
   }
 
   #forget(session: string): void {
@@ -124,6 +123,19 @@ export class DesktopCursors {
     return slot;
   }
 
+  preview(session: string, executable: string, env: ToolEnv, lifecycle: AgentToolLifecycle) {
+    return {
+      desktopTarget: () => this.targets.current(session),
+      desktopObservation: () => this.targets.observation(session),
+      watchDesktopTarget: (signal: AbortSignal, changed: () => void) => this.targets.watch(session, signal, changed),
+      missingDesktopTarget: (target: DesktopTarget) => this.targets.missing(session, target),
+      desktopCursor: () => this.current(session),
+      missingCursorWindow: (actionId: string) => this.missingWindow(session, actionId),
+      prepareDesktopInput: (signal: AbortSignal) =>
+        lifecycle.run(session, () => this.prepareCli(session, executable, env, signal)),
+    };
+  }
+
   /** Viewer input and one-shot operations also run the pinned executable and can wake a previous native overlay. */
   prepareCli(session: string, executable: string, env: ToolEnv, signal: AbortSignal): Promise<void> {
     if (!session) return Promise.resolve();
@@ -157,8 +169,8 @@ export class DesktopCursors {
     headed: boolean,
     lifecycle: AgentToolLifecycle,
   ): Pick<LocalAutomationServer, "managed" | "prepare"> {
-    const read = this.readSession;
-    const background = read && new BackgroundDesktop(session, env, read);
+    const read = this.macSession?.read;
+    const background = this.macSession && new BackgroundDesktop(session, env, this.macSession);
     const assertOpen = () => lifecycle.assertOpen(session);
 
     return {

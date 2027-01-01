@@ -1,4 +1,5 @@
-import { REMOTE_DESKTOP_CAPABILITY } from "@canopy/domain/release/protocol";
+import type { ThreadSpec } from "@canopy/contracts";
+import { REMOTE_DESKTOP_CAPABILITY, REMOTE_DESKTOP_MCP_CAPABILITY } from "@canopy/domain/release/protocol";
 import { hasDelegatingBot, type ThreadRow } from "../store/rows.ts";
 import { canDelegateWithAgentRole } from "../store/thread-agent-role.ts";
 import type { WorkerConnection } from "../worker-link/index.ts";
@@ -16,6 +17,12 @@ export function remoteDesktopThread(thread: ThreadRow, source?: WorkerConnection
     !thread.settings.sandboxProfile &&
     canDelegateWithAgentRole(thread.settings),
   );
+}
+
+export function setRemoteDesktopTools(spec: ThreadSpec, thread: ThreadRow, source?: WorkerConnection) {
+  spec.remoteDesktopTools = remoteDesktopThread(thread, source);
+  spec.remoteDesktopMcp =
+    spec.remoteDesktopTools && source?.hello.capabilities.includes(REMOTE_DESKTOP_MCP_CAPABILITY) === true;
 }
 
 const brokers = new WeakMap<GatewayCore, AutomationRequests>();

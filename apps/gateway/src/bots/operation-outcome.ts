@@ -1,4 +1,6 @@
 import { subscriptionEditTools } from "../messengers/provider.ts";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
+import { remoteDesktopNames } from "@canopy/domain/remote-desktop-tools";
 import { Predicate, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { mcpResultTooLarge } from "./mcp-result.ts";
@@ -23,6 +25,26 @@ function receipt(names: readonly string[], outcome: BotOperationOutcome, fields:
 
 const id = Schema.NonEmptyString;
 const yes = Schema.Literal(true);
+const desktopMcp = { desktop: yes, operation: Schema.Literal("mcp") };
+
+const desktopReads = new Set([
+  "desktop_list_apps",
+  "desktop_list_windows",
+  "desktop_list_displays",
+  "desktop_list_surfaces",
+  "desktop_snapshot",
+  "desktop_screenshot",
+  "desktop_find",
+  "desktop_get",
+  "desktop_is",
+  "desktop_list_notifications",
+  "desktop_clipboard_get",
+  "desktop_wait",
+  "desktop_permissions",
+  "desktop_status",
+  "desktop_version",
+  "desktop_session_state",
+]);
 
 const platformReceipts = [
   ...["browser", "device"].flatMap((kind) => [
@@ -35,7 +57,24 @@ const platformReceipts = [
       operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
     }),
   ]),
-  receipt(["use_desktop"], "read", { desktop: yes, operation: Schema.Literals(["snapshot", "screenshot"]) }),
+  receipt(["use_desktop"], "read", { desktop: yes, operation: Schema.Literals(["snapshot", "screenshot", "catalog"]) }),
+  receipt(["use_desktop"], "read", { ...desktopMcp, name: Schema.Literals([...desktopReads]) }),
+  receipt(["use_desktop"], "performed", {
+    ...desktopMcp,
+    name: Schema.Literals(
+      [...remoteDesktopNames].filter((name) => name !== "desktop_background" && !desktopReads.has(name)),
+    ),
+  }),
+  receipt(["use_desktop"], "read", {
+    ...desktopMcp,
+    name: Schema.Literal("desktop_background"),
+    action: Schema.Literals(["windows", "snapshot"]),
+  }),
+  receipt(["use_desktop"], "performed", {
+    ...desktopMcp,
+    name: Schema.Literal("desktop_background"),
+    action: Schema.Literals(["click", "set_value"]),
+  }),
   receipt(["use_desktop"], "performed", {
     desktop: yes,
     operation: Schema.Literals(["open", "close", "press", "click", "type", "fill"]),
@@ -132,6 +171,13 @@ export function classifyBotOperation(tool: OperationTool, status: string, result
 
   if (error != null || (tool.source === "mcp" && r["isError"] === true)) {
     const message = error ?? text;
+
+    if (
+      tool.source === "platform" &&
+      tool.name === "use_desktop" &&
+      (message === desktopError.uncertain || message === desktopError.timeout)
+    )
+      return "unknown";
 
     const unconfirmed =
       Predicate.isString(message) && (uncertainWrite.test(message) || message === mcpResultTooLarge.content[0]!.text);

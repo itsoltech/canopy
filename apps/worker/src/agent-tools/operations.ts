@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { z } from "zod";
-import { AgentToolOutputSchema, type AgentToolOutput, type RunAgentTool } from "@canopy/contracts";
+import { AgentTool, AgentToolOutputSchema, type AgentToolOutput, type RunAgentTool } from "@canopy/contracts";
+import { desktopError } from "@canopy/domain/remote-desktop-errors";
 import { runProcess } from "@canopy/process-governor";
 import { installEnv } from "../cli-tools/installer.ts";
 import { configureBrowser, type BrowserLaunch } from "./browser-launch.ts";
 import { agentToolSpec } from "./specs.ts";
 import { agentToolOperationArgs } from "./argv.ts";
 import { toolArgv, toolEnvironment, type ToolEnv } from "./paths.ts";
+import { remoteDesktopLaunch } from "./remote-desktop-launch.ts";
 import { serializeAgentTool } from "./queue.ts";
 import { readAgentToolScreenshot } from "./screenshot.ts";
 import { agentToolOutputText, MAX_AGENT_TOOL_TEXT_BYTES } from "./text.ts";
@@ -64,6 +66,19 @@ async function execute(
 
   try {
     const args = agentToolOperationArgs(command, screenshotPath, launch?.mode);
+
+    // Older gateways use the CLI and cannot distinguish desktopError from success.
+    if (command.tool === AgentTool.DESKTOP && /^(bot|remote)-/.test(command.session)) {
+      if (command.operation === "open" && !remoteDesktopLaunch(command.app || command.target, env, process.platform))
+        throw new Error(desktopError.launch);
+
+      // The legacy protocol cannot carry a physical input grant.
+      if (
+        command.operation === "press" &&
+        (process.platform === "linux" || !(command.windowId || command.app || (command.target && command.value)))
+      )
+        throw new Error(desktopError.foreground);
+    }
 
     const input = {
       argv: toolArgv(executable, args, env),

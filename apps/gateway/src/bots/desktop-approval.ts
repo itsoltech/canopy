@@ -3,11 +3,14 @@ import type { JsonObject } from "@canopy/domain";
 import { isDeepStrictEqual } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { bots, PermissionMode } from "@canopy/contracts";
-import { splitId } from "@canopy/domain/computers";
+import { isEntityId, splitId } from "@canopy/domain/computers";
+import { remoteDesktopNames } from "@canopy/domain/remote-desktop-tools";
 import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { ownerBotInput } from "../messengers/owner-input.ts";
 import { desktopConsentContext } from "../store/desktop-consent.ts";
+import { canonicalJson } from "../store/instance-config.ts";
+import { desktopDataNotice, desktopInputNotice } from "../desktop-action.ts";
 import { botDesktopOrigin } from "./desktop-origin.ts";
 import { Invalid } from "../store/errors.ts";
 import { threadDefaults, type Stored } from "../store/settings-row.ts";
@@ -18,11 +21,9 @@ import { botThreadConnection, ownerModule } from "../store/module-access.ts";
 import { forwardingIds } from "./forwarding.ts";
 import type { BotRow, BotTurn, StoredCall } from "./types.ts";
 
-export const directDesktopNotice =
-  "Until this reply ends, the bot can see and control apps on this computer, including signed-in windows. Stop the reply to end access.";
+export const directDesktopNotice = `Until this reply ends, the bot can see and control apps on this computer. ${desktopDataNotice} ${desktopInputNotice} Stop the reply to end access.`;
 
-export const desktopAccessNotice =
-  "The agent can see and control apps on this computer, including signed-in windows. Some actions may still need your permission.";
+export const desktopAccessNotice = `The agent can see and control apps on this computer. ${desktopDataNotice} ${desktopInputNotice} Some actions may still need your permission.`;
 
 export function desktopTask(call: StoredCall) {
   return (
@@ -38,13 +39,16 @@ export function desktopComputer(option: bots.BotApprovalRule) {
   return option.label.slice(desktopLabel.length);
 }
 
-export function desktopRevision(sql: SqlClient.SqlClient, owner: string, worker: string) {
+// A previous approval never covered the broader set of actions, even on a linked computer.
+export const desktopRuleVersion = "mcp-v1:";
+
+export function desktopRuleKey(sql: SqlClient.SqlClient, owner: string, worker: string) {
   // A linked worker has a qualified id. Its gateway checks the local tool grant at use time.
-  if (splitId(worker).node) return Effect.succeed("linked");
+  if (splitId(worker).node) return Effect.succeed(desktopRuleVersion + "linked");
 
   return desktopConsentContext(owner, worker, false).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.map((context) => context.revision),
+    Effect.map((context) => desktopRuleVersion + context.revision),
   );
 }
 
@@ -100,17 +104,20 @@ export function desktopOption(sql: SqlClient.SqlClient, owner: string, botId: st
     if (!rows.length)
       return yield* Effect.fail(new Invalid("Ask to use the desktop in a private message to this bot."));
 
-    const revision = yield* desktopRevision(sql, owner, worker);
+    const toolName = yield* desktopRuleKey(sql, owner, worker);
     const grant = call.arguments["desktop_grant_revision"];
 
-    if (direct && (!Predicate.isString(grant) || !grant || (!splitId(worker).node && grant !== revision)))
+    if (
+      direct &&
+      (!Predicate.isString(grant) || !grant || (!splitId(worker).node && desktopRuleVersion + grant !== toolName))
+    )
       return yield* Effect.fail(new Invalid("Desktop access changed. Request access again."));
 
     return create(bots.BotApprovalRuleSchema, {
       id: Bun.randomUUIDv7(),
       kind: "desktop",
       targetId: worker,
-      toolName: revision,
+      toolName,
       ...(direct && Predicate.isString(grant) && { desktopGrantRevision: grant }),
       label: desktopLabel + computer,
     });
@@ -149,10 +156,18 @@ function checkDecision(
   direct: boolean,
 ) {
   return Effect.gen(function* () {
-    const current = yield* desktopRevision(sql, owner, worker);
+    const current = yield* desktopRuleKey(sql, owner, worker);
 
-    const [card] = yield* sql`SELECT 1 FROM bot_approvals a JOIN bots b ON b.id=a.bot_id
+    // A matched card carries the existing rule ID. On the first direct card, choosing
+    // Always allow saves its option ID as the rule ID. Allow once creates no row.
+    const [card] = yield* sql<{
+      rule_id: string | null;
+    }>`SELECT r.id AS rule_id FROM bot_approvals a JOIN bots b ON b.id=a.bot_id
       JOIN bot_tool_calls c ON c.id=a.id AND c.turn_id=a.turn_id
+      LEFT JOIN bot_approval_rules r ON r.id=CASE WHEN a.allowed_by_rule IS NOT NULL
+        THEN a.allowed_by_rule->>'id' ELSE ${direct ? sql`a.rule_options->0->>'id'` : sql`NULL`} END
+        AND r.bot_id=b.id AND r.owner_user_id=b.owner_user_id
+        AND r.kind='desktop' AND r.target_id=${worker} AND r.tool_name=${current}
       WHERE a.id=${id} AND a.bot_id=${botId} AND a.turn_id=${turnId}
         AND b.owner_user_id=${owner} AND b.archived_at IS NULL AND b.deleted_at IS NULL AND b.moved_to IS NULL
         AND c.tool->>'source'='platform' AND c.arguments->>'worker_id'=${worker}
@@ -160,12 +175,13 @@ function checkDecision(
         AND a.kind='approval' AND a.status='approved'
         AND a.rule_options->0->>'kind'='desktop' AND a.rule_options->0->>'targetId'=${worker}
         AND a.rule_options->0->>'toolName'=${current}
-        AND ((a.allowed_by_rule IS NULL AND a.answered_at IS NOT NULL) OR EXISTS (
-          SELECT 1 FROM bot_approval_rules r WHERE CAST(r.id AS TEXT)=a.allowed_by_rule->>'id'
-            AND r.bot_id=b.id AND r.owner_user_id=b.owner_user_id AND r.revoked_at IS NULL
-            AND r.kind='desktop' AND r.target_id=${worker} AND r.tool_name=${current}))`;
+        AND r.revoked_at IS NULL
+        AND ((a.allowed_by_rule IS NULL AND a.answered_at IS NOT NULL)
+          OR (a.allowed_by_rule IS NOT NULL AND r.id IS NOT NULL))`;
 
     if (!card) return yield* Effect.fail(new Invalid("Desktop access needs approval for this bot and computer."));
+
+    return card.rule_id;
   });
 }
 
@@ -279,24 +295,41 @@ export function requireDirectDesktop(
 
     if (!card?.revision || (owner !== undefined && user !== owner))
       return yield* Effect.fail(new Invalid("Desktop access requires the owner's approval."));
-    yield* checkDecision(sql, user, botId, turnId, card.id, worker, true);
+    const ruleId = yield* checkDecision(sql, user, botId, turnId, card.id, worker, true);
 
-    return card.revision;
+    return { revision: card.revision, ruleId };
   });
 }
 
-/** Compare redelivered keystrokes without retaining the typed text in the operation history. */
+/** Keep private inputs out of the receipt but bind every field to the same turn and call on replay. */
 export function directReceiptArgs(turnId: string, key: string, args: JsonObject): JsonObject {
+  const { operation, worker_id, name } = args;
+
+  // Planning precedes validation. Bind the entire native request so even misplaced
+  // text, keys, search terms and window titles stay out of rejected receipts.
+  if (operation === "mcp" || operation === "catalog") {
+    const digest = createHash("sha256")
+      .update(canonicalJson([turnId, key, args]))
+      .digest("hex");
+
+    return {
+      operation,
+      ...(Predicate.isString(worker_id) && isEntityId(worker_id) && { worker_id }),
+      ...(Predicate.isString(name) && remoteDesktopNames.has(name) && { name }),
+      arguments: { digest },
+    };
+  }
+
   const stored = { ...args };
 
   // URLs can carry private query strings. Keep them out of receipts just like typed values.
-  for (const field of ["value", "target"]) {
+  for (const field of ["value", "target", "arguments"]) {
     const value = args[field];
 
     if (value === undefined) continue;
 
     const digest = createHash("sha256")
-      .update(JSON.stringify([turnId, key, field, value]))
+      .update(canonicalJson([turnId, key, field, value]))
       .digest("hex");
 
     stored[field] = { digest };
@@ -316,8 +349,8 @@ export function checkDirectDesktop(sql: SqlClient.SqlClient, turn: BotTurn, call
     )
       return yield* Effect.fail(new Invalid("The desktop operation changed."));
 
-    const revision = yield* requireDirectDesktop(sql, undefined, turn.bot_id, turn.id, worker);
+    const grant = yield* requireDirectDesktop(sql, undefined, turn.bot_id, turn.id, worker);
 
-    return { revision, session: "bot-" + turn.id };
+    return { ...grant, session: "bot-" + turn.id };
   });
 }

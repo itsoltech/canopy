@@ -206,4 +206,10 @@ export function automationMcp(
 
 /** Defaults changes refresh the private bridge without resetting native sessions. */
 export const automationMcpKey = (spec: ThreadSpec): string =>
-  JSON.stringify([spec.localMcpTools, spec.agentToolDefaults, spec.remoteDeviceTools, spec.remoteDesktopTools]);
+  JSON.stringify([
+    spec.localMcpTools,
+    spec.agentToolDefaults,
+    spec.remoteDeviceTools,
+    spec.remoteDesktopTools,
+    spec.remoteDesktopMcp,
+  ]);

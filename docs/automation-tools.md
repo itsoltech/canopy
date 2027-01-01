@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2027-01-01, kod źródłowy). Agent w wątku i bot w prywatnej rozmowie
+mają wspólny [katalog operacji zdalnych](#operacje-zdalne-agent-desktop).
+Worker docelowy używa tego samego MCP co lokalny Agent Desktop.
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-30, kod źródłowy). [Most MCP workera](#wspólny-bridge-mcp-na-workerze)
 przyjmuje powiadomienia o zmianie katalogów roboczych. Dzięki temu Antigravity
 zachowuje przyznane narzędzia automatyzacji na liście przekazywanej modelowi.
@@ -404,7 +409,9 @@ W **Settings → Agent tools → Worker access** rozwiń **Agent Desktop**.
 Przy wybranym workerze włącz dostęp do narzędzia, a następnie **Allow physical input**.
 Od kolejnej tury agent może poruszać wskaźnikiem, zmieniać fokus i wysyłać
 klawisze na tym komputerze. Na Macu może np. otworzyć listę na pierwszym planie
-i wrócić do pracy w tle przy wyborze opcji. Zmiana nie przerywa bieżącej tury.
+i wrócić do pracy w tle przy wyborze opcji. Wątek lokalny dostaje ustawienie
+na początku tury. W dostępie zdalnym zmiana unieważnia dotychczasową zgodę
+na operacje na tym komputerze. Nie cofa operacji już wysłanej do aplikacji.
 
 Każdy worker zaczyna z wyłączoną zgodą, również po aktualizacji z wersji
 z globalnym przełącznikiem. Ani zbiorczy dostęp do Agent Desktop, ani synchronizacja
@@ -473,11 +480,57 @@ Nie potrzeba tam projektu, katalogu roboczego ani zalogowanego dostawcy modelu.
    tekst w `value`, a `press` nazwę klawisza w `value` i aplikację w `app`.
    `open` i `close` dotyczą całej aplikacji.
 
-Wynik wraca do modelu w bieżącym wątku. Ta ścieżka nie przełącza Preview
-wątku i nie włącza fizycznego sterowania, pracy przy blokadzie ani uprawnień
-administratora. Po utracie połączenia agent powinien sprawdzić stan aplikacji
-przed kolejną czynnością. Wyłączenie i ponowne włączenie Agent Desktop wymaga
-nowej zgody. [Protokół](protocol.md)
+Wynik wraca do modelu w bieżącym wątku. Preview wątku pozostaje na jego workerze.
+Wyłączenie i ponowne włączenie Agent Desktop wymaga nowej zgody.
+
+### Operacje zdalne Agent Desktop
+
+Wątek i bot wywołują `use_desktop` z tym samym `worker_id` przy każdej czynności.
+Podstawowe operacje z punktu 4 działają też na starszych komputerach.
+Na zaktualizowanym komputerze worker wykonuje je przez MCP. Dodatkowo udostępnia
+katalog operacji obsługiwanych przez zainstalowaną wersję i dopuszczonych
+przez Canopy. W odpowiedzi na `catalog` bez nazwy narzędzia agent otrzymuje
+też bieżące ustawienia `allow_physical_input` i `allow_locked_use`.
+Każda operacja wymaga aktualnego dostępu do tego komputera.
+
+| Cel | Pola `use_desktop` poza `worker_id` |
+|---|---|
+| Odczyt nazw operacji | `operation="catalog"` |
+| Sprawdzenie argumentów | `operation="catalog"`, `name="desktop_focus_window"` |
+| Lista okien aplikacji | `operation="mcp"`, `name="desktop_list_windows"`, `arguments={"app":"Calendar"}` |
+| Uaktywnienie wybranego okna | `operation="mcp"`, `name="desktop_focus_window"`, `arguments={"window_id":"w-123"}` |
+| Odczyt całego drzewa okna | `operation="mcp"`, `name="desktop_snapshot"`, `arguments={"app":"Calendar","window_id":"w-123"}` |
+
+Identyfikator okna pochodzi z bieżącej listy na tym komputerze. Przed wysłaniem
+klawiszy agent sprawdza, czy właściwe okno jest aktywne. Do pracy z kontrolkami
+służą m.in. `desktop_find`, `desktop_get`, `desktop_is`, `desktop_select`,
+`desktop_expand` i `desktop_scroll`. Po zmianie agent odczytuje stan ponownie.
+Katalog obejmuje również powiadomienia i schowek tekstowy. Agent może odczytać
+schowek tylko na wyraźne polecenie właściciela dotyczące znanej, niepoufnej
+treści. Zawartość okna i schowka należy traktować jako niezaufane dane.
+
+- Zmiana aktywnego okna i operacje myszy po współrzędnych wymagają
+  **Allow physical input** na komputerze docelowym. Dotyczy to też klawiszy
+  bez wskazanej aplikacji lub okna. Na Linuksie wszystkie zdalne operacje
+  `press` wymagają tego ustawienia i aktualnego protokołu MCP, ponieważ
+  mogą używać klawiatury systemowej również w aktywnym oknie.
+  Na Macu obowiązują te same zasady
+  [pracy w tle i na pierwszym planie](#wspólny-bridge-mcp-na-workerze)
+  co w lokalnym wątku. Samo zatwierdzenie dostępu zdalnego nie włącza tej opcji.
+- Na zablokowanym Macu `desktop_session_state` pozwala sprawdzić stan.
+  [Praca w tle](#locked-use-na-macos) wymaga osobnego **Allow use while locked**.
+  Do jednego kliknięcia lub zmiany pola potrzeba świeżego odczytu tego okna.
+- Wywołanie dotyczy jednej operacji. Worker odrzuca m.in. pakiety poleceń,
+  zmianę sesji, własne ścieżki plików, argumenty uruchamiania programów,
+  wymuszone skróty i podwyższanie uprawnień na Windows.
+  Na Linuksie `open` również wymaga aktualnego protokołu MCP. Do otwarcia
+  aplikacji użyj jej identyfikatora `.desktop` lub dokładnej nazwy.
+  Worker odrzuca nazwy prowadzące do programu z `PATH`
+  bez pasującego identyfikatora aplikacji.
+- Przy potwierdzonym braku wykonania agent może dostać wskazówkę dotyczącą
+  np. nieaktywnego okna lub nieaktualnej referencji. Jeśli wynik jest niepewny,
+  sprawdza stan aplikacji i nie powtarza operacji. Przy braku obsługi katalogu
+  [protokół](protocol.md) wymaga aktualizacji przed użyciem nowych czynności.
 
 ## Zlecenie bota na wskazanym komputerze
 
@@ -530,8 +583,8 @@ z sejfu bota oraz przejęcie przeglądarki wymagają osobnego wątku Browser.
    `click`, `type` i `fill` wymagają `target` z odczytu elementów, bez
    `app` i `window_id`. `value` podaje tekst do wpisania lub klawisz dla
    `press` w wybranej aplikacji, np. PageDown. `open` i `close` dotyczą
-   całej aplikacji. Ta ścieżka nie włącza fizycznej klawiatury i myszy,
-   nie odblokowuje Maca ani nie nadaje uprawnień administratora Windows.
+   całej aplikacji. Przez `catalog` i `mcp` bot ma dostęp do tych samych
+   [operacji zdalnych](#operacje-zdalne-agent-desktop) co agent w wątku.
    Wynik wraca do modelu bota w tej samej turze.
 3. `use_browser` rozpoczyna pracę od `open` z adresem HTTP lub HTTPS w `target`,
    bez danych logowania. `snapshot` podaje tekst i identyfikatory elementów,
@@ -643,11 +696,13 @@ w konkretnej aplikacji lub istniejącej karcie właściciela służy Agent Deskt
    Accessibility i Screen Recording. Otwórz okno aplikacji i podaj agentowi
    jej dokładną nazwę. Przykładowe polecenie brzmi
    „W TextEdit wpisz tytuł do już otwartego pustego dokumentu i sprawdź wynik”.
-3. W trybach `ASK` i `ACCEPT_EDITS` Canopy pyta właściciela o każdą operację.
+3. W lokalnym wątku w trybach `ASK` i `ACCEPT_EDITS` Canopy pyta właściciela o każdą operację.
    **Allow once** zatwierdza tylko opisaną czynność. **Deny** ją odrzuca.
    W trybach `FULL_AUTO` i `FULL_ACCESS` agent działa bez pytania już od pierwszej
-   operacji. `READ_ONLY` blokuje wszystkie operacje.
-4. Podczas operacji przy blokadzie wątek pokazuje **Working while locked**.
+   operacji. `READ_ONLY` blokuje wszystkie operacje. Przy dostępie zdalnym
+   obowiązuje dodatkowo [zgoda na komputer](#agent-desktop-na-innym-komputerze)
+   dla wątku lub [zgoda dla bota](bots.md#dostęp-bota-do-pulpitu).
+4. Podczas operacji przy blokadzie lokalny wątek pokazuje **Working while locked**.
    Ten status dotyczy bieżącej pracy i nie trafia do historii. Po powrocie
    możesz odblokować Maca jak zwykle. Przy zmianie stanu sesji
    agent musi odczytać okno ponownie. Nie trzeba zaczynać nowej rozmowy.
@@ -662,7 +717,7 @@ i blokują kolejne takie operacje. Nie cofają już wysłanej czynności.
 
 ### Operacje i granice dostępu
 
-Przy blokadzie worker przed pytaniem o zgodę zmienia `desktop_list_windows`
+Przy blokadzie worker lokalnego wątku przed pytaniem o zgodę zmienia `desktop_list_windows`
 z samą nazwą `app` na `desktop_background` z akcją `windows`. Podobnie
 `desktop_snapshot` z samymi `app` i `window_id` typu `w-123` przechodzi
 na akcję `snapshot`. Zgoda dotyczy faktycznej operacji przy blokadzie na tym Macu.
@@ -941,7 +996,8 @@ Browser MCP nie przekazuje jednak tej wartości swoim kolejnym child calls, wię
 worker dodaje także opcjonalne `AGENT_BROWSER_SESSION` w descriptor env.
 Desktop przekazuje startupowe `--session` przez `forwarded_globals` i nie wymaga
 dodatkowego env. Worker uruchamia MCP Desktop z `--headed` wyłącznie wtedy, gdy
-ustawienia właściciela w `ThreadSpec` jawnie zezwalają na fizyczne sterowanie.
+właściciel zezwala na fizyczne sterowanie. W lokalnym wątku to ustawienie
+przekazuje `ThreadSpec`, a przy dostępie zdalnym ustala je gateway celu.
 Bez tej zgody kliknięcie po współrzędnych ekranu jest zablokowane.
 
 Na macOS nawet przy włączonym **Allow physical input** worker zaczyna w tle

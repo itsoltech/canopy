@@ -85,6 +85,15 @@ export function authorizeAgentTool(row: AgentToolRow, tool: AgentTool) {
   return info;
 }
 
+export function lockedDesktopGrant(row: AgentToolRow, connection: WorkerConnection, instanceId: string) {
+  authorizeAgentTool(row, AgentTool.DESKTOP);
+
+  if (row.lockedGrant === null || row.instance !== instanceId || connection.registrationEpoch?.toString() !== row.epoch)
+    throw new ConnectError("Reconnect this Mac to use Agent Desktop.", Code.FailedPrecondition);
+
+  return row.lockedGrant;
+}
+
 export function authorizeOperation(
   row: AgentToolRow,
   operation: RunAgentTool,
@@ -94,7 +103,7 @@ export function authorizeOperation(
 ) {
   const tool = authorizeAgentTool(row, operation.tool);
 
-  if (operation.operation === "screenshot" && !tool.screenshot)
+  if ((operation.operation === "screenshot" || operation.desktopMcp?.name === "desktop_screenshot") && !tool.screenshot)
     throw new ConnectError("this tool does not support screenshots", Code.FailedPrecondition);
 
   if (!revision) return;

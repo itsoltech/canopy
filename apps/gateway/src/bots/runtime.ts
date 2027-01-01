@@ -1,4 +1,5 @@
 import { releaseBotAutomation } from "./automation-cleanup.ts";
+import { revokeDesktopRule } from "./desktop-cancellation.ts";
 import { backgroundFailure } from "../background-failure.ts";
 import type { BotRuntimeOptions } from "./runtime-options.ts";
 import { afterDatabaseCommit, detachDatabaseScope, runDatabase } from "../database-runner.ts";
@@ -453,8 +454,10 @@ export class BotsRuntime {
   rules(botId: string) {
     return this.run((s) => s.rules(this.#options.userId, botId));
   }
-  deleteRule(request: bots.DeleteBotApprovalRuleRequest) {
-    return this.run((s) => s.deleteRule(this.#options.userId, request.botId, request.ruleId));
+  async deleteRule(request: bots.DeleteBotApprovalRuleRequest) {
+    const rule = await this.run((s) => s.deleteRule(this.#options.userId, request.botId, request.ruleId));
+
+    if (rule) afterDatabaseCommit(this.#options.runtime, () => revokeDesktopRule(this.#options, rule));
   }
   servers() {
     return this.run((s) => s.servers(this.#options.userId));

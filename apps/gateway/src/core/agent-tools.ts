@@ -1,4 +1,5 @@
 import { runWorkerOperation } from "./agent-tool-run.ts";
+import { DesktopDispatch } from "./desktop-dispatch.ts";
 import { BotToolSessions, botGrantRevision, refreshBotInventory } from "./agent-tool-bot.ts";
 import { saveDesktopGrant } from "../store/desktop-consent.ts";
 import { saveWorkerToolReport } from "../store/agent-tool-reports.ts";
@@ -39,6 +40,7 @@ import {
   authorizeAgentTool,
   agentToolRows,
   agentToolView,
+  lockedDesktopGrant,
   pinnedAgentTool,
   turnToolAccess,
   type AgentToolRow,
@@ -62,6 +64,7 @@ export class AgentTools {
   readonly inventories = new DeviceInventories();
   readonly #options: AgentToolsOptions;
   readonly #botSessions: BotToolSessions;
+  readonly #desktops = new DesktopDispatch();
   readonly #logs = new Map<string, string[]>();
   readonly #accessChanges = new Map<string, symbol>();
 
@@ -185,17 +188,11 @@ export class AgentTools {
 
   async authorizeLockedUse(connection: WorkerConnection) {
     const row = await this.#owned(connection.workerId);
-    authorizeAgentTool(row, AgentTool.DESKTOP);
 
-    if (
-      row.lockedGrant === null ||
-      row.instance !== this.#options.instanceId ||
-      connection.registrationEpoch?.toString() !== row.epoch ||
-      this.#connection(row.id) !== connection
-    )
+    if (this.#connection(row.id) !== connection)
       throw new ConnectError("Reconnect this Mac to use Agent Desktop.", Code.FailedPrecondition);
 
-    return row.lockedGrant;
+    return lockedDesktopGrant(row, connection, this.#options.instanceId);
   }
 
   /** Device discovery needs a pinned binary before a target can make doctor ready. */
@@ -259,8 +256,11 @@ export class AgentTools {
       const { userId, instanceId } = this.#options;
       const updated = await this.#run(saveDesktopGrant(userId, row.id, instanceId, row.epoch, kind, enabled));
 
-      if (!updated.length)
+      if (updated === "missing")
         throw new ConnectError("Check Agent Desktop access on this worker and try again.", Code.FailedPrecondition);
+
+      if (updated === "unchanged") return create(ui.WorkerOperationResponseSchema);
+      this.#desktops.revoke(row.id);
 
       if (kind === "locked" && !enabled) this.#options.desktopRevoked(row.id, true);
       await this.#options.changed(row.id);
@@ -337,7 +337,11 @@ export class AgentTools {
       this.#options.toolRevoked(id, request.tool);
     }
 
-    if (!request.enabled && request.tool === AgentTool.DESKTOP) this.#options.desktopRevoked(id);
+    if (!request.enabled && request.tool === AgentTool.DESKTOP) {
+      this.#desktops.revoke(id);
+      this.#options.desktopRevoked(id);
+    }
+
     // Repeating an access request also retries worker status publication and any due workspace-origin refresh.
     await this.#options.changed(id);
   }
@@ -463,6 +467,7 @@ export class AgentTools {
       this.#connection(row.id),
       this.#options,
       this.#botSessions,
+      this.#desktops,
       () => this.#owned(row.id),
       signal,
     );

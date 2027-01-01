@@ -9,6 +9,9 @@ import {
   stableAgentToolVersion,
 } from "@canopy/domain/release/agent-tools";
 import { AGENT_TOOL_UPDATES_CAPABILITY } from "@canopy/domain/release/protocol";
+import { isStaticPng } from "@canopy/domain/plugin-package";
+import { remoteDesktopErrors } from "@canopy/domain/remote-desktop-errors";
+import { desktopMcpCall } from "../desktop-command.ts";
 
 export const AGENT_TOOLS = new Set(TOOLS.keys());
 
@@ -109,7 +112,20 @@ function validateArgument(label: string, value: string): void {
 export function validateAgentToolOperation(operation: RunAgentTool): void {
   validateAgentTool(operation.tool);
 
-  if (!OPERATIONS.has(operation.operation))
+  const native = operation.operation === "catalog" || operation.operation === "mcp";
+
+  if (native || operation.desktopMcp) {
+    if (
+      !native ||
+      !operation.desktopMcp ||
+      operation.tool !== AgentTool.DESKTOP ||
+      operation.desktopMcp.grantRevision ||
+      operation.desktopMcp.allowPhysicalInput ||
+      operation.desktopMcp.allowLockedUse
+    )
+      throw new ConnectError("Invalid Desktop call or permissions.", Code.InvalidArgument);
+    desktopMcpCall(operation);
+  } else if (!OPERATIONS.has(operation.operation))
     throw new ConnectError("unsupported automation operation", Code.InvalidArgument);
 
   for (const [label, value] of Object.entries({
@@ -169,10 +185,33 @@ export function validateAgentToolOperation(operation: RunAgentTool): void {
 const MAX_TEXT = 512 * 1024;
 const MAX_IMAGE = 4 * 1024 * 1024;
 
-export function validateAgentToolOutput(operation: string, output: AgentToolOutput): void {
+export function validateAgentToolOutput(command: RunAgentTool, output: AgentToolOutput): void {
+  const { operation, desktopMcp } = command;
+
+  if (
+    output.desktopError &&
+    (command.tool !== AgentTool.DESKTOP ||
+      !remoteDesktopErrors.has(output.desktopError) ||
+      output.text ||
+      output.mimeType ||
+      output.data.length ||
+      output.truncated)
+  )
+    throw new ConnectError("Invalid Desktop diagnostic.", Code.FailedPrecondition);
+
   if (output.operation !== operation || Buffer.byteLength(output.text) > MAX_TEXT || output.data.byteLength > MAX_IMAGE)
     throw new ConnectError("automation output is invalid or exceeds the size limit", Code.ResourceExhausted);
 
-  if (output.data.byteLength && (operation !== "screenshot" || output.mimeType !== "image/png"))
+  const nativeImage = desktopMcp?.name === "desktop_screenshot";
+
+  if (output.data.byteLength && ((operation !== "screenshot" && !nativeImage) || output.mimeType !== "image/png"))
     throw new ConnectError("invalid automation image output", Code.FailedPrecondition);
+
+  if (desktopMcp && !output.desktopError) {
+    if (nativeImage) {
+      if (output.text || output.truncated || !isStaticPng(output.data.slice(), 8192))
+        throw new ConnectError("Invalid Desktop screenshot.", Code.FailedPrecondition);
+    } else if (output.mimeType || !output.text)
+      throw new ConnectError("Missing or invalid Desktop response.", Code.FailedPrecondition);
+  }
 }

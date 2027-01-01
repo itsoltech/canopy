@@ -24,6 +24,8 @@
     "./acp-agents": "./src/acp-agents.ts",
     "./acp-agent-versions": "./src/acp-agent-versions.ts",
     "./agent-tool-settings": "./src/agent-tool-settings.ts",
+    "./remote-desktop-errors": "./src/remote-desktop-errors.ts",
+    "./remote-desktop-guidance": "./src/remote-desktop-guidance.ts",
     "./remote-desktop-tools": "./src/remote-desktop-tools.ts",
     "./remote-device-tools": "./src/remote-device-tools.ts",
     "./device-inventory": "./src/device-inventory.ts",

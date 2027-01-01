@@ -43,7 +43,7 @@ import { AgentTools } from "../agent-tools/index.ts";
 import { WorkerStorageCleanup } from "./storage-cleanup.ts";
 import { HostPreviews } from "./host-previews.ts";
 import { WorkerPreviewCleanup } from "./preview-cleanup.ts";
-import { admittedThread, failedCommand, recordedResult, rememberSuccess } from "./command-policy.ts";
+import { admittedThread, failedCommand, linkScoped, recordedResult, rememberSuccess } from "./command-policy.ts";
 import { normalizeSandboxCommand, requireSandboxSupport } from "./sandbox-command.ts";
 import { migrateCodexLogins } from "./codex-login-migration.ts";
 import { foregroundWork, shutdownWorkerHost, workerUpdateWork, type WorkerStop } from "./update-shutdown.ts";
@@ -148,7 +148,7 @@ export class WorkerHost {
       log: (message) => this.#ctx.ops.log(message),
       ...(options.cliEnv && { env: options.cliEnv }),
     });
-    this.#ctx.state.agentTools = new AgentTools({
+    state.agentTools = new AgentTools({
       dataDir: options.dataDir,
       readManualSecret: (threadId, requestId) => this.#ctx.state.secrets.readManualSecret(threadId, requestId),
       projectLogins: () => this.#ctx.state.secrets,
@@ -156,14 +156,11 @@ export class WorkerHost {
       send: (report) => this.#ctx.ops.send({ case: "agentToolsReport", value: report }),
       progress: (progress) => this.#ctx.ops.send({ case: "agentToolProgress", value: progress }),
     });
-    void this.#ctx.state.agentTools
+    void state.agentTools
       .recover()
       .catch(() => this.#ctx.ops.log("Managed device cleanup is pending; it will retry before device automation"));
-    this.previews = new HostPreviews(
-      this.#ctx.state.agentTools,
-      (id) => this.threadClosed(id) || this.#ctx.state.unloadingThreads.has(id),
-      this.#ctx.remoteDevices,
-    );
+    const closed = (id: string) => this.threadClosed(id) || state.unloadingThreads.has(id);
+    this.previews = new HostPreviews(state.agentTools, closed, this.#ctx.remoteDevices);
   }
   voice(command: CodexVoiceCommand, link: GatewayLink) {
     this.#ctx.state.voice.accept(this.#ctx, link, command);
@@ -188,6 +185,7 @@ export class WorkerHost {
 
     if (link.welcome.threadLifecycle) this.applyThreadLifecycle(link.welcome.threadLifecycle);
     this.#ctx.remoteDevices.attach(link);
+    this.#ctx.state.agentTools.remoteDesktops.attach(link);
     this.previews.attach(link);
     this.#ctx.state.link = link;
     this.#ctx.state.delivery = delivery;
@@ -238,6 +236,7 @@ export class WorkerHost {
   detach(link: GatewayLink): void {
     if (!this.#ctx.ops.detachGateway(link)) return;
     this.#ctx.remoteDevices.detach(link);
+    this.#ctx.state.agentTools.remoteDesktops.detach(link);
 
     this.#ctx.state.cancelLinkRequests();
     this.previews.detach(link);
@@ -340,9 +339,8 @@ export class WorkerHost {
     if (command.kind.case === "dockerPool" || command.kind.case === "evaluateResearch")
       return this.#handleCommand(command, link);
 
-    // Device command IDs and file bytes never cross a link through a cached result or a pending promise.
-    if (command.kind.case === "remoteDevice" || command.kind.case === "deviceArtifact")
-      return this.storage.use(() => this.#handleCommand(command, link));
+    // Automation results never cross a link through a cached result or a pending promise.
+    if (linkScoped(command)) return this.storage.use(() => this.#handleCommand(command, link));
     const pending = this.#commands.get(command.commandId);
 
     if (pending) return pending;
@@ -446,11 +444,12 @@ export class WorkerHost {
   }
 
   async close(): Promise<void> {
+    const desktops = this.#ctx.state.agentTools.remoteDesktops.close();
     this.#ctx.state.voice.close();
     this.secrets.disableProjectTurns();
     await Promise.all([this.#ctx.state.voice.drain(), this.#ctx.state.creativeRenders.close(true)]);
     await Promise.all([this.#ctx.advisors.close(), this.#ctx.shells.close()]);
-    await this.#ctx.remoteDevices.close();
+    await Promise.all([this.#ctx.remoteDevices.close(), desktops]);
     await this.#previewCleanup.stop();
     await this.storage.stop();
     await Promise.allSettled(this.#ctx.state.threadCleanup.values());

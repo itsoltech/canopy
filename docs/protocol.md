@@ -1,5 +1,37 @@
 # Protokół gateway ↔ worker
 
+Status (2027-01-01, kod źródłowy). [Zdalny Agent Desktop](automation-tools.md#operacje-zdalne-agent-desktop)
+korzysta z MCP na docelowym workerze z `remote_desktop_mcp_v1`.
+`WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
+
+- `ThreadSpec.remote_desktop_mcp` (526) rozszerza `remote_desktop_tools`
+  po uzgodnieniu `remote_desktop_mcp_v1` z workerem wątku. Bez tej flagi
+  starszy gateway dostaje wyłącznie żądania z podstawowego katalogu.
+- `RunAgentToolRequest.use_desktop_mcp` (5) sygnalizuje zgodę obejmującą
+  nowy zakres. Między gatewayami wymaga `linked_desktop_mcp_v1` i
+  `bot_desktop_grant_revision_v1` po obu stronach tego samego bezpośredniego
+  połączenia. Starszy worker lub partner z obsługą rewizji może nadal wykonywać
+  podstawowe operacje w tle. Nowe operacje wymagają aktualizacji. Dotyczy to
+  też `press` i `open`, gdy celem jest Linux lub nie udało się potwierdzić
+  systemu operacyjnego komputera.
+- `RunAgentTool.desktop_mcp` (11) niesie nazwę i argumenty pojedynczego
+  wywołania. `catalog` i `mcp` korzystają z sesji `remote-<id tury>` lub
+  `bot-<id tury>`. Gateway docelowy sprawdza też podstawowe operacje i tłumaczy
+  je na MCP. Tylko on dodaje do `RemoteDesktopCall` zgodę na wejście fizyczne,
+  zgodę na pracę przy blokadzie i aktualną rewizję dostępu. Odrzuca te pola,
+  jeśli ustawił je wywołujący. Rewizja obowiązuje przy dopuszczeniu polecenia
+  i przy publikacji wyniku. Jej zmiana wyklucza użycie poprzedniej sesji MCP
+  i dowodu odczytu okna do pracy przy blokadzie.
+- Worker weryfikuje schemat zainstalowanego narzędzia i ograniczenia Canopy.
+  Przy przerwaniu żądania gateway może wysłać `cancel-desktop` z identyfikatorem
+  polecenia w `target` na tym samym połączeniu i w tej samej sesji.
+  Wycofanie zgody blokuje zwrot danych. Nie cofa już dostarczonych zdarzeń.
+  Worker zamyka procesy MCP po utracie łącza lub trzech minutach bezczynności.
+- `AgentToolOutput.desktop_error` (6) zawiera wyłącznie komunikat ze wspólnej
+  listy, bez surowego błędu, obrazu ani tekstu odpowiedzi. Wynik może zawierać
+  do 512 KiB tekstu lub 4 MiB PNG. Po niepewnym wyniku gateway nie wysyła
+  operacji ponownie. Potwierdzenie bota wiąże skrót argumentów z wywołaniem.
+
 Status (2026-12-29, kod źródłowy). [Creative](./creative.md) dodaje metodę UI
 `CreativeEdit` oraz polecenie `creative_edit` (246) z wynikiem `CommandResult.creative_edit`
 (248). Wymaga `creative_edit_v1` na bieżącym połączeniu. Wersja `WORKER_LINK_PROTOCOL`
