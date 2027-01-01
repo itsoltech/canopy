@@ -6,7 +6,7 @@ import { ui, UsageScope } from "@canopy/contracts";
 import { parseResearchList, type ResearchConfig, type ResearchRun } from "@canopy/domain/autoresearch";
 import { parseJson } from "@canopy/domain/json";
 import { tempDirs } from "@canopy/testing";
-import { loadTrials, markTrial, reportParts, syncRun } from "@canopy/ui/autoresearch-client";
+import { loadTrials, markTrial, reportParts, researchDocuments, syncRun } from "@canopy/ui/autoresearch-client";
 import { SqlClient } from "effect/sql";
 import {
   advance,
@@ -276,8 +276,8 @@ describe("autoresearch core runs, ranking, branching, and limits", () => {
     scriptWorker(gw);
     const { id } = await start(gw, await config(gw, "sources"));
     const api = request(gw);
-    const links = Array.from({ length: 20 }, (_, i) => `https://example.org/study/${i}?${"a".repeat(900)}`);
-    const analysis = "The median decreased. ".repeat(1200) + "Check the tail.";
+    const links = Array.from({ length: 40 }, (_, i) => `https://example.org/study/${i}?${"a".repeat(900)}`);
+    const analysis = "The median decreased. ".repeat(2200) + "Check the tail.";
     const evidence = "The tail increased. ".repeat(340) + "The sample was small.";
     const research = await turn(gw, id, 1, "research");
     await research.finish(`## Hypothesis\nLatency fell.\n## Analysis\n${analysis}\n## Sources\n${links.join("\n")}`);
@@ -294,7 +294,7 @@ describe("autoresearch core runs, ranking, branching, and limits", () => {
     expect(gw.worker.started.size).toBe(3);
     const saved = await syncRun(api, id);
     expect(saved.report).toBe(markdown);
-    expect(saved.sourceCount).toBe(21);
+    expect(saved.sourceCount).toBe(41);
     expect((await loadTrials(api, id, [1]))[0]).toMatchObject({ analysis, evidence, sources: [...links, extra] });
     let exported = "";
 
@@ -303,6 +303,104 @@ describe("autoresearch core runs, ranking, branching, and limits", () => {
     expect(exported).toContain(analysis);
     expect(exported).toContain(evidence);
     expect(exported).toContain(extra);
+    const files = new Map<string, string>();
+
+    for await (const file of researchDocuments(api, saved, [])) files.set(file.path, file.content);
+    expect(files.get("report.md")).toBe(markdown);
+    expect(files.get("materials/1.md")).toContain(analysis);
+    expect(files.get("reviews/1.md")).toContain(evidence);
+    expect(files.get("sources.md")).toContain(extra);
+    expect(files.get("README.md")).toContain("(materials/1.md)");
+  }, 30_000);
+
+  test("the latest cited checks count once across revisions, repairs and export", async () => {
+    scriptWorker(gw);
+    const instructions = "Deliverables v1: 100 / 90%\nCollect 100 distinct methods.";
+    const { id } = await start(gw, { ...(await config(gw, "sources")), rounds: 2, instructions });
+    const first = await turn(gw, id, 1, "research");
+
+    const items = Array.from(
+      { length: 100 },
+      (_, i) => `### Item k${i} [${i === 90 ? 0 : 1}] Method ${i}\nProcedure ${i}.`,
+    );
+
+    const batch = (parts: string[]) =>
+      "## Hypothesis\nSeparate methods.\n## Analysis\n" + parts.join("\n") + "\n## Sources\nhttps://example.org/study";
+
+    const verdict = (checks: string[]) =>
+      "## Verdict\nsupported\n## Evidence\nGroup result.\n## Checks\n" +
+      checks.join("\n") +
+      "\n## Sources\nhttps://example.org/check";
+
+    const context = "Background. ".repeat(4000);
+    await first.finish(batch([context, ...items, "### Item other [1] Different name\nProcedure 0."]));
+    const review = await turn(gw, id, 2, "review");
+    expect(review.prompt).toContain("Method 99\nProcedure 99.");
+    expect(review.prompt).toContain("https://example.org/study");
+    const checks = items.slice(0, 99).map((_, i) => `- k${i}: pass [${i <= 90 ? 1 : 0}] Source assessment.`);
+    await review.finish(verdict(checks));
+    const repair = await turn(gw, id, 3, "review");
+    expect(repair.prompt).toContain("Check every item ID");
+    await repair.finish(verdict([...checks, "- other: pass [1] Same reference."]));
+    const second = await turn(gw, id, 4, "research");
+    expect(second.prompt).toContain("Numeric targets reached · 100 items");
+    expect(second.prompt).toContain("90 of 100 passed");
+    await second.finish(batch(["### Item k1 [1] Method 1\nRevised procedure."]));
+    const revised = await turn(gw, id, 5, "review");
+    await revised.finish(verdict(["- k1: revise [1] Missing step."]));
+    const report = await turn(gw, id, 6, "report");
+    expect(report.prompt).toContain("89 of 100 passed");
+    await report.finish("The results are mixed.");
+    await advance(gw, id, (s) => s.status === "completed");
+    const api = request(gw);
+    const saved = await syncRun(api, id);
+    expect(saved.trials[0]?.items).toBeUndefined();
+    expect(saved.report).toContain("Partial delivery · 100 items");
+    expect(saved.report).toContain("89 of 100 passed");
+    const files = new Map<string, string>();
+
+    for await (const file of researchDocuments(api, saved, [])) files.set(file.path, file.content);
+    const index = files.get("README.md");
+    expect(index).toContain("89 of 100 passed");
+    expect(index).toContain("1 duplicate excluded");
+    expect(files.get("reviews/1.md")).toContain("k90: unverified");
+    expect(files.get("reviews/1.md")).toContain("k91: unverified");
+    expect(files.get("reviews/1.md")).toContain("k99: unverified");
+    expect(index).toContain("(items/2-1.md)");
+    expect(index).not.toContain("(items/1-2.md)");
+    expect(files.get("items/1-2.md")).toContain("Procedure 1.");
+    expect(files.get("items/2-1.md")).toContain("Revised procedure.");
+    expect(files.get("reviews/2.md")).toContain("k1: revise [2] Missing step.");
+    expect(files.get("items/2-1.md")).toContain("https://example.org/check");
+  }, 30_000);
+
+  test("a budget stop preserves the actual batch without passing unreviewed items or running a synthesis", async () => {
+    scriptWorker(gw);
+    const instructions = "Deliverables v1: 3 / 90%\nCollect methods.";
+    const { id } = await start(gw, { ...(await config(gw, "sources")), instructions, budgetUsd: 1 });
+    const first = await turn(gw, id, 1, "research");
+    gw.worker.emit(first.threadId, first.turnId, {
+      case: "usageUpdated",
+      value: { usage: { scope: UsageScope.TURN, inputTokens: 25n, outputTokens: 10n, reportedCostUsd: 0.01 } },
+    });
+    await first.finish("## Hypothesis\nA guide is feasible.\n## Analysis\nYes.\n## Sources\nNone");
+    const repair = await turn(gw, id, 2, "research");
+    expect(repair.prompt).toContain("Include the requested material");
+    const usage = { scope: UsageScope.TURN, inputTokens: 25n, outputTokens: 10n, reportedCostUsd: 1 };
+    gw.worker.emit(repair.threadId, repair.turnId, { case: "usageUpdated", value: { usage } });
+    await repair.finish(
+      "## Hypothesis\nOne method.\n## Analysis\n### Item m1 [1] One\nActual content.\n## Sources\nhttps://example.org/1",
+    );
+    const result = await advance(gw, id, (s) => s.status === "completed");
+    expect(result.stopReason).toBe("budget");
+    expect(result.report).toContain("2 missing");
+    expect(result.report).toContain("0 of 1 passed");
+    expect(gw.worker.started.size).toBe(2);
+    const files = new Map<string, string>();
+
+    for await (const file of researchDocuments(request(gw), result, [])) files.set(file.path, file.content);
+    expect(files.get("items/1-1.md")).toContain("Actual content.");
+    expect(files.get("README.md")).toContain("[pending]");
   }, 30_000);
 
   test("a reviewer cannot upgrade an uncited hypothesis to a verified result", async () => {

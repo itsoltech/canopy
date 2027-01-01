@@ -2,7 +2,10 @@ import { PermissionMode, Provider } from "@canopy/contracts";
 import { Schema } from "effect";
 import { copySafePath } from "./workspace-copy-path.ts";
 
+import { researchItem } from "./autoresearch-documents.ts";
 import { researchAgent, researchAssets, researchFleet, researchInfrastructure } from "./autoresearch-fleet.ts";
+
+export * from "./autoresearch-documents.ts";
 
 export * from "./autoresearch-fleet.ts";
 
@@ -137,6 +140,7 @@ export const researchMetrics = Schema.Record(Schema.String, Schema.Finite);
 export const predictionLimit = 400;
 
 export const researchTrial = Schema.Struct({
+  items: Schema.optional(Schema.Array(researchItem)),
   workerId: Schema.optional(Schema.String),
   workerName: Schema.optional(Schema.String),
   artifacts: Schema.optional(researchAssets),

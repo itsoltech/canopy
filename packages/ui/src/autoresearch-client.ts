@@ -8,6 +8,7 @@ import {
   type ResearchRun,
   type ResearchTrial,
 } from "@canopy/domain/autoresearch";
+import { documentFiles } from "./autoresearch-documents.ts";
 import { followUps, reportHeader, trialNotes } from "./autoresearch-report.ts";
 import type { runSettings } from "./autoresearch.ts";
 
@@ -149,31 +150,63 @@ export async function* reportParts(
   settings: ReturnType<typeof runSettings>,
   signal?: AbortSignal,
 ): AsyncGenerator<string> {
-  const { trials } = run;
-  const until = trials.at(-1)?.index ?? -1;
   const tree = followUps(run);
   yield reportHeader(run, settings);
+
+  for await (const page of exportPages(request, run, signal)) {
+    const parts = page.map(({ trial, parent }) => trialNotes(trial, run, parent, tree.get(trial.index) ?? []));
+    yield "\n" + parts.join("\n\n") + "\n";
+  }
+}
+
+async function* exportPages(request: ResearchRequest, run: ResearchRun, signal?: AbortSignal) {
+  const { trials } = run;
+  const until = trials.at(-1)?.index ?? -1;
   let after = -1;
   let offset = 0;
 
   while (after < until) {
     signal?.throwIfAborted();
     const page = parseResearchExport(await request("export", run.id, JSON.stringify({ after, until }), signal));
+    signal?.throwIfAborted();
     const parents = new Map(page.parents.map((t) => [t.index, t]));
-    const parts: string[] = [];
 
     if (!page.trials.length) throw new Error("Couldn’t read all the rounds. Refresh the run and try again.");
 
-    for (const trial of page.trials) {
+    yield page.trials.map((trial) => {
       const record = trials[offset++];
 
       if (!record || record.index !== trial.index || record.decision !== trial.decision)
         throw new Error("The results changed. Export the report again.");
       const parent = trial.parentIndex === undefined ? undefined : parents.get(trial.parentIndex);
-      parts.push(trialNotes({ ...trial, marked: record.marked }, run, parent, tree.get(trial.index) ?? []));
       after = trial.index;
-    }
 
-    yield "\n" + parts.join("\n\n") + "\n";
+      return { trial: { ...trial, marked: record.marked }, parent };
+    });
   }
+
+  if (offset !== trials.length) throw new Error("Couldn’t read all the rounds. Refresh the run and try again.");
+}
+
+export async function* researchDocuments(
+  request: ResearchRequest,
+  run: ResearchRun,
+  settings: ReturnType<typeof runSettings>,
+  signal?: AbortSignal,
+) {
+  if (run.config.mode !== "sources") throw new Error("Choose a Web sources run to export documents.");
+  signal?.throwIfAborted();
+  const files = documentFiles(run, settings);
+
+  if (run.report) yield { path: "report.md", content: run.report };
+
+  for await (const page of exportPages(request, run, signal)) {
+    for (const { trial } of page) {
+      signal?.throwIfAborted();
+      yield* files.round(trial);
+    }
+  }
+
+  signal?.throwIfAborted();
+  yield* files.index();
 }

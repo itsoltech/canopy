@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { ui } from "@canopy/contracts";
 import { Schema } from "effect";
 import {
+  documentEntry,
   researchRun,
   researchTrial,
   type ResearchConfig,
@@ -10,6 +11,7 @@ import {
 } from "@canopy/domain/autoresearch";
 import { getResearch, updateResearch, type ResearchRow } from "../store/autoresearch.ts";
 import { researchWindow, saveResearchTrial } from "../store/autoresearch-trials.ts";
+import { progress } from "./autoresearch-documents.ts";
 import { coreState, InvalidError } from "./core-context.ts";
 import type { GatewayCore } from "./core.ts";
 
@@ -27,6 +29,7 @@ const task = Schema.Struct({
 export type ResearchTask = typeof task.Type;
 
 const state = Schema.Struct({
+  inventory: Schema.optional(Schema.Array(documentEntry)),
   poolRequests: Schema.optional(Schema.Array(Schema.String)),
   roots: Schema.optional(Schema.Array(Schema.Struct({ workerId: Schema.String, rootPath: Schema.String }))),
   batch: Schema.optional(Schema.Array(task)),
@@ -122,6 +125,19 @@ export async function saveStep(
 
   const ended = run.status !== "running" && run.status !== "paused";
 
+  if (ended && (row.status === "running" || row.status === "paused")) {
+    const delivery = progress(next);
+
+    if (delivery)
+      run = {
+        ...run,
+        report: [
+          `**${delivery.summary}**`,
+          run.report || "No final report. Export the saved rounds to see the available material and reviews.",
+        ].join("\n\n"),
+      };
+  }
+
   if (ended && run.infrastructure) {
     const nodes = run.infrastructure.nodes.map((node) =>
       node.round === undefined
@@ -148,6 +164,7 @@ export async function saveStep(
       ...row,
       stateJson: JSON.stringify({
         ...next,
+        inventory: ended ? undefined : next.inventory,
         run,
         ...(ended && { batch: uncollected?.length ? uncollected : undefined, batchCache: undefined }),
         origin: run.phase === "baseline" ? next.origin : undefined,

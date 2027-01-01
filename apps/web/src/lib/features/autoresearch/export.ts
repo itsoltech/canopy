@@ -1,24 +1,49 @@
 import type { ResearchRun } from "@canopy/domain/autoresearch";
 import { reportFileName, type runSettings } from "@canopy/ui/autoresearch";
-import { reportParts } from "@canopy/ui/autoresearch-client";
+import { reportParts, researchDocuments } from "@canopy/ui/autoresearch-client";
 import { request } from "./api.ts";
+import { documentZip } from "./document-zip.ts";
+
+export type ExportFormat = "report" | "documents";
 
 type FilePicker = Window & {
   showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
 };
 
-export async function exportReport(run: ResearchRun, settings: ReturnType<typeof runSettings>, signal: AbortSignal) {
-  const suggestedName = reportFileName(run);
+export async function exportRun(
+  run: ResearchRun,
+  settings: ReturnType<typeof runSettings>,
+  format: ExportFormat,
+  signal: AbortSignal,
+) {
+  const documents = format === "documents";
+  const name = reportFileName(run);
+  const suggestedName = documents ? name.replace(/\.md$/, ".zip") : name;
   const picker: FilePicker = window;
-  const parts = reportParts(request, run, settings, signal);
+
+  const parts = documents
+    ? documentZip(researchDocuments(request, run, settings, signal), signal)
+    : reportParts(request, run, settings, signal);
 
   if (picker.showSaveFilePicker) {
-    const file = await picker.showSaveFilePicker({ suggestedName });
+    let file: FileSystemFileHandle;
+
+    try {
+      file = await picker.showSaveFilePicker({ suggestedName });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      throw error;
+    }
+
     signal.throwIfAborted();
     const writer = await file.createWritable();
 
     try {
-      for await (const part of parts) await writer.write(part);
+      for await (const part of parts) {
+        signal.throwIfAborted();
+        await writer.write(part);
+      }
+
       signal.throwIfAborted();
       await writer.close();
     } catch (error) {
@@ -29,18 +54,24 @@ export async function exportReport(run: ResearchRun, settings: ReturnType<typeof
     return;
   }
 
-  // Browsers without direct file access still consume the report one chunk at a time.
-  const stream = new ReadableStream<string>({
+  // Browsers without direct file access need a complete Blob to start the download.
+  const encoder = new TextEncoder();
+
+  const body = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller) {
       const part = await parts.next();
+      signal.throwIfAborted();
 
       if (part.done) controller.close();
-      else controller.enqueue(part.value);
+      else controller.enqueue(part.value instanceof Uint8Array ? part.value : encoder.encode(part.value));
+    },
+    async cancel() {
+      await parts.return(undefined);
     },
   });
 
-  const body = stream.pipeThrough(new TextEncoderStream(), { signal });
-  const file = await new Response(body, { headers: { "Content-Type": "text/markdown;charset=utf-8" } }).blob();
+  const type = documents ? "application/zip" : "text/markdown;charset=utf-8";
+  const file = await new Response(body, { headers: { "Content-Type": type } }).blob();
   signal.throwIfAborted();
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");

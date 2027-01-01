@@ -44,7 +44,7 @@ function codeBlock(lines: string[], start: number) {
 }
 
 // Parse only headings outside fenced code so a query or a program can contain heading-like lines.
-export function sections(text: string) {
+export function sections(text: string, checks = false) {
   const values = new Map<string, string[]>();
   const files: { path: string; content: string }[] = [];
   let block: string[] | undefined;
@@ -66,6 +66,7 @@ export function sections(text: string) {
     }
 
     const heading =
+      (checks && /^##\s+(checks)\s*$/i.exec(line)) ||
       /^##\s+(parent|strategy|hypothesis|prediction|falsification|analysis|parameters|sources|verdict|evidence|search)\s*$/i.exec(
         line,
       );
