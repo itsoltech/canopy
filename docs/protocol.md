@@ -1,7 +1,8 @@
 # Protokół gateway ↔ worker
 
 Status (2027-01-01, kod źródłowy). [Zdalny Agent Desktop](automation-tools.md#operacje-zdalne-agent-desktop)
-korzysta z MCP na docelowym workerze z `remote_desktop_mcp_v1`.
+korzysta z MCP na docelowym workerze z `remote_desktop_mcp_v1`. Wspólna lista
+błędów obejmuje wskazówki po potwierdzonym niewysłaniu akcji na Macu.
 `WORKER_LINK_PROTOCOL` pozostaje bez zmian. Dostępność w kanałach zależy od [wydania](release.md).
 
 - `ThreadSpec.remote_desktop_mcp` (526) rozszerza `remote_desktop_tools`
@@ -28,7 +29,10 @@ korzysta z MCP na docelowym workerze z `remote_desktop_mcp_v1`.
   Wycofanie zgody blokuje zwrot danych. Nie cofa już dostarczonych zdarzeń.
   Worker zamyka procesy MCP po utracie łącza lub trzech minutach bezczynności.
 - `AgentToolOutput.desktop_error` (6) zawiera wyłącznie komunikat ze wspólnej
-  listy, bez surowego błędu, obrazu ani tekstu odpowiedzi. Wynik może zawierać
+  listy, bez surowego błędu, obrazu ani tekstu odpowiedzi. Wskazówkę o osobnym
+  kliknięciu lub zmianie wartości po odmowie w tle wybiera worker na podstawie
+  stanu sesji, uprawnień i wyniku akcji. Starszy gateway odrzuci nieznany komunikat.
+  Wynik może zawierać
   do 512 KiB tekstu lub 4 MiB PNG. Po niepewnym wyniku gateway nie wysyła
   operacji ponownie. Potwierdzenie bota wiąże skrót argumentów z wywołaniem.
 

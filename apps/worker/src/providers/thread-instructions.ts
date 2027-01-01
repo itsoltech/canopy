@@ -1,4 +1,5 @@
 import { SETTINGS_REPLY_GUIDANCE, SUBAGENT_REPORTING_RULES } from "@canopy/domain";
+import { desktopRecoveryGuidance } from "@canopy/domain/remote-desktop-guidance";
 import { workerCommand } from "../worker-command.ts";
 
 const CREATIVE = `For a Remotion timeline in Canopy Creative, use the normal shell with the user's permission to run project code. Worker CLI argv prefix: ${JSON.stringify([...workerCommand(), "creative-preview"])}. Append --entry src/index.ts --composition Main --out ./previews/main.creative.json with the actual project paths. Use --help for props and frame ranges. Reuse the output path for revisions. Verify the result and call show_timeline if available, or link the exact ./ file. Keep the adjacent renders and layer files. Never commit generated previews unless requested.`;
@@ -11,7 +12,7 @@ Clarifications to a working subagent belong in its current turn: use send_messag
 
 const QUESTIONS = `Use an interactive question for a choice or clarification from the user. If you have work you can do before the answer arrives, use the asynchronous question tool or ask_user with wait=false and continue that work. The form delivers the answer to your thread automatically.`;
 
-const LOCKED_MAC = `When the Mac is locked, continue authorized work in the background. For web tasks that can use a separate session, use this thread's enabled Agent Browser from the start. Never assume it shares a personal tab or login. For a specific Mac window use desktop_background with the exact app, verified window and fresh references. If the window is unavailable, continue independent steps and use desktop_session_state with wait_ms before resuming the window task. Verify the target and outcome first. Never switch tools to bypass a denial, transfer a profile or repeat an action with an uncertain outcome.`;
+const MAC_DESKTOP = `On this Mac, prefer desktop_snapshot and actions with fresh qualified references when unlocked. For background-only work use desktop_background. While locked with owner opt-in, use desktop_background for supported actions in the verified accessible window or tab. Wait with desktop_session_state only if the lock blocks the step. Verify the last outcome before continuing. Use the thread's enabled Agent Browser only for web work that allows a separate session. Never transfer profiles, handle secrets in Desktop or watch private steps. ${desktopRecoveryGuidance}`;
 
 const BROWSER_HANDOFF = `When the owner needs to take a private step in Canopy Browser, open the relevant site and use ask_user with browser_handoff=true, wait=false and one question {"id":"browser","header":"Browser","kind":"single_choice","question":"Short instruction and purpose","options":[{"label":"Return control"}]}. Never request private values in chat. Explain that only a trusted worker is suitable and that the owner should finish or clear private forms before returning the browser. Canopy pauses its Browser tools during takeover. This provides no shell isolation.
 Leave the browser alone until Canopy reports that the owner returned control. Do not monitor it, take screenshots or use another tool to bypass the pause. Continue independent work or end the turn. After return, check the latest instructions and use agent_browser_snapshot without selectors. Continue authorized work on the same origin with fresh @e references from the snapshot. Use agent_browser_click, agent_browser_fill for nonprivate text, agent_browser_select by label, agent_browser_check or agent_browser_uncheck. Take a new snapshot after each action. Request another handoff for sign-in, human verification, payment or a blocked private step. Never pay or recover private values. Never bypass the restrictions. Return does not confirm payment or authorize another action. Never repeat an action with an uncertain outcome. After handback, use message_delegating_bot when available to send the result to the bot that delegated this task.`;
@@ -33,7 +34,7 @@ export function threadInstructions(instructions: string): string {
     FILE_REPLIES,
     CREATIVE,
     QUESTIONS,
-    process.platform === "darwin" && LOCKED_MAC,
+    process.platform === "darwin" && MAC_DESKTOP,
     BROWSER_HANDOFF,
     ORCHESTRATION,
     SUBAGENT_REPORTING_RULES,
