@@ -70,12 +70,22 @@ test.skipIf(!live)(
             travelMaxMs: 0,
           },
         },
+        "inherit",
       );
-      const covered = await lines.next();
+
+      if (!rendering) throw new Error("Missing renderer for the focused AppKit window");
+
+      const covered = await Promise.race([
+        lines.next(),
+        rendering.closed.then(() => {
+          throw new Error("The macOS renderer exited before the fixture saw the window indicator");
+        }),
+      ]);
+
       expect(covered.value).toBe("covered");
-      rendering?.update(null);
-      rendering?.update();
-      const [status] = await Promise.all([exited, rendering?.closed]);
+      rendering.update(null);
+      rendering.update();
+      const [status] = await Promise.all([exited, rendering.closed]);
       expect(status).toEqual([0, null]);
     } finally {
       rendering?.close();

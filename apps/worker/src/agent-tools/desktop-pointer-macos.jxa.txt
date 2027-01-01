@@ -171,7 +171,8 @@ function animate(action, targetId, marker, info) {
   while (now() < marker.until && sameProcess(action, info)) {
     const start = now();
     const stack = targetStack(targetId, action);
-    if (!stack || !alignPanel(marker, stack.bounds)) return;
+    if (!stack) return "The target window left the visible window stack";
+    if (!alignPanel(marker, stack.bounds)) return "AppKit could not match the target window frame";
 
     // Never float the frame. Only reveal it immediately above the verified window at its own level,
     // so anything covering the target also covers the corresponding part of the frame and caption.
@@ -199,18 +200,18 @@ function run(argv) {
   const targetId = Number(match[1]);
   if (targetId > 0xffffffff) return;
   const info = $.NSMutableData.dataWithLength(136);
-  if (!sameProcess(action, info)) return;
+  if (!sameProcess(action, info)) return "The target process identity changed";
   const app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
   app.finishLaunching;
   const initial = targetStack(targetId, action);
-  if (!initial) return;
+  if (!initial) return "The target window was absent at startup";
   const marker = makePanel(initial.bounds, action);
   marker.until = now() + action.idleMs;
   marker.cursor = action.cursor && startCursor(action.cursor, null, action.glyph);
   const stop = watchInput(marker, action);
   try {
-    animate(action, targetId, marker, info);
+    return animate(action, targetId, marker, info);
   } finally {
     stop();
     marker.panel.orderOut(null);

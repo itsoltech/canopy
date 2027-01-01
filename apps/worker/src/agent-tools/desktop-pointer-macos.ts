@@ -10,7 +10,11 @@ const script = renderer + "\n" + glyph;
 const idleMs = 6_000;
 
 /** One panel for the lifetime of a verified window. Only cursor data and renewals cross the private pipe. */
-export function showMacDesktopPointer(identity: WindowIdentity, cursor?: DesktopPointerAction) {
+export function showMacDesktopPointer(
+  identity: WindowIdentity,
+  cursor?: DesktopPointerAction,
+  diagnostics: "ignore" | "inherit" = "ignore",
+) {
   const { id: windowId, pid, process_instance: processInstance } = identity;
 
   if (
@@ -23,7 +27,9 @@ export function showMacDesktopPointer(identity: WindowIdentity, cursor?: Desktop
 
   // Like other interactive processes, a renderer can outlive many calls. Leave short utility slots for Preview.
   const child = governNodeSpawn("harness", () =>
-    spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, initial], { stdio: ["pipe", "ignore", "ignore"] }),
+    spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", script, initial], {
+      stdio: ["pipe", diagnostics, diagnostics],
+    }),
   );
 
   const close = () => {
