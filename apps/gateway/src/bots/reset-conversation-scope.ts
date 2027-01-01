@@ -8,12 +8,4 @@ export function resetConversationScope(sql: SqlClient.SqlClient, target: Stateme
     : sql`true`;
 }
 
-/** A reset chat starts with its visible summary. Scope the floor to its bot and
- * fail closed if an incomplete transfer lacks the summary row. */
-export function resetPrivateMessageFloor(sql: SqlClient.SqlClient, bot: string) {
-  return isSqlite(sql)
-    ? sql`m.seq >= (SELECT CASE WHEN b.history_generation='' THEN 0 ELSE (
-      SELECT s.seq FROM bot_messages s WHERE s.turn_id=b.history_generation AND s.bot_id=b.id AND s.message_key='summary'
-    ) END FROM bots b WHERE b.id=${bot})`
-    : sql`true`;
-}
+export { resetPrivateMessageFloor } from "../messengers/shared-origin.ts";

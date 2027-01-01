@@ -3,7 +3,7 @@ import { ConnectorToolSchema } from "@canopy/contracts";
 import type { ToolSpec } from "../bots/types.ts";
 import { redactConnector } from "./oauth.ts";
 import type { AccountRow, Credentials } from "./records.ts";
-import { SLACK_POST_ACTION, slackPostName } from "./slack-post-action.ts";
+import { slackWrite, slackPostName, slackEditName } from "./slack-post-action.ts";
 
 /** Bind a discovery result to the saved account, including when discovery preceded its creation. */
 export function testedConnectorTools(
@@ -15,8 +15,8 @@ export function testedConnectorTools(
     const remote = tool.remoteName ?? tool.name;
 
     if (
-      remote === SLACK_POST_ACTION ||
-      (row.connector_type === "slack" && tool.name === slackPostName(row)) ||
+      slackWrite(remote) ||
+      (row.connector_type === "slack" && [slackPostName(row), slackEditName(row)].includes(tool.name)) ||
       redactConnector(remote, value) !== remote ||
       redactConnector(tool.name, value) !== tool.name
     )

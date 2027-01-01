@@ -1,11 +1,10 @@
+import { prepareSlackApproval } from "./slack-approval.ts";
 import { automationKind } from "./automation-approval.ts";
 import { prepareDirectTool } from "./desktop-tool.ts";
 import { runDatabase } from "../database-runner.ts";
 import { automationTask } from "./external-instructions.ts";
 import { SqlClient } from "effect/sql";
 import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
-import { SLACK_POST_ACTION, slackPostChannel } from "../connectors/slack-post-tool.ts";
-import { slackPostFileRows } from "../connectors/slack-post-files.ts";
 import { isHarness, providerOf } from "@canopy/domain/harnesses";
 import { interactionViews } from "./tools/answer-interaction.ts";
 import { wantsThreadPage } from "./tools/read-thread-page.ts";
@@ -21,7 +20,7 @@ import { platformError } from "./errors.ts";
 import { BotStore } from "./store.ts";
 import { approvalPrompt, nextReplyHop, statusPhrase } from "./policy.ts";
 import { threadSharingNotice } from "./approval-fields.ts";
-import { fileApprovalPrompt, forwardingApproval, forwardingIds, localForwardTarget } from "./forwarding.ts";
+import { forwardingApproval, forwardingIds, localForwardTarget } from "./forwarding.ts";
 import type { BotPlatformHost } from "./ports.ts";
 import type { BotTurn, PreparedBotTool, StoredCall, ToolSpec } from "./types.ts";
 import { areaTool } from "./tools/index.ts";
@@ -116,26 +115,7 @@ export async function prepareBotTool(
 ): Promise<PreparedBotTool | undefined> {
   turn = await host.bots.run((s) => s.checkCallOrigin(host.userId, turn, call));
 
-  if (
-    call.tool.source === "mcp" &&
-    call.tool.remoteName === SLACK_POST_ACTION &&
-    call.arguments["attachment_ids"] !== undefined
-  ) {
-    if (!slackPostChannel(call.arguments)) throw new Invalid("Choose a Slack conversation and valid attachment IDs.");
-
-    const files = await runDatabase(
-      host.runtime,
-      slackPostFileRows(
-        { userId: host.userId, botId: turn.bot_id, turnId: turn.id, botLease: turn.lease_token },
-        forwardingIds(call.arguments),
-        await host.attachmentLimits(),
-      ),
-    );
-
-    return fileApprovalPrompt(approvalPrompt(call.tool, call.arguments, statusPhrase(call.tool)), files);
-  }
-
-  if (call.tool.source !== "platform") return undefined;
+  if (call.tool.source !== "platform") return prepareSlackApproval(host, turn, call);
 
   if (call.tool.name === "use_desktop" || automationKind(call.tool.name)) return prepareDirectTool(host, turn, call);
   call = await availableBotCall(host, {

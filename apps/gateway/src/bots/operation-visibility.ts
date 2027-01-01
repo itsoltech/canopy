@@ -5,7 +5,7 @@ import { outsideRunGrant } from "../messengers/watch-return-grant.ts";
 import { trustedBotRun } from "../messengers/trusted-bot-run.ts";
 import { sharedBotTurn } from "../messengers/shared-origin.ts";
 import { botThreadConnection } from "../store/module-access.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION } from "../connectors/slack-post-action.ts";
 import { availableBotFile } from "./file-access.ts";
 import { canReportBotTurn } from "./report-origin.ts";
 import { resetConversationScope, resetPrivateMessageFloor } from "./reset-conversation-scope.ts";
@@ -85,7 +85,7 @@ export function visibleConnector(sql: SqlClient.SqlClient, owner: string) {
     AND (a.all_bots OR EXISTS (SELECT 1 FROM connector_bot_grants g WHERE g.account_id=a.id AND g.bot_id=t.bot_id))
     AND (EXISTS (SELECT 1 FROM ${catalog} WHERE entry.value->>'name'=c.tool->>'name'
       AND entry.value->>'remoteName'=c.tool->>'remoteName')
-      OR (c.tool->>'remoteName'=${SLACK_POST_ACTION} AND a.connector_type='slack' AND t.destination IS NULL
+      OR (c.tool->>'remoteName' IN (${SLACK_POST_ACTION},${SLACK_EDIT_ACTION}) AND a.connector_type='slack' AND t.destination IS NULL
         AND EXISTS (SELECT 1 FROM messenger_accounts a WHERE (a.connector_account_id || '')=c.tool->>'serverId'
           AND a.owner_user_id=${owner} AND a.enabled AND a.deleted_at IS NULL AND ${linkedMessengerActive(sql)}))
       OR (a.connector_type='github_repository' AND EXISTS (SELECT 1 FROM github_accounts g

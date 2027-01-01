@@ -95,6 +95,7 @@ test("reset atomically retires execution content, fences late replay and preserv
 
     const worker = uuid(),
       call = uuid(),
+      post = uuid(),
       routine = call,
       reminder = uuid();
 
@@ -115,6 +116,7 @@ test("reset atomically retires execution content, fences late replay and preserv
 
     for (const [id, name] of [
       [call, "create_routine"],
+      [post, "post_slack_message"],
       [reminder, "schedule_wakeup"],
     ] as const)
       db.query(
@@ -128,6 +130,13 @@ test("reset atomically retires execution content, fences late replay and preserv
         JSON.stringify({ note: "old result" }),
       );
 
+    const account = uuid();
+    db.query(
+      "INSERT INTO messenger_accounts(id,owner_user_id,name,external_id,credentials) VALUES(?,?,'Work','TWORK:BAPP',X'00')",
+    ).run(account, owner);
+    db.query(
+      "INSERT INTO messenger_posts(account_id,owner_user_id,channel_id,message_id,bot_call_id,body) VALUES(?,?,'CTEAM','1700000000.000012',?,'Private progress')",
+    ).run(account, owner, post);
     db.query(
       "INSERT INTO bot_routines(id,bot_id,title,instructions,cron,timezone,schedule_text,hops,next_run_at) VALUES(?,?,'Daily','Inspect queue','0 8 * * *','UTC','Daily',1,'2030-01-01T00:00:00.000000Z')",
     ).run(routine, bot);
@@ -160,8 +169,10 @@ test("reset atomically retires execution content, fences late replay and preserv
     expect(db.query("SELECT text FROM bot_messages WHERE turn_id=?").get(old)).toEqual({
       text: "Remember the review date",
     });
+    expect(db.query("SELECT body FROM messenger_posts").values()).toEqual([["Private progress"]]);
     db.run("DROP TRIGGER reject_summary");
     await reset((s) => s.commit(owner, receipt.resetId, "New summary"));
+    expect(db.query("SELECT body FROM messenger_posts").values()).toEqual([]);
     expect(db.query("SELECT length(payload) AS bytes FROM worker_commands WHERE id=?").get(old)).toEqual({ bytes: 0 });
     expect(db.query("SELECT text,items FROM bot_harness_turns WHERE turn_id=?").get(old)).toEqual({
       text: "",

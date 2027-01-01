@@ -31,7 +31,7 @@ import { sourceSlackReplyTool, textOnlySubscriptionPost } from "./tools/subscrip
 import { askUserTool } from "./ask-user.ts";
 import { alwaysAsk } from "./approval-rules.ts";
 import { Invalid } from "../store/errors.ts";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-tool.ts";
+import { SLACK_EDIT_ACTION, SLACK_POST_ACTION, slackWrite } from "../connectors/slack-post-action.ts";
 import { schedulePageDescription, schedulePageFields } from "./tools/schedules.ts";
 import { PLAN_SLACK_REPLY_RETRY, SKIP_SLACK_REPLY } from "../messengers/provider.ts";
 import { slackCallbackTarget } from "./slack-callback-target.ts";
@@ -164,7 +164,7 @@ export function needsApproval(tool: ToolSpec, policy: string, args: JsonObject =
   if (alwaysAsk(tool, args)) return true;
 
   // Direct Slack delivery requires a decision for this destination, even in full auto.
-  if (tool.source === "mcp" && tool.remoteName === SLACK_POST_ACTION) return true;
+  if (tool.source === "mcp" && slackWrite(tool.remoteName)) return true;
 
   // Protected actions above still require the owner in full auto.
   if (policy === "full_auto") return false;
@@ -247,7 +247,7 @@ export function approvalPrompt(tool: ToolSpec, args: JsonObject, phrase: string)
 
   return [
     `Needs approval · ${phrase}`,
-    ...(tool.source === "mcp" && tool.remoteName !== SLACK_POST_ACTION
+    ...(tool.source === "mcp" && !slackWrite(tool.remoteName)
       ? [`Action: ${heading(tool.remoteName ?? "connected service action")}`]
       : []),
     ...details,
@@ -267,6 +267,8 @@ export function statusPhrase<T extends Pick<ToolSpec, "name" | "source" | "serve
     Predicate.isString(value) ? value.replace(/[\r\n\x00-\x1f]/g, " ").slice(0, 80) : fallback;
 
   if (tool.source === "mcp") {
+    if (tool.remoteName === SLACK_EDIT_ACTION) return `Editing a Slack message · ${label(tool.serverName, "Slack")}`;
+
     if (tool.remoteName === SLACK_POST_ACTION) return `Posting as Canopy · ${label(tool.serverName, "Slack")}`;
 
     const verb = /search|find|query/i.test(tool.remoteName ?? "")

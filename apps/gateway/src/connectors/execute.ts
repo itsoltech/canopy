@@ -1,3 +1,8 @@
+import { SLACK_POST_ACTION, SLACK_EDIT_ACTION, slackEditName, slackWrite } from "./slack-post-action.ts";
+import { prepareSlackEdit } from "./slack-edit-dispatch.ts";
+import { slackEditTool, connectorEdit } from "./slack-edit-tool.ts";
+import type { PreparedPostEdit } from "../messengers/store-posts.ts";
+import { Invalid } from "../store/errors.ts";
 import { ordinaryTools, reservedRemote } from "./batch-tools.ts";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ConnectorTool } from "@canopy/contracts";
@@ -10,13 +15,7 @@ import { mcpCall } from "../bots/mcp.ts";
 import type { McpConnection } from "../bots/types.ts";
 import { connectorPermission, failed, type PermissionContext } from "./calls.ts";
 import { redactConnector } from "./oauth.ts";
-import {
-  prepareSlackPost,
-  SLACK_POST_ACTION,
-  slackPostChannel,
-  slackPostName,
-  slackPostTool,
-} from "./slack-post-tool.ts";
+import { prepareSlackPost, slackPostChannel, slackPostName, slackPostTool } from "./slack-post-tool.ts";
 import { ConnectorFailure, type AccountRow, type Credentials, type ExecutionSource } from "./store.ts";
 import { prepareGitHubCall, type GitHubToolScope } from "./github-repository-call.ts";
 import { githubRepositoryTools } from "./github-repository-tools.ts";
@@ -107,28 +106,29 @@ export async function executeConnector(
 
   if (context.replayOnly) throw new ConnectorFailure("The connector execution receipt is unavailable");
 
-  // Fresh annotations are authoritative for remote tools, never the worker's descriptor.
-  const nativePost = account.connector_type === "slack" && toolName === slackPostName(account);
+  const tool = await resolveTool(context, source, account, toolName, nativeDownload);
 
-  const tool = nativeDownload
-    ? slackDownloadTool(account)
-    : nativePost
-      ? slackPostTool(account)
-      : (account.connector_type === "github_repository"
-          ? githubRepositoryTools(account)
-          : ordinaryTools(await context.catalog(source.userId, source.accountId))
-        ).find((t) => t.name === toolName);
-
-  if (!tool || (!nativeDownload && tool.remoteName === SLACK_DOWNLOAD_ACTION))
-    throw new ConnectorFailure("Connector tool is unavailable");
-
-  if (nativePost && (!slackPostChannel(args) || (args["attachment_ids"] !== undefined && !source.botId)))
+  if (
+    tool.remoteName === SLACK_POST_ACTION &&
+    (!slackPostChannel(args) || (args["attachment_ids"] !== undefined && !source.botId))
+  )
     return failure(
       "Choose a Slack conversation and provide a message of up to 4,000 characters or bot attachment IDs. Use the parent timestamp for a thread reply.",
     );
 
   if (source.botId && source.readOnlyOnly && !tool.readOnly)
     throw new ConnectorFailure("The connector tool now requires approval. Ask the user before retrying.");
+
+  let edit: PreparedPostEdit | undefined;
+
+  if (tool.remoteName === SLACK_EDIT_ACTION) {
+    try {
+      edit = await runDatabase(host.runtime, connectorEdit(source, args));
+    } catch (error) {
+      if (error instanceof Invalid) return failure(error.message);
+      throw error;
+    }
+  }
 
   const binding = source.threadId
     ? await connectorPermission(
@@ -139,6 +139,7 @@ export async function executeConnector(
         args,
         signal,
         account.connector_type === "github_repository" ? fingerprint : undefined,
+        edit?.message.text,
       )
     : undefined;
 
@@ -166,7 +167,7 @@ export async function executeConnector(
 
     if (context.githubScope && BigInt(current.revision) !== BigInt(account.revision))
       throw new ConnectorFailure("GitHub repository access changed before dispatch");
-    const prepared = await prepareCall(context, source, current, tool, args, callId, signal, fileId);
+    const prepared = await prepareCall(context, source, current, tool, args, callId, signal, fileId, edit, !!binding);
     const claimed = await run((s) => s.claimExecution(callId, source, tool.remoteName, fingerprint, binding));
 
     if (!claimed) throw new ConnectorFailure("Connector call already started; outcome unknown. Do not repeat writes.");
@@ -206,17 +207,55 @@ async function prepareCall(
   callId: string,
   signal: AbortSignal,
   fileId: string | undefined,
+  edit: PreparedPostEdit | undefined,
+  approved: boolean,
 ): Promise<{ send(): Promise<JsonValue>; checkAccess?(): Promise<void> }> {
   if (context.githubScope)
     return prepareGitHubCall(context.host.github, context.githubScope, current, tool, args, signal, () =>
       authorizeGitHubSource(context, source),
     );
 
-  if (tool.remoteName === SLACK_POST_ACTION) {
+  if (slackWrite(tool.remoteName)) {
     const sender = await context.run((s) => s.slackMessagingSender(current));
 
     if (!sender)
       return { send: async () => failure("Slack messaging is disconnected. Open Connectors in Canopy to connect it.") };
+
+    const checkAccess = async () => {
+      const authorized = await context.run((s) => s.authorize(source));
+      const active = await context.run((s) => s.slackMessagingSender(authorized));
+
+      if (source.botId && !context.checkBotAccess) {
+        if (!source.turnId || !source.botLease) throw new ConnectorFailure("Posting requires an active bot turn.");
+        const turn = { id: source.turnId, bot_id: source.botId, lease_token: source.botLease };
+        await runDatabase(
+          context.host.runtime,
+          SqlClient.SqlClient.use((sql) => requireOwnerBotTurn(sql, source.userId, turn)),
+        );
+      }
+
+      if (active?.id !== sender.id || BigInt(active.revision) !== BigInt(sender.revision))
+        throw new ConnectorFailure("Slack messaging changed. Check the connected account and send again.");
+    };
+
+    if (edit) {
+      if (edit.accountId !== sender.id) throw new ConnectorFailure("Slack messaging changed.");
+
+      const send = await prepareSlackEdit(
+        context.host,
+        source,
+        String(sender.revision),
+        edit,
+        callId,
+        signal,
+        async () => {
+          if (source.threadId) await checkConnectorTurn(context.host, source, false, approved);
+          await context.checkBotAccess?.();
+        },
+      );
+
+      return { send };
+    }
 
     const send = await prepareSlackPost(
       context.host.runtime,
@@ -229,25 +268,7 @@ async function prepareCall(
       context.host.messengerTransport,
     );
 
-    return {
-      send,
-      checkAccess: async () => {
-        const authorized = await context.run((s) => s.authorize(source));
-        const active = await context.run((s) => s.slackMessagingSender(authorized));
-
-        if (source.botId && !context.checkBotAccess) {
-          if (!source.turnId || !source.botLease) throw new ConnectorFailure("Posting requires an active bot turn.");
-          const turn = { id: source.turnId, bot_id: source.botId, lease_token: source.botLease };
-          await runDatabase(
-            context.host.runtime,
-            SqlClient.SqlClient.use((sql) => requireOwnerBotTurn(sql, source.userId, turn)),
-          );
-        }
-
-        if (active?.id !== sender.id || BigInt(active.revision) !== BigInt(sender.revision))
-          throw new ConnectorFailure("Slack messaging changed. Check the connected account and send again.");
-      },
-    };
+    return { send, checkAccess };
   }
 
   const connection = await context.connection(source.userId, source.accountId);
@@ -291,4 +312,33 @@ async function authorizeGitHubSource(context: ExecutionContext, source: Executio
   if (source.threadId) await checkConnectorTurn(context.host, source, true);
 
   return context.run((store) => store.authorize(source));
+}
+
+/** Resolve native writes from trusted account metadata, never a worker or remote tool descriptor. */
+async function resolveTool(
+  context: ExecutionContext,
+  source: ExecutionSource,
+  account: AccountRow,
+  name: string,
+  download: boolean,
+) {
+  if (download) return slackDownloadTool(account);
+
+  if (account.connector_type === "slack") {
+    if (name === slackPostName(account)) return slackPostTool(account);
+
+    if (name === slackEditName(account)) return slackEditTool(account);
+  }
+
+  const catalog =
+    account.connector_type === "github_repository"
+      ? githubRepositoryTools(account)
+      : ordinaryTools(await context.catalog(source.userId, source.accountId));
+
+  const tool = catalog.find((candidate) => candidate.name === name);
+
+  if (!tool || tool.remoteName === SLACK_DOWNLOAD_ACTION || slackWrite(tool.remoteName))
+    throw new ConnectorFailure("Connector tool is unavailable");
+
+  return tool;
 }

@@ -1,5 +1,9 @@
 # Konektory Canopy
 
+Status (2027-01-01, kod źródłowy). Boty i wątki z dostępem do aplikacji Slack
+mogą [edytować własne posty i aktualizować listy zadań](#bezpośrednia-wysyłka-w-slacku).
+Dostępność w nightly, beta i stable zależy od [wydania](release.md).
+
 Status (2026-12-29, kod źródłowy). Odczyt zdalnego katalogu MCP przyjmuje do 512 narzędzi,
 64 stron paginacji i 4 MiB łącznej odpowiedzi oraz odrzuca powtarzający się kursor;
 zbyt duży katalog zwraca osobną diagnozę (`catalog_too_large`). Zbiorczy katalog zakresu
@@ -772,6 +776,20 @@ W obu ścieżkach gateway wysyła sam tekst przez `chat.postMessage` z tokenem b
 Slack potrzebuje dostępu do rozmowy i zakresu `chat:write`. Narzędzia przyjmują
 tekst w Markdownie do 4000 znaków. Opcjonalne `reply_to` przyjmuje znacznik czasu
 pierwszej wiadomości w istniejącym wątku.
+
+W Messages bot edytuje własny tekst narzędziem `edit_slack_message`. Post wysłany
+przez `canopy_post_slack` może edytować ten sam wątek agenta lub bot w tej samej
+rozmowie. Używa do tego `canopy_edit_slack` z tym samym prefiksem konta. Konektor
+ustala konto z nazwy narzędzia, więc pomija się `account_id` z [przykładu dla Messages](bots.md#edycja-wiadomości-i-postęp-pracy).
+W obu przypadkach `message_id` to znacznik czasu edytowanego wpisu, także dla
+odpowiedzi w wątku. Gateway wysyła pełną treść i formatowanie przez `chat.update`.
+Zmienia tylko wskazany wpis. Odpowiedź końcowa trafia do osobnej wiadomości.
+
+Edycja wymaga nadal aktywnego dostępu w ścieżce publikacji. Właściciel może
+ograniczyć **Always allow** do zmian stanów zadań albo zezwolić na wszystkie
+edycje własnych wiadomości bota na danym koncie i kanale. W wątku agenta
+obowiązuje tryb uprawnień do zapisu. Gdy potrzebna jest zgoda, właściciel
+widzi treść po zmianie. W trybie tylko do odczytu edycja jest niedostępna.
 
 Z włączonym **Files** bot może użyć `attachment_ids` w `post_slack_message`
 oraz `canopy_post_slack` i pominąć tekst, gdy wysyła same pliki. Dotyczy to

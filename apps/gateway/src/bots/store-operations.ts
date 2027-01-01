@@ -148,7 +148,8 @@ function receiptRows(
           AND ${matchesId("c.id")} AND (c.tool->>'source'='mcp' AND
             (${!rebuild} OR coalesce(CAST(c.tool->>'readOnly' AS TEXT),'false') NOT IN ('1','true'))
             OR c.tool->>'name' IN ('schedule_wakeup','message_user','start_thread','send_message',
-              'post_discord_message','post_telegram_message','post_slack_message','send_attachment')
+              'post_discord_message','post_telegram_message','post_slack_message','send_attachment',
+              'edit_discord_message','edit_telegram_message','edit_slack_message')
             OR (${!rebuild} AND c.tool->>'name'='read_attachment'))
         UNION SELECT o.turn_id FROM bot_turns t JOIN messenger_outbound o ON o.turn_id=t.id
           WHERE t.bot_id=${turn.bot_id} AND ${page.turnId ? sql`t.id=${page.turnId}` : sql`true`}
@@ -199,7 +200,7 @@ function receiptRows(
             OR (${visibleStartApproval(sql, owner, projects)})
             OR (c.tool->>'name' IN ('start_thread','send_message') AND ${visibleDelegation(sql, owner, projects)})
             OR EXISTS (SELECT 1 FROM destinations d JOIN routes r ON r.id=d.route_id
-              WHERE c.tool->>'name'='post_' || r.provider || '_message' AND d.channel=c.arguments->>'channel'
+              WHERE c.tool->>'name' IN ('post_' || r.provider || '_message','edit_' || r.provider || '_message') AND d.channel=c.arguments->>'channel'
                 AND (r.account_id || '')=lower(c.arguments->>'account_id')))))
         UNION ALL
         SELECT o.id,t.id,t.conversation_id,coalesce(sent.created_at,t.finished_at,t.created_at),

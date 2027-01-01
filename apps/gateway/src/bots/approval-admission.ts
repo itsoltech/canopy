@@ -1,7 +1,7 @@
 import { reviewOwnerAction, reviewsOwnerCommand } from "./owner-action.ts";
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
-import { SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
+import { slackWrite } from "../connectors/slack-post-action.ts";
 import { Invalid } from "../store/errors.ts";
 import { botPoolApproval } from "./task-pools.ts";
 import { alwaysAsk } from "./protected-tools.ts";
@@ -76,7 +76,7 @@ export function requireProtectedApproval(sql: SqlClient.SqlClient, turn: BotTurn
     alwaysAsk(saved.tool, saved.arguments) &&
     !SELF_GUARDED_PROTECTED_TOOLS.has(saved.tool.name);
 
-  const isDirectSlack = saved.tool.source === "mcp" && saved.tool.remoteName === SLACK_POST_ACTION;
+  const isDirectSlack = saved.tool.source === "mcp" && slackWrite(saved.tool.remoteName);
 
   if (!isProtectedPlatform && !isDirectSlack) return Effect.void;
 

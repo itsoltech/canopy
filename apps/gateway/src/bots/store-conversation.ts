@@ -1,3 +1,4 @@
+import { SLACK_EDIT_ACTION, SLACK_POST_ACTION } from "../connectors/slack-post-action.ts";
 import { namedMessengerMessages } from "../messengers/display-names.ts";
 import { uuidPart } from "../messengers/shared-origin.ts";
 import { approvalRows, messageRows, isSqlite, uuidSet } from "./storage.ts";
@@ -351,7 +352,12 @@ function botWithPendingApprovals(sql: SqlClient.SqlClient, core: BotCore, user: 
 function ownerApprovals(sql: SqlClient.SqlClient, id: string, pendingOnly = false) {
   // Cards deliberately reach the owner; external messages and streaming remain conversation scoped.
   return sql<ApprovalRow & { source_context: string | null }>`SELECT a.*, c.arguments,
-              CASE WHEN c.tool ->> 'source' = 'platform' THEN CASE c.tool ->> 'name'
+              CASE WHEN c.tool->>'remoteName'=${SLACK_EDIT_ACTION} THEN 'Updated message'
+                WHEN c.tool->>'remoteName'=${SLACK_POST_ACTION} AND c.arguments->'tasks' IS NOT NULL THEN 'Progress'
+                WHEN c.tool->>'source' <> 'platform' THEN NULL
+                WHEN c.tool->>'name' IN ('edit_slack_message','edit_telegram_message','edit_discord_message') THEN 'Updated message'
+                WHEN c.tool->>'name' IN ('post_slack_message','post_telegram_message','post_discord_message') AND c.arguments->'tasks' IS NOT NULL THEN 'Progress'
+                ELSE CASE c.tool ->> 'name'
                 WHEN 'add_connector' THEN 'Connection'
                 WHEN 'run_connector_batch' THEN 'Scope' WHEN 'resume_connector_batch' THEN 'Scope'
                 WHEN 'delete_thread' THEN 'Deletion'

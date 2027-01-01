@@ -7,7 +7,16 @@ import type { MessengerCredentials, MessengerEvent, MessengerIngestOutcome, Outb
 
 export const messengerProviders = ["slack", "telegram", "discord"] as const;
 
+export const subscriptionEditTools = messengerProviders.map((provider) => `edit_${provider}_message`);
+
 export type MessengerProvider = (typeof messengerProviders)[number];
+
+/** A status-only grant never authorizes replacing text. Dispatch checks the stored post type. */
+export function editRuleKinds(provider: MessengerProvider, progress: boolean) {
+  const edit = `${provider}_edit`;
+
+  return progress ? [`${provider}_progress`, edit] : [edit];
+}
 
 export function messengerProvider(value: string): MessengerProvider | undefined {
   return messengerProviders.find((provider) => provider === value);

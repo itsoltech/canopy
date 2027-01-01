@@ -141,3 +141,13 @@ export function sharedBotTurn(sql: SqlClient.SqlClient, delegationAccess?: State
         AND ${watchReturnGrant(sql, sql`call`, sql`child.bot_id`)} ${delegationAccess ? sql`AND ${delegationAccess}` : sql``}
     ) SELECT 1 FROM sources s JOIN bot_turns t ON t.id=s.id WHERE t.hops=0 AND ${sharedInput(sql, true)}) END)`;
 }
+
+/** A reset chat starts with its visible summary. Scope the floor to its bot and
+ * fail closed if an incomplete transfer lacks the summary row. */
+export function resetPrivateMessageFloor(sql: SqlClient.SqlClient, bot: string) {
+  return isSqlite(sql)
+    ? sql`m.seq >= (SELECT CASE WHEN b.history_generation='' THEN 0 ELSE (
+      SELECT s.seq FROM bot_messages s WHERE s.turn_id=b.history_generation AND s.bot_id=b.id AND s.message_key='summary'
+    ) END FROM bots b WHERE b.id=${bot})`
+    : sql`true`;
+}

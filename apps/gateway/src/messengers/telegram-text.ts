@@ -1,15 +1,53 @@
+import type { DirectMessageEdit } from "./direct-message-edit.ts";
 import { MessengerError } from "./messenger-error.ts";
 import type { MessengerTransport } from "./provider.ts";
 import { sendTelegramFiles } from "./telegram-files.ts";
-import { confirmedTelegramMessageId, telegramReplyParameters, telegramRequest } from "./telegram-http.ts";
+import {
+  confirmedTelegramMessageId,
+  telegramError,
+  telegramReplyParameters,
+  telegramRequest,
+  validTelegramMessageId,
+} from "./telegram-http.ts";
 import type { MessengerCredentials, OutboundMessage } from "./types.ts";
 
-export { validTelegramMessageId } from "./telegram-http.ts";
+export { validTelegramMessageId };
 
 export const TELEGRAM_SUBSCRIPTION_POST_TOOL = "post_telegram_message";
 export const MAX_TELEGRAM_TEXT_LENGTH = 4096;
 
 export const MAX_TELEGRAM_CAPTION_LENGTH = 1024;
+
+export async function editTelegramText(
+  credentials: MessengerCredentials,
+  { channelId, messageId, text }: DirectMessageEdit,
+  signal: AbortSignal,
+  transport?: MessengerTransport,
+) {
+  if (
+    !/^-?[1-9]\d{0,15}$/.test(channelId) ||
+    !Number.isSafeInteger(Number(channelId)) ||
+    !validTelegramMessageId(messageId)
+  )
+    throw telegramError("configuration", "invalid_message_target");
+
+  const edited = await telegramRequest(
+    "editMessageText",
+    credentials.botToken,
+    {
+      chat_id: channelId,
+      message_id: Number(messageId),
+      text,
+      link_preview_options: { is_disabled: true },
+    },
+    signal,
+    transport,
+    { write: true },
+  );
+
+  if (confirmedTelegramMessageId(edited, channelId) !== messageId)
+    throw telegramError("unknown_write", "invalid_edit_response");
+}
 
 /** Issue one write and require Telegram to identify the accepted message in the requested chat. */
 export async function sendTelegramText(

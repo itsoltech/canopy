@@ -56,6 +56,7 @@ import lifecycleV42 from "./v42-autoresearch-lifecycle.sql" with { type: "text" 
 import pushV42 from "./v42-research-push.sql" with { type: "text" };
 import sqliteV43 from "./v43-show-timeline.sql" with { type: "text" };
 import sqliteV44 from "./v44-process-watchdogs.sql" with { type: "text" };
+import sqliteV45 from "./v45-messenger-posts.sql" with { type: "text" };
 import { registerSqliteSchemaFunctions } from "./functions.ts";
 
 export const sqliteV22 = [storageColumns, storageObjects].join("\n");
@@ -112,10 +113,11 @@ export {
   sqliteV41,
   sqliteV43,
   sqliteV44,
+  sqliteV45,
 };
 
 export const SQLITE_APPLICATION_ID = 0x434e5059;
-export const SQLITE_SCHEMA_VERSION = 44;
+export const SQLITE_SCHEMA_VERSION = 45;
 
 const v1 = { version: 1, base: sqliteV1Base, derived: sqliteV1Derived };
 
@@ -180,7 +182,9 @@ const v42 = { ...v41, version: 42, derived: v41.derived + "\n" + sqliteV42 };
 
 const v43 = { ...v42, version: 43, derived: v42.derived + "\n" + sqliteV43 };
 
-const current = { ...v43, version: SQLITE_SCHEMA_VERSION, derived: v43.derived + "\n" + sqliteV44 };
+const v44 = { ...v43, version: 44, derived: v43.derived + "\n" + sqliteV44 };
+
+const current = { ...v44, version: SQLITE_SCHEMA_VERSION, derived: v44.derived + "\n" + sqliteV45 };
 
 const schemas = [
   v1,
@@ -226,6 +230,7 @@ const schemas = [
   v41,
   v42,
   v43,
+  v44,
   current,
 ];
 
