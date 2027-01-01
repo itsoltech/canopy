@@ -92,7 +92,7 @@ export class VoiceSession {
 
 /** Keep the call alive across feed updates and incoming questions, independent of the text editor. */
 export function useVoiceSession(kind: "thread" | "bot", getId: () => string | undefined) {
-  const id = $derived(getId());
+  const id = $derived(window.canopyConversation ? undefined : getId());
   const session = $derived(id ? new VoiceSession(kind === "thread" ? { threadId: id } : { botId: id }) : undefined);
 
   beforeNavigate(({ from, to }) => {

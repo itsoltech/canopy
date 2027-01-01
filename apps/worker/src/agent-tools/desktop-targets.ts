@@ -24,6 +24,7 @@ import {
   type DesktopTarget,
   type DesktopWindow,
   type DesktopWindowProof,
+  type WindowIdentity,
   verifiedDesktopWindow,
 } from "./desktop-window.ts";
 import type { ToolEnv } from "./paths.ts";
@@ -39,6 +40,8 @@ export class DesktopTargets {
   readonly #observations = new DesktopObservationStore((session) => this.#notify(session));
   readonly #sessions = new Map<string, Session>();
   readonly #watches = new Set<{ session: string; changed: () => void }>();
+
+  constructor(private readonly invalidate?: (session: string) => void) {}
 
   current(session: string) {
     const slot = this.#sessions.get(session);
@@ -84,6 +87,8 @@ export class DesktopTargets {
     const changed = slot.current !== target;
     slot.current = target;
 
+    if (changed && !target) this.invalidate?.(session);
+
     if (visual) this.#observations.set(session, visual.image, visual.signal);
 
     if (changed || hadImage || visual) this.#notify(session);
@@ -127,6 +132,7 @@ export class DesktopTargets {
     signal: AbortSignal,
     native: DesktopNativeCall,
     invoke: DesktopNativeCall,
+    confirmed?: (identity: WindowIdentity) => void,
   ) {
     const command = params.name.slice("desktop_".length).replaceAll("_", "-");
     const args = params.arguments;
@@ -236,6 +242,9 @@ export class DesktopTargets {
     if (command === "screenshot" && result.content.some((block) => block.type === "image") && !image?.target)
       target = undefined;
     this.#replace(session, slot, target, image ? { image, signal } : undefined);
+
+    // Repeated reads renew the native indicator. Preview polling and passive waits never do.
+    if (target && !passive && current() && !signal.aborted) confirmed?.(target.identity);
 
     if (saveSnapshot && target) {
       slot.snapshots.delete(saveSnapshot);

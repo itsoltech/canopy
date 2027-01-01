@@ -27,6 +27,8 @@ import { DesktopCursors, type DesktopCursorSample } from "./desktop-cursor.ts";
 import { AgentToolLifecycle } from "./lifecycle.ts";
 import { DesktopPointerPreferences } from "./desktop-pointer-preferences.ts";
 import { DesktopPointerPresentation } from "./desktop-pointer.ts";
+import type { DesktopPointerAction } from "./desktop-pointer-types.ts";
+import type { WindowIdentity } from "./desktop-window.ts";
 import { toolEnvironment } from "./paths.ts";
 
 const temporary = tempDirs();
@@ -59,8 +61,11 @@ const manifestPath = (dir: string) => join(dir, ".agent-desktop", "sessions", "t
 function pointerFixture() {
   const pointer = new DesktopPointerPresentation(temporary("canopy-cursor-settings-"));
   const shown = new Map<string, DesktopCursorSample>();
-  spyOn(pointer, "show").mockImplementation((session, sample) => {
-    shown.set(session, sample);
+  spyOn(pointer, "show").mockImplementation((session, _identity, sample) => {
+    if (sample) shown.set(session, sample);
+  });
+  spyOn(pointer, "clear").mockImplementation((session) => {
+    shown.delete(session);
   });
   spyOn(pointer, "hide").mockImplementation((session) => {
     shown.delete(session);
@@ -296,6 +301,98 @@ type NativeCall = Parameters<NonNullable<LocalAutomationServer["managed"]>["call
 function result(command: string, data: JsonValue, ok = true): CallToolResult {
   return { content: [], structuredContent: { command, ok, data }, isError: !ok };
 }
+
+test("Desktop marks verified reads and actions independently of the cursor and withdraws obsolete window proofs", async () => {
+  const dir = temporary("canopy-desktop-target-");
+  const env = { HOME: dir };
+  nativeSnapshot(dir, "snapshot-1");
+  const opened: WindowIdentity[] = [];
+  const closed: WindowIdentity[] = [];
+  const actions: (DesktopPointerAction | null | undefined)[] = [];
+
+  const display = new DesktopPointerPresentation(dir, (identity, cursor) => {
+    opened.push(identity);
+    actions.push(cursor);
+    const done = Promise.withResolvers<void>();
+
+    return {
+      closed: done.promise,
+      update: (next) => actions.push(next),
+      close() {
+        closed.push(identity);
+        done.resolve();
+      },
+    };
+  });
+
+  const cursors = new DesktopCursors(display);
+  const managed = cursors.configure("thread", env, false, new AgentToolLifecycle()).managed!;
+  const signal = new AbortController().signal;
+  const identity = { id: background.id, pid: background.pid, process_instance: background.process_instance };
+  const scope = { app: background.app_name, window_id: background.id };
+  let inventory = windows;
+
+  const next: NativeCall = async ({ name }) => {
+    if (name === "desktop_list_windows") return result("list-windows", inventory);
+
+    if (name === "desktop_snapshot")
+      return result("snapshot", { app: scope.app, snapshot_id: "snapshot-1", window: { id: scope.window_id } });
+
+    if (name === "desktop_get") return result("get", { ref, property: "bounds", live: true, value: field });
+
+    if (name === "desktop_status") return result("status", {});
+
+    return result("click", delivery);
+  };
+
+  const read = () => managed.call({ name: "desktop_snapshot", arguments: scope }, signal, next);
+  const click = () => managed.call({ name: "desktop_click", arguments: { ref_id: ref } }, signal, next);
+
+  try {
+    await read();
+    const original = cursors.targets.current("thread")!;
+    expect(opened).toEqual([identity]);
+    expect(actions).toEqual([undefined]);
+    await click();
+    expect(actions.at(-1)).toMatchObject({ click: true, x: 0.25, y: 0.25 });
+    await read();
+    expect(actions.at(-1)).toBeUndefined();
+    await managed.call({ name: "desktop_status", arguments: {} }, signal, next);
+    expect(actions).toHaveLength(3);
+
+    await managed.call({ name: "desktop_cursor_overlay_disable", arguments: {} }, signal, next);
+    expect(actions.at(-1)).toBeNull();
+    await click();
+    expect(actions.at(-1)).toBeUndefined();
+    expect(opened).toEqual([identity]);
+    expect(closed).toEqual([]);
+
+    const replacement = { ...identity, process_instance: "new-generation" };
+    inventory = [front, { ...background, ...replacement }];
+    await read();
+    expect(closed).toEqual([identity]);
+    expect(opened).toEqual([identity, replacement]);
+    cursors.targets.missing("thread", original);
+    expect(closed).toEqual([identity]);
+    cursors.targets.missing("thread", cursors.targets.current("thread")!);
+    expect(closed).toEqual([identity, replacement]);
+
+    inventory = [background, { ...background, id: "another" }];
+    await managed.call({ name: "desktop_list_windows", arguments: { app: scope.app } }, signal, next);
+    expect(opened).toHaveLength(2);
+    await read();
+    const other = cursors.configure("other", env, false, new AgentToolLifecycle()).managed!;
+    await other.call({ name: "desktop_snapshot", arguments: scope }, signal, next);
+    expect(closed).toEqual([identity, replacement, identity]);
+    expect(opened).toEqual([identity, replacement, identity, identity]);
+    cursors.end("thread");
+    expect(closed).toEqual([identity, replacement, identity]);
+    cursors.end("other");
+    expect(closed).toEqual(opened);
+  } finally {
+    cursors.close();
+  }
+});
 
 test("Desktop keeps one confirmed action across slow, refused and cancelled calls, and drops ambiguous positions", async () => {
   const dir = temporary("canopy-desktop-cursor-");

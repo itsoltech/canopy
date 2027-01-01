@@ -11,7 +11,11 @@ export function providePageTitle() {
   const page = $state<{ title?: TitleParts }>({});
   setPage(page);
 
-  return () => windowTitle(...(page.title?.() ?? []));
+  return (compact = false) => {
+    const parts = page.title?.() ?? [];
+
+    return compact ? parts.at(-1)?.trim() || "Canopy" : windowTitle(...parts);
+  };
 }
 
 export function usePageTitle(parts: TitleParts) {

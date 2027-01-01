@@ -85,6 +85,7 @@ appear only as the literal name used by an external tool).
 | artifact | an image, gallery, video or visual the agent publishes in a thread | asset, deliverable |
 | visual | an interactive explanation the agent publishes in a thread; controls change it locally (`Visual` in titles) | widget, app, embed, applet |
 | desktop widget | a plugin's floating display over other apps, placed by the owner from the plugin's settings | desktop app, visual |
+| floating window | a thread or bot chat that stays above other apps in Canopy Desktop | detached thread, popout |
 | reference | a link to an issue, pull request or thread inserted from the composer | citation (a quotation) |
 | reference image | an image the model uses to generate a bot's shape | avatar upload |
 | base branch | the local or remote branch used to start a new worktree | base ref (except when accepting a commit or another Git ref) |

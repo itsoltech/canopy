@@ -42,9 +42,10 @@ int main(void) {
             }];
         const CFTimeInterval start = NSProcessInfo.processInfo.systemUptime;
         __block CFTimeInterval visibleSince = 0;
+        __block NSPanel *cover = nil;
         [NSTimer scheduledTimerWithTimeInterval:0.03 repeats:YES block:^(NSTimer *timer) {
             CFTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-            if (now - start > 20) fail(ready ? "No visible pointer above the expected target point"
+            if (now - start > 20) fail(ready ? "No visible indicator adjacent to the target window"
                                              : "Could not bring the fixture window to the front");
             BOOL focused = window.isKeyWindow && app.isActive &&
                 NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == getpid();
@@ -69,8 +70,7 @@ int main(void) {
                 return;
             }
 
-            // Quartz lists transparent fullscreen system surfaces too. Inspect the panel directly above
-            // our window, and use AppKit hit-testing to check that the requested point is exposed.
+            // Check adjacency to the target, including after a move and a normal-level window covering it.
             CGPoint point = CGPointMake(target.origin.x + 120, target.origin.y + 208);
             NSPoint appKitPoint = NSMakePoint(point.x, NSMaxY(NSScreen.screens.firstObject.frame) - point.y);
             NSInteger hit = [NSWindow windowNumberAtPoint:appKitPoint belowWindowWithWindowNumber:0];
@@ -80,14 +80,23 @@ int main(void) {
                 NSInteger marker = [entry[(__bridge NSString *)kCGWindowNumber] integerValue];
                 pid_t owner = [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue];
                 struct proc_bsdinfo renderer;
-                if ((hit == window.windowNumber || hit == marker) && CGRectContainsPoint(rect, point) &&
-                    CGRectContainsRect(target, rect) && rect.size.width > 1 && rect.size.height > 1 &&
-                    rect.size.width <= 128 && rect.size.height <= 128 &&
+                BOOL expectedHit = cover ? hit == cover.windowNumber : (hit == window.windowNumber || hit == marker);
+                if (expectedHit && CGRectEqualToRect(target, rect) &&
                     [entry[(__bridge NSString *)kCGWindowAlpha] doubleValue] >= 0.9 && owner != getpid() &&
                     proc_pidinfo(owner, PROC_PIDTBSDINFO, 0, &renderer, sizeof(renderer)) == sizeof(renderer) &&
                     renderer.pbi_ppid == getppid()) {
                     if (!visibleSince) visibleSince = now;
-                    if (now - visibleSince >= 0.25) exit(0);
+                    if (now - visibleSince < 0.25) return;
+                    if (cover) exit(0);
+                    visibleSince = 0;
+                    [window setFrame:NSInsetRect(window.frame, 18, 12) display:YES];
+                    cover = [[NSPanel alloc] initWithContentRect:NSInsetRect(window.frame, 40, 40)
+                                                       styleMask:NSWindowStyleMaskNonactivatingPanel
+                                                         backing:NSBackingStoreBuffered defer:NO];
+                    cover.level = NSNormalWindowLevel;
+                    [cover orderFront:nil];
+                    puts("covered");
+                    fflush(stdout);
                     return;
                 }
             }

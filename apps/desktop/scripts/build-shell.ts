@@ -34,6 +34,7 @@ for (const name of [
   "activity-notch-preload",
   "plugin-widget-preload",
   "composer-menu-preload",
+  "conversation-preload",
 ]) {
   const result = await Bun.build({
     entrypoints: [resolve(root, `src/${name}.ts`)],

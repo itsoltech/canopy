@@ -1,5 +1,9 @@
 # Canopy Desktop
 
+Status (2027-01-01, kod źródłowy). W trybach Local i Remote można wyświetlić
+[wątek lub rozmowę z botem nad innymi aplikacjami](#okna-i-sesja).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2026-12-31, kod źródłowy). Desktop w trybie Local używa wyłącznie SQLite. Paczka nie zawiera
 już importera ani pobierania PostgreSQL. Profil z nieprzeniesionym klastrem dostaje odmowę
 startu, a jego pliki pozostają bez zmian. Najpierw uruchom na nim
@@ -489,7 +493,7 @@ W obu trybach Electron zezwala na `getUserMedia` tylko dla dźwięku z mikrofonu
 Sprawdza tożsamość głównego okna, główną ramkę, adres dokumentu i bieżący origin
 lokalnego BFF. Usługi muszą być w stanie `running`, a w trybie zdalnym
 parowanie musi być ważne.
-Ekran konfiguracji, osobne okna ustawień i Preview oraz osadzone ramki nie mają
+Ekran konfiguracji, osobne okna ustawień, rozmów i Preview oraz osadzone ramki nie mają
 dostępu do mikrofonu. Electron odrzuca próby przechwycenia ekranu i żądania
 dostępu do kamery, także w połączeniu z mikrofonem.
 
@@ -499,6 +503,36 @@ zezwolić Canopy na dostęp do mikrofonu w ustawieniach prywatności systemu
 i ponownie uruchomić aplikację.
 
 ### Okna i sesja
+
+**Rozmowa nad innymi oknami.** Wybierz **Thread actions → Float thread on top**
+lub **Bot actions → Float chat on top**. Podczas pracy z Agent Desktop ten sam
+przycisk jest też na pasku miniatury Desktop. Okno otwiera się w prawym dolnym
+rogu ekranu z głównym oknem Canopy, bez przejmowania fokusu. Można je przesuwać
+za tytuł i zmieniać jego rozmiar. Ponowne wybranie tej samej rozmowy pokazuje
+istniejące okno. W głównym oknie można w tym czasie przejść do innego wątku.
+
+Na macOS i Windows włącz **Pass clicks through**, jeśli agent ma kliknąć
+w aplikację pod rozmową. Domyślnie przełącznik jest wyłączony. Po włączeniu
+okno oddaje fokus klawiatury i chowa pole pisania. Kliknięcia poniżej paska
+tytułu trafiają do aplikacji pod spodem. Pasek pozostaje aktywny
+i udostępnia **Stop** podczas pracy agenta. Wyłącz przełącznik, żeby odpisać.
+Na Linuksie można przesunąć okno poza obszar pracy agenta. **Open in main window**
+przywraca rozmowę w głównym oknie i zamyka małe okno. W głównym oknie
+można też edytować pliki wątku i korzystać z mikrofonu. Samo zamknięcie
+okna pozostawia turę w toku. Na Macu, na którym działa agent, widać też
+[oznaczenie sterowanego okna](automation-tools.md#kursor-agenta).
+
+Electron przyjmuje żądanie tylko z głównej ramki głównego okna i sprawdza,
+czy ścieżka identyfikuje właśnie otwarty wątek lub bota na bieżącym BFF.
+Renderer w sandboxie pozostaje na tej trasie. Jego mostek pozwala jedynie
+wrócić do tej rozmowy w głównym oknie i sterować przepuszczaniem kliknięć.
+Każda otwarta rozmowa ma odrębną sesję Chromium w pamięci, żeby strumienie
+SSE innych okien nie zajęły wszystkich połączeń HTTP/1.1 potrzebnych np. do
+zatrzymania tury. Po zamknięciu sesja wraca do puli. Z głównej sesji Electron
+kopiuje tylko cookie wyglądu. Okna mają osobne magazyny lokalne, więc szkice
+wątku między nimi przechodzą przez synchronizację szkiców z gatewayem.
+Zmiana trybu lub gatewaya, utrata parowania
+i zatrzymanie usług zamykają te okna.
 
 **Osobne okno Preview.** Główne okno może otworzyć samodzielny Preview bieżącego
 wątku w trybie lokalnym i zdalnym. Electron dopuszcza wyłącznie trasę Preview
@@ -511,7 +545,7 @@ gatewaya, utrata parowania oraz zatrzymanie usług zamykają okna Preview.
 **Sesja lokalnego BFF.** Electron main generuje losowy 256-bitowy sekret na każde
 uruchomienie i przekazuje go kontrolerowi prywatnym stdin. `web-session.ts` dodaje
 `X-Canopy-Desktop-Session` wyłącznie do żądań na dokładny origin BFF, z głównego
-okna, okna ustawień lub zatwierdzonego okna Preview i ich głównych ramek. Hook obejmuje wszystkie typy zasobów;
+okna, okna ustawień lub zatwierdzonego okna rozmowy albo Preview i ich głównych ramek. Hook obejmuje wszystkie typy zasobów;
 żądania niezaufanych ramek do BFF są blokowane. Nagłówek jest usuwany przed
 wysłaniem do innych celów, także przy przekierowaniach.
 Przy rozpoczynaniu zamykania aplikacji main unieważnia sesję przed zatrzymaniem

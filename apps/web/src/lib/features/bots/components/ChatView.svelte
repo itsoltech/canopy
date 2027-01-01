@@ -3,6 +3,7 @@
   import { tick, untrack, type Snippet } from "svelte";
   import type { Mention, ui } from "@canopy/contracts";
   import CiteLayer from "#lib/features/quotes/CiteLayer.svelte";
+  import { useConversationStop } from "#lib/features/desktop/conversation-stop.svelte.ts";
   import { useQuoteDrafts } from "#lib/features/quotes/quote-drafts.svelte.ts";
   import { toast } from "#lib/shared/ui/toast.svelte.ts";
   import type { ClassValue } from "svelte/elements";
@@ -125,6 +126,13 @@
   const quoteDrafts = useQuoteDrafts();
   const quoteKey = $derived(`bot:${conversation.id}`);
   const composerUnavailable = $derived(syncing || Boolean(composerDisabledReason));
+
+  useConversationStop(() =>
+    running && onstop && !composerUnavailable && !conversation.archived
+      ? { label: "Stop reply", run: onstop, busy: stopping }
+      : undefined,
+  );
+
   const submitting = $derived(composerDraft?.sending ?? false);
   let composerRegion = $state<HTMLElement>();
   let composerHeight = $state(0);
@@ -295,16 +303,16 @@
       class={[direct ? "absolute inset-x-0 top-0" : "relative", "z-20 shrink-0", compact && "pointer-events-none"]}
       bind:clientHeight={headerHeight}
     >
-      <ConversationHeader
-        {conversation}
-        {compact}
-        {subtitle}
-        {onprofile}
-        {syncing}
-        {actions}
-        state={mascotState}
-        event={messageEvent}
-      />
+      {#if !window.canopyConversation}<ConversationHeader
+          {conversation}
+          {compact}
+          {subtitle}
+          {onprofile}
+          {syncing}
+          {actions}
+          state={mascotState}
+          event={messageEvent}
+        />{/if}
       {#if headerNotice}<div bind:clientHeight={noticeHeight}>{@render headerNotice()}</div>{/if}
     </div>
     <div class="relative min-h-0 flex-1" bind:this={timelineRegion}>
@@ -353,6 +361,7 @@
               <WatchBar {onclose} />
             {:else}
               <BotComposer
+                class="conversation-editor"
                 bind:this={composer}
                 bind:value={
                   () => composerDraft?.text ?? draft,

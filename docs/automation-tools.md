@@ -1,5 +1,10 @@
 # Narzędzia automatyzacji agentów
 
+Status (2027-01-01, kod źródłowy). Na macOS Agent Desktop
+[oznacza okno używane przez agenta](#kursor-agenta) obrysem i nazwą aplikacji.
+W Canopy Desktop można [zostawić rozmowę na wierzchu](desktop.md#okna-i-sesja).
+Dostępność w kanałach zależy od [wydania](release.md).
+
 Status (2027-01-01, kod źródłowy). Agent w wątku i bot w prywatnej rozmowie
 mają wspólny [katalog operacji zdalnych](#operacje-zdalne-agent-desktop).
 Worker docelowy używa tego samego MCP co lokalny Agent Desktop.
@@ -1211,6 +1216,20 @@ workera, aby gateway kierował żądanie do jego komputera.
 Sterowanie należy do wątku, którego worker i sesja wyznaczają zakres podglądu.
 
 ## Kursor agenta
+
+Na Macu, na którym agent obsługuje aplikację, worker rysuje niebieski obrys
+i etykietę „Canopy is using …” przy dolnej krawędzi okna. Dotyczy to także
+bota i zdalnego sterowania z innego komputera. Po potwierdzeniu identyfikatora
+okna, PID i czasu startu procesu worker pobiera nazwę aplikacji z macOS.
+Jeśli nazwy brakuje, etykieta mówi „Canopy is using this window”. Na bardzo
+małym oknie zostaje sam obrys. Panel śledzi położenie i rozmiar celu, nie
+przejmuje fokusu i przepuszcza kliknięcia. Inne okna zasłaniają go razem z celem.
+
+Każda obserwacja lub akcja z potwierdzonym oknem odnawia oznaczenie na sześć
+sekund. Odświeżanie Preview i samo oczekiwanie nie przedłużają tego czasu.
+Po utracie celu lub zakończeniu sesji oznaczenie znika. Wyłączenie kursora
+pozostawia obrys i etykietę. Właściciel może równocześnie śledzić turę
+w [osobnym oknie rozmowy](desktop.md#okna-i-sesja).
 
 Kursor pojawia się automatycznie od pierwszej akcji, dla której worker ustalił
 okno i położenie celu. Na Macu widać go także przy zamkniętym Preview.

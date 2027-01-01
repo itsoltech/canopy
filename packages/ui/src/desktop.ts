@@ -270,6 +270,8 @@ export interface DesktopBridge {
     setEnabled(enabled: boolean): Promise<boolean>;
   };
   gatewayMigration?: import("./desktop-migration.ts").DesktopMigrationBridge;
+  /** Floats the conversation currently shown in the main window. */
+  openConversationWindow?(path: string): Promise<void>;
   /** Opens only the calling thread's automation preview on the current BFF. */
   openPreviewWindow?(path: string): Promise<void>;
   /** Progress from Electron for file links downloaded from this window's BFF. */
@@ -397,5 +399,9 @@ export interface DesktopConnectorOAuth {
 declare global {
   interface Window {
     canopyDesktop?: DesktopBridge;
+    canopyConversation?: {
+      openInMain(): void;
+      passClicksThrough?(enabled: boolean): void;
+    };
   }
 }

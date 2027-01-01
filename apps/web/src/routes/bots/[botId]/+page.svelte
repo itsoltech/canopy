@@ -138,7 +138,7 @@
   let minimizedTurn = $state("");
   const canPreviewThreads = $derived(canAct && settings.moduleEnabled("threads"));
   const previews = $derived(canPreviewThreads ? history.previews : []);
-  const hasPreview = $derived(previews.length || direct?.turn.desktopApp.trim());
+  const hasPreview = $derived(!window.canopyConversation && (previews.length || direct?.turn.desktopApp.trim()));
   const changeWorker = $derived(canAct ? () => openBotSettings(bot.id) : undefined);
   const sidebar = $derived(detailsLayout?.hasSidebar());
   const config = $derived(bot.configuration ?? create(bots.BotConfigurationSchema));
