@@ -5,6 +5,7 @@ ObjC.import("QuartzCore");
 ObjC.bindFunction("proc_pidinfo", ["int", ["int", "int", "unsigned long long", "void *", "int"]]);
 
 const now = () => $.NSProcessInfo.processInfo.systemUptime * 1000;
+let trace = () => {};
 
 function sameProcess(action, info) {
   // sys/proc_info.h, PROC_PIDTBSDINFO. Agent Desktop uses these exact kernel start times.
@@ -52,16 +53,21 @@ function color(hex) {
 
 function appLabel(pid) {
   // Never use the AX window title or a name supplied by the agent.
+  trace("resolve application");
   const owner = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
   const name = owner.isNil() ? "" : ObjC.unwrap(owner.localizedName);
   const app = (name || "").replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, " ").trim();
+  trace("create label");
   const label = $.NSTextField.labelWithString("Canopy is using " + (app || "this window"));
+  trace("set label font");
   label.font = $.NSFont.systemFontOfSizeWeight(13, $.NSFontWeightMedium);
+  trace("configure label");
   label.textColor = $.NSColor.whiteColor;
   label.cell.usesSingleLineMode = true;
   label.cell.lineBreakMode = $.NSLineBreakByTruncatingTail;
   label.alignment = $.NSTextAlignmentCenter;
   label.sizeToFit;
+  trace("label sized");
   return label;
 }
 
@@ -72,6 +78,7 @@ function panelRect(bounds) {
 }
 
 function makePanel(bounds, action) {
+  trace("create panel");
   const rect = panelRect(bounds);
   const panel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer(
     rect,
@@ -93,10 +100,13 @@ function makePanel(bounds, action) {
   panel.alphaValue = 0;
 
   // Keep the frame, label and optional cursor in one window, ordered together by WindowServer.
+  trace("create root view");
   const root = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, rect.size.width, rect.size.height));
   panel.contentView = root;
   root.wantsLayer = true;
+  trace("set root border color");
   root.layer.borderColor = color(action.glyph.fill).CGColor;
+  trace("configure border");
   root.layer.borderWidth = 2;
   root.layer.cornerRadius = 12;
   root.layer.masksToBounds = true;
@@ -104,11 +114,14 @@ function makePanel(bounds, action) {
   const capsule = $.NSView.alloc.initWithFrame(label.frame);
   root.addSubview(capsule);
   capsule.wantsLayer = true;
+  trace("set capsule background");
   capsule.layer.backgroundColor = color("#145CC2").CGColor;
   capsule.layer.cornerRadius = 14;
+  trace("set capsule border");
   capsule.layer.borderColor = $.NSColor.whiteColor.colorWithAlphaComponent(0.35).CGColor;
   capsule.layer.borderWidth = 1;
   capsule.addSubview(label);
+  trace("create cursor view");
   const view = $.NSImageView.alloc.initWithFrame($.NSMakeRect(0, 0, 1, 1));
   view.imageScaling = $.NSImageScaleNone;
   view.hidden = true;
@@ -140,14 +153,18 @@ function alignPanel(marker, bounds) {
 }
 
 function watchInput(marker, action) {
+  trace("open input");
   const input = $.NSFileHandle.fileHandleWithStandardInput;
   const center = $.NSNotificationCenter.defaultCenter;
   let buffer = "";
   // Read only from this run loop. A synchronous read on an empty pipe would freeze window tracking.
+  trace("register input observer");
   const observer = center.addObserverForNameObjectQueueUsingBlock(
     $.NSFileHandleDataAvailableNotification, input, null, () => {
+      trace("read input");
       const data = input.availableData;
       if (!data.length) {
+        trace("input ended");
         marker.until = 0;
         return;
       }
@@ -162,13 +179,17 @@ function watchInput(marker, action) {
       input.waitForDataInBackgroundAndNotify;
     },
   );
+  trace("start watching input");
   input.waitForDataInBackgroundAndNotify;
   return () => center.removeObserver(observer);
 }
 
 function animate(action, targetId, marker, info) {
   const { panel, id } = marker;
+  let first = true;
+  let shown = false;
   while (now() < marker.until && sameProcess(action, info)) {
+    if (first) trace("align panel");
     const start = now();
     const stack = targetStack(targetId, action);
     if (!stack) return "The target window left the visible window stack";
@@ -180,39 +201,54 @@ function animate(action, targetId, marker, info) {
     let moving = false;
     if (!neighbor || neighbor.id !== id || neighbor.layer !== 0 || !panel.onActiveSpace) {
       panel.alphaValue = 0;
+      if (first) trace("order panel");
       panel.orderWindowRelativeTo($.NSWindowAbove, targetId);
     } else {
+      if (!shown) trace("draw first frame");
       moving = drawCursor(marker, stack.bounds, targetId, action.glyph, action.idleMs);
+      if (!shown) trace("display first frame");
       panel.displayIfNeeded;
       panel.alphaValue = 1;
+      if (!shown) trace("visible");
+      shown = true;
     }
     const frameMs = moving ? 1000 / 60 : 1000 / 30;
+    if (first) trace("start run loop");
+    first = false;
     $.NSRunLoop.currentRunLoop.runUntilDate(
       $.NSDate.dateWithTimeIntervalSinceNow(Math.max(0.001, (frameMs - (now() - start)) / 1000)),
     );
   }
+  trace(now() < marker.until ? "target process changed" : "panel lifetime ended");
 }
 
 function run(argv) {
   const action = JSON.parse(argv[0]);
+  if (action.diagnostics) trace = (step) => console.log("AppKit " + step);
+  trace("verify target");
   const match = /^w-([1-9][0-9]{0,9})$/.exec(action.windowId);
   if (!match) return;
   const targetId = Number(match[1]);
   if (targetId > 0xffffffff) return;
   const info = $.NSMutableData.dataWithLength(136);
   if (!sameProcess(action, info)) return "The target process identity changed";
+  trace("launch application");
   const app = $.NSApplication.sharedApplication;
   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
   app.finishLaunching;
+  trace("find target");
   const initial = targetStack(targetId, action);
   if (!initial) return "The target window was absent at startup";
   const marker = makePanel(initial.bounds, action);
+  trace("start cursor");
   marker.until = now() + action.idleMs;
   marker.cursor = action.cursor && startCursor(action.cursor, null, action.glyph);
   const stop = watchInput(marker, action);
+  trace("start animation");
   try {
     return animate(action, targetId, marker, info);
   } finally {
+    trace("stop animation");
     stop();
     marker.panel.orderOut(null);
   }
