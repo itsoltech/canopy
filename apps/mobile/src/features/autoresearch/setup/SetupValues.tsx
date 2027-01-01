@@ -1,6 +1,6 @@
-import type { ResearchConfig } from "@canopy/domain/autoresearch";
+import { documentTarget, type ResearchConfig } from "@canopy/domain/autoresearch";
 import { goal, requirement, score } from "@canopy/ui/autoresearch";
-import { planFields, planValues } from "@canopy/ui/autoresearch-plans";
+import { displayInstructions, itemTargetLabel, planFields, planValues } from "@canopy/ui/autoresearch-plans";
 import { Text, View } from "react-native";
 import { useColors, useTypography } from "../../../ui/theme";
 
@@ -8,8 +8,11 @@ export function setupValues(config: ResearchConfig) {
   const values = planValues(config);
   const measured = config.mode === "measure";
   const terms = new Map<string, string>([["Research question", config.question]]);
+  const target = documentTarget(config);
 
-  if (config.metric) terms.set("Metric", goal(config));
+  if (target) terms.set("Item target", itemTargetLabel(target));
+
+  if (config.metric) terms.set("Goal", goal(config));
   else if (measured && !config.scenarioPath)
     terms.set("Goal", config.direction === "max" ? "Higher is better" : "Lower is better");
 
@@ -47,7 +50,7 @@ export function setupValues(config: ResearchConfig) {
   }
 
   for (const { label, key } of planFields) {
-    const value = values[key];
+    const value = key === "instructions" ? displayInstructions(config) : values[key];
 
     if (config.assignments?.length && key === "effort") continue;
 
@@ -55,6 +58,23 @@ export function setupValues(config: ResearchConfig) {
   }
 
   return terms;
+}
+
+export function proposalChanges(before: ResearchConfig, after: ResearchConfig) {
+  const changes = setupValues(after);
+
+  if (before.autoAgents && !after.autoAgents)
+    changes.set(after.mode === "measure" ? "Implementer model selection" : "Reviewer model selection", "Manual");
+
+  if (before.stopOnExhaustion && !after.stopOnExhaustion) changes.set("Stop when out of hypotheses", "No");
+
+  for (const [label, value] of setupValues(before)) {
+    // A changed or removed item target gets its own warning.
+    if (label === "Item target" || changes.get(label) === value) changes.delete(label);
+    else if (!changes.has(label)) changes.set(label, "None");
+  }
+
+  return changes;
 }
 
 export function SetupValues({ values }: { values: ReadonlyMap<string, string> }) {

@@ -1,9 +1,10 @@
 import { PermissionMode } from "@canopy/contracts";
 import type { parseResearchValidation, ResearchConfig } from "@canopy/domain/autoresearch";
-import { reviewedSelection } from "@canopy/ui/autoresearch-plans";
+import { displayValidationSummary, reviewedSelection } from "@canopy/ui/autoresearch-plans";
 import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { useSession } from "../../../state/session";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Alert, Button, Notice, Sheet } from "../../../ui/components";
 import { SelectField } from "../../../ui/Picker";
@@ -26,10 +27,16 @@ interface Props extends Controls {
   read: () => ResearchConfig | undefined;
   onStart: (config: ResearchConfig) => void;
   error: string;
+  onPermission: (mode: PermissionMode) => void;
   target: ReturnType<typeof usePlacement>;
 }
 
-function AgentPermissions({ draft, change, busy, target }: Controls & Pick<Props, "target">) {
+function AgentPermissions({
+  draft,
+  onPermission,
+  busy,
+  target,
+}: Pick<Props, "draft" | "busy" | "target" | "onPermission">) {
   const [open, setOpen] = useState(false);
   const anchor = usePickerAnchor();
 
@@ -50,14 +57,19 @@ function AgentPermissions({ draft, change, busy, target }: Controls & Pick<Props
           workerOs={target.worker?.os}
           value={target.permissionMode}
           onClose={() => setOpen(false)}
-          onSelect={(permissionOverride) => change({ permissionOverride })}
+          onSelect={onPermission}
         />
       </PickerAnchorContext>
     </>
   );
 }
 
-function Consent({ draft, change, busy }: Controls) {
+function Consent({
+  draft,
+  trusted,
+  onTrust,
+  busy,
+}: Pick<Controls, "draft" | "busy"> & { trusted: boolean; onTrust: (trusted: boolean) => void }) {
   const scenario = draft.mode === "scenario";
   const isolated = !!draft.advanced.containerImage?.trim();
   const { fleet } = draft;
@@ -82,9 +94,9 @@ function Consent({ draft, change, busy }: Controls) {
         </Notice>
       )}
       <Checkbox
-        checked={draft.trusted}
+        checked={trusted}
         disabled={busy}
-        onChange={(trusted) => change({ trusted })}
+        onChange={onTrust}
         label={scenario ? "I trust this command and scenario file" : "I trust this code and its dependencies"}
       />
     </View>
@@ -94,9 +106,10 @@ function Consent({ draft, change, busy }: Controls) {
 function Preview({ result, target }: { result: Validation; target: Props["target"] }) {
   const c = useColors();
   const type = useTypography();
-  const { config, summary, revision } = result;
+  const { config, revision } = result;
   const { fleet, assignments } = config;
   const values = setupValues(config);
+  const summary = displayValidationSummary(result);
   values.delete("Research question");
 
   if (!config.scenarioPath) values.set("Agent permissions", permissionLabel(config.permissionMode));
@@ -119,7 +132,11 @@ function Preview({ result, target }: { result: Validation; target: Props["target
     if (fleet.outputPaths.length) values.set("Output files to save", fleet.outputPaths.join("\n"));
   }
 
-  const where = [target.scratch ? "No project" : target.project?.name, target.worker?.name, target.workspace?.rootPath]
+  const where = [
+    target.scratch ? "No project" : target.project?.name,
+    target.worker?.name,
+    !target.scratch && target.workspace?.rootPath,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -170,6 +187,9 @@ function Preview({ result, target }: { result: Validation; target: Props["target
 
 export function ValidateSetup({ read, error, onStart, target, ...controls }: Props) {
   const { draft, busy } = controls;
+  const { online } = useSession();
+  const [trustedFor, trust] = useState<RunDraft>();
+  const trusted = trustedFor === draft;
   const plans = useResearchPlans();
   const focused = useIsFocused();
   const pending = useRef<AbortController | null>(null);
@@ -190,8 +210,15 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
     [draft],
   );
 
+  function changeTrust(value: boolean) {
+    pending.current?.abort();
+    pending.current = null;
+    setCheck(undefined);
+    trust(value ? draft : undefined);
+  }
+
   async function validate() {
-    if (busy || pending.current || unavailable || (consent && !draft.trusted)) return;
+    if (!online || busy || pending.current || unavailable || (consent && !trusted)) return;
     const setup = read();
 
     if (!setup) return;
@@ -228,13 +255,17 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
       {unavailable && (
         <Notice error>This worker doesn’t allow Full access. Choose another permission mode or worker.</Notice>
       )}
-      {consent && <Consent {...controls} />}
+      {consent && <Consent {...controls} trusted={trusted} onTrust={changeTrust} />}
+      {!online && <Notice error>Reconnect to your gateway to validate this setup.</Notice>}
+      {!current && busy && <Notice>Starting run…</Notice>}
+      {!current && !!error && <Notice error>{error}</Notice>}
       {!!state?.failure && <Notice error>{state.failure}</Notice>}
+      {!current && online && !busy && !state?.failure && <Notice>You can review the setup before starting.</Notice>}
       <Button
         variant="primary"
         title="Validate setup"
         busy={checking}
-        disabled={busy || unavailable || (consent && !draft.trusted)}
+        disabled={!online || busy || unavailable || (consent && !trusted)}
         onPress={() => void validate()}
       />
       <Sheet
@@ -248,7 +279,9 @@ export function ValidateSetup({ read, error, onStart, target, ...controls }: Pro
           <>
             <Preview result={current} target={target} />
             {state?.submitted && !!error && <Notice error>{error}</Notice>}
+            {!online && <Notice error>Reconnect to your gateway to start the run.</Notice>}
             <Button
+              disabled={!online}
               title={draft.mode === "scenario" ? "Start scenario" : consent ? "Start experiment" : "Start research"}
               icon="play"
               variant="primary"

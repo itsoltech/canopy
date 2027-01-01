@@ -40,7 +40,7 @@
     <Field
       label={setup.distributed ? "Primary worker and workspace" : "Worker and workspace"}
       error={setup.workerIssue || setup.accessIssue || setup.errors.worker}
-      class="min-w-0"
+      class={["min-w-0", !setup.project && "@max-md:hidden"]}
     >
       <Select
         name="worker"
@@ -65,7 +65,7 @@
           ? "Researcher and model"
           : "Agent and model"}
       error={setup.modelIssue || setup.errors.model}
-      class="col-span-full min-w-0 @2xl:col-span-1"
+      class={["col-span-full min-w-0 @2xl:col-span-1", !setup.place && "@max-md:hidden"]}
     >
       <ModelPicker
         options={setup.options}

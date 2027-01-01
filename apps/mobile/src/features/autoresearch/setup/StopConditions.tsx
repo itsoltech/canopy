@@ -1,11 +1,64 @@
+import { researchTextLimit } from "@canopy/domain/autoresearch";
+import { useSyncExternalStore } from "react";
 import { Platform, Text, View } from "react-native";
+import { AutoGrowingField } from "../../../ui/AutoGrowingField";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Alert, Notice } from "../../../ui/components";
 import { Expand } from "../../../ui/MotionViews";
 import { useColors, useTypography, weightedFont } from "../../../ui/theme";
-import { Pair, RunInput, type Controls } from "./RunField";
+import { Pair, RunInput, SetupGroup, type Controls } from "./RunField";
+import type { RunDraft } from "./config";
+import type { ResearchDraft } from "./drafts";
 
-export function StopConditions(controls: Controls) {
+export const limitFields: (keyof RunDraft)[] = ["rounds", "maxMinutes", "budgetUsd", "target", "patience"];
+
+function summary(draft: RunDraft) {
+  const rounds = draft.unlimited
+    ? "No round limit"
+    : draft.rounds === "1"
+      ? "1 round"
+      : draft.rounds
+        ? draft.rounds + " rounds"
+        : "Choose a round limit";
+
+  return [
+    rounds,
+    draft.maxMinutes && draft.maxMinutes + " min",
+    draft.budgetUsd ? draft.budgetUsd + " USD" : "No budget limit",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function PlanningOptions({ session, ...controls }: Controls & { session: ResearchDraft }) {
+  const { draft, busy } = controls;
+  const { message } = useSyncExternalStore(session.subscribe, session.getPlan);
+  const scenario = draft.mode === "scenario";
+
+  return (
+    <SetupGroup
+      title={scenario ? "Message for the agent" : "Message and run limits"}
+      detail={[message.trim() && "Message added", !scenario && summary(draft)].filter(Boolean).join(" · ")}
+      defaultOpen={!!message}
+      fields={limitFields}
+    >
+      <AutoGrowingField
+        label="Message for the agent"
+        hideLabel={scenario}
+        placeholder="Optional. Tell the agent how to plan the research."
+        maxLength={researchTextLimit}
+        value={message}
+        editable={!busy}
+        onChangeText={(text) => session.write(text)}
+        returnKeyType="default"
+        submitBehavior="newline"
+      />
+      {!scenario && <StopConditions {...controls} planning />}
+    </SetupGroup>
+  );
+}
+
+export function StopConditions({ planning, ...controls }: Controls & { planning?: boolean }) {
   const { draft, change, busy } = controls;
   const c = useColors();
   const type = useTypography();
@@ -25,11 +78,12 @@ export function StopConditions(controls: Controls) {
           accessibilityRole="header"
           style={[type.body, weightedFont(type.body.fontFamily, "semibold"), { color: c.text }]}
         >
-          When to stop
+          Run limits
         </Text>
         <Notice>
-          Canopy checks limits between steps. The first limit reached ends the run. Leave optional limits blank to skip
-          them.
+          {planning
+            ? "The agent can suggest lower limits. Only you can raise them."
+            : "Canopy checks limits between steps. The first limit you reach ends the run."}
         </Notice>
       </View>
       <View>
@@ -49,7 +103,7 @@ export function StopConditions(controls: Controls) {
           onChange={(unlimited) => change({ unlimited })}
         />
       </View>
-      <Pair>
+      <Pair compact>
         <RunInput
           controls={controls}
           field="maxMinutes"

@@ -1,188 +1,61 @@
-import { researchTextLimit, type ResearchConfig, type ResearchPlanReply } from "@canopy/domain/autoresearch";
-import { randomUUID } from "expo-crypto";
+import { researchTextLimit, type ResearchConfig } from "@canopy/domain/autoresearch";
+import { targetChange } from "@canopy/ui/autoresearch-plans";
 import { useIsFocused } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useOverviewThread } from "../../../state/overview-threads";
 import { useSession } from "../../../state/session";
 import { AutoGrowingField } from "../../../ui/AutoGrowingField";
 import { Button, Notice } from "../../../ui/components";
 import { Markdown } from "../../../ui/markdown/Markdown";
-import { useColors, useTypography } from "../../../ui/theme";
-import { researchFailure, useResearchPlans } from "../resource";
+import { styles, useColors, useTypography } from "../../../ui/theme";
+import { useResearchPlans } from "../resource";
 import { ThreadLink } from "../ThreadLink";
 import { Disclosure } from "../Disclosure";
-import { SetupValues, setupValues } from "./SetupValues";
+import { SetupValues, proposalChanges } from "./SetupValues";
 import type { RunDraft } from "./config";
+import { sameSetup, type ResearchDraft, type Turn } from "./drafts";
+import { useProposal } from "./useProposal";
 
 interface Props {
+  session: ResearchDraft;
+  editing: boolean;
+  onEdit: (editing: boolean) => void;
   draft: RunDraft;
   read: () => ResearchConfig | undefined;
-  onApply: (config: ResearchConfig) => void;
+  onApply: (turn: Turn, config: ResearchConfig) => void;
 }
 
-interface Turn {
-  id: string;
-  draft: RunDraft;
-  config: ResearchConfig;
-  message: string;
-  reply: ResearchPlanReply;
-  applied?: boolean;
-}
+type ReplyProps = Pick<Props, "draft" | "onApply"> & { turn: Turn; sending: boolean };
 
-interface ComposerProps extends Props {
-  message: string;
-  setMessage: (text: string) => void;
-}
-
-function usePlanner({ draft, read, message, setMessage }: ComposerProps) {
-  const plans = useResearchPlans();
-  const { active, online } = useSession();
-  const focused = useIsFocused();
-  const [turn, setTurn] = useState<Turn>();
-  const [earlier, setEarlier] = useState<Pick<Turn, "id" | "message" | "reply">[]>([]);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  const retry = useRef<{ id: string; draft: RunDraft; message: string } | null>(null);
-  const running = turn?.reply.status === "running";
-  const threadId = turn?.reply.threadId;
-  const messageText = message || (turn?.reply.status === "failed" && turn.reply.suggestedReply) || "";
-  useEffect(() => () => pending.current?.abort(), []);
-
-  // The thread continues while covered. Resume reading the same turn when the screen returns.
-  useEffect(() => {
-    if (!turn || !running || !active || !focused || !online || error) return;
-    const controller = new AbortController();
-    let delay = 1500;
-    let timer: ReturnType<typeof setTimeout>;
-
-    const poll = async () => {
-      try {
-        const reply = await plans.proposal(turn.id, turn.reply.threadId, controller.signal);
-
-        if (controller.signal.aborted) return;
-
-        if (reply.status === "running") {
-          delay = Math.min(delay * 1.5, 6000);
-          timer = setTimeout(() => void poll(), delay);
-        } else setTurn({ ...turn, reply });
-      } catch (cause) {
-        if (!controller.signal.aborted)
-          setError(researchFailure(cause, "Couldn’t load the reply. Check your connection and try again."));
-      }
-    };
-
-    timer = setTimeout(() => void poll(), delay);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [active, error, focused, online, plans, running, turn]);
-
-  function editMessage(value: string) {
-    setMessage(value);
-
-    if (turn?.reply.suggestedReply) setTurn({ ...turn, reply: { ...turn.reply, suggestedReply: undefined } });
-  }
-
-  async function send() {
-    const text = messageText.trim();
-
-    if (!text || !online || running || pending.current) return;
-    const config = read();
-
-    if (!config) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    setSending(true);
-    setError("");
-
-    // Sending a turn can incur costs. Reuse its id after an uncertain response.
-    if (retry.current?.draft !== draft || retry.current.message !== text)
-      retry.current = { id: randomUUID(), draft, message: text };
-    const { id } = retry.current;
-
-    try {
-      const reply = await plans.plan(id, config, text, threadId, controller.signal);
-
-      if (controller.signal.aborted) return;
-
-      if (turn) setEarlier((items) => [...items.slice(-2), { id: turn.id, message: turn.message, reply: turn.reply }]);
-      setTurn({ id, message: text, config, draft, reply });
-      setMessage("");
-      retry.current = null;
-    } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(
-          researchFailure(cause, "Couldn’t confirm delivery. Check your connection and resend the same message."),
-        );
-    } finally {
-      pending.current = null;
-
-      if (!controller.signal.aborted) setSending(false);
-    }
-  }
-
-  function reset() {
-    retry.current = null;
-    setTurn(undefined);
-    setEarlier([]);
-    setError("");
-  }
-
-  return {
-    turn,
-    threadId,
-    earlier,
-    running,
-    sending,
-    error,
-    online,
-    messageText,
-    editMessage,
-    send,
-    reset,
-    retry: () => setError(""),
-    apply: () => {
-      if (turn) setTurn({ ...turn, applied: true });
-    },
-  };
-}
-
-function Proposal({
-  turn,
-  config,
-  onApply,
-  draft,
-}: { turn: Turn; config: ResearchConfig } & Pick<Props, "draft" | "onApply">) {
+function Proposal({ turn, config, onApply, draft, sending }: ReplyProps & { config: ResearchConfig }) {
   const c = useColors();
-  const before = setupValues(turn.config);
-  const changes = setupValues(config);
 
-  if (turn.config.autoAgents && !config.autoAgents)
-    changes.set(config.mode === "measure" ? "Implementer model selection" : "Reviewer model selection", "Manual");
+  if (turn.applied) return <Notice>Proposal applied</Notice>;
 
-  for (const [label, value] of before) {
-    if (changes.get(label) === value) changes.delete(label);
-  }
+  const changes = proposalChanges(turn.config, config);
+  const target = targetChange(turn.config, config);
+  const stale = !sameSetup(turn.draft, draft);
 
-  if (turn.applied) return <Notice>Proposal applied. Review the setup before validating it.</Notice>;
-
-  if (turn.draft !== draft) return <Notice>The setup changed. Ask the agent to revise the proposal.</Notice>;
-
-  if (!changes.size) return <Notice>The proposal matches your setup.</Notice>;
+  if (!changes.size && !stale && !target) return <Notice>The proposal matches your setup.</Notice>;
 
   return (
     <View style={[layout.group, layout.proposal, { backgroundColor: c.well }]}>
-      <SetupValues values={changes} />
-      <Button size="sm" reserveTouchTarget title="Apply proposal" onPress={() => onApply(config)} />
+      <Text accessibilityRole="header" style={[styles.heading, { color: c.text }]}>
+        Proposed changes
+      </Text>
+      {target && <Notice>{target}</Notice>}
+      {!!changes.size && <SetupValues values={changes} />}
+      {stale ? (
+        <Notice>The setup changed. Undo your edits or ask the agent to revise the proposal.</Notice>
+      ) : (
+        <Button variant="primary" title="Apply proposal" disabled={sending} onPress={() => onApply(turn, config)} />
+      )}
     </View>
   );
 }
 
-function PlannerReply({ turn, ...props }: { turn: Turn } & Pick<Props, "draft" | "onApply">) {
+function PlannerReply({ turn, ...props }: ReplyProps) {
   const { reply } = turn;
   const thread = useOverviewThread(reply.threadId);
   const c = useColors();
@@ -191,11 +64,13 @@ function PlannerReply({ turn, ...props }: { turn: Turn } & Pick<Props, "draft" |
 
   return (
     <>
-      <Text selectable style={[type.body, layout.message, { color: c.text, backgroundColor: c.well }]}>
-        {turn.message}
-      </Text>
+      {turn.message !== props.draft.question.trim() && (
+        <Text selectable style={[type.body, layout.message, { color: c.text, backgroundColor: c.well }]}>
+          {turn.message}
+        </Text>
+      )}
       {reply.status === "running" ? (
-        <Notice>{waiting ? "The agent needs input. Open the planning thread." : "Planning your research…"}</Notice>
+        <Notice>{waiting ? "The agent needs your input." : "Planning your research…"}</Notice>
       ) : reply.status === "failed" ? (
         <Notice error>{reply.message}</Notice>
       ) : (
@@ -209,20 +84,46 @@ function PlannerReply({ turn, ...props }: { turn: Turn } & Pick<Props, "draft" |
   );
 }
 
-export function Planner(props: Props) {
-  const [message, setMessage] = useState("");
-  const { projectId, workspaceId, agent } = props.draft;
-  const placement = [projectId, workspaceId, agent?.provider, agent?.profileId, agent?.model].join("\n");
+export function Planner({ draft, session, editing, read, onApply, onEdit }: Props) {
+  const plans = useResearchPlans();
+  const { online } = useSession();
+  const focused = useIsFocused();
+  const plan = useSyncExternalStore(session.subscribe, session.getPlan);
+  const { turn } = plan;
+  const running = turn?.reply.status === "running";
+  const threadId = turn?.reply.threadId;
 
-  // Keep the unsent message, but never send it to a thread bound to a previous placement.
-  return <Composer key={placement} {...props} message={message} setMessage={setMessage} />;
-}
+  const message = plan.message || (turn?.reply.status === "failed" && turn.reply.suggestedReply) || "";
 
-function Composer(props: ComposerProps) {
-  const { draft, onApply } = props;
-  const plan = usePlanner(props);
-  const ready = !!draft.agent?.model.trim() && (draft.mode !== "scenario" || !!draft.scenarioPath.trim());
-  const canSend = ready && plan.online && !plan.running && !!plan.messageText.trim();
+  const proposal = useProposal(session, turn);
+  const error = plan.error || proposal.error;
+  const canSend = focused && online && !running && !plan.sending && (!turn || !!message.trim());
+
+  if (editing) {
+    return (
+      <View style={layout.group}>
+        <Button size="sm" title="Return to planning" icon="arrow-left" variant="text" onPress={() => onEdit(false)} />
+        {error ? (
+          <Notice error>{error}</Notice>
+        ) : running || plan.sending ? (
+          <Notice>Planning your research…</Notice>
+        ) : turn?.applied ? (
+          <Notice>Proposal applied</Notice>
+        ) : turn?.reply.status === "failed" ? (
+          <Notice error>Planning failed. Check the agent’s reply.</Notice>
+        ) : turn?.reply.config ? (
+          <Notice>{sameSetup(turn.draft, draft) ? "Proposal ready" : "Setup changed since planning"}</Notice>
+        ) : null}
+      </View>
+    );
+  }
+
+  function send() {
+    if (!canSend || plan !== session.getPlan() || draft !== session.getSetup().fields) return;
+    const config = read();
+
+    if (config) void session.send(plans, config, message.trim() || config.question);
+  }
 
   return (
     <View style={layout.group}>
@@ -231,80 +132,74 @@ function Composer(props: ComposerProps) {
           {plan.earlier.map((item) => (
             <View key={item.id} style={layout.group}>
               <Notice>{item.message}</Notice>
-              <Markdown text={item.reply.message} />
+              <Markdown text={item.answer} />
             </View>
           ))}
         </Disclosure>
       )}
-      {plan.turn && (
-        <PlannerReply
-          turn={plan.turn}
-          draft={draft}
-          onApply={(config) => {
-            plan.apply();
-            onApply(config);
-          }}
+      {turn && <PlannerReply turn={turn} draft={draft} onApply={onApply} sending={plan.sending} />}
+      {(running || plan.sending) && (
+        <Notice>{plan.sending && "Sending message… "}You can leave and return via Autoresearch → Drafts.</Notice>
+      )}
+      {!!threadId && (
+        <AutoGrowingField
+          label="Reply to the agent"
+          value={message}
+          onChangeText={(text) => session.write(text)}
+          placeholder="Ask a question or describe a change."
+          maxLength={researchTextLimit}
+          editable={!plan.sending}
+          returnKeyType="default"
+          submitBehavior="newline"
         />
       )}
-      <AutoGrowingField
-        label={plan.threadId ? "Reply to the agent" : "Plan with an agent"}
-        value={plan.messageText}
-        onChangeText={plan.editMessage}
-        placeholder={
-          plan.threadId
-            ? "Message"
-            : draft.mode === "sources"
-              ? "What evidence would show that flexible hours reduce turnover?"
-              : "Help me plan a faster search without losing accuracy."
-        }
-        maxLength={researchTextLimit}
-        editable={!plan.sending}
-        returnKeyType="default"
-        submitBehavior="newline"
-      />
-      {!plan.threadId && (
-        <Notice>
-          {draft.mode === "scenario"
-            ? "Ask about the scenario. Planning uses your selected model and can incur costs."
-            : "Describe your goal or enter the setup yourself. Planning uses your selected model and can incur costs."}
-        </Notice>
-      )}
-      {!ready && !!plan.messageText.trim() && (
-        <Notice>
-          {!draft.agent?.model.trim()
-            ? "Choose a project, worker and model to send a message."
-            : "Enter the scenario path to send a message."}
-        </Notice>
-      )}
-      {!plan.online ? (
+      {!online ? (
         <Notice error>Reconnect to your gateway to continue planning.</Notice>
+      ) : error ? (
+        <Notice error>{error}</Notice>
       ) : (
-        !!plan.error && <Notice error>{plan.error}</Notice>
+        !running &&
+        !plan.sending && (
+          <Notice>
+            {threadId
+              ? "Replies use the selected model and may incur costs."
+              : "Planning uses the selected model and may incur costs."}
+          </Notice>
+        )
       )}
-      <View style={layout.row}>
-        {plan.running && plan.error ? (
-          <Button size="sm" title="Retry" disabled={!plan.online} onPress={plan.retry} />
-        ) : (
-          <Button
-            size="sm"
-            reserveTouchTarget
-            title={plan.threadId ? "Send reply" : "Send message"}
-            busy={plan.sending}
-            disabled={!canSend}
-            onPress={() => void plan.send()}
-          />
-        )}
-        {!!plan.threadId && (!plan.running || !!plan.error) && (
-          <Button
-            title="Start new plan"
-            size="sm"
-            reserveTouchTarget
-            variant="text"
-            disabled={plan.sending}
-            onPress={plan.reset}
-          />
-        )}
-      </View>
+      {!threadId ? (
+        !plan.sending && (
+          <>
+            <Button title="Plan with agent" icon="sparkles" variant="primary" disabled={!canSend} onPress={send} />
+            <Button title="Set up manually" onPress={() => onEdit(true)} />
+          </>
+        )
+      ) : (
+        <View style={layout.row}>
+          {running && error ? (
+            <Button size="sm" title="Retry" disabled={!online} onPress={proposal.retry} />
+          ) : (
+            <Button
+              size="sm"
+              reserveTouchTarget
+              title="Send reply"
+              busy={plan.sending}
+              disabled={!canSend}
+              onPress={send}
+            />
+          )}
+          {(!running || !!error) && (
+            <Button
+              title="Start new plan"
+              size="sm"
+              reserveTouchTarget
+              variant="text"
+              disabled={plan.sending}
+              onPress={() => session.reset()}
+            />
+          )}
+        </View>
+      )}
     </View>
   );
 }

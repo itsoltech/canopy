@@ -1,119 +1,36 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
-import { KeyboardController } from "react-native-keyboard-controller";
-import { fleetFields } from "@canopy/ui/autoresearch-plans";
+import type { PermissionMode } from "@canopy/contracts";
 import type { ResearchConfig, ResearchSummary } from "@canopy/domain/autoresearch";
-import { AutoGrowingField } from "../../../ui/AutoGrowingField";
-import { Button, Notice, Segmented } from "../../../ui/components";
-import { KeyboardViewport } from "../../../ui/KeyboardViewport";
-import { Swap } from "../../../ui/MotionViews";
-import { ScreenScroll } from "../../../ui/ScreenScroll";
+import { fleetFields } from "@canopy/ui/autoresearch-plans";
+import { useFocusEffect, useIsFocused } from "expo-router";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { KeyboardAwareScrollView, KeyboardController } from "react-native-keyboard-controller";
+import { useContentInsets, useContentPadding } from "../../../ui/ScreenFrame";
+import { styles as common } from "../../../ui/theme";
 import { Disclosure } from "../Disclosure";
 import { useCloneSource } from "../resource";
 import { Advanced } from "./Advanced";
-import {
-  initialDraft,
-  matchingCaches,
-  prepareRun,
-  restoreDraft,
-  selectWorkspace,
-  type Issue,
-  type RunDraft,
-} from "./config";
+import { matchingCaches, prepareRun, restoreDraft, type Issue, type RunDraft } from "./config";
+import { samePlacement, type ResearchDraft } from "./drafts";
 import { editFleet, Fleet } from "./Fleet";
-import { StopConditions } from "./StopConditions";
+import { limitFields, PlanningOptions, StopConditions } from "./StopConditions";
 import { Experiment } from "./Experiment";
-import { Placement, usePlacement } from "./Placement";
+import { usePlacement } from "./Placement";
+import { PlanningSummary, SetupBasics } from "./SetupBasics";
 import { Planner } from "./Planner";
-import { RunField, RunInput, useValidation, Validation, type Controls } from "./RunField";
+import { useValidation, Validation } from "./RunField";
 import { Templates } from "./Templates";
 import { ValidateSetup } from "./ValidateSetup";
 
 interface Props {
-  initial?: RunDraft;
+  session: ResearchDraft;
+  editing: boolean;
+  draft: RunDraft;
   runs: readonly ResearchSummary[];
   busy: boolean;
   cachePager: ReactNode;
   error: string;
   onStart: (config: ResearchConfig) => void;
-}
-
-const modes = {
-  sources: "Check hypotheses against published evidence. A second thread reviews the sources.",
-  measure: "Compare changes to code, models or SQL. Your evaluator measures each proposal against a baseline.",
-  scenario: "Run an existing scenario on your worker. The file controls the experiments and their limits.",
-};
-
-function Mode({ draft, change, busy, scratch, branchIssue }: Controls & { scratch: boolean; branchIssue?: Issue }) {
-  const { mode, branch } = draft;
-
-  if (branch) {
-    const origin = branch.index ? `round ${branch.index.toLocaleString()}` : "the original baseline";
-    const commit = branch.revision ? "commit " + branch.revision.slice(0, 10) : "the original commit";
-
-    return (
-      <RunField field="branch" warning={branchIssue?.message}>
-        {!branchIssue && (
-          <Notice>
-            Canopy repeats {origin} on {commit}. This run starts without a cache.
-          </Notice>
-        )}
-        <Button
-          size="sm"
-          reserveTouchTarget
-          title="Use default baseline"
-          variant="text"
-          onPress={() => change({ branch: undefined })}
-        />
-      </RunField>
-    );
-  }
-
-  return (
-    <View style={{ gap: 10 }}>
-      <Segmented<RunDraft["mode"]>
-        wrap
-        value={mode}
-        onChange={(next) => {
-          if (next === mode) return;
-          change({
-            mode: next,
-            cacheFromRunId: "",
-            ...(next !== "sources" && scratch && { projectId: "", ...selectWorkspace("") }),
-          });
-        }}
-        options={[
-          { value: "sources", label: "Web sources", disabled: busy },
-          { value: "measure", label: "Experiment", disabled: busy },
-          { value: "scenario", label: "Scenario file", disabled: busy },
-        ]}
-      />
-      <Swap value={mode}>
-        <Notice>{modes[mode]}</Notice>
-      </Swap>
-    </View>
-  );
-}
-
-function Question({ draft, change, busy }: Controls) {
-  return (
-    <RunField field="question">
-      <AutoGrowingField
-        label="Research question"
-        placeholder={
-          draft.mode === "sources"
-            ? "How does a shorter workweek affect staff retention?"
-            : "Which index reduces query time without changing the results?"
-        }
-        maxLength={4000}
-        editable={!busy}
-        returnKeyType="default"
-        submitBehavior="newline"
-        value={draft.question}
-        onChangeText={(question) => change({ question })}
-      />
-    </RunField>
-  );
 }
 
 function useStartingRun(runs: readonly ResearchSummary[], draft: RunDraft) {
@@ -190,22 +107,48 @@ function proposedChanges(draft: RunDraft, config: ResearchConfig): Partial<RunDr
   };
 }
 
-export function NewRun({ initial, runs, busy, error, onStart, cachePager }: Props) {
-  const [draft, setDraft] = useState(initial ?? initialDraft);
-  const [attempt, setAttempt] = useState({ count: 0, planning: false });
-  const target = usePlacement(draft);
-  const { mode } = draft;
-  const measured = mode === "measure";
+function useSetup({ session, draft, runs, busy }: Props) {
+  const focused = useIsFocused();
+  const [permission, setPermission] = useState<PermissionMode>();
+  const attempts = useRef(0);
+
+  const [attempt, setAttempt] = useState<{ count: number; planning: boolean; field?: keyof RunDraft }>({
+    count: 0,
+    planning: false,
+  });
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        setPermission(undefined);
+        setAttempt({ count: 0, planning: false });
+      },
+      [],
+    ),
+  );
+  const target = usePlacement(draft, permission);
   const { caches, saved, restoring, branchIssue } = useStartingRun(runs, draft);
   const result = attempt.count ? (branchIssue ?? prepareRun(draft, target, saved, attempt.planning)) : undefined;
-  const { scroll, validation } = useValidation(attempt.count, result && "field" in result ? result : undefined);
+
+  const { scroll, validation } = useValidation(
+    attempt.count,
+    attempt.field,
+    result && "field" in result ? result : undefined,
+  );
 
   function read(planning = false) {
     void KeyboardController.dismiss();
     const prepared = branchIssue ?? prepareRun(draft, target, saved, planning);
 
     if ("field" in prepared) {
-      setAttempt({ count: attempt.count + 1, planning });
+      const plan = session.getPlan();
+
+      const basic = ["question", "projectId", "workspaceId", "agent", "scenarioPath", ...limitFields].includes(
+        prepared.field,
+      );
+
+      if (plan.turn || plan.sending || !basic) session.showEditor(true);
+      setAttempt({ count: ++attempts.current, planning, field: prepared.field });
 
       return;
     }
@@ -219,82 +162,149 @@ export function NewRun({ initial, runs, busy, error, onStart, cachePager }: Prop
     if (busy) return;
 
     if (patch.mode) setAttempt({ count: 0, planning: false });
-    setDraft((current) => {
-      const next = { ...current, trusted: false, ...patch };
+    const current = session.getSetup().fields;
+    const next = { ...current, ...patch };
 
-      if (!patch.fleet && current.projectId && next.projectId !== current.projectId)
-        next.fleet = { ...fleetFields(), autoAgents: current.fleet.autoAgents };
-      else if (!patch.fleet && next.workspaceId && next.workspaceId !== current.workspaceId) {
-        const primary = target.places.find(({ workspace }) => workspace.id === next.workspaceId);
+    if (!samePlacement(current, next) || "agent" in patch) setPermission(undefined);
 
-        next.fleet = editFleet(current.fleet, {
-          workspaceIds: current.fleet.workspaceIds.filter(
-            (id) =>
-              !target.places.some(({ workspace, worker }) => workspace.id === id && worker.id === primary?.worker.id),
-          ),
-        });
-      }
+    if (!patch.fleet && current.projectId && next.projectId !== current.projectId)
+      next.fleet = { ...fleetFields(), autoAgents: current.fleet.autoAgents };
+    else if (!patch.fleet && next.workspaceId && next.workspaceId !== current.workspaceId) {
+      const primary = target.places.find(({ workspace }) => workspace.id === next.workspaceId);
 
-      return next;
-    });
+      next.fleet = editFleet(current.fleet, {
+        workspaceIds: current.fleet.workspaceIds.filter(
+          (id) =>
+            !target.places.some(({ workspace, worker }) => workspace.id === id && worker.id === primary?.worker.id),
+        ),
+      });
+    }
+
+    session.edit(next);
   }
 
+  function showEditor(editing: boolean) {
+    void KeyboardController.dismiss();
+    setAttempt({ count: 0, planning: false });
+    setPermission(undefined);
+    session.showEditor(editing);
+    scroll.ref.current?.scrollTo({ y: 0, animated: false });
+  }
+
+  return {
+    target,
+    change,
+    read,
+    showEditor,
+    setPermission,
+    branchIssue,
+    focused,
+    scroll,
+    validation,
+    caches,
+    saved,
+    restoring,
+  };
+}
+
+export function NewRun(props: Props) {
+  const { session, draft, busy, editing, cachePager, error, onStart } = props;
+
+  const {
+    target,
+    change,
+    read,
+    showEditor,
+    setPermission,
+    branchIssue,
+    focused,
+    scroll,
+    validation,
+    caches,
+    saved,
+    restoring,
+  } = useSetup(props);
+
   const controls = { draft, change, busy };
+  const insets = useContentInsets();
+  const padding = useContentPadding();
+  const measured = draft.mode === "measure";
+  const planning = useSyncExternalStore(session.subscribe, () => !!session.getPlan().turn || session.getPlan().sending);
+
+  const planner = (
+    <Planner
+      session={session}
+      draft={draft}
+      editing={editing}
+      onEdit={showEditor}
+      read={() => read(true)}
+      onApply={(turn, config) => {
+        session.apply(turn, { ...draft, ...proposedChanges(draft, config) });
+
+        if (session.getSetup().editing) showEditor(true);
+      }}
+    />
+  );
 
   return (
-    <KeyboardViewport>
-      <ScreenScroll {...scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <Validation.Provider value={validation}>
-          <View
-            style={styles.form}
-            pointerEvents={busy ? "none" : "auto"}
-            accessibilityElementsHidden={busy}
-            importantForAccessibility={busy ? "no-hide-descendants" : "auto"}
-          >
-            <Mode {...controls} scratch={target.scratch} branchIssue={branchIssue} />
+    <KeyboardAwareScrollView
+      {...scroll}
+      enabled={focused}
+      bottomOffset={16}
+      disableScrollOnKeyboardHide
+      keyboardShouldPersistTaps="handled"
+      nestedScrollEnabled
+      contentInsetAdjustmentBehavior="never"
+      automaticallyAdjustContentInsets={false}
+      scrollIndicatorInsets={insets}
+      contentContainerStyle={[common.page, padding]}
+    >
+      <Validation.Provider value={validation}>
+        <View
+          style={styles.form}
+          pointerEvents={busy ? "none" : "auto"}
+          accessibilityElementsHidden={busy}
+          importantForAccessibility={busy ? "no-hide-descendants" : "auto"}
+        >
+          {editing && planner}
+          {!editing && planning ? (
+            <PlanningSummary draft={draft} target={target} onEdit={() => showEditor(true)} />
+          ) : (
+            <SetupBasics {...controls} editing={editing} target={target} branchIssue={branchIssue} />
+          )}
+          {!editing && !planning && <PlanningOptions {...controls} session={session} />}
+          {!editing && planner}
+          {editing && measured && (
+            <Experiment {...controls} runs={caches} saved={saved} cachePager={cachePager} restoring={restoring} />
+          )}
+          {editing && draft.mode !== "scenario" && <StopConditions {...controls} />}
+          {editing && measured && <Fleet {...controls} target={target} />}
+          {editing && draft.mode !== "scenario" && <Advanced {...controls} />}
+          {(editing || !planning) && (
             <Disclosure title="Templates">
-              <Templates read={read} onUse={(config) => change(restoreDraft(config))} />
+              <Templates
+                read={read}
+                onUse={(config) => {
+                  change(restoreDraft(config));
+                  showEditor(true);
+                }}
+              />
             </Disclosure>
-            <Placement target={target} {...controls} />
-            {mode === "scenario" && (
-              <RunInput
-                controls={controls}
-                field="scenarioPath"
-                label="Scenario file"
-                placeholder="experiments/scenario.json"
-                maxLength={256}
-              >
-                <Notice>Enter the path from the workspace.</Notice>
-              </RunInput>
-            )}
-            <Planner
-              draft={draft}
-              read={() => read(true)}
-              onApply={(config) => change(proposedChanges(draft, config))}
-            />
-            <Question {...controls} />
-            {measured && (
-              <Experiment {...controls} runs={caches} saved={saved} cachePager={cachePager} restoring={restoring} />
-            )}
-            {measured && <Fleet {...controls} target={target} />}
-            {mode !== "scenario" && (
-              <>
-                <Advanced {...controls} />
-                <StopConditions {...controls} />
-              </>
-            )}
-          </View>
-        </Validation.Provider>
+          )}
+        </View>
+      </Validation.Provider>
+      {editing && (
         <ValidateSetup
-          key={target.permissionMode}
+          key={String(focused) + "/" + target.permissionMode}
+          onPermission={setPermission}
           {...controls}
           read={read}
           error={error}
           onStart={onStart}
           target={target}
         />
-      </ScreenScroll>
-    </KeyboardViewport>
+      )}
+    </KeyboardAwareScrollView>
   );
 }
 

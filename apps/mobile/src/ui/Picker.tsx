@@ -1,6 +1,6 @@
 import { PickerPopover, usePickerTrigger, type PickerAnchor } from "./PickerPopover";
 import { useState, type ComponentRef, type ReactNode, type RefObject } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SearchField } from "./SearchField";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "./Icon";
@@ -333,6 +333,7 @@ export function SelectField({
   disabled,
   tone,
   hideLabel = false,
+  inline = false,
   expanded,
   compact = false,
 }: {
@@ -344,6 +345,7 @@ export function SelectField({
   disabled?: boolean;
   tone?: PickerOption<unknown>["tone"];
   hideLabel?: boolean;
+  inline?: boolean;
   expanded?: boolean;
   compact?: boolean;
 }) {
@@ -354,7 +356,7 @@ export function SelectField({
 
   return (
     <View style={{ gap: 6 }}>
-      {!hideLabel && (
+      {!hideLabel && !inline && (
         <Text
           style={[
             settings ? type.chrome : type.body,
@@ -389,14 +391,29 @@ export function SelectField({
                   borderColor: c.line,
                   backgroundColor: disabled ? c.sidebar : pressed ? c.inset : c.surface,
                 },
+                inline && {
+                  minHeight: 48,
+                  paddingHorizontal: 0,
+                  borderWidth: 0,
+                  borderRadius: 0,
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  backgroundColor: pressed ? c.pressed : "transparent",
+                },
               ]}
             >
+              {inline && <Text style={[type.small, { color: c.muted, maxWidth: "38%" }]}>{label}</Text>}
+              {inline && <View style={styles.fill} />}
               {leading}
               <Text
-                numberOfLines={compact ? 2 : 1}
+                numberOfLines={compact || inline ? 2 : 1}
                 style={[
-                  compact ? type.small : type.body,
-                  { flexGrow: 1, flexShrink: 1, color: disabled ? c.muted : (toneColor(c, tone) ?? c.text) },
+                  compact || inline ? type.small : type.body,
+                  {
+                    flexGrow: inline ? 0 : 1,
+                    flexShrink: 1,
+                    color: disabled ? c.muted : (toneColor(c, tone) ?? c.text),
+                  },
+                  inline && { textAlign: "right" },
                 ]}
               >
                 {value}

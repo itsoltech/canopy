@@ -4,6 +4,12 @@ Status (2027-01-01, kod źródłowy). Web, Desktop i [aplikacje na iOS i Android
 mają osobny widok **Autoresearch** z [podglądem pracy agentów](#praca-agenta-na-żywo).
 Web i Desktop dzielą widok badania na **Overview**, **Hypotheses** i **Setup**.
 W szerokim oknie historia badań pozostaje obok otwartego badania i formularza.
+Historia zawiera też [lokalne szkice](#szkice-badań). Można wyjść do wątków
+podczas planowania i wrócić po propozycję agenta.
+Formularz zaczyna się od celu badania. W **Web sources** opcja **Set item target**
+ustawia [liczbę pozycji i oczekiwany odsetek akceptacji](#zbiór-z-ocenami).
+Propozycja wyróżnia zmianę celu, a podsumowanie przed startem pokazuje go
+oddzielnie od treści instrukcji.
 Przed startem można zmienić [uprawnienia agentów](#uprawnienia-agentów).
 Wątki badań mają osobny filtr, a zakończone przebiegi można
 [usunąć wraz z wynikami](#usuwanie-badania). Plan można ułożyć w rozmowie, wpisać ręcznie
@@ -30,25 +36,32 @@ na komputerze od razu zobaczysz formularz.
 | **Experiment** | Projekt Git, skrypt pomiarowy i metrykę. Do zmian kodu także obraz Dockera. | Skrypt uruchomiony przez workera. Gateway porównuje liczby. |
 | **Scenario file** | [Scenariusz v2 i zgodny program](#scenariusz-v2) na workerze. | Zainstalowany program prowadzi badanie według pliku. |
 
-1. Na komputerze wpisz pytanie w **What do you want to find out?**.
-   Wybierz metodę, projekt, workspace na swoim workerze, agenta i model.
-2. W **Plan with an agent** opisz cel i ograniczenia, np. „Chcę przyspieszyć klasyfikację
-   materiałów. Jak sprawdzić, czy rzadkie kategorie nadal mają czułość co najmniej 95%?”.
-   Na komputerze **Plan research** wysyła agentowi bieżącą konfigurację z pytaniem.
-   Pierwszą wiadomością jest to samo pytanie lub tekst z **Message to the agent**.
-   Agent może dopytać o szczegóły. Kolejne wiadomości trafiają do tego samego wątku.
-   **Set up manually** pozwala przejść od razu do ustawień. Na telefonie wybierz
-   **Send message**. Pola ustawień znajdziesz pod rozmową.
+1. W **Research question** opisz cel i oczekiwany wynik, np. „Przygotuj dla realizatora
+   poradnik miksu wokalu. Podaj ustawienia początkowe, źródła i test odsłuchowy dla każdej techniki”.
+   Wybierz metodę, projekt, workspace na swoim workerze, agenta i model. W Web i Desktop
+   metodę zmienisz u dołu pola pytania. Gdy wybrany projekt ma jeden workspace
+   i jego worker jest online, formularz uzupełni ten wybór.
+2. Przed wysłaniem pytania możesz ustawić liczbę rund, czas i budżet. Rozwiń
+   **Run limits** w Web i Desktop albo **Message and run limits** w aplikacji mobilnej.
+   Planista może zaproponować niższy limit. W metodzie **Scenario file** limity określa plik.
+   **Plan research** na komputerze i **Plan with agent** w aplikacji mobilnej
+   wysyłają agentowi bieżącą konfigurację wraz z wiadomością. Domyślną wiadomością
+   jest pytanie. Możesz osobno dodać wskazówki dla planisty. Agent może dopytać
+   o szczegóły w tym samym wątku. Aby samodzielnie przygotować badanie,
+   wybierz **Set up manually** i uzupełnij **Research instructions**.
 3. Porównaj propozycję ze swoim planem. **Apply proposal** przenosi ustawienia do
    edytora. Możesz je zmienić, kontynuować rozmowę lub zmienić metodę. Wybierz skrypt
    i zakres zmian samodzielnie. Przy **Scenario file** agent jedynie doradza.
-4. W badaniach prowadzonych przez Canopy ustaw **When to stop** i sprawdź **Agent permissions**. Przy pomiarach
+4. W badaniach prowadzonych przez Canopy sprawdź limity w **When to stop** (Web i Desktop)
+   lub **Run limits** (aplikacja mobilna) oraz **Agent permissions**. Przy pomiarach
    sprawdź zakres dostępu i zaznacz zgodę na użycie zaufanego środowiska.
    **Validate setup** sprawdza wybór workera, profilu i modeli. W **Experiment**
    dodatkowo sprawdza migawkę Git i dostępność interpretera bez uruchamiania skryptu.
    W **Scenario file** uruchamia polecenie walidacji zainstalowanego programu.
 5. Przeczytaj podsumowanie i wybierz **Start research**, **Start experiment** lub
-   **Start scenario**. Edycja ustawień wymaga ponownego sprawdzenia. Rozmowa,
+   **Start scenario**. W oknie **Review before starting** na komputerze możesz
+   wrócić do formularza przez **Edit setup**. Bez zmian ponownie otworzysz
+   podsumowanie przez **Review setup**. Edycja wymaga ponownego sprawdzenia. Rozmowa,
    zapis szablonu i walidacja nie uruchamiają badania.
 6. Otwórz rundę, aby sprawdzić analizę, dowody, źródła, pliki lub pomiary.
    **Export report** zapisuje Markdown także przed ukończeniem badania.
@@ -79,6 +92,45 @@ otwiera jej szczegóły w **Hypotheses**. W **Setup** sprawdzisz pełną treść
 pytania, ustawienia i zużycie. Długie pytanie rozwija **Show full question**.
 Instrukcje zachowują listy, akapity i wyróżnienia Markdown. Przycisk kopiowania
 przy **Research instructions** kopiuje oryginalny tekst wraz ze składnią Markdown.
+
+### Szkice badań
+
+Zacznij wpisywać pytanie lub wiadomość do agenta albo zmień ustawienia.
+Canopy dodaje szkic do historii jeszcze przed wysłaniem pierwszej wiadomości.
+Możesz otworzyć **New run** i przygotować kilka niezależnych planów.
+Na telefonie długie pytania, wiadomości i instrukcje przewiniesz wewnątrz pola.
+Przeciągnij poza polem, żeby przejść do dalszej części formularza.
+
+Po wysłaniu wiadomości możesz od razu przejść do **Threads**. Wróć do
+**Autoresearch** i wybierz szkic według pytania lub pierwszej wiadomości.
+
+- W Web i Desktop szkice znajdziesz po lewej w **Drafts in this tab**.
+  W wąskim oknie otwórz **Drafts and runs**. Szkice należą do bieżącej karty
+  lub okna i wybranego gatewaya. Przetrwają odświeżenie, jeśli przeglądarka
+  pozwala na zapis w sesji. Zamknięcie karty lub okna może je usunąć.
+- Na iOS i Androidzie sekcja **Drafts** jest nad historią badań.
+  Szkice pozostają w pamięci aplikacji do jej ponownego uruchomienia
+  lub zmiany sparowania.
+
+Szkice nie synchronizują się między urządzeniami. Aby zachować gotową
+konfigurację na później, zapisz [szablon](#szablony-kopie-i-nowe-gałęzie).
+**Discard draft** usuwa lokalny formularz po potwierdzeniu. Wątek planowania
+pozostaje dostępny, a agent może dokończyć wysłane zadanie.
+
+Po powrocie zobaczysz rozmowę, niewysłaną wiadomość i ustawienia. Canopy
+sprawdza odpowiedź w wątku planisty bez ponownego wysłania pytania.
+W Web i Desktop w widoku **Agent plan** rozwiniesz skrócone pytanie przez
+**Show full question**. Najnowsza odpowiedź jest widoczna od razu.
+Poprzednie wiadomości znajdziesz w **Earlier messages**, a pełny wątek
+otworzysz przez **Open planning thread** również podczas edycji ustawień.
+Jeśli odświeżysz stronę przed potwierdzeniem wysyłki, może być konieczne
+ręczne ponowienie tej samej wiadomości z tymi samymi ustawieniami.
+Jeśli ustawienia różnią się od wysłanych, poproś agenta o aktualizację
+propozycji. Po zmianie projektu, workspace’u lub modelu kolejna wiadomość
+rozpocznie nową rozmowę.
+
+Otwarty ponownie szkic wymaga ponownej walidacji i sprawdzenia uprawnień.
+Po potwierdzonym starcie badania szkic znika z listy.
 
 ### Uprawnienia agentów
 
@@ -319,8 +371,17 @@ i rozpisać pracę od pierwszej rundy. Przy pytaniu o samą wykonalność
 możesz poprosić wyłącznie o ocenę dowodów. Modele mogą pomylić intencję.
 Sprawdź propozycję przed startem.
 
-Dla katalogu, listy lub bazy wiedzy planista może zacząć **Research instructions**
-od wiersza włączającego indywidualne oceny. Możesz też wpisać go ręcznie.
+Dla katalogu, listy lub bazy wiedzy wybierz **Set item target** przy pytaniu.
+Wpisz minimalną liczbę różnych pozycji i opcjonalnie odsetek pozycji, które
+mają przejść recenzję. Na przykład dla 100 technik i 90% akceptacji wprowadź
+odpowiednio `100` i `90`. Wybierz cel ponownie, żeby go zmienić lub usunąć przez
+**Remove target**. Nie zmienia to limitu rund. Jeśli propozycja planisty obniża,
+podnosi lub usuwa dotychczasowy cel, Canopy ostrzega o zmianie przed jej przyjęciem.
+
+Canopy zapisuje cel w pierwszym wierszu **Research instructions**. Planista też
+może zaproponować ten wiersz. W propozycji i podsumowaniu Canopy pokazuje
+rozpoznany cel osobno. Pełny tekst z pierwszym wierszem pozostaje w edytorze.
+W Web i Desktop przycisk kopiowania instrukcji w podglądzie zachowuje również cel.
 
 ```text
 Deliverables v1: 100 / 90%

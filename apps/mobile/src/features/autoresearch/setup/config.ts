@@ -1,4 +1,4 @@
-import { type PermissionMode, Provider, type ui } from "@canopy/contracts";
+import { Provider, type ui } from "@canopy/contracts";
 import {
   maxResearchRounds,
   validResearchPath,
@@ -47,21 +47,17 @@ export type RunDraft = Pick<
   Record<NumericField, string> & {
     mode: ResearchConfig["mode"] | "scenario";
     scenarioPath: string;
-    trusted: boolean;
     advanced: Record<string, string>;
     fleet: FleetFields;
     branch?: { id: string; index: number; revision?: string };
     agent?: Agent;
-    permissionOverride?: PermissionMode;
     guard: boolean;
     unlimited: boolean;
   };
 
 export const initialDraft: RunDraft = {
   mode: "sources",
-  permissionOverride: undefined,
   scenarioPath: "",
-  trusted: false,
   advanced: planValues(),
   fleet: fleetFields(),
   question: "",
@@ -147,7 +143,7 @@ export function restoreDraft(config: ResearchConfig, source?: RunDraft["branch"]
 }
 
 export function selectWorkspace(workspaceId: string) {
-  return { workspaceId, agent: undefined, permissionOverride: undefined, cacheFromRunId: "" };
+  return { workspaceId, agent: undefined, cacheFromRunId: "" };
 }
 
 const script = /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(?:py|js|ts)$/;
@@ -278,6 +274,8 @@ export function prepareRun(
   const guardLimit = guard ? limit(draft.guardLimit) : 0;
   const cacheError = cacheIssue(draft, saved);
 
+  if (!question) return { field: "question", message: "Enter a research question." };
+
   if (!placement.project) return { field: "projectId", message: "Choose a project." };
 
   if (!placement.workspace || placement.workerIssue)
@@ -295,8 +293,6 @@ export function prepareRun(
 
   if (agent.custom && (!agent.model.trim() || /\s/.test(agent.model.trim())))
     return { field: "agent", message: "Enter a model ID without spaces." };
-
-  if (!planning && !question) return { field: "question", message: "Enter a research question." };
 
   const placementConfig = {
     question,

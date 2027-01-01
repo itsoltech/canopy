@@ -1,6 +1,7 @@
 import { type PermissionMode, Provider } from "@canopy/contracts";
 import {
   maxResearchRounds,
+  researchTextLimit,
   validResearchPath,
   type ResearchConfig,
   type ResearchSummary,
@@ -183,7 +184,8 @@ export class RunSetup {
   chooseProject(id: string) {
     if (this.projectId && this.projectId !== id) this.fleet = { ...fleetFields(), autoAgents: this.fleet.autoAgents };
     this.projectId = id;
-    this.chooseWorkspace("");
+    const only = this.places.length === 1 ? this.places[0] : undefined;
+    this.chooseWorkspace(only?.worker.online ? only.workspace.id : "");
   }
 
   chooseWorkspace(id: string) {
@@ -306,13 +308,40 @@ export class RunSetup {
       return "This agent is unavailable. Choose another model.";
   }
 
+  readonly questionIssue = $derived(
+    this.question.length > researchTextLimit
+      ? `Shorten the question to ${researchTextLimit.toLocaleString()} characters.`
+      : undefined,
+  );
+  readonly instructionIssue = $derived(
+    !this.scenario && this.advanced.instructions.length > researchTextLimit
+      ? `Shorten the research instructions to ${researchTextLimit.toLocaleString()} characters.`
+      : undefined,
+  );
+
+  readonly limitErrors = $derived({
+    rounds: this.scenario || this.unlimited ? undefined : integer(this.rounds, 1, maxResearchRounds),
+    maxMinutes:
+      !this.scenario && this.maxMinutes != null && (!Number.isFinite(this.maxMinutes) || this.maxMinutes <= 0)
+        ? "Enter a time above 0."
+        : undefined,
+    budgetUsd:
+      !this.scenario && this.budgetUsd != null && (!Number.isFinite(this.budgetUsd) || this.budgetUsd <= 0)
+        ? "Enter a budget above 0."
+        : undefined,
+    target: this.measured && this.target != null && !Number.isFinite(this.target) ? "Enter a number." : undefined,
+    patience: this.measured && this.patience != null ? integer(this.patience, 1, maxResearchRounds) : undefined,
+  });
+  readonly invalidLimits = $derived(Object.values(this.limitErrors).some(Boolean));
+
   get errors() {
-    if (!this.submitted) return {};
+    if (!this.submitted) return { question: this.questionIssue, instructions: this.instructionIssue };
     const script = /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.(?:py|js|ts)$/;
     const guard = this.measured && this.guard;
 
     return {
-      question: this.question.trim() ? undefined : "Enter a research question.",
+      question: this.question.trim() ? this.questionIssue : "Enter a research question.",
+      instructions: this.instructionIssue,
       scenarioPath:
         this.scenario &&
         (!validResearchPath(this.scenarioPath.trim()) || !this.scenarioPath.trim().toLowerCase().endsWith(".json"))
@@ -321,17 +350,6 @@ export class RunSetup {
       project: this.project ? undefined : "Choose a project.",
       worker: this.place ? undefined : "Choose a worker.",
       model: this.selected ? undefined : "Choose an agent and model.",
-      rounds: this.scenario || this.unlimited ? undefined : integer(this.rounds, 1, maxResearchRounds),
-      maxMinutes:
-        !this.scenario && this.maxMinutes != null && (!Number.isFinite(this.maxMinutes) || this.maxMinutes <= 0)
-          ? "Enter a time above 0."
-          : undefined,
-      budgetUsd:
-        !this.scenario && this.budgetUsd != null && (!Number.isFinite(this.budgetUsd) || this.budgetUsd <= 0)
-          ? "Enter a budget above 0."
-          : undefined,
-      target: this.measured && this.target != null && !Number.isFinite(this.target) ? "Enter a number." : undefined,
-      patience: this.measured && this.patience != null ? integer(this.patience, 1, maxResearchRounds) : undefined,
       evaluator:
         this.measured && !script.test(this.evaluator.trim())
           ? "Enter a .py, .js or .ts path without spaces. Start each name with a letter, digit or underscore."
@@ -353,6 +371,7 @@ export class RunSetup {
 
   // A new draft object invalidates the preview even if an edit is later undone.
   readonly draft = $derived.by((): RunDraft => {
+    if (this.questionIssue || this.instructionIssue) return {};
     const option = this.selected;
 
     if (!option) return {};
@@ -375,7 +394,7 @@ export class RunSetup {
 
     if (!this.ready || this.cacheIssue || this.sourceIssue || this.fleetIssue) return;
 
-    if (Object.values(this.errors).some(Boolean)) return;
+    if (this.invalidLimits || Object.values(this.errors).some(Boolean)) return;
 
     return this.draft.config;
   }

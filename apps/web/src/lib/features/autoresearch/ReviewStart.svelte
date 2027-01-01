@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { onDestroy, tick } from "svelte";
+  import type { ResearchDraft } from "./drafts.svelte.ts";
+  import { onDestroy } from "svelte";
   import type { ClassValue } from "svelte/elements";
   import { PermissionMode } from "@canopy/contracts";
-  import { reviewedSelection } from "@canopy/ui/autoresearch-plans";
+  import { displayValidationSummary, reviewedSelection } from "@canopy/ui/autoresearch-plans";
   import { previewSettings } from "./planning.ts";
   import PermissionPicker from "#lib/features/threads/components/PermissionPicker.svelte";
   import { fullAutoAvailable, permissionKey, permissionLabel } from "#lib/features/threads/labels.ts";
   import Alert from "#lib/shared/ui/Alert.svelte";
   import Button from "#lib/shared/ui/Button.svelte";
   import Checkbox from "#lib/shared/ui/Checkbox.svelte";
-  import { rise } from "#lib/shared/ui/motion.ts";
-  import { missingRun, rejection, runHref, type ResearchApi } from "./api.ts";
+  import Dialog from "#lib/shared/ui/Dialog.svelte";
+  import DialogActions from "#lib/shared/ui/DialogActions.svelte";
+  import { missingRun, rejection, type ResearchApi } from "./api.ts";
   import AgentRoles from "./AgentRoles.svelte";
   import FleetReview from "./FleetReview.svelte";
   import type { RunSetup } from "./setup.svelte.ts";
@@ -20,12 +21,14 @@
   let {
     api,
     setup,
+    research,
     busy = $bindable(),
     focusIssue,
     class: className,
   }: {
     api: ResearchApi;
     setup: RunSetup;
+    research: ResearchDraft;
     busy: boolean;
     focusIssue: () => void;
     class?: ClassValue;
@@ -41,9 +44,8 @@
   let trusted = $state.raw<{ draft: Draft; destinations: string }>();
   let validated = $state.raw<{ draft: Draft; result: Preview }>();
   let issue = $state.raw<{ draft: Draft; message: string }>();
-  let previewPane = $state<HTMLElement>();
+  let reviewing = $state(false);
   let starting = $state(false);
-  let attempt: { id: string; settings: string } | undefined;
   const controller = new AbortController();
 
   // An overview refresh can replace a workspace or change a pool without editing the form.
@@ -116,8 +118,7 @@
       }
 
       validated = { draft: snapshot, result };
-      await tick();
-      previewPane?.scrollIntoView({ block: "start" });
+      reviewing = true;
     } catch (cause) {
       if (controller.signal.aborted) return;
       issue = {
@@ -132,7 +133,7 @@
   }
 
   async function start() {
-    if (busy || !preview || !available) return;
+    if (busy || !preview || !available || !reviewing) return;
     const snapshot = draft;
     const { config } = preview;
     issue = undefined;
@@ -140,13 +141,7 @@
     starting = true;
 
     try {
-      // A missed reply must not start a second run, even after a second validation.
-      const settings = JSON.stringify(config);
-
-      if (attempt?.settings !== settings) attempt = { id: crypto.randomUUID(), settings };
-      await api.change("start", attempt.id, config);
-
-      if (!controller.signal.aborted) await goto(runHref(attempt.id));
+      await research.start(api, config);
     } catch (cause) {
       if (controller.signal.aborted) return;
       issue = {
@@ -224,51 +219,74 @@
   {#if draft.issue}<Alert tone="error">{draft.issue}</Alert>{/if}
   {#if setup.sourceIssue}<Alert tone="error">{setup.sourceIssue}</Alert>{/if}
   {#if setup.fleetIssue}<Alert tone="error">{setup.fleetIssue}</Alert>{/if}
-  {#if setup.submitted && (!available || Object.values(setup.errors).some(Boolean))}
+  {#if setup.submitted && (!available || setup.invalidLimits || Object.values(setup.errors).some(Boolean))}
     <Alert tone="error">The setup is incomplete. Check the highlighted fields.</Alert>
   {:else if setup.mode !== "sources" && (!setup.place || !setup.selected)}
     <p class="text-sm/5 text-muted">Choose a project, worker and model to validate this setup.</p>
+  {:else if setup.mode !== "sources" && (setup.questionIssue || setup.instructionIssue)}
+    <p class="text-sm/5 text-muted">{setup.questionIssue || setup.instructionIssue}</p>
   {/if}
-  {#if issue?.draft === draft && !setup.sourceIssue && !setup.cacheIssue}<Alert tone="error">{issue.message}</Alert
-    >{/if}
+  {#if issue?.draft === draft && (!reviewing || !preview) && !setup.sourceIssue && !setup.cacheIssue}
+    <Alert tone="error">{issue.message}</Alert>
+  {/if}
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <Button
-      icon="check-circle"
-      variant={preview ? "secondary" : "primary"}
-      disabled={!approved || !!draft.issue || !!setup.sourceIssue}
-      loading={busy && !starting}
-      onclick={validate}>Validate setup</Button
-    >
-    {#if !preview}<p class="text-sm/5 text-muted">Validation does not start a run.</p>{/if}
+    {#if preview}
+      <Button variant="ghost" disabled={busy} onclick={validate}>Validate again</Button>
+      <Button variant="primary" icon="check-circle" disabled={!available} onclick={() => (reviewing = true)}
+        >Review setup</Button
+      >
+    {:else}
+      <p class="min-w-0 flex-1 basis-52 text-sm/5 text-muted">You can review the settings before starting.</p>
+      <Button
+        class="@max-md:w-full"
+        icon="check-circle"
+        variant="primary"
+        disabled={!approved || !!draft.issue || !!setup.sourceIssue}
+        loading={busy && !starting}
+        onclick={validate}>Validate setup</Button
+      >
+    {/if}
   </div>
   {#if preview}
     {@const config = preview.config}
-    <section bind:this={previewPane} class="grid min-w-0 grid-cols-1 gap-3 border-t border-divider pt-4" in:rise>
-      <h2 class="font-medium" aria-live="polite">Review before starting</h2>
-      <p class="whitespace-pre-wrap select-text">{config.question}</p>
-      <Values
-        items={[
-          { name: "Project", value: setup.project?.name ?? "" },
-          { name: "Worker", value: setup.worker?.name ?? "" },
-          { name: "Workspace", value: setup.place?.workspace.rootPath ?? "" },
-          {
-            name: "Agent permissions",
-            value: setup.scenario ? "" : permissionLabel(config.permissionMode ?? PermissionMode.ASK),
-          },
-          ...previewSettings(config, preview.revision),
-        ].filter((item) => item.value)}
-        class="text-sm/5"
-      />
-      {#if preview.summary}<p class="whitespace-pre-wrap select-text">{preview.summary}</p>{/if}
-      {#if config.assignments?.length}
-        <AgentRoles {config} class="@lg:grid-cols-2" />
-      {/if}
-      {#if config.fleet}<FleetReview {setup} fleet={config.fleet} />{/if}
-      <div class="flex justify-end">
-        <Button variant="primary" icon="play" disabled={!available} loading={starting} onclick={start}>
-          {setup.scenario ? "Start scenario" : setup.measured ? "Start experiment" : "Start research"}
-        </Button>
+    <Dialog title="Review before starting" bind:open={reviewing} stickyHeader size="lg" dismissible={!starting}>
+      <div class="@container grid min-w-0 grid-cols-1 gap-4 text-base/6 wrap-anywhere sm:text-sm/6">
+        <p class="font-medium whitespace-pre-wrap select-text">{config.question}</p>
+        <Values
+          items={[
+            { name: "Method", value: setup.scenario ? "Scenario file" : setup.measured ? "Experiment" : "Web sources" },
+            { name: "Project", value: setup.project?.name ?? "" },
+            { name: "Worker", value: setup.worker?.name ?? "" },
+            { name: "Workspace", value: setup.place?.workspace.rootPath ?? "" },
+            {
+              name: "Agent permissions",
+              value: setup.scenario ? "" : permissionLabel(config.permissionMode ?? PermissionMode.ASK),
+            },
+            ...previewSettings(config, preview.revision),
+          ].filter((item) => item.value)}
+          class="text-sm/5"
+        />
+        {#if preview.summary}
+          <p class="whitespace-pre-wrap select-text">{displayValidationSummary(preview)}</p>
+        {/if}
+        {#if config.assignments?.length}
+          <AgentRoles {config} class="@lg:grid-cols-2" />
+        {/if}
+        {#if config.fleet}<FleetReview {setup} fleet={config.fleet} />{/if}
       </div>
-    </section>
+      {#snippet footer()}
+        {#if issue?.draft === draft}
+          <Alert tone="error" class="mb-3">{issue.message}</Alert>
+        {:else if !available}
+          <Alert tone="error" class="mb-3">The setup is unavailable. Check the worker and settings.</Alert>
+        {/if}
+        <DialogActions>
+          <Button disabled={starting} onclick={() => (reviewing = false)}>Edit setup</Button>
+          <Button variant="primary" icon="play" disabled={!available} loading={starting} onclick={start}>
+            {setup.scenario ? "Start scenario" : setup.measured ? "Start experiment" : "Start research"}
+          </Button>
+        </DialogActions>
+      {/snippet}
+    </Dialog>
   {/if}
 </section>
