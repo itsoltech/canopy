@@ -32,9 +32,9 @@ describe("authoritative suggested replies (gateway + worker)", () => {
     return { threadId, turnId: state.turns[0]!.id };
   }
 
-  async function completed() {
+  async function completed(text = answer) {
     const source = await running();
-    gw.worker.finish(source.threadId, source.turnId, answer);
+    gw.worker.finish(source.threadId, source.turnId, text);
     await eventually(
       () => snapshot(source.threadId),
       (state) => state.turns[0]?.status === "completed",
@@ -109,7 +109,7 @@ describe("authoritative suggested replies (gateway + worker)", () => {
     const source = await completed();
 
     const request = suggestedReplyMessage(
-      { ...source, text: "Create the PR", clientRequestId: crypto.randomUUID() },
+      { ...source, text: "Create the PR", clientRequestId: crypto.randomUUID(), playfulMode: true },
       { model: "gpt-5.5", effort: "high", serviceTier: "default", permissionMode: PermissionMode.READ_ONLY },
     );
 
@@ -129,6 +129,27 @@ describe("authoritative suggested replies (gateway + worker)", () => {
     });
     expect((await snapshot(source.threadId)).turns).toHaveLength(2);
     expect(gw.worker.inputs.get(source.threadId)).toEqual(["Prepare it", "Create the PR"]);
+  });
+
+  test.each([true, false])("a chosen suggestion uses Playful mode at submission (%s)", async (playfulMode) => {
+    const text = "Review the changes. Zerg it";
+    const source = await completed(`Ready.\n\n[${text}](canopy:reply)`);
+    const request = suggestedReplyMessage({ ...source, text, clientRequestId: crypto.randomUUID(), playfulMode }, {});
+    const { turn } = await gw.api.sendMessage(request);
+    const started = await eventually(async () => gw.worker.started.get(turn!.id), Boolean);
+
+    const hint =
+      "Start every independent subtask in parallel as soon as possible. Use as many subagents or workers as make sense within available resources and permissions. Keep dependent steps in order.";
+
+    expect(started?.text).toBe(playfulMode ? `${text}\n\n[canopy] ${hint}` : text);
+    expect(turn).toMatchObject({
+      inputText: text,
+      messageText: text,
+      playfulShortcuts: playfulMode ? [{ start: 20, end: 27, kind: "zerg", hint }] : [],
+    });
+    const saved = (await snapshot(source.threadId)).turns.find((entry) => entry.id === turn!.id);
+    expect(saved?.input.ownerSubmitted).toBe(true);
+    expect(saved?.input.humanAuthored).toBeUndefined();
   });
 
   test("forged text and empty source are rejected without consuming the valid choice", async () => {

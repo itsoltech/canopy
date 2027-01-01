@@ -1,5 +1,5 @@
 import type { PickerAnchor } from "./PickerPopover";
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { IconName } from "@canopy/ui/icons";
 import { Icon } from "./Icon";
@@ -51,6 +51,7 @@ export function raised(c: Colors): ViewStyle {
 export function Button({
   ref,
   title,
+  titleContent,
   onPress,
   variant = "secondary",
   size: explicitSize,
@@ -65,6 +66,8 @@ export function Button({
 }: {
   ref?: PickerAnchor;
   title: string;
+  /** Inline styling only. The original title remains the accessible label. */
+  titleContent?: ReactNode;
   onPress: () => void;
   variant?: ButtonVariant;
   /** Settings actions, group headers and banners default to `sm`. Sheet footers default to `md`. */
@@ -143,7 +146,7 @@ export function Button({
                 { color: l.text, flexShrink: 1, textAlign: "center" },
               ]}
             >
-              {title}
+              {titleContent ?? title}
             </Text>
           </View>
         )}

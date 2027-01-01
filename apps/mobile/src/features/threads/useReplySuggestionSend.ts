@@ -7,6 +7,7 @@ import { skillRequest } from "@canopy/client-state/discovery/thread-skill";
 import { PermissionMode, ui } from "@canopy/contracts";
 import type { ComposerConnection } from "@canopy/client-state/composer-connection";
 import { useSession } from "../../state/session";
+import { usePlayful } from "../playful/mode";
 import { confirmMessage, uncertainDelivery } from "./pending-message";
 import { withSentMessage } from "./sent-message";
 import { switchRequest, type ThreadProvider } from "./provider-switch";
@@ -33,6 +34,7 @@ export interface ReplySendOptions {
 
 /** Timeline actions own their immutable requests and leave the composer draft alone. */
 export function useReplySuggestionSend(options: ReplySendOptions) {
+  const mode = usePlayful();
   const { client, session, expired } = useSession();
   const { replySourceId, connection, sendingRef, lifetime, setBusy, setWaiting, setError, setSnapshot } = options;
   const scope = `${session?.deviceId}:${options.id}`;
@@ -128,7 +130,7 @@ export function useReplySuggestionSend(options: ReplySendOptions) {
       return;
     }
 
-    const message = suggestedReplyMessage({ ...request, itemId }, overrides);
+    const message = suggestedReplyMessage({ ...request, itemId, playfulMode: mode.enabled }, overrides);
     void deliver(target ? switchRequest(thread, target, message) : message);
   }
 

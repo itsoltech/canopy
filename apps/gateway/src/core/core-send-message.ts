@@ -173,7 +173,7 @@ export async function prepareMessage(
 
   return {
     thread,
-    input: withPlayfulHint(input, request.text, request.playfulMode && !linked && !request.replySuggestionItemId),
+    input: withPlayfulHint(input, request.text, request.playfulMode && !linked),
     permissionMode,
     checkedState,
     ...(pending && { pendingSwitchId: pending.id }),

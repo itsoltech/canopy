@@ -99,7 +99,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
     const message = {
       threadId: params.threadId,
       ...body,
-      playfulMode: !body.replySuggestionItemId && !providerSwitch?.continueTurnId && body.playfulMode === true,
+      playfulMode: !providerSwitch?.continueTurnId && body.playfulMode === true,
       draftRevision: BigInt(body.draftRevision ?? "0"),
       attachmentIds: [...(attachmentIds ?? [])],
       mentions,

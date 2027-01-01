@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { promptTints, shortcutEffects } from "@canopy/client-state/playful";
+  import { shortcutEffects } from "@canopy/client-state/playful";
   import type { PromptShortcut } from "@canopy/domain/playful-prompts";
-  import { palette } from "@canopy/ui";
+  import PromptPhrase from "./PromptPhrase.svelte";
   import { positionNow } from "#lib/shared/ui/floating.ts";
   import { instructionCard } from "./prompt-preview.ts";
 
@@ -77,15 +77,8 @@
     aria-describedby={open ? id : undefined}
     class="cursor-pointer rounded-sm focus-ring select-text"
     onclick={() => document.getSelection()?.isCollapsed && toggle()}
-    onkeydown={keydown}>{@render phrase()}</span
+    onkeydown={keydown}><PromptPhrase {text} {shortcut} /></span
   >
 {:else}
-  {@render phrase()}
+  <PromptPhrase {text} {shortcut} />
 {/if}
-
-{#snippet phrase()}
-  {#each promptTints(shortcut, text) as { from, to, tint } (from)}<span
-      class="underline decoration-dotted underline-offset-2"
-      style:color={`light-dark(${palette[tint][700]}, ${palette[tint][300]})`}>{text.slice(from, to)}</span
-    >{/each}
-{/snippet}

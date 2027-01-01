@@ -53,7 +53,7 @@ export type ComposerModelSelection = ReturnType<typeof composerModelSettings> | 
 
 /** A suggestion uses the composer's resolved turn settings without submitting any draft content. */
 export function suggestedReplyMessage(
-  reply: { threadId: string; itemId: string; text: string; clientRequestId: string },
+  reply: { threadId: string; itemId: string; text: string; clientRequestId: string; playfulMode: boolean },
   override: ComposerPick,
 ) {
   return create(ui.SendMessageRequestSchema, {
@@ -61,6 +61,7 @@ export function suggestedReplyMessage(
     text: reply.text,
     replySuggestionItemId: reply.itemId,
     clientRequestId: reply.clientRequestId,
+    playfulMode: reply.playfulMode,
     delivery: ui.MessageDelivery.QUEUE,
     model: override.model ?? "",
     effort: override.effort ?? "",

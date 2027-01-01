@@ -1,9 +1,13 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
+import { pendingShortcuts } from "@canopy/client-state/message-ranges";
 import type { ui } from "@canopy/contracts";
 import { splitReplySuggestions } from "@canopy/domain/reply-suggestions";
 import { isProgressPhase } from "@canopy/domain/work-fold";
 import { Button } from "../../ui/Button";
+import { useColors } from "../../ui/theme";
+import { usePlayful } from "../playful/mode";
+import { promptRenderer } from "../playful/prompt-renderer";
 import { turnReplySource } from "../threads/reply-suggestions";
 
 export const ReplySendContext = createContext<{
@@ -65,6 +69,14 @@ export function ReplySuggestions({
 }) {
   const send = useContext(ReplySendContext);
   const disabled = inactive || send.activeId !== itemId;
+  const highlight = usePlayful().enabled && !disabled;
+  const { dark } = useColors();
+
+  const titles = useMemo(() => {
+    if (!highlight) return;
+
+    return replies.map((text) => promptRenderer(text, pendingShortcuts(text), dark, true)({ start: 0, text }));
+  }, [highlight, replies, dark]);
 
   return (
     <View accessibilityLabel="Suggested replies" style={[{ gap: 4, alignItems: "flex-start", minWidth: 0 }, style]}>
@@ -72,6 +84,7 @@ export function ReplySuggestions({
         <Button
           key={`${index}:${reply}`}
           title={reply}
+          titleContent={titles?.[index]}
           hint="Sends this reply"
           size="sm"
           reserveTouchTarget
